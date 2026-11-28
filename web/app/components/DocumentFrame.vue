@@ -94,7 +94,7 @@ function showOpened(next: AnySession) {
   openedFromDocument.value = next
 }
 
-/** Open the panel with the cursor in the chat box, ready to write to the assistant. */
+/** Open the panel with the cursor in the chat box, ready to write to the ai. */
 function ask(text = '@ai ') {
   panelOpen.value = true
   setTimeout(() => panel.value?.ask(text), 0)

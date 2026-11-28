@@ -559,7 +559,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   [t('Backspace / Delete'), t('delete; at the edge of a paragraph it joins the one next to it')],
   [t('Ctrl + Backspace / Delete'), t('delete a word')],
   [t('Ctrl + C / X / V'), t('copy, cut and paste, also from and to other programs')],
-  [t('@ai review this text'), t('the assistant suggests changes; you accept or reject each')],
+  [t('@ai review this text'), t('the ai suggests changes; you accept or reject each')],
 ])
 </script>
 

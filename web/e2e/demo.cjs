@@ -1,4 +1,4 @@
-// Two people and the assistant in one table, in two real browser windows.
+// Two people and the ai in one table, in two real browser windows.
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
@@ -132,7 +132,7 @@ async function menu(page, title, ...path) {
     assert.ok((await history(ann)).some((e) => e.includes('ben') && e.includes('B2 = 1300')))
     log('ben changed B2 to 1300; ann sees it live')
 
-    // ---- ann asks the assistant
+    // ---- ann asks the ai
     // The switch sits directly above the panel's tabs, and the half that is not chosen can be read on the dark panel
     // (it was ink on ink in the light theme, 2026-11-12): WCAG contrast of its text against the panel, at least 4.5.
     const switchCheck = await ann.evaluate(() => {

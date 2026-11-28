@@ -466,7 +466,7 @@ async function send() {
   if (await props.session.say(text)) draft.value = ''
 }
 
-/** Tools ▸ Ask AI: put the cursor in the chat box, ready to write to the assistant. */
+/** Tools ▸ Ask AI: put the cursor in the chat box, ready to write to the ai. */
 function ask(prefill = '@ai ') {
   tab.value = 'history'
   draft.value = prefill
@@ -638,7 +638,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
         <span v-if="state.consent?.answering" class="answering" data-testid="ai-badge" :title="t('Who answers @ai in this document now')">{{ badge(state.consent.answering) }}</span>
       </h2>
       <ol ref="chatLog" class="messages" aria-live="polite">
-        <li v-if="!state.chat.length" class="empty"><TransText :text="t('Write to everybody, or {ask} to ask the assistant. Say {help} to see what it can do.')"><template #ask><b>@ai</b></template><template #help><b>@ai help</b></template></TransText></li>
+        <li v-if="!state.chat.length" class="empty"><TransText :text="t('Write to everybody, or {ask} to ask the ai. Say {help} to see what it can do.')"><template #ask><b>@ai</b></template><template #help><b>@ai help</b></template></TransText></li>
         <li
           v-for="m in state.chat"
           :key="m.number"

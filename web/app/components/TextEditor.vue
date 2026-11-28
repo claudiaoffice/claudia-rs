@@ -1227,7 +1227,7 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
   white-space: nowrap;
 }
 
-/* what the assistant suggests */
+/* what the ai suggests */
 .sug {
   cursor: pointer;
   background: color-mix(in srgb, var(--iris) 9%, transparent);

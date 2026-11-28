@@ -4,7 +4,7 @@ import { ago, colorOf, dayAndClock, initial, inkOn } from '~/lib/people'
 const state = { me: { user: 'ann', role: 'owner', color: '#d6477a' }, people: [{ id: 2, user: 'ben', color: '#13917f' }] }
 
 describe('people', () => {
-  it('colours everybody, the assistant in iris', () => {
+  it('colours everybody, the ai in iris', () => {
     expect(colorOf(state, 'ann')).toBe('#d6477a')
     expect(colorOf(state, 'ben')).toBe('#13917f')
     expect(colorOf(state, 'AI')).toBe('#5b4bc4')

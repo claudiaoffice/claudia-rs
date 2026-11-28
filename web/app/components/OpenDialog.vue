@@ -231,7 +231,7 @@ const words = computed(
     ({
       composes: {
         headline: t('Write together.'),
-        sub: t('Open a text, or start a new one. Everybody you invite writes in the same text, and so does the assistant: it suggests, you decide.'),
+        sub: t('Open a text, or start a new one. Everybody you invite writes in the same text, and so does the ai: it suggests, you decide.'),
       },
       creates: {
         headline: t('Say it on a slide.'),
@@ -239,7 +239,7 @@ const words = computed(
       },
     })[app.value] ?? {
       headline: t('Think with your data.'),
-      sub: t('Open a table, or start a new one. Everybody you invite works in the same table, and so does the assistant.'),
+      sub: t('Open a table, or start a new one. Everybody you invite works in the same table, and so does the ai.'),
     },
 )
 watchEffect(() => {
