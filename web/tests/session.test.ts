@@ -634,7 +634,7 @@ describe('doing things', () => {
     expect(session.state.notice?.text).toMatch(/ben/)
   })
 
-  it('sends chat as it is typed, with how the person wants the AI to treat it', async () => {
+  it('sends chat as it is typed, with how the person wants the ai to treat it', async () => {
     const { session, link } = await opened()
     await session.say('@ai hello')
     expect(link.calls.find((c) => c.method === 'chat')!.params).toEqual({ text: '@ai hello', ai_mode: 'suggest' })

@@ -41,7 +41,7 @@ const chatLog = ref<HTMLElement | null>(null)
 const input = ref<InstanceType<typeof ChatInput> | null>(null)
 const draft = ref('')
 
-/** The two ways the AI can treat a request (D262), in every app (D640). */
+/** The two ways the ai can treat a request (D262), in every app (D640). */
 const modes: { mode: AiMode; label: string }[] = [
   { mode: 'act', label: t('Act at once') },
   { mode: 'suggest', label: t('Suggest first') },
@@ -483,10 +483,10 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
   <aside class="panel" :class="{ replaying: replay }" :aria-label="t('document panel')" @keydown="onKey($event), onPickKey($event)">
     <slot name="top" />
 
-    <!-- How the AI treats my requests here (D262): directly above the tabs, so it reads as a setting of the whole
+    <!-- How the ai treats my requests here (D262): directly above the tabs, so it reads as a setting of the whole
          panel rather than of one chat message (owner's request, 2026-11-12). -->
     <div class="aiMode" data-testid="ai-mode">
-      <span id="ai-mode-label">{{ t('When I ask the AI, in this document:') }}</span>
+      <span id="ai-mode-label">{{ t('When I ask the ai, in this document:') }}</span>
       <div class="segmented" role="radiogroup" aria-labelledby="ai-mode-label" @keydown="onModeKey">
         <button
           v-for="m in modes"

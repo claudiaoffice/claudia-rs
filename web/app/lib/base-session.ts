@@ -199,7 +199,7 @@ export interface BaseState extends ObjectLayerState {
    *  the Open dialog can connect to a bookmarked server other than the one the page was loaded from). Blank only
    *  before the first connection has told us. */
   host: string
-  /** How the AI treats this person's requests in this document (D262): the person's own choice, kept in this browser. */
+  /** How the ai treats this person's requests in this document (D262): the person's own choice, kept in this browser. */
   aiMode: AiMode
   status: 'idle' | 'connecting' | 'open' | 'reconnecting' | 'waiting' | 'closed'
   error: string
@@ -1470,7 +1470,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return done !== false && done.saved
   }
 
-  /** Says `text` in the chat, with how the person wants the AI to treat it if it is for the AI (D262). Always sent:
+  /** Says `text` in the chat, with how the person wants the ai to treat it if it is for the ai (D262). Always sent:
    *  a message without a mode means a client without the switch, which the server answers as *act* (UNSAID_MODE). */
   async say(text: string): Promise<boolean> {
     return this.asked('chat', { text, ai_mode: this.state.aiMode })
@@ -1490,7 +1490,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     if (view) this.state.consent = view
   }
 
-  /** The person's choice of how the AI treats their requests in this document; kept for next time. */
+  /** The person's choice of how the ai treats their requests in this document; kept for next time. */
   setAiMode(mode: AiMode): void {
     this.state.aiMode = mode
     storeAiMode(this.state.host, this.state.doc, mode, this.storage)

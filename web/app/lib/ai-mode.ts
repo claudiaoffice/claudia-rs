@@ -1,4 +1,4 @@
-// How the AI treats a request (D262): *act* does what was asked at once, *suggest* shows it first and leaves the
+// How the ai treats a request (D262): *act* does what was asked at once, *suggest* shows it first and leaves the
 // decision to the person. Each person chooses for each document, and the choice is theirs alone — so it lives in
 // this browser, next to the person, and goes to the server with every chat message (`ai_mode`, protocol v-chat).
 // Anybody who never chose gets *suggest*: a person has to opt in to an AI that edits for them.

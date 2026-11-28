@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The chat box (E5.20, D551). It holds words and chips: a tag is a chip you cannot enter, delete as a whole and that shows
 // the thing's name as it is now. The message it gives is still the text `[#name](thing:id)`, so everything else (the
-// history, the AI, exports) reads it as before. One line: Enter sends. The rules for the message and the places in it are
+// history, the ai, exports) reads it as before. One line: Enter sends. The rules for the message and the places in it are
 // in `lib/chip-text.ts`; this file only does the DOM.
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MAX_MESSAGE, messageOf, offsetOf, placeOf, type Piece, type Place } from '~/lib/chip-text'

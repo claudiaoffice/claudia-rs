@@ -268,4 +268,4 @@ def _only_owner(world):
     expect(ann.page.locator(DIALOG)).to_contain_text("Share this document")
     expect(ann.page.locator(f"{DIALOG} .added li")).to_have_count(0)  # nobody was given access
     ann.page.click(f'{DIALOG} button:text-is("Done")')
-    expect(ann.page.get_by_label("people in this document").locator("li")).to_have_count(2)  # ann (you), and the AI
+    expect(ann.page.get_by_label("people in this document").locator("li")).to_have_count(2)  # ann (you), and the ai
