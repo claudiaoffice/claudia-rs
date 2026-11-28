@@ -7,13 +7,13 @@
 //   - ann renames it again, and the tag in ben's chat shows the new name (a tag holds the id, not the words);
 //   - ann replays the history: the replay bar comes, the slide cannot be changed while it is shown, and "Back to now"
 //     ends it.
-// Start a presentation server first (as CI does): python -m claudia_server --model claudia_creates:SlideModel ...
+// Start the server first (as CI does): python -m claudia_server ... (all three apps; the URL names the app)
 // Run: URL=http://127.0.0.1:8767/ npm run e2e:dock
-const { launch } = require('./browser.cjs')
+const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8767/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `dock-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
@@ -29,6 +29,7 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
+  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     await page.waitForSelector('[data-testid=recovery-key]')

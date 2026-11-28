@@ -8,8 +8,7 @@
 // own. A second person watches: what the first one does is what the second one has, and what the first one has selected
 // the second sees in her colour, with her name, and cannot change (D1223).
 //
-//   server 1: uv run python -m claudia_server --no-tls --model claudia_computes.model:WorkbookModel --port 8765 --web web/.output/public --dir /tmp/o1
-//   server 2: ... --model claudia_composes:TextModel --port 8766 ...      server 3: ... --model claudia_creates:SlideModel --port 8767 ...
+//   server: uv run python -m claudia_server --no-tls --port 8765 --web web/.output/public --dir /tmp/o1      (all three apps, D430)
 //   node e2e/objects.cjs                       (APP=computes|composes|creates for one; CLAUDIA_CHROMIUM=/path/to/chrome; SHOTS=dir)
 //
 // D1232: Edit text writes the words of a text box and a shape in composes as it does in creates, and Format ▸ Rotate
@@ -18,7 +17,7 @@
 //
 // `tests/test_object_kinds_agree.py` fails when a kind of object (`claudia_core.OBJECT_KINDS`) has no row in KINDS below:
 // a new kind of object comes with its row here, or says in its row why an app cannot have it.
-const { launch } = require('./browser.cjs')
+const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const zlib = require('node:zlib')
@@ -69,7 +68,7 @@ const PICTURE = png(200, 100)
 // -- the three apps: where they are, how to see their objects, what is below an object that a press must not touch
 const APPS = {
   computes: {
-    url: process.env.URL_COMPUTES ?? 'http://127.0.0.1:8765/',
+    url: process.env.URL_COMPUTES ?? 'http://127.0.0.1:8765/?app=computes',
     ready: '[role=grid]',
     objects: '.viewport .object[data-object]',
     // the active cell: a press on an object must not move it
@@ -80,7 +79,7 @@ const APPS = {
     grid: false,
   },
   composes: {
-    url: process.env.URL_COMPOSES ?? 'http://127.0.0.1:8766/',
+    url: process.env.URL_COMPOSES ?? 'http://127.0.0.1:8765/?app=composes',
     ready: '[data-testid=text]',
     objects: '[data-testid=object-layer] .object[data-object]',
     // the caret: a press on an object must not move it
@@ -96,7 +95,7 @@ const APPS = {
     grid: false,
   },
   creates: {
-    url: process.env.URL_CREATES ?? 'http://127.0.0.1:8767/',
+    url: process.env.URL_CREATES ?? 'http://127.0.0.1:8765/?app=creates',
     ready: '[data-testid=slide]',
     objects: '[data-testid=slide] .obj',
     below: async () => '', // the slide has nothing under an object but the slide
@@ -148,6 +147,7 @@ async function open(browser, app, [user, password], doc, create) {
   await page.fill('input[name=document]', doc)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
+  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     await page.waitForSelector('[data-testid=recovery-key]')

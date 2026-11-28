@@ -1,12 +1,12 @@
 // One key table for every app and client, and a new document with nothing to undo (UX-33, UX-35, UX-36; D360-D362),
-// in a real browser against a server of one app each on 8765, 8766 and 8767 (`--model`, D433; see docs/web.md, Tests):
+// in a real browser against the one server of all three apps on 8765 (D430; `?app=` names the app; see docs/web.md, Tests):
 //   node e2e/keys.cjs        (COMPUTES, COMPOSES, CREATES are the three addresses)
-const { launch } = require('./browser.cjs')
+const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const COMPUTES = process.env.COMPUTES ?? 'http://127.0.0.1:8765/'
-const COMPOSES = process.env.COMPOSES ?? 'http://127.0.0.1:8766/'
-const CREATES = process.env.CREATES ?? 'http://127.0.0.1:8767/'
+const COMPUTES = process.env.COMPUTES ?? 'http://127.0.0.1:8765/?app=computes'
+const COMPOSES = process.env.COMPOSES ?? 'http://127.0.0.1:8765/?app=composes'
+const CREATES = process.env.CREATES ?? 'http://127.0.0.1:8765/?app=creates'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `keys-${Date.now() % 100000}`
 const log = (...a) => console.log(...a)
@@ -17,6 +17,7 @@ async function create(browser, url) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', 'ann')
   await page.fill('input[name=password]', 'Ann has a password 1')
+  await chooseKind(page)
   await page.click('text=Create document')
   await page.waitForSelector('[data-testid=recovery-key]')
   await page.check('.modal input[type=checkbox]')

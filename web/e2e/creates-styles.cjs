@@ -1,10 +1,10 @@
 // Styles on slides, in a real browser (owner's report, 2026-11-12: "I re-styled a text box, named the style, and could
 // not apply it to another one"). Start a presentation server first:
-//   uv run python scripts/start.py creates --no-browser      (URL defaults to http://127.0.0.1:8765/)
-const { launch } = require('./browser.cjs')
+//   uv run python scripts/start.py creates --no-browser      (URL defaults to http://127.0.0.1:8765/?app=creates)
+const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `deck-styles-${Date.now() % 100000}`
 const log = (...a) => console.log(...a)
@@ -63,6 +63,7 @@ async function write(page, id, words) {
     await page.fill('input[name=document]', DOC)
     await page.fill('input[name=user]', 'ann')
     await page.fill('input[name=password]', 'Ann has a password 1')
+    await chooseKind(page)
     await page.click('text=Create document')
     await page.waitForSelector('[data-testid=recovery-key]')
     await page.check('.modal input[type=checkbox]')

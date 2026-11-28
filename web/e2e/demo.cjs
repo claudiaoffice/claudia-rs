@@ -1,8 +1,8 @@
 // Two people and the assistant in one table, in two real browser windows.
-const { launch } = require('./browser.cjs')
+const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `demo-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann-has-a-Password-1']
@@ -21,6 +21,7 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
+  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     // a new document first shows its recovery key; the person must confirm having stored it

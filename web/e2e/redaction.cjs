@@ -1,12 +1,12 @@
 // Redacting (E3.14; D720–D728) in two real browser windows: an owner picks a change and a message, sees the plan and
 // the preview, redacts, and the other person sees the blanked history; an editor may pick only her own work.
 // `CLAUDIA_CHROMIUM=/path/to/chrome` uses that browser instead of Playwright's own.
-const { launch } = require('./browser.cjs')
+const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
-// one server for every app (scripts/start.py all) or, as in CI, one per app: composes on TEXT_URL
-const TEXT_URL = process.env.TEXT_URL ?? URL
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
+// the one server of every app (scripts/start.py): composes on TEXT_URL
+const TEXT_URL = process.env.TEXT_URL ?? 'http://127.0.0.1:8765/?app=composes'
 
 /** A server that holds more than one app asks which; one that holds one does not. */
 async function chooseApp(page, name) {
@@ -31,6 +31,7 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
   if (create) await chooseApp(page, 'Table')
+  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     await page.waitForSelector('[data-testid=recovery-key]', { timeout: 8000 }).catch(async (e) => {
@@ -75,6 +76,7 @@ async function blockedEditorInText(browser) {
     await page.fill('input[name=user]', user)
     await page.fill('input[name=password]', password)
     if (create) await chooseApp(page, 'Text')
+    if (create) await chooseKind(page)
     await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
     if (create) {
       await page.waitForSelector('[data-testid=recovery-key]')

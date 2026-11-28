@@ -1,12 +1,12 @@
 // File ▸ Print… in composes (D906): the pages are laid out in the browser by @claudia/layout, the page setup is the
 // document's (D904), and the PDF the preview prints is the one it shows; the text is hyphenated by its language
 // (D912, D915) (server: --model claudia_composes:TextModel with --fonts and --hyphenation). Run: URL=http://127.0.0.1:8766/ npm run e2e:print
-const { launch } = require('./browser.cjs')
+const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8766/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `report-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
@@ -24,6 +24,7 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
+  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     await page.waitForSelector('[data-testid=recovery-key]')

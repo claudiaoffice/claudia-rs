@@ -12,7 +12,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 const ROOT = path.resolve(__dirname, '../..')
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `slides-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
