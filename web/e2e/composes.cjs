@@ -1,4 +1,4 @@
-// Two people and the assistant in one text, in two real browser windows (server: --model claudia_composes:TextModel).
+// Two people and the assistant in one text, in two real browser windows (server: the one of all three apps, URL names composes).
 const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 

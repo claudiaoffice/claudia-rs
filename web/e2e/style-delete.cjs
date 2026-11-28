@@ -1,5 +1,5 @@
-// Deleting and hiding a style from All styles…, in a real browser (E1.10, D226, D780, D785; server:
-// --model claudia_composes:TextModel). Assign another style (the way that changes a look, said first), re-base (keeps
+// Deleting and hiding a style from All styles…, in a real browser (E1.10, D226, D780, D785; server: the one of
+// all three apps, URL names composes). Assign another style (the way that changes a look, said first), re-base (keeps
 // every look, and the new style waits for its name), Undo, Hide and Show of a built-in style and the Alt access keys.
 const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')

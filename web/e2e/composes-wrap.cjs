@@ -1,4 +1,4 @@
-// Text goes round a text box in the flowing editor (CODE-64, D1068), and the one key goes round the wrap modes (D1064), in a real browser (server: --model claudia_composes:TextModel).
+// Text goes round a text box in the flowing editor (CODE-64, D1068), and the one key goes round the wrap modes (D1064), in a real browser (server: the one of all three apps, URL names composes).
 const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 

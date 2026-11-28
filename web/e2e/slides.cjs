@@ -1,6 +1,6 @@
 // Two people on one slide, in two real browser windows: put a text box and shapes on it, move, resize, edit and delete
 // them, and see what the other holds. Start a presentation server first:
-//   uv run python scripts/start.py --app creates --no-browser   (or: python -m claudia_server --model claudia_creates:SlideModel ...)
+//   uv run python scripts/start.py --app creates --no-browser   (the one server of all three apps; URL names creates)
 const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 

@@ -8,7 +8,7 @@
 //   - ann replays the history: the replay bar comes, the slide cannot be changed while it is shown, and "Back to now"
 //     ends it.
 // Start the server first (as CI does): python -m claudia_server ... (all three apps; the URL names the app)
-// Run: URL=http://127.0.0.1:8767/ npm run e2e:dock
+// Run: URL='http://127.0.0.1:8765/?app=creates' npm run e2e:dock
 const { launch, chooseKind } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')

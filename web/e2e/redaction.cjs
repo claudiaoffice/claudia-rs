@@ -8,11 +8,6 @@ const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
 // the one server of every app (scripts/start.py): composes on TEXT_URL
 const TEXT_URL = process.env.TEXT_URL ?? 'http://127.0.0.1:8765/?app=composes'
 
-/** A server that holds more than one app asks which; one that holds one does not. */
-async function chooseApp(page, name) {
-  const choice = page.locator('button, [role=radio]', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first()
-  if (await choice.count()) await choice.click()
-}
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `redact-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann-has-a-Password-1']
@@ -30,7 +25,6 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
-  if (create) await chooseApp(page, 'Table')
   if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
@@ -75,7 +69,6 @@ async function blockedEditorInText(browser) {
     await page.fill('input[name=document]', doc)
     await page.fill('input[name=user]', user)
     await page.fill('input[name=password]', password)
-    if (create) await chooseApp(page, 'Text')
     if (create) await chooseKind(page)
     await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
     if (create) {
