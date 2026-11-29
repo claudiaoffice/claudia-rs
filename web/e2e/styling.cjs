@@ -1,8 +1,8 @@
-// Styling a text: the style menu, in a real browser (server: --model claudia_composes:TextModel).
+// Styling a text: the style menu, in a real browser (server: the one of all three apps, URL names composes).
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8766/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `styles-${Date.now() % 100000}`
 const log = (...a) => console.log(...a)

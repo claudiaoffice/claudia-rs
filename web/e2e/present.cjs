@@ -1,12 +1,12 @@
 // Presenter mode, in a real browser (E10.2): notes and a planned time per slide, the show with its audience view,
 // presenter view, overview and blank screen, and the keys that start it (F5 and the Mac-safe chord). Start a
 // presentation server first:
-//   uv run python scripts/start.py creates --no-browser      (URL defaults to http://127.0.0.1:8765/; CI passes URL=)
+//   uv run python scripts/start.py creates --no-browser      (URL defaults to http://127.0.0.1:8765/?app=creates; CI passes URL=)
 // CLAUDIA_E2E_BROWSER=firefox runs it in Firefox (the owner's main browser); CLAUDIA_CHROMIUM=/path/to/chrome uses a browser that is installed.
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `deck-show-${Date.now() % 100000}`
 const log = (...a) => console.log(...a)

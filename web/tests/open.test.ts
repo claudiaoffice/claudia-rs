@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OPENABLE, appOfFileName, startPageAction, appOfServer, fetchDocsListing, filterListed, isSlides, openSession, openableFor, placeUpload, sendFile, type Upload } from '~/lib/open'
+import { OPENABLE, appOfAddress, appOfFileName, startPageAction, appOfServer, fetchDocsListing, filterListed, isSlides, openSession, openableFor, placeUpload, sendFile, type Upload } from '~/lib/open'
 import { ProtocolError, type Welcome } from '~/lib/protocol'
 import { Session } from '~/lib/session'
 import { SlideSession } from '~/lib/slide-session'
@@ -323,5 +323,17 @@ describe('what the native menu does on the start page (sheet 11)', () => {
 
   it('leaves what it does not know alone', () => {
     expect(startPageAction('format.bold')).toBeNull()
+  })
+})
+
+describe('appOfAddress', () => {
+  // The key risk of E3.12 in a browser tab: `./start.sh composes` opens `?app=composes`, and the page must know it (D1681).
+  it.each(['composes', 'computes', 'creates'])('[must not break: E3.12] reads %s from the address', (app) => {
+    expect(appOfAddress(`?app=${app}`)).toBe(app)
+    expect(appOfAddress(`?x=1&app=${app}`)).toBe(app)
+  })
+
+  it('has no app for an address without one, with an empty one or with one that does not exist', () => {
+    for (const search of ['', '?', '?app=', '?app=writes', '?app=Composes', '?apps=composes']) expect(appOfAddress(search)).toBe('')
   })
 })

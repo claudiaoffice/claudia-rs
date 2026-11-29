@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { Link, socketUrl } from '~/lib/protocol'
-import { appOfFileName, appOfServer, fetchDocsListing, filterByTag, filterListed, openSession, openableFor, placeUpload, saveDetails, deleteFromServer, sendFile, startPageAction, tagCounts, type AnySession, type Listed, type Upload, type Uploaded } from '~/lib/open'
+import { appOfAddress, appOfFileName, appOfServer, fetchDocsListing, filterByTag, filterListed, openSession, openableFor, placeUpload, saveDetails, deleteFromServer, sendFile, startPageAction, tagCounts, type AnySession, type Listed, type Upload, type Uploaded } from '~/lib/open'
 import type { ImportPhase } from '~/lib/import-progress'
 import { createCollection, deleteCollection, entriesOf, forgetMine, keyOf, listCollections, listMine, nextShown, parseKey, rememberOpened, setInCollection, stillShown, type MineEntry } from '~/lib/mine'
 import { holdPresence } from '~/lib/presence'
@@ -78,10 +78,10 @@ const apps = ref<string[]>([])
 const isSuite = computed(() => apps.value.length > 1)
 /** The app of the document chosen from a list (its address names the app, D431); '' for a name typed by hand. */
 const docApp = ref('')
-/** The kind of a new document: asked every time on a server of several apps (sheet 10). */
-const newApp = ref('')
+/** The kind of a new document: asked every time on a server of several apps (sheet 10), unless the address names an app (D1681). */
+const newApp = ref(appOfAddress(location.search))
 const query = ref('')
-const appFilter = ref(new URLSearchParams(location.search).get('app') ?? '')
+const appFilter = ref(appOfAddress(location.search))
 const searchField = ref<HTMLInputElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 /** The first control of "Or start a new one", for File ▸ New in the native menu. */
@@ -263,6 +263,7 @@ async function loadServer() {
     documents.value = listing.documents
     apps.value = listing.apps
     if (apps.value.length === 1) newApp.value = apps.value[0] ?? ''
+    else if (!apps.value.includes(newApp.value) && !windowApp.value) newApp.value = '' // the address names an app this server does not host
     // The server says which app it serves, and has done all along; this page used to read only the documents and
     // guess the app from the first of them, so a server with none looked like computes whatever it was serving.
     serverApp.value = listing.app

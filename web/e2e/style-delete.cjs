@@ -1,10 +1,10 @@
-// Deleting and hiding a style from All styles…, in a real browser (E1.10, D226, D780, D785; server:
-// --model claudia_composes:TextModel). Assign another style (the way that changes a look, said first), re-base (keeps
+// Deleting and hiding a style from All styles…, in a real browser (E1.10, D226, D780, D785; server: the one of
+// all three apps, URL names composes). Assign another style (the way that changes a look, said first), re-base (keeps
 // every look, and the new style waits for its name), Undo, Hide and Show of a built-in style and the Alt access keys.
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8766/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `style-delete-${Date.now() % 100000}`
 const log = (...a) => console.log(...a)

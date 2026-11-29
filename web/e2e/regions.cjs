@@ -4,7 +4,7 @@
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
 const DOC = `regions-${Date.now() % 100000}`
 const log = (...a) => console.log(...a)
 

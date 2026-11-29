@@ -1,13 +1,13 @@
 // File ▸ Print… in creates (D917, D918): the same preview as composes, with a Layout choice. Slides print one to a
 // slide-sized page edge to edge, or as handouts of 2, 3 (with lines), 4, 6 or 9 to a page; how the presentation prints
 // is the document's, a step in its history; the PDF printed is the one downloaded. Start a creates server with fonts
-// and hyphenation first (scripts/start.py does). Run: URL=http://127.0.0.1:8767/ npm run e2e:print-creates
+// and hyphenation first (scripts/start.py does). Run: URL='http://127.0.0.1:8765/?app=creates' npm run e2e:print-creates
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8767/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `talk-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
