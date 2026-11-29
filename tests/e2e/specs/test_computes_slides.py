@@ -264,7 +264,7 @@ def _called(world: World, name: str) -> None:
     ann = world.ann
     object_menu(ann, CHART_ON_SLIDE)
     ann.page.locator(f"{OBJECT_MENU} [role=menuitem]", has_text="Name & Describe…").click()
-    field = ann.page.locator(".modal").get_by_label("Name (what a tag in the chat points at)")
+    field = ann.page.locator(".modal").get_by_label("Name (what a reference in the chat points at)")
     assert field.input_value() == name
     ann.page.keyboard.press("Escape")
     ann.page.wait_for_selector(".modal", state="detached")
