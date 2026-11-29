@@ -67,7 +67,7 @@ async function menu(page, title, ...path) {
     await ann.waitForFunction((sel) => document.querySelector(sel)?.querySelector('.chip'), chatBox)
     await ann.keyboard.press('Enter')
     await ann.waitForSelector('.msg button.chatReference:text-is("#Introduction")')
-    log('ann referred to the heading; it is called “Introduction”')
+    log('ann wrote a reference to the heading; it is called “Introduction”')
 
     // ---- the paragraph's menu ▸ Reference in Chat (D1607): the paragraph pressed
     await ann.click('[data-testid=text] [data-paragraph]:nth-child(2)')
