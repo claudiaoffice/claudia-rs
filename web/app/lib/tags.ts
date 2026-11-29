@@ -1,6 +1,6 @@
 // Tags in the chat (E5.20, D551): typing `#` lists the named things in sight, and picking one writes a tag into the
 // message. A tag keeps the id of the thing and the name it had, written as a link `[#Figure 1](thing:o7)`: a reader
-// that knows tags shows the thing's current name and can take you to it; anything else (an older client, the AI, an
+// that knows tags shows the thing's current name and can take you to it; anything else (an older client, the ai, an
 // export) reads it as the plain words it is. Pure: no component, no connection, so every rule has a test.
 
 import type { ObjectKind } from '@claudia/layout'

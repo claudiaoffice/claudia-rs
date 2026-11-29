@@ -41,7 +41,7 @@ const chatLog = ref<HTMLElement | null>(null)
 const input = ref<InstanceType<typeof ChatInput> | null>(null)
 const draft = ref('')
 
-/** The two ways the AI can treat a request (D262), in every app (D640). */
+/** The two ways the ai can treat a request (D262), in every app (D640). */
 const modes: { mode: AiMode; label: string }[] = [
   { mode: 'act', label: t('Act at once') },
   { mode: 'suggest', label: t('Suggest first') },
@@ -466,7 +466,7 @@ async function send() {
   if (await props.session.say(text)) draft.value = ''
 }
 
-/** Tools ▸ Ask AI: put the cursor in the chat box, ready to write to the assistant. */
+/** Tools ▸ Ask AI: put the cursor in the chat box, ready to write to the ai. */
 function ask(prefill = '@ai ') {
   tab.value = 'history'
   draft.value = prefill
@@ -483,10 +483,10 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
   <aside class="panel" :class="{ replaying: replay }" :aria-label="t('document panel')" @keydown="onKey($event), onPickKey($event)">
     <slot name="top" />
 
-    <!-- How the AI treats my requests here (D262): directly above the tabs, so it reads as a setting of the whole
+    <!-- How the ai treats my requests here (D262): directly above the tabs, so it reads as a setting of the whole
          panel rather than of one chat message (owner's request, 2026-11-12). -->
     <div class="aiMode" data-testid="ai-mode">
-      <span id="ai-mode-label">{{ t('When I ask the AI, in this document:') }}</span>
+      <span id="ai-mode-label">{{ t('When I ask the ai, in this document:') }}</span>
       <div class="segmented" role="radiogroup" aria-labelledby="ai-mode-label" @keydown="onModeKey">
         <button
           v-for="m in modes"
@@ -638,7 +638,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
         <span v-if="state.consent?.answering" class="answering" data-testid="ai-badge" :title="t('Who answers @ai in this document now')">{{ badge(state.consent.answering) }}</span>
       </h2>
       <ol ref="chatLog" class="messages" aria-live="polite">
-        <li v-if="!state.chat.length" class="empty"><TransText :text="t('Write to everybody, or {ask} to ask the assistant. Say {help} to see what it can do.')"><template #ask><b>@ai</b></template><template #help><b>@ai help</b></template></TransText></li>
+        <li v-if="!state.chat.length" class="empty"><TransText :text="t('Write to everybody, or {ask} to ask the ai. Say {help} to see what it can do.')"><template #ask><b>@ai</b></template><template #help><b>@ai help</b></template></TransText></li>
         <li
           v-for="m in state.chat"
           :key="m.number"

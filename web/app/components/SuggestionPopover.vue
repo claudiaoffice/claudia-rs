@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One suggestion of the assistant, opened where it is marked in the text (D63, D262). The list that stood above the
+// One suggestion of the ai, opened where it is marked in the text (D63, D262). The list that stood above the
 // panel's tabs was taken out at the owner's request (2026-11-12): a suggestion is reviewed where it is, by clicking
 // its mark, or from the count in the bottom bar. Nothing is written until a person accepts; the accepter is the
 // author of the new text, and the suggestion's author is remembered with it.

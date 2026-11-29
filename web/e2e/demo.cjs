@@ -1,4 +1,4 @@
-// Two people and the assistant in one table, in two real browser windows.
+// Two people and the ai in one table, in two real browser windows.
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
@@ -132,7 +132,7 @@ async function menu(page, title, ...path) {
     assert.ok((await history(ann)).some((e) => e.includes('ben') && e.includes('B2 = 1300')))
     log('ben changed B2 to 1300; ann sees it live')
 
-    // ---- ann asks the assistant
+    // ---- ann asks the ai
     // The switch sits directly above the panel's tabs, and the half that is not chosen can be read on the dark panel
     // (it was ink on ink in the light theme, 2026-11-12): WCAG contrast of its text against the panel, at least 4.5.
     const switchCheck = await ann.evaluate(() => {
@@ -146,7 +146,7 @@ async function menu(page, title, ...path) {
       const [a, b] = [lum(getComputedStyle(off).color), lum(panel)].sort((x, y) => y - x)
       return { aboveTabs: mode.nextElementSibling?.classList.contains('tabs'), contrast: (a + 0.05) / (b + 0.05) }
     })
-    assert.ok(switchCheck.aboveTabs, 'the AI switch is directly above the tabs')
+    assert.ok(switchCheck.aboveTabs, 'the ai switch is directly above the tabs')
     assert.ok(switchCheck.contrast >= 4.5, `the unchosen half is readable: ${switchCheck.contrast.toFixed(2)}`)
     // A person starts with "Suggest first" (D262), and computes cannot propose yet (E7.8): ann lets it act.
     assert.equal(await ann.locator('[data-testid=ai-mode] [aria-checked=true]').getAttribute('data-mode'), 'suggest')
