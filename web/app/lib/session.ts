@@ -4,7 +4,7 @@ import { BaseSession, type BaseState, type SessionOptions } from './base-session
 import { translate as t } from './i18n'
 import { ProtocolError, type LinkLike, type Region, type WireData } from './protocol'
 import { holderOf, firstFocus } from './replay'
-import { freeSheetName, type Thing } from './tags'
+import { freeSheetName, type Thing } from './chat-references'
 import { MAX_COLS, MAX_ROWS, type Content } from './cells'
 import type { CellRange } from './cell-styles'
 import type { NumberFormatDef } from './number-format'
@@ -695,7 +695,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     return done === false ? false : (done.table as OutcomeTable | null)
   }
 
-  // -- tags (E5.20, D551)
+  // -- references in the chat (E5.20, D551)
   protected override things(): Thing[] {
     const s = this.state
     const out: Thing[] = []

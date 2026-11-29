@@ -1,6 +1,6 @@
 // Paragraphs as things in a real browser (D554): in a text, ann writes a heading and a paragraph, types "#" in the chat
-// and picks the heading, which has no name yet: it is named by its words and the tag says so. The paragraph's menu ▸ Reference in Chat
-// puts a tag for the paragraph with the caret in the box. ben clicks the heading's tag and the text outlines it.
+// and picks the heading, which has no name yet: it is named by its words and the reference says so. The paragraph's menu ▸ Reference in Chat
+// puts a reference to the paragraph with the caret in the box. ben clicks the heading's reference and the text outlines it.
 // Start the server first (as CI does): python -m claudia_server ... (all three apps; the URL names the app)
 // Run: URL='http://127.0.0.1:8765/?app=composes' npm run e2e:dock-text
 const { launch } = require('./browser.cjs')
@@ -62,21 +62,21 @@ async function menu(page, title, ...path) {
     // ---- "#" offers the heading, which is named by its words when it is picked
     await ann.click(chatBox)
     await ann.keyboard.type('See #Intro')
-    await ann.waitForSelector('#tag-list [role=option]:has-text("Introduction")')
+    await ann.waitForSelector('#chat-reference-list [role=option]:has-text("Introduction")')
     await ann.keyboard.press('Enter')
     await ann.waitForFunction((sel) => document.querySelector(sel)?.querySelector('.chip'), chatBox)
     await ann.keyboard.press('Enter')
-    await ann.waitForSelector('.msg button.tag:text-is("#Introduction")')
-    log('ann tagged the heading; it is called “Introduction”')
+    await ann.waitForSelector('.msg button.chatReference:text-is("#Introduction")')
+    log('ann referred to the heading; it is called “Introduction”')
 
     // ---- the paragraph's menu ▸ Reference in Chat (D1607): the paragraph pressed
     await ann.click('[data-testid=text] [data-paragraph]:nth-child(2)')
     await ann.click('[data-testid=text] [data-paragraph]:nth-child(2)', { button: 'right' })
     await ann.click('[role=menu][aria-label="Paragraph menu"] [role=menuitem]:has-text("Reference in Chat")')
     await ann.waitForFunction((sel) => document.querySelector(sel)?.querySelector('.chip')?.textContent.includes('Paragraph'), chatBox)
-    log('the paragraph menu ▸ Reference in Chat put a tag for the paragraph in the box')
+    log('the paragraph menu ▸ Reference in Chat put a reference to the paragraph in the box')
 
-    // ---- ben follows the heading's tag
+    // ---- ben follows the heading's reference
     await menu(ann, 'File', 'Manage', 'Share')
     await ann.fill('.modal input >> nth=0', BEN[0])
     await ann.fill('.modal input >> nth=1', BEN[1])
@@ -84,11 +84,11 @@ async function menu(page, title, ...path) {
     await ann.waitForSelector('.added')
     await ann.keyboard.press('Escape')
     const ben = await open(browser, BEN, false)
-    await ben.click('.msg button.tag:text-is("#Introduction")')
+    await ben.click('.msg button.chatReference:text-is("#Introduction")')
     await ben.waitForSelector('[data-testid=text] [data-paragraph].pointed')
     const pointed = await ben.$eval('[data-testid=text] [data-paragraph].pointed', (e) => e.textContent.trim())
     assert.equal(pointed, 'Introduction')
-    log('ben clicked the tag and the heading is outlined')
+    log('ben clicked the reference and the heading is outlined')
     await ben.screenshot({ path: `${SHOTS}/dock-text.png` })
 
     const errors = [...ann.errors, ...ben.errors]

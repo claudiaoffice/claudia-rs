@@ -31,7 +31,7 @@ import { DEFAULT_STYLE, type PageSetupData, type ShapeOutline, type TextObject }
 import type { LinkLike, Region, WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
 import { FIELD_CHAR, fieldIndex, plain, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
-import { MAX_NAME, type Thing, type ThingKind } from './tags'
+import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
 import { translate as t } from './i18n'
@@ -456,7 +456,7 @@ export class TextSession extends BaseSession<TextState> {
     s.pending = null
     s.sending = null
     s.selection = this.clamped(s.selection)
-    void this.floating() // the names a tag in the chat shows
+    void this.floating() // the names a reference in the chat shows
     if (!this.ready) {
       for (const hold of Object.values(s.presence)) hold.regions = hold.regions.map((r) => this.regionInUnits(r))
       this.ready = true
@@ -892,8 +892,9 @@ export class TextSession extends BaseSession<TextState> {
     return this.write('set_page', { setup }).then((done) => done !== false)
   }
 
-  // -- tags (E5.20, D551). This replica keeps no objects: they are asked for when a tag needs them, and the names they
-  // had when last asked are remembered, so that a tag in the chat shows what the thing is called now.
+  // -- references in the chat (E5.20, D551). This replica keeps no objects: they are asked for when a reference needs
+  // them, and the names they had when last asked are remembered, so that a reference in the chat shows what the thing
+  // is called now.
   private readonly objectNames = new Map<string, string>()
   private async floating(): Promise<(TextObject & { name?: string })[]> {
     const found = await this.need()

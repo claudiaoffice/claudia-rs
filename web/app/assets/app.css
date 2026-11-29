@@ -117,14 +117,14 @@ button {
   position: absolute;
 }
 
-/* The thing a tag in the chat just took the view to (E5.20): an outline and a tint, so it is not only a colour. */
+/* The thing a reference in the chat just took the view to (E5.20): an outline and a tint, so it is not only a colour. */
 .pointed {
   outline: 3px solid var(--apricot);
   outline-offset: 3px;
   background-color: color-mix(in srgb, var(--apricot) 18%, transparent);
 }
 
-/* While the chat box has the caret, a click on a thing writes a tag for it (E5.20): the things say so under the pointer,
+/* While the chat box has the caret, a click on a thing writes a reference to it (E5.20): the things say so under the pointer,
  * with a dashed outline and another cursor, so it is not only a colour. */
 .picking [data-thing]:hover {
   outline: 2px dashed var(--iris);

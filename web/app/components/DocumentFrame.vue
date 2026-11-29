@@ -7,7 +7,7 @@
 // draws them, reports their states to a native shell, runs what the shell asks, and listens for their keys.
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
-import type { Thing } from '~/lib/tags'
+import type { Thing } from '~/lib/chat-references'
 import type { FrameDialog } from '~/lib/menus/window-handlers'
 import type { Picked } from '~/lib/redaction'
 import type { AssembledMenus } from '~/lib/menus/assemble'
@@ -106,7 +106,7 @@ function replayHistory() {
   setTimeout(() => panel.value?.replay(), 0)
 }
 
-/** Edit ▸ Reference in Chat: a tag for this thing goes into the message being written (E5.20, D551). */
+/** Edit ▸ Reference in Chat: a reference to this thing goes into the message being written (E5.20, D551). */
 async function referenceThing(id: string) {
   const thing = await props.session.thingToReference(id)
   if (!thing) return props.session.notice(t('That cannot be pointed at yet.'), 'warning')

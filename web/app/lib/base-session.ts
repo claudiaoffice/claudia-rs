@@ -13,7 +13,7 @@ import { closeMessage, ProtocolError, type BranchInfo, type LinkLike, type Regio
 import { lookOnlyWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
-import type { Thing } from './tags'
+import type { Thing } from './chat-references'
 import type { FontReport } from './font-report'
 import type { ThingDetails } from './name-and-describe'
 import type { SchemeInfo } from './numbering'
@@ -142,7 +142,7 @@ export interface ReplayState {
   changedMore: boolean
 }
 
-/** What a tag has just taken the view to (E5.20, D551): the thing, and the slide, sheet or paragraph it is on. The view
+/** What a reference has just taken the view to (E5.20, D551): the thing, and the slide, sheet or paragraph it is on. The view
  * marks the thing for a moment (`POINT_MS`); the way back (`WayBack`) lives longer. */
 export interface Pointed {
   id: string
@@ -233,9 +233,9 @@ export interface BaseState extends ObjectLayerState {
   replay: ReplayState | null
   /** The redaction being previewed (D721): the token the views read its state with, and the places to mark. */
   preview: { plan: string; regions: Region[] } | null
-  /** The names things were given since the document was loaded (`thing_renamed`), by id: a tag shows the name now. */
+  /** The names things were given since the document was loaded (`thing_renamed`), by id: a reference shows the name now. */
   renamed: Record<string, string>
-  /** The thing a tag in the chat just took the view to, for the view to mark. */
+  /** The thing a reference in the chat just took the view to, for the view to mark. */
   pointed: Pointed | null
   /** The way back after a jump (D1312), `null` when there is none. */
   wayBack: WayBack | null
@@ -899,7 +899,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return true
   }
 
-  // ------------------------------------------------------------------------------ tags (E5.20, D551)
+  // ------------------------------------------------------------------------------ references in the chat (E5.20, D551)
   /** Everything with a name that this view knows of, from its own replica. An app that has none returns nothing and
    * answers `locate` and `inView` from the server. */
   protected things(): Thing[] {
@@ -929,7 +929,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   /** The things a `#` in the chat may offer: those with a name, in sight. */
-  taggableThings(): Promise<Thing[]> {
+  thingsToReference(): Promise<Thing[]> {
     return this.inView()
   }
 
@@ -938,7 +938,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.things().find((t) => t.id === id)?.name ?? this.state.renamed[id]
   }
 
-  /** The thing to write a tag for: named already, or named now if it had no name (the first tag to it names it). */
+  /** The thing to write a reference to: named already, or named now if it had no name (the first reference to it names it). */
   async thingToReference(id: string): Promise<Thing | null> {
     const find = () => this.things().find((t) => t.id === id) ?? null
     const known = find()
@@ -957,7 +957,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.changed('write_words', { id, text })
   }
 
-  /** Is this thing known to be gone from the document as shown (a tag to it then says so)? */
+  /** Is this thing known to be gone from the document as shown (a reference to it then says so)? */
   isGone(id: string): boolean {
     return this.tracksThings() && this.nameOf(id) === undefined
   }
@@ -1017,7 +1017,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return done === false ? 0 : done.named
   }
 
-  /** What a click on a tag does: take the view to the thing and mark it. For a thing that is gone, a replay at the last
+  /** What a click on a reference does: take the view to the thing and mark it. For a thing that is gone, a replay at the last
    * moment it was there. */
   async goToThing(id: string, retry = true): Promise<void> {
     const s = this.state

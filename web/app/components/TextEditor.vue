@@ -478,7 +478,7 @@ watch(renderKey, () => nextTick(() => {
 const fromTable = (event: Event): boolean => !!(event.target as Element | null)?.closest?.('[data-table]')
 
 function onBeforeInput(event: InputEvent) {
-  props.session.clearBack() // the person went on from where a tag took them (D1312)
+  props.session.clearBack() // the person went on from where a reference took them (D1312)
   if (fromTable(event)) return
   if (composing || event.isComposing) return // the input method is at work: compositionend tells us what came of it
   event.preventDefault()
@@ -836,7 +836,7 @@ watch(
   },
 )
 
-// A tag in the chat that points at a paragraph marks it (D554); one that points at something hanging from a paragraph
+// A reference in the chat that points at a paragraph marks it (D554); one that points at something hanging from a paragraph
 // brings the paragraph into view.
 usePointed(props.session.state, root, (id) => `[data-paragraph="${CSS.escape(id)}"]`)
 watch(

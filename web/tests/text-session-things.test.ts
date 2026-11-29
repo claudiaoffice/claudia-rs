@@ -1,6 +1,6 @@
 // Paragraphs are things (D554): a heading, a list item or a paragraph can be pointed at with `#` in the chat. The text
 // session offers the named paragraphs, the headings and the paragraph with the caret; picking one without a name asks
-// the server to name it (`name_thing`) first, so that the tag carries the name the document uses.
+// the server to name it (`name_thing`) first, so that the reference carries the name the document uses.
 import { describe, expect, it } from 'vitest'
 import { STYLE_MODEL } from './style-model.fixture'
 import type { Welcome } from '~/lib/protocol'
@@ -75,7 +75,7 @@ describe('paragraphs as things (D554)', () => {
   it('offers the named paragraphs, the headings, and the paragraph with the caret', async () => {
     const { session } = await opened()
     session.state.selection = { anchor: { paragraph: 'b5', offset: 0 }, focus: { paragraph: 'b5', offset: 0 } }
-    const offered = await session.taggableThings()
+    const offered = await session.thingsToReference()
     expect(offered).toEqual([
       { id: 'b2', name: 'Opening', kind: 'paragraph' },
       { id: 'b1', name: 'Introduction', kind: 'heading', unnamed: true },
@@ -105,7 +105,7 @@ describe('paragraphs as things (D554)', () => {
     expect(session.nameOf('b2')).toBe('Start')
   })
 
-  it('goes to a paragraph a tag points at (the editor scrolls there; the caret stays; with no place reported there is no way back to offer)', async () => {
+  it('goes to a paragraph a reference points at (the editor scrolls there; the caret stays; with no place reported there is no way back to offer)', async () => {
     const { session } = await opened()
     session.state.selection = { anchor: { paragraph: 'b5', offset: 0 }, focus: { paragraph: 'b5', offset: 0 } }
     await session.goToThing('b2')

@@ -1,17 +1,17 @@
-// The chat box shows a tag as a chip, but the message is still the text `[#name](thing:id)` (E5.20, D551). These are the
+// The chat box shows a reference as a chip, but the message is still the text `[#name](thing:id)` (E5.20, D551). These are the
 // rules for going between what the box holds and that text, and between a place in the box and a place in the text.
 // Pure, so that each has a test; `ChatInput.vue` only does the DOM.
-import { encodeTag } from './tags'
+import { encodeChatReference } from './chat-references'
 
 /** What a box holds, in order: words typed, and chips. A browser may split words over several pieces (or leave an empty
  * one), so the pieces are the box's children one by one. */
-export type Piece = { type: 'text'; text: string } | { type: 'tag'; id: string; name: string }
+export type Piece = { type: 'text'; text: string } | { type: 'reference'; id: string; name: string }
 
 /** The longest message (the chat's own limit). */
 export const MAX_MESSAGE = 2000
 
-/** The text of one piece: the words, or the tag as it is written into a message. */
-export const textOf = (piece: Piece): string => (piece.type === 'text' ? piece.text : encodeTag(piece.id, piece.name))
+/** The text of one piece: the words, or the reference as it is written into a message. */
+export const textOf = (piece: Piece): string => (piece.type === 'text' ? piece.text : encodeChatReference(piece.id, piece.name))
 
 /** The message the pieces make. */
 export const messageOf = (pieces: readonly Piece[]): string => pieces.map(textOf).join('')

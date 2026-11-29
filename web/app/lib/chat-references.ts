@@ -1,7 +1,8 @@
-// Tags in the chat (E5.20, D551): typing `#` lists the named things in sight, and picking one writes a tag into the
-// message. A tag keeps the id of the thing and the name it had, written as a link `[#Figure 1](thing:o7)`: a reader
-// that knows tags shows the thing's current name and can take you to it; anything else (an older client, the ai, an
-// export) reads it as the plain words it is. Pure: no component, no connection, so every rule has a test.
+// References in the chat (E5.20, D551, D1438): typing `#` lists the named things in sight, and picking one writes a
+// reference into the message. A reference keeps the id of the thing and the name it had, written as a link
+// `[#Figure 1](thing:o7)`: a reader that knows references shows the thing's current name and can take you to it;
+// anything else (an older client, the ai, an export) reads it as the plain words it is. Pure: no component, no
+// connection, so every rule has a test.
 
 import type { ObjectKind } from '@claudia/layout'
 
@@ -16,7 +17,7 @@ export type ThingKind =
   | 'item'
   | 'paragraph'
 
-/** A thing a tag can point at. */
+/** A thing a reference in the chat can point at. */
 export interface Thing {
   id: string
   name: string
@@ -26,8 +27,8 @@ export interface Thing {
   unnamed?: boolean
 }
 
-/** A message, cut into plain text and tags. */
-export type Segment = { type: 'text'; text: string } | { type: 'tag'; id: string; name: string }
+/** A message, cut into plain text and references. */
+export type Segment = { type: 'text'; text: string } | { type: 'reference'; id: string; name: string }
 
 /** The longest name a thing has (the server's `MAX_THING_NAME`). */
 export const MAX_NAME = 60
@@ -46,20 +47,20 @@ export function freeSheetName(label: string, taken: string[]): string {
   return `${label}${number}`
 }
 
-/** A tag, as it is written into a message. `[`, `]` and `\` in the name are escaped. */
-export function encodeTag(id: string, name: string): string {
+/** A reference, as it is written into a message. `[`, `]` and `\` in the name are escaped. */
+export function encodeChatReference(id: string, name: string): string {
   return `[#${name.replace(/[\\[\]]/g, '\\$&')}](thing:${id})`
 }
 
-const TAG = /\[#((?:\\.|[^\\\]])*)\]\(thing:([^)\s]+)\)/g
+const CHAT_REFERENCE = /\[#((?:\\.|[^\\\]])*)\]\(thing:([^)\s]+)\)/g
 
-/** The message cut into plain text and tags, in order. Anything that only looks like a tag stays text. */
-export function splitTags(text: string): Segment[] {
+/** The message cut into plain text and references, in order. Anything that only looks like a reference stays text. */
+export function splitChatReferences(text: string): Segment[] {
   const out: Segment[] = []
   let from = 0
-  for (const m of text.matchAll(TAG)) {
+  for (const m of text.matchAll(CHAT_REFERENCE)) {
     if (m.index > from) out.push({ type: 'text', text: text.slice(from, m.index) })
-    out.push({ type: 'tag', id: m[2]!, name: m[1]!.replace(/\\(.)/g, '$1') })
+    out.push({ type: 'reference', id: m[2]!, name: m[1]!.replace(/\\(.)/g, '$1') })
     from = m.index + m[0].length
   }
   if (from < text.length || out.length === 0) out.push({ type: 'text', text: text.slice(from) })
@@ -67,14 +68,14 @@ export function splitTags(text: string): Segment[] {
 }
 
 /** The ids of the things a message points at, in order. */
-export function tagIds(text: string): string[] {
-  return splitTags(text).flatMap((s) => (s.type === 'tag' ? [s.id] : []))
+export function chatReferenceIds(text: string): string[] {
+  return splitChatReferences(text).flatMap((s) => (s.type === 'reference' ? [s.id] : []))
 }
 
-/** The message for somebody who cannot see tags: each as `#name`, with the thing's current name where `nameOf` knows it
+/** The message for somebody who cannot see references: each as `#name`, with the thing's current name where `nameOf` knows it
  * and the name it had when written where it does not. */
 export function plainChat(text: string, nameOf?: (id: string) => string | undefined): string {
-  return splitTags(text)
+  return splitChatReferences(text)
     .map((s) => (s.type === 'text' ? s.text : `#${nameOf?.(s.id) ?? s.name}`))
     .join('')
 }
@@ -111,31 +112,31 @@ export function matches(things: readonly Thing[], query: string, limit = MAX_LIS
   return [...starts.sort(byName), ...contains.sort(byName)].slice(0, limit)
 }
 
-/** The text with a tag for `thing` written at `caret`, a space before it unless there is one (or the text starts there)
+/** The text with a reference to `thing` written at `caret`, a space before it unless there is one (or the text starts there)
  * and a space after it, the caret behind that. What clicking a thing and Edit ▸ Reference in Chat write. */
-export function insertTag(text: string, caret: number, thing: Thing): { text: string; caret: number } {
+export function insertChatReference(text: string, caret: number, thing: Thing): { text: string; caret: number } {
   const before = text.slice(0, caret)
   const after = text.slice(caret)
   const lead = before && !/\s$/.test(before) ? ' ' : ''
   const gap = after.startsWith(' ') ? '' : ' '
-  const head = `${before}${lead}${encodeTag(thing.id, thing.name)}${gap}`
+  const head = `${before}${lead}${encodeChatReference(thing.id, thing.name)}${gap}`
   return { text: `${head}${after}`, caret: head.length + (gap === '' ? 1 : 0) }
 }
 
-/** The message with every tag written with the name its thing has now (`nameOf`; the name it was written with where it
+/** The message with every reference written with the name its thing has now (`nameOf`; the name it was written with where it
  * does not know the thing): what is sent, so that a name changed while the message was being written is not sent old. */
 export function withCurrentNames(text: string, nameOf: (id: string) => string | undefined): string {
-  return splitTags(text)
-    .map((s) => (s.type === 'text' ? s.text : encodeTag(s.id, nameOf(s.id) ?? s.name)))
+  return splitChatReferences(text)
+    .map((s) => (s.type === 'text' ? s.text : encodeChatReference(s.id, nameOf(s.id) ?? s.name)))
     .join('')
 }
 
-/** The text with `thing` as a tag in place of the `#…` that was typed, the caret after it and a space (the one that
+/** The text with `thing` as a reference in place of the `#…` that was typed, the caret after it and a space (the one that
  * follows already, if there is one). */
-export function withTag(text: string, hash: Hash, caret: number, thing: Thing): { text: string; caret: number } {
-  const tag = encodeTag(thing.id, thing.name)
+export function withChatReference(text: string, hash: Hash, caret: number, thing: Thing): { text: string; caret: number } {
+  const reference = encodeChatReference(thing.id, thing.name)
   const after = text.slice(caret)
   const gap = after.startsWith(' ') ? '' : ' '
-  const head = `${text.slice(0, hash.start)}${tag}${gap}`
+  const head = `${text.slice(0, hash.start)}${reference}${gap}`
   return { text: `${head}${after}`, caret: head.length + (gap === '' ? 1 : 0) }
 }

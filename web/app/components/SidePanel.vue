@@ -11,7 +11,7 @@ import { tintsOf } from '~/lib/replay-tint'
 import { ChatPick, POINTER_EVENTS, type PointerKind } from '~/lib/chat-pick'
 import { auditSentence, type AuditRow } from '~/lib/audit'
 import { answeredBy, badge, consentLine, noteOf, type ConsentDecision } from '~/lib/ai-provider'
-import { hashAt, insertTag, matches, splitTags, withCurrentNames, withTag, type Thing, type ThingKind } from '~/lib/tags'
+import { hashAt, insertChatReference, matches, splitChatReferences, withChatReference, withCurrentNames, type Thing, type ThingKind } from '~/lib/chat-references'
 import {
   REDACTION_KIND,
   mayRedact,
@@ -266,7 +266,7 @@ function redactedLabel(entry: Step): string {
   return t('Redacted: {what}, by {who} at {time}', { what: spokenFiller(entry.summary, t), who: entry.author ?? '?', time: clock(entry.time) })
 }
 
-// ------------------------------------------------------------------------------ tags: `#` in the chat (E5.20, D551)
+// ------------------------------------------------------------------------------ references: `#` in the chat (E5.20, D551)
 const caret = ref(0)
 const hash = computed(() => hashAt(draft.value, caret.value))
 /** What `#` offers, read from the document when it opens. */
@@ -293,10 +293,10 @@ const kindLabels: Record<ThingKind, string> = {
   item: t('List item'),
   paragraph: t('Paragraph'),
 }
-const optionId = (i: number) => `tag-option-${i}`
+const optionId = (i: number) => `chat-reference-option-${i}`
 
 async function readThings() {
-  offered.value = await props.session.taggableThings()
+  offered.value = await props.session.thingsToReference()
   unnamed.value = await props.session.unnamedInView()
 }
 watch(
@@ -312,10 +312,10 @@ watch(() => hash.value?.query, () => (active.value = 0))
 async function pickThing(offeredThing: Thing) {
   const h = hash.value
   if (!h) return
-  // a paragraph without a name gets one first (D554): the tag must name what the document calls it
+  // a paragraph without a name gets one first (D554): the reference must name what the document calls it
   const thing = offeredThing.unnamed ? await props.session.thingToReference(offeredThing.id) : offeredThing
   if (!thing) return
-  const done = withTag(draft.value, h, caret.value, thing)
+  const done = withChatReference(draft.value, h, caret.value, thing)
   draft.value = done.text
   caret.value = done.caret
   void nextTick(() => {
@@ -348,19 +348,19 @@ const announceList = computed(() =>
   listOpen.value ? t('{n} things to point at. Use the arrow keys, then Enter.', { n: suggestions.value.length }) : '',
 )
 function segmentsOf(text: string) {
-  return splitTags(text)
+  return splitChatReferences(text)
 }
-function tagName(id: string, written: string): string {
+function chatReferenceName(id: string, written: string): string {
   return props.session.nameOf(id) ?? written
 }
 function goTo(id: string) {
   void props.session.goToThing(id)
 }
-/** Edit ▸ Reference in Chat, and a click on a thing while the box has the caret: a tag for the thing goes in at the caret. */
+/** Edit ▸ Reference in Chat, and a click on a thing while the box has the caret: a reference to the thing goes in at the caret. */
 function referenceThing(thing: Thing) {
   tab.value = 'history'
   const at = caret.value > draft.value.length || !chatFocused.value ? draft.value.length : caret.value
-  const done = insertTag(draft.value, at, thing)
+  const done = insertChatReference(draft.value, at, thing)
   draft.value = done.text
   caret.value = done.caret
   void nextTick(() => {
@@ -369,7 +369,7 @@ function referenceThing(thing: Thing) {
   })
 }
 
-// Click to tag: while the box has the caret, a click on a thing in the document writes its tag (`lib/chat-pick.ts`).
+// Click to reference: while the box has the caret, a click on a thing in the document writes a reference to it (`lib/chat-pick.ts`).
 const chatFocused = ref(false)
 const gate = new ChatPick(() => chatFocused.value)
 function onPointer(event: Event) {
@@ -666,7 +666,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
             <button v-if="replay" type="button" class="visit" :aria-current="isCurrent('m:' + m.number) ? 'step' : undefined" :aria-label="t('Show the document as it was at this message')" @click="visit('m:' + m.number)">{{ isCurrent('m:' + m.number) ? t('▶ here') : t('▷ go here') }}</button>
           </header>
           <p v-if="m.redacted" class="gone">{{ t('Message redacted') }}</p>
-          <p v-else><template v-for="(seg, k) in segmentsOf(m.text)" :key="k"><template v-if="seg.type === 'text'">{{ seg.text }}</template><button v-else type="button" class="tag" :class="{ gone: session.isGone(seg.id) }" :title="session.isGone(seg.id) ? t('Deleted. Show the last moment it was there.') : t('Go to this')" @click="goTo(seg.id)">#{{ tagName(seg.id, seg.name) }}</button></template></p>
+          <p v-else><template v-for="(seg, k) in segmentsOf(m.text)" :key="k"><template v-if="seg.type === 'text'">{{ seg.text }}</template><button v-else type="button" class="chatReference" :class="{ gone: session.isGone(seg.id) }" :title="session.isGone(seg.id) ? t('Deleted. Show the last moment it was there.') : t('Go to this')" @click="goTo(seg.id)">#{{ chatReferenceName(seg.id, seg.name) }}</button></template></p>
           <p v-if="m.via && !m.redacted" class="via" data-testid="answered-by">{{ answeredBy(m.via) }}</p>
           <p v-if="m.via && noteOf(m.via)" class="viaNote" data-testid="answer-note">{{ noteOf(m.via) }}</p>
         </li>
@@ -676,7 +676,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
         </li>
       </ol>
       <form class="write" @submit.prevent="send">
-        <ul v-if="listOpen" id="tag-list" class="tagList" role="listbox" :aria-label="t('Things to point at')">
+        <ul v-if="listOpen" id="chat-reference-list" class="chatReferenceList" role="listbox" :aria-label="t('Things to point at')">
           <li
             v-for="(thing, i) in suggestions"
             :id="optionId(i)"
@@ -706,7 +706,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           :aria-label="t('chat message')"
           aria-autocomplete="list"
           aria-haspopup="listbox"
-          aria-controls="tag-list"
+          aria-controls="chat-reference-list"
           aria-describedby="pick-hint"
           :aria-expanded="listOpen"
           :aria-activedescendant="listOpen ? optionId(active) : undefined"
@@ -720,8 +720,8 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           <svg viewBox="0 0 20 20" width="16" height="16"><path d="M4 10h11m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </button>
       </form>
-      <p v-if="chatFocused" id="pick-hint" class="pick-hint">{{ t('Click something in the document to write a tag for it.') }}</p>
-      <p v-else id="pick-hint" class="sr-only">{{ t('Click something in the document to write a tag for it.') }}</p>
+      <p v-if="chatFocused" id="pick-hint" class="pick-hint">{{ t('Click something in the document to write a reference to it.') }}</p>
+      <p v-else id="pick-hint" class="sr-only">{{ t('Click something in the document to write a reference to it.') }}</p>
     </section>
     </template>
     </div>
@@ -1363,7 +1363,7 @@ time {
   gap: 6px;
   margin-top: 8px;
 }
-.tagList {
+.chatReferenceList {
   position: absolute;
   bottom: calc(100% + 4px);
   left: 0;
@@ -1379,7 +1379,7 @@ time {
   overflow: auto;
   font-size: 12.5px;
 }
-.tagList li {
+.chatReferenceList li {
   display: flex;
   gap: 8px;
   align-items: baseline;
@@ -1388,28 +1388,28 @@ time {
   color: #e6e0f5;
   cursor: pointer;
 }
-.tagList li.on {
+.chatReferenceList li.on {
   background: var(--iris);
   color: #fff;
   box-shadow: inset 3px 0 0 var(--apricot); /* not only a colour (BITV) */
 }
-.tagList .kind {
+.chatReferenceList .kind {
   flex: 0 0 4.5em;
   color: rgb(230 224 245 / 70%);
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-.tagList li.on .kind {
+.chatReferenceList li.on .kind {
   color: rgb(255 255 255 / 85%);
 }
-.tagList .naming {
+.chatReferenceList .naming {
   margin-top: 2px;
   border-top: 1px dashed rgb(231 225 244 / 25%);
   border-radius: 0 0 6px 6px;
   color: var(--apricot);
 }
-.tag {
+.chatReference {
   display: inline;
   margin: 0 1px;
   padding: 0 6px;
@@ -1420,14 +1420,14 @@ time {
   font: inherit;
   cursor: pointer;
 }
-.tag:hover {
+.chatReference:hover {
   background: rgb(255 255 255 / 18%);
 }
-.tag:focus-visible {
+.chatReference:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
-.tag.gone {
+.chatReference.gone {
   text-decoration: line-through;
   border-style: dashed;
 }

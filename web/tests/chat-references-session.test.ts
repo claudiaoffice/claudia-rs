@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BaseSession, type BaseState, type Step } from '~/lib/base-session'
 import type { LinkLike, Welcome } from '~/lib/protocol'
-import type { Thing } from '~/lib/tags'
+import type { Thing } from '~/lib/chat-references'
 import { FakeServer } from './support/fake-server'
 
 const WELCOME: Welcome = {
@@ -68,10 +68,10 @@ async function opened() {
   return { link, session, state: session.state }
 }
 
-describe('what a tag can point at', () => {
+describe('what a reference can point at', () => {
   it('offers the named things in sight, not those on another slide', async () => {
     const { session } = await opened()
-    expect((await session.taggableThings()).map((t) => t.name)).toEqual(['Intro', 'Figure 1'])
+    expect((await session.thingsToReference()).map((t) => t.name)).toEqual(['Intro', 'Figure 1'])
   })
   it('says how many things in sight still have no name, and names them in one request', async () => {
     const { link, session } = await opened()
@@ -87,7 +87,7 @@ describe('what a tag can point at', () => {
   })
 })
 
-describe('going to what a tag points at', () => {
+describe('going to what a reference points at', () => {
   it('switches to where the thing is and marks it, with a way back', async () => {
     const { session, state } = await opened()
     await session.goToThing('o2')
@@ -107,7 +107,7 @@ describe('going to what a tag points at', () => {
     expect(state.pointed).toEqual({ id: 'o1', holder: 's1' })
     expect(state.wayBack).toEqual({ holder: 's1', anchor: 'top' })
   })
-  it('takes a tag to something deleted to the last step it was there, in a replay', async () => {
+  it('takes a reference to something deleted to the last step it was there, in a replay', async () => {
     const { session, state } = await opened()
     await session.goToThing('gone')
     expect(state.replay).toMatchObject({ revision: 'main:2' })

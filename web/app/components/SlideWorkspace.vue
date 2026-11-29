@@ -71,7 +71,7 @@ function endShow() {
   presenting.value = null
   canvas.value?.focus()
 }
-/** Rename the slide shown, or the tab that was double-clicked (D550): a tag in the chat keeps pointing at it. */
+/** Rename the slide shown, or the tab that was double-clicked (D550): a reference in the chat keeps pointing at it. */
 const renaming = ref<{ id: string; name: string } | null>(null)
 function askRename(id: string = state.activeSlide) {
   const index = state.slides.findIndex((x) => x.id === id)

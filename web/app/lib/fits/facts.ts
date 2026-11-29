@@ -26,7 +26,7 @@ export interface Facts {
     /** Something a cross reference can point at. */
     references: boolean
     randomNumbers: boolean
-    /** A place a tag in the chat took you from, to go back to (View ▸ Back Where I Was). */
+    /** A place a reference in the chat took you from, to go back to (View ▸ Back Where I Was). */
     backPlace: boolean
     slides: number
   }

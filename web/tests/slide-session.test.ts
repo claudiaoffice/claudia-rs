@@ -529,21 +529,21 @@ describe('speaker notes and planned times (D342, D343)', () => {
   })
 })
 
-describe('tags to things on slides (E5.20, D551)', () => {
+describe('references to things on slides (E5.20, D551)', () => {
   const named = (id: string, name: string, slide = 's1') => text(id, { name, anchor: { kind: 'slide', holder: slide, x: 100, y: 100 } })
 
   it('offers the named things on the slide in sight, and the slide itself', async () => {
     const { link, session } = await opened([named('t1', 'Title'), text('t2')])
     link.handlers.slides = () => [{ id: 's1', objects: 2, name: 'Intro' }]
     await session.open()
-    const offered = await session.taggableThings()
+    const offered = await session.thingsToReference()
     expect(offered.map((t) => [t.name, t.kind])).toEqual([
       ['Intro', 'slide'],
       ['Title', 'text'],
     ])
     expect(await session.unnamedInView()).toBe(1)
   })
-  it('takes a tag to a thing on another slide by showing that slide, and back', async () => {
+  it('takes a reference to a thing on another slide by showing that slide, and back', async () => {
     const link = new FakeServer('creates', { welcome: WELCOME })
     server(link, [named('t1', 'Title'), named('t9', 'Chart on two', 's2')])
     link.handlers.slides = () => [
