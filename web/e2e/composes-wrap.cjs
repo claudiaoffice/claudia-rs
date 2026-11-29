@@ -1,5 +1,5 @@
 // Text goes round a text box in the flowing editor (CODE-64, D1068), and the one key goes round the wrap modes (D1064), in a real browser (server: the one of all three apps, URL names composes).
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
 const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
@@ -19,7 +19,6 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
-  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     // a new document first shows its recovery key; the person must confirm having stored it

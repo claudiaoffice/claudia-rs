@@ -2,7 +2,7 @@
 // slide-sized page edge to edge, or as handouts of 2, 3 (with lines), 4, 6 or 9 to a page; how the presentation prints
 // is the document's, a step in its history; the PDF printed is the one downloaded. Start a creates server with fonts
 // and hyphenation first (scripts/start.py does). Run: URL='http://127.0.0.1:8765/?app=creates' npm run e2e:print-creates
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
@@ -25,7 +25,6 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
-  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     await page.waitForSelector('[data-testid=recovery-key]')

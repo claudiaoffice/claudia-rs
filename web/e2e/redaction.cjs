@@ -1,7 +1,7 @@
 // Redacting (E3.14; D720–D728) in two real browser windows: an owner picks a change and a message, sees the plan and
 // the preview, redacts, and the other person sees the blanked history; an editor may pick only her own work.
 // `CLAUDIA_CHROMIUM=/path/to/chrome` uses that browser instead of Playwright's own.
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
 const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
@@ -25,7 +25,6 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
-  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     await page.waitForSelector('[data-testid=recovery-key]', { timeout: 8000 }).catch(async (e) => {
@@ -69,7 +68,6 @@ async function blockedEditorInText(browser) {
     await page.fill('input[name=document]', doc)
     await page.fill('input[name=user]', user)
     await page.fill('input[name=password]', password)
-    if (create) await chooseKind(page)
     await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
     if (create) {
       await page.waitForSelector('[data-testid=recovery-key]')

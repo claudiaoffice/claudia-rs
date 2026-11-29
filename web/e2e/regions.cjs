@@ -1,7 +1,7 @@
 // Keyboard access to the parts of a document window, in a real browser (BITV 2.0: 2.1.2 no keyboard trap, 2.4.1 bypass
 // blocks, 2.4.2 page titled, 3.1.1 language of the page). In computes the grid keeps Tab for stepping between cells, so
 // F6 and Shift+F6 are the way out; they must work from the formula bar too, and wrap round at both ends.
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
 const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
@@ -17,7 +17,6 @@ async function open(page) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', 'ann')
   await page.fill('input[name=password]', 'Ann-has-a-Password-1')
-  await chooseKind(page)
   await page.click('text=Create document')
   await page.waitForSelector('[data-testid=recovery-key]')
   await page.check('.modal input[type=checkbox]')

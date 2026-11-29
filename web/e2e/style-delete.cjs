@@ -1,7 +1,7 @@
 // Deleting and hiding a style from All styles…, in a real browser (E1.10, D226, D780, D785; server: the one of
 // all three apps, URL names composes). Assign another style (the way that changes a look, said first), re-base (keeps
 // every look, and the new style waits for its name), Undo, Hide and Show of a built-in style and the Alt access keys.
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
 const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
@@ -33,7 +33,6 @@ async function main() {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', 'ann')
   await page.fill('input[name=password]', 'Ann has a password 1')
-  await chooseKind(page)
   await page.click('text=Create document')
   await page.waitForSelector('[data-testid=recovery-key]')
   await page.check('.modal input[type=checkbox]')

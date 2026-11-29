@@ -1,5 +1,5 @@
 // Pointing at cells with the mouse while typing a formula, in a real browser.
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
 const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
@@ -60,7 +60,6 @@ async function type(page, row, col, input) {
     await page.fill('input[name=document]', DOC)
     await page.fill('input[name=user]', 'ann')
     await page.fill('input[name=password]', 'Ann-has-a-Password-1')
-    await chooseKind(page)
     await page.click('text=Create document')
     // a new document first shows its recovery key; the person must confirm having stored it
     await page.waitForSelector('[data-testid=recovery-key]')

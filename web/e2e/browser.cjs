@@ -13,16 +13,4 @@ function launch() {
   return chromium.launch(own ? { executablePath: own } : {})
 }
 
-const KIND = { computes: 'Table', composes: 'Text', creates: 'Slides' }
-
-/** A new document on the server of all three apps asks for its kind (sheet 10); the page's address says which app the
- * script is for (`?app=`, D433), so that is the kind it picks. A server of one app asks nothing, and then this does nothing. */
-async function chooseKind(page) {
-  const app = new URL(page.url()).searchParams.get('app')
-  const kind = app === null ? undefined : KIND[app]
-  if (kind === undefined) return
-  const radio = page.locator('.kinds [role=radio]').filter({ hasText: new RegExp(`^\\s*${kind}\\s*$`) })
-  if ((await radio.count()) > 0) await radio.click()
-}
-
-module.exports = { launch, chooseKind }
+module.exports = { launch }

@@ -1,7 +1,7 @@
 // Two people on one slide, in two real browser windows: put a text box and shapes on it, move, resize, edit and delete
 // them, and see what the other holds. Start a presentation server first:
 //   uv run python scripts/start.py --app creates --no-browser   (the one server of all three apps; URL names creates)
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
 const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
@@ -25,7 +25,6 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
-  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     // a new document first shows its recovery key; the person must confirm having stored it

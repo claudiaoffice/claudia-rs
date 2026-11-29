@@ -9,7 +9,7 @@
 //     ends it.
 // Start the server first (as CI does): python -m claudia_server ... (all three apps; the URL names the app)
 // Run: URL='http://127.0.0.1:8765/?app=creates' npm run e2e:dock
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
@@ -29,7 +29,6 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
-  if (create) await chooseKind(page)
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     await page.waitForSelector('[data-testid=recovery-key]')

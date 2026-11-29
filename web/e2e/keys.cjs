@@ -1,7 +1,7 @@
 // One key table for every app and client, and a new document with nothing to undo (UX-33, UX-35, UX-36; D360-D362),
 // in a real browser against the one server of all three apps on 8765 (D430; `?app=` names the app; see docs/web.md, Tests):
 //   node e2e/keys.cjs        (COMPUTES, COMPOSES, CREATES are the three addresses)
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
 const COMPUTES = process.env.COMPUTES ?? 'http://127.0.0.1:8765/?app=computes'
@@ -17,7 +17,6 @@ async function create(browser, url) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', 'ann')
   await page.fill('input[name=password]', 'Ann has a password 1')
-  await chooseKind(page)
   await page.click('text=Create document')
   await page.waitForSelector('[data-testid=recovery-key]')
   await page.check('.modal input[type=checkbox]')

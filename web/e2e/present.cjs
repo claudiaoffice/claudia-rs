@@ -3,7 +3,7 @@
 // presentation server first:
 //   uv run python scripts/start.py creates --no-browser      (URL defaults to http://127.0.0.1:8765/?app=creates; CI passes URL=)
 // CLAUDIA_E2E_BROWSER=firefox runs it in Firefox (the owner's main browser); CLAUDIA_CHROMIUM=/path/to/chrome uses a browser that is installed.
-const { launch, chooseKind } = require('./browser.cjs')
+const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
 const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
@@ -56,7 +56,6 @@ async function planTime(page, typed) {
     await page.fill('input[name=document]', DOC)
     await page.fill('input[name=user]', 'ann')
     await page.fill('input[name=password]', 'Ann has a password 1')
-    await chooseKind(page)
     await page.click('text=Create document')
     await page.waitForSelector('[data-testid=recovery-key]')
     await page.check('.modal input[type=checkbox]')
