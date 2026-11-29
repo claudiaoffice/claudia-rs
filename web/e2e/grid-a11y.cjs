@@ -1,17 +1,17 @@
 // The computes grid, as a screen reader meets it (UX-02, BITV 4.1.2): its structure in ARIA, the name of the cell the
 // focus is on, what is said of a range, and axe-core's verdict on the whole workspace page. Then the landmarks of the
 // document page of each app (UX-32): one `main`, and nothing outside a landmark, in composes and creates as well.
-//   uv run python scripts/start.py --app computes --port 8765 --no-browser --rebuild --dir /tmp/claudia-axe
+//   uv run python scripts/start.py --no-browser --rebuild      (the one server of all three apps, D430)
 //   node e2e/grid-a11y.cjs        (CLAUDIA_CHROMIUM=/path/to/chrome when playwright's own chromium is not installed)
-//   (COMPOSES and CREATES are the addresses of a composes and a creates server, 8766 and 8767 by default)
+//   (URL, COMPOSES and CREATES are the addresses of the three apps on that server: ?app=computes, ?app=composes, ?app=creates)
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
-const COMPOSES = process.env.COMPOSES ?? 'http://127.0.0.1:8766/'
-const CREATES = process.env.CREATES ?? 'http://127.0.0.1:8767/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
+const COMPOSES = process.env.COMPOSES ?? 'http://127.0.0.1:8765/?app=composes'
+const CREATES = process.env.CREATES ?? 'http://127.0.0.1:8765/?app=creates'
 const DOC = `axe-${Date.now() % 100000}`
 const AXE = fs.readFileSync(path.join(__dirname, '..', 'node_modules', 'axe-core', 'axe.min.js'), 'utf8')
 const log = (...a) => console.log(...a)

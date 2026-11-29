@@ -2,7 +2,7 @@
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `demo-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann-has-a-Password-1']
@@ -183,8 +183,10 @@ async function menu(page, title, ...path) {
     const note = (await ann.locator('.toast').count()) ? await ann.locator('.toast').textContent() : ''
     log('ann undo ->', note || '(worked)')
 
-    // ---- a checkpoint
+    // ---- a checkpoint: Ctrl+S is File ▸ Save Checkpoint… (the menu workbook), which asks for a name first
     await ann.keyboard.press('Control+s')
+    await ann.waitForSelector('.modal:has-text("Save new checkpoint")')
+    await ann.click('.modal button:has-text("Save")')
     await waitFor(ann, () => document.querySelector('.mark'), null, 'checkpoint marker')
     log('checkpoint:', (await ann.locator('.mark').first().textContent()).trim())
 

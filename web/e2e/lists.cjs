@@ -1,9 +1,9 @@
-// Lists in a text (E9.21), in real browser windows with two people (server: --model claudia_composes:TextModel).
+// Lists in a text (E9.21), in real browser windows with two people (server: the one of all three apps, URL names composes).
 // CLAUDIA_E2E_BROWSER=firefox runs it in Firefox (the owner's main browser); CLAUDIA_CHROMIUM=/path/to/chrome uses a browser that is installed.
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8766/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `lists-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
