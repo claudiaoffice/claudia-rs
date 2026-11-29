@@ -65,7 +65,7 @@ describe('who may pick what (D727)', () => {
     expect(mayRedactEntry(step(1, 'bob'), ana)).toBe(true)
     expect(mayRedactEntry(step(1, 'Bob'), bob)).toBe(true)
     expect(mayRedactEntry(step(1, 'ana'), bob)).toBe(false)
-    expect(mayRedactEntry(step(1, 'ai'), bob)).toBe(false) // what the AI did for her is the AI's step
+    expect(mayRedactEntry(step(1, 'ai'), bob)).toBe(false) // what the ai did for her is the ai's step
     expect(mayRedactEntry(step(1, 'bob'), cy)).toBe(false)
   })
   it('offers nothing for a record or a step that is redacted already', () => {

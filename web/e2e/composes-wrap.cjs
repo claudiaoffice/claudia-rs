@@ -1,8 +1,8 @@
-// Text goes round a text box in the flowing editor (CODE-64, D1068), and the one key goes round the wrap modes (D1064), in a real browser (server: --model claudia_composes:TextModel).
+// Text goes round a text box in the flowing editor (CODE-64, D1068), and the one key goes round the wrap modes (D1064), in a real browser (server: the one of all three apps, URL names composes).
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8766/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `essay-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
@@ -93,7 +93,7 @@ const objectIds = (page) => page.$$eval('[data-object]', (els) => els.map((e) =>
     await ann.keyboard.press('Control+Home')
 
     // ---- a text box goes into the text above and below the words, as D1061 has it
-    await menu(ann, 'Edit', 'Text Box')
+    await menu(ann, 'Insert', 'Text Box')
     await ann.waitForSelector('[data-testid=object-layer] [data-object]')
     const [box] = await objectIds(ann)
     assert.ok(box, 'a text box was made')
@@ -147,14 +147,14 @@ const objectIds = (page) => page.$$eval('[data-object]', (els) => els.map((e) =>
     )
     await ann.locator('[data-testid=text] [data-paragraph]').nth(1).click()
     await ann.keyboard.press('Home')
-    await menu(ann, 'Edit', 'Image')
+    await menu(ann, 'Insert', 'Image')
     await ann.setInputFiles('.modal input[type=file]', { name: 'dot.png', mimeType: 'image/png', buffer: png })
     await ann.fill('.modal .field input', 'A small picture')
     await ann.click('.modal button[type=submit]')
     await ann.waitForFunction(() => document.querySelectorAll('[data-testid=object-layer] [data-object]').length === 2)
     await ann.locator('[data-testid=text] [data-paragraph]').nth(2).click()
     await ann.keyboard.press('Home')
-    await menu(ann, 'Edit', 'Rectangle')
+    await menu(ann, 'Insert', 'Shape', 'Rectangle')
     await ann.waitForFunction(() => document.querySelectorAll('[data-testid=object-layer] [data-object]').length === 3)
     await ann.waitForTimeout(800)
     const all = await objectIds(ann)

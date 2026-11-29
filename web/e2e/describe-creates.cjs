@@ -1,11 +1,11 @@
 // Alt text and the decorative mark on a slide's picture (BITV 1.1.1): inserted decorative, then described from the
 // object's context menu, then back to decorative with Ctrl+Alt+D.
-//   uv run python -m claudia_server --no-tls --model claudia_creates:SlideModel --port 8767 --web web/.output/public --dir /tmp/claudia-axe2
+//   uv run python -m claudia_server --no-tls --port 8765 --web web/.output/public --dir /tmp/claudia-axe2
 //   node e2e/describe-creates.cjs        (CLAUDIA_CHROMIUM=/path/to/chrome when playwright's own chromium is not installed)
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8767/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
 const DOC = `alt-slides-${Date.now() % 100000}`
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
 
@@ -28,7 +28,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     await page.waitForSelector('[data-testid=slide]')
     await page.waitForFunction(() => document.querySelector('.health.open'))
 
-    await page.getByRole('menuitem', { name: 'Edit' }).click()
+    await page.getByRole('menuitem', { name: 'Insert' }).click()
     await page.getByRole('menuitem', { name: 'Image…' }).click()
     await page.setInputFiles('.modal input[type=file]', { name: 'dot.png', mimeType: 'image/png', buffer: PNG })
     await page.waitForSelector('.modal .preview img')

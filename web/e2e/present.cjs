@@ -1,12 +1,12 @@
 // Presenter mode, in a real browser (E10.2): notes and a planned time per slide, the show with its audience view,
 // presenter view, overview and blank screen, and the keys that start it (F5 and the Mac-safe chord). Start a
 // presentation server first:
-//   uv run python scripts/start.py creates --no-browser      (URL defaults to http://127.0.0.1:8765/; CI passes URL=)
+//   uv run python scripts/start.py creates --no-browser      (URL defaults to http://127.0.0.1:8765/?app=creates; CI passes URL=)
 // CLAUDIA_E2E_BROWSER=firefox runs it in Firefox (the owner's main browser); CLAUDIA_CHROMIUM=/path/to/chrome uses a browser that is installed.
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `deck-show-${Date.now() % 100000}`
 const log = (...a) => console.log(...a)
@@ -156,10 +156,11 @@ async function planTime(page, typed) {
     await show(page).waitFor({ state: 'detached' })
     log('F5, Shift+F5 and Ctrl+Alt+P (the chord a Mac keyboard can send) all start the show')
 
-    // ---- the View menu names the keys and starts it too
-    await page.click('.menus .title:text-is("View")')
-    assert.match(await page.locator('.menus .drop [role^=menuitem]:has-text("Present from the first slide")').innerText(), /F5/)
-    await page.click('.menus .drop [role^=menuitem]:has-text("Present from this slide")')
+    // ---- Tools ▸ Present names the keys and starts it too
+    await page.click('.menus .title:text-is("Tools")')
+    await page.hover('.menus .drop [role=menuitem]:has-text("Present")')
+    assert.match(await page.locator('.menus .drop.sub [role^=menuitem]:has-text("From Beginning")').innerText(), /F5/)
+    await page.click('.menus .drop.sub [role^=menuitem]:has-text("From Slide")')
     await show(page).waitFor()
     await page.keyboard.press('Escape')
     await show(page).waitFor({ state: 'detached' })

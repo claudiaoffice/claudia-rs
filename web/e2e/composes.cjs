@@ -1,8 +1,8 @@
-// Two people and the assistant in one text, in two real browser windows (server: --model claudia_composes:TextModel).
+// Two people and the ai in one text, in two real browser windows (server: the one of all three apps, URL names composes).
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8766/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `essay-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
@@ -132,7 +132,7 @@ async function menu(page, title, ...path) {
     assert.ok(writers.includes('written by ann') && writers.includes('written by ben'), writers.join(' | '))
     log('authorship shown:', writers.join(', '))
 
-    // ---- the assistant suggests, nothing is written until a person accepts
+    // ---- the ai suggests, nothing is written until a person accepts
     const input = ann.locator('.write [role=combobox]').first() // the chat box is a combobox of words and chips (E5.20)
     await input.fill('@ai review this text')
     await input.press('Enter')
@@ -147,7 +147,7 @@ async function menu(page, title, ...path) {
     await waitFor(ben, () => new Set([...document.querySelectorAll('[data-testid=text] [data-sug]')].map((m) => m.dataset.sug)).size >= 3, null, 'the suggestions on ben\'s screen')
     assert.match(await ann.locator('[data-testid=open-suggestions]').innerText(), /^3 suggestions/)
     assert.equal(await ann.locator('[data-testid=suggestions]').count(), 0, 'no suggestion list above the panel tabs any more')
-    log('assistant made suggestions; the text is untouched')
+    log('ai made suggestions; the text is untouched')
     await ann.screenshot({ path: `${SHOTS}/c2-suggestions.png` })
 
     // ben accepts the spelling fix, ann rejects "utilize"

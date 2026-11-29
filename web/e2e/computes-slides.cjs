@@ -3,7 +3,7 @@
 // and File ▸ Print… prints the slide shown as one landscape page and the whole workbook with the slide between the sheets.
 // The slide here holds a text box only, which no step of the UI makes (a slide comes with a chart, D1475; the chart's own
 // steps are the bound scenarios of slides.feature), so the workbook comes in as a Claudia export made here with the
-// slide in it (D1272). Run against a computes server: URL=http://127.0.0.1:8765/ npm run e2e:computes-slides
+// slide in it (D1272). Run against a computes server: URL='http://127.0.0.1:8765/?app=computes' npm run e2e:computes-slides
 const { launch } = require('./browser.cjs')
 const { execFileSync } = require('node:child_process')
 const assert = require('node:assert/strict')
@@ -12,7 +12,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 const ROOT = path.resolve(__dirname, '../..')
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `slides-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
