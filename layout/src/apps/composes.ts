@@ -9,7 +9,7 @@
  * @module
  */
 import { DEFAULT_STYLE } from '../styles.generated'
-import { layoutParagraph, type ParagraphOptions } from '../text/paragraph'
+import { layoutParagraph, type ParagraphLayout, type ParagraphOptions } from '../text/paragraph'
 import { DOT_EM, DOT_STEP_EM, LEADER_GAP_EM } from '../text/leader'
 import { itemGeometry, type ListItemRef, type ListRef, MARKER_GAP_EM, markerCss, type SchemeGeometry } from '../text/list-geometry'
 import type { Hyphenator } from '../text/hyphenate'
@@ -263,8 +263,8 @@ interface Standing {
 /** Where a paragraph's first line would stand: a page (from 0) and a top in that page's content box. */
 type Start = { page: number; top: number }
 
-/** How often text beside objects is laid out again before it is taken as it is: the first pass places the paragraphs
- *  by the rows of the text without them, and every later one by where the paragraphs then stand. */
+/** How often text beside objects is laid out again, after each object is placed, before it is taken as it is: the
+ *  first pass places the paragraphs by the rows of the text as it stood, and every later one by where they then stand. */
 const MAX_WRAP_PASSES = 6
 
 /** composes' default style: what a paragraph with a style the text does not have is drawn in. */
@@ -323,8 +323,8 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
   let wantsHyphens = false
   const lists = doc.lists ?? []
   const schemes = doc.schemes ?? []
-  /** The objects text gives way to, where the text without them put them (D1061). */
-  let wrapping: { o: TextObject; at: Standing }[] = []
+  /** The objects text gives way to, each where the text with the ones before it in place put it (D1061, D1703). */
+  const wrapping: { o: TextObject; at: Standing }[] = []
   const gapOf = (o: TextObject): number => px(o.anchor.gap ?? DEFAULT_GAP)
   /** The bands the objects of a page keep free, in the coordinates of a paragraph whose content box starts at
    *  (`left`, `top`) of the page. */
@@ -354,6 +354,13 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
         }
         return laid
       })
+  /** The layouts of the paragraphs no object reaches, by id and words. */
+  const unwrapped = new Map<string, ParagraphLayout>()
+  /** The layouts of the paragraphs objects reach, by id and words: where each started, and how many objects stood on
+   *  each page whose room it read. */
+  const wrapped = new Map<string, { start: Start; read: readonly [number, number][]; layout: ParagraphLayout; rows: Rows }>()
+  /** How many objects the text gives way to stand on a page. */
+  const placedOn = (page: number): number => wrapping.reduce((n, { at }) => n + (at.page === page ? 1 : 0), 0)
   const build = (known: ReadonlyMap<string, number> | null, around: ReadonlyMap<number, Start> | null = null) => {
     const origins: Origin[] = []
     const rows = new Map<number, Rows>()
@@ -402,24 +409,45 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
           ? markerOf(sheet, b.style, b.label.marker, r.style.indentLeft, item.left, item.step, em)
           : headingNumberOf(sheet, r.style, b.label.marker, em)
       const words = withPages(b, known)
-      const options: ParagraphOptions = start
-        ? {
-            hyphenator,
-            slots: (widest) => {
-              const made = new Rows({
-                start,
-                lineHeight: style.lineHeight,
-                pageHeight: box.h,
-                column: { left: 0, right: width },
-                exclusions: (page) => exclusionsOn(page, box.x + inset.left, box.y),
-                minWidth: Math.max(Math.round(MIN_SLOT_EM * em), Math.min(widest, Math.floor(width / 2))),
-              })
-              rows.set(flowIndex, made)
-              return made
+      const key = `${b.id}\u0000${words}`
+      if (!start) {
+        // no object reaches it: laid out once and kept, however often the text round the objects is laid out again
+        let laid = unwrapped.get(key)
+        if (!laid) unwrapped.set(key, (laid = layoutParagraph(fonts, style, words, width, paragraphOptions)))
+        return [{ id: b.id, layout: laid, decoration: r.decoration, ...(marker ? { marker } : {}) }]
+      }
+      // one that objects reach is laid out again only when it starts elsewhere, or an object was placed on a page it
+      // read the room on: placing an object leaves the paragraphs on the other pages as they were
+      const kept = wrapped.get(key)
+      if (kept && kept.start.page === start.page && kept.start.top === start.top && kept.read.every(([page, n]) => placedOn(page) === n)) {
+        rows.set(flowIndex, kept.rows)
+        return [{ id: b.id, layout: kept.layout, decoration: r.decoration, ...(marker ? { marker } : {}) }]
+      }
+      const read: [number, number][] = []
+      let made: Rows | null = null
+      const options: ParagraphOptions = {
+        hyphenator,
+        slots: (widest) => {
+          made = new Rows({
+            start,
+            lineHeight: style.lineHeight,
+            pageHeight: box.h,
+            column: { left: 0, right: width },
+            exclusions: (page) => {
+              read.push([page, placedOn(page)])
+              return exclusionsOn(page, box.x + inset.left, box.y)
             },
-          }
-        : paragraphOptions
-      return [{ id: b.id, layout: layoutParagraph(fonts, style, words, width, options), decoration: r.decoration, ...(marker ? { marker } : {}) }]
+            minWidth: Math.max(Math.round(MIN_SLOT_EM * em), Math.min(widest, Math.floor(width / 2))),
+          })
+          return made
+        },
+      }
+      const layout = layoutParagraph(fonts, style, words, width, options)
+      if (made) {
+        rows.set(flowIndex, made)
+        wrapped.set(key, { start, read, layout, rows: made })
+      }
+      return [{ id: b.id, layout, decoration: r.decoration, ...(marker ? { marker } : {}) }]
     }
     const blocks: FlowItem[] = doc.paragraphs.flatMap((b, index): FlowItem[] => withTables(b, index, paragraphsOf(b, index)))
     return { blocks, origins, rows }
@@ -456,11 +484,8 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
     const y = Math.max(box.y, Math.min(spot.top + px(o.anchor.dy ?? 0), geometry.height - geometry.margin.bottom - h))
     return { page: spot.page, x, y, w, h }
   }
-  wrapping = (doc.objects ?? []).filter((o) => o.kind !== 'table' && takesRoom(o)).flatMap((o) => {
-    const at = standing(o, { flow, blocks: built.blocks })
-    return at ? [{ o, at }] : []
-  })
-  if (wrapping.length) {
+  const takers = (doc.objects ?? []).filter((o) => o.kind !== 'table' && takesRoom(o))
+  if (takers.length) {
     /** The paragraph a line stands in: a placed line belongs to a paragraph, never to a table. */
     const paragraphAt = (index: number): FlowBlock => built.blocks[index] as FlowBlock
     /** The paragraphs the objects may reach, with where each starts (before a row was pushed down), by flow block. */
@@ -491,17 +516,36 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
       }
       return true
     }
-    let from = reached()
-    let settled = from.size === 0
-    for (let pass = 0; !settled && pass < MAX_WRAP_PASSES; pass++) {
-      const using = referring ? pageOf : null
-      built = build(using, from)
-      flow = paginate(built.blocks, geometry)
-      starts = startsOf(flow, built.blocks)
-      pageOf = pagesOf(starts, built.origins, doc.paragraphs)
-      const next = reached()
-      settled = next.size === from.size && [...next].every(([i, at]) => from.get(i)?.page === at.page && from.get(i)?.top === at.top) && agree() && (!using || [...wanted].every((t) => using.get(t) === pageOf.get(t)))
-      from = next
+    /** What `built` was laid out with: the paragraphs the objects reach, and the pages its page references read. */
+    let around = new Map<number, Start>()
+    let using: ReadonlyMap<string, number> | null = known
+    /** The text laid out again round the objects placed so far until the paragraphs stay where they are, at most
+     *  `MAX_WRAP_PASSES` times; whether they did. */
+    const settle = (): boolean => {
+      for (let pass = 0; ; pass++) {
+        const next = reached()
+        const same = next.size === around.size && [...next].every(([i, at]) => around.get(i)?.page === at.page && around.get(i)?.top === at.top)
+        if (same && agree() && (!referring || [...wanted].every((t) => using?.get(t) === pageOf.get(t)))) return true
+        if (pass === MAX_WRAP_PASSES) return false
+        around = next
+        using = referring ? pageOf : null
+        built = build(using, around)
+        flow = paginate(built.blocks, geometry)
+        starts = startsOf(flow, built.blocks)
+        pageOf = pagesOf(starts, built.origins, doc.paragraphs)
+      }
+    }
+    // one after the other, in the order of their characters (D1703): each where the text with the ones before it in
+    // place puts its character; its own wrap never moves it
+    const order = new Map(doc.paragraphs.map((b, i) => [b.id, i]))
+    const textOrder = (a: TextObject, b: TextObject) =>
+      (order.get(a.anchor.holder) ?? Infinity) - (order.get(b.anchor.holder) ?? Infinity) || a.anchor.offset - b.anchor.offset || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    let settled = true
+    for (const o of [...takers].sort(textOrder)) {
+      const at = standing(o, { flow, blocks: built.blocks })
+      if (!at) continue
+      wrapping.push({ o, at })
+      settled = settle() && settled
     }
     if (!settled) notes.push({ kind: 'wrap', reason: 'the text round the objects did not settle in six passes; a line may be a page off' })
   }

@@ -133,6 +133,21 @@ describe('text flowing around a floating object (D1061)', () => {
       }
     }
   })
+  it('places each object where the text with the objects before it puts its character, as the editor does (CODE-116, D1703)', () => {
+    // a box taller than a paragraph in each of the paragraphs 2 to 5, at their start, the words going above and below:
+    // each paragraph goes on below the box before, so each box stands below the one before it, never in one heap after
+    // the first paragraph
+    const boxes = [2, 3, 4, 5].map((n) => ({ ...picture('above-below'), id: `o${n}`, w: 180, h: 120, anchor: { kind: 'paragraph', holder: `b${n}`, offset: 0, dx: 0, dy: 0, wrap: 'above-below', gap: 8 } }) as TextObject)
+    const out = layoutText({ ...doc(boxes, 6), paragraphs: Array.from({ length: 6 }, (_, i) => ({ id: `b${i + 1}`, style: 'body', text: para(1) })) }, fonts, resolver, GERMAN)
+    expect(out.notes).toEqual([])
+    const rects = out.list.pages[0]!.items.flatMap((i) => (i.kind === 'group' && i.clip ? [i.clip] : []))
+    expect(rects).toHaveLength(4)
+    for (let k = 1; k < rects.length; k++) expect(rects[k]!.y).toBeGreaterThanOrEqual(rects[k - 1]!.y + rects[k - 1]!.h + MPT8)
+    // and no word between two of them: the words of paragraph n are below box n
+    const text = split(out.list.pages[0]!.items).text
+    for (const o of rects) expect(text.filter((r) => r.y > o.y - MPT8 && r.y - 1 < o.y + o.h + MPT8)).toEqual([])
+  })
+
   it('settles with several objects of every kind over many pages, and puts no word inside any of them', () => {
     const at = (id: string, paragraph: string, wrap: Wrap, dx: number, dy: number, w = 180, h = 120): TextObject =>
       ({ ...picture(wrap), id, w, h, anchor: { kind: 'paragraph', holder: paragraph, offset: 0, dx, dy, wrap, gap: 8 } }) as TextObject
