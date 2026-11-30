@@ -7,6 +7,9 @@ has no switch for it.
 * ``fail journal``: the next sync of a document's journal fails, once (the file is emptied then);
 * ``slow <seconds>``: every sync takes that long first;
 * anything else, or no file: syncs as usual.
+
+**Linux only:** a journal is told from other files by the name ``/proc/self/fd/<fd>`` links to; elsewhere no sync is
+taken for a journal's, so ``fail journal`` never fails (the scenario that uses it then fails, it does not pass wrongly).
 """
 
 import os
