@@ -2,14 +2,14 @@
 // says of each file, which files may go where, where they go when nobody chose, when the administrator's sign-in is
 // asked, and the licence note a font gets on the server. Pure: AddFontDialog.vue and MoveFontDialog.vue only draw it.
 // Nothing here decides who may add to the server: the server does, by the sign-in it is sent (D151, D153).
-import { megabytes, problemWords, type KeepProblem } from './fonts-in-document'
+import { megabytes, problemWords, type KeepLimits, type KeepProblem } from './fonts-in-document'
 import { translate as t } from './i18n'
-
-/** The largest file a document keeps (`claudia_core.MAX_KEPT_FONT_BYTES`): a larger one is refused before it is sent. */
-export const MAX_FONT_FILE_BYTES = 8 * 1024 * 1024
 
 /** Why a file cannot be kept for the font of the line: the document's reasons, or a font of another family. */
 export type CheckProblem = Exclude<KeepProblem, 'subsetted'> | 'other-family'
+
+/** Where the files go: kept in the document, or added to the server. */
+export type Destination = 'document' | 'server'
 
 /** What `check_font_file` answers for one file. */
 export interface FontFileCheck {
@@ -24,15 +24,15 @@ export interface FontFileCheck {
   /** What its maker allows: `installable`, `editable`, `preview-and-print` or `restricted`. */
   embedding: string | null
   problem: CheckProblem | null
+  /** Where the server says it may go (a file the document has no room for may still go to the server, D1057). */
+  may_go_to: Destination[]
 }
 
-/** Where the files go: kept in the document, or added to the server. */
-export type Destination = 'document' | 'server'
-
-/** The line of a file too large to keep, said without sending it (the server refuses it as well). */
-export function localCheck(name: string, size: number): FontFileCheck | null {
-  if (size <= MAX_FONT_FILE_BYTES) return null
-  return { sha256: '', name, size, family: null, style: null, weight: null, italic: null, outlines: null, embedding: null, problem: 'too-large' }
+/** The line of a file larger than the server lets a document keep (`limits.font`), said without sending it (the
+ *  server refuses it as well). */
+export function localCheck(name: string, size: number, limits: KeepLimits): FontFileCheck | null {
+  if (size <= limits.font) return null
+  return { sha256: '', name, size, family: null, style: null, weight: null, italic: null, outlines: null, embedding: null, problem: 'too-large', may_go_to: [] }
 }
 
 /** "Segoe UI · Regular · TrueType · 0.9 MB": what the file is, as far as it could be read. */
@@ -41,8 +41,8 @@ export function fileDescription(line: FontFileCheck): string {
   return [line.family, line.style, outlines, megabytes(line.size)].filter(Boolean).join(' · ')
 }
 
-/** Whether a file may be kept, in words with a sign, and the way on for one that may not. */
-export function checkVerdict(line: FontFileCheck, family: string): { ok: boolean; words: string; why: string } {
+/** Whether a file may be kept, in words with a sign, and the way on for one that may not; `limits` are the server's. */
+export function checkVerdict(line: FontFileCheck, family: string, limits: KeepLimits): { ok: boolean; words: string; why: string } {
   switch (line.problem) {
     case null:
       return { ok: true, words: t('✓ may be kept (embedding: {rights})', { rights: line.embedding ?? '' }), why: '' }
@@ -58,32 +58,31 @@ export function checkVerdict(line: FontFileCheck, family: string): { ok: boolean
     case 'forbids-embedding':
       return {
         ok: false,
-        words: `✗ ${problemWords(line.problem)}`,
+        words: `✗ ${problemWords(line.problem, limits)}`,
         why: t('Its maker forbids putting it into documents, so neither this document nor the server can use it. {family} stays as it is.', { family }),
       }
     case 'preview-and-print':
       return {
         ok: false,
-        words: `✗ ${problemWords(line.problem)}`,
+        words: `✗ ${problemWords(line.problem, limits)}`,
         why: t('Its licence allows preview and print only, so neither this document nor the server can use it. {family} stays as it is.', { family }),
       }
     case 'document-full':
-      return { ok: false, words: `✗ ${problemWords(line.problem)}`, why: t('It can still be added to the server.') }
+      return { ok: false, words: `✗ ${problemWords(line.problem, limits)}`, why: t('It can still be added to the server.') }
     default:
-      return { ok: false, words: `✗ ${problemWords(line.problem)}`, why: '' }
+      return { ok: false, words: `✗ ${problemWords(line.problem, limits)}`, why: '' }
   }
 }
 
-/** The files that go when Add font is pressed, by hash: those that may be kept; for the server also those the document
- *  has no room for. The server checks them again and adds nothing unless all of them pass. */
+/** The files that go when Add font is pressed, by hash: those the server said may go there. The server checks them
+ *  again and adds nothing unless all of them pass. */
 export function addable(lines: FontFileCheck[], destination: Destination): string[] {
-  const passes = (line: FontFileCheck) => line.problem === null || (destination === 'server' && line.problem === 'document-full')
-  return lines.filter(passes).map((line) => line.sha256)
+  return lines.filter((line) => line.may_go_to.includes(destination)).map((line) => line.sha256)
 }
 
 /** What the document would keep of the checked files, for "kept inside it (1.8 MB)". */
 export function keptSize(lines: FontFileCheck[]): string {
-  return megabytes(lines.filter((line) => line.problem === null).reduce((sum, line) => sum + line.size, 0))
+  return megabytes(lines.filter((line) => line.may_go_to.includes('document')).reduce((sum, line) => sum + line.size, 0))
 }
 
 /** Where the files go when nobody chose: to the server only for a tab that is signed in to its settings (D153). */

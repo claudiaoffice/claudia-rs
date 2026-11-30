@@ -15,7 +15,7 @@ import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
 import type { Thing } from './chat-references'
 import type { FontFileCheck } from './add-font'
-import type { FontsInDocument } from './fonts-in-document'
+import { NOTHING_CHECKED, type FontsInDocument } from './fonts-in-document'
 import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
 import { browserFaces } from './font-faces'
 import type { ThingDetails } from './name-and-describe'
@@ -1023,7 +1023,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     try {
       return await this.need().request<FontsInDocument>('fonts_in_document')
     } catch {
-      return { checked: false, fonts: [], keep_server: { on: false, cost: 0 } }
+      return NOTHING_CHECKED
     }
   }
 

@@ -4,11 +4,12 @@
 // close it is; a name that is not here may be typed (the font is then missing). One step in the history.
 import { computed, onMounted, ref } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
-import { replaceChoices, type FontRow } from '~/lib/fonts-in-document'
+import { replaceChoices, serverFamilies as listedOn, type FontRow } from '~/lib/fonts-in-document'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
-const props = defineProps<{ session: BaseSession; replacing: FontRow; rows: FontRow[]; server: string }>()
+/** `origin`: the document's server, whose fonts are offered (`server` is its name in words). */
+const props = defineProps<{ session: BaseSession; replacing: FontRow; rows: FontRow[]; server: string; origin: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const serverFamilies = ref<string[]>([])
@@ -16,13 +17,7 @@ const typed = ref('')
 const picked = ref<string | null>(null)
 
 onMounted(async () => {
-  try {
-    const answer = await fetch('/api/fonts', { credentials: 'same-origin' })
-    const listing = answer.ok ? ((await answer.json()) as { fonts?: { family: string }[] }) : {}
-    serverFamilies.value = (listing.fonts ?? []).map((f) => f.family)
-  } catch {
-    serverFamilies.value = [] // a typed name still works
-  }
+  serverFamilies.value = await listedOn(props.origin)
 })
 
 const choices = computed(() => {

@@ -9,13 +9,13 @@ import AdminSignIn from './AdminSignIn.vue'
 import { addable, canSignInHere, checkVerdict, defaultDestination, fileDescription, keptSize, licenceNote, localCheck, type Destination, type FontFileCheck } from '~/lib/add-font'
 import { useAdminSession } from '~/lib/admin-session'
 import type { BaseSession } from '~/lib/base-session'
-import type { FontRow } from '~/lib/fonts-in-document'
+import type { FontRow, KeepLimits } from '~/lib/fonts-in-document'
 import { useI18n } from '~/lib/i18n'
 import { chooseLocalFile } from '~/lib/local-files'
 import { toBase64 } from '~/lib/shell-bridge'
 
 const { t } = useI18n()
-const props = defineProps<{ session: BaseSession; row: FontRow; server: string }>()
+const props = defineProps<{ session: BaseSession; row: FontRow; server: string; limits: KeepLimits }>()
 const emit = defineEmits<{ close: [] }>()
 
 const admin = useAdminSession()
@@ -50,7 +50,7 @@ async function take(chosen: File[]) {
   busy.value = true
   try {
     for (const file of chosen) {
-      const line = localCheck(file.name, file.size) ?? (await props.session.checkFontFile(family.value, file.name, toBase64(new Uint8Array(await file.arrayBuffer()))))
+      const line = localCheck(file.name, file.size, props.limits) ?? (await props.session.checkFontFile(family.value, file.name, toBase64(new Uint8Array(await file.arrayBuffer()))))
       if (line) lines.value = [...lines.value.filter((l) => !l.sha256 || l.sha256 !== line.sha256), line]
     }
   } finally {
@@ -92,13 +92,13 @@ async function add() {
         <p v-if="busy" class="muted">{{ t('Checking the files…') }}</p>
       </div>
       <ul v-if="lines.length" class="checks" :aria-label="t('The files, checked')" data-testid="add-font-lines">
-        <li v-for="line in lines" :key="line.sha256 || line.name" class="check" :class="{ bad: !checkVerdict(line, family).ok }" :data-file="line.name">
+        <li v-for="line in lines" :key="line.sha256 || line.name" class="check" :class="{ bad: !checkVerdict(line, family, limits).ok }" :data-file="line.name">
           <div class="head">
             <span class="file">{{ line.name }}</span>
-            <span class="verdict" data-testid="add-font-verdict">{{ checkVerdict(line, family).words }}</span>
+            <span class="verdict" data-testid="add-font-verdict">{{ checkVerdict(line, family, limits).words }}</span>
           </div>
           <div class="description" data-testid="add-font-description">{{ fileDescription(line) }}</div>
-          <div v-if="checkVerdict(line, family).why" class="why">{{ checkVerdict(line, family).why }}</div>
+          <div v-if="checkVerdict(line, family, limits).why" class="why">{{ checkVerdict(line, family, limits).why }}</div>
         </li>
       </ul>
 

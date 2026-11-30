@@ -26,15 +26,19 @@ function line(name: string, more: Partial<FontFileCheck> = {}): FontFileCheck {
     outlines: 'truetype',
     embedding: 'editable',
     problem: null,
+    may_go_to: ['document', 'server'],
     ...more,
   }
 }
 
 const REGULAR = line('SegoeUI.ttf')
 const BOLD = line('SegoeUI-Bold.ttf', { style: 'Bold', weight: 700 })
-const LIGHT = line('SegoeUI-Light.ttf', { style: 'Light', embedding: 'restricted', problem: 'forbids-embedding' })
-const ARIAL = line('Arial.ttf', { family: 'Arial', problem: 'other-family' })
-const FULL = line('SegoeUI-Semibold.ttf', { style: 'Semibold', problem: 'document-full' })
+const LIGHT = line('SegoeUI-Light.ttf', { style: 'Light', embedding: 'restricted', problem: 'forbids-embedding', may_go_to: [] })
+const ARIAL = line('Arial.ttf', { family: 'Arial', problem: 'other-family', may_go_to: [] })
+const FULL = line('SegoeUI-Semibold.ttf', { style: 'Semibold', problem: 'document-full', may_go_to: ['server'] })
+/** What a server limits its documents to (it sends them; not the shipped ones, so a hard-coded number shows). */
+const LIMITS = { font: 4 * 1024 * 1024, document: 16 * 1024 * 1024 }
+const verdict = (l: FontFileCheck, family: string) => checkVerdict(l, family, LIMITS)
 
 describe('the check, one line per file', () => {
   it('says the family, the style, the kind of outlines and the size', () => {
@@ -46,35 +50,41 @@ describe('the check, one line per file', () => {
   })
 
   it('says whether it may be kept, with what its maker allows', () => {
-    expect(checkVerdict(REGULAR, 'Segoe UI')).toEqual({ ok: true, words: '✓ may be kept (embedding: editable)', why: '' })
+    expect(verdict(REGULAR, 'Segoe UI')).toEqual({ ok: true, words: '✓ may be kept (embedding: editable)', why: '' })
   })
 
   it('names a file it refuses with its reason in words, and the way on', () => {
-    expect(checkVerdict(LIGHT, 'Segoe UI').words).toBe('✗ forbids being embedded')
-    expect(checkVerdict(LIGHT, 'Segoe UI').why).toBe('Its maker forbids putting it into documents, so neither this document nor the server can use it. Segoe UI stays as it is.')
-    const arial = checkVerdict(ARIAL, 'Segoe UI')
+    expect(verdict(LIGHT, 'Segoe UI').words).toBe('✗ forbids being embedded')
+    expect(verdict(LIGHT, 'Segoe UI').why).toBe('Its maker forbids putting it into documents, so neither this document nor the server can use it. Segoe UI stays as it is.')
+    const arial = verdict(ARIAL, 'Segoe UI')
     expect(arial.words).toBe('✗ is Arial, not Segoe UI')
     expect(arial.why).toBe('This line asks for Segoe UI. To use Arial for it, choose Replace… instead; that changes the font of the styles that ask for Segoe UI.')
-    expect(checkVerdict(line('a.ttf', { problem: 'preview-and-print', embedding: 'preview-and-print' }), 'Segoe UI')).toEqual({
+    expect(verdict(line('a.ttf', { problem: 'preview-and-print', embedding: 'preview-and-print' }), 'Segoe UI')).toEqual({
       ok: false,
       words: '✗ may only be shown and printed',
       why: 'Its licence allows preview and print only, so neither this document nor the server can use it. Segoe UI stays as it is.',
     })
-    expect(checkVerdict(line('a.ttf', { problem: 'unreadable' }), 'Segoe UI').words).toBe('✗ could not be read')
-    expect(checkVerdict(line('a.ttf', { problem: 'too-large' }), 'Segoe UI').words).toBe('✗ too large to keep')
+    expect(verdict(line('a.ttf', { problem: 'unreadable' }), 'Segoe UI').words).toBe('✗ could not be read')
+    expect(verdict(line('a.ttf', { problem: 'too-large' }), 'Segoe UI').words).toBe('✗ too large to keep')
   })
 
   it('says of a font the document has no room for that it can still go to the server', () => {
-    expect(checkVerdict(FULL, 'Segoe UI')).toEqual({ ok: false, words: '✗ the document keeps 24 MB of fonts already', why: 'It can still be added to the server.' })
+    expect(verdict(FULL, 'Segoe UI')).toEqual({ ok: false, words: '✗ the document keeps 16 MB of fonts already', why: 'It can still be added to the server.' })
   })
 
-  it('refuses a file over 8 MB before it is sent', () => {
-    expect(localCheck('Huge.ttf', 9 * 1024 * 1024)).toMatchObject({ name: 'Huge.ttf', problem: 'too-large', family: null })
-    expect(localCheck('Fine.ttf', 1024)).toBeNull()
+  it('refuses a file over the server’s limit before it is sent', () => {
+    expect(localCheck('Huge.ttf', 5 * 1024 * 1024, LIMITS)).toMatchObject({ name: 'Huge.ttf', problem: 'too-large', family: null, may_go_to: [] })
+    expect(localCheck('Fine.ttf', 4 * 1024 * 1024, LIMITS)).toBeNull()
   })
 })
 
 describe('what is added, and where', () => {
+  it('sends where the server says each file may go, and nothing else', () => {
+    const odd = line('Odd.ttf', { problem: null, may_go_to: ['server'] })
+    expect(addable([odd], 'document')).toEqual([])
+    expect(addable([odd], 'server')).toEqual(['Odd.ttf'])
+  })
+
   it('adds to the document only the files that may be kept, all or nothing being said per file', () => {
     expect(addable([REGULAR, BOLD, LIGHT, ARIAL], 'document')).toEqual(['SegoeUI.ttf', 'SegoeUI-Bold.ttf'])
     expect(addable([LIGHT, ARIAL], 'document')).toEqual([])

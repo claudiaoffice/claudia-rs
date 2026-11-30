@@ -29,42 +29,84 @@ export interface FontRow extends ShownRow {
   stand_in: string | null
   problem: KeepProblem | null
   used_by: FontUse[]
+  /** Whether this server has files of the family (a kept font it lacks says so). */
+  on_server: boolean
   /** A font of a *This server* collection: never kept in the document (D1041). */
   stays_on_server: boolean
   /** For a kept font the file the document was imported from carried: that file's name (Add to server…'s note). */
   came_with: string | null
 }
 
+/** The most a document keeps of fonts, in bytes, as its server says: of one file, and of all together (D1048). */
+export interface KeepLimits {
+  font: number
+  document: number
+}
+
 /** What `fonts_in_document` answers. */
 export interface FontsInDocument {
   checked: boolean
   fonts: FontRow[]
-  /** "Also keep the fonts this server has": whether it is on, and what turning it on would add, in bytes. */
-  keep_server: { on: boolean; cost: number }
+  /** "Also keep the fonts this server has": whether it is on, what turning it on would add, and what the document
+   *  keeps of the fonts its styles ask for, in bytes. */
+  keep_server: { on: boolean; cost: number; kept: number }
+  /** The file the document was imported from, or `null`. */
+  imported_from: string | null
+  limits: KeepLimits
 }
+
+/** The answer when the server says nothing (an older one, or a failure): no rows, so no limit is ever said. */
+export const NOTHING_CHECKED: FontsInDocument = { checked: false, fonts: [], keep_server: { on: false, cost: 0, kept: 0 }, imported_from: null, limits: { font: 0, document: 0 } }
 
 /** What a person can do on a row: Replace… a missing font, Use this version of another one, Add font… for a font that is
  *  not here, Add to server… for one the document keeps (slice k). */
 export type RowAction = 'replace' | 'use-this-version' | 'add-font' | 'add-to-server'
 
-/** The sign and the word of a status. */
-export function statusOf(status: FontStatus): { sign: string; words: string } {
-  switch (status) {
-    case 'as-written':
-      return { sign: '✓', words: t('As written') }
-    case 'kept':
-      return { sign: '✓', words: t('Kept') }
-    case 'other-version':
-      return { sign: '≠', words: t('Other version') }
-    case 'stand-in':
-      return { sign: '≈', words: t('Stand-in') }
-    case 'missing':
-      return { sign: '✗', words: t('Missing') }
-  }
+/** Everything the dialog says of one status: its sign and word, what a font of it is shown with, and the buttons of its
+ *  row for an editor or owner (Add font… and Add to server… are there for every one of them: the server decides who
+ *  may add to it, D1057). Words are functions: they are said in the page's language at the time. */
+interface StatusLine {
+  sign: string
+  words: () => string
+  shown: (row: FontRow) => string
+  actions: readonly RowAction[]
 }
 
-/** Why a font was not kept, in words. */
-export function problemWords(problem: KeepProblem): string {
+const STATUS: Record<FontStatus, StatusLine> = {
+  'as-written': {
+    sign: '✓',
+    words: () => t('As written'),
+    shown: (row) => (row.stays_on_server ? t('the same file, from the server; it may only stay on this server') : t('the same file, from the server')),
+    actions: [],
+  },
+  kept: { sign: '✓', words: () => t('Kept'), shown: () => t('the file kept in this document'), actions: ['add-to-server'] },
+  'other-version': {
+    sign: '≠',
+    words: () => t('Other version'),
+    shown: () => t('another file here than the one it was written with'),
+    actions: ['use-this-version'],
+  },
+  'stand-in': { sign: '≈', words: () => t('Stand-in'), shown: (row) => t('{font}: same widths, same breaks', { font: row.stand_in ?? '' }), actions: ['add-font'] },
+  missing: {
+    sign: '✗',
+    words: () => t('Missing'),
+    shown: (row) => (row.stand_in ? t('{font}: widths differ', { font: row.stand_in }) : t('nothing here has its widths')),
+    actions: ['replace', 'add-font'],
+  },
+}
+
+/** The sign and the word of a status. */
+export function statusOf(status: FontStatus): { sign: string; words: string } {
+  return { sign: STATUS[status].sign, words: STATUS[status].words() }
+}
+
+/** A size the server limits a document to, in whole megabytes ("24 MB"). */
+export function limitWords(bytes: number): string {
+  return t('{n} MB', { n: String(Math.round(bytes / (1024 * 1024))) })
+}
+
+/** Why a font was not kept, in words; `limits` are the server's. */
+export function problemWords(problem: KeepProblem, limits: KeepLimits): string {
   switch (problem) {
     case 'unreadable':
       return t('could not be read')
@@ -75,31 +117,22 @@ export function problemWords(problem: KeepProblem): string {
     case 'too-large':
       return t('too large to keep')
     case 'document-full':
-      return t('the document keeps 24 MB of fonts already')
+      return t('the document keeps {size} of fonts already', { size: limitWords(limits.document) })
     case 'subsetted':
       return t('the file carried only the letters it used, not the whole font')
   }
 }
 
-function shownWords(row: FontRow): string {
-  switch (row.status) {
-    case 'as-written':
-      return row.stays_on_server ? t('the same file, from the server; it may only stay on this server') : t('the same file, from the server')
-    case 'kept':
-      return t('the file kept in this document')
-    case 'other-version':
-      return t('another file here than the one it was written with')
-    case 'stand-in':
-      return t('{font}: same widths, same breaks', { font: row.stand_in ?? '' })
-    case 'missing':
-      return row.stand_in ? t('{font}: widths differ', { font: row.stand_in }) : t('nothing here has its widths')
-  }
+/** What a font is shown with here, and why the document does not keep it when it was given it. */
+export function shownWith(row: FontRow, limits: KeepLimits): string {
+  const shown = STATUS[row.status].shown(row)
+  return row.problem ? t('{shown}; not kept: {why}', { shown, why: problemWords(row.problem, limits) }) : shown
 }
 
-/** What a font is shown with here, and why the document does not keep it when it was given it. */
-export function shownWith(row: FontRow): string {
-  const shown = shownWords(row)
-  return row.problem ? t('{shown}; not kept: {why}', { shown, why: problemWords(row.problem) }) : shown
+/** The second line of a kept font this server does not have (the mock-up's "this server does not have it"); `null`
+ *  for every other row. */
+export function keptNote(row: FontRow): string | null {
+  return row.status === 'kept' && !row.on_server ? t('this server does not have it') : null
 }
 
 const notAsWritten = (row: FontRow) => row.status !== 'as-written' && row.status !== 'kept'
@@ -129,22 +162,9 @@ export function sentence(rows: FontRow[]): string {
   return off.length === 1 ? t('1 of {total} fonts is not as written: {said}.', vars) : t('{n} of {total} fonts are not as written: {said}.', vars)
 }
 
-/** The buttons of a row: none for somebody who may only look (no button rather than a greyed one). Add font… and Add
- *  to server… are there for every editor and owner: the server decides who may add to it (D1057). */
+/** The buttons of a row: none for somebody who may only look (no button rather than a greyed one). */
 export function rowActions(row: FontRow, mayChange: boolean): RowAction[] {
-  if (!mayChange) return []
-  switch (row.status) {
-    case 'missing':
-      return ['replace', 'add-font']
-    case 'stand-in':
-      return ['add-font']
-    case 'other-version':
-      return ['use-this-version']
-    case 'kept':
-      return ['add-to-server']
-    case 'as-written':
-      return []
-  }
+  return mayChange ? [...STATUS[row.status].actions] : []
 }
 
 /** How many style names Used by shows before "+ n" (▾ opens the full list in place). */
@@ -184,9 +204,37 @@ export function replaceChoices(server: string[], rows: FontRow[], replacing: Fon
   ]
 }
 
+/** The families the document's server lists (`GET /api/fonts` at `origin`, the server the document is on, which need
+ *  not be the page's own: the Open dialog reaches another server the same way); none when it does not answer, and
+ *  then a typed name still works. */
+export async function serverFamilies(origin: string, get: typeof fetch = fetch): Promise<string[]> {
+  try {
+    const answer = await get(`${origin}/api/fonts`, { credentials: 'same-origin' })
+    const listing = answer.ok ? ((await answer.json()) as { fonts?: { family: string }[] }) : {}
+    return (listing.fonts ?? []).map((f) => f.family)
+  } catch {
+    return []
+  }
+}
+
 /** A number of bytes as the checkbox says its cost. */
 export function megabytes(bytes: number): string {
   return t('{n} MB', { n: Math.max(0.1, Math.round(bytes / 104857.6) / 10).toFixed(1) })
+}
+
+/** The dialog's second line: the document, the file it was imported from, and whose fonts lay it out ("report ·
+ *  imported from report.docx · laid out with the fonts of Studio server"). */
+export function subtitle(document: string, importedFrom: string | null, server: string): string {
+  const imported = importedFrom ? t('imported from {file}', { file: importedFrom }) : ''
+  return [document, imported, t('laid out with the fonts of {server}', { server })].filter(Boolean).join(' · ')
+}
+
+/** What the checkbox's note says first: the fonts the document keeps whatever the box says, and their size ("Source
+ *  Serif 4 (0.6 MB, sealed with the document)"); `bytes` is the server's `keep_server.kept`. */
+export function alwaysKept(rows: FontRow[], bytes: number): string {
+  const kept = rows.filter((r) => r.status === 'kept').map((r) => r.family)
+  if (!kept.length) return t('Fonts this server lacks are always kept.')
+  return t('Fonts this server lacks are always kept: {fonts} ({size}, sealed with the document).', { fonts: kept.join(', '), size: megabytes(bytes) })
 }
 
 /** The notice on opening (it replaces the banner of D1306): only when a page may break differently, a font missing

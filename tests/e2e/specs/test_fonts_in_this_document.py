@@ -207,7 +207,8 @@ def _line_says(world, family, status, shown):
 
 @then("the first thing in the dialog is one sentence that counts the fonts that are not as written")
 def _first_sentence(world):
-    first = dialog(world).locator("header.bar + *")
+    # the line under the title (document · imported from · laid out with the fonts of) belongs to the title (mock-up)
+    first = dialog(world).locator("header.bar + [data-testid=fonts-subtitle] + *")
     assert first.get_attribute("data-testid") == "fonts-sentence"
     said = first.inner_text().strip()
     rows = dialog(world).locator("tbody tr[data-font]")

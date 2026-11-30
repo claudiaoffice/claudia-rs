@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Format ▸ Style ▸ Fonts… (E3.13 slice i, `fonts-3-fonts-in-this-document.svg`): one sentence that says whether the
+// Format ▸ Style ▸ Fonts… (E3.13 slice i, `fonts-3-fonts-in-this-document.svg`): under the title the document, the file
+// it was imported from and whose fonts lay it out; then one sentence that says whether the
 // document looks as it was written, then one row per font its styles ask for, with the status in words and a sign,
 // the styles that use it (each opens Edit… for that style) and what it is shown with here. Anyone who can open the
 // document sees the list; Replace…, Use this version, the checkbox and the way to the server's fonts are there only
@@ -10,11 +11,15 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
 import { friendlyLabel, manageUrl, resolveOrigin } from '~/lib/connection'
 import {
+  alwaysKept,
+  keptNote,
   megabytes,
+  NOTHING_CHECKED,
   rowActions,
   sentence,
   shownWith,
   statusOf,
+  subtitle,
   usedByLine,
   useWords,
   type FontRow,
@@ -29,6 +34,7 @@ const emit = defineEmits<{ close: []; editStyle: [style: string] }>()
 const state = props.session.state
 const answer = ref<FontsInDocument | null>(null)
 const rows = computed(() => answer.value?.fonts ?? [])
+const limits = computed(() => (answer.value ?? NOTHING_CHECKED).limits)
 const mayChange = computed(() => !props.session.readOnly)
 const opened = ref<string | null>(null) // the font whose Used by is open in full
 const replacing = ref<FontRow | null>(null)
@@ -44,7 +50,6 @@ watch(() => state.fontsChanged, load) // another person's change, or one's own, 
 const origin = computed(() => resolveOrigin(state.host, location.protocol, location.host))
 const server = computed(() => friendlyLabel(origin.value, state.host || location.host))
 const serverFonts = computed(() => `${manageUrl(origin.value)}#fonts`)
-const kept = computed(() => rows.value.filter((r) => r.status === 'kept').map((r) => r.family))
 
 function toggle(family: string) {
   opened.value = opened.value === family ? null : family
@@ -60,6 +65,7 @@ function setters(row: FontRow) {
 
 <template>
   <Modal :title="t('Fonts in this document')" :width="820" @close="emit('close')">
+    <p class="subtitle" data-testid="fonts-subtitle">{{ subtitle(state.doc, answer?.imported_from ?? null, server) }}</p>
     <p class="sentence" data-testid="fonts-sentence">{{ answer ? (answer.checked ? sentence(rows) : t('This server cannot say which fonts it has.')) : t('Looking at the fonts…') }}</p>
     <table v-if="rows.length" class="fonts" data-testid="fonts-list">
       <caption class="sr-only">{{ t('The fonts the styles of this document ask for') }}</caption>
@@ -89,7 +95,10 @@ function setters(row: FontRow) {
                 @click="toggle(row.family)"
               >{{ opened === row.family ? '▴' : '▾' }}</button>
             </td>
-            <td class="shown" data-testid="font-shown">{{ shownWith(row) }}</td>
+            <td class="shown">
+              <span data-testid="font-shown">{{ shownWith(row, limits) }}</span>
+              <span v-if="keptNote(row)" class="lacks" data-testid="font-kept-note">{{ keptNote(row) }}</span>
+            </td>
             <td v-if="mayChange">
               <div class="actions">
                 <template v-for="action in rowActions(row, mayChange)" :key="action">
@@ -125,7 +134,7 @@ function setters(row: FontRow) {
         <span v-if="!answer.keep_server.on && answer.keep_server.cost" class="cost">{{ t('(+{size})', { size: megabytes(answer.keep_server.cost) }) }}</span>
       </label>
       <p class="note">
-        {{ kept.length ? t('Fonts this server lacks are always kept: {fonts}.', { fonts: kept.join(', ') }) : t('Fonts this server lacks are always kept.') }}
+        {{ alwaysKept(rows, answer.keep_server.kept) }}
         {{ t('Tick this so the document looks the same on any server. A font that may only stay on this server is never kept.') }}
       </p>
     </section>
@@ -133,13 +142,22 @@ function setters(row: FontRow) {
       <a v-if="mayChange" class="link server" :href="serverFonts" target="_blank" rel="noopener" data-testid="server-fonts">{{ t('Fonts on {server}…', { server }) }}</a>
       <button class="btn" type="button" @click="emit('close')">{{ t('Close') }}</button>
     </div>
-    <ReplaceFontDialog v-if="replacing" :session="session" :replacing="replacing" :rows="rows" :server="server" @close="replacing = null" />
-    <AddFontDialog v-if="adding" :session="session" :row="adding" :server="server" @close="adding = null" />
+    <ReplaceFontDialog v-if="replacing" :session="session" :replacing="replacing" :rows="rows" :server="server" :origin="origin" @close="replacing = null" />
+    <AddFontDialog v-if="adding" :session="session" :row="adding" :server="server" :limits="limits" @close="adding = null" />
     <MoveFontDialog v-if="moving" :session="session" :row="moving" :server="server" @close="moving = null" />
   </Modal>
 </template>
 
 <style scoped>
+.subtitle {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lacks {
+  display: block;
+  font-size: 12px;
+}
 .sentence {
   margin: 0 0 12px;
   font-size: 14px;
