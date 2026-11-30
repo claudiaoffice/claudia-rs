@@ -55,7 +55,7 @@ async function opened() {
   const link = new FakeServer('composes', { welcome: WELCOME })
   link.handlers = {
     paragraphs: () => ({ revision: 'main:2', styles: [{ id: 'body', name: 'body', purpose: '', based_on: null, css: {}, computed: {}, to_name: false }], lists: [], schemes: [], paragraphs: [paragraph('b1', 'Before.'), paragraph('b2', 'After.')] }),
-    suggestions: () => [],
+    proposals: () => [],
     style_model: () => STYLE_MODEL,
     palette: () => ({ type: 'palette', roles: [], readings: [] }),
     log: () => [],

@@ -125,7 +125,7 @@ export function holderOf(region: Region | null): string | null {
   return region.paragraph
 }
 
-/** What a replay may still ask the server live: the panel's own reading, the conversation and the suggestions to go
+/** What a replay may still ask the server live: the panel's own reading, the conversation and the proposals to go
  * back, which go on in the present. */
 export const LIVE_REQUESTS: ReadonlySet<string> = new Set([
   'log',
@@ -142,7 +142,7 @@ export const LIVE_REQUESTS: ReadonlySet<string> = new Set([
   // working a redaction out changes nothing (D721)
   'redaction_plan',
   'changes_since',
-  // a suggestion changes nothing until everybody has agreed: it may be made, answered and taken back from the past
+  // a proposal changes nothing until everybody has agreed: it may be made, answered and taken back from the past
   'propose_restore_step',
   'answer_restore',
   'withdraw_restore',
@@ -178,7 +178,7 @@ export const VIEW_READS: ReadonlySet<string> = new Set([
   'paragraphs',
   'page',
   'look',
-  'suggestions',
+  'proposals',
 ])
 
 /** A link whose reads of the document are answered for a document other than the live one, while the conversation

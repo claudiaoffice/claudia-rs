@@ -1,11 +1,11 @@
 // The text replica: paragraphs with authorship runs, kept up to date by applying the server's state events, and the rules
-// by which positions (my caret, a colleague's zone, a suggestion) move through those events. Every rule mirrors the
+// by which positions (my caret, a colleague's zone, a proposal) move through those events. Every rule mirrors the
 // `follow` of the command in claudia_composes, so that what the screen shows is what the server holds.
 
 import type { ContentsEntry, Toc } from './contents'
 import { fieldIndex, type RefField, type Shown } from './references'
 
-/** `[length, author, via]`: who wrote this stretch, and whose suggestion it came through. */
+/** `[length, author, via]`: who wrote this stretch, and whose proposal it came through. */
 export type Run = [number, string | null, string | null]
 /** A paragraph's place in a list: which list (an id of the document's lists) and the level, 0 being the outermost. */
 export interface ListItem {

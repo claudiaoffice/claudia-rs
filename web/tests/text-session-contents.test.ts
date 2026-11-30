@@ -42,7 +42,7 @@ async function opened(paragraphs: Paragraph[]) {
       schemes: [],
       paragraphs,
     }),
-    suggestions: () => [],
+    proposals: () => [],
     style_model: () => STYLE_MODEL,
     palette: () => ({ type: 'palette', roles: [], readings: [] }),
     log: () => [],

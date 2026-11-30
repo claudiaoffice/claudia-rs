@@ -31,7 +31,7 @@ async function open(browser, [user, password], create) {
   return page
 }
 
-// The text of the paragraphs: what the model holds, without what only the screen shows (carets, previews of suggestions)
+// The text of the paragraphs: what the model holds, without what only the screen shows (carets, previews of proposals)
 const textOf = () =>
   [...document.querySelectorAll('[data-testid=text] [data-paragraph]')].map((e) => {
     const copy = e.cloneNode(true)
