@@ -15,7 +15,8 @@ import { itemGeometry, type ListItemRef, type ListRef, MARKER_GAP_EM, markerCss,
 import type { Hyphenator } from '../text/hyphenate'
 import type { ParagraphStyle } from '../text/style'
 import { insets, lineItems } from '../display/text'
-import { type DisplayList, type DisplayPage, type PathOp, rectPath, walk } from '../display/list'
+import { type DisplayList, type DisplayPage, type PathOp, type Rect, rectPath, walk } from '../display/list'
+import { turnedBounds } from '../display/turning'
 import { type Exclusion, MIN_SLOT_EM, type Wrap } from '../flow/exclusions'
 import { type FlowBlock, type FlowItem, type FlowPage, type FlowTable, flowItems, locate, paginate } from '../flow/paginate'
 import { Rows } from '../flow/rows'
@@ -254,10 +255,10 @@ const takesRoom = (o: TextObject): boolean => o.anchor.wrap === 'around' || o.an
 /** An object as it stands on a page: the page (from 0) and its frame in page coordinates. */
 interface Standing {
   page: number
-  x: number
-  y: number
-  w: number
-  h: number
+  /** the frame it is drawn from (and turned about its centre) */
+  frame: Rect
+  /** the box that holds it turned (D1700): what the words give way to (D1704) */
+  box: Rect
 }
 
 /** Where a paragraph's first line would stand: a page (from 0) and a top in that page's content box. */
@@ -329,7 +330,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
   /** The bands the objects of a page keep free, in the coordinates of a paragraph whose content box starts at
    *  (`left`, `top`) of the page. */
   const exclusionsOn = (page: number, left: number, top: number): Exclusion[] =>
-    wrapping.filter(({ at }) => at.page === page).map(({ o, at }) => ({ box: { x: at.x - left, y: at.y - top, w: at.w, h: at.h }, wrap: o.anchor.wrap as Wrap, gap: gapOf(o) }))
+    wrapping.filter(({ at }) => at.page === page).map(({ o, at }) => ({ box: { ...at.box, x: at.box.x - left, y: at.box.y - top }, wrap: o.anchor.wrap as Wrap, gap: gapOf(o) }))
   /** The flow blocks of the text, with page references as `known` has them ("000" before they are known), and for
    *  each flow block the paragraph of the text it is (or the entry of a table of contents it draws). */
   const shown = shownTables(doc)
@@ -472,17 +473,18 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
     }
   }
   // ---- text round the objects that take room (D1061, D1062)
-  /** An object's frame on the page its anchor character stands on in `at`, kept inside the margins across and above the
-   *  bottom margin, or `null` when the character is nowhere. */
+  /** An object on the page its anchor character stands on in `at`, the box that holds it turned kept inside the margins
+   *  across and above the bottom margin (D1704), or `null` when the character is nowhere. */
   const standing = (o: TextObject, at: { flow: readonly FlowPage[]; blocks: readonly FlowItem[] }): Standing | null => {
     const index = at.blocks.findIndex((b) => b.id === o.anchor.holder)
     const spot = index < 0 ? null : locate(at.flow, at.blocks, index, o.anchor.offset)
     if (!spot) return null
-    const w = px(o.w)
-    const h = px(o.h)
-    const x = Math.max(box.x, Math.min(spot.x + px(o.anchor.dx ?? 0), box.x + box.w - w))
-    const y = Math.max(box.y, Math.min(spot.top + px(o.anchor.dy ?? 0), geometry.height - geometry.margin.bottom - h))
-    return { page: spot.page, x, y, w, h }
+    const wanted = { x: spot.x + px(o.anchor.dx ?? 0), y: spot.top + px(o.anchor.dy ?? 0), w: px(o.w), h: px(o.h) }
+    const held = turnedBounds(wanted, o.rotation)
+    // the left and the top margin win when the box is larger than the room
+    const dx = Math.max(box.x, Math.min(held.x, box.x + box.w - held.w)) - held.x
+    const dy = Math.max(box.y, Math.min(held.y, geometry.height - geometry.margin.bottom - held.h)) - held.y
+    return { page: spot.page, frame: { ...wanted, x: wanted.x + dx, y: wanted.y + dy }, box: { ...held, x: held.x + dx, y: held.y + dy } }
   }
   const takers = (doc.objects ?? []).filter((o) => o.kind !== 'table' && takesRoom(o))
   if (takers.length) {
@@ -502,7 +504,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
       for (const [i, at] of first) {
         if (built.origins[i]!.entry) continue
         const end = last.get(i)!
-        if (wrapping.some(({ o, at: s }) => s.page >= at.page && s.page <= end + 1 && (s.page > at.page || s.y - box.y + s.h + gapOf(o) > at.top))) out.set(i, at)
+        if (wrapping.some(({ o, at: s }) => s.page >= at.page && s.page <= end + 1 && (s.page > at.page || s.box.y - box.y + s.box.h + gapOf(o) > at.top))) out.set(i, at)
       }
       return out
     }
@@ -569,7 +571,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
     if (o.kind === 'table') continue // in the flow, above
     const at = placed.get(o.id) ?? standing(o, { flow, blocks })
     if (!at) continue
-    const group = drawObject(o, { x: at.x, y: at.y, w: at.w, h: at.h }, { ...assets, fonts, resolver, styles: sheet, notes, embedded, paragraphOptions, chartNote: 'charts cannot be printed from a text yet' })
+    const group = drawObject(o, at.frame, { ...assets, fonts, resolver, styles: sheet, notes, embedded, paragraphOptions, chartNote: 'charts cannot be printed from a text yet' })
     if (!group) continue
     for (const it of walk(group.items)) if (it.kind === 'image' && !usedImages.includes(it.image)) usedImages.push(it.image)
     // behind the text it is drawn first, so the words lie over it
