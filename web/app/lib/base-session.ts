@@ -226,7 +226,7 @@ export interface BaseState extends ObjectLayerState {
   /** Every branch of the document's history: the active one, and the ones a restore left behind (E3.8). */
   branches: BranchInfo[]
   /** A restore/switch proposal waiting for everybody's answer, if one is open right now (E3.7). */
-  proposal: RestoreProposal | null
+  restoreProposal: RestoreProposal | null
   /** How silence at a proposal's deadline is read: `consensus` (must actively agree) or `veto` (must object). */
   restorePolicy: 'consensus' | 'veto'
   /** The playhead, while the person looks at the document as it was; `null` in the present. */
@@ -285,7 +285,7 @@ function initialState(): BaseState {
     redoLabel: '',
     notice: null,
     branches: [],
-    proposal: null,
+    restoreProposal: null,
     restorePolicy: 'consensus',
     replay: null,
     preview: null,
@@ -414,7 +414,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     s.presence = {}
     for (const p of w.presence) s.presence[p.user] = { regions: this.adoptRegions(p.regions), locked: p.locked }
     s.typing = []
-    s.proposal = w.proposal
+    s.restoreProposal = w.proposal
     if (w.returned) this.notice(this.returnedText(w.returned))
     if (w.locale && w.locale !== languageNow()) void this.tellLanguage(languageNow()) // chosen since this link began
     this.onWelcome()
@@ -599,11 +599,11 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
         this.onEphemeral(data)
         break
       case 'restore_proposed':
-        s.proposal = data
+        s.restoreProposal = data
         break
       case 'restore_resolved': {
-        const open = s.proposal
-        s.proposal = null
+        const open = s.restoreProposal
+        s.restoreProposal = null
         if (open) this.notice(this.resolvedText(open, data.outcome), data.outcome === 'declined' ? 'warning' : 'info')
         break
       }
@@ -1627,7 +1627,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
 
   /**
    * Propose going back to a checkpoint. Carried out at once if you are the only owner or editor connected right
-   * now; otherwise everybody in that group must agree (`state.proposal`, `answerRestore`) — unless somebody
+   * now; otherwise everybody in that group must agree (`state.restoreProposal`, `answerRestore`) — unless somebody
    * declines, which ends it right away.
    */
   async proposeRestore(checkpoint: number): Promise<boolean> {
@@ -1639,7 +1639,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.asked('propose_switch', { branch })
   }
 
-  /** Agree or decline the open proposal (`state.proposal`). */
+  /** Agree or decline the open proposal (`state.restoreProposal`). */
   async answerRestore(agree: boolean): Promise<boolean> {
     return this.asked('answer_restore', { agree })
   }
