@@ -43,6 +43,7 @@
     "export_content": {"write": false, "params": []},
     "export_office": {"write": false, "params": [{"name": "format", "type": "str", "required": true}]},
     "fields": {"write": false, "params": []},
+    "font_file": {"write": false, "params": [{"name": "sha256", "type": "str", "required": true}]},
     "font_report": {"write": false, "params": []},
     "fonts_in_document": {"write": false, "params": []},
     "free_name": {"write": false, "params": [{"name": "kind", "type": "str", "required": true}]},

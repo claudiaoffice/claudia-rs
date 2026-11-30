@@ -15,6 +15,8 @@ import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
 import type { Thing } from './chat-references'
 import type { FontReport } from './font-report'
+import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
+import { browserFaces } from './font-faces'
 import type { ThingDetails } from './name-and-describe'
 import type { SchemeInfo } from './numbering'
 import type { Toc } from './contents'
@@ -247,6 +249,8 @@ export interface BaseState extends ObjectLayerState {
   containers: Record<string, ContainerDef>
   /** What the server last said of making a container's picture, by id; gone when its text changes. */
   renderOutcomes: Record<string, RenderOutcome>
+  /** How often the fonts the editors draw with changed (E3.13 h): a print preview that is open lays out again. */
+  fontsDrawn: number
 }
 
 export interface SessionOptions {
@@ -265,6 +269,7 @@ function initialState(): BaseState {
     app: '',
     host: '',
     aiMode: DEFAULT_AI_MODE,
+    fontsDrawn: 0,
     status: 'idle',
     error: '',
     me: { user: '', role: '', color: '' },
@@ -326,6 +331,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   imported: { name: string; format: string; kept: boolean; losses: { kind: string; count: number }[] } | null = null
 
   protected link: LinkLike | null = null
+  /** The font files the editors draw this document with (E3.13 h, D1045); `null` outside a browser. */
+  readonly fonts: DocumentFonts<unknown> | null
   private tasks = new Set<Promise<unknown>>()
   private noticeCount = 0
   private closing = false
@@ -349,6 +356,17 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     this.retryDelays = options.retryDelays ?? [1000, 2000, 4000, 8000]
     this.storage = options.storage ?? safeStorage()
     this.state = reactive({ ...initialState(), ...app, host: options.host ?? '' }) as unknown as S
+    const faces = browserFaces()
+    this.fonts =
+      faces &&
+      new DocumentFonts(
+        {
+          rows: async () => (await this.need().request<{ fonts: ShownRow[] }>('fonts_in_document')).fonts,
+          file: (sha256) => this.need().request<FontFileAnswer>('font_file', { sha256 }),
+        },
+        faces,
+        { swapped: () => this.state.fontsDrawn++ },
+      )
   }
 
   /** Load what the app shows of the document (called with every (re)load, next to the common parts). */
@@ -380,6 +398,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     this.closing = true
     this.stopLanguage?.()
     this.stopLanguage = null
+    this.fonts?.close()
     this.link?.close()
     this.state.status = 'closed'
   }
@@ -523,6 +542,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       reads ? this.optional<AuditRow[]>('audit_log') : Promise.resolve<AuditRow[] | null>(null),
       this.optional<ConsentView>('ai_consent'),
       this.loadApp(),
+      this.fonts?.update(WAIT_MS), // the first draw waits a moment for the document's fonts (E3.13 h)
     ]).then(([e, c, k, h, l, p, rt, rd, au, co]) => [e, c, k, h, l, p, rt, rd, au, co] as const)
     s.entries = entries
     s.chat = chat
@@ -556,6 +576,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   // ------------------------------------------------------------------------------ events
   private onEvent(name: string, data: WireData) {
     const s = this.state
+    // a style may ask for another font, and a step may have pinned one: the editors draw with what it is shown with now
+    if (name === 'styles' || name === 'font_pins') void this.fonts?.update()
     // while looking at the past or at a preview, the present does not disturb the views
     if (!s.replay && !s.preview && (this.onObjectLayerEvent(name, data) || this.onAppEvent(name, data))) return
     switch (name) {

@@ -50,6 +50,7 @@
     "export_content": {"write": false, "params": []},
     "export_office": {"write": false, "params": [{"name": "format", "type": "str", "required": true}, {"name": "tracked_changes", "type": "bool", "required": false}, {"name": "description_comments", "type": "bool", "required": false}]},
     "fields": {"write": false, "params": []},
+    "font_file": {"write": false, "params": [{"name": "sha256", "type": "str", "required": true}]},
     "font_report": {"write": false, "params": []},
     "fonts_in_document": {"write": false, "params": []},
     "free_name": {"write": false, "params": [{"name": "kind", "type": "str", "required": true}]},

@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HARFBUZZ_PIN } from '@claudia/layout'
-import { PrintAssets, hex, sha256 } from '../app/lib/print/assets'
+import { PrintAssets, documentCatalogue, hex, sha256 } from '../app/lib/print/assets'
+import type { Face } from '../app/lib/document-fonts'
 
 const layout = join(dirname(new URL(import.meta.url).pathname), '..', '..', 'layout')
 // harfbuzzjs is the layout library's own dependency (installed in layout/node_modules by web's postinstall)
@@ -90,5 +91,23 @@ describe('print assets', () => {
     await expect(PrintAssets.load()).rejects.toThrow(/no fonts to lay out with/)
     serve({ '/api/fonts': undefined })
     await expect(PrintAssets.load()).rejects.toThrow(/lists no fonts/)
+  })
+
+  it('prints a document with the files its windows draw with, never fetching them again (E3.13 h)', async () => {
+    const fetched = serve()
+    const assets = await PrintAssets.load()
+    const carlito = { sha256: 'c'.repeat(64), family: 'Carlito', style: 'Regular', weight: 400, italic: false, axes: [], outlines: 'truetype' as const, bytes: new Uint8Array([9, 9]) }
+    const faces: Face[] = [{ family: 'Test Sans', file: { ...carlito, sha256: 'a'.repeat(64), family: 'Test Sans' } }, { family: 'Calibri', file: carlito }]
+    const catalogue = documentCatalogue(assets.catalogue, faces)
+    expect(catalogue.fonts.map((f) => [f.family, f.sha256])).toEqual([
+      ['Test Sans', 'a'.repeat(64)],
+      ['Calibri', 'c'.repeat(64)],
+    ])
+    const printed = assets.withDocument(faces)
+    expect(printed.resolver.resolve("Calibri, 'Test Sans', sans-serif", 400, false, 12000)).toMatchObject({ family: 'Calibri', face: { sha256: 'c'.repeat(64) } })
+    expect(printed.resolver.resolve('Test Sans', 400, false, 12000)).toMatchObject({ face: { sha256: 'a'.repeat(64) } })
+    await expect(printed.ensure(['c'.repeat(64)])).rejects.toThrow(/^Carlito Regular: /) // its own bytes, not a fetch
+    expect(fetched.filter((u) => u.startsWith('/api/fonts/'))).toEqual([])
+    expect(assets.withDocument([])).toBe(assets)
   })
 })
