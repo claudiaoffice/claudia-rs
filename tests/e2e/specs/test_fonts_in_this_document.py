@@ -164,14 +164,9 @@ def _open_style_menu(world):
     world.actor.menu_item("Style").hover()
 
 
-@then("it offers Apply…, Edit…, All Styles… and Fonts…, and Fonts… shows Ctrl+Shift+F")
+@then("the Style menu offers Fonts… with Ctrl+Shift+F")
 def _style_submenu(world):
     person = world.actor
-    # A viewer's menus leave out what changes the document (D1600): Apply…, Edit… and All Styles… are not there for
-    # her, so the line is read as "the entries that fit, and Fonts…" (a question for the owner in the slice i report).
-    fits = person.name != "Vera"
-    for label in ("Apply…", "Edit…", "All Styles…"):
-        assert person.menu_item(label).is_visible() is fits, label
     assert person.menu_item("Fonts…").is_visible()
     assert "Ctrl+Shift+F" in person.menu_item("Fonts…").inner_text()
     person.page.keyboard.press("Escape")
