@@ -562,8 +562,8 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
   const pages: DisplayPage[] = flowItems(fonts, flow, blocks, geometry)
   contentsItems(fonts, sheet, flow, blocks, origins, pageOf, starts, pages, box)
 
-  // ---- floating objects, where they hang: the ones text gave way to where the text without them put them, the others
-  // where their character stands now (over or behind the text, which does not give way)
+  // ---- floating objects, where they hang: the ones text gave way to where they were placed in text order (D1703), the
+  // others where their character stands now (over or behind the text, which does not give way)
   const assets = assetsOf(doc)
   const usedImages: string[] = []
   const embedded = new Map<string, Uint8Array>()

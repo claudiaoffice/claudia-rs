@@ -92,14 +92,11 @@ def world(suite_world: World) -> World:
 class Scene:
     """What a scenario remembers between its steps."""
 
-    kind: str = ""  # the kind of object it is about: text, shape, image, container
-    turn: int = 0
     screen: list[dict] = field(default_factory=list)  # the objects as the screen showed them before printing
     printed: list[list[dict]] = field(default_factory=list)  # per page: what the preview drew
     notes: list[str] = field(default_factory=list)
     pdf: Path | None = None
     history: int = 0
-    source: str = ""
     picture: str = ""  # what the container showed before its source was changed
 
 
@@ -398,7 +395,7 @@ def open_print(person: Person, scene: Scene) -> None:
     )
 
 
-def pt(person: Person, value: float) -> float:
+def pt(value: float) -> float:
     """A length of the document's units on screen in points of its own space (CSS pixels are ¾ of a point)."""
     return value * 0.75
 
@@ -406,7 +403,7 @@ def pt(person: Person, value: float) -> float:
 def match(person: Person, scene: Scene, screen: dict) -> tuple[int, dict, float] | None:
     """The page and the drawing of the preview that stand where `screen` does, and how far apart their corners are
     at most (points); `None` when nothing is drawn within twice the tolerance."""
-    frame = [pt(person, v) for v in screen["frame"]]
+    frame = [pt(v) for v in screen["frame"]]
     best = None
     for index, drawn in enumerate(scene.printed):
         for item in drawn:
@@ -421,7 +418,7 @@ def match(person: Person, scene: Scene, screen: dict) -> tuple[int, dict, float]
 
 def nearest(person: Person, scene: Scene, screen: dict) -> str:
     """What the preview draws nearest to an object of the screen, for a message."""
-    frame = [pt(person, v) for v in screen["frame"]]
+    frame = [pt(v) for v in screen["frame"]]
     found = []
     for drawn in scene.printed:
         for item in drawn:
@@ -629,9 +626,11 @@ APP = r"(?P<app>creates|composes|computes)"
 KIND = r"(?P<kind>text box|shape|picture|container)"
 
 
-def a_turned(world: World, scene: Scene, app: str, kind: str, degrees: int, words: str | None = None) -> Person:
+def a_turned(world: World, app: str, kind: str, degrees: int, words: str | None = None) -> Person:
+    """A document of `app` with an object of `kind` (in composes: in the second of three paragraphs; in computes: on
+    B5), turned by `degrees`, with `words` in it (a text box or a shape without words says "Turned")."""
     ann = make(world, app)
-    scene.kind, scene.turn = KINDS[kind], degrees
+    made_kind = KINDS[kind]
     if app == "composes":
         write_text(ann)
         at_paragraph(ann, 2)
@@ -639,10 +638,10 @@ def a_turned(world: World, scene: Scene, app: str, kind: str, degrees: int, word
         ann.page.locator(".viewport").click(
             position={"x": SHEET_HEADERS[0] + 96 + 10, "y": SHEET_HEADERS[1] + 4 * ROW_PX + 10}
         )
-    made = insert(ann, scene.kind)
-    if scene.kind == "container":
+    made = insert(ann, made_kind)
+    if made_kind == "container":
         draw_container(ann, made)
-    if words is None and scene.kind in ("text", "shape"):
+    if words is None and made_kind in ("text", "shape"):
         words = "Turned"  # something to print: an empty box with no border draws nothing
     if words is not None:
         write_words(ann, made, words)
@@ -652,8 +651,8 @@ def a_turned(world: World, scene: Scene, app: str, kind: str, degrees: int, word
 
 
 @given(parsers.re(rf"a {APP} document with a {KIND} turned by (?P<degrees>\d+)°"))
-def _a_document_with_a_turned_object(world, scene, app, kind, degrees):
-    a_turned(world, scene, app, kind, int(degrees))
+def _a_document_with_a_turned_object(world, app, kind, degrees):
+    a_turned(world, app, kind, int(degrees))
 
 
 @given(
@@ -661,14 +660,13 @@ def _a_document_with_a_turned_object(world, scene, app, kind, degrees):
         rf'a {APP} document with a (?P<kind>text box|shape) that says "(?P<words>[^"]+)", turned by (?P<degrees>\d+)°'
     )
 )
-def _a_document_with_words_turned(world, scene, app, kind, words, degrees):
-    a_turned(world, scene, app, kind, int(degrees), words)
+def _a_document_with_words_turned(world, app, kind, words, degrees):
+    a_turned(world, app, kind, int(degrees), words)
 
 
 @given(parsers.re(rf"a {APP} document with a drawn LaTeX container"))
-def _a_drawn_container(world, scene, app):
+def _a_drawn_container(world, app):
     ann = make(world, app)
-    scene.kind = "container"
     if app == "composes":
         write_text(ann)
         at_paragraph(ann, 2)
@@ -677,9 +675,8 @@ def _a_drawn_container(world, scene, app):
 
 
 @given(parsers.re(rf"a {APP} document with an empty LaTeX container"))
-def _an_empty_container(world, scene, app):
+def _an_empty_container(world, app):
     ann = make(world, app)
-    scene.kind = "container"
     if app == "composes":
         write_text(ann)
         at_paragraph(ann, 2)
@@ -689,8 +686,8 @@ def _an_empty_container(world, scene, app):
 
 
 @given("a creates presentation with a LaTeX container turned by 30°")
-def _a_presentation_with_a_turned_container(world, scene):
-    a_turned(world, scene, "creates", "container", 30)
+def _a_presentation_with_a_turned_container(world):
+    a_turned(world, "creates", "container", 30)
 
 
 WRAPS = {"around the object": "around", "above and below the object": "above-below"}
@@ -702,9 +699,8 @@ WRAPS = {"around the object": "around", "above and below the object": "above-bel
         r"(?P<wrap>around the object|above and below the object)"
     )
 )
-def _a_picture_in_the_third(world, scene, wrap):
+def _a_picture_in_the_third(world, wrap):
     ann = make(world, "composes")
-    scene.kind = "image"
     write_text(ann, 6)
     at_paragraph(ann, 3)
     made = insert(ann, "image", (200, 100))
@@ -713,9 +709,8 @@ def _a_picture_in_the_third(world, scene, wrap):
 
 
 @given("a text with a picture 300 by 100 in the third paragraph, the words going above and below it")
-def _a_wide_picture_in_the_third(world, scene):
+def _a_wide_picture_in_the_third(world):
     ann = make(world, "composes")
-    scene.kind = "image"
     write_text(ann, 6)
     at_paragraph(ann, 3)
     insert(ann, "image", (300, 100))
@@ -723,9 +718,8 @@ def _a_wide_picture_in_the_third(world, scene):
 
 
 @given("a text with a picture turned by 45° over the text, and one turned by 45° behind it")
-def _over_and_behind(world, scene):
+def _over_and_behind(world):
     ann = make(world, "composes")
-    scene.kind = "image"
     write_text(ann, 6)
     for paragraph, wrap in ((2, "over"), (5, "behind")):
         at_paragraph(ann, paragraph)
@@ -739,7 +733,7 @@ def _over_and_behind(world, scene):
     "a text of six paragraphs with a text box, a rectangle, a picture and a drawn LaTeX container, "
     "each in its own paragraph"
 )
-def _four_objects(world, scene):
+def _four_objects(world):
     ann = make(world, "composes")
     write_text(ann, 6, 8)  # short, so that the text and its objects stay on the first page, the one Page view shows
     for paragraph, kind in ((2, "text"), (3, "shape"), (4, "image"), (5, "container")):
@@ -754,8 +748,8 @@ def _four_objects(world, scene):
 
 
 @given(parsers.re(r"a sheet with a picture 200 by 100 on B5, turned by (?P<degrees>\d+)°"))
-def _a_turned_picture_on_b5(world, scene, degrees):
-    a_turned(world, scene, "computes", "picture", int(degrees))
+def _a_turned_picture_on_b5(world, degrees):
+    a_turned(world, "computes", "picture", int(degrees))
 
 
 # ============================================================================================== When
@@ -765,9 +759,8 @@ def _open_print(world, scene):
 
 
 @when(parsers.re(r"I turn the picture by (?P<degrees>\d+)°"))
-def _i_turn_the_picture(world, scene, degrees):
+def _i_turn_the_picture(world, degrees):
     ann = world.ann
-    scene.turn = int(degrees)
     turn(ann, ids(ann)[-1], int(degrees))
     let_go(ann)
 
@@ -973,7 +966,7 @@ def _the_same_in_page_view_and_print(world, scene):
 
 
 @then("the box that holds it reaches above the third paragraph, and the words of the second give way to it too")
-def _reaches_above(world, scene):
+def _reaches_above(world):
     ann = world.ann
     page_view(ann, False)
     check_reaches_above(ann)
