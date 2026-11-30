@@ -26,6 +26,7 @@
  */
 import { type DisplayItem, type DisplayList, type DisplayPage, type GroupItem, type PathOp, type Rect, rectPath, walk } from '../display/list'
 import { decorationItems, lineItems } from '../display/text'
+import { turnedBounds } from '../display/turning'
 import { contentBox, type Orientation, type PageGeometry, pageGeometry } from '../flow/paper'
 import type { FontSet } from '../fonts/fontset'
 import type { FontResolver } from '../fonts/resolve'
@@ -312,8 +313,10 @@ interface Prepared {
   rows: Axis
   cols: Axis
   area: CellArea | null
-  /** objects to print, each drawn once in the sheet's own coordinates (mpt from A1) */
-  objects: { rect: Rect; item: GroupItem }[]
+  /** objects to print, each drawn once in the sheet's own coordinates (mpt from A1): `rect` is its frame, `bounds` the
+   *  box that holds it turned (D1700), which decides the used range, the pages with ink and the pages it is drawn on
+   *  (D1706); a box that reaches above row 1 or left of column A is cut at the sheet's edge */
+  objects: { rect: Rect; bounds: Rect; item: GroupItem }[]
 }
 
 interface Chunk {
@@ -501,7 +504,7 @@ function prepare(sheet: PrintedSheet, fonts: FontSet, styles: Styles, context: O
       const rect: Rect = { x: cols.offset(Math.min(o.anchor.col, MAX_COLS - 1)), y: rows.offset(Math.min(o.anchor.row, MAX_ROWS - 1)), w: px(o.w), h: px(o.h) }
       if (rect.w <= 0 || rect.h <= 0) continue
       const item = drawObject(o, rect, context)
-      if (item) objects.push({ rect, item })
+      if (item) objects.push({ rect, bounds: turnedBounds(rect, o.rotation), item })
     }
   }
 
@@ -534,9 +537,9 @@ function usedRange(p: Prepared, fonts: FontSet, styles: Styles): CellArea | null
     if (c.row > maxRow) maxRow = c.row
     if (c.col > maxCol) maxCol = c.col
   }
-  for (const o of p.objects) {
-    maxRow = Math.max(maxRow, p.rows.indexAt(o.rect.y + o.rect.h - 1))
-    maxCol = Math.max(maxCol, p.cols.indexAt(o.rect.x + o.rect.w - 1))
+  for (const { bounds: b } of p.objects) {
+    maxRow = Math.max(maxRow, p.rows.indexAt(b.y + b.h - 1))
+    maxCol = Math.max(maxCol, p.cols.indexAt(b.x + b.w - 1))
   }
   if (maxRow < 0 || maxCol < 0) return null
   // text that runs on beyond the last column: only the last cell with text of a row can
@@ -620,7 +623,7 @@ function hasInk(p: Prepared, page: PlannedPage): boolean {
   const x1 = p.cols.offset(page.cols.to + 1)
   const y0 = p.rows.offset(page.rows.from)
   const y1 = p.rows.offset(page.rows.to + 1)
-  return p.objects.some((o) => o.rect.x < x1 && o.rect.x + o.rect.w > x0 && o.rect.y < y1 && o.rect.y + o.rect.h > y0)
+  return p.objects.some(({ bounds: b }) => b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0)
 }
 
 // ---- drawing -----------------------------------------------------------------------------------------------------
@@ -699,7 +702,8 @@ function drawSheetPage(plan: SheetPlan, page: PlannedPage, draw: Drawing): Displ
   const main = { rows: rowBands.main, cols: colBands.main }
   const mainAbs: Rect = { x: p.cols.offset(main.cols.from), y: p.rows.offset(main.rows.from), w: p.cols.span(main.cols.from, main.cols.to), h: p.rows.span(main.rows.from, main.rows.to) }
   for (const o of p.objects) {
-    if (o.rect.x >= mainAbs.x + mainAbs.w || o.rect.x + o.rect.w <= mainAbs.x || o.rect.y >= mainAbs.y + mainAbs.h || o.rect.y + o.rect.h <= mainAbs.y) continue
+    const b = o.bounds
+    if (b.x >= mainAbs.x + mainAbs.w || b.x + b.w <= mainAbs.x || b.y >= mainAbs.y + mainAbs.h || b.y + b.h <= mainAbs.y) continue
     items.push({
       kind: 'group',
       clip: null,
