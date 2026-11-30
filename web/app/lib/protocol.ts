@@ -239,10 +239,11 @@ export function socketUrl(doc: string, page: { protocol: string; host: string },
   return `${scheme}://${page.host}${where}${encodeURIComponent(doc)}/ws`
 }
 
-/** What a close code of the handshake means for the person. */
-/** The server could not write the document to its disk (D2013): the last edit did not happen; connect again. */
+/** The close code of a window whose document the server could not write to its disk (D2013): the last edit did not
+ *  happen, and the window connects again (unlike 1013, which is final). */
 export const NOT_SAVED_CLOSE = 4507
 
+/** What a close code of the handshake means for the person. */
 export function closeMessage(code: number): string {
   switch (code) {
     case 4400:
