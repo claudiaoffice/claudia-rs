@@ -39,7 +39,8 @@ def world(browser, request) -> Iterator[World]:
 
 
 def font_file(tmp_path: Path, name: str, family: str = "Segoe UI", **options) -> str:
-    style = {"SegoeUI-Bold.ttf": "Bold", "SegoeUI-Light.ttf": "Light"}.get(name, "Regular")
+    styles = {"SegoeUI-Bold.ttf": "Bold", "SegoeUI-Light.ttf": "Light", "SegoeUI-Black.otf": "Black"}
+    style = styles.get(name, "Regular")
     return str(make_font(tmp_path / name, family, style, **options))
 
 
@@ -227,7 +228,8 @@ def _history(world):
 # ------------------------------------------------------------------------------------------------------------ refusals
 @when(parsers.parse('I choose the file "{name}" for Segoe UI'))
 def _choose_one(world, tmp_path, name):
-    options = {"SegoeUI-Light.ttf": {"fs_type": 0x0002}}.get(name, {})
+    made = {"SegoeUI-Light.ttf": {"fs_type": 0x0002}, "SegoeUI-Black.otf": {"weight": 900, "cff": True}}
+    options = made.get(name, {})
     family = "Arial" if name == "Arial.ttf" else "Segoe UI"
     choose_files(world, world.actor, font_file(tmp_path, name, family, **options))
 
@@ -238,6 +240,28 @@ def _check_says(world, said):
     assert dialog.locator("[data-testid=add-font-verdict]").inner_text().strip() == f"✗ {said}"
     assert dialog.locator("[data-testid=add-font-nothing]").inner_text() == "Nothing to add: no file passed the check."
     assert dialog.locator("[data-testid=add-font-confirm]").is_disabled()
+
+
+# -------------------------------------------------------------------------------------------------------- CFF outlines
+@then(parsers.parse('the check says "may be kept" and "{note}"'))
+def _check_may_keep(world, note):
+    dialog = add_dialog(world.actor)
+    assert dialog.locator("[data-testid=add-font-verdict]").inner_text().strip().startswith("✓ may be kept")
+    assert dialog.locator(".check .why").inner_text().strip() == note
+
+
+@when("I add it only to this document")
+def _add_chosen_here(world):
+    dialog = add_dialog(world.actor)
+    dialog.locator("[data-testid=add-font-to-document]").check()
+    dialog.locator("[data-testid=add-font-confirm]").click()
+    dialog.wait_for(state="detached")
+
+
+@then(parsers.parse('its line says "{note}"'))
+def _line_says(world, note):
+    said = segoe_line(world.actor).locator("[data-testid=font-print-note]")
+    eventually(lambda: _assert(said.inner_text() == note), page=world.actor.page)
 
 
 # ------------------------------------------------------------------------------------------------------ another editor

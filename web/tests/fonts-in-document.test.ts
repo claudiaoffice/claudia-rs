@@ -5,6 +5,7 @@ import {
   alwaysKept,
   dismissNotice,
   keptNote,
+  printNote,
   megabytes,
   noticeDismissed,
   noticeSentence,
@@ -29,6 +30,7 @@ function row(family: string, status: FontStatus, more: Partial<FontRow> = {}): F
     here: [],
     stand_in: null,
     shown_with: [],
+    screen_only: false,
     problem: null,
     used_by: [{ style: family.toLowerCase(), name: `${family} style`, sets: true, based_on: null }],
     on_server: true,
@@ -91,6 +93,11 @@ describe('around the list (the mock-up)', () => {
     expect(keptNote(SOURCE)).toBe('this server does not have it')
     expect(keptNote({ ...SOURCE, on_server: true })).toBeNull()
     expect(keptNote(FRAUNCES)).toBeNull()
+  })
+
+  it('says of a font shown with CFF files only that print uses a stand-in (owner, 2026-11-30)', () => {
+    expect(printNote({ ...SOURCE, screen_only: true })).toBe('shown on screen; printed in a stand-in until Claudia can print this kind of font')
+    expect(printNote(SOURCE)).toBeNull()
   })
 
   it('names the fonts kept whatever the checkbox says, and their size', () => {

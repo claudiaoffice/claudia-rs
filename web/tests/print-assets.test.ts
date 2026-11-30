@@ -100,6 +100,14 @@ describe('print assets', () => {
     expect(assets.resolver.resolve('House Serif', 400, false, 12000)).toMatchObject({ family: 'House Serif', face: { sha256: 'b'.repeat(64) } })
   })
 
+  it('prints a family the windows draw with CFF files only in a stand-in: layout reads TrueType outlines (owner, 2026-11-30)', async () => {
+    serve()
+    const assets = await PrintAssets.load()
+    const black = { sha256: 'd'.repeat(64), family: 'Segoe UI', style: 'Black', weight: 900, italic: false, axes: [], outlines: 'cff' as const, bytes: new Uint8Array([1]) }
+    const printed = assets.withDocument([{ family: 'Segoe UI', file: black }])
+    expect(printed.resolver.resolve("'Segoe UI', sans-serif", 900, false, 12000)).toMatchObject({ family: 'Test Sans', how: 'fallback' })
+  })
+
   it('prints a document with the files its windows draw with, never fetching them again (E3.13 h)', async () => {
     const fetched = serve()
     const assets = await PrintAssets.load()

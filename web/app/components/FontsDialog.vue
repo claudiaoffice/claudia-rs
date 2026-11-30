@@ -15,6 +15,7 @@ import {
   keptNote,
   megabytes,
   NOTHING_CHECKED,
+  printNote,
   rowActions,
   sentence,
   shownWith,
@@ -98,6 +99,7 @@ function setters(row: FontRow) {
             <td class="shown">
               <span data-testid="font-shown">{{ shownWith(row, limits) }}</span>
               <span v-if="keptNote(row)" class="lacks" data-testid="font-kept-note">{{ keptNote(row) }}</span>
+              <span v-if="printNote(row)" class="lacks" data-testid="font-print-note">{{ printNote(row) }}</span>
             </td>
             <td v-if="mayChange">
               <div class="actions">

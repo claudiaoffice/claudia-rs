@@ -55,6 +55,14 @@ describe('the check, one line per file', () => {
     expect(verdict(REGULAR, 'Segoe UI')).toEqual({ ok: true, words: '✓ may be kept (embedding: editable)', why: '' })
   })
 
+  it('accepts a font with CFF outlines and says that print uses a stand-in for it (owner, 2026-11-30)', () => {
+    expect(verdict({ ...REGULAR, outlines: 'cff' }, 'Segoe UI')).toEqual({
+      ok: true,
+      words: '✓ may be kept (embedding: editable)',
+      why: 'shown on screen; printed in a stand-in until Claudia can print this kind of font',
+    })
+  })
+
   it('names a file it refuses with its reason in words, and the way on', () => {
     expect(verdict(LIGHT, 'Segoe UI').words).toBe('✗ forbids being embedded')
     expect(verdict(LIGHT, 'Segoe UI').why).toBe('Its maker forbids putting it into documents, so neither this document nor the server can use it. Segoe UI stays as it is.')

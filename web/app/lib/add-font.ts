@@ -3,7 +3,7 @@
 // asked, and the licence note a font gets on the server. Pure: AddFontDialog.vue and MoveFontDialog.vue only draw it.
 // Nothing here decides who may add to the server: the server does, by the sign-in it is sent (D151, D153).
 import type { Axis } from '@claudia/layout'
-import { listed, megabytes, problemWords, type KeepLimits, type KeepProblem } from './fonts-in-document'
+import { listed, megabytes, problemWords, screenOnlyWords, type KeepLimits, type KeepProblem } from './fonts-in-document'
 import { translate as t } from './i18n'
 
 /** Why a file cannot be kept for the font of the line: the document's reasons, or a font of another family. */
@@ -48,7 +48,7 @@ export function fileDescription(line: FontFileCheck): string {
 export function checkVerdict(line: FontFileCheck, family: string, limits: KeepLimits): { ok: boolean; words: string; why: string } {
   switch (line.problem) {
     case null:
-      return { ok: true, words: t('✓ may be kept (embedding: {rights})', { rights: line.embedding ?? '' }), why: '' }
+      return { ok: true, words: t('✓ may be kept (embedding: {rights})', { rights: line.embedding ?? '' }), why: line.outlines === 'cff' ? screenOnlyWords() : '' }
     case 'other-family':
       return {
         ok: false,

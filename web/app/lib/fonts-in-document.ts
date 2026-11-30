@@ -27,6 +27,8 @@ export interface FontRow extends ShownRow {
   here: ListedFile[]
   /** A stand-in's family (same widths), or for a missing font the font of its list it is drawn in (widths differ). */
   stand_in: string | null
+  /** Shown with CFF files (`.otf`) only: the screen draws them, print cannot lay them out yet and uses a stand-in. */
+  screen_only: boolean
   problem: KeepProblem | null
   used_by: FontUse[]
   /** Whether this server has files of the family (a kept font it lacks says so). */
@@ -133,6 +135,14 @@ export function shownWith(row: FontRow, limits: KeepLimits): string {
  *  for every other row. */
 export function keptNote(row: FontRow): string | null {
   return row.status === 'kept' && !row.on_server ? t('this server does not have it') : null
+}
+
+/** What a font with CFF outlines is (owner, 2026-11-30): drawn on screen, printed in a stand-in for now. */
+export const screenOnlyWords = (): string => t('shown on screen; printed in a stand-in until Claudia can print this kind of font')
+
+/** The line under a font shown with CFF files only; `null` for every other row. */
+export function printNote(row: FontRow): string | null {
+  return row.screen_only ? screenOnlyWords() : null
 }
 
 const notAsWritten = (row: FontRow) => row.status !== 'as-written' && row.status !== 'kept'
