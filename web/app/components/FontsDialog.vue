@@ -65,7 +65,7 @@ function setters(row: FontRow) {
 
 <template>
   <Modal :title="t('Fonts in this document')" :width="820" @close="emit('close')">
-    <p class="subtitle" data-testid="fonts-subtitle">{{ subtitle(state.doc, answer?.imported_from ?? null, server) }}</p>
+    <p class="under-title" data-testid="fonts-subtitle">{{ subtitle(state.doc, answer?.imported_from ?? null, server) }}</p>
     <p class="sentence" data-testid="fonts-sentence">{{ answer ? (answer.checked ? sentence(rows) : t('This server cannot say which fonts it has.')) : t('Looking at the fonts…') }}</p>
     <table v-if="rows.length" class="fonts" data-testid="fonts-list">
       <caption class="sr-only">{{ t('The fonts the styles of this document ask for') }}</caption>
@@ -149,7 +149,7 @@ function setters(row: FontRow) {
 </template>
 
 <style scoped>
-.subtitle {
+.under-title {
   margin: 0 0 8px;
   color: var(--muted);
   font-size: 12px;
