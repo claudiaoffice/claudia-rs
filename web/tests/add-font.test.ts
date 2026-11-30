@@ -55,7 +55,11 @@ describe('the check, one line per file', () => {
     const arial = checkVerdict(ARIAL, 'Segoe UI')
     expect(arial.words).toBe('✗ is Arial, not Segoe UI')
     expect(arial.why).toBe('This line asks for Segoe UI. To use Arial for it, choose Replace… instead; that changes the font of the styles that ask for Segoe UI.')
-    expect(checkVerdict(line('a.ttf', { problem: 'preview-and-print', embedding: 'preview-and-print' }), 'Segoe UI').words).toBe('✗ may only be shown and printed')
+    expect(checkVerdict(line('a.ttf', { problem: 'preview-and-print', embedding: 'preview-and-print' }), 'Segoe UI')).toEqual({
+      ok: false,
+      words: '✗ may only be shown and printed',
+      why: 'Its licence allows preview and print only, so neither this document nor the server can use it. Segoe UI stays as it is.',
+    })
     expect(checkVerdict(line('a.ttf', { problem: 'unreadable' }), 'Segoe UI').words).toBe('✗ could not be read')
     expect(checkVerdict(line('a.ttf', { problem: 'too-large' }), 'Segoe UI').words).toBe('✗ too large to keep')
   })

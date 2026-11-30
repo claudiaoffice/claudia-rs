@@ -61,6 +61,12 @@ export function checkVerdict(line: FontFileCheck, family: string): { ok: boolean
         words: `✗ ${problemWords(line.problem)}`,
         why: t('Its maker forbids putting it into documents, so neither this document nor the server can use it. {family} stays as it is.', { family }),
       }
+    case 'preview-and-print':
+      return {
+        ok: false,
+        words: `✗ ${problemWords(line.problem)}`,
+        why: t('Its licence allows preview and print only, so neither this document nor the server can use it. {family} stays as it is.', { family }),
+      }
     case 'document-full':
       return { ok: false, words: `✗ ${problemWords(line.problem)}`, why: t('It can still be added to the server.') }
     default:
