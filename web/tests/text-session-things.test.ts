@@ -47,7 +47,7 @@ async function opened() {
         paragraph('b6', 'aside', 'A heading by its level, not its name'),
       ],
     }),
-    suggestions: () => [],
+    proposals: () => [],
     style_model: () => STYLE_MODEL,
     palette: () => ({ type: 'palette', roles: [], readings: [] }),
     log: () => [],

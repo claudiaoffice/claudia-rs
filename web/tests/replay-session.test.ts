@@ -198,7 +198,7 @@ describe('looking at the past', () => {
     await session.setReplayDifferences(false)
     expect(state.replay).toMatchObject({ differences: false, changed: [], changedMore: false })
   })
-  it('suggests going back to the step on show, which the past may still ask', async () => {
+  it('proposes going back to the step on show, which the past may still ask', async () => {
     const { link, session } = await opened()
     await session.startReplay()
     await session.replayStep(-1)
