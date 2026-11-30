@@ -196,6 +196,22 @@ describe('text flowing around a floating object (D1061)', () => {
     })
   })
 
+  it('puts a paragraph on the next page when an object leaves it no room on this one, and settles', () => {
+    // the box above the third paragraph pushes it down, and the turned picture of the fourth reaches up over it: the
+    // third paragraph has no room left on the first page, so it starts on the second, below nothing
+    const at = (id: string, holder: string, w: number, h: number, rotation: number) =>
+      ({ ...picture('above-below'), id, w, h, rotation, anchor: { kind: 'paragraph', holder, offset: 0, dx: 0, dy: 0, wrap: 'above-below', gap: 8 } }) as TextObject
+    const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot']
+    const text = { ...doc([at('t', 'b1', 240, 120, 30), at('r', 'b3', 160, 160, 0), at('p', 'b4', 300, 100, 90)], 6), paragraphs: names.map((n, i) => ({ id: `b${i + 1}`, style: 'body', text: Array(30).fill(n).join(' ') })) }
+    const out = layoutText(text, fonts, resolver, GERMAN)
+    expect(out.notes).toEqual([])
+    for (const page of out.list.pages) {
+      const boxes = page.items.flatMap((i) => (i.kind === 'group' && i.clip ? [turnedBounds(i.clip, i.rotation)] : []))
+      for (const r of runsOf(page.items.filter((i) => i.kind !== 'group'))) for (const o of boxes) expect(r.y > o.y && r.y - 1 < o.y + o.h + MPT8).toBe(false)
+    }
+    expect(out.pageOf.get('b3')).toBe(2)
+  })
+
   it('settles with several objects of every kind over many pages, and puts no word inside any of them', () => {
     const at = (id: string, paragraph: string, wrap: Wrap, dx: number, dy: number, w = 180, h = 120): TextObject =>
       ({ ...picture(wrap), id, w, h, anchor: { kind: 'paragraph', holder: paragraph, offset: 0, dx, dy, wrap, gap: 8 } }) as TextObject

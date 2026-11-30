@@ -15,6 +15,7 @@ import { itemGeometry, type ListItemRef, type ListRef, MARKER_GAP_EM, markerCss,
 import type { Hyphenator } from '../text/hyphenate'
 import type { ParagraphStyle } from '../text/style'
 import { insets, lineItems } from '../display/text'
+import { NO_DECORATION } from '../text/css'
 import { type DisplayList, type DisplayPage, type PathOp, type Rect, rectPath, walk } from '../display/list'
 import { turnedBounds } from '../display/turning'
 import { type Exclusion, MIN_SLOT_EM, type Wrap } from '../flow/exclusions'
@@ -495,10 +496,18 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
     const reached = (): Map<number, Start> => {
       const first = new Map<number, Start>()
       const last = new Map<number, number>()
+      /** where each block ends: its page and the bottom of its last line or row, in the content box */
+      const ends = new Map<number, Start>()
       for (const pg of flow) {
+        for (const t of pg.tables) {
+          const row = t.rows.at(-1)
+          if (row) ends.set(t.block, { page: pg.index, top: row.y + row.h - box.y })
+        }
         for (const l of pg.lines) {
-          if (l.line === 0 && !first.has(l.block)) first.set(l.block, { page: pg.index, top: l.top - (paragraphAt(l.block).layout.lines[0]!.lead ?? 0) - box.y })
+          const line = paragraphAt(l.block).layout.lines[l.line]!
+          if (l.line === 0 && !first.has(l.block)) first.set(l.block, line.newPage ? pushedStart(l.block, ends) : { page: pg.index, top: l.top - (line.lead ?? 0) - box.y })
           last.set(l.block, pg.index)
+          ends.set(l.block, { page: pg.index, top: l.top + line.height - box.y })
         }
       }
       const out = new Map<number, Start>()
@@ -508,6 +517,16 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
         if (wrapping.some(({ o, at: s }) => s.page >= at.page && s.page <= end + 1 && (s.page > at.page || s.box.y - box.y + s.box.h + gapOf(o) > at.top))) out.set(i, at)
       }
       return out
+    }
+    /** Where a paragraph the objects pushed onto a new page would start without them: below the block before it, as
+     *  pagination puts a paragraph (the larger of the spaces between them, then its top inset). */
+    const pushedStart = (block: number, ends: ReadonlyMap<number, Start>): Start => {
+      const before = built.blocks[block - 1]
+      const end = ends.get(block - 1)
+      if (!before || !end) return { page: 0, top: 0 }
+      const own = paragraphAt(block)
+      const [after, below] = 'table' in before ? [before.spaceAfter, 0] : [before.layout.style.spaceAfter, insets(before.decoration ?? NO_DECORATION).bottom]
+      return { page: end.page, top: end.top + below + Math.max(after, own.layout.style.spaceBefore) + insets(own.decoration ?? NO_DECORATION).top }
     }
     /** Every line of a wrapped paragraph stands where its row said it would. */
     const agree = (): boolean => {
