@@ -479,7 +479,8 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
     const index = at.blocks.findIndex((b) => b.id === o.anchor.holder)
     const spot = index < 0 ? null : locate(at.flow, at.blocks, index, o.anchor.offset)
     if (!spot) return null
-    const wanted = { x: spot.x + px(o.anchor.dx ?? 0), y: spot.top + px(o.anchor.dy ?? 0), w: px(o.w), h: px(o.h) }
+    // at the top left of the character's letters, as the editor measures it (D1703)
+    const wanted = { x: spot.x + px(o.anchor.dx ?? 0), y: spot.letters + px(o.anchor.dy ?? 0), w: px(o.w), h: px(o.h) }
     const held = turnedBounds(wanted, o.rotation)
     // the left and the top margin win when the box is larger than the room
     const dx = Math.max(box.x, Math.min(held.x, box.x + box.w - held.w)) - held.x

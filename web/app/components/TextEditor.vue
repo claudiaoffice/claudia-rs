@@ -638,6 +638,17 @@ function spotOf(place: Pos): { left: number; top: number } | null {
   return { left: at.left + kept.left, top: at.top + kept.top }
 }
 
+/** Page view shows the text on its page: as wide as the paper lies, with the document's margins (D904), so that its
+ * lines break as the printed page's do and an object stands where it is printed. */
+const pageCss = computed((): Record<string, string> => {
+  const page = state.page
+  if (props.view !== 'page' || !page) return {}
+  const px = (mpt: number) => `${mpt / 750}px`
+  const [top, right, bottom, left] = page.margins
+  const [wide, tall] = page.orientation === 'landscape' ? [page.height, page.width] : [page.width, page.height]
+  return { width: px(wide), minHeight: px(tall), padding: `${px(top)} ${px(right)} ${px(bottom)} ${px(left)}` }
+})
+
 // ------------------------------------------------------------------------------ the words go round an object
 // The browser makes the lines, so an object that takes room from them (*around*, *above and below*, D1061) is told to it
 // by a box that floats in the paragraph where the band print keeps free round it starts (CODE-64, D1068, D1705; the
@@ -908,7 +919,7 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
 
 <template>
   <div ref="scroller" class="scroller" :class="view" data-testid="text-scroller" @contextmenu.capture="onContextMenu" @pointerdown.capture="letGoOfObject" @focusin="letGoOfObject">
-    <div class="sheet">
+    <div class="sheet" :style="pageCss">
       <TextObjectLayer behind :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
       <div
         :key="renderKey"
@@ -1059,7 +1070,9 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
   padding: 28px 0;
 }
 .scroller.page .sheet {
-  width: min(816px, calc(100% - 32px));
+  /* a Letter page with an inch of margin until the document's page is known; then its own (`pageCss`) */
+  width: 816px;
+  max-width: calc(100% - 32px);
   min-height: 1056px;
   padding: 96px 96px 120px;
   background: var(--surface);

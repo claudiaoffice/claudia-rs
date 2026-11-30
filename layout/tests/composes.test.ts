@@ -142,10 +142,22 @@ describe('a composes text on pages', () => {
     expect(drawn).toHaveLength(3) // the shape's outline, the picture, the drawn container
   })
 
+  it('hangs an object at the top of its character’s letters, where the editor measures it (D1703)', () => {
+    // the browser's text starts half the leading below the line's top: Inter's ascender is 1984/2048 em, so at 12 pt
+    // the letters start 11 625 mpt above the baseline
+    const d = doc(1, { objects: [{ id: 'o1', kind: 'text', w: 200, h: 40, style: 'plain-box', paragraph: null, ref: null, rotation: 0, anchor: { kind: 'paragraph', holder: 'b1', offset: 0 } }] })
+    d.paragraphs = [{ id: 'b1', style: 'body', text: 'Kasten' }]
+    const page = layoutText(d, fonts, resolver, GERMAN).list.pages[0]!
+    const g = page.items.find((i) => i.kind === 'group')
+    const baseline = [...walk(page.items.filter((i) => i.kind !== 'group'))].find((i): i is GlyphRun => i.kind === 'glyphs')!.y
+    expect(g && g.kind === 'group' && g.clip!.y).toBe(baseline - 11625)
+  })
+
   it('moves an object off its anchor character by the offset the model keeps (D1023)', () => {
     const at = (anchor: object) => {
-      const d = doc(1, {
-        objects: [{ id: 'o1', kind: 'text', w: 200, h: 40, style: 'plain-box', paragraph: { style: 'body', text: 'Kasten' }, ref: null, rotation: 0, anchor: { kind: 'paragraph', holder: 'b1', offset: 0, ...anchor } }],
+      // in a paragraph of body text, below the title, so that no margin keeps the box where it is
+      const d = doc(3, {
+        objects: [{ id: 'o1', kind: 'text', w: 200, h: 40, style: 'plain-box', paragraph: { style: 'body', text: 'Kasten' }, ref: null, rotation: 0, anchor: { kind: 'paragraph', holder: 'b3', offset: 0, ...anchor } }],
       })
       const g = layoutText(d, fonts, resolver, GERMAN).list.pages[0]!.items.find((i) => i.kind === 'group')
       return g && g.kind === 'group' ? g.clip! : null

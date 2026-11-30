@@ -312,11 +312,15 @@ export function paginate(items: readonly FlowItem[], geometry: PageGeometry): Fl
   return pages
 }
 
-/** Where a character of a block ended up: page, the x of the character and the top of its line (page mpt). */
+/** Where a character of a block ended up: page, the x of the character, the top of its line and the top of its
+ *  letters (page mpt). */
 export interface Spot {
   page: number
   x: number
   top: number
+  /** where the letters of the line start, below its top by half the leading: the top of the character as a browser
+   *  measures it, where an object hangs (D1703) */
+  letters: number
   lineHeight: number
 }
 
@@ -348,7 +352,7 @@ export function locate(pages: readonly FlowPage[], blocks: readonly FlowItem[], 
         break
       }
     }
-    return { page: p.index, x: placed.x + x, top: placed.top, lineHeight: line.height }
+    return { page: p.index, x: placed.x + x, top: placed.top, letters: placed.top + line.baseline - layout.ascent, lineHeight: line.height }
   }
   return null
 }

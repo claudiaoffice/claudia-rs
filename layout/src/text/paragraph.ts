@@ -76,6 +76,9 @@ export interface ParagraphLayout {
   lines: Line[]
   /** sum of the line heights (not counting space before and after) */
   height: number
+  /** how far the letters reach above the baseline (the font's ascender): a line's letters start at its
+   *  `baseline - ascent`, where a browser's text starts within the line */
+  ascent: number
   /** true when a line is wider than `width` (`white-space: nowrap`, or a letter wider than a line) */
   overflows: boolean
 }
@@ -472,9 +475,9 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
       line.advance = i + 1 < lines.length && source.at(i + 1).row === slot.row ? 0 : style.lineHeight
       height += line.lead + line.advance
     })
-    return { style, width, lines, height, overflows }
+    return { style, width, lines, height, ascent: asc, overflows }
   }
-  return { style, width, lines, height: lines.length * style.lineHeight, overflows }
+  return { style, width, lines, height: lines.length * style.lineHeight, ascent: asc, overflows }
 
   function placeWord(w: Piece, g0: number, g1: number, x: number): PlacedWord {
     const base = w.cum[g0]!
