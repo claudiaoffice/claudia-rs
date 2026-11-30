@@ -148,8 +148,8 @@ async function menu(page, title, ...path) {
     })
     assert.ok(switchCheck.aboveTabs, 'the ai switch is directly above the tabs')
     assert.ok(switchCheck.contrast >= 4.5, `the unchosen half is readable: ${switchCheck.contrast.toFixed(2)}`)
-    // A person starts with "Suggest first" (D262), and computes cannot propose yet (E7.8): ann lets it act.
-    assert.equal(await ann.locator('[data-testid=ai-mode] [aria-checked=true]').getAttribute('data-mode'), 'suggest')
+    // A person starts with "Propose first" (D262), and computes cannot propose yet (E7.8): ann lets it act.
+    assert.equal(await ann.locator('[data-testid=ai-mode] [aria-checked=true]').getAttribute('data-mode'), 'propose')
     await ann.click('[data-testid=ai-mode] [data-mode=act]')
     await waitFor(ann, () => document.querySelector('[data-testid=ai-mode] [aria-checked=true]')?.dataset.mode === 'act', null, 'act at once')
     await ann.fill('.write [role=combobox]', '@ai build an example budget')

@@ -121,7 +121,7 @@ const placeLabel = computed(() => bookmarks.value.find((b) => b.origin === origi
 const tagFilter = ref('')
 const placeDocs = computed(() => filterByTag(filterListed(documents.value, query.value, shownApp.value), tagFilter.value))
 const placeCount = computed(() => filterListed(documents.value, '', shownApp.value).length)
-/** The tags used on this place, for the filter and for suggestions (of the app shown, if one is). */
+/** The tags used on this place, for the filter and to offer while typing (of the app shown, if one is). */
 const placeTags = computed(() => tagCounts(filterListed(documents.value, '', shownApp.value)))
 watch(placeTags, (tags) => {
   if (tagFilter.value && !tags.some((c) => c.tag === tagFilter.value)) tagFilter.value = ''
@@ -231,7 +231,7 @@ const words = computed(
     ({
       composes: {
         headline: t('Write together.'),
-        sub: t('Open a text, or start a new one. Everybody you invite writes in the same text, and so does the ai: it suggests, you decide.'),
+        sub: t('Open a text, or start a new one. Everybody you invite writes in the same text, and so does the ai: it proposes, you decide.'),
       },
       creates: {
         headline: t('Say it on a slide.'),

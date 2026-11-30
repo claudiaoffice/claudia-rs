@@ -81,12 +81,12 @@ const WORDS: Record<string, Words> = {
     title: counted(t('Remarks are not in the file'), count),
     hint: t('A remark proposes no change, so there is nothing to track.'),
   }),
-  suggestion: (count, _, t) => ({
-    title: counted(t('Open suggestions are not in the file'), count),
+  proposal: (count, _, t) => ({
+    title: counted(t('Open proposals are not in the file'), count),
     hint: t('Accept or reject them first to have the words you want in the file.'),
   }),
-  'suggestion-anchor': (count, _, t) => ({
-    title: counted(t('Suggestions that no longer match their words'), count),
+  'proposal-anchor': (count, _, t) => ({
+    title: counted(t('Proposals that no longer match their words'), count),
     hint: t('They are left out of the file.'),
   }),
   decorative: (count, _, t) => ({

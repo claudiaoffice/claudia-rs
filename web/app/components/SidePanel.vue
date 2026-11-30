@@ -44,7 +44,7 @@ const draft = ref('')
 /** The two ways the ai can treat a request (D262), in every app (D640). */
 const modes: { mode: AiMode; label: string }[] = [
   { mode: 'act', label: t('Act at once') },
-  { mode: 'suggest', label: t('Suggest first') },
+  { mode: 'propose', label: t('Propose first') },
 ]
 /** A radio group moves with the arrow keys and is one tab stop (WAI-ARIA radio group): the checked one. */
 function onModeKey(event: KeyboardEvent) {
@@ -274,10 +274,10 @@ const offered = ref<Thing[]>([])
 const unnamed = ref(0)
 const dismissed = ref<number | null>(null)
 const active = ref(0)
-const suggestions = computed(() => (hash.value && dismissed.value !== hash.value.start ? matches(offered.value, hash.value.query) : []))
+const matching = computed(() => (hash.value && dismissed.value !== hash.value.start ? matches(offered.value, hash.value.query) : []))
 /** The last row of the list: name what has no name yet, so that it can be pointed at. */
 const offerNaming = computed(() => hash.value !== null && dismissed.value !== hash.value.start && unnamed.value > 0)
-const optionCount = computed(() => suggestions.value.length + (offerNaming.value ? 1 : 0))
+const optionCount = computed(() => matching.value.length + (offerNaming.value ? 1 : 0))
 const listOpen = computed(() => optionCount.value > 0)
 const kindLabels: Record<ThingKind, string> = {
   text: t('Text box'),
@@ -328,7 +328,7 @@ async function nameThem() {
   await readThings()
 }
 function pickOption(i: number) {
-  const thing = suggestions.value[i]
+  const thing = matching.value[i]
   if (thing) void pickThing(thing)
   else if (offerNaming.value) void nameThem()
 }
@@ -345,7 +345,7 @@ function onChatKey(event: KeyboardEvent) {
   event.stopPropagation()
 }
 const announceList = computed(() =>
-  listOpen.value ? t('{n} things to point at. Use the arrow keys, then Enter.', { n: suggestions.value.length }) : '',
+  listOpen.value ? t('{n} things to point at. Use the arrow keys, then Enter.', { n: matching.value.length }) : '',
 )
 function segmentsOf(text: string) {
   return splitChatReferences(text)
@@ -402,7 +402,7 @@ const canWrite = computed(() => state.me.role === 'owner' || state.me.role === '
 const viewer = computed(() => state.me.role === 'viewer')  // holds the content key only: no history, no chat (D1261)
 const isOwner = computed(() => state.me.role === 'owner')
 const hiddenBranches = computed(() => state.branches.filter((b) => !b.active))
-const myProposal = computed(() => state.proposal)
+const myProposal = computed(() => state.restoreProposal)
 const canWithdraw = computed(() => myProposal.value && (myProposal.value.by === state.me.user || isOwner.value))
 const haveAgreed = computed(() => myProposal.value?.agreed.includes(state.me.user) ?? false)
 const stillWaitingOn = computed(() => myProposal.value ? myProposal.value.group.filter((u) => !myProposal.value!.agreed.includes(u)) : [])
@@ -419,10 +419,10 @@ async function togglePeek(branch: string) {
   if (result) peeked.value = { ...peeked.value, [branch]: result }
 }
 
-function suggestRestore(checkpoint: number) {
+function restoreHere(checkpoint: number) {
   void props.session.proposeRestore(checkpoint)
 }
-function suggestRestoreStep() {
+function restoreStepHere() {
   void props.session.proposeRestoreStep()
 }
 /** How many places differ from now, said in words (the tint itself is only for those who see it). */
@@ -433,7 +433,7 @@ const differenceNote = computed(() => {
   if (n === 0) return t('Nothing differs from now')
   return r.changedMore ? t('More than {n} places differ from now', { n }) : t('Places that differ from now: {n}', { n })
 })
-function suggestSwitch(branch: string) {
+function switchHere(branch: string) {
   void props.session.proposeSwitch(branch)
 }
 function agree() {
@@ -511,7 +511,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
     <template v-else>
     <div v-if="myProposal" class="proposal" role="alert">
       <p class="ask">
-        <TransText :text="t('{who} suggests going to {line}.', { line: myProposal.label })"><template #who><b>{{ myProposal.by }}</b></template></TransText>
+        <TransText :text="t('{who} proposes going to {line}.', { line: myProposal.label })"><template #who><b>{{ myProposal.by }}</b></template></TransText>
         <span v-if="stillWaitingOn.length" class="waiting">{{ t('Waiting on {names}.', { names: stillWaitingOn.join(', ') }) }}</span>
       </p>
       <div class="buttons">
@@ -542,7 +542,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
         <span role="status">
           <span v-if="replay.differences" class="differs">{{ differenceNote }}</span>
         </span>
-        <button v-if="canWrite && !myProposal" type="button" class="suggest" :title="t('Suggest going back to the document as it was after this step')" @click="suggestRestoreStep">{{ t('↺ restore this step') }}</button>
+        <button v-if="canWrite && !myProposal" type="button" class="propose" :title="t('Propose going back to the document as it was after this step')" @click="restoreStepHere">{{ t('↺ restore this step') }}</button>
         <span class="where" aria-hidden="true">{{ position }}<template v-if="replay.loading"> …</template></span>
         <span v-if="replay.newer" class="newer">{{ t('{n} newer changes by others', { n: replay.newer }) }}</span>
         <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ announcement }}</p>
@@ -605,7 +605,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           </li>
           <li v-else class="mark">
             <span>{{ t('◆ saved: {label}', { label: row.label }) }}<template v-if="row.author"> · {{ row.author }}</template></span>
-            <button v-if="canWrite && !myProposal" type="button" class="suggest" :title="t('Suggest going back to this checkpoint')" @click="suggestRestore(row.number)">{{ t('↺ restore') }}</button>
+            <button v-if="canWrite && !myProposal" type="button" class="propose" :title="t('Propose going back to this checkpoint')" @click="restoreHere(row.number)">{{ t('↺ restore') }}</button>
           </li>
         </template>
       </ol>
@@ -614,7 +614,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
     <section v-if="state.branches.length > 1 || hiddenBranches.length" class="branches">
       <h2>
         {{ t('Branches') }} <span class="count">{{ state.branches.length }}</span>
-        <select v-if="isOwner" class="policy" :value="state.restorePolicy" :title="t('What silence at a suggestion\'s deadline means')" @change="setPolicy(($event.target as HTMLSelectElement).value as 'consensus' | 'veto')">
+        <select v-if="isOwner" class="policy" :value="state.restorePolicy" :title="t('What silence at a proposal\'s deadline means')" @change="setPolicy(($event.target as HTMLSelectElement).value as 'consensus' | 'veto')">
           <option value="consensus">{{ t('silence = decline') }}</option>
           <option value="veto">{{ t('silence = agree') }}</option>
         </select>
@@ -624,7 +624,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           <span class="name"><span v-if="branch.active" class="dot" />{{ branch.name }}</span>
           <span class="actions">
             <button type="button" @click="togglePeek(branch.name)">{{ peeked[branch.name] ? t('close') : t('peek') }}</button>
-            <button v-if="!branch.active && canWrite && !myProposal" type="button" @click="suggestSwitch(branch.name)">{{ t('suggest switching here') }}</button>
+            <button v-if="!branch.active && canWrite && !myProposal" type="button" @click="switchHere(branch.name)">{{ t('propose switching here') }}</button>
           </span>
           <pre v-if="peeked[branch.name]" class="peekBox mono">{{ JSON.stringify(peeked[branch.name]!.state, null, 1) }}</pre>
         </li>
@@ -678,7 +678,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
       <form class="write" @submit.prevent="send">
         <ul v-if="listOpen" id="chat-reference-list" class="chatReferenceList" role="listbox" :aria-label="t('Things to point at')">
           <li
-            v-for="(thing, i) in suggestions"
+            v-for="(thing, i) in matching"
             :id="optionId(i)"
             :key="thing.id"
             role="option"
@@ -688,11 +688,11 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           ><span class="kind">{{ kindLabels[thing.kind] }}</span><span class="nm">{{ thing.name }}</span></li>
           <li
             v-if="offerNaming"
-            :id="optionId(suggestions.length)"
+            :id="optionId(matching.length)"
             role="option"
             class="naming"
-            :aria-selected="suggestions.length === active"
-            :class="{ on: suggestions.length === active }"
+            :aria-selected="matching.length === active"
+            :class="{ on: matching.length === active }"
             @mousedown.prevent="nameThem"
           >{{ t('Give names to {n} things without one', { n: unnamed }) }}</li>
         </ul>
@@ -1021,7 +1021,7 @@ time {
   border-top: 1px dashed rgb(242 160 87 / 40%);
   padding-top: 5px;
 }
-.mark .suggest {
+.mark .propose {
   flex: 0 0 auto;
   background: none;
   border: 1px solid rgb(242 160 87 / 45%);
@@ -1031,7 +1031,7 @@ time {
   padding: 1px 8px;
   cursor: pointer;
 }
-.mark .suggest:hover {
+.mark .propose:hover {
   background: rgb(242 160 87 / 14%);
 }
 
@@ -1109,7 +1109,7 @@ time {
   padding: 4px 8px;
 }
 
-/* -------------------------------------------------------------- the open suggestion to restore or switch (E3.7) */
+/* -------------------------------------------------------------- the open proposal to restore or switch (E3.7) */
 .proposal {
   margin: 10px 14px 0;
   padding: 10px 12px;

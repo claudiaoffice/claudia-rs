@@ -80,7 +80,7 @@ export interface ObjectBody {
 export type VisualObject<A extends Anchor = Anchor> = ObjectBody & { anchor: A }
 
 /** Who wrote a stretch of a paragraph: `length` characters by `author` (null: unknown), through `via`'s
- * suggestion if any. */
+ * proposal if any. */
 export interface Run {
   length: number
   author: string | null

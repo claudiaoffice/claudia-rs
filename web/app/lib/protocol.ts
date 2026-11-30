@@ -46,7 +46,7 @@ export interface Welcome {
   imported?: { name: string; format: string; kept: boolean; losses: { kind: string; detail: string; count: number }[] }
   /** Every branch of the document's history: the active one and the ones a restore left behind (E3.8). */
   branches: BranchInfo[]
-  /** A restore/switch suggestion waiting for everybody's answer, if one is open right now (E3.7). */
+  /** A restore/switch proposal waiting for everybody's answer, if one is open right now (E3.7). */
   proposal: RestoreProposal | null
   /** One-time notice of what happened, while this person was away, to the branch they were on (E3.7). */
   returned: RestoreResolution | null
@@ -60,7 +60,7 @@ export interface BranchInfo {
   forked_from: string | null
 }
 
-/** A suggestion to restore a checkpoint or switch the branch, open and waiting for answers (E3.7). */
+/** A proposal to restore a checkpoint or switch the branch, open and waiting for answers (E3.7). */
 export interface RestoreProposal {
   id: number
   kind: 'restore' | 'switch'

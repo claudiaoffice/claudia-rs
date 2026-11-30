@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A text: the style bar, the page, the suggestions above the panel, and the counts along the bottom, inside the
+// A text: the style bar, the page, the proposals above the panel, and the counts along the bottom, inside the
 // document window every app shares (DocumentFrame).
 import { computed, nextTick, ref, watch } from 'vue'
 import { countWords } from '~/lib/paragraphs'
@@ -54,7 +54,7 @@ const styleHost = textStyleHost(session)
 const active = ref<string | null>(null)
 const editor = ref<{
   focus: () => void
-  scrollToSuggestion: (id: string) => void
+  scrollToProposal: (id: string) => void
   scrollToParagraph: (id: string) => void
   caretPoint: () => { x: number; y: number }
   goTo: (target: string) => void
@@ -74,34 +74,34 @@ const printSource = textSource(session)
 
 const readonly = computed(() => session.readOnly)
 const words = computed(() => countWords(state.paragraphs))
-const openSuggestions = computed(() => state.suggestions.filter((s) => s.state === 'open').length)
+const openProposals = computed(() => state.proposals.filter((s) => s.state === 'open').length)
 
 // ------------------------------------------------------------------------------ doing things
-/** The suggestion opened where it is marked (`SuggestionPopover.vue`), and where its card shows. */
+/** The proposal opened where it is marked (`ProposalPopover.vue`), and where its card shows. */
 const opened = ref<{ id: string; x: number; y: number } | null>(null)
 
 function pick(id: string) {
   active.value = id
-  editor.value?.scrollToSuggestion(id)
+  editor.value?.scrollToProposal(id)
   // Under its mark once the scroll has settled; in the middle of the text if the mark is not on screen.
   setTimeout(() => {
-    const mark = document.querySelector<HTMLElement>(`[data-testid=text] [data-sug="${CSS.escape(id)}"]`)
+    const mark = document.querySelector<HTMLElement>(`[data-testid=text] [data-proposal="${CSS.escape(id)}"]`)
     const r = mark?.getBoundingClientRect()
     opened.value = r ? { id, x: r.left, y: r.bottom + 6 } : { id, x: window.innerWidth / 3, y: window.innerHeight / 3 }
   }, 250)
 }
 
-/** The bottom bar's count, and the card's "Next": the first open suggestion after `after`, in the order of the text. */
+/** The bottom bar's count, and the card's "Next": the first open proposal after `after`, in the order of the text. */
 function pickNext(after?: string) {
-  const open = state.suggestions.filter((s) => s.state === 'open')
+  const open = state.proposals.filter((s) => s.state === 'open')
   const order = state.paragraphs.map((b) => b.id)
   open.sort((a, b) => order.indexOf(a.paragraph) - order.indexOf(b.paragraph) || a.start - b.start)
   const at = after ? open.findIndex((s) => s.id === after) : -1
   const next = open[(at + 1) % Math.max(open.length, 1)]
   if (next) pick(next.id)
-  else closeSuggestion()
+  else closeProposal()
 }
-function closeSuggestion() {
+function closeProposal() {
   opened.value = null
   active.value = null
 }
@@ -559,7 +559,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   [t('Backspace / Delete'), t('delete; at the edge of a paragraph it joins the one next to it')],
   [t('Ctrl + Backspace / Delete'), t('delete a word')],
   [t('Ctrl + C / X / V'), t('copy, cut and paste, also from and to other programs')],
-  [t('@ai review this text'), t('the ai suggests changes; you accept or reject each')],
+  [t('@ai review this text'), t('the ai proposes changes; you accept or reject each')],
 ])
 </script>
 
@@ -579,13 +579,13 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <StyleBar v-if="!printing" data-region="toolbar" :session="session" :view="view" :authors="authors" @view="view = $event" @authors="authors = $event" @styled="editor?.focus()" @look="openStyleMenu" />
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
-    <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :pages="pageNumbers" :turning="turning" @suggestion="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
+    <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :pages="pageNumbers" :turning="turning" @proposal="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
     <template #footer>
       <footer v-if="!printing" class="foot">
         <div class="stats mono" aria-live="polite">
           <span><b data-testid="words">{{ words }}</b> {{ words === 1 ? t('word') : t('words') }}</span>
           <span><b>{{ state.paragraphs.length }}</b> {{ state.paragraphs.length === 1 ? t('paragraph') : t('paragraphs') }}</span>
-          <button v-if="openSuggestions" type="button" class="sugs" data-testid="open-suggestions" :title="t('Open the first suggestion')" @click="pickNext()"><b>{{ openSuggestions }}</b> {{ openSuggestions === 1 ? t('suggestion') : t('suggestions') }}</button>
+          <button v-if="openProposals" type="button" class="proposals" data-testid="open-proposals" :title="t('Open the first proposal')" @click="pickNext()"><b>{{ openProposals }}</b> {{ openProposals === 1 ? t('proposal') : t('proposals') }}</button>
         </div>
         <span class="rev mono" :title="t('branch {branch}', { branch: state.branch })">{{ state.revision ?? t('empty') }}</span>
       </footer>
@@ -600,7 +600,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
-      <SuggestionPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeSuggestion" @next="pickNext(opened.id)" />
+      <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
       <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="closeStyleMenu" @styles="(styleMenu = null), (dialog = 'styles')" />
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="pictureInserted" />
       <StylesDialog v-if="dialog === 'styles'" :host="styleHost" @close="dialog = null" />
@@ -620,7 +620,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
 </template>
 
 <style scoped>
-.sugs {
+.proposals {
   border: 0;
   padding: 0;
   background: none;

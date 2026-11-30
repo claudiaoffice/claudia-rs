@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// One suggestion of the ai, opened where it is marked in the text (D63, D262). The list that stood above the
-// panel's tabs was taken out at the owner's request (2026-11-12): a suggestion is reviewed where it is, by clicking
+// One proposal of the ai, opened where it is marked in the text (D63, D262). The list that stood above the
+// panel's tabs was taken out at the owner's request (2026-11-12): a proposal is reviewed where it is, by clicking
 // its mark, or from the count in the bottom bar. Nothing is written until a person accepts; the accepter is the
-// author of the new text, and the suggestion's author is remembered with it.
+// author of the new text, and the proposal's author is remembered with it.
 import { computed } from 'vue'
 import type { TextSession } from '~/lib/text-session'
 import { useI18n } from '~/lib/i18n'
@@ -13,7 +13,7 @@ const props = defineProps<{ session: TextSession; id: string; x: number; y: numb
 const emit = defineEmits<{ close: []; next: [] }>()
 
 const state = props.session.state
-const open = computed(() => state.suggestions.filter((s) => s.state === 'open'))
+const open = computed(() => state.proposals.filter((s) => s.state === 'open'))
 const s = computed(() => open.value.find((x) => x.id === props.id) ?? null)
 const others = computed(() => open.value.length - (s.value ? 1 : 0))
 
@@ -31,9 +31,9 @@ async function reject() {
 </script>
 
 <template>
-  <Popover v-if="s" :x="x" :y="y" :width="320" :label="t('Suggestion')" @close="emit('close')">
-    <div class="suggestion" :class="{ outdated: s.outdated }" data-testid="suggestion" :data-suggestion="s.id">
-      <p class="who">{{ t('{author} suggests', { author: s.author ?? 'ai' }) }}</p>
+  <Popover v-if="s" :x="x" :y="y" :width="320" :label="t('Proposal')" @close="emit('close')">
+    <div class="proposal" :class="{ outdated: s.outdated }" data-testid="proposal" :data-proposal-card="s.id">
+      <p class="who">{{ t('{author} proposes', { author: s.author ?? 'ai' }) }}</p>
       <p class="reason">{{ s.reason }}</p>
       <p v-if="s.replacement !== null" class="change">
         <del>{{ s.original || '·' }}</del> <span class="arrow" aria-hidden="true">→</span> <ins>{{ s.replacement || t('(delete)') }}</ins>
@@ -43,18 +43,18 @@ async function reject() {
       <div class="buttons">
         <button v-if="s.replacement !== null" type="button" class="accept" :disabled="s.outdated || session.readOnly" @click="accept">{{ t('Accept') }}</button>
         <button type="button" class="reject" :disabled="session.readOnly" @click="reject">{{ s.replacement === null ? t('Dismiss') : t('Reject') }}</button>
-        <button v-if="others" type="button" class="next" data-testid="next-suggestion" @click="emit('next')">{{ t('Next ({others})', { others }) }}</button>
+        <button v-if="others" type="button" class="next" data-testid="next-proposal" @click="emit('next')">{{ t('Next ({others})', { others }) }}</button>
       </div>
     </div>
   </Popover>
 </template>
 
 <style scoped>
-.suggestion {
+.proposal {
   display: grid;
   gap: 6px;
 }
-.suggestion.outdated .change {
+.proposal.outdated .change {
   opacity: 0.6;
 }
 p {
