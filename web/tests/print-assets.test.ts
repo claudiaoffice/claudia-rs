@@ -96,7 +96,7 @@ describe('print assets', () => {
   it('prints a document with the files its windows draw with, never fetching them again (E3.13 h)', async () => {
     const fetched = serve()
     const assets = await PrintAssets.load()
-    const carlito = { sha256: 'c'.repeat(64), family: 'Carlito', style: 'Regular', weight: 400, italic: false, axes: [], outlines: 'truetype' as const, bytes: new Uint8Array([9, 9]) }
+    const carlito = { sha256: 'c'.repeat(64), family: 'Carlito', style: 'Regular', weight: 400, italic: false, axes: [], outlines: 'truetype' as const, stays_on_server: false, bytes: new Uint8Array([9, 9]) }
     const faces: Face[] = [{ family: 'Test Sans', file: { ...carlito, sha256: 'a'.repeat(64), family: 'Test Sans' } }, { family: 'Calibri', file: carlito }]
     const catalogue = documentCatalogue(assets.catalogue, faces)
     expect(catalogue.fonts.map((f) => [f.family, f.sha256])).toEqual([
@@ -109,5 +109,18 @@ describe('print assets', () => {
     await expect(printed.ensure(['c'.repeat(64)])).rejects.toThrow(/^Carlito Regular: /) // its own bytes, not a fetch
     expect(fetched.filter((u) => u.startsWith('/api/fonts/'))).toEqual([])
     expect(assets.withDocument([])).toBe(assets)
+  })
+
+  it('never lays out with a file that may only stay on its server: a PDF leaves it (D1059)', async () => {
+    const house = { ...FONT, family: 'House Serif', sha256: 'e'.repeat(64), file: '/api/fonts/' + 'e'.repeat(64), redistributable: false }
+    const generics = { serif: 'Test Sans', 'sans-serif': 'Test Sans', monospace: 'Test Sans', fallback: 'Test Sans' }
+    serve({ '/api/fonts': { fonts: [{ ...FONT, redistributable: true }, house], substitutions: {}, generics } })
+    const assets = await PrintAssets.load()
+    expect(assets.catalogue.fonts.map((f) => f.family)).toEqual(['Test Sans']) // listed to this server's people only
+    const drawn = { sha256: house.sha256, family: 'House Serif', style: 'Regular', weight: 400, italic: false, axes: [], outlines: 'truetype' as const, stays_on_server: true, bytes: new Uint8Array([7]) }
+    const printed = assets.withDocument([{ family: 'House Serif', file: drawn }])
+    expect(printed.catalogue.fonts.map((f) => f.family)).toEqual(['Test Sans'])
+    expect(printed.resolver.resolve("'House Serif', serif", 400, false, 12000)).toMatchObject({ face: { sha256: FONT.sha256 } })
+    await expect(printed.ensure([house.sha256])).rejects.toThrow(/not in the server's catalogue/)
   })
 })
