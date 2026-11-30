@@ -62,6 +62,7 @@ export { fingerprintText, IDENTITY, isGradient, rectPath, walk } from './display
 export type { DisplayItem, DisplayList, DisplayPage, GlyphRun, Gradient, GradientStop, GroupItem, ImageItem, Matrix, PageLink, Paint, PathItem, PathOp, Rect, RunGlyph } from './display/list'
 export { decorationItems, insets, lineItems } from './display/text'
 export { cosMillionths, sinMillionths } from './display/angles'
+export { turnedBounds, turnedExtent } from './display/turning'
 
 export { writePdf } from './pdf/writer'
 export type { ImageSource, PdfInfo, PdfOptions } from './pdf/writer'
