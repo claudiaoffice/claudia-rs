@@ -43,7 +43,7 @@ async function move() {
 <template>
   <Modal :title="t('Add {font} to {server}?', { font: row.family, server })" :width="640" @close="emit('close')">
     <form class="form" @submit.prevent="move">
-      <p>{{ t('Everyone using {server} will find it under Server settings ▸ Fonts. Only this server’s people receive it, and it never goes into an export. This document stops keeping it.', { server }) }}</p>
+      <p>{{ t('Everyone using {server} will find it under Server settings ▸ Fonts. Only this server’s people receive it; its file never leaves with a download or an export, and a PDF carries only the letters it uses. This document stops keeping it.', { server }) }}</p>
       <label class="field">
         {{ t('Licence, in words (the administrator can change it later)') }}
         <input v-model="licence" autocomplete="off" required data-testid="move-font-licence" >

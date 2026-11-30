@@ -28,23 +28,17 @@ export interface ListedFont {
   axes: { tag: string; min: number; default: number; max: number }[]
   outlines: 'truetype' | 'cff'
   file: string
-  /** `false` for a font of a *This server* collection (listed to the server's own people only, D1041). */
-  redistributable?: boolean
 }
 
 /** `catalogue` with the faces a document's windows draw with (E3.13 slice h): a family they draw is laid out with
- *  those very files and no other of the catalogue's; a stand-in's file under the name the document asks for. A file
- *  that may only stay on its server is not among them: a PDF leaves the server, so such a family is laid out as if
- *  the server did not have it, in its stand-in or the next font of its list (D1059). */
+ *  those very files and no other of the catalogue's; a stand-in's file under the name the document asks for. */
 export function documentCatalogue(catalogue: Catalogue, faces: readonly Face[]): Catalogue {
   const own = new Set(faces.map((f) => f.family.toLowerCase()))
   return {
     ...catalogue,
     fonts: [
       ...catalogue.fonts.filter((f) => !own.has(f.family.toLowerCase())),
-      ...faces
-        .filter(({ file }) => !file.stays_on_server)
-        .map(({ family, file }) => ({ family, style: file.style, weight: file.weight, italic: file.italic, sha256: file.sha256, axes: file.axes, outlines: file.outlines })),
+      ...faces.map(({ family, file }) => ({ family, style: file.style, weight: file.weight, italic: file.italic, sha256: file.sha256, axes: file.axes, outlines: file.outlines })),
     ],
   }
 }
@@ -58,8 +52,7 @@ export class PrintAssets {
     private readonly listed: Map<string, ListedFont>,
     /** the languages the server has hyphenation patterns for (empty for a server without any) */
     readonly languages: readonly HyphenationEntry[],
-    /** the files a document's windows draw with and a PDF may carry, by hash (they arrived intact through its
-     *  connection) */
+    /** the files a document's windows draw with, by hash (they arrived intact through its connection) */
     private readonly own: ReadonlyMap<string, Face['file']> = new Map(),
     private readonly files = new Map<string, Promise<void>>(),
     private readonly hyphenators = new Map<string, Promise<Hyphenator>>(),
@@ -70,12 +63,11 @@ export class PrintAssets {
   withDocument(faces: readonly Face[]): PrintAssets {
     if (!faces.length) return this
     const catalogue = documentCatalogue(this.catalogue, faces)
-    const own = new Map(faces.filter((f) => !f.file.stays_on_server).map((f) => [f.file.sha256, f.file]))
+    const own = new Map(faces.map((f) => [f.file.sha256, f.file]))
     return new PrintAssets(this.fonts, new FontResolver(catalogue), catalogue, this.listed, this.languages, own, this.files, this.hyphenators)
   }
 
-  /** Load the shaping engine and the server's catalogue: the fonts a PDF may carry, never those for the server's own
-   *  people only (D1041, D1059). `Error` with a message for people if either fails. */
+  /** Load the shaping engine and the server's catalogue. `Error` with a message for people if either fails. */
   static async load(): Promise<PrintAssets> {
     if (!globalThis.crypto?.subtle) throw new Error(t('printing needs a secure connection (https, or this computer)'))
     const [shaping, subset, listing, hyphenation] = await Promise.all([
@@ -88,7 +80,7 @@ export class PrintAssets {
         .catch(() => ({ languages: [] })),
     ])
     const harfbuzz = await HarfBuzz.load({ shaping, subset }, sha256)
-    const fonts: ListedFont[] = (listing.fonts ?? []).filter((f: ListedFont) => f.redistributable !== false)
+    const fonts: ListedFont[] = listing.fonts ?? []
     if (!fonts.length) throw new Error(t('the server has no fonts to lay out with; its administrator can add some (python -m claudia_fonts fetch)'))
     // the stand-ins and generic families as the server says (claudia_core.stand_ins, E3.13); an older server
     // sends no generics, and the layout library then uses its generated copy of the same table

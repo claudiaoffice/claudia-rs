@@ -122,7 +122,7 @@ async function add() {
           <input v-model="destination" type="radio" name="add-font-to" value="server" :disabled="!serverReachable" data-testid="add-font-to-server" >
           <span>
             <span class="choice-name">{{ t('Add to {server}', { server }) }}</span>
-            <span class="choice-sub">{{ t('Every document on this server can use it. Only this server’s people receive it; it never goes into an export. Needs the server administrator’s sign-in.') }}</span>
+            <span class="choice-sub">{{ t('Every document on this server can use it. Only this server’s people receive it; its file never leaves with a download or an export, and a PDF carries only the letters it uses. Needs the server administrator’s sign-in.') }}</span>
             <span v-if="!serverReachable" class="choice-sub">{{ t('This page cannot sign in to {server}: open its settings from its own address.', { server }) }}</span>
           </span>
         </label>

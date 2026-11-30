@@ -30,13 +30,11 @@ export interface ShownRow {
   shown_with: ListedFile[]
 }
 
-/** What `font_file` answers: the file's own family and style, its variation axes, whether it may only stay on its
- *  server (drawn on screen, never put into a PDF, D1059), and its bytes as base64. */
+/** What `font_file` answers: the file's own family and style, its variation axes, and its bytes as base64. */
 export interface FontFileAnswer extends ListedFile {
   family: string
   axes: Axis[]
   outlines: 'truetype' | 'cff'
-  stays_on_server: boolean
   data: string
 }
 

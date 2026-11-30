@@ -9,7 +9,7 @@ const hashOf = (text: string) => createHash('sha256').update(text).digest('hex')
 
 /** A font file the server has: its contents are a word, so its hash is easy to name. */
 function file(contents: string, family: string, style = 'Regular', weight = 400, italic = false): FontFileAnswer {
-  return { sha256: hashOf(contents), family, style, weight, italic, axes: [], outlines: 'truetype', stays_on_server: false, data: Buffer.from(contents).toString('base64') }
+  return { sha256: hashOf(contents), family, style, weight, italic, axes: [], outlines: 'truetype', data: Buffer.from(contents).toString('base64') }
 }
 const FRAUNCES = file('fraunces regular', 'Fraunces')
 const FRAUNCES_BOLD = file('fraunces bold', 'Fraunces', 'Bold', 700)
