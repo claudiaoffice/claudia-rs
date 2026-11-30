@@ -410,6 +410,7 @@ const turnable = (id: string) => !!state.objects[id] && canTurn(state.objects[id
             v-if="editing === p.id"
             :text="faceOf(p.id)!.definition.source"
             :label="faceOf(p.id)!.label"
+            :turn="rotationOf(p.id)"
             @commit="commit(p.id, $event)"
             @cancel="done"
           />
