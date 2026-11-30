@@ -537,7 +537,7 @@ function cancelEdit() {
 
 // ------------------------------------------------------------------------------ keys
 
-// Writing into a text box is a person going on from where a tag took them (D1312); a click on the slide is the same.
+// Writing into a text box is a person going on from where a reference took them (D1312); a click on the slide is the same.
 watch(
   () => editing.value || containerEditing.value,
   (now) => {

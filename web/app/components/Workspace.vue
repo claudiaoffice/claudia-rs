@@ -109,7 +109,7 @@ watch(
   },
 )
 watch(edit, (now) => {
-  if (now) session.clearBack() // typing in a cell: the person went on from where a tag took them
+  if (now) session.clearBack() // typing in a cell: the person went on from where a reference took them
 })
 const headerMenu = ref<{ axis: Axis; index: number; x: number; y: number } | null>(null)
 
@@ -558,7 +558,7 @@ async function pickTab(id: string, kind: 'sheet' | 'slide') {
   if (kind === 'sheet') await pickSheet(id)
 }
 
-/** A tag in the chat took the view to a thing (E5.20): a named range is selected, on the sheet it is on. */
+/** A reference in the chat took the view to a thing (E5.20): a named range is selected, on the sheet it is on. */
 watch(
   () => state.pointed,
   (pointed) => {

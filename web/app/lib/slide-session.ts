@@ -3,7 +3,7 @@
 import type { LinkLike, Region, WireData } from './protocol'
 import { parseFence } from './containers'
 import { holderOf, firstFocus } from './replay'
-import type { Thing } from './tags'
+import type { Thing } from './chat-references'
 import { BaseSession, type BaseState, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
@@ -142,7 +142,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     if (s.selected && !s.objects[s.selected]) s.selected = null
   }
 
-  // -- tags (E5.20, D551)
+  // -- references in the chat (E5.20, D551)
   protected override things(): Thing[] {
     const s = this.state
     const out: Thing[] = []

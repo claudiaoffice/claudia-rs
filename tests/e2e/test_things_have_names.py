@@ -3,7 +3,7 @@ kind of thing added over the wire as the web client adds it, and read back the w
 
 The kernel and the server test each kind on its own. This test is the list: when a new kind of thing becomes addable,
 it belongs here, and a kind that comes without a name (or with one that clashes with another thing's) fails here. It
-also checks the one namespace across kinds and the tag's way back to a thing that is gone (`thing_last_seen`).
+also checks the one namespace across kinds and the reference's way back to a thing that is gone (`thing_last_seen`).
 
 A text's paragraphs (headings, list items, paragraphs) are things too (D554), named when somebody first points at one
 (`name_thing`). Not in the list: the styles of every app, which have names of their own outside the namespace.
@@ -108,7 +108,7 @@ def test_a_slide_and_an_object_cannot_share_a_name(live: Live) -> None:
         assert creates_things(session)[box] != "intro"
 
 
-def test_a_tag_finds_a_thing_that_is_gone(live: Live) -> None:
+def test_a_reference_finds_a_thing_that_is_gone(live: Live) -> None:
     with live.socket("creates", "gone") as session:
         session.hello(create=True)
         slide = session.ok("slides")[0]["id"]

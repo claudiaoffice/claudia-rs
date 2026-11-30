@@ -32,7 +32,7 @@ TEXT = "[data-testid=text]"
 PARAGRAPHS = f"{TEXT} [data-paragraph]"
 HISTORY = "ol.log > li.entry .what"
 CHAT = ".write [role=combobox]"
-OPTIONS = "#tag-list [role=option]"
+OPTIONS = "#chat-reference-list [role=option]"
 DIALOG = ".modal"
 PRINT_PAGES = "[data-testid=print-pages] .page svg"
 #: The words a person types when a scenario says they worked in an object, and when they work in it again.
@@ -103,7 +103,7 @@ def hash_list(person: Person) -> list[tuple[str, str]]:
     page.keyboard.press("Escape")
     page.keyboard.press("Control+a")
     page.keyboard.press("Backspace")
-    page.locator(CHAT).blur()  # while the caret is in the chat, a click on a thing writes a tag for it (D551)
+    page.locator(CHAT).blur()  # while the caret is in the chat, a click on a thing writes a reference to it (D551)
     return [tuple(thing) for thing in offered]
 
 

@@ -1771,7 +1771,7 @@ describe('the language of the server’s own messages (D323)', () => {
   })
 })
 
-describe('tags to things in a workbook (E5.20, D551)', () => {
+describe('references to things in a workbook (E5.20, D551)', () => {
   it('offers the sheet in sight and the named things floating on the sheet', async () => {
     const link = new FakeServer('computes', { welcome: WELCOME })
     server(link)
@@ -1788,7 +1788,7 @@ describe('tags to things in a workbook (E5.20, D551)', () => {
     })
     const session = new Session(() => link, { retryDelays: [0], storage: memoryStorage() })
     await session.open()
-    expect((await session.taggableThings()).map((t) => t.name).sort()).toEqual(['Budget', 'Logo s1'])
+    expect((await session.thingsToReference()).map((t) => t.name).sort()).toEqual(['Budget', 'Logo s1'])
     await session.goToThing('s2-pic')
     expect(session.state.activeSheet).toBe('s2')
     expect(session.state.pointed).toMatchObject({ id: 's2-pic', holder: 's2' })
@@ -1822,7 +1822,7 @@ describe('tags to things in a workbook (E5.20, D551)', () => {
     link.handlers.names = () => ({ revision: 'main:3', names: [range('r1', 'Revenue', 's1'), range('r2', 'Costs', 's2')] })
     const session = new Session(() => link, { retryDelays: [0], storage: memoryStorage() })
     await session.open()
-    const offered = await session.taggableThings()
+    const offered = await session.thingsToReference()
     expect(offered.filter((t) => t.kind === 'range')).toEqual([{ id: 'r1', name: 'Revenue', kind: 'range' }])
     await session.goToThing('r2')
     expect(session.state.activeSheet).toBe('s2')
@@ -1830,7 +1830,7 @@ describe('tags to things in a workbook (E5.20, D551)', () => {
     expect(session.state.wayBack).toEqual({ holder: 's1', anchor: null })
   })
 
-  it('knows a range is gone once its name is, and keeps the name a tag was written with current', async () => {
+  it('knows a range is gone once its name is, and keeps the name a reference was written with current', async () => {
     const link = new FakeServer('computes', { welcome: WELCOME })
     server(link)
     const named = { id: 'r1', name: 'Revenue', scope: null, kind: 'range', header: false, grows: false, purpose: 'data', column_purposes: [], sheet: 's1', sheet_name: 'Sheet1', region: null, a1: null, anchor: null, columns: [], rows: 0 }
