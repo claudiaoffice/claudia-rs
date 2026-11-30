@@ -63,6 +63,8 @@ export type { DisplayItem, DisplayList, DisplayPage, GlyphRun, Gradient, Gradien
 export { decorationItems, insets, lineItems } from './display/text'
 export { cosMillionths, sinMillionths } from './display/angles'
 export { turnedBounds, turnedExtent } from './display/turning'
+export { NOTE_REASONS, reasonInEnglish } from './notes'
+export type { NoteReason, NoteValues } from './notes'
 
 export { writePdf } from './pdf/writer'
 export type { ImageSource, PdfInfo, PdfOptions } from './pdf/writer'

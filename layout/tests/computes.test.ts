@@ -345,7 +345,7 @@ describe('a sheet on pages', () => {
     it('stops cutting a sheet at 5 000 pages and says so', () => {
       const out = layoutSheet(book([sheet([cell(0, 0, 'x')], at100, { area: { row0: 0, col0: 0, row1: 1_000_000, col1: 0 } })]), fonts, resolver)
       expect(out.list.pages).toHaveLength(1)
-      expect(out.notes.some((n) => n.kind === 'sheet' && /5000/.test(n.reason ?? ''))).toBe(true)
+      expect(out.notes.some((n) => n.kind === 'sheet' && n.values?.pages === 5000)).toBe(true)
     })
   })
 

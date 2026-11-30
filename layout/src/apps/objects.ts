@@ -23,6 +23,7 @@ import { DOT_EM, DOT_STEP_EM, LEADER_GAP_EM } from '../text/leader'
 import { MARKER_GAP_EM, markerCss } from '../text/list-geometry'
 import { layoutParagraph, type ParagraphLayout, type ParagraphOptions } from '../text/paragraph'
 import { paragraphStyle, type ParagraphStyle, type Rgba } from '../text/style'
+import type { NoteReason, NoteValues } from '../notes'
 
 /** A style as the server sends it: `resolved` is its CSS with parents taken in and palette roles replaced. */
 export interface TextStyle {
@@ -230,7 +231,10 @@ export interface Note {
   /** for `object`: its id and why; for `hyphenation`, `sheet` (a scale that had to be raised, a sheet with nothing
    *  to print), `pages` (page references that did not settle) and `wrap` (text round objects that did not settle): why */
   object?: string
-  reason?: string
+  /** an English template (D1708): a client says it in its own words */
+  reason?: NoteReason
+  /** what fills the reason's `{name}`s */
+  values?: NoteValues
   /** for `object`: the object is printed, only this part of it is not (an SVG picture's filters, say) */
   partial?: boolean
 }
@@ -342,7 +346,7 @@ export interface ObjectContext extends Assets {
   embedded: Map<string, Uint8Array>
   paragraphOptions: ParagraphOptions
   /** what a chart is called in the note when it cannot be printed */
-  chartNote: string
+  chartNote: NoteReason
 }
 
 const parsed = new WeakMap<ImageInfo, SvgDocument>()

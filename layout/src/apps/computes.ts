@@ -569,7 +569,7 @@ function planSheet(p: Prepared, geometry: PageGeometry, box: Rect, footer: boole
   const print = p.sheet.print
   const area = p.area
   if (!area) {
-    notes.push({ kind: 'sheet', reason: `“${p.sheet.name}” has nothing to print` })
+    notes.push({ kind: 'sheet', reason: '“{sheet}” has nothing to print', values: { sheet: p.sheet.name } })
     return { prepared: p, geometry, box, scale: ONE, pages: [], footer }
   }
   const hx = print.headings ? ROW_HEADING_W : 0
@@ -593,7 +593,7 @@ function planSheet(p: Prepared, geometry: PageGeometry, box: Rect, footer: boole
   let truncated_ = truncated
   if (print.order === 'down-then-across') for (const cols of colChunks) for (const rows of rowChunks) add(rows, cols)
   else for (const rows of rowChunks) for (const cols of colChunks) add(rows, cols)
-  if (truncated_) notes.push({ kind: 'sheet', reason: `“${p.sheet.name}” makes more than ${MAX_PAGES} pages; the rest is not printed` })
+  if (truncated_) notes.push({ kind: 'sheet', reason: '“{sheet}” makes more than {pages} pages; the rest is not printed', values: { sheet: p.sheet.name, pages: MAX_PAGES } })
 
   const pages = print.skipEmpty ? pairs.filter((q) => hasInk(p, q)) : pairs
   return { prepared: p, geometry, box, scale, pages, footer }
@@ -605,7 +605,7 @@ function scaleOf(sheet: PrintedSheet, scale: SheetScale, box: Rect, totalW: numb
   if (totalW > 0) s = Math.min(s, Math.floor((box.w * ONE) / totalW))
   if (scale.kind === 'fit-page' && totalH > 0) s = Math.min(s, Math.floor((box.h * ONE) / totalH))
   if (s < MIN_SCALE) {
-    notes.push({ kind: 'sheet', reason: `“${sheet.name}” would need less than 10 % to fit the page, so it is printed at 10 % and cut into pages` })
+    notes.push({ kind: 'sheet', reason: '“{sheet}” would need less than 10 % to fit the page, so it is printed at 10 % and cut into pages', values: { sheet: sheet.name } })
     return MIN_SCALE
   }
   return s

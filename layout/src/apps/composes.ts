@@ -555,7 +555,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
   if (wantsHyphens && !hyphenator) {
     notes.push({
       kind: 'hyphenation',
-      reason: doc.language ? `there are no hyphenation patterns for ${doc.language}, so words are not hyphenated` : 'the text has no language set, so words are not hyphenated',
+      ...(doc.language ? { reason: 'there are no hyphenation patterns for {language}', values: { language: doc.language } } : { reason: 'the text has no language set' }),
     })
   }
   const pages: DisplayPage[] = flowItems(fonts, flow, blocks, geometry)

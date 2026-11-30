@@ -140,7 +140,7 @@ describe('a presentation on pages', () => {
     const out = layoutSlides(doc, fonts, resolver)
     expect(out.notes).toEqual([
       { kind: 'object', object: 'd1', reason: 'charts cannot be printed from a presentation yet' },
-      { kind: 'hyphenation', reason: 'the presentation has no language set, so words are not hyphenated' },
+      { kind: 'hyphenation', reason: 'the presentation has no language set' },
     ])
     const hyphenated = layoutSlides({ ...doc, language: 'de' }, fonts, resolver, { hyphenator: hyphenatorFor('de') })
     expect(hyphenated.notes.filter((n) => n.kind === 'hyphenation')).toEqual([])

@@ -28,6 +28,7 @@ import {
   type ImageInfo,
   type Note,
   objectFonts,
+  type ObjectContext,
   PAGE_NUMBER_BAND,
   type PageSetupData,
   pageNumberItems,
@@ -121,7 +122,7 @@ export function layoutSlides(doc: SlideDocument, fonts: FontSet, resolver: FontR
   const sheet = new Styles(doc.styles, fonts, resolver, doc.language, BODY, notes)
   const hyphenator = options.hyphenator ?? null
   const embedded = new Map<string, Uint8Array>()
-  const context = { ...assetsOf(doc), fonts, resolver, styles: sheet, notes, embedded, paragraphOptions: { hyphenator }, chartNote: 'charts cannot be printed from a presentation yet' }
+  const context: ObjectContext = { ...assetsOf(doc), fonts, resolver, styles: sheet, notes, embedded, paragraphOptions: { hyphenator }, chartNote: 'charts cannot be printed from a presentation yet' }
 
   // the content box, with room kept for page numbers when the bottom margin has none
   const area: Rect = contentBox(geometry)
@@ -134,7 +135,7 @@ export function layoutSlides(doc: SlideDocument, fonts: FontSet, resolver: FontR
   if (wantsHyphens && !hyphenator) {
     notes.push({
       kind: 'hyphenation',
-      reason: doc.language ? `there are no hyphenation patterns for ${doc.language}, so words are not hyphenated` : 'the presentation has no language set, so words are not hyphenated',
+      ...(doc.language ? { reason: 'there are no hyphenation patterns for {language}', values: { language: doc.language } } : { reason: 'the presentation has no language set' }),
     })
   }
 
