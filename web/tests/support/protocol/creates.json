@@ -6,6 +6,8 @@
   "methods": {
     "accept_owner": {"write": false, "params": [{"name": "password", "type": "str", "required": true}]},
     "add_container": {"write": true, "params": [{"name": "slide", "type": "str", "required": true}, {"name": "x", "type": "int", "required": true}, {"name": "y", "type": "int", "required": true}, {"name": "w", "type": "int", "required": true}, {"name": "h", "type": "int", "required": true}, {"name": "type", "type": "str", "required": true}, {"name": "source", "type": "text", "required": true}, {"name": "params", "type": "dict", "required": false}, {"name": "alt", "type": "text", "required": false}, {"name": "fit", "type": "bool", "required": false}, {"name": "base", "type": "revision", "required": false}]},
+    "add_font": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "files", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "add_font_to_server": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "admin", "type": "str", "required": true}, {"name": "server", "type": "str", "required": true}, {"name": "licence", "type": "str", "required": true}, {"name": "files", "type": "list", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "add_image": {"write": true, "params": [{"name": "slide", "type": "str", "required": true}, {"name": "x", "type": "int", "required": true}, {"name": "y", "type": "int", "required": true}, {"name": "w", "type": "int", "required": true}, {"name": "h", "type": "int", "required": true}, {"name": "data", "type": "image", "required": true}, {"name": "alt", "type": "str", "required": true}, {"name": "source_name", "type": "str", "required": true}, {"name": "source_path", "type": "str", "required": false}, {"name": "decorative", "type": "bool", "required": false}, {"name": "fit", "type": "bool", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "add_object": {"write": true, "params": [{"name": "slide", "type": "str", "required": true}, {"name": "x", "type": "int", "required": true}, {"name": "y", "type": "int", "required": true}, {"name": "kind", "type": "str", "required": true}, {"name": "w", "type": "int", "required": true}, {"name": "h", "type": "int", "required": true}, {"name": "shape", "type": "str", "required": false}, {"name": "text", "type": "text", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "add_slide": {"write": true, "params": [{"name": "base", "type": "revision", "required": false}]},
@@ -27,6 +29,7 @@
     "chat": {"write": true, "params": [{"name": "text", "type": "text", "required": true}, {"name": "ai_mode", "type": "str", "required": false}]},
     "chat_log": {"write": false, "params": [{"name": "limit", "type": "int", "required": false}]},
     "check_css": {"write": false, "params": [{"name": "text", "type": "text", "required": true}]},
+    "check_font_file": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "data", "type": "font", "required": true}]},
     "checkpoints": {"write": false, "params": []},
     "container_types": {"write": false, "params": []},
     "containers": {"write": false, "params": []},

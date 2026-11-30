@@ -1,0 +1,107 @@
+// Add font… and Add to server… (E3.13 slice k, specs/fonts/fonts-add-and-move.feature, fonts-9-add-font.svg): what the
+// check says of each file, what may be added where, where it goes when nobody chose, when the administrator's sign-in
+// is asked, and the licence note a font gets on the server.
+import { describe, expect, it } from 'vitest'
+import {
+  addable,
+  canSignInHere,
+  checkVerdict,
+  defaultDestination,
+  fileDescription,
+  keptSize,
+  licenceNote,
+  localCheck,
+  type FontFileCheck,
+} from '../app/lib/add-font'
+
+function line(name: string, more: Partial<FontFileCheck> = {}): FontFileCheck {
+  return {
+    sha256: name,
+    name,
+    size: 900 * 1024,
+    family: 'Segoe UI',
+    style: 'Regular',
+    weight: 400,
+    italic: false,
+    outlines: 'truetype',
+    embedding: 'editable',
+    problem: null,
+    ...more,
+  }
+}
+
+const REGULAR = line('SegoeUI.ttf')
+const BOLD = line('SegoeUI-Bold.ttf', { style: 'Bold', weight: 700 })
+const LIGHT = line('SegoeUI-Light.ttf', { style: 'Light', embedding: 'restricted', problem: 'forbids-embedding' })
+const ARIAL = line('Arial.ttf', { family: 'Arial', problem: 'other-family' })
+const FULL = line('SegoeUI-Semibold.ttf', { style: 'Semibold', problem: 'document-full' })
+
+describe('the check, one line per file', () => {
+  it('says the family, the style, the kind of outlines and the size', () => {
+    expect(fileDescription(REGULAR)).toBe('Segoe UI · Regular · TrueType · 0.9 MB')
+    expect(fileDescription(line('SegoeUI-Black.otf', { style: 'Black', outlines: 'cff', size: 1.4 * 1024 * 1024 }))).toBe(
+      'Segoe UI · Black · OpenType (CFF) · 1.4 MB',
+    )
+    expect(fileDescription(line('broken.ttf', { family: null, style: null, outlines: null, problem: 'unreadable', size: 2048 }))).toBe('0.1 MB')
+  })
+
+  it('says whether it may be kept, with what its maker allows', () => {
+    expect(checkVerdict(REGULAR, 'Segoe UI')).toEqual({ ok: true, words: '✓ may be kept (embedding: editable)', why: '' })
+  })
+
+  it('names a file it refuses with its reason in words, and the way on', () => {
+    expect(checkVerdict(LIGHT, 'Segoe UI').words).toBe('✗ forbids being embedded')
+    expect(checkVerdict(LIGHT, 'Segoe UI').why).toBe('Its maker forbids putting it into documents, so neither this document nor the server can use it. Segoe UI stays as it is.')
+    const arial = checkVerdict(ARIAL, 'Segoe UI')
+    expect(arial.words).toBe('✗ is Arial, not Segoe UI')
+    expect(arial.why).toBe('This line asks for Segoe UI. To use Arial for it, choose Replace… instead; that changes the font of the styles that ask for Segoe UI.')
+    expect(checkVerdict(line('a.ttf', { problem: 'preview-and-print', embedding: 'preview-and-print' }), 'Segoe UI').words).toBe('✗ may only be shown and printed')
+    expect(checkVerdict(line('a.ttf', { problem: 'unreadable' }), 'Segoe UI').words).toBe('✗ could not be read')
+    expect(checkVerdict(line('a.ttf', { problem: 'too-large' }), 'Segoe UI').words).toBe('✗ too large to keep')
+  })
+
+  it('says of a font the document has no room for that it can still go to the server', () => {
+    expect(checkVerdict(FULL, 'Segoe UI')).toEqual({ ok: false, words: '✗ the document keeps 24 MB of fonts already', why: 'It can still be added to the server.' })
+  })
+
+  it('refuses a file over 8 MB before it is sent', () => {
+    expect(localCheck('Huge.ttf', 9 * 1024 * 1024)).toMatchObject({ name: 'Huge.ttf', problem: 'too-large', family: null })
+    expect(localCheck('Fine.ttf', 1024)).toBeNull()
+  })
+})
+
+describe('what is added, and where', () => {
+  it('adds to the document only the files that may be kept, all or nothing being said per file', () => {
+    expect(addable([REGULAR, BOLD, LIGHT, ARIAL], 'document')).toEqual(['SegoeUI.ttf', 'SegoeUI-Bold.ttf'])
+    expect(addable([LIGHT, ARIAL], 'document')).toEqual([])
+  })
+
+  it('gives the server a font the document has no room for', () => {
+    expect(addable([REGULAR, FULL], 'document')).toEqual(['SegoeUI.ttf'])
+    expect(addable([REGULAR, FULL], 'server')).toEqual(['SegoeUI.ttf', 'SegoeUI-Semibold.ttf'])
+  })
+
+  it('says what the document would keep', () => {
+    expect(keptSize([REGULAR, BOLD, LIGHT])).toBe('1.8 MB')
+  })
+})
+
+describe('the administrator, never assumed', () => {
+  it('goes only to this document when this tab has no sign-in, and to the server when it has one', () => {
+    expect(defaultDestination(false)).toBe('document')
+    expect(defaultDestination(true)).toBe('server')
+  })
+
+  it('signs in from this page only to the server the page came from', () => {
+    expect(canSignInHere('', 'studio.example:8000')).toBe(true)
+    expect(canSignInHere('studio.example:8000', 'studio.example:8000')).toBe(true)
+    expect(canSignInHere('other.example', 'studio.example:8000')).toBe(false)
+  })
+})
+
+describe('the licence a font gets on the server', () => {
+  it('says the file a font came with, or the document a person added it to', () => {
+    expect(licenceNote('report.docx', 'report')).toBe('Embedded in report.docx; licence not stated')
+    expect(licenceNote(null, 'report')).toBe('Added to the document “report”; licence not stated')
+  })
+})

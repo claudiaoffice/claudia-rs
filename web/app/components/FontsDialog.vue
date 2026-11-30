@@ -3,7 +3,8 @@
 // document looks as it was written, then one row per font its styles ask for, with the status in words and a sign,
 // the styles that use it (each opens Edit… for that style) and what it is shown with here. Anyone who can open the
 // document sees the list; Replace…, Use this version, the checkbox and the way to the server's fonts are there only
-// for editors and owners (a viewer gets no button rather than a greyed one). Another person's change shows at once:
+// for editors and owners (a viewer gets no button rather than a greyed one), and so are Add font… (a missing font or a
+// stand-in) and Add to server… (a kept font, slice k). Another person's change shows at once:
 // the list is asked for again whenever the styles or the pins change. What it says is `lib/fonts-in-document.ts`'s.
 import { computed, onMounted, ref, watch } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
@@ -31,6 +32,8 @@ const rows = computed(() => answer.value?.fonts ?? [])
 const mayChange = computed(() => !props.session.readOnly)
 const opened = ref<string | null>(null) // the font whose Used by is open in full
 const replacing = ref<FontRow | null>(null)
+const adding = ref<FontRow | null>(null) // Add font…
+const moving = ref<FontRow | null>(null) // Add to server…
 
 async function load() {
   answer.value = await props.session.fontsInDocument()
@@ -91,6 +94,8 @@ function setters(row: FontRow) {
               <div class="actions">
                 <template v-for="action in rowActions(row, mayChange)" :key="action">
                   <button v-if="action === 'replace'" type="button" class="btn" data-testid="replace-font" @click="replacing = row">{{ t('Replace…') }}</button>
+                  <button v-else-if="action === 'add-font'" type="button" class="btn" data-testid="add-font" @click="adding = row">{{ t('Add font…') }}</button>
+                  <button v-else-if="action === 'add-to-server'" type="button" class="btn" data-testid="add-to-server" @click="moving = row">{{ t('Add to server…') }}</button>
                   <button v-else type="button" class="btn" data-testid="use-this-version" @click="session.useThisVersion(row.family)">{{ t('Use this version') }}</button>
                 </template>
               </div>
@@ -129,6 +134,8 @@ function setters(row: FontRow) {
       <button class="btn" type="button" @click="emit('close')">{{ t('Close') }}</button>
     </div>
     <ReplaceFontDialog v-if="replacing" :session="session" :replacing="replacing" :rows="rows" :server="server" @close="replacing = null" />
+    <AddFontDialog v-if="adding" :session="session" :row="adding" :server="server" @close="adding = null" />
+    <MoveFontDialog v-if="moving" :session="session" :row="moving" :server="server" @close="moving = null" />
   </Modal>
 </template>
 
@@ -173,7 +180,6 @@ function setters(row: FontRow) {
 .cost {
   color: var(--muted);
 }
-/* Room for slice k's Add font… and Add to server… beside these. */
 .actions {
   display: flex;
   gap: 8px;

@@ -3,9 +3,9 @@
 
 The scenarios need a server of all three apps whose fonts can change while it runs: the world of the mock-up has a
 font in *another version* (Liberation Serif), which a document only has when the server got a newer file of a family
-after the document pinned the older one. So this file starts its own server, with an administrator, and Liberation
-Serif 2.1.3 in an operator's folder; after each import the administrator adds a newer file of it through Server
-settings ▸ Fonts (the HTTP routes the page uses), as an administrator would.
+after the document pinned the older one. So this file starts its own server (``fonts_world.py``), with an
+administrator, and Liberation Serif 2.1.3 in an operator's folder; after each import the administrator adds a newer
+file of it through Server settings ▸ Fonts (the HTTP routes the page uses), as an administrator would.
 
 ``report.docx`` is made here: its built-in styles ask for Inter (Normal), Fraunces (Title), Calibri (Heading 1) and
 Liberation Serif (Heading 2). The Word importer takes only the styles Claudia has (the file's own "Footer" would be
@@ -17,82 +17,29 @@ from __future__ import annotations
 
 import io
 import itertools
-import json
 import os
 import re
-import tempfile
-import urllib.request
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
-from conftest import BUILT, NOT_BUILT, Person, World, eventually, looked_after
+from conftest import NOT_BUILT, Person, World, eventually, looked_after
 from docx import Document as WordDocument
 from docx.oxml.ns import qn
-from live import server
+from fonts_world import FontsServer, add_style, fonts_server_running, joining
 from pytest_bdd import given, parsers, scenarios, then, when
-from websockets.sync.client import connect
-
-from claudia_core import CreateStyle, StyleDef, encode
-from claudia_fonts.testing import make_font
 
 scenarios("../../../claudiaoffice-log/specs/fonts/fonts-in-this-document.feature")
 
-ADMIN, ADMIN_PASSWORD = "root", "Root has a password 1"
 DIALOG = '.modal[aria-label="Fonts in this document"]'
-_versions = itertools.count(1)
 _documents = itertools.count(1)
-
-
-class FontsServer:
-    """A server of every app with an administrator, and Liberation Serif in an operator's folder."""
-
-    def __init__(self, folder: Path, url: str):
-        self.folder = folder
-        self.url = url
-        self.token: str | None = None
-
-    def call(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None) -> dict:
-        request = urllib.request.Request(self.url + path, data=body, headers=headers or {}, method=method)
-        with urllib.request.urlopen(request, timeout=60) as answer:
-            raw = answer.read()
-        return json.loads(raw) if raw else {}
-
-    def admin(self, method: str, path: str, body: dict | bytes, **headers: str) -> dict:
-        if self.token is None:
-            login = json.dumps({"name": ADMIN, "password": ADMIN_PASSWORD}).encode()
-            self.token = self.call("POST", "/api/admin/login", login, {"content-type": "application/json"})["token"]
-        data = body if isinstance(body, bytes) else json.dumps(body).encode()
-        kind = "application/octet-stream" if isinstance(body, bytes) else "application/json"
-        return self.call(method, path, data, {"authorization": f"Bearer {self.token}", "content-type": kind, **headers})
-
-    def newer_liberation_serif(self) -> None:
-        """Server settings ▸ Fonts ▸ Add fonts…: a newer file of Liberation Serif, which replaces the one before."""
-        n = next(_versions)
-        font = make_font(self.folder / f"LiberationSerif-{n}.ttf", "Liberation Serif", version=f"2.1.{3 + n}")
-        held = self.admin("POST", "/api/admin/fonts/files", font.read_bytes(), **{"x-claudia-name": font.name})
-        self.admin(
-            "POST",
-            "/api/admin/fonts/collections",
-            {"name": f"liberation-{n:04}", "licence": "OFL-1.1", "may_go": "anywhere", "files": [held["token"]]},
-        )
 
 
 @pytest.fixture(scope="module")
 def fonts_server() -> Iterator[FontsServer]:
     if NOT_BUILT:
         pytest.skip(NOT_BUILT)
-    with tempfile.TemporaryDirectory(prefix="claudia-fonts-") as folder:
-        root = Path(folder)
-        shelf = root / "operator" / "liberation"
-        shelf.mkdir(parents=True)
-        (shelf / "collection.json").write_text(
-            json.dumps({"format": 1, "name": "liberation", "licence": "OFL-1.1", "redistributable": True})
-        )
-        make_font(shelf / "LiberationSerif-Regular.ttf", "Liberation Serif", version="2.1.3")
-        put_administrators(root / "state")
-        with server(root, "--fonts", str(root / "operator"), "--web", str(BUILT)) as running:
-            yield FontsServer(root, running.url)
+    with fonts_server_running() as running:
+        yield running
 
 
 @pytest.fixture
@@ -100,16 +47,6 @@ def world(browser, fonts_server, request) -> Iterator[World]:
     made = World(browser, fonts_server.url)
     made.fonts_server = fonts_server  # type: ignore[attr-defined]
     yield from looked_after(made, request)
-
-
-def put_administrators(state: Path) -> None:
-    """The administrator, saved in ``state`` as a server saves it (cheap hashing: a test fixture)."""
-    from claudia_server.admin import AdminDirectory
-    from claudia_server.server_settings import save_admins
-
-    admins = AdminDirectory(cost=2**10)
-    admins.add(ADMIN, ADMIN_PASSWORD, added="2026-11-30T00:00:00Z")
-    save_admins(state, admins)
 
 
 def report_docx() -> bytes:
@@ -132,38 +69,11 @@ def _set_font(style, font: str) -> None:
     style.font.name = font
 
 
-def add_style(person: Person, style_id: str, name: str, *, font: str | None = None) -> None:
-    """A style made by ``person`` through the document's own connection, based on Body text."""
-    css = {"font-family": font} if font else {}
-    url = f"{person.url.replace('http', 'ws', 1)}/api/{person.app}/docs/{person.document}/ws"
-    with connect(url, open_timeout=30) as ws:
-        for n, (method, params) in enumerate(
-            [
-                ("hello", {"user": person.name.lower(), "password": person.password}),
-                ("apply", {"command": encode(CreateStyle(StyleDef(style_id, name, "", "body", css)))}),
-            ],
-            start=1,
-        ):
-            ws.send(json.dumps({"id": n, "method": method, "params": params}))
-            while (answer := json.loads(ws.recv(timeout=60))).get("id") != n:
-                pass
-            assert answer.get("ok"), f"{method} was refused: {answer}"
-
-
 def owner_of_new(world: World, app: str) -> Person:
     owner = Person(world.browser, world.url, f"fonts-{app}-{next(_documents)}-{os.getpid()}", "Ann", app)
     world.people[f"Ann {app}"] = owner
     owner.create()
     return owner
-
-
-def joining(world: World, owner: Person, name: str, role: str) -> Person:
-    person = Person(world.browser, world.url, owner.document, name, owner.app)
-    world.people[name] = person
-    owner.share(person, role)
-    person.open()
-    person.wait_until_open()
-    return person
 
 
 def dialog(world: World):

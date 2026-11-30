@@ -31,6 +31,8 @@ export interface FontRow extends ShownRow {
   used_by: FontUse[]
   /** A font of a *This server* collection: never kept in the document (D1041). */
   stays_on_server: boolean
+  /** For a kept font the file the document was imported from carried: that file's name (Add to server…'s note). */
+  came_with: string | null
 }
 
 /** What `fonts_in_document` answers. */
@@ -41,8 +43,9 @@ export interface FontsInDocument {
   keep_server: { on: boolean; cost: number }
 }
 
-/** What a person can do on a row: Replace… a missing font, Use this version of another one. */
-export type RowAction = 'replace' | 'use-this-version'
+/** What a person can do on a row: Replace… a missing font, Use this version of another one, Add font… for a font that is
+ *  not here, Add to server… for one the document keeps (slice k). */
+export type RowAction = 'replace' | 'use-this-version' | 'add-font' | 'add-to-server'
 
 /** The sign and the word of a status. */
 export function statusOf(status: FontStatus): { sign: string; words: string } {
@@ -127,12 +130,21 @@ export function sentence(rows: FontRow[]): string {
 }
 
 /** The buttons of a row: none for somebody who may only look (no button rather than a greyed one). Add font… and Add
- *  to server… are slice k's. */
+ *  to server… are there for every editor and owner: the server decides who may add to it (D1057). */
 export function rowActions(row: FontRow, mayChange: boolean): RowAction[] {
   if (!mayChange) return []
-  if (row.status === 'missing') return ['replace']
-  if (row.status === 'other-version') return ['use-this-version']
-  return []
+  switch (row.status) {
+    case 'missing':
+      return ['replace', 'add-font']
+    case 'stand-in':
+      return ['add-font']
+    case 'other-version':
+      return ['use-this-version']
+    case 'kept':
+      return ['add-to-server']
+    case 'as-written':
+      return []
+  }
 }
 
 /** How many style names Used by shows before "+ n" (▾ opens the full list in place). */

@@ -28,6 +28,7 @@ function row(family: string, status: FontStatus, more: Partial<FontRow> = {}): F
     problem: null,
     used_by: [{ style: family.toLowerCase(), name: `${family} style`, sets: true, based_on: null }],
     stays_on_server: false,
+    came_with: null,
     ...more,
   }
 }
@@ -89,11 +90,15 @@ describe('the one sentence first', () => {
 })
 
 describe('the buttons each person gets', () => {
-  it('gives an editor or owner Replace… on a missing font and Use this version on another version', () => {
-    expect(rowActions(SEGOE, true)).toEqual(['replace'])
+  it('gives an editor or owner Replace… and Add font… on a missing font, Use this version on another version', () => {
+    expect(rowActions(SEGOE, true)).toEqual(['replace', 'add-font'])
     expect(rowActions(LIBERATION, true)).toEqual(['use-this-version'])
     expect(rowActions(FRAUNCES, true)).toEqual([])
-    expect(rowActions(CALIBRI, true)).toEqual([])
+  })
+
+  it('gives Add font… on a stand-in and Add to server… on a kept font (slice k)', () => {
+    expect(rowActions(CALIBRI, true)).toEqual(['add-font'])
+    expect(rowActions(SOURCE, true)).toEqual(['add-to-server'])
   })
 
   it('gives a viewer no button at all', () => {

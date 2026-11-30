@@ -1,0 +1,263 @@
+"""Add font… and Add to server…: the steps of ``claudiaoffice-log/specs/fonts/fonts-add-and-move.feature`` (E3.13
+slice k; D1056–D1059).
+
+Every scenario starts a server of its own (``fonts_world.py``): adding Segoe UI to it would change the Background of
+the next one. The font files are made here, with ``claudia_fonts.testing.make_font``. "Studio server" is what the
+feature calls the server; the page names it by its address, as it names any server nobody gave a name to.
+"""
+
+from __future__ import annotations
+
+import itertools
+import os
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from conftest import NOT_BUILT, Person, World, eventually, looked_after
+from fonts_world import ADMIN, add_style, fonts_server_running, history, joining
+from pytest_bdd import given, parsers, scenarios, then, when
+
+from claudia_fonts.testing import make_font
+
+scenarios("../../../claudiaoffice-log/specs/fonts/fonts-add-and-move.feature")
+
+FONTS = '.modal[aria-label="Fonts in this document"]'
+ADD = '.modal[aria-label="Add a font for Segoe UI"]'
+_documents = itertools.count(1)
+
+
+@pytest.fixture
+def world(browser, request) -> Iterator[World]:
+    if NOT_BUILT:
+        pytest.skip(NOT_BUILT)
+    with fonts_server_running() as running:
+        made = World(browser, running.url)
+        made.fonts_server = running  # type: ignore[attr-defined]
+        yield from looked_after(made, request)
+
+
+def font_file(tmp_path: Path, name: str, family: str = "Segoe UI", **options) -> str:
+    style = {"SegoeUI-Bold.ttf": "Bold", "SegoeUI-Light.ttf": "Light"}.get(name, "Regular")
+    return str(make_font(tmp_path / name, family, style, **options))
+
+
+def families(world: World) -> set[str]:
+    return {font["family"] for font in world.fonts_server.call("GET", "/api/fonts")["fonts"]}
+
+
+def fonts_dialog(person: Person):
+    return person.page.locator(FONTS)
+
+
+def segoe_line(person: Person):
+    return fonts_dialog(person).locator('tr[data-font="Segoe UI"]')
+
+
+def open_fonts(person: Person) -> None:
+    person.menu("Format", "Style", "Fonts…")
+    fonts_dialog(person).locator("[data-testid=fonts-list]").wait_for(timeout=10000)
+
+
+def add_dialog(person: Person):
+    return person.page.locator(ADD)
+
+
+def choose_files(world: World, person: Person, *paths: str) -> None:
+    """Fonts… ▸ Add font… on Segoe UI, and the files chosen; their lines are there."""
+    open_fonts(person)
+    segoe_line(person).locator("[data-testid=add-font]").click()
+    dialog = add_dialog(person)
+    dialog.locator("[data-testid=add-font-files]").set_input_files(list(paths))
+    lines = dialog.locator("[data-testid=add-font-lines] li")
+    eventually(lambda: _assert(lines.count() == len(paths)), page=person.page)
+    world.asked_for_sign_in = dialog.locator("[data-testid=admin-name]").count() > 0  # type: ignore[attr-defined]
+
+
+def segoe_status(person: Person) -> str:
+    return segoe_line(person).locator("[data-testid=font-status]").inner_text().strip()
+
+
+# ---------------------------------------------------------------------------------------------------------- background
+@given('"Studio server" has no Segoe UI, and the document "report" asks for it')
+def _background(world):
+    assert "Segoe UI" not in families(world)
+    ann = Person(world.browser, world.url, f"report-{next(_documents)}-{os.getpid()}", "Ann", "composes")
+    world.people["Ann"] = ann
+    world.me = world.actor = ann
+    ann.create()
+    add_style(ann, "footer", "Footer", font="'Segoe UI', sans-serif")
+
+
+@given(parsers.parse('I am an editor of "{name}"'))
+@given("I am an editor and this tab has no administrator's sign-in")
+def _editor(world):
+    world.actor = joining(world, world.ann, "Ben", "editor")
+    assert world.actor.page.evaluate("sessionStorage.getItem('claudia.admin.token')") is None
+
+
+@given("this tab is signed in to Studio server's settings as an administrator")
+def _signed_in(world):
+    world.actor = world.ann
+    token = world.fonts_server.sign_in()
+    world.ann.page.evaluate("token => sessionStorage.setItem('claudia.admin.token', token)", token)
+
+
+# ------------------------------------------------------------------------------------------------------------ the check
+@when("I press Add font… on Segoe UI and choose SegoeUI.ttf and SegoeUI-Bold.ttf")
+def _check_two(world, tmp_path):
+    world.entries = len(history(world.ann))
+    regular, bold = font_file(tmp_path, "SegoeUI.ttf"), font_file(tmp_path, "SegoeUI-Bold.ttf", weight=700)
+    choose_files(world, world.actor, regular, bold)
+
+
+@then("each file has one line with its family, style, size and whether it may be kept")
+def _one_line_each(world):
+    lines = add_dialog(world.actor).locator("[data-testid=add-font-lines] li")
+    said = {
+        line.get_attribute("data-file"): (
+            line.locator("[data-testid=add-font-description]").inner_text().strip(),
+            line.locator("[data-testid=add-font-verdict]").inner_text().strip(),
+        )
+        for line in lines.all()
+    }
+    assert said == {
+        "SegoeUI.ttf": ("Segoe UI · Regular · TrueType · 0.1 MB", "✓ may be kept (embedding: installable)"),
+        "SegoeUI-Bold.ttf": ("Segoe UI · Bold · TrueType · 0.1 MB", "✓ may be kept (embedding: installable)"),
+    }
+
+
+@then("nothing has changed in the document")
+def _nothing_changed(world):
+    assert len(history(world.ann)) == world.entries
+    assert segoe_status(world.actor) == "✗ Missing"
+
+
+# ------------------------------------------------------------------------------------------------- only this document
+@when('I add the checked files and choose "Only to this document"')
+def _only_here(world, tmp_path):
+    person = world.actor
+    choose_files(world, person, font_file(tmp_path, "SegoeUI.ttf"))
+    dialog = add_dialog(person)
+    assert dialog.locator("[data-testid=add-font-to-document]").is_checked(), "the default without a sign-in"
+    dialog.locator("[data-testid=add-font-to-document]").check()
+    dialog.locator("[data-testid=add-font-confirm]").click()
+    dialog.wait_for(state="detached")
+
+
+@then(parsers.parse('Segoe UI says "{status}"'))
+def _segoe_says(world, status):
+    eventually(lambda: _assert(segoe_status(world.actor) == status), page=world.actor.page)
+
+
+@then("I was not asked for a name or a password")
+def _not_asked(world):
+    assert world.asked_for_sign_in is False
+
+
+# ---------------------------------------------------------------------------------------------------------- the server
+@when(parsers.parse('I choose "Add to {server}"'))
+def _choose_server(world, tmp_path, server):
+    person = world.actor
+    choose_files(world, person, font_file(tmp_path, "SegoeUI.ttf"))
+    add_dialog(person).locator("[data-testid=add-font-to-server]").check()
+
+
+@then("I am asked for the administrator's name and a password")
+def _asked(world):
+    dialog = add_dialog(world.actor)
+    assert dialog.locator("[data-testid=admin-name]").is_visible()
+    assert dialog.locator("[data-testid=admin-password]").is_visible()
+
+
+@when("I give a wrong password")
+def _wrong_password(world):
+    dialog = add_dialog(world.actor)
+    dialog.locator("[data-testid=admin-name]").fill(ADMIN)
+    dialog.locator("[data-testid=admin-password]").fill("not the password")
+    dialog.locator("[data-testid=add-font-confirm]").click()
+
+
+@then("I am told it did not work and nothing is added")
+def _told(world):
+    person = world.actor
+    said = add_dialog(person).locator("[data-testid=admin-error]")
+    said.wait_for(timeout=10000)
+    assert said.inner_text().startswith("That did not work:") and "Nothing was added." in said.inner_text()
+    assert "Segoe UI" not in families(world)
+    person.page.keyboard.press("Escape")
+    assert segoe_status(person) == "✗ Missing"
+    # the sign-in the page tried was refused, as it should be: the browser logs that answer
+    person.errors[:] = [e for e in person.errors if not re.search(r"status of 401", e)]
+
+
+@when("I add SegoeUI.ttf to the server from the dialog")
+def _add_to_server(world, tmp_path):
+    person = world.actor
+    choose_files(world, person, font_file(tmp_path, "SegoeUI.ttf"))
+    dialog = add_dialog(person)
+    assert dialog.locator("[data-testid=add-font-to-server]").is_checked(), "the default with a sign-in"
+    assert dialog.get_by_text(f"Signed in as {ADMIN} ✓").is_visible()
+    dialog.locator("[data-testid=add-font-confirm]").click()
+    dialog.wait_for(state="detached")
+
+
+@then(parsers.parse('Segoe UI says "{status}" and "{shown}"'))
+def _segoe_says_shown(world, status, shown):
+    _segoe_says(world, status)
+    assert segoe_line(world.actor).locator("[data-testid=font-shown]").inner_text().startswith(shown)
+
+
+@then("it is listed under Server settings ▸ Fonts")
+def _listed(world):
+    token = world.fonts_server.sign_in()
+    listed = world.fonts_server.call("GET", "/api/admin/fonts", headers={"authorization": f"Bearer {token}"})
+    assert "Segoe UI" in {family["family"] for family in listed["families"]}
+
+
+@then("the history says that Segoe UI was added to Studio server, naming me and not the administrator account")
+def _history(world):
+    link = fonts_dialog(world.ann).locator("[data-testid=server-fonts]").inner_text()
+    server = re.fullmatch(r"Fonts on (.+)…", link).group(1)  # the name this page gives the server
+    last = history(world.ann)[-1]
+    assert (last["author"], last["summary"]) == ("ann", f"Segoe UI was added to {server}")
+
+
+# ------------------------------------------------------------------------------------------------------------ refusals
+@when(parsers.parse('I choose the file "{name}" for Segoe UI'))
+def _choose_one(world, tmp_path, name):
+    options = {"SegoeUI-Light.ttf": {"fs_type": 0x0002}}.get(name, {})
+    family = "Arial" if name == "Arial.ttf" else "Segoe UI"
+    choose_files(world, world.actor, font_file(tmp_path, name, family, **options))
+
+
+@then(parsers.parse('the check says "{said}" and the add button says there is nothing to add'))
+def _check_says(world, said):
+    dialog = add_dialog(world.actor)
+    assert dialog.locator("[data-testid=add-font-verdict]").inner_text().strip() == f"✗ {said}"
+    assert dialog.locator("[data-testid=add-font-nothing]").inner_text() == "Nothing to add: no file passed the check."
+    assert dialog.locator("[data-testid=add-font-confirm]").is_disabled()
+
+
+# ------------------------------------------------------------------------------------------------------ another editor
+@given(parsers.parse('Ben is an editor of "{name}" with the dialog open'))
+def _ben_looks(world, name):
+    world.ben = joining(world, world.ann, "Ben", "editor")
+    open_fonts(world.ben)
+    assert segoe_status(world.ben) == "✗ Missing"
+
+
+@when("I add Segoe UI to this document")
+def _ann_adds(world, tmp_path):
+    world.actor = world.ann
+    _only_here(world, tmp_path)
+
+
+@then(parsers.parse('Ben\'s line of Segoe UI changes to "{status}" without his reloading'))
+def _ben_sees(world, status):
+    eventually(lambda: _assert(segoe_status(world.ben) == status), page=world.ben.page)
+
+
+def _assert(condition) -> None:
+    assert condition

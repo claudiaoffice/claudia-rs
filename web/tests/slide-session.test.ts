@@ -257,6 +257,29 @@ describe('renaming a slide (D550)', () => {
     expect(await session.keepServerFonts(true)).toBe(true)
     expect(link.last('keep_server_fonts')).toEqual({ on: true, base: 'main:0' })
   })
+  it('checks a font file, keeps it in the document, and gives it to the server with the sign-in (slice k)', async () => {
+    const { link, session } = await opened()
+    const line = { sha256: 'abc', name: 'SegoeUI.ttf', problem: null }
+    link.handlers.check_font_file = () => line
+    expect(await session.checkFontFile('Segoe UI', 'SegoeUI.ttf', 'AAAA')).toEqual(line)
+    expect(link.last('check_font_file')).toEqual({ family: 'Segoe UI', name: 'SegoeUI.ttf', data: 'AAAA' })
+    link.handlers.add_font = () => ({ revision: 'main:1' })
+    expect(await session.addFont('Segoe UI', ['abc'])).toBe(true)
+    expect(link.last('add_font')).toEqual({ family: 'Segoe UI', files: ['abc'], base: 'main:0' })
+    link.handlers.add_font_to_server = () => ({ revision: 'main:1' })
+    const asked = { family: 'Segoe UI', admin: 'token', server: 'Studio server', licence: 'not stated', files: ['abc'] }
+    expect(await session.addFontToServer(asked)).toBeNull()
+    expect(link.last('add_font_to_server')).toEqual({ ...asked, base: 'main:0' })
+  })
+  it('gives the dialog the server\'s words when it does not take the sign-in, and tells nobody else', async () => {
+    const { link, session } = await opened()
+    link.handlers.add_font_to_server = () => {
+      throw new ProtocolError('unauthorized', 'sign in as an administrator first')
+    }
+    const refusal = await session.addFontToServer({ family: 'Segoe UI', admin: 'old', server: 'Studio', licence: 'x' })
+    expect(refusal).toEqual({ code: 'unauthorized', message: 'sign in as an administrator first' })
+    expect(session.state.notice).toBeNull()
+  })
   it('says no, with the server\'s words, when it refuses a name', async () => {
     const { link, session } = await opened()
     link.handlers.name_and_describe = () => {
