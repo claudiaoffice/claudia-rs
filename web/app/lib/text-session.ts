@@ -27,7 +27,7 @@ import {
 import { NEW_OBJECT_CAP, type ImageAsset } from './images'
 import { othersOn, type Other, type ParagraphAnchor, type PaletteEvent, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import { NEW_OBJECT_WRAP, nextWrap, wrapOf, wrapParams, type Wrap } from './wrap'
-import { DEFAULT_STYLE, type PageSetupData, type ShapeOutline, type TextObject } from '@claudia/layout'
+import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/layout'
 import type { LinkLike, Region, WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
 import { FIELD_CHAR, fieldIndex, plain, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
@@ -114,21 +114,6 @@ interface ShapeAnswer {
 /** A server from before the texts had a library answered `shapes` with the list of the document's outlines alone. */
 function shapesOf(answer: ShapeAnswer | TextShape[]): ShapeAnswer {
   return Array.isArray(answer) ? { library: [], document: answer } : answer
-}
-
-/** An image of the text as the server sends it (`images`): base64 data. */
-export interface TextImage {
-  id: string
-  format: string
-  data: string
-}
-/** What the print preview needs beyond the paragraphs: the floating objects and what they are drawn with (D907). */
-export interface PrintExtras {
-  objects: TextObject[]
-  shapes: ShapeOutline[]
-  images: TextImage[]
-  /** the tables, with their total rows (E9.32); none from a server that has no tables */
-  tables?: TableInfo[]
 }
 
 export const IDLE_FLUSH_MS = 700
@@ -960,16 +945,10 @@ export class TextSession extends BaseSession<TextState> {
     return found ? { holder: found.anchor.holder } : null
   }
 
-  /** The floating objects, their outlines and their images, for printing (D907). Read when the preview opens. */
-  async printExtras(): Promise<PrintExtras> {
-    const link = this.need()
-    const [objects, shapes, images, tables] = await Promise.all([
-      link.request<{ objects: TextObject[] }>('objects').then((a) => a.objects).catch(() => []),
-      link.request<ShapeAnswer | TextShape[]>('shapes').then((a) => shapesOf(a).document as ShapeOutline[]).catch(() => []),
-      link.request<TextImage[]>('images').catch(() => []),
-      link.request<TableInfo[]>('tables').catch(() => []),
-    ])
-    return { objects, shapes, images, tables }
+  /** The tables with their total rows (E9.32), for printing: read when the preview opens. The objects, their outlines,
+   * pictures and containers are the ones this window holds (D1701). An older server, which has no tables, refuses. */
+  printTables(): Promise<TableInfo[]> {
+    return this.need().request<TableInfo[]>('tables')
   }
 
   // -- lists (E9.21). The numbering is the server's: what is asked for is structure, and the markers arrive as events.

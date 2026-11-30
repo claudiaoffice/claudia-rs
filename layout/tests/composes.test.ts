@@ -94,10 +94,10 @@ describe('a composes text on pages', () => {
   it('draws floating objects where they hang, clipped, and says what it cannot print', () => {
     const d = doc(5, {
       objects: [
-        { id: 'o1', kind: 'text', w: 200, h: 40, style: 'plain-box', paragraph: { style: 'body', text: 'Ein Kasten mit sehr viel Text, der nicht hineinpasst und abgeschnitten wird.' }, shape: null, image: null, rotation: 0, anchor: { kind: 'paragraph', holder: 'b3', offset: 5 } },
-        { id: 'o2', kind: 'shape', w: 100, h: 100, style: 'plain-shape', paragraph: { style: 'shape-label', text: 'Kreis' }, shape: 'circle', image: null, rotation: 10, anchor: { kind: 'paragraph', holder: 'b2', offset: 0 } },
-        { id: 'o3', kind: 'image', w: 70, h: 50, style: 'plain-image', paragraph: null, shape: null, image: 'img1', rotation: 0, anchor: { kind: 'paragraph', holder: 'b4', offset: 0 } },
-        { id: 'o4', kind: 'image', w: 70, h: 50, style: 'plain-image', paragraph: null, shape: null, image: 'svg1', rotation: 0, anchor: { kind: 'paragraph', holder: 'b4', offset: 0 } },
+        { id: 'o1', kind: 'text', w: 200, h: 40, style: 'plain-box', paragraph: { style: 'body', text: 'Ein Kasten mit sehr viel Text, der nicht hineinpasst und abgeschnitten wird.' }, ref: null, rotation: 0, anchor: { kind: 'paragraph', holder: 'b3', offset: 5 } },
+        { id: 'o2', kind: 'shape', w: 100, h: 100, style: 'plain-shape', paragraph: { style: 'shape-label', text: 'Kreis' }, ref: 'circle', rotation: 10, anchor: { kind: 'paragraph', holder: 'b2', offset: 0 } },
+        { id: 'o3', kind: 'image', w: 70, h: 50, style: 'plain-image', paragraph: null, ref: 'img1', rotation: 0, anchor: { kind: 'paragraph', holder: 'b4', offset: 0 } },
+        { id: 'o4', kind: 'image', w: 70, h: 50, style: 'plain-image', paragraph: null, ref: 'svg1', rotation: 0, anchor: { kind: 'paragraph', holder: 'b4', offset: 0 } },
       ],
       shapes: [{ id: 'circle', path: 'M50 0 A50 50 0 1 1 50 100 A50 50 0 1 1 50 0 Z', text_area: { x: 14.6, y: 14.6, w: 70.8, h: 70.8 } }],
       images: [
@@ -116,10 +116,36 @@ describe('a composes text on pages', () => {
     expect(text.kind === 'group' && text.clip).toMatchObject({ w: 150000, h: 30000 })
   })
 
+  it('reads what an object draws from its ref, as the server sends it, by its kind (CODE-115, CODE-117, D1701)', () => {
+    const body = { w: 100, h: 60, paragraph: null, rotation: 0 }
+    const d = doc(5, {
+      objects: [
+        { ...body, id: 'shape', kind: 'shape', style: 'plain-shape', ref: 'circle', anchor: { kind: 'paragraph', holder: 'b1', offset: 0 } },
+        { ...body, id: 'picture', kind: 'image', style: 'plain-image', ref: 'img1', anchor: { kind: 'paragraph', holder: 'b2', offset: 0 } },
+        { ...body, id: 'drawn', kind: 'container', style: 'plain-image', ref: 'c1', anchor: { kind: 'paragraph', holder: 'b3', offset: 0 } },
+        { ...body, id: 'empty', kind: 'container', style: 'plain-image', ref: 'c2', anchor: { kind: 'paragraph', holder: 'b4', offset: 0 } },
+      ],
+      shapes: [{ id: 'circle', path: 'M50 0 A50 50 0 1 1 50 100 A50 50 0 1 1 50 0 Z', text_area: { x: 14.6, y: 14.6, w: 70.8, h: 70.8 } }],
+      images: [
+        { id: 'img1', format: 'png' },
+        { id: 'formula', format: 'png' },
+      ],
+      containers: [
+        { id: 'c1', image: 'formula' },
+        { id: 'c2', image: null },
+      ],
+    })
+    const out = layoutText(d, fonts, resolver, GERMAN)
+    expect(out.notes).toEqual([{ kind: 'object', object: 'empty', reason: 'its container has not been drawn yet' }])
+    expect(out.images).toEqual(['img1', 'formula'])
+    const drawn = out.list.pages.flatMap((p) => p.items.filter((i) => i.kind === 'group'))
+    expect(drawn).toHaveLength(3) // the shape's outline, the picture, the drawn container
+  })
+
   it('moves an object off its anchor character by the offset the model keeps (D1023)', () => {
     const at = (anchor: object) => {
       const d = doc(1, {
-        objects: [{ id: 'o1', kind: 'text', w: 200, h: 40, style: 'plain-box', paragraph: { style: 'body', text: 'Kasten' }, shape: null, image: null, rotation: 0, anchor: { kind: 'paragraph', holder: 'b1', offset: 0, ...anchor } }],
+        objects: [{ id: 'o1', kind: 'text', w: 200, h: 40, style: 'plain-box', paragraph: { style: 'body', text: 'Kasten' }, ref: null, rotation: 0, anchor: { kind: 'paragraph', holder: 'b1', offset: 0, ...anchor } }],
       })
       const g = layoutText(d, fonts, resolver, GERMAN).list.pages[0]!.items.find((i) => i.kind === 'group')
       return g && g.kind === 'group' ? g.clip! : null

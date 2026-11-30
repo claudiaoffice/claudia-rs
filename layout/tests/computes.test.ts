@@ -360,7 +360,7 @@ describe('a sheet on pages', () => {
       expect(runs(out.list.pages[0]!.items).find((r) => r.text === 'r3c4')!.x).toBe(3000)
     })
     it('covers pictures and charts when it takes the used range', () => {
-      const picture = { id: 'p1', kind: 'image' as const, w: 96 * 5, h: 52, style: 'cell-text', paragraph: null, shape: null, image: 'i1', rotation: 0, anchor: { kind: 'cell' as const, row: 4, col: 3 } }
+      const picture = { id: 'p1', kind: 'image' as const, w: 96 * 5, h: 52, style: 'cell-text', paragraph: null, ref: 'i1', rotation: 0, anchor: { kind: 'cell' as const, row: 4, col: 3 } }
       const out = layoutSheet(book([sheet([cell(0, 0, 'x')], {}, { objects: [picture] })], {}, { images: [{ id: 'i1', format: 'svg', svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#3d5a80"/></svg>' }] }), fonts, resolver)
       // 5 columns wide from D, 2 rows tall from row 5
       expect(m(out)[0]).toMatchObject({ rows: [0, 5], cols: [0, 7] })
@@ -369,7 +369,7 @@ describe('a sheet on pages', () => {
 
   describe('pictures and charts on a sheet', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#3d5a80"/></svg>'
-    const picture = (row: number, col: number, w = 192, h = 130) => ({ id: 'p1', kind: 'image' as const, w, h, style: 'cell-text', paragraph: null, shape: null, image: 'i1', rotation: 0, anchor: { kind: 'cell' as const, row, col } })
+    const picture = (row: number, col: number, w = 192, h = 130) => ({ id: 'p1', kind: 'image' as const, w, h, style: 'cell-text', paragraph: null, ref: 'i1', rotation: 0, anchor: { kind: 'cell' as const, row, col } })
     const circles = (page: DisplayPage) => paths(page.items).filter((p) => p.fill && !('kind' in p.fill) && p.fill.b === 0x80)
     const at100 = { scale: { kind: 'percent', percent: 100 } } as const
 
@@ -389,17 +389,17 @@ describe('a sheet on pages', () => {
       expect(circles(out.list.pages[0]!)).toHaveLength(0)
     })
     it('draws a chart from the picture the client made of it, and says when it has none', () => {
-      const chart = { ...picture(1, 1), kind: 'chart' as const }
-      const drawn = layoutSheet(book([sheet(table(3, 3), {}, { objects: [chart] })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
+      const chart = { ...picture(1, 1), kind: 'chart' as const, ref: 'spec1' }
+      const drawn = layoutSheet(book([sheet(table(3, 3), {}, { objects: [chart] })], {}, { images: [{ id: 'chart:spec1', format: 'svg', svg }] }), fonts, resolver)
       expect(circles(drawn.list.pages[0]!)).toHaveLength(1)
-      const missing = layoutSheet(book([sheet(table(3, 3), {}, { objects: [{ ...chart, image: null }] })]), fonts, resolver)
+      const missing = layoutSheet(book([sheet(table(3, 3), {}, { objects: [chart] })]), fonts, resolver)
       expect(missing.notes).toEqual([{ kind: 'object', object: 'p1', reason: 'the chart has no picture to print' }])
     })
   })
 
   describe('a slide among the sheets (E6.31, D1473)', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="400" height="200" fill="#3d5a80"/></svg>'
-    const onSlide = (x: number, y: number, w: number, h: number) => ({ id: 'p1', kind: 'image' as const, w, h, style: '', paragraph: null, shape: null, image: 'i1', rotation: 0, anchor: { kind: 'slide' as const, holder: 'd1', x, y } })
+    const onSlide = (x: number, y: number, w: number, h: number) => ({ id: 'p1', kind: 'image' as const, w, h, style: '', paragraph: null, ref: 'i1', rotation: 0, anchor: { kind: 'slide' as const, holder: 'd1', x, y } })
     const slide = (extra: Partial<PrintedSlide> = {}): PrintedSlide => ({ kind: 'slide', id: 'd1', name: 'Sales chart', objects: [onSlide(0, 0, 800, 450)], ...extra })
     it('prints as one landscape page between the sheets, its 16:9 frame as large as the page takes', () => {
       const out = layoutSheet(book([sheet(table(3, 3)), slide(), sheet(table(3, 3), {}, { id: 's2', name: 'Costs' })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
@@ -418,12 +418,12 @@ describe('a sheet on pages', () => {
       expect(said(out.list.pages[1]!)).toBe('Sales chart 2 / 2')
     })
     it('draws a chart on it as its picture, and says so when it has none (E6.31 step 3)', () => {
-      const chart = { ...onSlide(0, 0, 1600, 900), kind: 'chart' as const }
-      const drawn = layoutSheet(book([slide({ objects: [chart] })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
+      const chart = { ...onSlide(0, 0, 1600, 900), kind: 'chart' as const, ref: 'spec1' }
+      const drawn = layoutSheet(book([slide({ objects: [chart] })], {}, { images: [{ id: 'chart:spec1', format: 'svg', svg }] }), fonts, resolver)
       expect(drawn.notes).toEqual([])
       const group = drawn.list.pages[0]!.items.find((i): i is GroupItem => i.kind === 'group')!
       expect(paths(group.items).some((p) => p.fill && !('kind' in p.fill) && p.fill.b === 0x80)).toBe(true)
-      const missing = layoutSheet(book([slide({ objects: [{ ...chart, image: null }] })]), fonts, resolver)
+      const missing = layoutSheet(book([slide({ objects: [chart] })]), fonts, resolver)
       expect(missing.notes).toEqual([{ kind: 'object', object: 'p1', reason: 'the chart has no picture to print' }])
     })
     it('is a page, even with nothing on it', () => {

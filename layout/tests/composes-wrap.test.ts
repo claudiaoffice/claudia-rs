@@ -23,7 +23,7 @@ const para = (n: number) => SENTENCE.repeat(n).trim()
 type Wrap = 'over' | 'around' | 'above-below' | 'behind'
 function picture(wrap: Wrap | undefined, extra: object = {}): TextObject {
   return {
-    id: 'o1', kind: 'text', w: 200, h: 150, style: 'plain-box', paragraph: { style: 'body', text: 'Bild' }, shape: null, image: null, rotation: 0,
+    id: 'o1', kind: 'text', w: 200, h: 150, style: 'plain-box', paragraph: { style: 'body', text: 'Bild' }, ref: null, rotation: 0,
     anchor: { kind: 'paragraph', holder: 'b1', offset: 0, dx: 200, dy: 0, ...(wrap ? { wrap, gap: 8 } : {}), ...extra },
   } as TextObject
 }

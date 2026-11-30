@@ -190,7 +190,7 @@ describe('printing a presentation: its print source', () => {
     expect(doc).toMatchObject({ print: DEFAULT_PRINT, language: 'de' })
     session.close()
   })
-  it('hands a container to the layout as it is: the layout prints it as the picture it shows (D390)', async () => {
+  it('hands a container to the layout as it is, with the definitions: the layout prints the picture it shows (D390, D1701)', async () => {
     const container = (id: string, definition: string) => ({ ...box(id, 's1'), kind: 'container', paragraph: null, ref: definition })
     const { session, state } = await opened({
       ...PRINTING,
@@ -199,10 +199,11 @@ describe('printing a presentation: its print source', () => {
     const definition = (id: string, image: string | null) => ({ format: 1, id, type: 'latex', source: 'x', params: {}, image, renderer: '' })
     state.containers = { r1: definition('r1', PNG.id), r2: definition('r2', null) } // the picture is the definition's: the object only points at it
     const [first] = slideDocument(session).slides
-    expect(first!.objects.map((o) => [o.id, o.kind, o.image])).toEqual([
-      ['drawn', 'container', PNG.id],
-      ['pending', 'container', null],
+    expect(first!.objects.map((o) => [o.id, o.kind, o.ref])).toEqual([
+      ['drawn', 'container', 'r1'],
+      ['pending', 'container', 'r2'],
     ])
+    expect(slideDocument(session).containers).toEqual([{ id: 'r1', image: PNG.id }, { id: 'r2', image: null }])
     session.close()
   })
   it('gives the words of a list item the marker the slide draws, so the pages draw it too (E9.21, E9.22)', async () => {
@@ -284,13 +285,13 @@ describe('printing a presentation: its print source', () => {
 
 describe('printing a text: its print source', () => {
   function textSession(over: Partial<Record<string, unknown>> = {}) {
-    const state = reactive({ doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'Hi', runs: [] }], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null | undefined, ...over })
+    const state = reactive({ doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'Hi', runs: [] }], styles: {}, lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null | undefined, objects: {}, shapes: {}, images: { [PNG.id]: PNG }, containers: {}, ...over })
     const session = {
       state,
       readOnly: false,
       setPage: vi.fn(),
       setLanguage: vi.fn(),
-      printExtras: vi.fn(async () => ({ objects: [], shapes: [], images: [PNG] })),
+      printTables: vi.fn(async () => []),
     }
     return session as unknown as TextSession & typeof session
   }
@@ -307,12 +308,12 @@ describe('printing a text: its print source', () => {
     expect(source.canSetLanguage()).toBe(true)
     expect(source.title()).toBe('essay')
   })
-  it('fetches the objects once, and lays the text out with them', async () => {
+  it('fetches the tables once, and lays the text out with the objects and pictures the session holds (D1701)', async () => {
     const session = textSession({ language: 'en-GB' })
     const source = textSource(session)
-    expect(source.images()).toEqual([])
-    await source.prepare()
     expect(source.images()).toEqual([PNG])
+    await source.prepare()
+    expect(session.printTables).toHaveBeenCalledTimes(1)
     const assets = fakeAssets()
     const pages = await source.layOut(assets)
     expect(assets.ensure).toHaveBeenCalledWith(['text-font'])
@@ -325,9 +326,9 @@ describe('printing a text: its print source', () => {
     pdfOfPages(assets, { ...pages, outline }, new Map(), source)
     expect(layoutCalls.pdf[1]![4]).toEqual({ outline })
   })
-  it('prints the text without its objects when they cannot be fetched', async () => {
-    const session = textSession({ page: null, language: undefined, doc: '' })
-    session.printExtras.mockRejectedValue(new Error('old server'))
+  it('prints the text without its tables when a server has none to give', async () => {
+    const session = textSession({ page: null, language: undefined, doc: '', images: {} })
+    session.printTables.mockRejectedValue(new Error('old server'))
     const source = textSource(session)
     await source.prepare()
     expect(source.images()).toEqual([])

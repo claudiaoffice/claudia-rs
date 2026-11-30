@@ -36,6 +36,8 @@ import { paragraphStyle, type ParagraphStyle, type Rgba } from '../text/style'
 import { LAYOUT_VERSION } from '../version'
 import { drawSlide, placedSlide, slideFrame, type SlideObject } from './slides'
 import {
+  assetsOf,
+  type ContainerInfo,
   cssOf,
   drawObject,
   type ImageInfo,
@@ -82,7 +84,7 @@ export interface SheetCell {
 }
 
 /** A picture or a chart on a sheet: the shared object body, pinned to a cell. A chart is printed as the SVG picture the
- *  client made of it, named by `image` (D1008). */
+ *  client made of it, among the images as {@link chartPicture} names it (D1008). */
 export interface SheetPicture extends VisualObject {
   anchor: { kind: 'cell'; row: number; col: number }
 }
@@ -156,6 +158,8 @@ export interface SheetDocument {
   styles: readonly TextStyle[]
   shapes?: readonly ShapeOutline[]
   images?: readonly ImageInfo[]
+  /** the containers the objects point at, with the picture last drawn of each (D390, D1701) */
+  containers?: readonly ContainerInfo[]
   /** the workbook's paper, margins and page numbers; each sheet says how it lies */
   page: PageSetupData
   /** BCP 47 language of the workbook, for shaping */
@@ -362,13 +366,10 @@ interface SheetPlan {
 
 // ---- fonts ----------------------------------------------------------------------------------------------------
 
-/** What a client's chart or picture is, for the shared object code, on a sheet or a slide: a chart with a picture is
- * drawn as that picture. */
-const asDrawn = <O extends VisualObject>(o: O): O => (o.kind === 'chart' && o.image ? { ...o, kind: 'image' } : o)
-
 /** The SHA-256 of every font file laying out `doc` needs, as `resolver` picks them. */
 export function sheetFontsNeeded(doc: SheetDocument, resolver: FontResolver): string[] {
   const styles = new Map(doc.styles.map((s) => [s.id, s]))
+  const assets = assetsOf(doc)
   const out = new Set<string>()
   const add = (id: string) => {
     const face = styleFont(cssOf(styles, id, DEFAULT_STYLE), resolver)
@@ -379,9 +380,9 @@ export function sheetFontsNeeded(doc: SheetDocument, resolver: FontResolver): st
   for (const s of doc.sheets) {
     if (s.kind !== 'sheet') continue
     for (const c of s.cells) if (c.style) add(c.style)
-    if (s.print.objects) for (const h of objectFonts(s.objects.map(asDrawn), styles, doc.images ?? [], resolver, DEFAULT_STYLE)) out.add(h)
+    if (s.print.objects) for (const h of objectFonts(s.objects, styles, assets, resolver, DEFAULT_STYLE)) out.add(h)
   }
-  for (const s of doc.sheets) if (s.kind === 'slide') for (const h of objectFonts(s.objects, styles, doc.images ?? [], resolver, DEFAULT_STYLE)) out.add(h)
+  for (const s of doc.sheets) if (s.kind === 'slide') for (const h of objectFonts(s.objects, styles, assets, resolver, DEFAULT_STYLE)) out.add(h)
   return [...out].sort()
 }
 
@@ -396,8 +397,7 @@ export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontRe
     fonts,
     resolver,
     styles,
-    shapes: new Map((doc.shapes ?? []).map((s) => [s.id, s])),
-    images: new Map((doc.images ?? []).map((i) => [i.id, i])),
+    ...assetsOf(doc),
     notes,
     embedded,
     paragraphOptions: {},
@@ -447,7 +447,7 @@ export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontRe
   const draw = { fonts, styles, context, base: base.style }
   for (const plan of plans) {
     if ('slide' in plan) {
-      const placed = placedSlide(drawSlide(plan.slide.objects.map(asDrawn), context), plan.box)
+      const placed = placedSlide(drawSlide(plan.slide.objects, context), plan.box)
       const p: DisplayPage = { width: plan.geometry.width, height: plan.geometry.height, items: [placed.group, slideFrame(placed.rect)] }
       footerItems(draw, p, plan.geometry, plan.geometry.margin.bottom, plan.slide.name, page.page_numbers, pages.length + 1, total)
       pages.push(p)
@@ -500,7 +500,7 @@ function prepare(sheet: PrintedSheet, fonts: FontSet, styles: Styles, context: O
       if (!Number.isInteger(o.anchor.row) || !Number.isInteger(o.anchor.col) || o.anchor.row < 0 || o.anchor.col < 0) continue
       const rect: Rect = { x: cols.offset(Math.min(o.anchor.col, MAX_COLS - 1)), y: rows.offset(Math.min(o.anchor.row, MAX_ROWS - 1)), w: px(o.w), h: px(o.h) }
       if (rect.w <= 0 || rect.h <= 0) continue
-      const item = drawObject(asDrawn(o), rect, context)
+      const item = drawObject(o, rect, context)
       if (item) objects.push({ rect, item })
     }
   }

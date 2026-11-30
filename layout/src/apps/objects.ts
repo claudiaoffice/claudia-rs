@@ -59,10 +59,9 @@ export interface VisualObject {
   /** Its words; `mark` is what is drawn before them (a list item's marker or a numbered title's number, counted by the
    *  server, E9.21, E9.22) and how far their level moves them in, in em. */
   paragraph: { style: string; text: string; mark?: ObjectMark | null; agenda?: Agenda | null } | null
-  shape: string | null
-  image: string | null
-  /** the id of the definition the kind points at (a table's, E9.32); a text, a shape or an image object may not send it */
-  ref?: string | null
+  /** the id of the definition the kind points at, as the server sends it (D177): a shape's outline, an image's
+   *  picture, a container's or a chart's definition, a table's (E9.32); none for a text box. {@link drawnOf} reads it. */
+  ref: string | null
   rotation: number
 }
 /** The lines of an agenda (E9.31), derived by the server from the slide titles: each line's words (its number and the
@@ -165,6 +164,59 @@ export interface ImageInfo {
   format: string
   svg?: string
 }
+/** A container's definition, as far as printing needs it: the picture last drawn of its text (D390), `null` before the
+ *  first. */
+export interface ContainerInfo {
+  id: string
+  image: string | null
+}
+
+/** What a document holds that its objects point at, by id. */
+export interface Assets {
+  shapes: ReadonlyMap<string, ShapeOutline>
+  images: ReadonlyMap<string, ImageInfo>
+  containers: ReadonlyMap<string, ContainerInfo>
+}
+
+/** The assets of a document as the server sends them (lists), by id. */
+export function assetsOf(doc: { shapes?: readonly ShapeOutline[]; images?: readonly ImageInfo[]; containers?: readonly ContainerInfo[] }): Assets {
+  return {
+    shapes: new Map((doc.shapes ?? []).map((s) => [s.id, s])),
+    images: new Map((doc.images ?? []).map((i) => [i.id, i])),
+    containers: new Map((doc.containers ?? []).map((c) => [c.id, c])),
+  }
+}
+
+/** The id the picture a client made of a chart has among a document's images (D1008). */
+export const chartPicture = (definition: string): string => `chart:${definition}`
+
+/** What an object draws besides its words: a shape's outline, or the id of the picture it shows. */
+export interface Drawn {
+  outline: ShapeOutline | null
+  picture: string | null
+}
+
+/**
+ * What an object draws, from the wire's `ref` by its kind (D1701), in one place for every app: a shape's outline, an
+ * image's picture, the picture last drawn of a container's text (D390), the picture a client made of a chart. `null`
+ * where there is none (yet); a text box and a table draw neither.
+ */
+export function drawnOf(o: VisualObject, assets: Assets): Drawn {
+  const ref = o.ref
+  if (!ref) return { outline: null, picture: null }
+  switch (o.kind) {
+    case 'shape':
+      return { outline: assets.shapes.get(ref) ?? null, picture: null }
+    case 'image':
+      return { outline: null, picture: ref }
+    case 'container':
+      return { outline: null, picture: assets.containers.get(ref)?.image ?? null }
+    case 'chart':
+      return { outline: null, picture: assets.images.has(chartPicture(ref)) ? chartPicture(ref) : null }
+    default:
+      return { outline: null, picture: null }
+  }
+}
 
 /**
  * Something the person should know about the pages: a font that was replaced, an object that cannot be printed (or
@@ -200,15 +252,15 @@ export function styleFont(css: Css, resolver: FontResolver): string | null {
 }
 
 /** The fonts the objects need: their words' styles, and the text inside their SVG pictures. */
-export function objectFonts(objects: readonly VisualObject[], styles: ReadonlyMap<string, TextStyle>, images: readonly ImageInfo[], resolver: FontResolver, fallback: string): Set<string> {
+export function objectFonts(objects: readonly VisualObject[], styles: ReadonlyMap<string, TextStyle>, assets: Assets, resolver: FontResolver, fallback: string): Set<string> {
   const out = new Set<string>()
   for (const o of objects) {
     if (!o.paragraph) continue
     const face = styleFont(cssOf(styles, o.paragraph.style, fallback), resolver)
     if (face) out.add(face)
   }
-  const used = new Set(objects.filter((o) => (o.kind === 'image' || o.kind === 'container') && o.image).map((o) => o.image))
-  for (const image of images) {
+  const used = new Set(objects.map((o) => drawnOf(o, assets).picture))
+  for (const image of assets.images.values()) {
     if (!image.svg || !used.has(image.id)) continue
     try {
       for (const h of svgFonts(parsedSvg(image), resolver)) out.add(h)
@@ -282,12 +334,10 @@ export class Styles {
 }
 
 /** What drawing objects needs. `embedded` collects the bytes of pictures inside SVG pictures. */
-export interface ObjectContext {
+export interface ObjectContext extends Assets {
   fonts: FontSet
   resolver: FontResolver
   styles: Styles
-  shapes: ReadonlyMap<string, ShapeOutline>
-  images: ReadonlyMap<string, ImageInfo>
   notes: Note[]
   embedded: Map<string, Uint8Array>
   paragraphOptions: ParagraphOptions
@@ -315,7 +365,8 @@ const LABEL_INSET = px(8)
  * rotated about the centre and cut at the box. `null` (with a note) for what cannot be drawn.
  */
 export function drawObject(o: VisualObject, r: Rect, ctx: ObjectContext): GroupItem | null {
-  const { fonts, styles, shapes, images, notes } = ctx
+  const { fonts, styles, images, notes } = ctx
+  const drawn = drawnOf(o, ctx)
   const boxCss = styles.css(o.style)
   const decoration: BoxDecoration = boxDecorationFromCss(boxCss, 12000)
   const group = (items: DisplayItem[], clip = true): GroupItem => ({
@@ -336,7 +387,7 @@ export function drawObject(o: VisualObject, r: Rect, ctx: ObjectContext): GroupI
     return boxItems(fonts, laid, r.x, r.y, o.rotation)
   }
   if (o.kind === 'shape') {
-    const outline = o.shape ? shapes.get(o.shape) : undefined
+    const outline = drawn.outline
     if (!outline) {
       notes.push({ kind: 'object', object: o.id, reason: 'its outline is missing' })
       return null
@@ -367,11 +418,15 @@ export function drawObject(o: VisualObject, r: Rect, ctx: ObjectContext): GroupI
     }
     return group(items, false)
   }
-  // a container (D390) prints as the picture it shows; one nothing has drawn a picture for yet is left
-  // out, as the office exports leave it out
-  if (o.kind === 'container' && !o.image) return null
-  if (o.kind === 'image' || o.kind === 'container') {
-    const info = o.image ? images.get(o.image) : undefined
+  // a container (D390) prints as the picture it shows; one nothing has drawn a picture for yet is left out, as the
+  // office exports leave it out, and named (D1702)
+  if (o.kind === 'container' && !drawn.picture) {
+    notes.push({ kind: 'object', object: o.id, reason: 'its container has not been drawn yet' })
+    return null
+  }
+  // a chart prints as the picture its client made of it (D1008)
+  if (o.kind === 'image' || o.kind === 'container' || (o.kind === 'chart' && drawn.picture)) {
+    const info = drawn.picture ? images.get(drawn.picture) : undefined
     const placeholder = () => group([{ kind: 'path', ops: rectPath(r), fill: null, stroke: { r: 150, g: 150, b: 150, a: 255 }, lineWidth: 500, dash: [3000, 2000] }])
     if (info?.format === 'svg' && info.svg !== undefined) {
       // an SVG picture is drawn as what it is made of (D914), into the object's box

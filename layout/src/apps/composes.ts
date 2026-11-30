@@ -4,7 +4,7 @@
  * {@link fontsNeeded}) and registers them in the {@link FontSet} first.
  *
  * Its input is the wire form of the document (`paragraphs`, the `resolved` CSS of `styles`, `page`, `objects`,
- * `shapes`, `images`), so any client of a composes server can print exactly the same pages.
+ * `shapes`, `images`, `containers`), so any client of a composes server can print exactly the same pages.
  *
  * @module
  */
@@ -25,6 +25,8 @@ import type { FontSet } from '../fonts/fontset'
 import type { FontResolver } from '../fonts/resolve'
 import { LAYOUT_VERSION } from '../version'
 import {
+  assetsOf,
+  type ContainerInfo,
   cssOf,
   drawObject,
   type ImageInfo,
@@ -89,6 +91,8 @@ export interface TextDocument {
   objects?: readonly TextObject[]
   shapes?: readonly ShapeOutline[]
   images?: readonly ImageInfo[]
+  /** the containers the objects point at, with the picture last drawn of each (D390, D1701) */
+  containers?: readonly ContainerInfo[]
   /** BCP 47 language of the text (D915), for shaping and hyphenation */
   language?: string | null
   /** the lists and their schemes, for where the items sit (E9.21); a text without lists needs neither */
@@ -292,7 +296,7 @@ export function fontsNeeded(doc: TextDocument, resolver: FontResolver): string[]
     const face = styleFont(markerCss(cssOf(styles, id, BODY)), resolver)
     if (face) out.add(face)
   }
-  for (const face of objectFonts(doc.objects ?? [], styles, doc.images ?? [], resolver, BODY)) out.add(face)
+  for (const face of objectFonts(doc.objects ?? [], styles, assetsOf(doc), resolver, BODY)) out.add(face)
   for (const table of shownTables(doc).values()) {
     for (const id of tableStyleIds(table)) {
       const face = styleFont(cssOf(styles, id, BODY), resolver)
@@ -513,8 +517,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
 
   // ---- floating objects, where they hang: the ones text gave way to where the text without them put them, the others
   // where their character stands now (over or behind the text, which does not give way)
-  const shapes = new Map((doc.shapes ?? []).map((s) => [s.id, s]))
-  const images = new Map((doc.images ?? []).map((i) => [i.id, i]))
+  const assets = assetsOf(doc)
   const usedImages: string[] = []
   const embedded = new Map<string, Uint8Array>()
   const placed = new Map(wrapping.map(({ o, at }) => [o.id, at]))
@@ -522,7 +525,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
     if (o.kind === 'table') continue // in the flow, above
     const at = placed.get(o.id) ?? standing(o, { flow, blocks })
     if (!at) continue
-    const group = drawObject(o, { x: at.x, y: at.y, w: at.w, h: at.h }, { fonts, resolver, styles: sheet, shapes, images, notes, embedded, paragraphOptions, chartNote: 'charts cannot be printed from a text yet' })
+    const group = drawObject(o, { x: at.x, y: at.y, w: at.w, h: at.h }, { ...assets, fonts, resolver, styles: sheet, notes, embedded, paragraphOptions, chartNote: 'charts cannot be printed from a text yet' })
     if (!group) continue
     for (const it of walk(group.items)) if (it.kind === 'image' && !usedImages.includes(it.image)) usedImages.push(it.image)
     // behind the text it is drawn first, so the words lie over it

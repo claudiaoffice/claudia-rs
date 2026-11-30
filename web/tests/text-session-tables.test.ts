@@ -197,12 +197,10 @@ describe('the tables of a text', () => {
     expect(session.boxTable()).toBeNull()
   })
 
-  it('reads the tables to print along with the objects', async () => {
-    const { link, session } = await opened()
-    link.handlers.shapes = () => []
-    link.handlers.images = () => []
-    const extras = await session.printExtras()
-    expect(extras.tables.map((t) => t.id)).toEqual(['t1'])
-    expect(extras.tables[0]!.totals).toEqual({ c2: '8' })
+  it('reads the tables to print, with their totals', async () => {
+    const { session } = await opened()
+    const tables = await session.printTables()
+    expect(tables.map((t) => t.id)).toEqual(['t1'])
+    expect(tables[0]!.totals).toEqual({ c2: '8' })
   })
 })
