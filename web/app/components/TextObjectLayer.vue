@@ -98,7 +98,7 @@ function geometryOf(o: (typeof state.objects)[string]): Geometry | null {
   const r = host.getBoundingClientRect()
   const css = getComputedStyle(host)
   const column = columnOf({ left: r.left, top: r.top, width: r.width, height: r.height }, parseFloat(css.paddingLeft) || 0, parseFloat(css.paddingRight) || 0)
-  const f = floatBox(layerBox, spot, o.anchor, o.w, o.h, column)
+  const f = floatBox(layerBox, spot, o.anchor, o.w, o.h, column, o.rotation)
   return { frame: { x: f.left, y: f.top, w: f.width, h: f.height }, place, spot, layer: layerBox }
 }
 
