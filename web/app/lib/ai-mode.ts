@@ -1,12 +1,12 @@
-// How the ai treats a request (D262): *act* does what was asked at once, *suggest* shows it first and leaves the
+// How the ai treats a request (D262): *act* does what was asked at once, *propose* shows it first and leaves the
 // decision to the person. Each person chooses for each document, and the choice is theirs alone — so it lives in
 // this browser, next to the person, and goes to the server with every chat message (`ai_mode`, protocol v-chat).
-// Anybody who never chose gets *suggest*: a person has to opt in to an AI that edits for them.
+// Anybody who never chose gets *propose*: a person has to opt in to an AI that edits for them.
 
 import { safeStorage } from './storage'
 
-export type AiMode = 'act' | 'suggest'
-export const DEFAULT_AI_MODE: AiMode = 'suggest'
+export type AiMode = 'act' | 'propose'
+export const DEFAULT_AI_MODE: AiMode = 'propose'
 
 /** What the browser keeps; narrower than `Storage` so a test can hand in a map. */
 export type ModeStorage = { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -16,7 +16,7 @@ export function aiModeKey(host: string, doc: string): string {
   return `claudia.ai-mode.${JSON.stringify([host, doc])}`
 }
 
-/** The stored choice for this document, or *suggest*. Anything else in the storage counts as no choice. */
+/** The stored choice for this document, or *propose*. Anything else in the storage counts as no choice. */
 export function readAiMode(host: string, doc: string, storage: ModeStorage = safeStorage()): AiMode {
   return storage.getItem(aiModeKey(host, doc)) === 'act' ? 'act' : DEFAULT_AI_MODE
 }

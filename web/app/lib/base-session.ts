@@ -225,9 +225,9 @@ export interface BaseState extends ObjectLayerState {
   notice: Notice | null
   /** Every branch of the document's history: the active one, and the ones a restore left behind (E3.8). */
   branches: BranchInfo[]
-  /** A restore/switch suggestion waiting for everybody's answer, if one is open right now (E3.7). */
+  /** A restore/switch proposal waiting for everybody's answer, if one is open right now (E3.7). */
   proposal: RestoreProposal | null
-  /** How silence at a suggestion's deadline is read: `consensus` (must actively agree) or `veto` (must object). */
+  /** How silence at a proposal's deadline is read: `consensus` (must actively agree) or `veto` (must object). */
   restorePolicy: 'consensus' | 'veto'
   /** The playhead, while the person looks at the document as it was; `null` in the present. */
   replay: ReplayState | null
@@ -438,11 +438,11 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       : t('While you were away, {by} switched to {label} (agreed: {agreed}).', vars)
   }
 
-  /** What became of the suggestion that was open, for the notice everybody sees once it resolves (E3.7). */
+  /** What became of the proposal that was open, for the notice everybody sees once it resolves (E3.7). */
   private resolvedText(p: RestoreProposal, outcome: string): string {
     if (outcome === 'agreed') return t('Everybody agreed: now at {label}.', { label: p.label })
-    if (outcome === 'declined') return t('The suggestion to go to {label} was declined.', { label: p.label })
-    return t('The suggestion to go to {label} was withdrawn.', { label: p.label })
+    if (outcome === 'declined') return t('The proposal to go to {label} was declined.', { label: p.label })
+    return t('The proposal to go to {label} was withdrawn.', { label: p.label })
   }
 
   /** Where the app counts differently from the server it converts the regions people send (default: as they are). */
@@ -830,7 +830,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     if (on) await this.loadDifferences(r.revision)
   }
 
-  /** Suggest going back to the document as it is at the step on show (D553): the same agreement as for a checkpoint,
+  /** Propose going back to the document as it is at the step on show (D553): the same agreement as for a checkpoint,
    * from everybody connected as an owner or editor; what came after stays on a side line. */
   async proposeRestoreStep(): Promise<boolean> {
     const r = this.state.replay
@@ -1571,7 +1571,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   /** The document's current content as bytes of a Word, Excel, PowerPoint or OpenDocument file (`format` is one of
    * what the app supports: "docx", "odt", "xlsx", "ods", "pptx" or "odp"), as `{format, content_type, data}` with
    * `data` base64 — no history, no chat; just the document as it stands now. With `trackedChanges` the text app also writes its
-   * open suggestions as tracked changes, dated and signed (D411); the parameter is only sent when asked for, because
+   * open proposals as tracked changes, dated and signed (D411); the parameter is only sent when asked for, because
    * the other apps do not know it. The answer of a format that reports them also has `losses`: what the file could not
    * hold, as `{kind, detail, count}` codes, which the Export dialog says in words (UX-70, `lib/export-losses.ts`). */
   async exportOffice(format: string, options: { trackedChanges?: boolean; descriptionComments?: boolean } = {}): Promise<ExportedFile | false> {
@@ -1620,13 +1620,13 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   // ------------------------------------------------------------------------------ branches, and restoring with consent (E3.7, E3.8)
-  /** A read-only look at any line (active or hidden), without switching to it: for previewing before suggesting. */
+  /** A read-only look at any line (active or hidden), without switching to it: for previewing before proposing. */
   async peekBranch(branch: string): Promise<{ branch: string; revision: string | null; app: string; state_schema: string; state: unknown } | false> {
     return await this.attempt('peek_branch', { branch })
   }
 
   /**
-   * Suggest going back to a checkpoint. Carried out at once if you are the only owner or editor connected right
+   * Propose going back to a checkpoint. Carried out at once if you are the only owner or editor connected right
    * now; otherwise everybody in that group must agree (`state.proposal`, `answerRestore`) — unless somebody
    * declines, which ends it right away.
    */
@@ -1634,17 +1634,17 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.asked('propose_restore', { checkpoint })
   }
 
-  /** Suggest making another line active again (the way back after a restore). Same consent as `proposeRestore`. */
+  /** Propose making another line active again (the way back after a restore). Same consent as `proposeRestore`. */
   async proposeSwitch(branch: string): Promise<boolean> {
     return this.asked('propose_switch', { branch })
   }
 
-  /** Agree or decline the open suggestion (`state.proposal`). */
+  /** Agree or decline the open proposal (`state.proposal`). */
   async answerRestore(agree: boolean): Promise<boolean> {
     return this.asked('answer_restore', { agree })
   }
 
-  /** Take back the open suggestion: only the person who made it, or an owner. */
+  /** Take back the open proposal: only the person who made it, or an owner. */
   async withdrawRestore(): Promise<boolean> {
     return this.asked('withdraw_restore')
   }
@@ -1656,7 +1656,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return done !== false
   }
 
-  /** Owners only: choose how silence at a suggestion's deadline is read (`state.restorePolicy`). */
+  /** Owners only: choose how silence at a proposal's deadline is read (`state.restorePolicy`). */
   async setRestorePolicy(policy: 'consensus' | 'veto'): Promise<boolean> {
     const done = await this.attempt('set_restore_policy', { policy })
     if (done !== false) this.state.restorePolicy = done.policy

@@ -35,7 +35,7 @@ const props = defineProps<{
   turning?: { id: string; turn: number } | null
 }>()
 const emit = defineEmits<{
-  suggestion: [id: string]
+  proposal: [id: string]
   'style-menu': [at: { x: number; y: number }]
   contents: [paragraph: string]
   'reference-menu': [at: { paragraph: string; index: number; x: number; y: number }]
@@ -73,7 +73,7 @@ interface TextSeg {
   text: string
   author: string | null
   via: string | null
-  sug: string | null
+  proposal: string | null
   remark: boolean
   zone: string | null
   zoneOwner: string | null
@@ -109,7 +109,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
     let at = 0
     for (const run of paragraph.runs) cuts.add((at += run[0]))
   }
-  const marks = state.suggestions.filter((s) => s.paragraph === paragraph.id)
+  const marks = state.proposals.filter((s) => s.paragraph === paragraph.id)
   for (const s of marks) {
     cuts.add(clamp(s.start, len))
     cuts.add(clamp(s.end, len))
@@ -162,7 +162,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
     if (to === undefined || to <= from) return
     while (run < paragraph.runs.length && runEnd <= from) runEnd += paragraph.runs[++run]?.[0] ?? Infinity
     const origin = paragraph.runs[run]
-    const sug = marks.find((s) => s.start <= from && s.end >= to && s.end > s.start)
+    const proposal = marks.find((s) => s.start <= from && s.end >= to && s.end > s.start)
     const zone = zones.find((z) => z.start <= from && z.end >= to)
     const hit = hits.find((h) => h.start <= from && h.end >= to && h.end > h.start)
     if (paragraph.text[from] === FIELD_CHAR && to === from + 1) {
@@ -178,8 +178,8 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
       text: paragraph.text.slice(from, to),
       author: origin?.[1] ?? null,
       via: origin?.[2] ?? null,
-      sug: sug?.id ?? null,
-      remark: sug ? sug.replacement === null : false,
+      proposal: proposal?.id ?? null,
+      remark: proposal ? proposal.replacement === null : false,
       zone: zone ? colorOf(state, zone.user) : null,
       zoneOwner: zone?.user ?? null,
       found: hit ? (hit.current ? 'current' : 'match') : null,
@@ -191,7 +191,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
 const hasOverlay = (paragraph: Paragraph) => [state.sending, state.pending].some((u) => u && u.at.paragraph === paragraph.id)
 
 function title(seg: TextSeg): string | undefined {
-  if (seg.via) return t('{author}, from a suggestion of {via}', { author: seg.author ?? t('someone'), via: seg.via })
+  if (seg.via) return t('{author}, from a proposal of {via}', { author: seg.author ?? t('someone'), via: seg.via })
   if (props.authors && seg.author) return t('written by {author}', { author: seg.author })
   return seg.zoneOwner ? t('{author} is writing here', { author: seg.zoneOwner }) : undefined
 }
@@ -602,8 +602,8 @@ function onCopy(event: ClipboardEvent) {
 
 function onClick(event: MouseEvent) {
   props.session.clearBack() // a click in the text is a person going on from here (D1312)
-  const mark = (event.target as HTMLElement).closest<HTMLElement>('[data-sug]')
-  if (mark?.dataset.sug) emit('suggestion', mark.dataset.sug)
+  const mark = (event.target as HTMLElement).closest<HTMLElement>('[data-proposal]')
+  if (mark?.dataset.proposal) emit('proposal', mark.dataset.proposal)
 }
 
 /** A press anywhere but on an object, and the caret coming into the text, let go of the selected object: it was
@@ -856,8 +856,8 @@ watch(
   },
 )
 
-function scrollToSuggestion(id: string) {
-  const mark = root.value?.querySelector<HTMLElement>(`[data-sug="${CSS.escape(id)}"]`)
+function scrollToProposal(id: string) {
+  const mark = root.value?.querySelector<HTMLElement>(`[data-proposal="${CSS.escape(id)}"]`)
   mark?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
 
@@ -867,7 +867,7 @@ function scrollToSuggestion(id: string) {
 function syncCaret() {
   adoptSelection(true)
 }
-defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, syncCaret })
+defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syncCaret })
 </script>
 
 <template>
@@ -955,10 +955,10 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
               v-if="seg.kind === 'text'"
               data-seg
               :data-off="seg.start"
-              :data-sug="seg.sug ?? undefined"
+              :data-proposal="seg.proposal ?? undefined"
               :data-found="seg.found ?? undefined"
               class="seg"
-              :class="{ by: authors && seg.author, via: authors && seg.via, sug: seg.sug, remark: seg.remark, hot: seg.sug && seg.sug === active, zone: seg.zone, found: seg.found, now: seg.found === 'current' }"
+              :class="{ by: authors && seg.author, via: authors && seg.via, proposal: seg.proposal, remark: seg.remark, hot: seg.proposal && seg.proposal === active, zone: seg.zone, found: seg.found, now: seg.found === 'current' }"
               :style="{ '--a': seg.author ? colorOf(state, seg.author) : undefined, '--c': seg.zone ?? undefined }"
               :title="title(seg)"
               >{{ seg.text }}</span
@@ -979,7 +979,7 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
               ><template v-if="seg.state === 'broken'">⚠ {{ t('missing reference') }}</template><template v-else-if="seg.state === 'page'">{{ pages?.get(seg.target) ?? '#' }}</template><template v-else>{{ seg.text || '#' }}</template></span
             >
             <span v-else-if="seg.kind === 'overlay'" data-skip data-overlay :data-at="seg.at" class="overlay" :style="{ '--a': colorOf(state, state.me.user) }">{{ seg.text }}</span>
-            <span v-else-if="seg.kind === 'reply'" data-skip contenteditable="false" class="reply" :data-sug="seg.id" :class="{ hot: seg.id === active }" @click.stop="emit('suggestion', seg.id!)">{{ seg.text }}</span>
+            <span v-else-if="seg.kind === 'reply'" data-skip contenteditable="false" class="reply" :data-proposal="seg.id" :class="{ hot: seg.id === active }" @click.stop="emit('proposal', seg.id!)">{{ seg.text }}</span>
             <span v-else data-skip contenteditable="false" class="peer-caret" :style="{ '--c': seg.color }"><i /><b>{{ seg.text }}</b></span>
           </template>
           <br v-if="!paragraph.text && !hasOverlay(paragraph)" data-skip >
@@ -1227,22 +1227,22 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
   white-space: nowrap;
 }
 
-/* what the ai suggests */
-.sug {
+/* what the ai proposes */
+.proposal {
   cursor: pointer;
   background: color-mix(in srgb, var(--iris) 9%, transparent);
   border-radius: 3px;
 }
-.sug:not(.remark) {
+.proposal:not(.remark) {
   text-decoration: line-through;
   text-decoration-color: var(--iris);
   text-decoration-thickness: 1.5px;
 }
-.sug.remark {
+.proposal.remark {
   text-decoration: underline wavy var(--iris);
   text-underline-offset: 3px;
 }
-.sug.hot,
+.proposal.hot,
 .reply.hot {
   outline: 2px solid color-mix(in srgb, var(--iris) 55%, transparent);
 }

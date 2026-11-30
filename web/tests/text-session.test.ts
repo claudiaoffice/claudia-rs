@@ -30,7 +30,7 @@ function server(link: FakeServer, text = 'hello world') {
   const doc = { text }
   link.handlers = {
     paragraphs: () => ({ revision: 'main:2', styles: STYLES, paragraphs: [{ id: 'b1', style: 'body', text: doc.text, runs: doc.text ? [[[...doc.text].length, 'ann', null]] : [] }] }),
-    suggestions: () => [],
+    proposals: () => [],
     // The palette reaches composes' paragraph styles from day one (D200): a style names `@text`, not a hex.
     style_model: () => STYLE_MODEL,
     palette: () => ({
@@ -54,8 +54,8 @@ function server(link: FakeServer, text = 'hello world') {
     rename_style: () => ({ revision: 'main:9' }),
     set_heading_level: () => ({ revision: 'main:9' }),
     check_css: (p: any) => ({ css: {}, text: p.text, problems: [] }),
-    accept_suggestion: () => ({ revision: 'main:9' }),
-    reject_suggestion: () => ({ revision: 'main:9' }),
+    accept_proposal: () => ({ revision: 'main:9' }),
+    reject_proposal: () => ({ revision: 'main:9' }),
     replace_text: (p: any) => {
       const chars = [...doc.text]
       if (p.removed_by_test) return {}
@@ -303,23 +303,23 @@ describe('following the others', () => {
     expect(link.calls.filter((c) => c.method === 'paragraphs')).toHaveLength(2)
   })
 
-  it('knows the suggestions and drops them when they are over', async () => {
+  it('knows the proposals and drops them when they are over', async () => {
     const { session, link } = await opened('the quick fox')
     const item = { id: 's1', author: 'ai', paragraph: 'b1', start: 4, end: 9, original: 'quick', replacement: 'fast', reason: 'shorter', state: 'open', outdated: false }
-    link.push('suggestions', { type: 'suggestions', items: [item] })
-    expect(session.state.suggestions).toHaveLength(1)
-    link.push('suggestions', { type: 'suggestions', items: [{ ...item, start: 6, end: 11, outdated: true }] })
-    expect(session.state.suggestions[0]).toMatchObject({ start: 6, outdated: true })
-    link.push('suggestions', { type: 'suggestions', items: [{ ...item, state: 'accepted' }] })
-    expect(session.state.suggestions).toEqual([])
+    link.push('proposals', { type: 'proposals', items: [item] })
+    expect(session.state.proposals).toHaveLength(1)
+    link.push('proposals', { type: 'proposals', items: [{ ...item, start: 6, end: 11, outdated: true }] })
+    expect(session.state.proposals[0]).toMatchObject({ start: 6, outdated: true })
+    link.push('proposals', { type: 'proposals', items: [{ ...item, state: 'accepted' }] })
+    expect(session.state.proposals).toEqual([])
   })
 
   it('accepts and rejects through the server', async () => {
     const { session, link } = await opened()
     await session.accept('s1')
     await session.reject('s2')
-    expect(link.sent('accept_suggestion')).toEqual([{ id: 's1', base: 'main:2' }])
-    expect(link.sent('reject_suggestion')).toEqual([{ id: 's2', base: 'main:2' }])
+    expect(link.sent('accept_proposal')).toEqual([{ id: 's1', base: 'main:2' }])
+    expect(link.sent('reject_proposal')).toEqual([{ id: 's2', base: 'main:2' }])
   })
 })
 

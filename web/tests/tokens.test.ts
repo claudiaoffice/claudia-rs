@@ -129,7 +129,7 @@ const LITERALS_ALLOWED: Record<string, number> = {
   'StyleColorPicker.vue': 5,
   'StyleCssEditor.vue': 1,
   'StyleMenu.vue': 1,
-  'SuggestionPopover.vue': 1,
+  'ProposalPopover.vue': 1,
   'TableDialog.vue': 1,
   'TextEditor.vue': 2,
   'TextObjectLayer.vue': 6,

@@ -51,7 +51,7 @@ const creates: Record<string, Answer> = {
 
 const composes: Record<string, Answer> = {
   paragraphs: () => ({ styles: [], paragraphs: [], lists: [], schemes: [] }),
-  suggestions: () => [],
+  proposals: () => [],
 }
 
 export const OPENING = { all, computes, composes, creates }

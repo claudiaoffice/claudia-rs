@@ -37,14 +37,14 @@ import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, wit
 import { translate as t } from './i18n'
 
 
-export interface SuggestionInfo {
+export interface ProposalInfo {
   id: string
   author: string | null
   paragraph: string
   start: number
   end: number
   original: string
-  /** `null` for a remark, which suggests no change. */
+  /** `null` for a remark, which proposes no change. */
   replacement: string | null
   reason: string
   state: string
@@ -68,7 +68,7 @@ export interface TextState extends BaseState {
   paragraphs: Paragraph[]
   lists: ListInfo[]
   schemes: SchemeInfo[]
-  suggestions: SuggestionInfo[]
+  proposals: ProposalInfo[]
   selection: Selection | null
   /** Typed and kept back until the word ends. */
   pending: Unwritten | null
@@ -155,7 +155,7 @@ export class TextSession extends BaseSession<TextState> {
   private flushQueued = false
 
   constructor(makeLink: () => LinkLike, options: SessionOptions = {}) {
-    super(makeLink, options, { styleModel: null, paragraphs: [], lists: [], schemes: [], suggestions: [], selection: null, pending: null, sending: null, page: null, library: [], selectedObject: null, editingObject: null, tables: {}, box: null })
+    super(makeLink, options, { styleModel: null, paragraphs: [], lists: [], schemes: [], proposals: [], selection: null, pending: null, sending: null, page: null, library: [], selectedObject: null, editingObject: null, tables: {}, box: null })
   }
 
   // ------------------------------------------------------------------------------ floating objects (D560)
@@ -417,9 +417,9 @@ export class TextSession extends BaseSession<TextState> {
   // ------------------------------------------------------------------------------ loading
   protected async loadApp() {
     const link = this.need()
-    const [answer, suggestions, palette, styleModel, page, objects, images, shapes, tables] = await Promise.all([
+    const [answer, proposals, palette, styleModel, page, objects, images, shapes, tables] = await Promise.all([
       link.request<{ styles: StyleView[]; paragraphs: Paragraph[]; lists: ListInfo[]; schemes: SchemeInfo[] }>('paragraphs'),
-      link.request<SuggestionInfo[]>('suggestions'),
+      link.request<ProposalInfo[]>('proposals'),
       link.request<PaletteEvent>('palette'),
       link.request<StyleModel>('style_model'),
       // an older server has no pages: the preview then starts from A4 and cannot store a change
@@ -452,7 +452,7 @@ export class TextSession extends BaseSession<TextState> {
     s.palette = palette
     s.styleModel = styleModel
     s.paragraphs = answer.paragraphs.map((b) => ({ ...b, runs: runsToUnits(b.text, b.runs) }))
-    s.suggestions = suggestions.map((x) => this.suggestionInUnits(x))
+    s.proposals = proposals.map((x) => this.proposalInUnits(x))
     s.pending = null
     s.sending = null
     s.selection = this.clamped(s.selection)
@@ -482,7 +482,7 @@ export class TextSession extends BaseSession<TextState> {
     return this.state.paragraphs.find((b) => b.id === paragraph)?.text ?? ''
   }
 
-  private suggestionInUnits(item: SuggestionInfo): SuggestionInfo {
+  private proposalInUnits(item: ProposalInfo): ProposalInfo {
     const text = this.textOf(item.paragraph)
     return { ...item, start: unitOf(text, item.start), end: unitOf(text, item.end) }
   }
@@ -544,14 +544,14 @@ export class TextSession extends BaseSession<TextState> {
       case 'schemes':
         s.schemes = data.schemes as SchemeInfo[]
         return true
-      case 'suggestions': {
-        for (const item of data.items as SuggestionInfo[]) {
-          const known = s.suggestions.findIndex((x) => x.id === item.id)
-          const mine = this.suggestionInUnits(item)
+      case 'proposals': {
+        for (const item of data.items as ProposalInfo[]) {
+          const known = s.proposals.findIndex((x) => x.id === item.id)
+          const mine = this.proposalInUnits(item)
           if (mine.state !== 'open') {
-            if (known >= 0) s.suggestions.splice(known, 1)
-          } else if (known >= 0) s.suggestions[known] = mine
-          else s.suggestions.push(mine)
+            if (known >= 0) s.proposals.splice(known, 1)
+          } else if (known >= 0) s.proposals[known] = mine
+          else s.proposals.push(mine)
         }
         return true
       }
@@ -1169,13 +1169,13 @@ export class TextSession extends BaseSession<TextState> {
     return this.write('set_heading_level', { style, level }).then((done) => done !== false)
   }
 
-  // -- suggestions
+  // -- proposals
   accept(id: string): Promise<boolean> | undefined {
-    return this.write('accept_suggestion', { id }).then((done) => done !== false)
+    return this.write('accept_proposal', { id }).then((done) => done !== false)
   }
 
   reject(id: string): Promise<boolean> | undefined {
-    return this.write('reject_suggestion', { id }).then((done) => done !== false)
+    return this.write('reject_proposal', { id }).then((done) => done !== false)
   }
 
   // -- undo and redo wait for what was typed
