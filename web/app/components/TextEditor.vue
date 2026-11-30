@@ -191,7 +191,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
 const hasOverlay = (paragraph: Paragraph) => [state.sending, state.pending].some((u) => u && u.at.paragraph === paragraph.id)
 
 function title(seg: TextSeg): string | undefined {
-  if (seg.via) return t('{author}, from a proposal of {via}', { author: seg.author ?? t('someone'), via: seg.via })
+  if (seg.via) return t('{author}, from a proposal by {via}', { author: seg.author ?? t('someone'), via: seg.via })
   if (props.authors && seg.author) return t('written by {author}', { author: seg.author })
   return seg.zoneOwner ? t('{author} is writing here', { author: seg.zoneOwner }) : undefined
 }

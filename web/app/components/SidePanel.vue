@@ -274,10 +274,10 @@ const offered = ref<Thing[]>([])
 const unnamed = ref(0)
 const dismissed = ref<number | null>(null)
 const active = ref(0)
-const proposals = computed(() => (hash.value && dismissed.value !== hash.value.start ? matches(offered.value, hash.value.query) : []))
+const matching = computed(() => (hash.value && dismissed.value !== hash.value.start ? matches(offered.value, hash.value.query) : []))
 /** The last row of the list: name what has no name yet, so that it can be pointed at. */
 const offerNaming = computed(() => hash.value !== null && dismissed.value !== hash.value.start && unnamed.value > 0)
-const optionCount = computed(() => proposals.value.length + (offerNaming.value ? 1 : 0))
+const optionCount = computed(() => matching.value.length + (offerNaming.value ? 1 : 0))
 const listOpen = computed(() => optionCount.value > 0)
 const kindLabels: Record<ThingKind, string> = {
   text: t('Text box'),
@@ -328,7 +328,7 @@ async function nameThem() {
   await readThings()
 }
 function pickOption(i: number) {
-  const thing = proposals.value[i]
+  const thing = matching.value[i]
   if (thing) void pickThing(thing)
   else if (offerNaming.value) void nameThem()
 }
@@ -345,7 +345,7 @@ function onChatKey(event: KeyboardEvent) {
   event.stopPropagation()
 }
 const announceList = computed(() =>
-  listOpen.value ? t('{n} things to point at. Use the arrow keys, then Enter.', { n: proposals.value.length }) : '',
+  listOpen.value ? t('{n} things to point at. Use the arrow keys, then Enter.', { n: matching.value.length }) : '',
 )
 function segmentsOf(text: string) {
   return splitChatReferences(text)
@@ -678,7 +678,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
       <form class="write" @submit.prevent="send">
         <ul v-if="listOpen" id="chat-reference-list" class="chatReferenceList" role="listbox" :aria-label="t('Things to point at')">
           <li
-            v-for="(thing, i) in proposals"
+            v-for="(thing, i) in matching"
             :id="optionId(i)"
             :key="thing.id"
             role="option"
@@ -688,11 +688,11 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           ><span class="kind">{{ kindLabels[thing.kind] }}</span><span class="nm">{{ thing.name }}</span></li>
           <li
             v-if="offerNaming"
-            :id="optionId(proposals.length)"
+            :id="optionId(matching.length)"
             role="option"
             class="naming"
-            :aria-selected="proposals.length === active"
-            :class="{ on: proposals.length === active }"
+            :aria-selected="matching.length === active"
+            :class="{ on: matching.length === active }"
             @mousedown.prevent="nameThem"
           >{{ t('Give names to {n} things without one', { n: unnamed }) }}</li>
         </ul>

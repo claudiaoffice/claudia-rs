@@ -2913,7 +2913,7 @@
   "{app} for the Linux desktop": "{app} für den Linux-Desktop",
   "{author} is writing here": "{author} schreibt hier",
   "{author} proposes": "{author} schlägt vor",
-  "{author}, from a proposal of {via}": "{author}, aus einem Vorschlag von {via}",
+  "{author}, from a proposal by {via}": "{author}, aus einem Vorschlag von {via}",
   "{below} of {total} outcomes, {percent} %": "{below} von {total} Ergebnissen, {percent} %",
   "{caption}: mark the cell by what it is for": "{caption}: die Zelle nach ihrem Zweck auszeichnen",
   "{caption}: mark the chart by what it is for": "{caption}: das Diagramm nach seinem Zweck auszeichnen",
