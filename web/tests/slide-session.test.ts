@@ -239,12 +239,23 @@ describe('renaming a slide (D550)', () => {
     expect(await session.nameAndDescribe({ id: 't1', name: 'Headline', description: 'The title', decorative: false })).toBe(true)
     expect(link.last('name_and_describe')).toEqual({ id: 't1', name: 'Headline', description: 'The title', decorative: false, base: 'main:0' })
   })
-  it('asks which fonts the document lacks, and takes a server that cannot say as having nothing to report', async () => {
+  it('asks for the fonts of the document, and takes a server that cannot say as listing none', async () => {
     const { link, session } = await opened()
-    link.handlers.font_report = () => ({ checked: true, missing: [{ family: 'Calibri', stand_in: 'Carlito', closeness: 'same-widths' }] })
-    expect((await session.fontReport()).missing.map((m) => m.family)).toEqual(['Calibri'])
-    delete link.handlers.font_report
-    expect(await session.fontReport()).toEqual({ checked: false, missing: [] })
+    const keep = { on: false, cost: 0 }
+    link.handlers.fonts_in_document = () => ({ checked: true, fonts: [{ family: 'Calibri', status: 'stand-in', stand_in: 'Carlito' }], keep_server: keep })
+    expect((await session.fontsInDocument()).fonts.map((f) => f.family)).toEqual(['Calibri'])
+    delete link.handlers.fonts_in_document
+    expect(await session.fontsInDocument()).toEqual({ checked: false, fonts: [], keep_server: keep })
+  })
+  it('replaces a font, uses the version here and keeps the fonts of the server, each as a change of the document', async () => {
+    const { link, session } = await opened()
+    for (const name of ['replace_font', 'use_this_version', 'keep_server_fonts']) link.handlers[name] = () => ({ revision: 'main:1' })
+    expect(await session.replaceFont('Segoe UI', 'Inter')).toBe(true)
+    expect(link.last('replace_font')).toEqual({ family: 'Segoe UI', by: 'Inter', base: 'main:0' })
+    expect(await session.useThisVersion('Fraunces')).toBe(true)
+    expect(link.last('use_this_version')).toEqual({ family: 'Fraunces', base: 'main:0' })
+    expect(await session.keepServerFonts(true)).toBe(true)
+    expect(link.last('keep_server_fonts')).toEqual({ on: true, base: 'main:0' })
   })
   it('says no, with the server\'s words, when it refuses a name', async () => {
     const { link, session } = await opened()

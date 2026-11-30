@@ -14,7 +14,7 @@ import { lookOnlyWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
 import type { Thing } from './chat-references'
-import type { FontReport } from './font-report'
+import type { FontsInDocument } from './fonts-in-document'
 import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
 import { browserFaces } from './font-faces'
 import type { ThingDetails } from './name-and-describe'
@@ -251,6 +251,8 @@ export interface BaseState extends ObjectLayerState {
   renderOutcomes: Record<string, RenderOutcome>
   /** How often the fonts the editors draw with changed (E3.13 h): a print preview that is open lays out again. */
   fontsDrawn: number
+  /** Counts the changes of the styles and of the font pins heard: what Fonts… says may have changed (E3.13 slice i). */
+  fontsChanged: number
 }
 
 export interface SessionOptions {
@@ -270,6 +272,7 @@ function initialState(): BaseState {
     host: '',
     aiMode: DEFAULT_AI_MODE,
     fontsDrawn: 0,
+    fontsChanged: 0,
     status: 'idle',
     error: '',
     me: { user: '', role: '', color: '' },
@@ -577,7 +580,10 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   private onEvent(name: string, data: WireData) {
     const s = this.state
     // a style may ask for another font, and a step may have pinned one: the editors draw with what it is shown with now
-    if (name === 'styles' || name === 'font_pins') void this.fonts?.update()
+    if (name === 'styles' || name === 'font_pins') {
+      this.state.fontsChanged++
+      void this.fonts?.update()
+    }
     // while looking at the past or at a preview, the present does not disturb the views
     if (!s.replay && !s.preview && (this.onObjectLayerEvent(name, data) || this.onAppEvent(name, data))) return
     switch (name) {
@@ -1002,14 +1008,30 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     }
   }
 
-  /** The fonts this document asks for that the server does not have (D1306); an answer that says nothing when the server
-   * does not know the request (an older one) or fails, because a banner is no reason to bother anybody. */
-  async fontReport(): Promise<FontReport> {
+  /** The fonts this document asks for and what each is shown with here (Format ▸ Style ▸ Fonts…, the notice on
+   * opening; E3.13 slice i). An answer that says nothing when the server does not know the request (an older one) or
+   * fails: the dialog then lists nothing, and no notice is shown. */
+  async fontsInDocument(): Promise<FontsInDocument> {
     try {
-      return (await this.need().request('font_report', {})) as unknown as FontReport
+      return await this.need().request<FontsInDocument>('fonts_in_document')
     } catch {
-      return { checked: false, missing: [] }
+      return { checked: false, fonts: [], keep_server: { on: false, cost: 0 } }
     }
+  }
+
+  /** Replace…: every style that sets `family` asks for `by` instead, as one step (D1052). */
+  async replaceFont(family: string, by: string): Promise<boolean> {
+    return this.changed('replace_font', { family, by })
+  }
+
+  /** Use this version: pin a family shown in another version to the files here, as a step (D1054). */
+  async useThisVersion(family: string): Promise<boolean> {
+    return this.changed('use_this_version', { family })
+  }
+
+  /** Also keep the fonts this server has, on or off: a step in the history (D1053). */
+  async keepServerFonts(on: boolean): Promise<boolean> {
+    return this.changed('keep_server_fonts', { on })
   }
 
   /** How many paragraphs have a description an export could write as a review comment (A4): none for an app that has no

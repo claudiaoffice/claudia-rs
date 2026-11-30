@@ -35,7 +35,7 @@ const props = withDefaults(
   }>(),
   { extraShortcuts: () => [], shortcutNotes: () => [] },
 )
-const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }]; saved: [] }>()
+const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }]; saved: []; editStyle: [style: string] }>()
 
 const state = props.session.state
 const panelOpen = ref(true)
@@ -187,8 +187,8 @@ const noticeSaid = useNoticeSaid(() => state.notice)
         <div v-if="state.preview" class="banner preview" data-testid="redaction-preview">{{ t('Preview of the redaction: the marked places as they would be. Nothing has changed yet.') }}</div>
       </div>
       <div v-if="state.status === 'reconnecting'" class="banner" role="alert">{{ t('The connection was lost. Trying to get back… what you do now is not saved.') }}</div>
-      <FontReportBanner :session="session" />
       <MenuBar data-region="menus" :class="{ hidden: shell.nativeMenu }" :menus="menus.bar" />
+      <FontNotice :session="session" @fonts="dialog = 'fonts'" />
       <slot name="toolbar" />
     </header>
     <div class="main" :class="{ wide: !panelOpen }">
@@ -226,6 +226,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
     <ShortcutsDialog v-if="dialog === 'shortcuts'" :groups="listing" :others="otherKeys" :extra="shortcutNotes" @close="dialog = null" />
     <AboutDialog v-if="dialog === 'about'" :app="app" @close="dialog = null" />
     <AiConsentDialog v-if="dialog === 'ai'" :session="session" @close="dialog = null" />
+    <FontsDialog v-if="dialog === 'fonts'" :session="session" @close="dialog = null" @edit-style="(style) => ((dialog = null), emit('editStyle', style))" />
     <OpenDialog
       v-if="dialog === 'open' || dialog === 'open-file'"
       modal

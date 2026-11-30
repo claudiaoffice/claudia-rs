@@ -105,7 +105,6 @@ const LITERALS_ALLOWED: Record<string, number> = {
   'DocDetails.vue': 2,
   'DocumentFrame.vue': 4,
   'FollowPill.vue': 1,
-  'FontReportBanner.vue': 1,
   'HelpPanel.vue': 14,
   'LineSizeDialog.vue': 1,
   'Modal.vue': 1,

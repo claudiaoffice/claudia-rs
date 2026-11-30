@@ -1,0 +1,148 @@
+// Format ▸ Style ▸ Fonts… and the notice on opening (E3.13 slice i, specs/fonts/fonts-in-this-document.feature): what
+// the dialog says of each font, its first sentence, the buttons each person gets, and when the notice is shown.
+import { describe, expect, it } from 'vitest'
+import {
+  dismissNotice,
+  megabytes,
+  noticeDismissed,
+  noticeSentence,
+  replaceChoices,
+  rowActions,
+  sentence,
+  shownWith,
+  statusOf,
+  usedByLine,
+  useWords,
+  type FontRow,
+  type FontStatus,
+} from '../app/lib/fonts-in-document'
+
+function row(family: string, status: FontStatus, more: Partial<FontRow> = {}): FontRow {
+  return {
+    family,
+    status,
+    written_with: null,
+    here: [],
+    stand_in: null,
+    shown_with: [],
+    problem: null,
+    used_by: [{ style: family.toLowerCase(), name: `${family} style`, sets: true, based_on: null }],
+    stays_on_server: false,
+    ...more,
+  }
+}
+const sets = (name: string) => ({ style: name.toLowerCase(), name, sets: true, based_on: null })
+const inherits = (name: string, from: string) => ({ style: name.toLowerCase(), name, sets: false, based_on: from })
+
+// The six example rows of the mock-up (fonts-3-fonts-in-this-document.svg).
+const FRAUNCES = row('Fraunces', 'as-written', { used_by: [sets('Title'), sets('Heading 1')] })
+const INTER = row('Inter', 'as-written', { used_by: [sets('Body text'), inherits('List', 'Body text'), inherits('Caption', 'Body text')] })
+const SOURCE = row('Source Serif 4', 'kept', { used_by: [sets('Quote')] })
+const LIBERATION = row('Liberation Serif', 'other-version', { used_by: [sets('Endnote')] })
+const CALIBRI = row('Calibri', 'stand-in', { stand_in: 'Carlito', used_by: [sets('Table text')] })
+const SEGOE = row('Segoe UI', 'missing', { stand_in: 'Inter', used_by: [sets('Footer')] })
+const REPORT = [FRAUNCES, INTER, SOURCE, LIBERATION, CALIBRI, SEGOE]
+
+describe('the status of a font', () => {
+  it('is in words and a sign, never in colour alone', () => {
+    expect(statusOf('as-written')).toEqual({ sign: '✓', words: 'As written' })
+    expect(statusOf('kept')).toEqual({ sign: '✓', words: 'Kept' })
+    expect(statusOf('other-version')).toEqual({ sign: '≠', words: 'Other version' })
+    expect(statusOf('stand-in')).toEqual({ sign: '≈', words: 'Stand-in' })
+    expect(statusOf('missing')).toEqual({ sign: '✗', words: 'Missing' })
+  })
+
+  it('says what the font is shown with, or why it is not', () => {
+    expect(shownWith(FRAUNCES)).toBe('the same file, from the server')
+    expect(shownWith(SOURCE)).toBe('the file kept in this document')
+    expect(shownWith(LIBERATION)).toBe('another file here than the one it was written with')
+    expect(shownWith(CALIBRI)).toBe('Carlito: same widths, same breaks')
+    expect(shownWith(SEGOE)).toBe('Inter: widths differ')
+    expect(shownWith(row('Wingdings', 'missing'))).toBe('nothing here has its widths')
+  })
+
+  it('says why a font the document was given is not kept, and that a font of this server stays on it', () => {
+    expect(shownWith(row('Brand', 'missing', { problem: 'forbids-embedding' }))).toBe('nothing here has its widths; not kept: forbids being embedded')
+    expect(shownWith(row('Brand', 'missing', { problem: 'preview-and-print' }))).toContain('may only be shown and printed')
+    expect(shownWith(row('Brand', 'missing', { problem: 'too-large' }))).toContain('too large to keep')
+    expect(shownWith(row('Brand', 'missing', { problem: 'document-full' }))).toContain('the document keeps 24 MB of fonts already')
+    expect(shownWith(row('Brand', 'missing', { problem: 'unreadable' }))).toContain('could not be read')
+    expect(shownWith(row('Brand', 'missing', { problem: 'subsetted' }))).toContain('the file carried only the letters it used, not the whole font')
+    expect(shownWith(row('House', 'as-written', { stays_on_server: true }))).toBe('the same file, from the server; it may only stay on this server')
+  })
+})
+
+describe('the one sentence first', () => {
+  it('counts the fonts that are not as written and names the styles where pages may break differently', () => {
+    expect(sentence(REPORT)).toBe(
+      '3 of 6 fonts are not as written: Footer (Segoe UI, missing) and Endnote (Liberation Serif, another version) may break differently; Calibri is drawn in Carlito, which has the same widths, so the lines break the same.',
+    )
+  })
+
+  it('says a same-width stand-in keeps the line breaks even when it is the only one', () => {
+    expect(sentence([FRAUNCES, CALIBRI])).toBe('1 of 2 fonts is not as written: Calibri is drawn in Carlito, which has the same widths, so the lines break the same.')
+  })
+
+  it('says when every font is as written; a kept font is as written', () => {
+    expect(sentence([FRAUNCES, INTER, SOURCE])).toBe('All 3 fonts are as written.')
+  })
+})
+
+describe('the buttons each person gets', () => {
+  it('gives an editor or owner Replace… on a missing font and Use this version on another version', () => {
+    expect(rowActions(SEGOE, true)).toEqual(['replace'])
+    expect(rowActions(LIBERATION, true)).toEqual(['use-this-version'])
+    expect(rowActions(FRAUNCES, true)).toEqual([])
+    expect(rowActions(CALIBRI, true)).toEqual([])
+  })
+
+  it('gives a viewer no button at all', () => {
+    expect(REPORT.flatMap((r) => rowActions(r, false))).toEqual([])
+  })
+})
+
+describe('Used by', () => {
+  it('names the first styles and counts the rest', () => {
+    expect(usedByLine(INTER)).toBe('Body text, List, + 1')
+    expect(usedByLine(FRAUNCES)).toBe('Title, Heading 1')
+  })
+
+  it('says which style sets the font and which inherit it', () => {
+    expect(useWords(INTER.used_by[0]!, 'Inter')).toBe('sets Inter')
+    expect(useWords(INTER.used_by[2]!, 'Inter')).toBe('based on Body text')
+  })
+})
+
+describe('Replace…', () => {
+  it('offers the fonts of this server and those the document keeps, saying how close each is', () => {
+    expect(replaceChoices(['Arimo', 'Carlito', 'Inter', 'Inter'], REPORT, CALIBRI)).toEqual([
+      { family: 'Arimo', where: 'server', sameWidths: false },
+      { family: 'Carlito', where: 'server', sameWidths: true },
+      { family: 'Inter', where: 'server', sameWidths: false },
+      { family: 'Source Serif 4', where: 'document', sameWidths: false },
+    ])
+  })
+})
+
+describe('the checkbox', () => {
+  it('says the cost in megabytes', () => {
+    expect(megabytes(2_621_440)).toBe('2.5 MB')
+    expect(megabytes(40_000)).toBe('0.1 MB')
+  })
+})
+
+describe('the notice on opening', () => {
+  it('names the fonts that are missing or in another version; a same-width stand-in is quiet', () => {
+    expect(noticeSentence(REPORT)).toBe('This document may break differently: Segoe UI is missing and Liberation Serif is another version.')
+    expect(noticeSentence([FRAUNCES, CALIBRI])).toBeNull()
+  })
+
+  it('stays away once dismissed, for that person and that document only', () => {
+    const memory = new Map<string, string>()
+    const storage = { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v) }
+    dismissNotice('studio:8443', 'report', 'ann', storage)
+    expect(noticeDismissed('studio:8443', 'report', 'ann', storage)).toBe(true)
+    expect(noticeDismissed('studio:8443', 'report', 'ben', storage)).toBe(false)
+    expect(noticeDismissed('studio:8443', 'other', 'ann', storage)).toBe(false)
+  })
+})
