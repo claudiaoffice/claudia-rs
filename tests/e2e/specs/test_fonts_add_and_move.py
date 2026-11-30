@@ -2,8 +2,8 @@
 slice k; D1056–D1059).
 
 Every scenario starts a server of its own (``fonts_world.py``): adding Segoe UI to it would change the Background of
-the next one. The font files are made here, with ``claudia_fonts.testing.make_font``. "Studio server" is what the
-feature calls the server; the page names it by its address, as it names any server nobody gave a name to.
+the next one. The font files are made here, with ``claudia_fonts.testing.make_font``. "Studio server" is the server's
+own name, which its administrator gives it in Server settings (D1060); history lines name the server by it.
 """
 
 from __future__ import annotations
@@ -84,6 +84,7 @@ def segoe_status(person: Person) -> str:
 @given('"Studio server" has no Segoe UI, and the document "report" asks for it')
 def _background(world):
     assert "Segoe UI" not in families(world)
+    world.fonts_server.admin("PUT", "/api/admin/settings/name", {"name": "Studio server"})
     ann = Person(world.browser, world.url, f"report-{next(_documents)}-{os.getpid()}", "Ann", "composes")
     world.people["Ann"] = ann
     world.me = world.actor = ann
@@ -219,10 +220,39 @@ def _listed(world):
 
 @then("the history says that Segoe UI was added to Studio server, naming me and not the administrator account")
 def _history(world):
-    link = fonts_dialog(world.ann).locator("[data-testid=server-fonts]").inner_text()
-    server = re.fullmatch(r"Fonts on (.+)…", link).group(1)  # the name this page gives the server
     last = history(world.ann)[-1]
-    assert (last["author"], last["summary"]) == ("ann", f"Segoe UI was added to {server}")
+    assert (last["author"], last["summary"]) == ("ann", "Segoe UI was added to Studio server")
+
+
+# ------------------------------------------------------------------------------------------ a server nobody named
+@given("the server has no name of its own")
+def _no_name(world):
+    world.fonts_server.admin("PUT", "/api/admin/settings/name", {"name": ""})
+
+
+@then(parsers.parse('the history says "{summary}", and no account\'s name'))
+def _history_says(world, summary):
+    last = history(world.ann)[-1]
+    assert last["summary"] == summary
+    assert ADMIN not in last["summary"]
+
+
+@when("I open Server settings in this tab")
+def _open_settings(world):
+    world.actor.page.goto(world.url + "/admin/")
+
+
+@then(parsers.parse('it asks me to name the server, and once I name it "{name}" it no longer asks'))
+def _asked_to_name(world, name):
+    page = world.actor.page
+    notice = page.locator("[data-testid=server-name-notice]")
+    notice.wait_for(timeout=10000)
+    notice.get_by_role("button", name="Name this server…").click()
+    page.locator("[data-testid=server-name]").fill(name)
+    page.locator("[data-testid=server-name-save]").click()
+    notice.wait_for(state="detached")
+    signed_in = {"authorization": f"Bearer {world.fonts_server.sign_in()}"}
+    assert world.fonts_server.call("GET", "/api/admin/settings", headers=signed_in)["name"] == name
 
 
 # ------------------------------------------------------------------------------------------------------------ refusals

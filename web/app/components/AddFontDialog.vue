@@ -83,7 +83,7 @@ async function add() {
     const token = await signIn.value?.token()
     if (!token) return
     const licence = licenceNote(null, props.session.state.doc)
-    const refused = await props.session.addFontToServer({ family: family.value, admin: token, server: props.server, licence, files: files.value })
+    const refused = await props.session.addFontToServer({ family: family.value, admin: token, licence, files: files.value })
     if (!refused) emit('close')
     else if (refused.code === 'unauthorized') await signIn.value?.ended(t('{server} did not take this sign-in; sign in again. Nothing was added.', { server: props.server }))
     else error.value = refused.message

@@ -7,6 +7,7 @@ import { adminApi, AdminApiError, adminScreen, hasNoAdministrator } from '~/lib/
 import { useAdminSession } from '~/lib/admin-session'
 import { friendlyLabel } from '~/lib/connection'
 import { defaultLabel, upsert } from '~/lib/server-bookmarks'
+import { nameNotice } from '~/lib/server-name'
 import { forgetSetupCode } from '~/lib/setup-code'
 import { createShellBridge } from '~/lib/shell-bridge'
 import { useI18n } from '~/lib/i18n'
@@ -36,12 +37,18 @@ const label = ref(friendlyLabel(origin, host))
 const active = ref<'ai' | 'typeset' | 'fonts' | 'security' | 'access'>(location.hash === '#fonts' ? 'fonts' : 'ai')
 const session = useAdminSession()
 const screen = computed(() => adminScreen(noAdministrator.value, session.name.value))
+/** The server's own name (D1060): `undefined` until the settings say, so that nothing is asked before they do. */
+const serverName = ref<string | null | undefined>(undefined)
 // Once somebody is signed in, the server has an administrator: signing out later asks who signs in, rather than
-// offering to become the first one again.
-watch(session.name, (name) => {
-  if (name) {
-    noAdministrator.value = false
-    forgetSetupCode() // an administrator exists: the code is spent
+// offering to become the first one again. The settings then say whether the server has a name of its own.
+watch(session.name, async (name) => {
+  if (!name) return
+  noAdministrator.value = false
+  forgetSetupCode() // an administrator exists: the code is spent
+  try {
+    serverName.value = (await adminApi.getSettings(session.token.value!)).name
+  } catch {
+    // the pages say for themselves when the server cannot be reached
   }
 })
 
@@ -85,12 +92,12 @@ function close() {
     <template v-else-if="!loading">
       <FirstAdminSetup v-if="screen === 'setup'" :host="host" :exposed="exposed" :setup-code="setupCode" :session="session" @taken="taken" />
       <AdminLogin v-else-if="screen === 'sign-in'" :label="label" :notice="notice" :session="session" @close="close" />
-      <AdminShell v-else-if="session.name.value" :label="label" :host="host" :signed-in-as="session.name.value" :active="active" @navigate="active = $event" @sign-out="session.logout()" @close="close">
+      <AdminShell v-else-if="session.name.value" :label="label" :host="host" :signed-in-as="session.name.value" :active="active" :name-notice="serverName === undefined ? null : nameNotice(serverName)" @navigate="active = $event" @sign-out="session.logout()" @close="close">
         <AdminAi v-if="active === 'ai'" :token="session.token.value!" />
         <AdminTypesetting v-else-if="active === 'typeset'" :token="session.token.value!" />
         <AdminFonts v-else-if="active === 'fonts'" :token="session.token.value!" :server="label" />
         <AdminSecurity v-else-if="active === 'security'" :token="session.token.value!" />
-        <AdminAccessDocuments v-else :token="session.token.value!" />
+        <AdminAccessDocuments v-else :token="session.token.value!" @named="serverName = $event" />
       </AdminShell>
     </template>
     <p v-else class="loading">{{ t('Loading…') }}</p>

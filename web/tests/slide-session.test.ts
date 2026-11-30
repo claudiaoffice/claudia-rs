@@ -267,7 +267,7 @@ describe('renaming a slide (D550)', () => {
     expect(await session.addFont('Segoe UI', ['abc'])).toBe(true)
     expect(link.last('add_font')).toEqual({ family: 'Segoe UI', files: ['abc'], base: 'main:0' })
     link.handlers.add_font_to_server = () => ({ revision: 'main:1' })
-    const asked = { family: 'Segoe UI', admin: 'token', server: 'Studio server', licence: 'not stated', files: ['abc'] }
+    const asked = { family: 'Segoe UI', admin: 'token', licence: 'not stated', files: ['abc'] }
     expect(await session.addFontToServer(asked)).toBeNull()
     expect(link.last('add_font_to_server')).toEqual({ ...asked, base: 'main:0' })
   })
@@ -276,7 +276,7 @@ describe('renaming a slide (D550)', () => {
     link.handlers.add_font_to_server = () => {
       throw new ProtocolError('unauthorized', 'sign in as an administrator first')
     }
-    const refusal = await session.addFontToServer({ family: 'Segoe UI', admin: 'old', server: 'Studio', licence: 'x' })
+    const refusal = await session.addFontToServer({ family: 'Segoe UI', admin: 'old', licence: 'x' })
     expect(refusal).toEqual({ code: 'unauthorized', message: 'sign in as an administrator first' })
     expect(session.state.notice).toBeNull()
   })

@@ -128,6 +128,8 @@ export interface KdfView {
 
 export interface ServerSettingsView {
   max_documents: number
+  /** The server's own name (D1060); `null` while nobody named it, and a document's history says "this server". */
+  name: string | null
   access_secret_set: boolean
   ai: AiSettings & AiState
   typeset: TypesetSettings
@@ -199,6 +201,7 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => 
       call('POST', `/admins/${encodeURIComponent(name)}/password`, { password }, token),
 
     getSettings: (token: string): Promise<ServerSettingsView> => call('GET', '/settings', undefined, token),
+    setServerName: (token: string, name: string): Promise<ServerSettingsView> => call('PUT', '/settings/name', { name }, token),
     setMaxDocuments: (token: string, maxDocuments: number): Promise<ServerSettingsView> =>
       call('PUT', '/settings/max-documents', { max_documents: maxDocuments }, token),
     revealAccessSecret: (token: string): Promise<{ access_secret: string | null }> => call('GET', '/settings/access-secret', undefined, token),

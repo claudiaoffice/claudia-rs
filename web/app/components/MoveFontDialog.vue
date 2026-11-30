@@ -30,7 +30,7 @@ async function move() {
   try {
     const token = await signIn.value?.token()
     if (!token) return
-    const refused = await props.session.addFontToServer({ family: props.row.family, admin: token, server: props.server, licence: licence.value.trim() })
+    const refused = await props.session.addFontToServer({ family: props.row.family, admin: token, licence: licence.value.trim() })
     if (!refused) emit('close')
     else if (refused.code === 'unauthorized') await signIn.value?.ended(t('{server} did not take this sign-in; sign in again. Nothing was added.', { server: props.server }))
     else error.value = refused.message

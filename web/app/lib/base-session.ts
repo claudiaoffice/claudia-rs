@@ -1057,7 +1057,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   /** Add font… ▸ Add to <server> (`files`, the checked files' hashes), or Add to server… on a kept font (no `files`),
    *  with the administrator's sign-in `admin` (D1057, D1058). `null` when it worked; otherwise what the server said, in
    *  words, for the dialog to show (`unauthorized`: the sign-in was not taken, and nothing changed). */
-  async addFontToServer(params: { family: string; admin: string; server: string; licence: string; files?: string[] }): Promise<ServerRefusal | null> {
+  async addFontToServer(params: { family: string; admin: string; licence: string; files?: string[] }): Promise<ServerRefusal | null> {
     const answer = await this.write('add_font_to_server', params, (error) =>
       error instanceof ProtocolError && (error.code === 'unauthorized' || error.code === 'command_error') ? { refused: error.code, message: error.message } : undefined,
     )
