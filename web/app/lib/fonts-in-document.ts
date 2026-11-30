@@ -138,7 +138,8 @@ export function keptNote(row: FontRow): string | null {
 const notAsWritten = (row: FontRow) => row.status !== 'as-written' && row.status !== 'kept'
 /** The fonts by which pages may break differently: the missing ones first, then those in another version. */
 const broken = (rows: FontRow[]) => [...rows.filter((r) => r.status === 'missing'), ...rows.filter((r) => r.status === 'other-version')]
-const listed = (items: string[]) => new Intl.ListFormat(languageNow(), { style: 'long', type: 'conjunction' }).format(items)
+/** "A, B and C", in the page's language. */
+export const listed = (items: string[]) => new Intl.ListFormat(languageNow(), { style: 'long', type: 'conjunction' }).format(items)
 /** The styles that set a font: what a person calls the places where it is used ("Footer"). */
 const setters = (row: FontRow) => row.used_by.filter((u) => u.sets).map((u) => u.name)
 

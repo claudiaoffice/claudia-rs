@@ -11,6 +11,7 @@ import {
   keptSize,
   licenceNote,
   localCheck,
+  stylesNotChosen,
   type FontFileCheck,
 } from '../app/lib/add-font'
 
@@ -24,6 +25,7 @@ function line(name: string, more: Partial<FontFileCheck> = {}): FontFileCheck {
     weight: 400,
     italic: false,
     outlines: 'truetype',
+    axes: [],
     embedding: 'editable',
     problem: null,
     may_go_to: ['document', 'server'],
@@ -75,6 +77,31 @@ describe('the check, one line per file', () => {
   it('refuses a file over the server’s limit before it is sent', () => {
     expect(localCheck('Huge.ttf', 5 * 1024 * 1024, LIMITS)).toMatchObject({ name: 'Huge.ttf', problem: 'too-large', family: null, may_go_to: [] })
     expect(localCheck('Fine.ttf', 4 * 1024 * 1024, LIMITS)).toBeNull()
+  })
+})
+
+describe('the styles of the family that were not chosen (a note, nothing is refused)', () => {
+  const ITALIC = line('SegoeUI-Italic.ttf', { style: 'Italic', italic: true })
+  const BOLD_ITALIC = line('SegoeUI-BoldItalic.ttf', { style: 'Bold Italic', weight: 700, italic: true })
+  const wght = { tag: 'wght', min: 100, default: 400, max: 900 }
+
+  it('names the plain, bold and italic styles no chosen file is', () => {
+    expect(stylesNotChosen([REGULAR])).toBe('Bold, Italic, and Bold Italic not chosen')
+    expect(stylesNotChosen([REGULAR, ITALIC])).toBe('Bold and Bold Italic not chosen')
+    expect(stylesNotChosen([REGULAR, BOLD, ITALIC, BOLD_ITALIC])).toBeNull()
+  })
+
+  it('counts a variable file for every weight it covers', () => {
+    const upright = line('SegoeUI[wght].ttf', { style: 'Regular', axes: [wght] })
+    const slanted = line('SegoeUI-Italic[wght].ttf', { style: 'Italic', italic: true, axes: [wght] })
+    expect(stylesNotChosen([upright])).toBe('Italic and Bold Italic not chosen')
+    expect(stylesNotChosen([upright, slanted])).toBeNull()
+  })
+
+  it('does not count a file that cannot be added, and says nothing before one can', () => {
+    expect(stylesNotChosen([REGULAR, LIGHT, ARIAL])).toBe('Bold, Italic, and Bold Italic not chosen')
+    expect(stylesNotChosen([LIGHT])).toBeNull()
+    expect(stylesNotChosen([])).toBeNull()
   })
 })
 

@@ -2,7 +2,8 @@
 // says of each file, which files may go where, where they go when nobody chose, when the administrator's sign-in is
 // asked, and the licence note a font gets on the server. Pure: AddFontDialog.vue and MoveFontDialog.vue only draw it.
 // Nothing here decides who may add to the server: the server does, by the sign-in it is sent (D151, D153).
-import { megabytes, problemWords, type KeepLimits, type KeepProblem } from './fonts-in-document'
+import type { Axis } from '@claudia/layout'
+import { listed, megabytes, problemWords, type KeepLimits, type KeepProblem } from './fonts-in-document'
 import { translate as t } from './i18n'
 
 /** Why a file cannot be kept for the font of the line: the document's reasons, or a font of another family. */
@@ -21,6 +22,8 @@ export interface FontFileCheck {
   weight: number | null
   italic: boolean | null
   outlines: 'truetype' | 'cff' | null
+  /** Its variation axes (none for a static font): a `wght` axis covers more than one weight. */
+  axes: Axis[]
   /** What its maker allows: `installable`, `editable`, `preview-and-print` or `restricted`. */
   embedding: string | null
   problem: CheckProblem | null
@@ -32,7 +35,7 @@ export interface FontFileCheck {
  *  server refuses it as well). */
 export function localCheck(name: string, size: number, limits: KeepLimits): FontFileCheck | null {
   if (size <= limits.font) return null
-  return { sha256: '', name, size, family: null, style: null, weight: null, italic: null, outlines: null, embedding: null, problem: 'too-large', may_go_to: [] }
+  return { sha256: '', name, size, family: null, style: null, weight: null, italic: null, outlines: null, axes: [], embedding: null, problem: 'too-large', may_go_to: [] }
 }
 
 /** "Segoe UI · Regular · TrueType · 0.9 MB": what the file is, as far as it could be read. */
@@ -72,6 +75,33 @@ export function checkVerdict(line: FontFileCheck, family: string, limits: KeepLi
     default:
       return { ok: false, words: `✗ ${problemWords(line.problem, limits)}`, why: '' }
   }
+}
+
+/** A file at least this heavy reads as bold (semi-bold and heavier), as `claudia_opc_io.style_name` has it. */
+const BOLD_FROM = 600
+/** The four styles a family's files usually come in (and a document's bold and italic text asks for). */
+const FOUR_STYLES = [
+  { bold: false, italic: false, words: () => t('Regular') },
+  { bold: true, italic: false, words: () => t('Bold') },
+  { bold: false, italic: true, words: () => t('Italic') },
+  { bold: true, italic: true, words: () => t('Bold Italic') },
+]
+
+/** The lightest and heaviest weight a file draws: a variable font's `wght` range, else its one weight. */
+function weights(line: FontFileCheck): [number, number] {
+  const wght = line.axes.find((a) => a.tag === 'wght')
+  return wght ? [wght.min, wght.max] : [line.weight ?? 400, line.weight ?? 400]
+}
+
+/** Which of the four styles none of the files that can be added is ("Bold and Italic not chosen"); `null` when every
+ *  one is there, or no file can be added yet. Only a note: a family may have no italic at all, and nothing is refused. */
+export function stylesNotChosen(lines: FontFileCheck[]): string | null {
+  const usable = lines.filter((line) => line.may_go_to.length)
+  const has = (bold: boolean, italic: boolean) =>
+    usable.some((line) => !!line.italic === italic && (bold ? weights(line)[1] >= BOLD_FROM : weights(line)[0] < BOLD_FROM))
+  const missing = FOUR_STYLES.filter((style) => !has(style.bold, style.italic)).map((style) => style.words())
+  if (!usable.length || !missing.length) return null
+  return t('{styles} not chosen', { styles: listed(missing) })
 }
 
 /** The files that go when Add font is pressed, by hash: those the server said may go there. The server checks them

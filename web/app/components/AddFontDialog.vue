@@ -6,7 +6,19 @@
 // refuses everyone else. What the dialog says is `lib/add-font.ts`'s.
 import { computed, onMounted, ref } from 'vue'
 import AdminSignIn from './AdminSignIn.vue'
-import { addable, canSignInHere, checkVerdict, defaultDestination, fileDescription, keptSize, licenceNote, localCheck, type Destination, type FontFileCheck } from '~/lib/add-font'
+import {
+  addable,
+  canSignInHere,
+  checkVerdict,
+  defaultDestination,
+  fileDescription,
+  keptSize,
+  licenceNote,
+  localCheck,
+  stylesNotChosen,
+  type Destination,
+  type FontFileCheck,
+} from '~/lib/add-font'
 import { useAdminSession } from '~/lib/admin-session'
 import type { BaseSession } from '~/lib/base-session'
 import type { FontRow, KeepLimits } from '~/lib/fonts-in-document'
@@ -29,6 +41,7 @@ const signIn = ref<InstanceType<typeof AdminSignIn> | null>(null)
 const serverReachable = canSignInHere(props.session.state.host, location.host)
 const family = computed(() => props.row.family)
 const files = computed(() => addable(lines.value, destination.value))
+const notChosen = computed(() => stylesNotChosen(lines.value))
 
 onMounted(async () => {
   destination.value = defaultDestination(serverReachable && (await admin.refresh()))
@@ -101,6 +114,7 @@ async function add() {
           <div v-if="checkVerdict(line, family, limits).why" class="why">{{ checkVerdict(line, family, limits).why }}</div>
         </li>
       </ul>
+      <p v-if="notChosen" class="muted" data-testid="add-font-not-chosen">{{ notChosen }}</p>
 
       <fieldset class="where">
         <legend>{{ t('Where should it go?') }}</legend>
