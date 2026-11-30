@@ -1225,7 +1225,7 @@ describe('branches, and restoring with consent', () => {
     const { session, link } = await opened()
     expect(await session.proposeRestore(1)).toBe(true)
     expect(link.calls.find((c) => c.method === 'propose_restore')!.params).toEqual({ checkpoint: 1 })
-    expect(session.state.proposal).toBeNull()
+    expect(session.state.restoreProposal).toBeNull()
   })
 
   it('proposes switching to another branch', async () => {
@@ -1237,7 +1237,7 @@ describe('branches, and restoring with consent', () => {
   it('tracks an open proposal from the restore_proposed event', async () => {
     const { session, link } = await opened()
     link.push('restore_proposed', PROPOSAL)
-    expect(session.state.proposal).toEqual(PROPOSAL)
+    expect(session.state.restoreProposal).toEqual(PROPOSAL)
   })
 
   it('answers the open proposal', async () => {
@@ -1251,7 +1251,7 @@ describe('branches, and restoring with consent', () => {
     const { session, link } = await opened()
     link.push('restore_proposed', PROPOSAL)
     link.push('restore_resolved', { outcome: 'agreed' })
-    expect(session.state.proposal).toBeNull()
+    expect(session.state.restoreProposal).toBeNull()
     expect(session.state.notice).toMatchObject({ kind: 'info', text: expect.stringContaining('checkpoint “good”') })
   })
 
@@ -1259,7 +1259,7 @@ describe('branches, and restoring with consent', () => {
     const { session, link } = await opened()
     link.push('restore_proposed', PROPOSAL)
     link.push('restore_resolved', { outcome: 'declined' })
-    expect(session.state.proposal).toBeNull()
+    expect(session.state.restoreProposal).toBeNull()
     expect(session.state.notice).toMatchObject({ kind: 'warning', text: expect.stringMatching(/declined/i) })
   })
 
