@@ -402,7 +402,7 @@ const canWrite = computed(() => state.me.role === 'owner' || state.me.role === '
 const viewer = computed(() => state.me.role === 'viewer')  // holds the content key only: no history, no chat (D1261)
 const isOwner = computed(() => state.me.role === 'owner')
 const hiddenBranches = computed(() => state.branches.filter((b) => !b.active))
-const myProposal = computed(() => state.proposal)
+const myProposal = computed(() => state.restoreProposal)
 const canWithdraw = computed(() => myProposal.value && (myProposal.value.by === state.me.user || isOwner.value))
 const haveAgreed = computed(() => myProposal.value?.agreed.includes(state.me.user) ?? false)
 const stillWaitingOn = computed(() => myProposal.value ? myProposal.value.group.filter((u) => !myProposal.value!.agreed.includes(u)) : [])
