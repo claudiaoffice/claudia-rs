@@ -685,11 +685,6 @@ def _an_empty_container(world, app):
     let_go(ann)
 
 
-@given("a creates presentation with a LaTeX container turned by 30°")
-def _a_presentation_with_a_turned_container(world):
-    a_turned(world, "creates", "container", 30)
-
-
 WRAPS = {"around the object": "around", "above and below the object": "above-below"}
 
 
