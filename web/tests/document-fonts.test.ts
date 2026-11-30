@@ -1,7 +1,7 @@
 // The editors draw with the document's font files (E3.13 slice h, specs/fonts/fonts-on-screen.feature): which faces a
 // document gets, when the first draw happens, and how a late font swaps in (lib/document-fonts.ts).
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { descriptors, DocumentFonts, FontFiles, type Face, type FaceHost, type FontFileAnswer, type ShownRow } from '../app/lib/document-fonts'
 
 const bytesOf = (text: string) => new TextEncoder().encode(text)
@@ -117,8 +117,10 @@ describe('the fonts a document is drawn with', () => {
     server.rows = [row('Fraunces', FRAUNCES, FRAUNCES_BOLD), row('Calibri', CARLITO)]
     server.hold(FRAUNCES_BOLD)
     server.hold(CARLITO)
-    const { page, time, fonts } = open(server)
+    const files = new FontFiles()
+    const { page, time, fonts } = open(server, files)
     const first = fonts.update(1000)
+    await files.get(FRAUNCES.sha256, (hash) => server.source.file(hash)) // here and checked, however long that takes
     await tick()
     time.pass()
     await first
@@ -127,9 +129,7 @@ describe('the fonts a document is drawn with', () => {
     await tick()
     expect(page.swaps).toHaveLength(1) // not one by one
     server.release(FRAUNCES_BOLD)
-    await tick()
-    await tick()
-    expect(page.swaps).toHaveLength(2)
+    await vi.waitFor(() => expect(page.swaps).toHaveLength(2)) // hashing takes as long as the machine needs
     expect(page.swaps[1]!.add.sort()).toEqual(['Calibri: Carlito Regular', 'Fraunces: Fraunces Bold'])
   })
 
