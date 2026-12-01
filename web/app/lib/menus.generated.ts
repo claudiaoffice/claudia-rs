@@ -169,16 +169,16 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'file.download', label: 'Download', fits: 'role: anyone', kind: 'page' },
         ],
         [
-          { id: 'file.print', label: 'Print…', fits: 'role: anyone', kind: 'page' },
+          { id: 'file.print', label: 'Print…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
           { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
         ],
         [
-          { id: 'file.close', label: 'Close', fits: 'role: anyone', kind: 'page' },
+          { id: 'file.close', label: 'Close', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
-          { id: 'file.quit', label: 'Quit', fits: 'client: desktop only', kind: 'shell' },
+          { id: 'file.quit', label: 'Quit', fits: 'client: desktop only · preview: also in the print preview', kind: 'shell' },
         ],
       ] },
       { id: 'edit', label: 'Edit', sections: [
@@ -224,7 +224,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'view.panel', label: 'History & Chat', fits: 'role: anyone', kind: 'page', checkable: true },
           { id: 'view.replay', label: 'Replay…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'view.back', label: 'Back Where I Was', fits: 'role: anyone · document: a place to go back to', kind: 'page' },
-          { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone', kind: 'page', checkable: true },
+          { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },
           { id: 'view.page', label: 'Page View', fits: 'role: anyone', kind: 'page', checkable: true },
         ],
       ] },
@@ -236,17 +236,17 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
       ] },
       { id: 'preferences', label: 'Preferences', sections: [
         [
-          { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone', kind: 'page' },
-          { id: 'config.ai', label: 'AI…', fits: 'role: anyone', kind: 'page' },
-          { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone', kind: 'page', checkable: true }] },
+          { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'config.ai', label: 'AI…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }] },
         ],
       ] },
       { id: 'help', label: 'Help', sections: [
         [
-          { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer', kind: 'page' },
-          { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone', kind: 'page' },
-          { id: 'help.docs', label: 'Documentation', fits: 'role: anyone', kind: 'page' },
-          { id: 'help.about', label: 'About', fits: 'role: anyone', kind: 'shell' },
+          { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer · preview: also in the print preview', kind: 'page' },
+          { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'help.docs', label: 'Documentation', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'shell' },
         ],
       ] },
     ],
@@ -342,16 +342,16 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'file.download', label: 'Download', fits: 'role: anyone', kind: 'page' },
         ],
         [
-          { id: 'file.print', label: 'Print…', fits: 'role: anyone', kind: 'page' },
+          { id: 'file.print', label: 'Print…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
           { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
         ],
         [
-          { id: 'file.close', label: 'Close', fits: 'role: anyone', kind: 'page' },
+          { id: 'file.close', label: 'Close', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
-          { id: 'file.quit', label: 'Quit', fits: 'client: desktop only', kind: 'shell' },
+          { id: 'file.quit', label: 'Quit', fits: 'client: desktop only · preview: also in the print preview', kind: 'shell' },
         ],
       ] },
       { id: 'edit', label: 'Edit', sections: [
@@ -395,7 +395,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'view.panel', label: 'History & Chat', fits: 'role: anyone', kind: 'page', checkable: true },
           { id: 'view.replay', label: 'Replay…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'view.back', label: 'Back Where I Was', fits: 'role: anyone · document: a place to go back to', kind: 'page' },
-          { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone', kind: 'page', checkable: true },
+          { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },
         ],
       ] },
       { id: 'tools', label: 'Tools', sections: [
@@ -421,17 +421,17 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
       ] },
       { id: 'preferences', label: 'Preferences', sections: [
         [
-          { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone', kind: 'page' },
-          { id: 'config.ai', label: 'AI…', fits: 'role: anyone', kind: 'page' },
-          { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone', kind: 'page', checkable: true }] },
+          { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'config.ai', label: 'AI…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }] },
         ],
       ] },
       { id: 'help', label: 'Help', sections: [
         [
-          { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer', kind: 'page' },
-          { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone', kind: 'page' },
-          { id: 'help.docs', label: 'Documentation', fits: 'role: anyone', kind: 'page' },
-          { id: 'help.about', label: 'About', fits: 'role: anyone', kind: 'shell' },
+          { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer · preview: also in the print preview', kind: 'page' },
+          { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'help.docs', label: 'Documentation', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'shell' },
         ],
       ] },
     ],
@@ -548,16 +548,16 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'file.download', label: 'Download', fits: 'role: anyone', kind: 'page' },
         ],
         [
-          { id: 'file.print', label: 'Print…', fits: 'role: anyone', kind: 'page' },
+          { id: 'file.print', label: 'Print…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
           { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
         ],
         [
-          { id: 'file.close', label: 'Close', fits: 'role: anyone', kind: 'page' },
+          { id: 'file.close', label: 'Close', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
-          { id: 'file.quit', label: 'Quit', fits: 'client: desktop only', kind: 'shell' },
+          { id: 'file.quit', label: 'Quit', fits: 'client: desktop only · preview: also in the print preview', kind: 'shell' },
         ],
       ] },
       { id: 'edit', label: 'Edit', sections: [
@@ -608,7 +608,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'view.panel', label: 'History & Chat', fits: 'role: anyone', kind: 'page', checkable: true },
           { id: 'view.replay', label: 'Replay…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'view.back', label: 'Back Where I Was', fits: 'role: anyone · document: a place to go back to', kind: 'page' },
-          { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone', kind: 'page', checkable: true },
+          { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },
           { id: 'view.grid', label: 'Grid', fits: 'role: anyone', kind: 'page', checkable: true },
           { id: 'view.speaker-notes', label: 'Speaker Notes', fits: 'role: anyone', kind: 'page', checkable: true },
         ],
@@ -625,17 +625,17 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
       ] },
       { id: 'preferences', label: 'Preferences', sections: [
         [
-          { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone', kind: 'page' },
-          { id: 'config.ai', label: 'AI…', fits: 'role: anyone', kind: 'page' },
-          { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone', kind: 'page', checkable: true }] },
+          { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'config.ai', label: 'AI…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }] },
         ],
       ] },
       { id: 'help', label: 'Help', sections: [
         [
-          { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer', kind: 'page' },
-          { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone', kind: 'page' },
-          { id: 'help.docs', label: 'Documentation', fits: 'role: anyone', kind: 'page' },
-          { id: 'help.about', label: 'About', fits: 'role: anyone', kind: 'shell' },
+          { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer · preview: also in the print preview', kind: 'page' },
+          { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'help.docs', label: 'Documentation', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'shell' },
         ],
       ] },
     ],

@@ -21,12 +21,14 @@ function facts(over: Partial<Facts> = {}): Facts {
     tools: new Set(['latex']),
     document: { undo: false, redo: false, references: false, randomNumbers: false, backPlace: false, slides: 1 },
     selection: [],
+    previewing: false,
     ...over,
   }
 }
 
 const anyone = 'role: anyone'
 const editors = 'role: editor or owner'
+const inPreview = 'preview: also in the print preview'
 
 /** A small app: an Edit menu with two groups and a submenu, an Insert menu only editors use, and one context menu. */
 const APP: AppDef = {
@@ -54,7 +56,7 @@ const APP: AppDef = {
     {
       id: 'view',
       label: 'View',
-      sections: [[{ id: 'view.dark', label: 'Dark Mode', fits: anyone, kind: 'page', checkable: true }]],
+      sections: [[{ id: 'view.dark', label: 'Dark Mode', fits: `${anyone} · ${inPreview}`, kind: 'page', checkable: true }]],
     },
   ],
   contexts: [{ id: 'object', label: 'Object', sections: [[{ id: 'edit.delete', label: 'Delete', fits: editors, kind: 'page' }]] }],
@@ -146,6 +148,65 @@ describe('the menu bar, assembled from the definition (D1644)', () => {
     expect(shown(menus.bar[0]!.items).at(-1)).toBe('Search and Replace… (off)')
     expect(menus.states['edit.search-replace']).toEqual({ enabled: false, visible: true })
   })
+})
+
+describe('while the print preview is open (UX-103, D1760)', () => {
+  it('[must not break: UX-103] leaves out every entry not marked for the preview, whoever I am', () => {
+    // The key risk of UX-103: an entry that changes the document is offered, and runs, while the preview is open.
+    const bar = assemble({ previewing: true }).bar
+    expect(shown(bar[0]!.items)).toEqual(['Nothing to edit: not while the print preview is open. (off)'])
+    expect(shown(bar[1]!.items)).toEqual(['Nothing to insert: not while the print preview is open. (off)'])
+  })
+
+  it('keeps the entries marked for the preview', () => {
+    expect(shown(assemble({ previewing: true }).bar[2]!.items)).toEqual(['Dark Mode'])
+  })
+
+  it('says the preview before who I am, as its own reason', () => {
+    expect(shown(assemble({ previewing: true, role: 'viewer' }).bar[1]!.items)).toEqual([
+      'Nothing to insert: not while the print preview is open. (off)',
+    ])
+  })
+
+  it('offers everything again once the preview is closed', () => {
+    expect(shown(assemble({ previewing: false }).bar[0]!.items)).toEqual(['Paste As', '▸ Plain Text', '—', 'Search and Replace…'])
+  })
+
+  it('says why instead of running an entry a key asks for in the preview', () => {
+    const notice = vi.fn()
+    const own = handlers()
+    const menus = assembleMenus({ definition: APP, handlers: own, facts: () => facts({ previewing: true }), policy: DEFAULT_POLICY, t, notice, locale: 'en' })
+    expect(menus.run('edit.paste-as-plain')).toBe(true)
+    expect(own['edit.paste-as-plain']!.run).not.toHaveBeenCalled()
+    expect(notice).toHaveBeenCalledWith('Not while the print preview is open.')
+  })
+})
+
+describe('the print preview of the three apps (UX-103, D1760, agreed with the owner 2026-12-01)', () => {
+  /** What is offered of the real menu bar, by menu, as ids: what a person can still choose. */
+  function offered(app: AppDef): Record<string, string[]> {
+    const facts_ = facts({ previewing: true, client: 'desktop', ai: true })
+    const every = app.menus.flatMap((menu) => menu.sections.flat().flatMap((placed) => ('items' in placed ? placed.items : [placed])))
+    const all: Handlers = Object.fromEntries(every.map((entry) => [entry.id, { run: vi.fn() }]))
+    const menus = assembleMenus({ definition: app, handlers: all, facts: () => facts_, policy: DEFAULT_POLICY, t, notice: vi.fn(), locale: 'en' })
+    const ids = (items: MenuItem[]): string[] => items.flatMap((item) => [...(item.id && !item.disabled ? [item.id] : []), ...ids(item.items ?? [])])
+    return Object.fromEntries(menus.bar.map((menu) => [menu.label, ids(menu.items)]))
+  }
+
+  for (const [name, app] of Object.entries(DEFINITIONS)) {
+    it(`[must not break: UX-103] keeps only printing, closing, dark mode, Preferences and Help in ${name}`, () => {
+      expect(offered(app)).toEqual({
+        File: ['file.print', 'file.close', 'file.quit'],
+        Edit: [],
+        Insert: [],
+        Format: [],
+        View: ['view.dark'],
+        Tools: [],
+        Preferences: ['config.shortcuts', 'config.ai', 'config.language.en', 'config.language.de'],
+        Help: ['tools.ask', 'help.how-to', 'help.docs', 'help.about'],
+      })
+    })
+  }
 })
 
 describe('choosing an entry', () => {

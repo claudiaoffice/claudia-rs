@@ -199,6 +199,28 @@ describe('the workbook as the layout library reads it', () => {
     expect(printedIds(session, ask('workbook'))).toEqual([shown('s1'), shown('s2')])
   })
 
+  it('[must not break: CODE-144] prints what was typed since the sheet was loaded, also outside what the sheet held then', async () => {
+    // The key risk of CODE-144: cells typed into a new sheet (which held nothing when it was loaded) do not print.
+    const { session, link } = await opened()
+    link.push('cells', { sheet: 's2', positions: [[2, 1]], cells: [[2, 1, { t: 'text', v: 'Typed' }]] })
+    const doc = sheetDocument(session, ask('sheet', shown('s2')))
+    expect(JSON.stringify(doc.sheets[0])).toContain('Typed')
+    // a cell taken away does not make the sheet smaller here: the next load of the sheets says how big it is
+    link.push('cells', { sheet: 's2', positions: [[2, 1]], cells: [[2, 1, null]] })
+    expect(session.state.sheets.find((x) => x.id === 's2')).toMatchObject({ rows: 3, cols: 2 })
+  })
+
+  it('prints a sheet to its new size when rows or columns are put into what it holds (CODE-144)', async () => {
+    const { session, link } = await opened()
+    const size = () => session.state.sheets.find((x) => x.id === 's1')
+    link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 0, count: 2 })
+    link.push('structure', { sheet: 's1', axis: 'col', insert: true, at: 1, count: 1 })
+    expect(size()).toMatchObject({ rows: 4, cols: 4 })
+    // put after the last row or column, nothing moves out: the size stays
+    link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 4, count: 3 })
+    expect(size()).toMatchObject({ rows: 4, cols: 4 })
+  })
+
   it('shows cells the way the grid does: through their number formats, aligned, in the colour the format asks for', async () => {
     const { session } = await opened()
     await loadForPrint(session, ask('sheet'))
@@ -412,6 +434,28 @@ describe('the print source of a workbook', () => {
     await source.layOut(assets)
     const [doc] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
     expect(doc.images.some((i) => i.id === 'chart:d1')).toBe(false)
+  })
+
+  it('[must not break: UX-103] frozen when the preview opens: the cells as they were, her own orientation, no new chart picture (D1761)', async () => {
+    const { source, session, charts } = await make()
+    source.freeze()
+    layoutCalls.sheets.length = 0
+    await source.layOut(assets)
+    const [opened] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
+    session.state.sheets[0]!.name = 'Renamed by Ben'
+    session.state.revision = 'main:9'
+    session.state.entries.push({ revision: 'main:9', author: 'ben' } as never)
+    expect(source.moved()).toBe(true)
+    source.orientation!.set('portrait')
+    expect(source.orientation!.value()).toBe('portrait')
+    layoutCalls.sheets.length = 0
+    await source.layOut(assets)
+    const [doc] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
+    const sheet = doc.sheets[0] as { name: string; print: { orientation: string } }
+    expect(sheet.name).toBe('Budget')
+    expect((doc.sheets[0] as { cells: unknown }).cells).toEqual((opened.sheets[0] as { cells: unknown }).cells)
+    expect(sheet.print.orientation).toBe('portrait')
+    expect(charts).toHaveBeenCalledTimes(1)
   })
 
   it('tells the preview what to watch: the choices and the revision, never every cell', async () => {

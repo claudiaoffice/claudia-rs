@@ -64,6 +64,11 @@ describe("what is true now", () => {
     ).toBe("viewer");
   });
 
+  it("is previewing only while the workspace says its print preview is open (D1760)", () => {
+    expect(windowFacts(state(), { selection: [] }).previewing).toBe(false);
+    expect(windowFacts(state(), { selection: [], previewing: true }).previewing).toBe(true);
+  });
+
   it("has the ai only where a provider answers that is not the stand-in", () => {
     const answering = (provider: string) =>
       windowFacts(state({ consent: { answering: { provider } } }), {

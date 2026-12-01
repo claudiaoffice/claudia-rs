@@ -21,6 +21,31 @@ export function lookOnlyWords(t: Translate): string {
   return t('You can only look at this document.')
 }
 
+/** What someone who tries a change while her print preview is open is told (D1760): written here once, said by the
+ * session too. */
+export function previewWords(t: Translate): string {
+  return t('Not while the print preview is open.')
+}
+
+/** The marker of an entry that stays while the print preview is open (D1760). It always holds: what it changes is that
+ * the entry escapes `NOT_IN_PREVIEW`, which `judge` adds to every rule without it. */
+export const ALSO_IN_PREVIEW: Condition = {
+  words: 'preview: also in the print preview',
+  reason: 'preview',
+  holds: () => true,
+  why: previewWords,
+  plain: (t) => t('also in the print preview'),
+}
+
+/** What every entry without the marker must also meet: no print preview open. Never written in the workbook. */
+export const NOT_IN_PREVIEW: Condition = {
+  words: 'preview: not in the print preview',
+  reason: 'preview',
+  holds: (f) => !f.previewing,
+  why: previewWords,
+  plain: (t) => t('not in the print preview'),
+}
+
 /** Each selected thing fits, and there is at least one. */
 function each(facts: Facts, fits: (thing: Thing) => boolean): boolean {
   return facts.selection.length > 0 && facts.selection.every(fits)
@@ -33,6 +58,7 @@ function one(facts: Facts, fits: (thing: Thing) => boolean): boolean {
 }
 
 const LIST: readonly Condition[] = [
+  ALSO_IN_PREVIEW,
   { words: 'role: anyone', reason: 'role', holds: () => true, why: lookOnlyWords, plain: (t) => t('everyone') },
   {
     words: 'role: editor or owner',

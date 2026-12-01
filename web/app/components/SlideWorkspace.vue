@@ -101,7 +101,7 @@ async function planTime() {
 
 // File ▸ Print… shows the pages in place of the slide (D906, D918), as in every app that prints (`lib/print/use-print.ts`).
 // (A new presentation's language, D915, D917, is set by the server when it creates the document: UX-33.)
-const { printing, preview, open: openPrint, close: closePrint} = usePrint(() => canvas.value?.focus())
+const { printing, preview, open: openPrint, close: closePrint} = usePrint(session, () => canvas.value?.focus())
 const printSource = slideSource(session)
 // ------------------------------------------------------------------------------ Search & replace (E10.19)
 // The panel is one component for the three apps; this is the presentation's side of it: where it can look (all slides,
@@ -389,7 +389,7 @@ const handlers = computed<Handlers>(() => ({
 
 const menus = useMenus('creates', {
   handlers: () => handlers.value,
-  facts: () => windowFacts(state, { selection: selectionNow(), slides: state.slides.length, objectsHere: session.slideObjects(state.activeSlide).length, references: true, desktop: frame.value?.inDesktopApp() }),
+  facts: () => windowFacts(state, { selection: selectionNow(), slides: state.slides.length, objectsHere: session.slideObjects(state.activeSlide).length, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */
