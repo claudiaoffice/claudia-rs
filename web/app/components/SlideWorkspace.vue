@@ -366,7 +366,7 @@ const handlers = computed<Handlers>(() => ({
       return alreadyThere('back')
     },
   },
-  // the list is for looking at, too: a viewer sees what lies at the spot and selects from it; its rows have no grip
+  // offered to editors, as the rest of Arrange; a viewer opens the list by a right press or Shift+F10 (no grips)
   'format.objects-here': { run: () => void canvas.value?.objectsHere(), notNow: oneOnly },
   'format.bulleted-list': { run: () => void session.makeList('bullets'), checked: () => session.selectedScheme() === 'bullets' },
   'format.numbered-list': { run: () => void session.makeList('numbers'), checked: () => session.selectedScheme() === 'numbers' },
