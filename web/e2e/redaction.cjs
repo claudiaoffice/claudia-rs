@@ -90,7 +90,7 @@ async function blockedEditorInText(browser) {
   await ben.keyboard.type('Minutes')
   await ben.keyboard.press('Enter') // ben's split
   await until(ann, () => document.querySelectorAll('[data-testid=text] [data-paragraph]').length >= 2, null, 'two paragraphs')
-  await ann.click('[data-testid=text] [data-paragraph]:last-child')
+  await ann.locator('[data-testid=text] [data-paragraph]').last().click() // the last paragraph: the space below the text comes after it (D1782)
   await ann.keyboard.type('Ann writes here.')
   await until(ben, () => [...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('Ann writes')) || [...document.querySelectorAll('.entry .who')].filter((w) => w.textContent === 'ann').length > 0, null, "ann's words")
   await ben.waitForTimeout(1500) // what ann typed is sent
