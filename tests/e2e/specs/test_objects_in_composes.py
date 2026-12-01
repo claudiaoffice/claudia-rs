@@ -901,13 +901,14 @@ def _end(world, scene):
 
 
 @when(parsers.re(r'I click in the empty space below the (?P<kind>.+) and type "(?P<words>[^"]+)"$'))
-def _click_below_end(world, kind, words):  # noqa: ARG001 - the kind is the step's words; what is lowest is measured
+def _click_below_end(world, kind, words):
     page = world.ann.page
     leave_object(world.ann)
     left = page.locator(TEXT).bounding_box()["x"]
     lowest = page.evaluate(LOWEST)
     page.mouse.click(left + 40, lowest + 16)  # below the object and below the last line, on the page
-    eventually(lambda: _equal(world.ann.caret() is not None, True))
+    if END_KINDS[kind].in_flow:
+        at_the_end(world.ann)  # the paragraph after it is made by the server first (keys before that: UX-109)
     page.keyboard.type(words)
 
 
