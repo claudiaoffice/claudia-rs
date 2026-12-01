@@ -534,7 +534,7 @@ const handlers = computed<Handlers>(() => ({
 const menus = useMenus('composes', {
   handlers: () => handlers.value,
   // the picker asks the server what can be referred to: the page does not know before
-  facts: () => windowFacts(state, { selection: selectionNow(), references: true, desktop: frame.value?.inDesktopApp() }),
+  facts: () => windowFacts(state, { selection: selectionNow(), references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */

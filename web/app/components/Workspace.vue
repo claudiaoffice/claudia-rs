@@ -1039,7 +1039,7 @@ async function moveSelectedToSlide() {
 
 const menus = useMenus('computes', {
   handlers: () => handlers.value,
-  facts: () => windowFacts(state, { selection: selectionNow(), randomNumbers: randomNumbers.value, desktop: frame.value?.inDesktopApp() }),
+  facts: () => windowFacts(state, { selection: selectionNow(), randomNumbers: randomNumbers.value, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */
