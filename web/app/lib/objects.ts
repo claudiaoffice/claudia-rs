@@ -188,8 +188,26 @@ export interface ObjectsEvent {
   holder: string
   changed: VisualObject[]
   removed: string[]
-  /** The whole holder's stacking order afterwards, bottom first. */
+  /** The key of the object stack the holder's objects lie in: the slide or sheet itself, the whole text in composes
+   * (D1754). */
+  layer: string
+  /** That stack afterwards, front first (D1740). */
   order: string[]
+}
+
+/** The key of a text's one object stack (`claudia_composes.TEXT_LAYER`, D1754): every paragraph's objects lie in it. */
+export const TEXT_LAYER = '*text'
+
+/** The objects of a stack as it is: front first (D1740). What steps through or reads the stack uses this order: Select
+ * next object, the objects list, the reading order. An id the view does not hold (yet) is left out. */
+export function stackOrder<T>(frontFirst: readonly string[] | undefined, objects: Readonly<Record<string, T>>): T[] {
+  return (frontFirst ?? []).map((id) => objects[id]).filter((o): o is T => o !== undefined)
+}
+
+/** The objects of a stack in the order a page paints them: back to front, so that what lies in front is drawn last and
+ * lies on top. */
+export function paintingOrder<T>(frontFirst: readonly string[] | undefined, objects: Readonly<Record<string, T>>): T[] {
+  return stackOrder(frontFirst, objects).reverse()
 }
 
 /** A rectangle in the units of whatever space the object lives in. */

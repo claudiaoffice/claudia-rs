@@ -194,7 +194,7 @@ describe('printing a presentation: its print source', () => {
     const container = (id: string, definition: string) => ({ ...box(id, 's1'), kind: 'container', paragraph: null, ref: definition })
     const { session, state } = await opened({
       ...PRINTING,
-      slide: ({ slide }) => ({ revision: 'main:0', slide, objects: slide === 's1' ? [container('drawn', 'r1'), container('pending', 'r2')] : [] }),
+      slide: ({ slide }) => ({ revision: 'main:0', slide, objects: slide === 's1' ? [container('pending', 'r2'), container('drawn', 'r1')] : [] }), // front first (D1740)
     })
     const definition = (id: string, image: string | null) => ({ format: 1, id, type: 'latex', source: 'x', params: {}, image, renderer: '' })
     state.containers = { r1: definition('r1', PNG.id), r2: definition('r2', null) } // the picture is the definition's: the object only points at it

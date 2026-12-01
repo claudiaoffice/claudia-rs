@@ -477,7 +477,7 @@ function otherStyle(o: SheetObject) {
 const nameOf = (o: SheetObject) => objectName(o)
 /** Step the selection through the floating objects from the keyboard (Ctrl+Alt+PageDown / PageUp), keeping it in view. */
 function stepObject(step: 1 | -1) {
-  const id = cycleObject(objects.value.map((o) => o.id), selectedObject.value, step)
+  const id = cycleObject(objects.value.map((o) => o.id).reverse(), selectedObject.value, step) // front first (D1740)
   selectedObject.value = id
   if (id !== null) void nextTick(() => viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
 }

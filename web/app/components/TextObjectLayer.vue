@@ -13,7 +13,7 @@
 // text wrap is "behind the text". The words are drawn above that one, so a press there goes to the words; while Ctrl
 // is held, the layer comes up over the words and takes the press, and the pointer shows a hand (`grabbable`).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { pointer, type ParagraphAnchor } from '~/lib/objects'
+import { TEXT_LAYER, paintingOrder, pointer, type ParagraphAnchor } from '~/lib/objects'
 import { descriptionOf } from '~/lib/text-container-names'
 import { objectName } from '~/lib/descriptions'
 import { imageDataUrl } from '~/lib/images'
@@ -213,7 +213,8 @@ const placed = computed<Placed[]>(() => {
   void props.tick
   if (!layer.value || !props.host) return []
   const out: Placed[] = []
-  for (const o of Object.values(state.objects)) {
+  for (const o of paintingOrder(state.order[TEXT_LAYER], state.objects)) {
+    // back to front, so that what lies in front is drawn on top (CODE-136, D1754)
     if (o.kind === 'table' || !mine(o.id)) continue // a table is in the flow: `TableView.vue` draws it
     const g = geometryOf(o)
     if (!g) continue

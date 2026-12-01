@@ -9,7 +9,7 @@ import { MAX_COLS, MAX_ROWS, type Content } from './cells'
 import type { CellRange } from './cell-styles'
 import type { NumberFormatDef } from './number-format'
 import type { ImageAsset } from './images'
-import { othersOn, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
+import { othersOn, paintingOrder, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import type { Frame } from './geometry'
 import type { Shown } from './references'
 import { isOnSlide, SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
@@ -372,7 +372,7 @@ export class Session extends BaseSession<State> implements SlideHost {
   }
 
   private onHolder(holder: string): WorkbookObject[] {
-    return (this.state.order[holder] ?? []).map((id) => this.state.objects[id]).filter((o): o is WorkbookObject => o !== undefined)
+    return paintingOrder(this.state.order[holder], this.state.objects)
   }
 
   // -- a slide among the sheets (E6.31, D1473): shown with the slide view of creates, its objects placed the same way

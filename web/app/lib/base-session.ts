@@ -1136,7 +1136,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
         const e = data as ObjectsEvent // typed, so a renamed field is a compile error and not a silent undefined
         for (const o of e.changed) s.objects[o.id] = o
         for (const id of e.removed) delete s.objects[id]
-        s.order[e.holder] = e.order
+        s.order[e.layer] = e.order
         this.objectsChanged(e)
         return true
       }

@@ -8,7 +8,7 @@ import { BaseSession, type BaseState, type SessionOptions } from './base-session
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
 import type { ImageAsset } from './images'
-import { othersOn, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
+import { othersOn, paintingOrder, stackOrder, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
 import type { CssEdit } from './style-css'
 import type { PrintSetupData } from '@claudia/layout'
 import { pointOf, type Label } from './paragraphs'
@@ -180,9 +180,9 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     if (slide && this.state.slides.some((x) => x.id === slide)) this.state.activeSlide = slide
   }
 
-  /** The objects of a slide, the one in front last. */
+  /** The objects of a slide, the one in front last: the order they are painted in. */
   slideObjects(slide: string): SlideObject[] {
-    return (this.state.order[slide] ?? []).map((id) => this.state.objects[id]).filter((o): o is SlideObject => o !== undefined)
+    return paintingOrder(this.state.order[slide], this.state.objects)
   }
 
   /** The objects of a slide that colleagues have selected, and whether they hold them. */
@@ -316,10 +316,15 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   // -- lists in text boxes (E9.21, E9.22). The server counts the items across every box of every slide, in reading order
-  // (slide by slide, bottom to top); what is asked for here is structure, and the markers arrive as `labels` events.
+  // (slide by slide, each front first, D1740); what is asked for here is structure, and the markers arrive as `labels`
+  // events.
   /** The words of every object, in the order they are read, by object id: the order lists are counted in. */
   readingOrder(): string[] {
-    return this.state.slides.flatMap((slide) => this.slideObjects(slide.id).filter((o) => o.paragraph).map((o) => o.id))
+    return this.state.slides.flatMap((slide) =>
+      stackOrder(this.state.order[slide.id], this.state.objects)
+        .filter((o) => o.paragraph)
+        .map((o) => o.id),
+    )
   }
 
   /** The list item the words of the selected object are, or `null`. */
