@@ -113,7 +113,9 @@ def _insert_text_box(world, n: int) -> None:
     _at_start_of(page, n)
     world.ann.menu("Insert", "Text Box")
     eventually(lambda: _equal(page.locator(f"{SELECTED}.kind-text").count(), 1))
-    page.keyboard.press("Escape")  # a new text box is being written in; now it is only selected
+    page.keyboard.press("Escape")  # a new text box lets go of the keyboard and goes back to the words (UX-104)
+    page.locator("[data-object].kind-text").click()
+    eventually(lambda: _equal(page.locator(f"{SELECTED}.kind-text").count(), 1))
     _lie_over_the_text(page)
     steady(world.ann, lambda: _objects(page))
 

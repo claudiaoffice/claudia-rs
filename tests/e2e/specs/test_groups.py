@@ -664,7 +664,7 @@ def _pasted_names(world, scene, group, first, second):
     assert _name_of_selected(ann) == group
     names = set()
     for words, _ in [d for d in _drawn(ann) if d[1] == scene["pasted"]]:
-        # Esc that closes the dialog also lets go of the selection (UX-107), so each member is gone into anew
+        # Esc that closes the dialog also lets go of the selection (UX-111, proposed), so each member is gone into anew
         _press_pasted(ann, scene, words, double=True)
         eventually(lambda: equal(ann.page.locator("[data-testid=way]").inner_text().strip().endswith(group), True))
         names.add(_name_of_selected(ann))
