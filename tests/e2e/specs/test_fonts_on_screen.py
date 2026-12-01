@@ -101,8 +101,11 @@ def _same_file(world):
     page = world.ann.page
     sent = fraunces_files(world.ann)
     assert sent, "the page was sent the Fraunces files of the document"
+    # The page's own heading font is Fraunces too (tokens.css); Firefox leaves the weights it does not use unloaded, so
+    # only the faces made from the document's files count: one loaded face for each file it was sent.
     drawn = page.evaluate("[...document.fonts].filter(f => f.family === 'Fraunces').map(f => f.status)")
-    assert drawn and set(drawn) == {"loaded"}, f"the text is drawn with Fraunces files of the page: {drawn}"
+    assert drawn.count("loaded") >= len(sent), f"the text is drawn with Fraunces files of the page: {drawn}"
+    assert page.evaluate("document.fonts.check('16px Fraunces')"), "the page can draw Fraunces without waiting"
     printed = page.eval_on_selector_all(
         "[data-testid=print-pages] .page svg text",
         f"""els => els.filter(e => e.textContent.trim() && {TITLE!r}.includes(e.textContent.trim()))
