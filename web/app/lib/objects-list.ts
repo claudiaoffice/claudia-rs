@@ -65,3 +65,8 @@ export function reordered(stack: readonly string[], rows: readonly string[], fix
 export function placeIn(stack: readonly string[], id: string): { place: number; of: number } {
   return { place: stack.indexOf(id) + 1, of: stack.length }
 }
+
+/** What the status line says of the selected object's place (0 is the front): "2 of 4 from the front"; `''` for none. */
+export function placeSaid(t: (msgid: string, params?: Record<string, unknown>) => string, at: { place: number; of: number } | null): string {
+  return at ? t('{place} of {of} from the front', { place: at.place + 1, of: at.of }) : ''
+}

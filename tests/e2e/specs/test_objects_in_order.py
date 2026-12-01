@@ -163,3 +163,27 @@ def _ben_sees(world):
     page = world.people["Ben"].page
     _both_shown(page)
     assert _on_top(page) == "text"
+
+
+# ------------------------------------------------------------------------------------- Select next object (D1740)
+KINDS = {"the text box": "text", "the picture": "image"}
+
+
+@given("nothing is selected")
+def _nothing_selected(world):
+    page = world.ann.page
+    page.keyboard.press("Escape")  # Esc lets go of the object and goes back to the words (UX-104)
+    eventually(lambda: _equal(page.locator(SELECTED).count(), 0))
+
+
+@when("I choose Edit ▸ Select next object")
+@when("I choose it once more")
+def _select_next(world):
+    world.ann.menu("Edit", "Select Next Object")
+
+
+@then(parsers.parse('{what} is selected, and the status line says "{words}"'))
+def _selected_and_said(world, what, words):
+    page = world.ann.page
+    eventually(lambda: _equal(page.locator(f"{SELECTED}.kind-{KINDS[what]}").count(), 1))
+    eventually(lambda: _equal(page.locator("[data-testid=object-place]").inner_text().strip(), words))

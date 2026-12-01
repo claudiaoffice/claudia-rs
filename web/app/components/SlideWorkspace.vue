@@ -2,6 +2,7 @@
 import { lookOnly } from '~/lib/replay'
 // A presentation: the slide, the tool bar to put things on it, the slides along the bottom and the panel.
 import { computed, nextTick, ref } from 'vue'
+import { placeSaid } from '~/lib/objects-list'
 import { insertFrame } from '~/lib/geometry'
 import type { PictureImport } from '~/lib/images'
 import type { SlideSession } from '~/lib/slide-session'
@@ -293,6 +294,8 @@ function restack(to: 'front' | 'back') {
   if (id && at) void session.restackObject(id, to === 'front' ? 0 : at.of - 1)
 }
 /** What an entry that acts on one object says while several are selected (D1745). */
+/** Where the one selected object lies in its stack, for the status line: "2 of 4 from the front" (D1740). */
+const objectPlace = computed(() => placeSaid(t, state.selected ? session.stackPlace(state.selected) : null))
 const oneOnly = () => (state.selection.length > 1 ? t('Select one object for this.') : null)
 /** A group has no style of its own (D1746): its members keep theirs. */
 const styleNotNow = () => oneOnly() ?? (state.selected && state.objects[state.selected]?.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null)
@@ -332,6 +335,8 @@ const handlers = computed<Handlers>(() => ({
   }),
   'format.describe': { run: () => canvas.value?.openDescribe(), notNow: oneOnly },
   'edit.select-all-objects': { run: () => void canvas.value?.selectAll() },
+  'edit.select-next-object': { run: () => void canvas.value?.stepObject(1) },
+  'edit.select-previous-object': { run: () => void canvas.value?.stepObject(-1) },
   'edit.reference': { run: () => void frame.value?.referenceThing(state.selected ?? state.activeSlide), notNow: oneOnly },
   'edit.go-to-target': { run: () => void goToTarget(), notNow: () => (state.selected && session.referenceIn(state.selected) ? null : t('There is no reference here.')) },
   ...referenceHandlers(t, null),
@@ -514,6 +519,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         </div>
         <div class="stats mono">
           <span v-if="here >= 0">{{ here + 1 }} / {{ state.slides.length }}</span>
+          <span v-if="objectPlace" data-testid="object-place">{{ objectPlace }}</span>
           <span v-if="plan.planned" class="plan" data-testid="plan-total" :title="t('The planned times of the slides, added up')">
             {{ t('Planned {time}', { time: formatTime(plan.seconds) }) }}<template v-if="plan.unplanned"> · {{ t('{n} without a time', { n: plan.unplanned }) }}</template>
           </span>

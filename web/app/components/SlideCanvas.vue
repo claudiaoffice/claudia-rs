@@ -12,7 +12,7 @@ import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-cli
 import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, toSlide, NUDGE, NUDGE_FINE, type Frame, type Handle } from '~/lib/geometry'
 import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
-import { objectName } from '~/lib/descriptions'
+import { cycleObject, objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } from '~/lib/groups'
 import { listRows, placeIn, reordered, rowsHere } from '~/lib/objects-list'
@@ -366,6 +366,20 @@ function selectFree(ids: string[]): Promise<void> {
 function nameOf(id: string): string {
   const o = slideObject(id)
   return o ? o.name || label(o) : id
+}
+/** Edit ▸ Select Next / Previous Object and Tab (D1740, D1743): the next object of the stack I am in (the slide, or the
+ * group gone inside), front first, toward the back; with nothing selected the front one (previous: the back one).
+ * Wraps round; `wrap` false gives `false` at the end instead, so that Tab can leave the slide (BITV 2.1.2). */
+function stepObject(step: 1 | -1, wrap = true): boolean {
+  const ids = [...(state.order[insideOf.value ?? state.activeSlide] ?? [])]
+  const now = selected.value?.id ?? null
+  const at = now === null ? -1 : ids.indexOf(now)
+  if (!wrap && ((step > 0 && at === ids.length - 1) || (step < 0 && at === 0))) return false
+  const id = cycleObject(ids, at < 0 ? null : now, step)
+  if (id === null) return false
+  void session.select(id)
+  area.value?.focus({ preventScroll: true })
+  return true
 }
 /** Edit ▸ Select All Objects (Ctrl+A): every object of the slide; while words are written, all the words instead. */
 async function selectAll() {
@@ -867,6 +881,11 @@ async function onKey(event: KeyboardEvent) {
     if (inside.value.length) return void comeOut()
     return void session.select(null)
   }
+  // Tab walks through the objects as Select next object does, and leaves the slide after the last one (D1740)
+  if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey && !several.value.length) {
+    if (stepObject(event.shiftKey ? -1 : 1, false)) event.preventDefault()
+    return
+  }
   if (several.value.length) return onKeySeveral(event)
   if (!o) return
   if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
@@ -915,7 +934,7 @@ async function onKeySeveral(event: KeyboardEvent) {
   await moveSelectionBy(to.x - box.x, to.y - box.y)
 }
 
-defineExpose({ selectAll, objectsHere: objectsHereOfSelected, describeSlide: () => void nameDialog.open(state.activeSlide), paste: () => clip.paste(), focus: () => area.value?.focus(), beginEdit, openStyleMenu, openDescribe, quarter, openRotateBy, referencePlace })
+defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, describeSlide: () => void nameDialog.open(state.activeSlide), paste: () => clip.paste(), focus: () => area.value?.focus(), beginEdit, openStyleMenu, openDescribe, quarter, openRotateBy, referencePlace })
 
 </script>
 

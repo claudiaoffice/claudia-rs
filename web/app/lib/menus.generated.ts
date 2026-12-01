@@ -43,6 +43,8 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'edit.row-insert-below': { chord: { key: 'ArrowDown', shift: true, alt: true }, owner: 'page' },
   'edit.search-replace': { chord: { key: 'f', code: 'KeyF', ctrl: true }, owner: 'page' },
   'edit.select-all-objects': { chord: { key: 'a', code: 'KeyA', ctrl: true }, owner: 'page' },
+  'edit.select-next-object': { chord: { key: 'PageDown', ctrl: true, alt: true }, owner: 'page' },
+  'edit.select-previous-object': { chord: { key: 'PageUp', ctrl: true, alt: true }, owner: 'page' },
   'edit.slide-time': { chord: { key: 't', code: 'KeyT', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'edit.text-box': { chord: { key: 'b', code: 'KeyB', ctrl: true, alt: true }, owner: 'page' },
   'edit.undo': { chord: { key: 'z', code: 'KeyZ', ctrl: true }, owner: 'page' },
@@ -195,6 +197,10 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         ],
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
+        ],
+        [
+          { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
+          { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
       ] },
       { id: 'insert', label: 'Insert', sections: [
@@ -370,6 +376,10 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
           { id: 'edit.rename-sheet', label: 'Rename Sheet…', fits: 'role: editor or owner', kind: 'page' },
           { label: 'Remove', items: [{ id: 'edit.row-delete', label: 'Row', fits: 'role: editor or owner · selection: a cell or range', kind: 'page' }, { id: 'edit.column-delete', label: 'Column', fits: 'role: editor or owner · selection: a cell or range', kind: 'page' }] },
+        ],
+        [
+          { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
+          { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
       ] },
       { id: 'insert', label: 'Insert', sections: [
@@ -576,6 +586,10 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
           { id: 'edit.rename-slide', label: 'Rename Slide…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.select-all-objects', label: 'Select All Objects', fits: 'role: anyone · document: has objects here', kind: 'page' },
+        ],
+        [
+          { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
+          { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
       ] },
       { id: 'insert', label: 'Insert', sections: [

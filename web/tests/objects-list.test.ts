@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { listRows, movedRow, placeIn, reordered, rowsHere } from '~/lib/objects-list'
+import { listRows, movedRow, placeIn, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 
 const box = (id: string, anchor: object, extra: object = {}) => ({ id, kind: 'shape', w: 200, h: 100, rotation: 0, anchor, ...extra }) as any
 const onSlide = { kind: 'slide', holder: 's1', x: 0, y: 0 }
@@ -65,5 +65,13 @@ describe('what is said after a move (D1744, 4.1.3)', () => {
   it('counts the place in its stack from the front, from 1', () => {
     expect(placeIn(['m', 'f', 'b'], 'm')).toEqual({ place: 1, of: 3 })
     expect(placeIn(['m', 'f', 'b'], 'b')).toEqual({ place: 3, of: 3 })
+  })
+})
+
+describe('the status line (D1740)', () => {
+  const t = (msgid: string, params: Record<string, unknown> = {}) => msgid.replace(/\{(\w+)\}/g, (_, k) => String(params[k]))
+  it('says where the selected object lies, counted from the front from 1', () => {
+    expect(placeSaid(t, { place: 0, of: 3 })).toBe('1 of 3 from the front')
+    expect(placeSaid(t, null)).toBe('')
   })
 })

@@ -14,7 +14,7 @@ import pytest
 from conftest import Person, World, eventually
 from pytest_bdd import given, parsers, scenarios, then, when
 from slide_objects import Shapes, equal, front_first, history, notices, seen_on_top, selected, shape_of
-from things import OBJECTS, insert_picture
+from things import OBJECTS, PICTURE, insert_picture
 
 scenarios("../../../claudiaoffice-log/specs/creates/stack-order.feature")
 
@@ -598,3 +598,107 @@ def _rows_with_picture(world, scene, name):
     eventually(lambda: equal(rows.count(), 2))
     assert _rows(person)[0] == name
     assert rows.nth(1).locator(".kind").inner_text().strip() == "Picture"
+
+
+# ---------------------------------------------------------------------------------------- stepping through the stack
+@given("nothing is selected")
+@given("nothing is selected and the slide has the focus")
+def _nothing_selected(world, scene):
+    person = me(world, scene)
+    if person.app == "creates":
+        Shapes.let_go(person)  # a press on the slide where nothing lies: nothing selected, the slide has the keys
+        eventually(lambda: equal(selected(person), []))
+    else:
+        person.page.locator(".viewport").click(position={"x": 400, "y": 400})  # a cell far from the pictures
+
+
+def _choose_select_next(person: Person) -> None:
+    person.menu("Edit", "Select Next Object")
+
+
+@when("I choose Edit ▸ Select next object")
+def _select_next(world, scene):
+    _choose_select_next(me(world, scene))
+
+
+@when("I choose it twice more")
+def _twice_more(world, scene):
+    person = me(world, scene)
+    for _ in range(2):
+        before = selected(person)
+        _choose_select_next(person)
+        eventually(lambda before=before: equal(selected(person) != before, True))
+
+
+@when("I choose it once more")
+def _once_more(world, scene):
+    _choose_select_next(me(world, scene))
+
+
+@then(parsers.parse('"{name}" is selected, and the status line says "{words}"'))
+def _selected_and_said(world, scene, name, words):
+    person = me(world, scene)
+    eventually(lambda: equal(selected(person), [name]))
+    eventually(lambda: equal(person.page.locator("[data-testid=object-place]").inner_text().strip(), words))
+
+
+@then(parsers.parse('"{name}" is selected again'))
+def _selected_again(world, scene, name):
+    person = me(world, scene)
+    eventually(lambda: equal(selected(person), [name]))
+
+
+@when("I press Tab three times")
+def _tab_three_times(world, scene):
+    person = me(world, scene)
+    scene["tabbed"] = []
+    for _ in range(3):
+        before = selected(person)
+        person.page.keyboard.press("Tab")
+        eventually(lambda before=before: equal(selected(person) != before and len(selected(person)) == 1, True))
+        scene["tabbed"] += selected(person)
+
+
+@then(parsers.parse('"{a}", "{b}" and "{c}" were selected in this order'))
+def _tabbed_in_order(world, scene, a, b, c):  # noqa: ARG001
+    assert scene["tabbed"] == [a, b, c], scene["tabbed"]
+
+
+# ---------------------------------------------------------------------------------------- computes
+PICTURES = ".viewport .object[data-object]"
+
+
+@given(parsers.parse('a sheet on which a picture "{back}" and a picture "{front}" overlap, put there in that order'))
+def _sheet_with_pictures(world, scene, back, front):
+    sheets = World(world.browser, world.url)  # a workbook of its own: this feature's document is a presentation
+    person = sheets.join("Ann", "computes")
+    world.people["Ann's workbook"] = person  # its page is looked after (shot, console) with the scenario's
+    person.create()
+    for name in (back, front):  # both at the cell selected, so the second lies over the first
+        person.menu("Insert", "Image…")
+        page = person.page
+        page.set_input_files(
+            ".modal input[type=file]", files=[{"name": "p.png", "mimeType": "image/png", "buffer": PICTURE}]
+        )
+        page.wait_for_selector(".modal .preview img")
+        page.fill('.modal input[maxlength="300"]', name)
+        page.click(".modal button[type=submit]")
+        eventually(lambda name=name: equal(any(name in (label or "") for label in _picture_labels(person)), True))
+    scene["me"] = person
+
+
+def _picture_labels(person: Person) -> list[str]:
+    return person.page.eval_on_selector_all(PICTURES, "els => els.map(e => e.getAttribute('aria-label'))")
+
+
+@when("I press Ctrl+Alt+Page Down")
+def _ctrl_alt_page_down(world, scene):
+    me(world, scene).page.keyboard.press("Control+Alt+PageDown")
+
+
+@then(parsers.parse('"{name}" is selected'))
+def _picture_selected(world, scene, name):
+    person = me(world, scene)
+    chosen = person.page.locator(f"{PICTURES}.selected")
+    eventually(lambda: equal(chosen.count(), 1))
+    assert name in (chosen.get_attribute("aria-label") or ""), chosen.get_attribute("aria-label")
