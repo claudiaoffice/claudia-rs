@@ -11,6 +11,7 @@ import {
   keptSize,
   licenceNote,
   localCheck,
+  serverRefusal,
   stylesNotChosen,
   type FontFileCheck,
 } from '../app/lib/add-font'
@@ -27,6 +28,7 @@ function line(name: string, more: Partial<FontFileCheck> = {}): FontFileCheck {
     outlines: 'truetype',
     axes: [],
     problem: null,
+    server_problem: null,
     may_go_to: ['document', 'server'],
     ...more,
   }
@@ -153,5 +155,28 @@ describe('the licence a font gets on the server', () => {
   it('says the file a font came with, or the document a person added it to', () => {
     expect(licenceNote('report.docx', 'report')).toBe('Embedded in report.docx; licence not stated')
     expect(licenceNote(null, 'report')).toBe('Added to the document “report”; licence not stated')
+  })
+})
+
+describe('a font that comes with Windows or Office (D1806, CODE-148)', () => {
+  const CALIBRI = line('calibri.ttf', { family: 'Calibri', server_problem: 'comes-with-windows', may_go_to: ['document'] })
+  const CLONE = line('Calibri-Clone.ttf', { family: 'Calibri' })
+
+  it('says why the server cannot be chosen', () => {
+    expect(serverRefusal([CALIBRI], 'Calibri')).toBe(
+      'Calibri comes with Windows or Office; its licence lets it travel inside a document, not onto a server.',
+    )
+  })
+
+  it('says nothing while a file may still go to the server, or before any file is chosen', () => {
+    expect(serverRefusal([CALIBRI, CLONE], 'Calibri')).toBeNull()
+    expect(serverRefusal([], 'Calibri')).toBeNull()
+    expect(serverRefusal([REGULAR], 'Segoe UI')).toBeNull()
+  })
+
+  it('may still be kept in the document', () => {
+    expect(checkVerdict(CALIBRI, 'Calibri', LIMITS).words).toBe('✓ may be kept')
+    expect(addable([CALIBRI], 'document')).toEqual(['calibri.ttf'])
+    expect(addable([CALIBRI], 'server')).toEqual([])
   })
 })

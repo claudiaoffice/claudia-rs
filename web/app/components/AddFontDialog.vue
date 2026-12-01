@@ -4,7 +4,7 @@
 // it may be kept, a refusal in words) and nothing changes. Then where it goes: only to this document (kept in it, a
 // step of its own) or to the server, which asks for the administrator's sign-in when this tab has none; the server
 // refuses everyone else. What the dialog says is `lib/add-font.ts`'s.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import AdminSignIn from './AdminSignIn.vue'
 import {
   addable,
@@ -15,6 +15,7 @@ import {
   keptSize,
   licenceNote,
   localCheck,
+  serverRefusal,
   stylesNotChosen,
   type Destination,
   type FontFileCheck,
@@ -43,6 +44,11 @@ const family = computed(() => props.row.family)
 const files = computed(() => addable(lines.value, destination.value))
 const checked = computed(() => lines.value.map((line) => ({ line, verdict: checkVerdict(line, family.value, props.limits) })))
 const notChosen = computed(() => stylesNotChosen(lines.value))
+/** Why the server cannot be chosen for these files: Windows or Office supplies them (D1806); they may still be kept. */
+const notOnServer = computed(() => serverRefusal(lines.value, family.value))
+watch(notOnServer, (refusal) => {
+  if (refusal && destination.value === 'server') destination.value = 'document'
+})
 
 onMounted(async () => {
   destination.value = defaultDestination(serverReachable && (await admin.refresh()))
@@ -121,11 +127,12 @@ async function add() {
       <fieldset class="where">
         <legend>{{ t('Where should it go?') }}</legend>
         <label class="choice">
-          <input v-model="destination" type="radio" name="add-font-to" value="server" :disabled="!serverReachable" data-testid="add-font-to-server" >
+          <input v-model="destination" type="radio" name="add-font-to" value="server" :disabled="!serverReachable || !!notOnServer" :aria-describedby="notOnServer ? 'add-font-not-on-server' : undefined" data-testid="add-font-to-server" >
           <span>
             <span class="choice-name">{{ t('Add to {server}', { server }) }}</span>
             <span class="choice-sub">{{ t('Every document on this server can use it. Only this server’s people receive it; its file never leaves with a download or an export, and a PDF carries only the letters it uses. Needs the server administrator’s sign-in.') }}</span>
             <span v-if="!serverReachable" class="choice-sub">{{ t('This page cannot sign in to {server}: open its settings from its own address.', { server }) }}</span>
+            <span v-if="notOnServer" id="add-font-not-on-server" class="choice-sub why" data-testid="add-font-not-on-server">{{ notOnServer }}</span>
           </span>
         </label>
         <AdminSignIn v-if="destination === 'server'" ref="signIn" class="indent" :admin="admin" :server="server" />

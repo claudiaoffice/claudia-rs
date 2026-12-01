@@ -3049,6 +3049,7 @@
   "{count} styles": "{count} Formate",
   "{doc} can be read and edited as usual while this runs. A long document takes longer: about as long as writing the file once.": "{doc} kann währenddessen wie gewohnt gelesen und bearbeitet werden. Ein langes Dokument braucht länger: etwa so lange, wie die Datei einmal zu schreiben.",
   "{doc} on {host}": "{doc} auf {host}",
+  "{family} comes with Windows or Office; its licence lets it travel inside a document, not onto a server.": "{family} gehört zu Windows oder Office; ihre Lizenz erlaubt, sie in einem Dokument mitzunehmen, aber nicht, sie auf einen Server zu legen.",
   "{field} has more different members than can be listed here, so the filter keeps them all.": "{field} hat mehr verschiedene Elemente, als hier aufgelistet werden können; der Filter behält daher alle.",
   "{field} went back to the list: this version has one row field and one column field.": "{field} ging zurück in die Liste: Diese Version hat ein Zeilenfeld und ein Spaltenfeld.",
   "{field}: move, settings or remove": "{field}: verschieben, Einstellungen oder entfernen",
