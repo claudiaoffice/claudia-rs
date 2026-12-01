@@ -379,6 +379,8 @@ const contextItems = computed<MenuItem[]>(() => {
     'edit.edit-text': { run: () => void beginEdit(o.id) },
     'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }) },
     'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
+    'format.bring-to-front': { run: () => void session.restackObject(o.id, 0) },
+    'format.send-to-back': { run: () => void sendToBack(o.id) },
     'edit.delete': { run: () => void session.removeObject(o.id) },
     // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the canvas does
     'edit.cut': { run: () => void clip.cut(), notNow: () => pictureOnly(o.kind) },
@@ -386,6 +388,11 @@ const contextItems = computed<MenuItem[]>(() => {
     'edit.release-from-grid': { run: () => void session.setSnap?.(o.id, false) },
   })
 })
+/** Send to back (E10.33): the last place of the object's stack. */
+function sendToBack(id: string) {
+  const at = session.stackPlace(id)
+  if (at) return session.restackObject(id, at.of - 1)
+}
 function pictureOnly(kind: string): string | null {
   return kind === 'image' ? null : t('Only a picture can be cut or copied.')
 }

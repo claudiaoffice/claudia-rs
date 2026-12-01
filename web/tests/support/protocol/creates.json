@@ -90,6 +90,7 @@
     "report_output": {"write": false, "params": [{"name": "kind", "type": "str", "required": true}, {"name": "format", "type": "str", "required": true}, {"name": "pages", "type": "int", "required": true}]},
     "reset_scheme": {"write": true, "params": [{"name": "scheme", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "resize_object": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "x", "type": "int", "required": true}, {"name": "y", "type": "int", "required": true}, {"name": "w", "type": "int", "required": true}, {"name": "h", "type": "int", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "restack_object": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "place", "type": "int", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "restore_policy": {"write": false, "params": []},
     "roster": {"write": false, "params": []},
     "rotate_object": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "rotation", "type": "int", "required": true}, {"name": "base", "type": "revision", "required": false}]},

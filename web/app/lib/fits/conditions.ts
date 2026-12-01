@@ -160,6 +160,20 @@ const LIST: readonly Condition[] = [
     plain: (t) => t('when an object that can turn is selected'),
   },
   {
+    words: 'selection: an object with something in front of it',
+    reason: 'selection',
+    holds: (f) => each(f, (x) => x.kind === 'object' && x.front === false),
+    why: (t) => t('Select an object with something in front of it first.'),
+    plain: (t) => t('when an object with something in front of it is selected'),
+  },
+  {
+    words: 'selection: an object with something behind it',
+    reason: 'selection',
+    holds: (f) => each(f, (x) => x.kind === 'object' && x.back === false),
+    why: (t) => t('Select an object with something behind it first.'),
+    plain: (t) => t('when an object with something behind it is selected'),
+  },
+  {
     words: 'selection: an object on the grid',
     reason: 'selection',
     holds: (f) => each(f, (x) => x.kind === 'object' && x.onGrid),

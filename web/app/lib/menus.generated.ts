@@ -61,6 +61,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.all-numbering': { chord: { key: 'j', code: 'KeyJ', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.all-styles': { chord: { key: 'a', code: 'KeyA', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.apply-style': { chord: { key: 'a', code: 'KeyA', ctrl: true, alt: true }, owner: 'page' },
+  'format.bring-to-front': { chord: { key: 'Home', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.bulleted-list': { chord: { key: '8', code: 'Digit8', ctrl: true, shift: true }, owner: 'page' },
   'format.clear-cell-style': { chord: { key: 'k', code: 'KeyK', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.colours': { chord: { key: 'k', code: 'KeyK', ctrl: true, alt: true }, owner: 'page' },
@@ -73,6 +74,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.number-headings': { chord: { key: 'b', code: 'KeyB', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.numbered-list': { chord: { key: '7', code: 'Digit7', ctrl: true, shift: true }, owner: 'page' },
   'format.rotate-by': { chord: { key: 'z', code: 'KeyZ', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.send-to-back': { chord: { key: 'End', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.wrap-text': { chord: { key: 'r', code: 'KeyR', ctrl: true, alt: true }, owner: 'page' },
   'help.about': { chord: { key: 'F1', ctrl: true, shift: true }, owner: 'shell' },
   'help.docs': { chord: { key: 'F1', shift: true }, owner: 'page' },
@@ -590,6 +592,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { label: 'Style', items: [{ id: 'format.apply-style', label: 'Apply…', fits: 'role: editor or owner · selection: something, or the cursor in a text', kind: 'page' }, { id: 'format.look', label: 'Edit…', fits: 'role: editor or owner · selection: something, or the cursor in a text', kind: 'page' }, { id: 'format.all-styles', label: 'All Styles…', fits: 'role: editor or owner', kind: 'page' }] },
           { label: 'List', items: [{ id: 'format.bulleted-list', label: 'Bulleted List', fits: 'role: editor or owner · selection: text', kind: 'page', checkable: true }, { id: 'format.numbered-list', label: 'Numbered List', fits: 'role: editor or owner · selection: text', kind: 'page', checkable: true }, { id: 'format.list-continue', label: 'Continue Previous List', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-start', label: 'Start At…', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-indent', label: 'Indent', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-outdent', label: 'Outdent', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.number-headings', label: 'Number All Slide Titles', fits: 'role: editor or owner · document: has more than one slide', kind: 'page', checkable: true }, { id: 'format.all-numbering', label: 'All Numbering…', fits: 'role: editor or owner', kind: 'page' }] },
           { id: 'format.colours', label: 'Palette…', fits: 'role: editor or owner', kind: 'page' },
+          { label: 'Arrange', items: [{ id: 'format.bring-to-front', label: 'Bring to Front', fits: 'role: editor or owner · selection: an object with something in front of it', kind: 'page' }, { id: 'format.send-to-back', label: 'Send to Back', fits: 'role: editor or owner · selection: an object with something behind it', kind: 'page' }] },
         ],
       ] },
       { id: 'view', label: 'View', sections: [
@@ -637,6 +640,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'edit.edit-text', label: 'Edit Text', fits: 'role: editor or owner · selection: an object that holds text', kind: 'page' },
           { id: 'format.apply-style', label: 'Style…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'format.rotate-by', label: 'Rotate By…', fits: 'role: editor or owner · selection: an object that can turn', kind: 'page' },
+          { label: 'Arrange', items: [{ id: 'format.bring-to-front', label: 'Bring to Front', fits: 'role: editor or owner · selection: an object with something in front of it', kind: 'page' }, { id: 'format.send-to-back', label: 'Send to Back', fits: 'role: editor or owner · selection: an object with something behind it', kind: 'page' }] },
         ],
         [
           { id: 'edit.cut', label: 'Cut', fits: 'role: editor or owner', kind: 'page' },

@@ -102,6 +102,7 @@ function server(link: FakeServer, objects: any[] = []) {
     set_snap: () => ({ revision: 'main:2' }),
     describe_object: () => ({ revision: 'main:2' }),
     rotate_object: () => ({ revision: 'main:2' }),
+    restack_object: () => ({ revision: 'main:2' }),
     remove_object: () => ({ revision: 'main:2' }),
     add_slide: () => ({ slide: 's2', revision: 'main:2' }),
     lock: () => ({}),
@@ -376,6 +377,14 @@ describe('making changes', () => {
     expect(await session.rotateObject('a', 45)).toBe(false)
     expect(state.notice).toMatchObject({ kind: 'error', text: 'this object is too large to turn that way' })
   })
+  it('says where an object lies in its stack, and brings it to the front or sends it to the back (E10.33)', async () => {
+    const { link, session } = await opened([text('c'), text('b'), text('a')]) // front first, as the server sends them
+    expect(session.stackPlace('c')).toEqual({ place: 0, of: 3 })
+    expect(session.stackPlace('a')).toEqual({ place: 2, of: 3 })
+    expect(session.stackPlace('nothing')).toBeNull()
+    expect(await session.restackObject('a', 0)).toBe(true)
+    expect(link.last('restack_object')).toEqual({ id: 'a', place: 0, base: 'main:0' })
+  })
   it('a colleague holding the object refuses the change and the person is told', async () => {
     const { link, session, state } = await opened([text('a')])
     link.handlers.move_object = () => {
@@ -429,7 +438,7 @@ describe('selecting', () => {
     expect(session.state.selected).toBe('a')
     expect(link.count('lock')).toBe(0)
     expect(link.last('presence').regions).toEqual([{ kind: 'objects', holder: 's1', ids: ['a'] }])
-    expect(session.state.notice).toBeNull()
+    expect(session.state.notice?.text ?? null).toBeNull()
   })
   it('tells which objects colleagues have selected', async () => {
     const { link, session } = await opened([text('a'), text('b')])

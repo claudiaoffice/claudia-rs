@@ -6,7 +6,7 @@ import { insertFrame } from '~/lib/geometry'
 import type { PictureImport } from '~/lib/images'
 import type { SlideSession } from '~/lib/slide-session'
 import { pasteAsPlainText } from '~/lib/clipboard'
-import type { Thing } from '~/lib/fits/facts'
+import type { Reason, Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
@@ -268,7 +268,24 @@ function selectionNow(): Thing[] {
   const o = state.selected ? state.objects[state.selected] : undefined
   if (!o) return []
   const holdsText = o.kind !== 'image' && o.kind !== 'chart'
-  return [{ kind: 'object', holdsText, canTurn: canTurn(o.kind), onGrid: !!o.snap, listItem: holdsText && !!session.selectedItem() }]
+  const at = session.stackPlace(o.id)
+  const [front, back] = at ? [at.place === 0, at.place === at.of - 1] : [true, true]
+  return [{ kind: 'object', holdsText, canTurn: canTurn(o.kind), onGrid: !!o.snap, listItem: holdsText && !!session.selectedItem(), front, back }]
+}
+/** Arrange (E10.33, D1741): the selected object in front of all the others, or behind them. */
+function restack(to: 'front' | 'back') {
+  const id = state.selected
+  const at = id ? session.stackPlace(id) : null
+  if (id && at) void session.restackObject(id, to === 'front' ? 0 : at.of - 1)
+}
+/** What the key of an Arrange entry that is not shown says (D1604): a viewer may not arrange; the selected object lies
+ * there already. Nothing selected: the condition's own sentence. */
+function alreadyThere(to: 'front' | 'back'): Partial<Record<Reason, string>> {
+  const role = t('Only editors and owners can group or arrange objects.')
+  const o = state.selected ? state.objects[state.selected] : undefined
+  if (!o) return { role }
+  const name = o.name || t('This object')
+  return { role, selection: to === 'front' ? t('{name} is already in front', { name }) : t('{name} is already at the back', { name }) }
 }
 const onSlide = () => (state.activeSlide ? null : t('Show a slide first.'))
 const shape = (id: string): Handler => ({
@@ -313,6 +330,18 @@ const handlers = computed<Handlers>(() => ({
   'format.look': { run: () => canvas.value?.openStyleMenu() },
   'format.all-styles': { run: () => (dialog.value = 'styles') },
   'format.rotate-by': { run: () => canvas.value?.openRotateBy() },
+  'format.bring-to-front': {
+    run: () => restack('front'),
+    get why() {
+      return alreadyThere('front')
+    },
+  },
+  'format.send-to-back': {
+    run: () => restack('back'),
+    get why() {
+      return alreadyThere('back')
+    },
+  },
   'format.bulleted-list': { run: () => void session.makeList('bullets'), checked: () => session.selectedScheme() === 'bullets' },
   'format.numbered-list': { run: () => void session.makeList('numbers'), checked: () => session.selectedScheme() === 'numbers' },
   'format.list-continue': { run: () => void session.continueList(), notNow: () => (session.canContinue() ? null : t('There is no list before this one to go on from.')) },

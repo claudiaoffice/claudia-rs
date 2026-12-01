@@ -1209,6 +1209,22 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.changed('rotate_object', { id, rotation })
   }
 
+  /** Where an object lies in its stack: its `place` (0 is the front, D1740) among `of` objects; `null` for one this view
+   *  holds in no stack. */
+  stackPlace(id: string): { place: number; of: number } | null {
+    for (const stack of Object.values(this.state.order)) {
+      const place = stack.indexOf(id)
+      if (place >= 0) return { place, of: stack.length }
+    }
+    return null
+  }
+
+  /** Put an object at `place` of its stack, counted from the front (E10.33, D1741): one step in the history, none when it
+   *  lies there already. */
+  async restackObject(id: string, place: number): Promise<boolean> {
+    return this.changed('restack_object', { id, place })
+  }
+
   /** Say what an object is to someone who cannot see it, or that it is only decoration (BITV 1.1.1); its own step in the
    *  history. A picture needs one or the other, which the server insists on. */
   async describeObject(id: string, description: string, decorative: boolean): Promise<boolean> {

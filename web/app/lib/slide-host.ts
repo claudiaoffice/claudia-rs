@@ -56,6 +56,8 @@ export interface SlideHost
     | 'tellLookOnly'
     | 'readOnly'
     | 'rotateObject'
+    | 'restackObject'
+    | 'stackPlace'
     | 'removeObject'
     | 'clearBack'
     | 'writeWords'

@@ -101,6 +101,18 @@ describe('judging an entry', () => {
     expect(verdict(rule, { selection: [turning, chart] }).enabled).toBe(false)
   })
 
+  it('offers Bring to front only for what has something in front of it, Send to back for what has something behind it (D1600, D1741)', () => {
+    const front: Thing = { ...turning, front: true, back: false }
+    const middle: Thing = { ...turning, front: false, back: false }
+    const back: Thing = { ...turning, front: false, back: true }
+    const inFront = 'selection: an object with something in front of it'
+    const behind = 'selection: an object with something behind it'
+    expect([front, middle, back].map((x) => verdict(inFront, { selection: [x] }).enabled)).toEqual([false, true, true])
+    expect([front, middle, back].map((x) => verdict(behind, { selection: [x] }).enabled)).toEqual([true, true, false])
+    expect(verdict(inFront, { selection: [] }).why).toBe('Select an object with something in front of it first.')
+    expect(verdict(behind, { selection: [] }).why).toBe('Select an object with something behind it first.')
+  })
+
   it('counts a caret in text as text, but not as something selected', () => {
     expect(verdict('selection: text', { selection: [caret] }).enabled).toBe(true)
     expect(verdict('selection: something', { selection: [caret] }).enabled).toBe(false)
