@@ -60,10 +60,10 @@ class Shapes:
         person.wait_until_open(timeout=30000)
         eventually(lambda: equal(front_first(person), self.names[::-1]))
 
-    def own_spot(self, person: Person, name: str) -> tuple[float, float]:
+    def own_spot(self, person: Person, name: str, shape=None) -> tuple[float, float]:
         """A point of the page in the corner of ``name`` that nothing else covers, far enough in that the handles of a
-        selected object are not there. A pasted copy lies where its original does, so either one's box tells it."""
-        box = shape_of(person, name).first.bounding_box()
+        selected object are not there; ``shape`` is the drawn object when several have its words (a pasted copy)."""
+        box = (shape or shape_of(person, name)).bounding_box()
         assert box, f"{name} is not on the slide"
         across, down = self.corner[name]
         # spots that stay on the shape when it is turned: the back one's own left part (from x 1 to 2), and the

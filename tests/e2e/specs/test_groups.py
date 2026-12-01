@@ -631,7 +631,10 @@ def _copy_paste(world, scene, name):
     ann.page.keyboard.press("Control+v")
 
 
-PASTED = 'a second group lies on the slide in front of everything, with two members that look like "{a}" and "{b}"'
+PASTED = (
+    "a second group lies on the slide in front of everything, one step of the grid lower and to the right, with two "
+    'members that look like "{a}" and "{b}"'
+)
 
 
 @then(parsers.parse(PASTED))
@@ -645,11 +648,28 @@ def _pasted_group(world, scene, a, b):
 
     eventually(two_in_front)
     scene["pasted"] = _drawn(ann)[0][1]
+    for words in (a, b):
+        original, copy = (_box_in(ann, words, group) for group in (scene["copied"], scene["pasted"]))
+        dx, dy = copy["x"] - original["x"], copy["y"] - original["y"]
+        assert dx > 0 and abs(dx - dy) < 1, (words, dx, dy)  # one step right and down, the same both ways
+
+
+def _member(person: Person, words: str, group: str):
+    """The drawn object with ``words`` in the group ``group`` (a copy and its original have the same words)."""
+    return person.page.locator(f'[data-testid=slide] .obj[data-group="{group}"]').filter(
+        has_text=re.compile(f"^{re.escape(words)}$")
+    )
+
+
+def _box_in(person: Person, words: str, group: str) -> dict:
+    box = _member(person, words, group).bounding_box()
+    assert box, (words, group)
+    return box
 
 
 def _press_pasted(person: Person, scene: dict, words: str, *, double: bool = False) -> None:
-    """Press the pasted copy of ``words`` where it shows; it lies in front of the one copied, at the same place."""
-    x, y = scene["shapes"].own_spot(person, words)
+    """Press the pasted copy of ``words`` where nothing of its group covers it; the copy lies in front of all."""
+    x, y = scene["shapes"].own_spot(person, words, _member(person, words, scene["pasted"]))
     if double:
         person.page.mouse.dblclick(x, y)
     else:
@@ -664,7 +684,7 @@ def _pasted_names(world, scene, group, first, second):
     assert _name_of_selected(ann) == group
     names = set()
     for words, _ in [d for d in _drawn(ann) if d[1] == scene["pasted"]]:
-        # Esc that closes the dialog also lets go of the selection (UX-111, proposed), so each member is gone into anew
+        # Esc that closes the dialog also lets go of the selection (UX-112), so each member is gone into anew
         _press_pasted(ann, scene, words, double=True)
         eventually(lambda: equal(ann.page.locator("[data-testid=way]").inner_text().strip().endswith(group), True))
         names.add(_name_of_selected(ann))
