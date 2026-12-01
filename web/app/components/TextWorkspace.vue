@@ -69,7 +69,7 @@ watch(authors, (on) => remember('claudia.composes.authors', on ? 'on' : 'off'))
 
 // File ▸ Print… shows the pages in place of the text (D906, D918), as in every app that prints (`lib/print/use-print.ts`).
 // (A new text's language, D915, is set by the server when it creates the document: UX-33.)
-const { printing, preview, open: openPrint, close: closePrint} = usePrint(() => editor.value?.focus())
+const { printing, preview, open: openPrint, close: closePrint} = usePrint(session, () => editor.value?.focus())
 const printSource = textSource(session)
 
 const readonly = computed(() => session.readOnly)

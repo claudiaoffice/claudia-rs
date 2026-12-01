@@ -10,7 +10,7 @@ import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQue
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
 import { closeMessage, ProtocolError, type BranchInfo, type LinkLike, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
 
-import { lookOnlyWords } from './fits/conditions'
+import { lookOnlyWords, previewWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
 import type { Thing } from './chat-references'
@@ -318,6 +318,12 @@ export interface SealedFile {
   parts: string[]
 }
 
+/** What still goes out while the print preview is open (D1762): how the document prints and its language are a step
+ * for everybody (D917), and belong to printing. */
+const PRINT_CHANGES: ReadonlySet<string> = new Set(['set_page', 'set_print_page', 'set_sheet_print', 'set_print_setup', 'set_language'])
+/** Requests that change the document without being a `write`: moves through the history and its restores (D1762). */
+const HISTORY_MOVES: ReadonlySet<string> = new Set(['undo', 'redo', 'propose_restore', 'propose_restore_step', 'propose_switch', 'answer_restore', 'discard_side_history', 'redact'])
+
 export abstract class BaseSession<S extends BaseState = BaseState> {
   readonly state: S
   /** Was this document made by the very opening that led here? Then its owner is shown the recovery key. */
@@ -339,6 +345,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   private redactionHeard = false
   private replayWanted: string | null = null
   private replayPump: Promise<void> | null = null
+  /** The window's print preview is open: nothing she does changes the document (D1762). */
+  private printPreviewOpen = false
 
   /** `app` is the app's own part of the state (it becomes reactive together with the common part). */
   constructor(
@@ -1258,6 +1266,21 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return lookOnly(this.state)
   }
 
+  /** Open or close the print preview of this window: while it is open, a change is refused before it is sent (D1762). */
+  setPrintPreview(open: boolean) {
+    this.printPreviewOpen = open
+  }
+
+  /** Refuse, while the print preview is open, a request that would change the document and does not belong to
+   *  printing, and tell her so; `true` when refused. Nothing is sent. A composes edit that goes out as an `attempt`
+   *  carries the revision it is based on, which makes it a change too. */
+  private refusedInPreview(method: string, params: Record<string, unknown>, change: boolean): boolean {
+    if (!this.printPreviewOpen || PRINT_CHANGES.has(method)) return false
+    if (!change && !('base' in params) && !HISTORY_MOVES.has(method)) return false
+    this.notice(previewWords(t), 'warning')
+    return true
+  }
+
   /** Tell someone who tried a change that she may only look at this document (CODE-98: said here only). */
   tellLookOnly() {
     this.notice(lookOnlyWords(t), 'warning')
@@ -1283,7 +1306,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    *  - a request that fails is told to her, once, here, and the answer is `false`.
    *  Reads that a session makes for itself (`link.request`) carry no policy and say nothing when they fail. */
   private async call(method: string, params: Record<string, unknown>, change: boolean, told?: Told): Promise<WireData | false> {
-    if (change && this.refused()) return false
+    if (this.refusedInPreview(method, params, change) || (change && this.refused())) return false
     const send = async (): Promise<WireData | false> => {
       try {
         return await this.need().request(method, change ? { ...params, base: this.state.revision } : params)

@@ -347,18 +347,21 @@ describe('what every window that prints has (D906, D918)', () => {
   it('opens the preview, prints from it once open, and goes back', () => {
     vi.useFakeTimers()
     const focus = vi.fn()
-    const p = usePrint(focus)
+    const session = { setPrintPreview: vi.fn() }
+    const p = usePrint(session, focus)
     p.open()
     expect(p.printing.value).toBe(true)
+    expect(session.setPrintPreview).toHaveBeenLastCalledWith(true)
     const print = vi.fn(async () => {})
     p.preview.value = { print }
     p.open()
     expect(print).toHaveBeenCalledOnce()
     p.close()
     expect(p.printing.value).toBe(false)
+    expect(session.setPrintPreview).toHaveBeenLastCalledWith(false)
     vi.runAllTimers()
     expect(focus).toHaveBeenCalledOnce()
-    usePrint().close() // nothing to focus
+    usePrint(session).close() // nothing to focus
     vi.useRealTimers()
   })
 })

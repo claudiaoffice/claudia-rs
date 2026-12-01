@@ -14,14 +14,21 @@ export interface Printing {
   close(): void
 }
 
-export function usePrint(then: () => void = () => {}): Printing {
+/** The session of the document: while the preview is open it refuses every change (D1762). */
+export interface PreviewedSession {
+  setPrintPreview(open: boolean): void
+}
+
+export function usePrint(session: PreviewedSession, then: () => void = () => {}): Printing {
   const printing = ref(false)
   const preview = ref<{ print(): Promise<void> } | null>(null)
   function open() {
-    if (printing.value) void preview.value?.print()
-    else printing.value = true
+    if (printing.value) return void preview.value?.print()
+    session.setPrintPreview(true)
+    printing.value = true
   }
   function close() {
+    session.setPrintPreview(false)
     printing.value = false
     setTimeout(then)
   }

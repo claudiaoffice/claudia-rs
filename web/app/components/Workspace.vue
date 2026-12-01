@@ -773,7 +773,7 @@ const PREVIOUS_OBJECT: ShortcutDef = { id: 'view.previousObject', get label() { 
 
 // File ▸ Print… (E6.19): the preview takes the place of the sheet. What is printed is the sheet or slide shown, the
 // selection of it, or the whole workbook (D1001–D1004); the bar's choices live in `lib/print/source.ts`.
-const { printing, preview, open: openPrint, close: closePrint} = usePrint(() => grid.value?.focus())
+const { printing, preview, open: openPrint, close: closePrint} = usePrint(session, () => grid.value?.focus())
 const printSource = sheetSource(session, {
   shown: () => (state.activeSlide ? { kind: 'slide', id: state.activeSlide } : { kind: 'sheet', id: state.activeSheet }),
   selection: () => {
