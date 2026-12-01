@@ -406,6 +406,25 @@ describe('the print source of a workbook', () => {
     expect(doc.images.some((i) => i.id === 'chart:d1')).toBe(false)
   })
 
+  it('[must not break: UX-103] frozen when the preview opens: the cells as they were, her own orientation, no new chart picture (D1761)', async () => {
+    const { source, session, charts } = await make()
+    source.freeze()
+    await source.layOut(assets)
+    session.state.sheets[0]!.name = 'Renamed by Ben'
+    session.state.revision = 'main:9'
+    session.state.entries.push({ revision: 'main:9', author: 'ben' } as never)
+    expect(source.moved()).toBe(true)
+    source.orientation!.set('portrait')
+    expect(source.orientation!.value()).toBe('portrait')
+    layoutCalls.sheets.length = 0
+    await source.layOut(assets)
+    const [doc] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
+    const sheet = doc.sheets[0] as { name: string; print: { orientation: string } }
+    expect(sheet.name).toBe('Budget')
+    expect(sheet.print.orientation).toBe('portrait')
+    expect(charts).toHaveBeenCalledTimes(1)
+  })
+
   it('tells the preview what to watch: the choices and the revision, never every cell', async () => {
     const { source, session } = await make()
     const before = JSON.stringify(source.watched())

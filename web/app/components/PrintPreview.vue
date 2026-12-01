@@ -20,6 +20,10 @@ const { t } = useI18n()
 const props = defineProps<{ source: PrintSource }>()
 const emit = defineEmits<{ close: [] }>()
 const source = props.source
+// The pages show the document as it is now, until the preview is closed (UX-103, D1761)
+source.freeze()
+/** Someone else changed the document since the preview opened: say so, once, where a screen reader hears it. */
+const moved = computed(() => source.moved())
 
 const page = computed<PageSetupData>(() => source.page())
 const canChange = computed(() => source.canChange())
@@ -359,6 +363,7 @@ defineExpose({ print, download, status })
         <p class="note" data-testid="print-recorded"><span aria-hidden="true">ⓘ</span> {{ t('Printing and saving a PDF are recorded in the document\'s exit record: who, when and how many pages. It is written when the file is saved or the page is sent, not when the preview opens.') }}</p>
         <p v-if="problem" class="note bad" role="alert" data-testid="print-problem">{{ problem }}</p>
         <div role="status">
+          <p v-if="moved" class="note" data-testid="print-moved"><span aria-hidden="true">ⓘ</span> {{ t('The document has changed since you opened this preview. Close and reopen to see it.') }}</p>
           <p v-if="outcome" class="note" data-testid="print-outcome">{{ outcome }}</p>
         </div>
         <span class="grow" />
