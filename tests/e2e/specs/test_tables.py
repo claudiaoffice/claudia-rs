@@ -597,3 +597,34 @@ def _one_new_paragraph(world):
 
 def _assert_true(value, what: str) -> None:
     assert value, what
+
+
+# --------------------------------------------------------------------- a table in an empty last paragraph (D1785)
+ADD_TABLE = "Add table"  # how the history speaks of a table that was added
+
+
+@given('the text has an empty paragraph after "After", the last of the text')
+def _empty_last(world):
+    page = world.ann.page
+    page.click('[data-testid=text] [data-paragraph]:has-text("After")')
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    eventually(lambda: _assert_equal(world.ann.paragraphs(), ["Before", "After", ""]))
+
+
+@given("my caret is in that empty paragraph")
+def _in_empty(world):
+    eventually(lambda: _assert_equal(caret_in_text(world.ann), ("", 0)))
+
+
+@when("I undo")
+def _undo(world):
+    world.ann.page.keyboard.press("Escape")  # out of a box: undo is the document's, not the words of a box
+    world.ann.menu("Edit", "Undo")
+
+
+@then("the history shows one entry for adding the table")
+def _one_table_entry(world):
+    eventually(lambda: _assert_equal(history_count(world.ann, ADD_TABLE), 1))
+    settle(world.ann)
+    _assert_equal(history_count(world.ann, ADD_TABLE), 1)

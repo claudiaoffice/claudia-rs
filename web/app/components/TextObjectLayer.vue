@@ -252,6 +252,18 @@ function select(id: string, event?: Event) {
   nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
 }
 
+// An object the session selects by itself (one just inserted from a menu, whose entry had the keyboard) takes the
+// keyboard when nothing else has it, so that its keys work at once: Esc goes back to the words (UX-104).
+watch(
+  () => [state.selectedObject, state.selectedObject ? !!placedById.value[state.selectedObject] : false] as const,
+  ([id, shown]) => {
+    if (!id || !shown || editing.value) return
+    const active = document.activeElement
+    if (active && active !== document.body) return
+    nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+  },
+)
+
 /** The words of a text box or a shape are written in an editor like the one on a slide (D1232); a container has
  * its own, for its definition. A picture, a chart and a table have no words (a table is written in its boxes). */
 const WRITTEN_IN = ['container', 'text', 'shape']

@@ -20,7 +20,7 @@ import { wrapOf } from '~/lib/wrap'
 import { floatStyle, measureFloats, takesRoom, type Hung, type WrapFloat, type WrapPage } from '~/lib/wrap-flow'
 import { pointer } from '~/lib/objects'
 import TableView from './TableView.vue'
-import { endsWithTable, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/table-path'
+import { backPastBlock, endOfText, pastBlock, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
 
 const { t } = useI18n()
 
@@ -244,19 +244,23 @@ function domPoint(pos: Pos, afterOverlay: boolean): [Node, number] | null {
   const atom = el.querySelector<HTMLElement>(`[data-atom][data-off="${pos.offset - 1}"]`)
   if (atom?.parentNode) return [atom.parentNode, [...atom.parentNode.childNodes].indexOf(atom) + 1] // right after a reference
   const segs = [...el.querySelectorAll<HTMLElement>('[data-seg]')]
-  if (!segs.length) return [el, 0]
+  if (!segs.length) {
+    // an empty paragraph: its line is the one of its `<br>`, after the floats of its objects (D1783)
+    const br = el.querySelector(':scope > br')
+    return [el, br ? [...el.childNodes].indexOf(br) : 0]
+  }
   const found = segs.find((s) => pos.offset < Number(s.dataset.off) + (s.textContent?.length ?? 0)) ?? segs.at(-1)!
   return [found.firstChild!, Math.max(0, Math.min(pos.offset - Number(found.dataset.off), (found.textContent ?? '').length))]
 }
 
-// ------------------------------------------------------------------------------ the path through tables (D1330, D1331)
+// ------------------------------------------------------------------------------ the path of the caret (D1330, D1331, D1780)
 /** The tables drawn on the page, by object id: the text hands the caret to them, and they hand it back (`exit`). */
 const tableViews = new Map<string, InstanceType<typeof TableView>>()
 const tableRef = (id: string) => (el: unknown) => (el ? tableViews.set(id, el as InstanceType<typeof TableView>) : tableViews.delete(id))
 
-/** The paragraphs and the tables after each, as the arrow keys go through them. */
-const path = (): PathParagraph[] => state.paragraphs.map((b) => ({ id: b.id, length: b.text.length, tables: tablesAfter(b.id).map((t) => t.object.id) }))
-const tailIsTable = computed(() => endsWithTable(path()))
+/** The paragraphs and the tables after each, as the arrow keys go through them; a table of contents is a block. */
+const path = (): PathParagraph[] =>
+  state.paragraphs.map((b) => ({ id: b.id, length: b.text.length, tables: tablesAfter(b.id).map((t) => t.object.id), block: !!b.generated }))
 
 /** Put the caret where `to` says: into a table, at a place in the words, or into a paragraph made for it first. */
 async function land(to: Landing | null) {
@@ -277,10 +281,22 @@ function onTableExit(object: string, side: 'before' | 'after') {
   void land(pastTable(path(), object, side))
 }
 
-/** The space below a table that ends the text: a click there writes after it. */
-function writeAfterTables() {
-  const last = state.paragraphs.at(-1)
-  if (last && !props.session.readOnly) void land({ kind: 'new', after: last.id })
+/** The space below the end of the text: a click there writes at the end (D1782). */
+function writeAtEnd() {
+  if (!props.session.readOnly) void land(endOfText(path()))
+}
+
+/** How far the space below the end of the text is pushed down, so that it begins below the lowest object (D1782):
+ *  an object hangs out of the paragraph it hangs from, below the last line of the text. */
+const endRoom = ref(0)
+const endStrip = ref<HTMLElement | null>(null)
+function measureEnd() {
+  const strip = endStrip.value
+  const layer = root.value?.parentElement
+  if (!strip || !layer) return
+  const top = strip.getBoundingClientRect().top - endRoom.value // where it would begin without the room
+  const lowest = Math.max(top, ...[...layer.querySelectorAll<HTMLElement>('[data-object]')].map((o) => o.getBoundingClientRect().bottom))
+  endRoom.value = Math.ceil(lowest - top)
 }
 
 /** Whether the caret is on the first or the last line of the paragraph `paragraph` (where an arrow leaves it). */
@@ -294,35 +310,47 @@ function onEdgeLine(paragraph: string, which: 'first' | 'last', offset: number, 
   return which === 'last' ? box.bottom - caret.bottom < line * 0.75 : caret.top - box.top < line * 0.75
 }
 
-/** The keys that lead from the words into a table, or past a table that ends the text; `true` when one did. */
-function leadsThroughTable(event: KeyboardEvent): boolean {
+/** The keys that lead from the words into a table, past a table of contents, or to the end of the text whatever ends
+ *  it (D1780); `true` when one did. */
+function leadsPastBlocks(event: KeyboardEvent): boolean {
+  // a reader's keys are the browser's: nothing is made for her at the end (D1780)
   if (event.altKey || event.metaKey || event.shiftKey || props.session.readOnly) return false
   const paragraphs = path()
   if (event.ctrlKey) {
-    if (event.key !== 'End' || !endsWithTable(paragraphs)) return false
+    if (event.key !== 'End') return false
     event.preventDefault()
-    void land({ kind: 'new', after: paragraphs.at(-1)!.id })
+    void props.session.flush().then(() => land(endOfText(path()))) // words typed just now count to the end
     return true
   }
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Backspace') return false
+  if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace'].includes(event.key)) return false
   adoptSelection()
   const sel = state.selection
   if (!sel || sel.anchor.paragraph !== sel.focus.paragraph || sel.anchor.offset !== sel.focus.offset) return false
-  const at = sel.focus
-  const length = state.paragraphs.find((b) => b.id === at.paragraph)?.text.length ?? 0
-  let to: Landing | null = null
-  if (event.key === 'ArrowDown') {
-    const table = tableBelow(paragraphs, at.paragraph)
-    if (table && onEdgeLine(at.paragraph, 'last', at.offset, length)) to = { kind: 'table', object: table, where: 'first' }
-  } else {
-    const table = tableAbove(paragraphs, at.paragraph)
-    const edge = event.key === 'Backspace' ? at.offset === 0 && !props.session.state.pending : onEdgeLine(at.paragraph, 'first', at.offset, length)
-    if (table && edge) to = { kind: 'table', object: table, where: event.key === 'Backspace' ? 'lastBox' : 'lastRow' }
-  }
+  const length = state.paragraphs.find((b) => b.id === sel.focus.paragraph)?.text.length ?? 0
+  const to = landingFor(event.key, sel.focus, length, paragraphs)
   if (!to) return false
   event.preventDefault()
   void land(to)
   return true
+}
+
+/** Where `key` leads from the caret `at` (no selection), into or past a table or a table of contents (D1330, D1784);
+ *  `null`: the key is the editor's own. */
+function landingFor(key: string, at: Pos, length: number, paragraphs: PathParagraph[]): Landing | null {
+  const unsent = !!props.session.state.pending // words typed just now: the caret is not at the place it seems
+  if (key === 'Backspace') {
+    if (at.offset !== 0 || unsent) return null
+    const table = tableAbove(paragraphs, at.paragraph)
+    return table ? { kind: 'table', object: table, where: 'lastBox' } : backPastBlock(paragraphs, at.paragraph)
+  }
+  if (key === 'ArrowRight') return at.offset === length && !unsent ? pastBlock(paragraphs, at.paragraph) : null
+  if (key === 'ArrowDown') {
+    if (!onEdgeLine(at.paragraph, 'last', at.offset, length)) return null
+    const table = tableBelow(paragraphs, at.paragraph)
+    return table ? { kind: 'table', object: table, where: 'first' } : pastBlock(paragraphs, at.paragraph)
+  }
+  const table = tableAbove(paragraphs, at.paragraph) // the up arrow
+  return table && onEdgeLine(at.paragraph, 'first', at.offset, length) ? { kind: 'table', object: table, where: 'lastRow' } : null
 }
 
 /** The tables that hang from a paragraph, in the order of their anchors (E9.32). */
@@ -547,7 +575,7 @@ function keepsCaretInText(event: KeyboardEvent): boolean {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (fromTable(event) || composing || leadsThroughTable(event) || keepsCaretInText(event)) return
+  if (fromTable(event) || composing || leadsPastBlocks(event) || keepsCaretInText(event)) return
   if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return
   adoptSelection()
   if (props.session.tab(event.shiftKey)) event.preventDefault()
@@ -714,6 +742,7 @@ function measureWrap() {
 }
 watch(wrapKey, () => nextTick(() => layoutTick.value++))
 watch(layoutTick, measureWrap, { flush: 'post' })
+watch([layoutTick, wrapVersion], () => nextTick(measureEnd), { flush: 'post' })
 
 function focus() {
   root.value?.focus()
@@ -982,6 +1011,8 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
             <span v-else-if="seg.kind === 'reply'" data-skip contenteditable="false" class="reply" :data-proposal="seg.id" :class="{ hot: seg.id === active }" @click.stop="emit('proposal', seg.id!)">{{ seg.text }}</span>
             <span v-else data-skip contenteditable="false" class="peer-caret" :style="{ '--c': seg.color }"><i /><b>{{ seg.text }}</b></span>
           </template>
+          <!-- an empty paragraph's line cannot sit beside an object the words go above and below: it goes below it (D1783) -->
+          <span v-if="!paragraph.text && wrapSlots(paragraph.id).length" data-skip contenteditable="false" aria-hidden="true" class="line-holder" />
           <br v-if="!paragraph.text && !hasOverlay(paragraph)" data-skip >
         </component>
         <!-- the tables that hang from this paragraph, in the flow after it (E9.32): a real table, boxes edited in place -->
@@ -998,8 +1029,8 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
           @exit="onTableExit(shown.object.id, $event)"
         />
         </template>
-        <!-- the text ends with a table: a click below it writes after it (D1331); the keys get there too, so it is hidden from a screen reader -->
-        <div v-if="tailIsTable && !session.readOnly" class="after-tables" data-skip contenteditable="false" aria-hidden="true" data-testid="after-tables" @mousedown.prevent="writeAfterTables" />
+        <!-- below the end of the text, and below the lowest object: a click there writes at the end (D1782); the keys get there too, so it is hidden from a screen reader -->
+        <div v-if="!session.readOnly" ref="endStrip" class="after-end" :style="{ marginTop: `${endRoom}px` }" data-skip contenteditable="false" aria-hidden="true" data-testid="after-end" @mousedown.prevent="writeAtEnd" />
       </div>
       <TextObjectLayer :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
     </div>
@@ -1256,8 +1287,14 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
   cursor: pointer;
   user-select: none;
 }
-.after-tables {
-  min-height: 3em; /* room enough to aim at below a table that ends the text (D1331) */
+.line-holder {
+  display: inline-block;
+  width: 1px; /* wider than the room beside a float as wide as the paragraph, so the line goes below it (D1783) */
+  height: 1em;
+  user-select: none;
+}
+.after-end {
+  min-height: 3em; /* room enough to aim at below the end of the text (D1782) */
   cursor: text;
 }
 </style>

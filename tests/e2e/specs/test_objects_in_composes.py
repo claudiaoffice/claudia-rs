@@ -300,6 +300,10 @@ class Scene:
     copy: Person | None = None  # the new document a file was opened as
     printed: Printed | None = None  # what the print preview showed
     cable: Cable | None = None
+    end: str = ""  # the kind of object that ends the text (UX-104)
+    where: dict = field(default_factory=dict)  # where that object was on the page, before the step under test
+    entries: int = 0  # how many entries the history had then
+    made: int = 0  # how many of them made a paragraph
 
 
 @pytest.fixture
@@ -695,3 +699,420 @@ def _copy_has_it(scene, kind, top, bottom):
     made = kind_of(kind)
     shown_once_between(scene.copy, made, top, bottom)
     eventually(lambda: _equal(made.contents(scene.copy), scene.left))
+
+
+# ================================================================================================= the end of the text
+# UX-104 (D1780 to D1785): whatever ends the text, the caret can go past it. These steps have kinds of their own: every
+# kind a person can insert in composes, not only the pilot's table above. A kind that floats is drawn by the object
+# layer and hangs from a paragraph; a table and a table of contents stand in the flow after theirs.
+NEW_PARAGRAPH = "new paragraph"  # how the history speaks of a paragraph that was made
+
+
+def picture_file(folder: Path) -> Path:
+    """A small red PNG, made here: a picture to insert."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + b"\xcc\x22\x22" * 60 for _ in range(40))
+    head = struct.pack(">IIBBBBB", 60, 40, 8, 2, 0, 0, 0)
+    target = folder / "red.png"
+    target.write_bytes(
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    )
+    return target
+
+
+@dataclass(frozen=True)
+class EndKind:
+    """A kind of object as the end of the text needs it: how it is inserted, what is drawn for it, and how the text
+    names it when it stands in the flow (``None``: it floats)."""
+
+    menu: tuple[str, ...]
+    selector: str
+    in_flow: str | None = None
+
+    def insert(self, person: Person, folder: Path) -> None:
+        page = person.page
+        before = page.locator(self.selector).count()
+        if self.menu == ("Insert", "Image…"):
+            person.menu(*self.menu)
+            page.set_input_files(f"{DIALOG} input[type=file]", str(picture_file(folder)))
+            page.check(f"{DIALOG} input[type=checkbox] >> nth=0")  # decorative: no description to write
+            page.click(f"{DIALOG} button[type=submit]")
+        elif self.menu == ("Insert", "Table…"):
+            person.menu(*self.menu)
+            page.wait_for_selector("[data-testid=table-dialog]")
+            page.click("[data-testid=table-insert]")
+        else:
+            person.menu(*self.menu)
+        eventually(lambda: _equal(page.locator(self.selector).count(), before + 1), seconds=20)
+
+    def box(self, person: Person) -> dict:
+        return person.page.locator(self.selector).last.bounding_box()
+
+
+END_KINDS = {
+    "text box": EndKind(("Insert", "Text Box"), "[data-object]"),
+    "rectangle": EndKind(("Insert", "Shape", "Rectangle"), "[data-object]"),
+    "picture": EndKind(("Insert", "Image…"), "[data-object]"),
+    "LaTeX container": EndKind(("Insert", "Container", "LaTeX"), "[data-object]"),
+    "table": EndKind(("Insert", "Table…"), "[data-testid=table]", in_flow="the table"),
+    "table of contents": EndKind(
+        ("Insert", "Table of Contents"), "[data-testid=contents]", in_flow="the table of contents"
+    ),
+}
+END = "(?P<kind>" + "|".join(sorted(END_KINDS, key=len, reverse=True)) + ")"
+#: The text in the order it is on the page: a paragraph is its words in quotes, a table or a table of contents its name.
+READ_TEXT = """() => [...document.querySelectorAll(
+    '[data-testid=text] [data-paragraph], [data-testid=table]')].map(e => {
+    if (e.matches('[data-testid=table]')) return 'the table'
+    if (e.matches('[data-testid=contents]')) return 'the table of contents'
+    const words = e.cloneNode(true)
+    words.querySelectorAll('[data-skip]').forEach(s => s.remove())
+    return '"' + words.textContent.trim() + '"' })"""
+#: Where the caret is drawn (its top and bottom on the screen), when it is in the words of the text.
+CARET_BOX = """() => { const s = getSelection(), text = document.querySelector('[data-testid=text]')
+    if (!s || !s.rangeCount || document.activeElement !== text) return null
+    const r = s.getRangeAt(0), rect = [...r.getClientRects()].find(x => x.height > 0)
+    if (rect) return { top: rect.top, bottom: rect.bottom }
+    const n = s.focusNode, next = n.nodeType === 1 ? n.childNodes[s.focusOffset] || n : n
+    const b = (next.nodeType === 1 ? next : next.parentElement).getBoundingClientRect()
+    return { top: b.top, bottom: b.bottom } }"""
+#: The top of the line ``word`` is drawn on.
+WORD_TOP = """word => {
+    const walk = document.createTreeWalker(document.querySelector('[data-testid=text]'), NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) { const at = n.data.indexOf(word)
+      if (at < 0) continue
+      const r = document.createRange(); r.setStart(n, at); r.setEnd(n, at + word.length)
+      return r.getBoundingClientRect().top }
+    return null }"""
+
+
+#: The bottom of the lowest thing of the text on the screen: a paragraph, a table or an object.
+LOWEST = """() => Math.max(...[...document.querySelectorAll(
+    '[data-testid=text] [data-paragraph], [data-testid=table], [data-object]')]
+    .map(e => e.getBoundingClientRect().bottom))"""
+
+
+def end_kind(name: str) -> EndKind:
+    return END_KINDS[name]
+
+
+def made_paragraphs(person: Person) -> int:
+    """How many entries of the history made a paragraph."""
+    return sum(NEW_PARAGRAPH in entry.lower() for entry in history(person))
+
+
+def text_reads(person: Person) -> list[str]:
+    return person.page.evaluate(READ_TEXT)
+
+
+def wanted(parts: str) -> list[str]:
+    """``"Before", "After", the table, "Next"`` as ``text_reads`` gives it."""
+    return [part.strip() for part in re.findall(r'"[^"]*"|the [a-z ]+', parts)]
+
+
+def last_is(person: Person, made: EndKind) -> bool:
+    """Whether the object is the last thing in the text: the last in the flow, or floating from the last paragraph."""
+    read = text_reads(person)
+    if made.in_flow:
+        return bool(read) and read[-1] == made.in_flow
+    return person.page.evaluate(
+        "() => !![...document.querySelectorAll('[data-testid=text] [data-paragraph]')]"
+        ".at(-1)?.querySelector('[data-wrap-float]')"
+    )
+
+
+def leave_object(person: Person) -> None:
+    """Esc: out of the object just inserted, back to the words of the text (a new object has the keyboard)."""
+    person.page.keyboard.press("Escape")
+    eventually(lambda: _equal(person.page.evaluate("document.activeElement?.dataset.testid"), "text"))
+
+
+def caret_box(person: Person) -> dict | None:
+    return person.page.evaluate(CARET_BOX)
+
+
+def below(person: Person, made: EndKind, top: float | None, what: str) -> None:
+    box = made.box(person)
+    assert top is not None, f"{what} is not shown"
+    assert top >= box["y"] + box["height"] - 1, (
+        f"{what} is at {top:.0f}, the object reaches down to {box['y'] + box['height']:.0f}"
+    )
+
+
+def word_below(person: Person, made: EndKind, word: str) -> None:
+    eventually(lambda: below(person, made, person.page.evaluate(WORD_TOP, word), f'"{word}"'))
+
+
+def caret_below(person: Person, made: EndKind) -> None:
+    eventually(lambda: below(person, made, (caret_box(person) or {}).get("top"), "the caret"))
+
+
+def until_still(person: Person, key: str, most: int = 12) -> None:
+    """Press ``key`` until the caret goes no further (it is where it was before the press)."""
+    where = lambda: (person.caret(), person.focused_box(), caret_box(person))  # noqa: E731 - read twice below
+    last = where()
+    for _ in range(most):
+        person.page.keyboard.press(key)
+        now = steady(person, where, tries=8)
+        if now == last:
+            return
+        last = now
+    raise AssertionError(f"the caret still moves after {most} presses of {key}")
+
+
+# ---------------------------------------------------------------------------------------- making the end of the text
+@given(parsers.re(rf"I have inserted an? {END} there$"))
+@when(parsers.re(rf"I insert an? {END} there$"))
+def _end_insert(world, scene, kind, tmp_path):
+    scene.end = kind
+    made = end_kind(kind)
+    made.insert(world.ann, tmp_path)
+    scene.where = steady(world.ann, lambda: made.box(world.ann))
+    scene.entries = len(history(world.ann))
+
+
+@given('the text has an empty paragraph after "After", the last of the text')
+def _empty_last(world):
+    page = world.ann.page
+    page.click(f'{PARAGRAPHS}:has-text("After")')
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    eventually(lambda: _equal(paragraphs(world.ann), ["Before", "After", ""]))
+
+
+@given("my caret is in that empty paragraph")
+def _in_empty(world):
+    eventually(lambda: _equal(world.ann.caret(), ("", 0)))
+
+
+# ------------------------------------------------------------------------------------------------ going to the end
+def at_the_end(person: Person) -> None:
+    """Until the caret is at the end of the last paragraph: there, as a person sees it, before the next key."""
+    eventually(lambda: _equal(person.caret(), (paragraphs(person)[-1], len(paragraphs(person)[-1]))))
+
+
+def end_and_type(person: Person, keys: tuple[str, ...], words: str) -> None:
+    """Esc, Ctrl+End and then ``keys``, and type ``words``."""
+    leave_object(person)
+    person.page.keyboard.press("Control+End")
+    at_the_end(person)
+    for key in keys:
+        person.page.keyboard.press(key)
+    if words:
+        person.page.keyboard.type(words)
+
+
+@given(parsers.re(r'I have pressed Esc, then Ctrl\+End, and typed "(?P<words>[^"]+)"$'))
+@when(parsers.re(r'I press Esc, then Ctrl\+End, and type "(?P<words>[^"]+)"$'))
+def _end_type(world, scene, words):
+    end_and_type(world.ann, (), words)
+    wait_for_entries(world.ann, (words,))
+    scene.where = steady(world.ann, lambda: scene_kind(scene).box(world.ann))
+    scene.entries = len(history(world.ann))
+
+
+@given(parsers.re(r'I have pressed Esc, then Ctrl\+End, Enter, and typed "(?P<words>[^"]+)"$'))
+@given(parsers.re(r'I have pressed Esc, then Ctrl\+End, then Enter, and typed "(?P<words>[^"]+)"$'))
+@when(parsers.re(r'I press Esc, then Ctrl\+End, then Enter, and type "(?P<words>[^"]+)"$'))
+def _end_enter_type(world, scene, words):
+    scene.made = made_paragraphs(world.ann)
+    end_and_type(world.ann, ("Enter",), words)
+    wait_for_entries(world.ann, (words,))
+
+
+@when("I press Esc, then Ctrl+End")
+def _end(world):
+    end_and_type(world.ann, (), "")
+
+
+@when(parsers.re(r'I click in the empty space below the (?P<kind>.+) and type "(?P<words>[^"]+)"$'))
+def _click_below_end(world, kind, words):  # noqa: ARG001 - the kind is the step's words; what is lowest is measured
+    page = world.ann.page
+    leave_object(world.ann)
+    left = page.locator(TEXT).bounding_box()["x"]
+    lowest = page.evaluate(LOWEST)
+    page.mouse.click(left + 40, lowest + 16)  # below the object and below the last line, on the page
+    eventually(lambda: _equal(world.ann.caret() is not None, True))
+    page.keyboard.type(words)
+
+
+@when(
+    parsers.re(
+        r'I press Esc, click at the start of "Before", press the down arrow until the caret goes no further,'
+        r' and type "(?P<words>[^"]+)"$'
+    )
+)
+def _down_to_end(world, words):
+    ann = world.ann
+    leave_object(ann)
+    ann.page.click(f'{PARAGRAPHS}:has-text("Before")')
+    ann.page.keyboard.press("Home")
+    until_still(ann, "ArrowDown")
+    ann.page.keyboard.type(words)
+
+
+@when(parsers.re(r'I press Esc, click at the end of "Contents", press the right arrow, and type "(?P<words>[^"]+)"$'))
+def _right_past(world, words):
+    ann = world.ann
+    leave_object(ann)
+    ann.page.locator(PARAGRAPHS).filter(has_text=re.compile("^Contents$")).click()
+    ann.page.keyboard.press("End")
+    eventually(lambda: _equal(ann.caret(), ("Contents", len("Contents"))))
+    ann.page.keyboard.press("ArrowRight")
+    eventually(lambda: _equal(ann.caret(), ("", 0)))
+    ann.page.keyboard.type(words)
+
+
+@when('I press Esc, then Ctrl+End, click at the start of "Before", and press Ctrl+End again')
+def _there_and_back(world):
+    ann = world.ann
+    end_and_type(ann, (), "")
+    ann.page.click(f'{PARAGRAPHS}:has-text("Before")')
+    ann.page.keyboard.press("Home")
+    ann.page.keyboard.press("Control+End")
+
+
+@when(parsers.parse('I press Enter and type "{words}"'))
+def _enter_type(world, scene, words):
+    scene.made = made_paragraphs(world.ann)
+    world.ann.page.keyboard.press("Enter")
+    world.ann.page.keyboard.type(words)
+    wait_for_entries(world.ann, (words,))
+
+
+@when("I press Home, then Backspace")
+def _home_backspace(world):
+    world.ann.page.keyboard.press("Home")
+    world.ann.page.keyboard.press("Backspace")
+
+
+@when(parsers.re(rf"I undo until the {END} is the last thing in the text again$"))
+def _undo_to_end(world, kind):
+    ann, made = world.ann, end_kind(kind)
+    for _ in range(8):
+        if steady(ann, lambda: last_is(ann, made)):
+            break
+        ann.menu("Edit", "Undo")
+    _equal(made.box(ann) is not None, True)  # still there: the undoing stopped before it
+
+
+@then(parsers.parse('the caret is at the end of "{words}"'))
+def _caret_at_end_of(world, words):
+    eventually(lambda: _equal(world.ann.caret(), (words, len(words))))
+
+
+@when("Cleo presses Ctrl+End")
+def _cleo_end(world, scene):
+    scene.entries = len(history(world.ann))
+    cleo = world.people["Cleo"]
+    cleo.page.click(f'{PARAGRAPHS}:has-text("Before")')
+    cleo.page.keyboard.press("Control+End")
+
+
+def scene_kind(scene: Scene) -> EndKind:
+    return end_kind(scene.end)
+
+
+# ------------------------------------------------------------------------------------------------ what it shows
+@then(parsers.re(r"the text reads (?P<parts>.+)$"))
+def _text_reads(world, parts):
+    want = wanted(parts)
+    eventually(lambda: _equal(text_reads(world.ann), want))
+    _equal(steady(world.ann, lambda: text_reads(world.ann)), want)
+
+
+@then(parsers.re(rf'"(?P<word>[^"]+)" is shown below the {END}$'))
+def _word_below(world, word, kind):
+    word_below(world.ann, end_kind(kind), word)
+
+
+@then(parsers.re(rf'"(?P<word>[^"]+)" is shown below the {END}, in a paragraph of its own$'))
+def _word_below_alone(world, word, kind):
+    eventually(lambda: _equal(word in paragraphs(world.ann), True))
+    word_below(world.ann, end_kind(kind), word)
+
+
+@then(parsers.re(r'"(?P<lower>[^"]+)" is shown below "(?P<upper>[^"]+)"$'))
+def _below_word(world, lower, upper):
+    page = world.ann.page
+    eventually(lambda: _equal(page.evaluate(WORD_TOP, lower) > page.evaluate(WORD_TOP, upper), True))
+
+
+@then(parsers.re(rf'the caret is shown after "(?P<word>[^"]+)", not under the {END}$'))
+def _caret_after(world, word, kind):
+    ann = world.ann
+    eventually(lambda: _equal((ann.caret() or ("", 0))[0].endswith(word), True))
+    caret_below(ann, end_kind(kind))
+
+
+@then(parsers.re(rf"the caret is shown below the {END}, not under it$"))
+def _caret_below(world, kind):
+    caret_below(world.ann, end_kind(kind))
+
+
+@then(parsers.re(rf'when I type "(?P<word>[^"]+)", "(?P=word)" is shown below the {END}$'))
+def _type_then_below(world, word, kind):
+    world.ann.page.keyboard.type(word)
+    wait_for_entries(world.ann, (word,))
+    word_below(world.ann, end_kind(kind), word)
+
+
+@then(parsers.re(rf"the {END} is where it was on the page$"))
+def _where_it_was(world, scene, kind):
+    made = end_kind(kind)
+    now = steady(world.ann, lambda: made.box(world.ann))
+    _equal((round(now["x"]), round(now["y"])), (round(scene.where["x"]), round(scene.where["y"])))
+
+
+@then("the history has one entry for the new paragraph")
+def _one_new_paragraph(world, scene):
+    eventually(lambda: _equal(made_paragraphs(world.ann), scene.made + 1))
+    _equal(steady(world.ann, lambda: made_paragraphs(world.ann)), scene.made + 1)
+
+
+@then(parsers.re(rf"nothing comes after the {END} in the text$"))
+def _nothing_after(world, kind):
+    made = end_kind(kind)
+    eventually(lambda: _equal(last_is(world.ann, made), True))
+    _equal(steady(world.ann, lambda: last_is(world.ann, made)), True)
+
+
+@then(parsers.re(rf'when I reload the page and open "report" again, still nothing comes after the {END}$'))
+def _nothing_after_reload(world, kind):
+    world.ann.reopen()
+    _nothing_after(world, kind)
+
+
+@then(parsers.re(rf"at most one empty paragraph comes after the {END}$"))
+def _at_most_one(world, kind):
+    read = steady(world.ann, lambda: text_reads(world.ann))
+    after = read[read.index(end_kind(kind).in_flow) + 1 :]
+    assert after in ([], ['""']), f"after it: {after!r}"
+
+
+@then("my caret is in the last paragraph of the text")
+def _caret_in_last(world):
+    at_the_end(world.ann)
+
+
+@then(parsers.re(rf"nothing comes after the {END} in the text, for her and for me$"))
+def _nothing_after_both(world, kind):
+    made = end_kind(kind)
+    for person in (world.people["Cleo"], world.ann):
+        _equal(steady(person, lambda p=person: last_is(p, made)), True)
+
+
+@then("the history is as it was")
+def _history_unchanged(world, scene):
+    _equal(steady(world.ann, lambda: len(history(world.ann))), scene.entries)
+
+
+@then(parsers.re(rf"nothing comes after the {END} in the text of the new document$"))
+def _nothing_after_in_copy(scene, kind):
+    made = end_kind(kind)
+    eventually(lambda: _equal(last_is(scene.copy, made), True), seconds=20)
