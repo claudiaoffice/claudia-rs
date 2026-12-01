@@ -26,7 +26,6 @@ function line(name: string, more: Partial<FontFileCheck> = {}): FontFileCheck {
     italic: false,
     outlines: 'truetype',
     axes: [],
-    embedding: 'editable',
     problem: null,
     may_go_to: ['document', 'server'],
     ...more,
@@ -35,7 +34,7 @@ function line(name: string, more: Partial<FontFileCheck> = {}): FontFileCheck {
 
 const REGULAR = line('SegoeUI.ttf')
 const BOLD = line('SegoeUI-Bold.ttf', { style: 'Bold', weight: 700 })
-const LIGHT = line('SegoeUI-Light.ttf', { style: 'Light', embedding: 'restricted', problem: 'forbids-embedding', may_go_to: [] })
+const LIGHT = line('SegoeUI-Light.ttf', { style: 'Light', problem: 'forbids-embedding', may_go_to: [] })
 const ARIAL = line('Arial.ttf', { family: 'Arial', problem: 'other-family', may_go_to: [] })
 const FULL = line('SegoeUI-Semibold.ttf', { style: 'Semibold', problem: 'document-full', may_go_to: ['server'] })
 /** What a server limits its documents to (it sends them; not the shipped ones, so a hard-coded number shows). */
@@ -70,7 +69,7 @@ describe('the check, one line per file', () => {
     const arial = verdict(ARIAL, 'Segoe UI')
     expect(arial.words).toBe('✗ is Arial, not Segoe UI')
     expect(arial.why).toBe('This line asks for Segoe UI. To use Arial for it, choose Replace… instead; that changes the font of the styles that ask for Segoe UI.')
-    expect(verdict(line('a.ttf', { problem: 'preview-and-print', embedding: 'preview-and-print' }), 'Segoe UI')).toEqual({
+    expect(verdict(line('a.ttf', { problem: 'preview-and-print' }), 'Segoe UI')).toEqual({
       ok: false,
       words: '✗ may only be shown and printed',
       why: 'Its licence allows preview and print only, so neither this document nor the server can use it. Segoe UI stays as it is.',

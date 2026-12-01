@@ -24,8 +24,6 @@ export interface FontFileCheck {
   outlines: 'truetype' | 'cff' | null
   /** Its variation axes (none for a static font): a `wght` axis covers more than one weight. */
   axes: Axis[]
-  /** What its maker allows: `installable`, `editable`, `preview-and-print` or `restricted`. */
-  embedding: string | null
   problem: CheckProblem | null
   /** Where the server says it may go (a file the document has no room for may still go to the server, D1057). */
   may_go_to: Destination[]
@@ -35,7 +33,7 @@ export interface FontFileCheck {
  *  server refuses it as well). */
 export function localCheck(name: string, size: number, limits: KeepLimits): FontFileCheck | null {
   if (size <= limits.font) return null
-  return { sha256: '', name, size, family: null, style: null, weight: null, italic: null, outlines: null, axes: [], embedding: null, problem: 'too-large', may_go_to: [] }
+  return { sha256: '', name, size, family: null, style: null, weight: null, italic: null, outlines: null, axes: [], problem: 'too-large', may_go_to: [] }
 }
 
 /** "Segoe UI · Regular · TrueType · 0.9 MB": what the file is, as far as it could be read. */
