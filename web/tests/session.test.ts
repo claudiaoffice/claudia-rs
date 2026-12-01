@@ -765,6 +765,22 @@ describe('losing the connection', () => {
     expect(session.cell('s1', 1, 1)).toEqual({ t: 'int', v: 40 })
   })
 
+  it('says that the last edit was not saved, and connects again, when the server could not write it (D2013)', async () => {
+    const first = new FakeServer('computes', { welcome: WELCOME })
+    const second = new FakeServer('computes', { welcome: WELCOME })
+    server(first)
+    server(second)
+    const links = [first, second]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    first.drop(4507)
+    expect(session.state.status).toBe('reconnecting')
+    expect(session.state.notice).toMatchObject({ kind: 'warning', text: 'Your last edit was not saved: the server could not write it to its disk. This window connects again.' })
+    await session.settled()
+    expect(session.state.status).toBe('open')
+    expect(second.count('sheets')).toBe(1)
+  })
+
   it('does not retry when the server refused us', async () => {
     const { session, link } = await opened()
     link.drop(4401)

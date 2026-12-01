@@ -239,6 +239,10 @@ export function socketUrl(doc: string, page: { protocol: string; host: string },
   return `${scheme}://${page.host}${where}${encodeURIComponent(doc)}/ws`
 }
 
+/** The close code of a window whose document the server could not write to its disk (D2013): the last edit did not
+ *  happen, and the window connects again (unlike 1013, which is final). */
+export const NOT_SAVED_CLOSE = 4507
+
 /** What a close code of the handshake means for the person. */
 export function closeMessage(code: number): string {
   switch (code) {
@@ -258,6 +262,8 @@ export function closeMessage(code: number): string {
       return t('An editor or owner has to open this document first. This window will open it as soon as one has.')
     case 1013:
       return t('The document is full, or the connection was too slow.')
+    case NOT_SAVED_CLOSE:
+      return t('Your last edit was not saved: the server could not write it to its disk. This window connects again.')
     default:
       return t('The connection to the server was lost.')
   }
