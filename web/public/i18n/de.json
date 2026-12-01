@@ -3269,6 +3269,6 @@
   "▶ here": "▶ hier",
   "▷ go here": "▷ hierher",
   "◆ saved: {label}": "◆ gespeichert: {label}",
-  "✓ may be kept (embedding: {rights})": "✓ darf mitgeführt werden (Einbetten: {rights})",
+  "✓ may be kept": "✓ darf mitgeführt werden",
   "✗ is {other}, not {family}": "✗ ist {other}, nicht {family}"
 }

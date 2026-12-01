@@ -144,6 +144,10 @@ export const screenOnlyWords = (translator: typeof t = t): string => {
   return t('shown on screen; printed in a stand-in until Claudia can print this kind of font')
 }
 
+/** `words` where they start a line or a sentence: the first letter capitalised, so one translated string serves both
+ *  places (owner, 2026-12-01: the CFF words, D1056). */
+export const atStart = (words: string): string => words.replace(/\p{L}/u, (letter) => letter.toLocaleUpperCase())
+
 /** The line under a font shown with CFF files only; `null` for every other row. */
 export function printNote(row: FontRow): string | null {
   return row.screen_only ? screenOnlyWords() : null

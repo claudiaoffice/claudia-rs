@@ -125,8 +125,8 @@ def _one_line_each(world):
         for line in lines.all()
     }
     assert said == {
-        "SegoeUI.ttf": ("Segoe UI · Regular · TrueType · 0.1 MB", "✓ may be kept (embedding: installable)"),
-        "SegoeUI-Bold.ttf": ("Segoe UI · Bold · TrueType · 0.1 MB", "✓ may be kept (embedding: installable)"),
+        "SegoeUI.ttf": ("Segoe UI · Regular · TrueType · 0.1 MB", "✓ may be kept"),
+        "SegoeUI-Bold.ttf": ("Segoe UI · Bold · TrueType · 0.1 MB", "✓ may be kept"),
     }
 
 
@@ -276,7 +276,7 @@ def _check_says(world, said):
 @then(parsers.parse('the check says "may be kept" and "{note}"'))
 def _check_may_keep(world, note):
     dialog = add_dialog(world.actor)
-    assert dialog.locator("[data-testid=add-font-verdict]").inner_text().strip().startswith("✓ may be kept")
+    assert dialog.locator("[data-testid=add-font-verdict]").inner_text().strip() == "✓ may be kept"
     assert dialog.locator(".check .why").inner_text().strip() == note
 
 

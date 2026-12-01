@@ -51,15 +51,15 @@ describe('the check, one line per file', () => {
     expect(fileDescription(line('broken.ttf', { family: null, style: null, outlines: null, problem: 'unreadable', size: 2048 }))).toBe('0.1 MB')
   })
 
-  it('says whether it may be kept, with what its maker allows', () => {
-    expect(verdict(REGULAR, 'Segoe UI')).toEqual({ ok: true, words: '✓ may be kept (embedding: editable)', why: '' })
+  it('says whether it may be kept, in words only (owner, 2026-12-01)', () => {
+    expect(verdict(REGULAR, 'Segoe UI')).toEqual({ ok: true, words: '✓ may be kept', why: '' })
   })
 
   it('accepts a font with CFF outlines and says that print uses a stand-in for it (owner, 2026-11-30)', () => {
     expect(verdict({ ...REGULAR, outlines: 'cff' }, 'Segoe UI')).toEqual({
       ok: true,
-      words: '✓ may be kept (embedding: editable)',
-      why: 'shown on screen; printed in a stand-in until Claudia can print this kind of font',
+      words: '✓ may be kept',
+      why: 'Shown on screen; printed in a stand-in until Claudia can print this kind of font', // a line of its own: capitalised (D1056)
     })
   })
 
