@@ -409,7 +409,9 @@ describe('the print source of a workbook', () => {
   it('[must not break: UX-103] frozen when the preview opens: the cells as they were, her own orientation, no new chart picture (D1761)', async () => {
     const { source, session, charts } = await make()
     source.freeze()
+    layoutCalls.sheets.length = 0
     await source.layOut(assets)
+    const [opened] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
     session.state.sheets[0]!.name = 'Renamed by Ben'
     session.state.revision = 'main:9'
     session.state.entries.push({ revision: 'main:9', author: 'ben' } as never)
@@ -421,6 +423,7 @@ describe('the print source of a workbook', () => {
     const [doc] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
     const sheet = doc.sheets[0] as { name: string; print: { orientation: string } }
     expect(sheet.name).toBe('Budget')
+    expect((doc.sheets[0] as { cells: unknown }).cells).toEqual((opened.sheets[0] as { cells: unknown }).cells)
     expect(sheet.print.orientation).toBe('portrait')
     expect(charts).toHaveBeenCalledTimes(1)
   })
