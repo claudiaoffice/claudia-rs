@@ -42,6 +42,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'edit.row-insert-above': { chord: { key: 'ArrowUp', shift: true, alt: true }, owner: 'page' },
   'edit.row-insert-below': { chord: { key: 'ArrowDown', shift: true, alt: true }, owner: 'page' },
   'edit.search-replace': { chord: { key: 'f', code: 'KeyF', ctrl: true }, owner: 'page' },
+  'edit.select-all-objects': { chord: { key: 'a', code: 'KeyA', ctrl: true }, owner: 'page' },
   'edit.slide-time': { chord: { key: 't', code: 'KeyT', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'edit.text-box': { chord: { key: 'b', code: 'KeyB', ctrl: true, alt: true }, owner: 'page' },
   'edit.undo': { chord: { key: 'z', code: 'KeyZ', ctrl: true }, owner: 'page' },
@@ -570,6 +571,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
           { id: 'edit.rename-slide', label: 'Rename Slide…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.select-all-objects', label: 'Select All Objects', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
       ] },
       { id: 'insert', label: 'Insert', sections: [

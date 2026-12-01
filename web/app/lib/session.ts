@@ -87,7 +87,9 @@ export interface State extends BaseState {
   tabs: TabInfo[]
   /** The slide on show, or `''` while a sheet is. */
   activeSlide: string
-  /** The object selected on the slide on show (an object on a sheet is selected in the grid). */
+  /** The objects selected on the slide on show (an object on a sheet is selected in the grid), and the one of them
+   * when there is exactly one (D1745). */
+  selection: string[]
   selected: string | null
   /** The outlines the server offers for a slide's shapes, and the ones the document has taken in. */
   library: ShapeDef[]
@@ -187,7 +189,7 @@ export class Session extends BaseSession<State> implements SlideHost {
   private readonly slide = new SlideActions({
     state: this.state,
     write: (method, params) => this.write(method, params),
-    lockObject: (id, holder) => this.lockObject(id, holder),
+    lockObjects: (ids, holder) => this.lockObjects(ids, holder),
     changed: (method, params) => this.changed(method, params),
   })
   /** A range like `A1:B5` (or one cell) on the sheet on show, as the part of an imported workbook to blank (D723). */
@@ -212,6 +214,7 @@ export class Session extends BaseSession<State> implements SlideHost {
       activeSheet: '',
       tabs: [],
       activeSlide: '',
+      selection: [],
       selected: null,
       library: [],
       referenced: {},
@@ -299,7 +302,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     s.tabs = tabs
     if (!sheets.some((x) => x.id === s.activeSheet)) s.activeSheet = sheets[0]?.id ?? ''
     if (s.activeSlide && !tabs.some((tab) => tab.id === s.activeSlide)) this.showHolder(tabNear(before, tabs, s.activeSlide) ?? '')
-    if (s.selected && !s.objects[s.selected]) s.selected = null
+    this.slide.forgetGone()
   }
 
   // -- styles and the palette (E9.7, D200, D203): the same methods creates' session has, so that one style menu
@@ -392,8 +395,20 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.slide.select(id)
   }
 
+  selectMany(ids: readonly string[]): Promise<void> {
+    return this.slide.selectMany(ids)
+  }
+
+  toggle(id: string): Promise<void> {
+    return this.slide.toggle(id)
+  }
+
   move(id: string, x: number, y: number): Promise<boolean> {
     return this.slide.move(id, x, y)
+  }
+
+  moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
+    return this.slide.moveMany(moves)
   }
 
   resize(id: string, frame: Frame): Promise<boolean> {

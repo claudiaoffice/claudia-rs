@@ -14,7 +14,7 @@ import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
-import { canTurn, degreesText, moveTurned, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
+import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf } from '~/lib/objects'
 import type { ContextMenuOf } from '~/lib/menus/assemble'
@@ -109,9 +109,15 @@ const px = (units: number) => `${Math.round(units * scale.value * 100) / 100}px`
  * so the slide prints and exports (D123, once that exists) exactly as it is without it. */
 const gridStyle = computed(() => (props.showGrid ? { backgroundSize: `${px(GRID_SIZE)} ${px(GRID_SIZE)}` } : {}))
 
-/** Where an object is on the screen; a frame being dragged replaces the one the server knows. */
+/** Where an object is on the screen; a frame being dragged replaces the one the server knows, and an object of a
+ * selection being dragged as one is drawn where the drag has taken it. */
 function frameOf(o: SlideObject): Frame {
-  return interaction.frameOf(o.id) ?? slideFrame(o)
+  const own = interaction.frameOf(o.id)
+  if (own) return own
+  const f = slideFrame(o)
+  const g = interaction.gesture.value
+  if (!g || g.subject.id !== SELECTION || !g.moved || !state.selection.includes(o.id)) return f
+  return { ...f, x: f.x + g.frame.x - g.subject.frame.x, y: f.y + g.frame.y - g.subject.frame.y }
 }
 /** How far an object is turned on the screen: the turn being tried while the handle or Rotate By… is at work, else its own. */
 function rotationOf(o: SlideObject): number {
@@ -208,10 +214,18 @@ const interaction = useObjectInteraction({
   },
   toUnits: (event) => point(event),
   subject(id) {
+    if (id === SELECTION) {
+      const box = selectionBox()
+      return box ? { id, frame: box, rotation: 0, aspect: null, grid: null } : null
+    }
     const o = slideObject(id)
     return o ? { id, frame: slideFrame(o), rotation: o.rotation, aspect: aspectOf(o), grid: gridOf(o.snap) } : null
   },
   async commit(change) {
+    if (change.kind === 'move' && change.id === SELECTION) {
+      const box = selectionBox()
+      return box ? moveSelectionBy(change.x - box.x, change.y - box.y) : false
+    }
     if (change.kind === 'move') return session.move(change.id, change.x, change.y)
     if (change.kind === 'resize') return session.resize(change.id, change.frame)
     return session.rotateObject(change.id, change.rotation)
@@ -223,6 +237,58 @@ const { rotatePreview } = interaction
 const turnSaid = ref('')
 
 const selected = computed(() => (slideObject(state.selected) ?? null))
+
+// ------------------------------------------------------------------------------ several objects at once (D1745)
+/** The id a drag of the whole selection goes by: no object's id can start with an asterisk. */
+const SELECTION = '*selection'
+/** The objects selected on the slide shown. */
+const chosen = computed(() => state.selection.map((id) => slideObject(id)).filter((o): o is SlideObject => !!o))
+/** The objects selected when there are several (one selected object is `selected`). */
+const several = computed(() => (chosen.value.length > 1 ? chosen.value : []))
+/** The box around the outlines of the selection, which a drag keeps on the slide; `null` with nothing selected. */
+function selectionBox(): Frame | null {
+  return chosen.value.length ? boxAround(chosen.value.map((o) => outlineBox(slideFrame(o), o.rotation))) : null
+}
+/** Move every selected object by the same amount: one step in the history. */
+function moveSelectionBy(dx: number, dy: number): Promise<boolean> {
+  if (dx === 0 && dy === 0) return Promise.resolve(true)
+  return session.moveMany(chosen.value.map((o) => ({ id: o.id, x: o.anchor.x + dx, y: o.anchor.y + dy })))
+}
+/** Select these objects, leaving out what a colleague holds; the person is told what was left out and who holds it. */
+function selectFree(ids: string[]): Promise<void> {
+  const held = new Map(others.value.filter((x) => x.locked).map((x) => [x.id, x.user]))
+  const left = ids.filter((id) => held.has(id))
+  if (left.length) {
+    const said = left.map((id) => t('{name} is held by {user} and is not selected.', { name: nameOf(id), user: held.get(id)! }))
+    session.notice(said.join(' '), 'info')
+  }
+  return session.selectMany(ids.filter((id) => !held.has(id)))
+}
+function nameOf(id: string): string {
+  const o = slideObject(id)
+  return o ? o.name || label(o) : id
+}
+/** Edit ▸ Select All Objects (Ctrl+A): every object of the slide; while words are written, all the words instead. */
+async function selectAll() {
+  if (editing.value) return void document.execCommand('selectAll')
+  await selectFree(objects.value.map((o) => o.id))
+}
+/** A frame drawn on the empty slide, from where the press was to where the pointer is, in slide units. */
+const drawing = ref<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null)
+const drawn = computed<Frame | null>(() => {
+  const d = drawing.value
+  if (!d) return null
+  return { x: Math.min(d.from.x, d.to.x), y: Math.min(d.from.y, d.to.y), w: Math.abs(d.to.x - d.from.x), h: Math.abs(d.to.y - d.from.y) }
+})
+/** The frame is let go: what lies wholly inside it is selected; a press that did not travel selects nothing. */
+async function finishDrawing() {
+  const frame = drawn.value
+  drawing.value = null
+  if (!frame || (frame.w * scale.value < DRAW_THRESHOLD && frame.h * scale.value < DRAW_THRESHOLD)) return session.select(null)
+  await selectFree(objects.value.filter((o) => liesWithin(outlineBox(slideFrame(o), o.rotation), frame)).map((o) => o.id))
+}
+/** Screen pixels a press on the empty slide travels before it draws a frame. */
+const DRAW_THRESHOLD = 4
 const selectedFrame = computed(() => (selected.value ? frameOf(selected.value) : null))
 /** An image always keeps its own proportions, the same way a shape with a fixed `aspect` does (the server
  * refuses a `resize_object` that would not keep it, `claudia_creates._check_visual`). */
@@ -270,6 +336,8 @@ async function onObjectDown(event: PointerEvent, o: SlideObject) {
   target.setPointerCapture(event.pointerId)
   await commitEdit()
   area.value?.focus({ preventScroll: true })
+  if (event.shiftKey) return void session.toggle(o.id) // Shift and a press: one more, or one less (D1745)
+  if (state.selection.length > 1 && state.selection.includes(o.id)) return void interaction.begin(SELECTION, 'move', event)
   interaction.begin(o.id, 'move', event)
   session.select(o.id)
 }
@@ -283,11 +351,13 @@ function onHandleDown(event: PointerEvent, handle: Handle) {
 }
 
 function onPointerMove(event: PointerEvent) {
+  if (drawing.value) drawing.value.to = point(event)
   interaction.move(event)
 }
 
 /** The release: one change (a move, a resize or a turn) is sent, and what was tried stays on screen until the answer is in. */
 async function onPointerUp() {
+  if (drawing.value) return finishDrawing()
   const change = await interaction.release()
   if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(change.rotation) })
 }
@@ -355,12 +425,15 @@ function cancelRotateBy() {
   area.value?.focus({ preventScroll: true })
 }
 
-/** A press on the slide itself, not on an object: nothing is selected any more. */
+/** A press on the slide itself, not on an object: a frame is drawn from there (D1745); let go where it began, nothing is
+ * selected any more. */
 async function onSlideDown(event: PointerEvent) {
   if (event.button !== 0) return
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  const from = point(event)
+  drawing.value = { from, to: from }
   await commitEdit()
   area.value?.focus({ preventScroll: true })
-  session.select(null)
 }
 
 // ------------------------------------------------------------------------------ right-click context menu
@@ -374,14 +447,17 @@ const contextItems = computed<MenuItem[]>(() => {
   if (!at.id) return props.menuOf('slide', { 'format.describe': { run: () => void nameDialog.open(state.activeSlide) } })
   const o = slideObject(at.id) ?? null
   if (!o) return []
+  // the menu of an object of a selection of several acts on all of them, where it acts at all (D1745)
+  const all = several.value.length && state.selection.includes(o.id) ? [...state.selection] : null
+  const oneOnly = () => (all ? t('Select one object for this.') : null)
   return props.menuOf('object', {
-    'format.describe': { run: () => openDescribe(o.id) },
-    'edit.edit-text': { run: () => void beginEdit(o.id) },
-    'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }) },
+    'format.describe': { run: () => openDescribe(o.id), notNow: oneOnly },
+    'edit.edit-text': { run: () => void beginEdit(o.id), notNow: oneOnly },
+    'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }), notNow: oneOnly },
     'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
-    'format.bring-to-front': { run: () => void session.restackObject(o.id, 0) },
-    'format.send-to-back': { run: () => void sendToBack(o.id) },
-    'edit.delete': { run: () => void session.removeObject(o.id) },
+    'format.bring-to-front': { run: () => void (all ? session.restackObjects(all, 'front') : session.restackObject(o.id, 0)) },
+    'format.send-to-back': { run: () => void (all ? session.restackObjects(all, 'back') : sendToBack(o.id)) },
+    'edit.delete': { run: () => void (all ? session.removeObjects(all) : session.removeObject(o.id)) },
     // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the canvas does
     'edit.cut': { run: () => void clip.cut(), notNow: () => pictureOnly(o.kind) },
     'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
@@ -474,7 +550,7 @@ function onObjectContext(event: MouseEvent, o: SlideObject) {
   if (event.shiftKey || editing.value?.id === o.id) return
   event.preventDefault()
   event.stopPropagation()
-  session.select(o.id)
+  if (!(several.value.length && state.selection.includes(o.id))) session.select(o.id) // a press on the selection keeps it
   contextMenu.value = { x: event.clientX, y: event.clientY, id: o.id }
 }
 /** A right press on the slide away from any object: the slide's own menu, as its tab's (D1619). */
@@ -559,6 +635,7 @@ async function onKey(event: KeyboardEvent) {
     if (cancelTurn()) return
     return void session.select(null)
   }
+  if (several.value.length) return onKeySeveral(event)
   if (!o) return
   if (event.key === 'Enter' || event.key === 'F2') {
     event.preventDefault()
@@ -579,7 +656,24 @@ async function onKey(event: KeyboardEvent) {
   }
 }
 
-defineExpose({ describeSlide: () => void nameDialog.open(state.activeSlide), paste: () => clip.paste(), focus: () => area.value?.focus(), beginEdit, openStyleMenu, openDescribe, quarter, openRotateBy, referencePlace })
+/** Delete and the arrows for a selection of several: one step each, the selection kept on the slide as a whole. */
+async function onKeySeveral(event: KeyboardEvent) {
+  if (readonly.value) return
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    event.preventDefault()
+    return void session.removeObjects(state.selection)
+  }
+  const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+  const arrow = arrows[event.key]
+  const box = selectionBox()
+  if (!arrow || !box) return
+  event.preventDefault()
+  const step = event.shiftKey ? NUDGE_FINE : NUDGE
+  const to = moveFrame(box, arrow[0] * step, arrow[1] * step)
+  await moveSelectionBy(to.x - box.x, to.y - box.y)
+}
+
+defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.activeSlide), paste: () => clip.paste(), focus: () => area.value?.focus(), beginEdit, openStyleMenu, openDescribe, quarter, openRotateBy, referencePlace })
 
 </script>
 
@@ -609,7 +703,7 @@ defineExpose({ describeSlide: () => void nameDialog.open(state.activeSlide), pas
         v-for="o in objects"
         :key="o.id"
         class="obj"
-        :class="[o.kind, { selected: o.id === state.selected, empty: wordsOf(o) === '' && !o.paragraph?.generated }, replayClass(o.id)]"
+        :class="[o.kind, { selected: state.selection.includes(o.id), empty: wordsOf(o) === '' && !o.paragraph?.generated }, replayClass(o.id)]"
         :style="boxStyle(o)"
         :data-id="o.id"
         :data-thing="o.id"
@@ -669,6 +763,12 @@ defineExpose({ describeSlide: () => void nameDialog.open(state.activeSlide), pas
       <div v-if="selected && selectedFrame" class="mine" :style="{ left: px(selectedFrame.x), top: px(selectedFrame.y), width: px(selectedFrame.w), height: px(selectedFrame.h), ...turnCss(selectedTurn) }">
         <ObjectFrame :handles="handles" :turnable="turnable" :turn="selectedTurn" :turning="interaction.turningNow(selected.id)" :below="handleBelow" @handle="onHandleDown" @turn-down="onTurnDown" @turn-key="onTurnKey" />
       </div>
+      <!-- several selected: each its frame, without handles to scale or turn (D1745) -->
+      <div v-for="o in several" :key="`several:${o.id}`" class="mine several" data-testid="selected-frame" :style="boxStyle(o)">
+        <ObjectFrame :handles="[]" :turnable="false" :turn="rotationOf(o)" :turning="false" :below="false" />
+      </div>
+      <!-- the frame being drawn on the empty slide -->
+      <div v-if="drawn" class="drawn" aria-hidden="true" :style="{ left: px(drawn.x), top: px(drawn.y), width: px(drawn.w), height: px(drawn.h) }" />
     </div>
 
     <p class="sr" role="status" aria-live="polite">{{ turnSaid }}</p>
@@ -765,6 +865,12 @@ defineExpose({ describeSlide: () => void nameDialog.open(state.activeSlide), pas
 .mine {
   position: absolute;
   outline: 2px solid var(--iris);
+  pointer-events: none;
+}
+.drawn {
+  position: absolute;
+  outline: 1px dashed var(--iris);
+  background: color-mix(in srgb, var(--iris) 8%, transparent);
   pointer-events: none;
 }
 .sr {

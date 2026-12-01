@@ -103,7 +103,10 @@ function server(link: FakeServer, objects: any[] = []) {
     describe_object: () => ({ revision: 'main:2' }),
     rotate_object: () => ({ revision: 'main:2' }),
     restack_object: () => ({ revision: 'main:2' }),
+    restack_objects: () => ({ revision: 'main:2' }),
     remove_object: () => ({ revision: 'main:2' }),
+    remove_objects: () => ({ revision: 'main:2' }),
+    move_objects: () => ({ revision: 'main:2' }),
     add_slide: () => ({ slide: 's2', revision: 'main:2' }),
     lock: () => ({}),
     unlock: () => ({}),
@@ -397,6 +400,48 @@ describe('making changes', () => {
     const { session, state } = await opened()
     expect(await session.addSlide()).toBe('s2')
     expect(state.activeSlide).toBe('s2')
+  })
+})
+
+describe('several objects at once (E10.34, D1745)', () => {
+  it('holds every object chosen, as one hold, and only one of them is "the" selected object', async () => {
+    const { link, session, state } = await opened([text('a'), text('b'), text('c')])
+    await session.select('a')
+    expect(state.selected).toBe('a')
+    await session.toggle('c')
+    expect(state.selection).toEqual(['a', 'c'])
+    expect(state.selected).toBeNull()
+    expect(link.last('lock').regions).toEqual([{ kind: 'objects', holder: 's1', ids: ['a', 'c'] }])
+    await session.toggle('a')
+    expect(state.selection).toEqual(['c'])
+    expect(state.selected).toBe('c')
+  })
+  it('chooses several at once, and nothing when a colleague holds one of them', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    await session.selectMany(['a', 'b'])
+    expect(state.selection).toEqual(['a', 'b'])
+    link.handlers.lock = () => {
+      throw new ProtocolError('locked', 'ben is working on that')
+    }
+    await session.selectMany(['b'])
+    expect(state.selection).toEqual([])
+    expect(state.notice?.text).toBe('ben is working on that')
+  })
+  it('lets go of an object of the selection that somebody removed, and keeps the rest', async () => {
+    const { link, session, state } = await opened([text('a'), text('b'), text('c')])
+    await session.selectMany(['a', 'b'])
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [], removed: ['a'], order: ['b', 'c'] })
+    await vi.waitFor(() => expect(state.selection).toEqual(['b']))
+    expect(state.selected).toBe('b')
+  })
+  it('moves, removes and arranges the selection, each as one request', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    expect(await session.moveMany([{ id: 'a', x: 10, y: 20 }, { id: 'b', x: 30, y: 40 }])).toBe(true)
+    expect(link.last('move_objects')).toEqual({ moves: [{ id: 'a', x: 10, y: 20 }, { id: 'b', x: 30, y: 40 }], base: 'main:0' })
+    expect(await session.removeObjects(['a', 'b'])).toBe(true)
+    expect(link.last('remove_objects')).toEqual({ ids: ['a', 'b'], base: 'main:0' })
+    expect(await session.restackObjects(['a', 'b'], 'back')).toBe(true)
+    expect(link.last('restack_objects')).toEqual({ ids: ['a', 'b'], to: 'back', base: 'main:0' })
   })
 })
 

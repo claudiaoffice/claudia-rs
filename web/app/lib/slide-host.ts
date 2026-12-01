@@ -28,7 +28,9 @@ export interface ShapeDef {
 export interface SlideHostState extends BaseState {
   /** The slide on screen (`''`: none). */
   activeSlide: string
-  /** The object selected on it, or `null`. */
+  /** The objects selected on it, in the order they were chosen (D1745); empty: nothing. */
+  selection: string[]
+  /** The one object selected, or `null`: nothing, or several (only `SlideActions` sets it, with `selection`). */
   selected: string | null
   /** The objects of the document by id; the canvas draws those of the slide on screen (`slideObjects`). */
   objects: Record<string, VisualObject<Anchor>>
@@ -54,11 +56,14 @@ export interface SlideHost
   extends Pick<
     BaseSession<SlideHostState>,
     | 'tellLookOnly'
+    | 'notice'
     | 'readOnly'
     | 'rotateObject'
     | 'restackObject'
+    | 'restackObjects'
     | 'stackPlace'
     | 'removeObject'
+    | 'removeObjects'
     | 'clearBack'
     | 'writeWords'
     | 'setContainerSource'
@@ -78,7 +83,13 @@ export interface SlideHost
   selectedByOthers(slide: string): Other[]
   /** Select an object on the slide on screen (`null`: nothing), shown to the others and held. */
   select(id: string | null): Promise<void>
+  /** Select these objects of the slide on screen, held as one (D1745); `[]`: nothing. */
+  selectMany(ids: readonly string[]): Promise<void>
+  /** Add an object to the selection, or take it out if it is in it (Shift and a press, D1745). */
+  toggle(id: string): Promise<void>
   move(id: string, x: number, y: number): Promise<boolean>
+  /** Move several objects as one step in the history (D1745). */
+  moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean>
   resize(id: string, frame: Frame): Promise<boolean>
   /** Put a picture on the slide on screen, in `frame`; its id, or `null` after telling why not. */
   addImage(picture: PictureImport, frame: Frame): Promise<string | null>
@@ -100,10 +111,15 @@ export function isOnSlide(object: VisualObject<Anchor> | undefined): object is S
 
 /** What a session lends its slide actions: where it keeps the slide shown and the selection, and its own requests. */
 export interface SlidePort {
-  readonly state: { activeSlide: string; selected: string | null; objects: Record<string, VisualObject<Anchor>> }
+  readonly state: {
+    activeSlide: string
+    selection: string[]
+    selected: string | null
+    objects: Record<string, VisualObject<Anchor>>
+  }
   write(method: string, params: Record<string, unknown>): Promise<WireData | false>
-  /** lock the object selected, or unlock (`null`); false when a colleague has it locked (`BaseSession.lockObject`) */
-  lockObject(id: string | null, holder?: string): Promise<boolean>
+  /** lock the objects selected, or unlock (`[]`); false when a colleague holds one (`BaseSession.lockObjects`) */
+  lockObjects(ids: readonly string[], holder?: string): Promise<boolean>
   /** `write`, for a change whose answer nobody needs: did it happen? */
   changed(method: string, params: Record<string, unknown>): Promise<boolean>
 }
@@ -122,22 +138,53 @@ export class SlideActions {
   }
 
   async select(id: string | null): Promise<void> {
-    const s = this.port.state
-    if (id === s.selected) return
-    s.selected = id
-    const locked = await this.port.lockObject(id, id === null ? undefined : (s.objects[id]?.anchor.holder ?? s.activeSlide))
-    if (!locked && s.selected === id) s.selected = null
+    return this.selectMany(id === null ? [] : [id])
   }
 
-  /** The selected object went (somebody removed it): it is let go of. */
+  /** Select these objects, held as one; a colleague who holds one of them first keeps it, and then none is selected. */
+  async selectMany(ids: readonly string[]): Promise<void> {
+    const s = this.port.state
+    const chosen = [...new Set(ids)]
+    if (sameIds(chosen, s.selection)) return
+    this.choose(chosen)
+    const locked = await this.port.lockObjects(chosen, chosen.length === 0 ? undefined : s.activeSlide)
+    if (!locked && sameIds(s.selection, chosen)) this.choose([])
+  }
+
+  async toggle(id: string): Promise<void> {
+    const now = this.port.state.selection
+    return this.selectMany(now.includes(id) ? now.filter((x) => x !== id) : [...now, id])
+  }
+
+  /** Objects of the selection went (somebody removed them): they are let go of, the rest stays held. */
   async gone(removed: readonly string[]): Promise<void> {
-    if (!removed.includes(this.port.state.selected ?? '')) return
-    this.port.state.selected = null
-    await this.port.lockObject(null)
+    const now = this.port.state.selection
+    const left = now.filter((id) => !removed.includes(id))
+    if (left.length === now.length) return
+    this.choose(left)
+    await this.port.lockObjects(left)
+  }
+
+  /** After loading again: what is no longer there is no longer selected (the server let go of every hold already). */
+  forgetGone(): void {
+    const s = this.port.state
+    const left = s.selection.filter((id) => s.objects[id])
+    if (left.length !== s.selection.length) this.choose(left)
+  }
+
+  /** The selection, and the one selected object it means (`null` for none or several): the only place both are set. */
+  private choose(ids: string[]): void {
+    const s = this.port.state
+    s.selection = ids
+    s.selected = ids.length === 1 ? ids[0]! : null
   }
 
   async move(id: string, x: number, y: number): Promise<boolean> {
     return this.port.changed('move_object', { id, x, y })
+  }
+
+  async moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
+    return this.port.changed('move_objects', { moves: moves.map(({ id, x, y }) => ({ id, x, y })) })
   }
 
   async resize(id: string, frame: Frame): Promise<boolean> {
@@ -152,4 +199,9 @@ export class SlideActions {
     await this.select(done.object)
     return done.object
   }
+}
+
+/** The same ids in the same order. */
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i])
 }

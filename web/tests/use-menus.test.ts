@@ -30,15 +30,17 @@ describe("what is true now", () => {
       randomNumbers: false,
       backPlace: false,
       slides: 0,
+      objectsHere: 0,
     });
   });
 
-  it("takes what the app adds: references, random numbers, slides, the desktop app, the way back", () => {
+  it("takes what the app adds: references, random numbers, slides, objects here, the desktop app, the way back", () => {
     const facts = windowFacts(state({ wayBack: { at: 1 } }), {
       selection: [],
       references: true,
       randomNumbers: true,
       slides: 3,
+      objectsHere: 2,
       desktop: true,
     });
     expect(facts.client).toBe("desktop");
@@ -47,6 +49,7 @@ describe("what is true now", () => {
       randomNumbers: true,
       backPlace: true,
       slides: 3,
+      objectsHere: 2,
     });
   });
 

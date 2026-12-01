@@ -728,17 +728,28 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    * the slide, sheet or paragraph the object is on, for an object this session has not been told of yet.
    */
   async lockObject(id: string | null, holder?: string): Promise<boolean> {
-    if (id === null) {
+    return this.lockObjects(id === null ? [] : [id], holder)
+  }
+
+  /** Lock several objects as one hold (D1745): one region for the objects of each holder. `[]` lets go, as
+   * `lockObject(null)` does. False when a colleague holds one of them (the person was told why), and then none is
+   * held. */
+  async lockObjects(ids: readonly string[], holder?: string): Promise<boolean> {
+    if (ids.length === 0) {
       await this.releaseRegions()
       const resting = this.restingRegions()
       await this.showRegions(JSON.stringify(resting), resting)
       return true
     }
-    const on = holder ?? this.state.objects[id]?.anchor.holder
-    if (on === undefined) return false
-    const regions: Region[] = [{ kind: 'objects', holder: on, ids: [id] }]
+    const byHolder = new Map<string, string[]>()
+    for (const id of ids) {
+      const on = holder ?? this.state.objects[id]?.anchor.holder
+      if (on === undefined) return false
+      byHolder.set(on, [...(byHolder.get(on) ?? []), id])
+    }
+    const regions: Region[] = [...byHolder].map(([on, held]) => ({ kind: 'objects', holder: on, ids: held }))
     if (!this.readOnly) return this.holdRegions(regions)
-    await this.showRegions(`select ${id}`, regions)
+    await this.showRegions(`select ${ids.join(' ')}`, regions)
     return true
   }
 
@@ -1234,6 +1245,17 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
 
   async removeObject(id: string): Promise<boolean> {
     return this.changed('remove_object', { id })
+  }
+
+  /** Take several objects away as one step in the history (D1745); undo brings each back in its place. */
+  async removeObjects(ids: readonly string[]): Promise<boolean> {
+    return this.changed('remove_objects', { ids: [...ids] })
+  }
+
+  /** Bring several objects to the front of their stack or send them to the back, in the order they lie in among
+   * themselves (D1745): one step, none when they lie there already. */
+  async restackObjects(ids: readonly string[], to: 'front' | 'back'): Promise<boolean> {
+    return this.changed('restack_objects', { ids: [...ids], to })
   }
 
   /** Change a style for everything that has it — and for the styles based on it, where they say nothing (D73). */

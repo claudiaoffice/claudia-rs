@@ -45,6 +45,8 @@ export interface SlideState extends BaseState {
   times: Record<string, number>
   /** What a style property means and where a style can go: the server's `style_model` (D303, D304). */
   styleModel: StyleModel | null
+  /** The objects selected, and the one of them when there is exactly one (D1745). */
+  selection: string[]
   selected: string | null
   /** How the presentation is printed (D917): layout and page; `null` for a server that does not know printing. */
   printSetup: PrintSetupData | null
@@ -65,7 +67,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   private readonly slide = new SlideActions({
     state: this.state,
     write: (method, params) => this.write(method, params),
-    lockObject: (id, holder) => this.lockObject(id, holder),
+    lockObjects: (ids, holder) => this.lockObjects(ids, holder),
     changed: (method, params) => this.changed(method, params),
   })
 
@@ -77,6 +79,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       notes: {},
       times: {},
       styleModel: null,
+      selection: [],
       selected: null,
       printSetup: null,
       lists: [],
@@ -139,7 +142,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     s.palette = palette
     s.styleModel = styleModel
     if (!slides.some((x) => x.id === s.activeSlide)) s.activeSlide = slides[0]?.id ?? ''
-    if (s.selected && !s.objects[s.selected]) s.selected = null
+    this.slide.forgetGone()
   }
 
   // -- references in the chat (E5.20, D551)
@@ -465,6 +468,10 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return this.slide.move(id, x, y)
   }
 
+  moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
+    return this.slide.moveMany(moves)
+  }
+
   resize(id: string, frame: Frame): Promise<boolean> {
     return this.slide.resize(id, frame)
   }
@@ -493,5 +500,13 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   /** Select an object (null: nothing). Selecting holds it; a colleague who holds it first keeps it. */
   select(id: string | null): Promise<void> {
     return this.slide.select(id)
+  }
+
+  selectMany(ids: readonly string[]): Promise<void> {
+    return this.slide.selectMany(ids)
+  }
+
+  toggle(id: string): Promise<void> {
+    return this.slide.toggle(id)
   }
 }

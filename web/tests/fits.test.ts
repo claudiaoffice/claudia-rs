@@ -31,7 +31,7 @@ function facts(over: Partial<Facts> = {}): Facts {
     client: 'web',
     ai: true,
     tools: new Set(['latex', 'mermaid', 'typst']),
-    document: { undo: false, redo: false, references: false, randomNumbers: false, backPlace: false, slides: 1 },
+    document: { undo: false, redo: false, references: false, randomNumbers: false, backPlace: false, slides: 1, objectsHere: 0 },
     selection: [],
     ...over,
   }
@@ -101,6 +101,20 @@ describe('judging an entry', () => {
     expect(verdict(rule, { selection: [turning, chart] }).enabled).toBe(false)
   })
 
+  it('turns, writes in and releases from the grid one object only: several are grouped first (D1745)', () => {
+    const words: Thing = { ...turning, holdsText: true, onGrid: true }
+    for (const rule of ['selection: an object that can turn', 'selection: an object that holds text', 'selection: an object on the grid']) {
+      expect(verdict(rule, { selection: [words] }).enabled).toBe(true)
+      expect(verdict(rule, { selection: [words, words] }).enabled).toBe(false)
+    }
+    expect(verdict('selection: an object that can turn', { selection: [turning, turning] }).why).toBe('Select one object that can turn first.')
+  })
+
+  it('arranges several objects together (D1745)', () => {
+    const notInFront: Thing = { ...turning, front: false, back: true }
+    expect(verdict('selection: an object with something in front of it', { selection: [notInFront, notInFront] }).enabled).toBe(true)
+  })
+
   it('offers Bring to front only for what has something in front of it, Send to back for what has something behind it (D1600, D1741)', () => {
     const front: Thing = { ...turning, front: true, back: false }
     const middle: Thing = { ...turning, front: false, back: false }
@@ -142,11 +156,13 @@ describe('judging an entry', () => {
   })
 
   it('reads the document: undo, redo, references, random numbers, a place to go back to, slides', () => {
-    const doc = { undo: true, redo: false, references: true, randomNumbers: false, backPlace: true, slides: 2 }
+    const doc = { undo: true, redo: false, references: true, randomNumbers: false, backPlace: true, slides: 2, objectsHere: 3 }
     expect(verdict('document: something to undo', { document: doc }).enabled).toBe(true)
     expect(verdict('document: something to redo', { document: doc }).enabled).toBe(false)
     expect(verdict('document: has something to refer to · document: a place to go back to', { document: doc }).enabled).toBe(true)
     expect(verdict('document: has more than one slide', { document: { ...doc, slides: 1 } }).enabled).toBe(false)
+    expect(verdict('document: has objects here', { document: doc }).enabled).toBe(true)
+    expect(verdict('document: has objects here', { document: { ...doc, objectsHere: 0 } }).why).toBe('There are no objects here.')
   })
 })
 

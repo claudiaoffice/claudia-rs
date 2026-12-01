@@ -26,6 +26,12 @@ function each(facts: Facts, fits: (thing: Thing) => boolean): boolean {
   return facts.selection.length > 0 && facts.selection.every(fits)
 }
 
+/** Exactly one thing is selected, and it fits: "an object …" in a rule is one object. Several objects are turned or
+ * written in as a group (D1745); Arrange's two rules take several (`each`). */
+function one(facts: Facts, fits: (thing: Thing) => boolean): boolean {
+  return facts.selection.length === 1 && fits(facts.selection[0]!)
+}
+
 const LIST: readonly Condition[] = [
   { words: 'role: anyone', reason: 'role', holds: () => true, why: lookOnlyWords, plain: (t) => t('everyone') },
   {
@@ -96,6 +102,13 @@ const LIST: readonly Condition[] = [
     plain: (t) => t('when there is more than one slide'),
   },
   {
+    words: 'document: has objects here',
+    reason: 'document',
+    holds: (f) => f.document.objectsHere > 0,
+    why: (t) => t('There are no objects here.'),
+    plain: (t) => t('when there are objects here'),
+  },
+  {
     words: 'selection: something',
     reason: 'selection',
     holds: (f) => each(f, (x) => x.kind !== 'text' || x.range),
@@ -148,15 +161,15 @@ const LIST: readonly Condition[] = [
   {
     words: 'selection: an object that holds text',
     reason: 'selection',
-    holds: (f) => each(f, (x) => x.kind === 'object' && x.holdsText),
-    why: (t) => t('Select an object with words in it first.'),
+    holds: (f) => one(f, (x) => x.kind === 'object' && x.holdsText),
+    why: (t) => t('Select one object with words in it first.'),
     plain: (t) => t('when an object with words is selected'),
   },
   {
     words: 'selection: an object that can turn',
     reason: 'selection',
-    holds: (f) => each(f, (x) => x.kind === 'object' && x.canTurn),
-    why: (t) => t('Select an object that can turn first.'),
+    holds: (f) => one(f, (x) => x.kind === 'object' && x.canTurn),
+    why: (t) => t('Select one object that can turn first.'),
     plain: (t) => t('when an object that can turn is selected'),
   },
   {
@@ -176,8 +189,8 @@ const LIST: readonly Condition[] = [
   {
     words: 'selection: an object on the grid',
     reason: 'selection',
-    holds: (f) => each(f, (x) => x.kind === 'object' && x.onGrid),
-    why: (t) => t('Select an object on the grid first.'),
+    holds: (f) => one(f, (x) => x.kind === 'object' && x.onGrid),
+    why: (t) => t('Select one object on the grid first.'),
     plain: (t) => t('when an object on the grid is selected'),
   },
 ]

@@ -31,6 +31,8 @@ export interface Facts {
     /** A place a reference in the chat took you from, to go back to (View ▸ Back Where I Was). */
     backPlace: boolean
     slides: number
+    /** Objects where I am: on the slide shown (D1745). */
+    objectsHere: number
   }
   /** Everything selected; several things fit only when each fits (D1601). */
   selection: readonly Thing[]
