@@ -199,6 +199,17 @@ describe('the workbook as the layout library reads it', () => {
     expect(printedIds(session, ask('workbook'))).toEqual([shown('s1'), shown('s2')])
   })
 
+  it('[must not break: CODE-138] prints what was typed since the sheet was loaded, also outside what the sheet held then', async () => {
+    // The key risk of CODE-138: cells typed into a new sheet (which held nothing when it was loaded) do not print.
+    const { session, link } = await opened()
+    link.push('cells', { sheet: 's2', positions: [[2, 1]], cells: [[2, 1, { t: 'text', v: 'Typed' }]] })
+    const doc = sheetDocument(session, ask('sheet', shown('s2')))
+    expect(JSON.stringify(doc.sheets[0])).toContain('Typed')
+    // a cell taken away does not make the sheet smaller here: the next load of the sheets says how big it is
+    link.push('cells', { sheet: 's2', positions: [[2, 1]], cells: [[2, 1, null]] })
+    expect(session.state.sheets.find((x) => x.id === 's2')).toMatchObject({ rows: 3, cols: 2 })
+  })
+
   it('shows cells the way the grid does: through their number formats, aligned, in the colour the format asks for', async () => {
     const { session } = await opened()
     await loadForPrint(session, ask('sheet'))

@@ -584,9 +584,15 @@ export class Session extends BaseSession<State> implements SlideHost {
     switch (name) {
       case 'cells': {
         const map = (s.cells[data.sheet] ??= new Map())
+        const info = s.sheets.find((sheet) => sheet.id === data.sheet)
         for (const [r, c, content] of data.cells as [number, number, Content][]) {
           if (content === null) map.delete(key(r, c))
-          else map.set(key(r, c), content)
+          else {
+            map.set(key(r, c), content)
+            // CODE-138: the sheet holds this cell now; what prints it reads the sheet's size. It only grows here: the
+            // next load of the sheets says how big it is when cells were taken away.
+            if (info) Object.assign(info, { rows: Math.max(info.rows, r + 1), cols: Math.max(info.cols, c + 1) })
+          }
         }
         this.refollow()
         if (s.pivots.length) this.track(this.reloadPivots()) // the source it reads, or the cells it fills, may be these
