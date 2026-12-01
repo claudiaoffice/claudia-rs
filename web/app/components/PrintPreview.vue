@@ -276,7 +276,8 @@ async function print() {
 
 // Ctrl+P is File ▸ Print…'s key (the definition's): it opens this preview and, once open, prints.
 function onKey(event: KeyboardEvent) {
-  if (event.key === 'Escape' && !customOpen.value) {
+  // UX-105: an open menu (the bar's or a context menu) takes its Escape first; the next one closes the preview
+  if (event.key === 'Escape' && !customOpen.value && !document.querySelector('[role=menu]')) {
     event.preventDefault()
     emit('close')
   }

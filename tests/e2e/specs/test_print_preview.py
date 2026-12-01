@@ -85,8 +85,7 @@ def page_signature(person: Person) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ the menu bar
-# A menu's lines: `(off)` after a greyed entry; separators are left out. A menu is closed by its title again: Esc
-# would close the preview as well (UX-105).
+# A menu's lines: `(off)` after a greyed entry; separators are left out. A menu is closed by its title again.
 LINES = """els => els.filter(li => !li.classList.contains('sep'))
   .map(li => li.querySelector('.label').textContent.trim() + (li.querySelector('button').disabled ? ' (off)' : ''))"""
 
@@ -173,6 +172,31 @@ def _choose_print(world):
 @then("the pages go to print")
 def _printed(world):
     eventually(lambda: _assert(world.ann.page.evaluate("window.__printed.length") == 1, "no PDF went to print"))
+
+
+@when("I open the Insert menu and press Escape")
+def _insert_then_escape(world):
+    page = world.ann.page
+    page.click('.menus .title:text-is("Insert")')
+    page.wait_for_selector(".menus .drop")
+    page.keyboard.press("Escape")
+
+
+@then("no menu is open and the preview is still open")
+def _menu_closed_preview_open(world):
+    page = world.ann.page
+    page.wait_for_selector(".menus .drop", state="detached")
+    assert page.locator(PREVIEW).count() == 1, "the preview closed with the menu"
+
+
+@when("I press Escape again")
+def _escape_again(world):
+    world.ann.page.keyboard.press("Escape")
+
+
+@then("the preview is closed")
+def _preview_closed(world):
+    world.ann.page.wait_for_selector(PREVIEW, state="detached")
 
 
 # ------------------------------------------------------------------------------------------------ other ways in
