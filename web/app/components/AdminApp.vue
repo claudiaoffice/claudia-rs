@@ -7,6 +7,7 @@ import { adminApi, AdminApiError, adminScreen, hasNoAdministrator } from '~/lib/
 import { useAdminSession } from '~/lib/admin-session'
 import { friendlyLabel } from '~/lib/connection'
 import { defaultLabel, upsert } from '~/lib/server-bookmarks'
+import { nameNotice } from '~/lib/server-name'
 import { forgetSetupCode } from '~/lib/setup-code'
 import { createShellBridge } from '~/lib/shell-bridge'
 import { useI18n } from '~/lib/i18n'
@@ -36,14 +37,35 @@ const label = ref(friendlyLabel(origin, host))
 const active = ref<'ai' | 'typeset' | 'fonts' | 'security' | 'access'>(location.hash === '#fonts' ? 'fonts' : 'ai')
 const session = useAdminSession()
 const screen = computed(() => adminScreen(noAdministrator.value, session.name.value))
+/** The server's own name (D1060): `undefined` until the settings say, so that nothing is asked before they do. */
+const serverName = ref<string | null | undefined>(undefined)
 // Once somebody is signed in, the server has an administrator: signing out later asks who signs in, rather than
-// offering to become the first one again.
-watch(session.name, (name) => {
-  if (name) {
-    noAdministrator.value = false
-    forgetSetupCode() // an administrator exists: the code is spent
+// offering to become the first one again. The settings then say whether the server has a name of its own.
+watch(session.name, async (name) => {
+  if (!name) return
+  noAdministrator.value = false
+  forgetSetupCode() // an administrator exists: the code is spent
+  try {
+    serverName.value = (await adminApi.getSettings(session.token.value!)).name
+  } catch {
+    // the pages say for themselves when the server cannot be reached
   }
 })
+
+/** The first administrator's name, as `/api/admin/status` said it: with the server's own name, what its label is made of. */
+let administrator: string | null = null
+
+/** Bookmark this server under the label made from what it says of itself (D168, D1060), unless a person renamed it,
+ *  and show that label: on arriving, and again once an administrator names the server here. */
+function relabel(name: string | null) {
+  upsert(origin, defaultLabel(origin, { administrator, name }))
+  label.value = friendlyLabel(origin, host)
+}
+
+function named(name: string | null) {
+  serverName.value = name
+  relabel(name)
+}
 
 function taken() {
   noAdministrator.value = false
@@ -64,8 +86,8 @@ onMounted(async () => {
     setupCode.value = status.setup_code === true
     // Reaching the settings pages directly (not through the Open dialog) is a fine way to arrive here, so this
     // bookmarks the server too — same default-label rule as OpenDialog.vue's own `loadServer`.
-    upsert(origin, defaultLabel(origin, status.administrator))
-    label.value = friendlyLabel(origin, host)
+    administrator = status.administrator
+    relabel(status.name ?? null)
     if (!noAdministrator.value) await session.refresh()
   } catch (e) {
     loadError.value = e instanceof AdminApiError ? e.message : t('Could not reach this server.')
@@ -85,12 +107,12 @@ function close() {
     <template v-else-if="!loading">
       <FirstAdminSetup v-if="screen === 'setup'" :host="host" :exposed="exposed" :setup-code="setupCode" :session="session" @taken="taken" />
       <AdminLogin v-else-if="screen === 'sign-in'" :label="label" :notice="notice" :session="session" @close="close" />
-      <AdminShell v-else-if="session.name.value" :label="label" :host="host" :signed-in-as="session.name.value" :active="active" @navigate="active = $event" @sign-out="session.logout()" @close="close">
+      <AdminShell v-else-if="session.name.value" :label="label" :host="host" :signed-in-as="session.name.value" :active="active" :name-notice="serverName === undefined ? null : nameNotice(serverName)" @navigate="active = $event" @sign-out="session.logout()" @close="close">
         <AdminAi v-if="active === 'ai'" :token="session.token.value!" />
         <AdminTypesetting v-else-if="active === 'typeset'" :token="session.token.value!" />
         <AdminFonts v-else-if="active === 'fonts'" :token="session.token.value!" :server="label" />
         <AdminSecurity v-else-if="active === 'security'" :token="session.token.value!" />
-        <AdminAccessDocuments v-else :token="session.token.value!" />
+        <AdminAccessDocuments v-else :token="session.token.value!" @named="named" />
       </AdminShell>
     </template>
     <p v-else class="loading">{{ t('Loading…') }}</p>

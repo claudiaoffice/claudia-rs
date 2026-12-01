@@ -5,25 +5,32 @@ import { adminUrl, defaultLabel, isBookmark, list, named, normalizeServerInput, 
 
 const german = createTranslator(JSON.parse(readFileSync(new URL('../public/i18n/de.json', import.meta.url), 'utf8')))
 
+const NONE = { administrator: null, name: null }
+
 function memoryStorage() {
   const map = new Map<string, string>()
   return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) }
 }
 
 describe('defaultLabel', () => {
-  it("is \"<administrator>'s server\" once the server has one", () => {
-    expect(defaultLabel('https://demo.claudiaoffice.de', 'tobi')).toBe("tobi's server")
+  it('is the server\'s own name once an administrator gave it one (D1060), also on this computer', () => {
+    expect(defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: 'Studio server' })).toBe('Studio server')
+    expect(defaultLabel('http://127.0.0.1:8420', { administrator: null, name: 'Studio server' })).toBe('Studio server')
+  })
+  it("is \"<administrator>'s server\" once the server has one and no name (D168)", () => {
+    expect(defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: null })).toBe("tobi's server")
+    expect(defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi' })).toBe("tobi's server") // an older server says no name
   })
   it('falls back to the host when there is no administrator yet', () => {
-    expect(defaultLabel('https://docs.example.org:8420', null)).toBe('docs.example.org:8420')
+    expect(defaultLabel('https://docs.example.org:8420', NONE)).toBe('docs.example.org:8420')
   })
   it('calls a server on this computer, seen from a plain browser tab, "Shared on this computer" (E8.5, D1623)', () => {
-    expect(defaultLabel('http://127.0.0.1:8420', null)).toBe('Shared on this computer')
-    expect(defaultLabel('http://localhost:8765', null)).toBe('Shared on this computer')
-    expect(defaultLabel('http://127.0.0.1:8765', null, german)).toBe('Geteilt auf diesem Computer')
+    expect(defaultLabel('http://127.0.0.1:8420', NONE)).toBe('Shared on this computer')
+    expect(defaultLabel('http://localhost:8765', NONE)).toBe('Shared on this computer')
+    expect(defaultLabel('http://127.0.0.1:8765', NONE, german)).toBe('Geteilt auf diesem Computer')
   })
   it('falls back to the origin itself if it cannot be parsed as a URL', () => {
-    expect(defaultLabel('not a url', null)).toBe('not a url')
+    expect(defaultLabel('not a url', NONE)).toBe('not a url')
   })
 })
 
@@ -78,6 +85,15 @@ describe('list / upsert', () => {
     rename('https://demo.claudiaoffice.de', 'The demo box', storage)
     upsert('https://demo.claudiaoffice.de', "anna's server", storage) // the first administrator changed; irrelevant now
     expect(list(storage)[0]).toEqual({ origin: 'https://demo.claudiaoffice.de', label: 'The demo box', custom: true })
+  })
+  it("takes the server's own name once it has one, but a person's own label stays theirs (D168, D1060)", () => {
+    const storage = memoryStorage()
+    upsert('https://demo.claudiaoffice.de', defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: null }), storage)
+    upsert('https://demo.claudiaoffice.de', defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: 'Studio server' }), storage)
+    expect(list(storage)[0]?.label).toBe('Studio server')
+    rename('https://demo.claudiaoffice.de', 'The demo box', storage)
+    upsert('https://demo.claudiaoffice.de', defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: 'Studio server' }), storage)
+    expect(list(storage)[0]?.label).toBe('The demo box')
   })
   it('keeps several servers apart', () => {
     const storage = memoryStorage()

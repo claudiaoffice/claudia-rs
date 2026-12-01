@@ -114,7 +114,17 @@ describe('Add fonts…', () => {
       note: 'Replaces Hausschrift Sans Regular from Shipped with Claudia, for every document on this server.',
     })
     expect(checkLine({ ...added, verdict: 'left-out', code: 'forbids-embedding', detail: '2', style: 'Bold Italic' }, t).badge).toBe('Left out')
-    expect(checkLine({ ...added, outlines: 'cff' }, t).note).toBe('Shown on screen; print and PDF cannot use its outlines yet and use a stand-in.')
+    expect(checkLine({ ...added, outlines: 'cff' }, t).note).toBe('Shown on screen; printed in a stand-in until Claudia can print this kind of font') // as in Fonts… and Add font…, capitalised where it starts the note (owner, 2026-12-01)
+  })
+
+  it('capitalises the shared CFF words in German too, from the one translated string (D1056)', () => {
+    const german = createTranslator({
+      'shown on screen; printed in a stand-in until Claudia can print this kind of font':
+        'auf dem Bildschirm zu sehen; gedruckt mit einem Ersatz, bis Claudia diese Art Schrift drucken kann',
+    })
+    expect(checkLine({ ...added, outlines: 'cff' }, german).note).toBe(
+      'Auf dem Bildschirm zu sehen; gedruckt mit einem Ersatz, bis Claudia diese Art Schrift drucken kann',
+    )
   })
 
   it('states the scope before anything changes, with the server and who receives the fonts', () => {

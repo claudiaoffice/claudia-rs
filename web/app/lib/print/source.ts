@@ -140,7 +140,7 @@ export function textSource(session: TextSession): PrintSource {
     language: () => state.language,
     canSetLanguage: () => !session.readOnly && state.language !== undefined,
     setLanguage: (tag) => void session.setLanguage(tag),
-    watched: () => [state.paragraphs, state.styles, state.page, state.language],
+    watched: () => [state.paragraphs, state.styles, state.page, state.language, state.fontsDrawn],
     async prepare() {
       try {
         extras = await session.printExtras()
@@ -149,7 +149,8 @@ export function textSource(session: TextSession): PrintSource {
       }
     },
     images: () => extras?.images ?? [],
-    async layOut(assets) {
+    async layOut(shared) {
+      const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const doc = textDocument(state.paragraphs, Object.values(state.styles), state.page ?? DEFAULT_PAGE, extras, state.language, { lists: state.lists, schemes: state.schemes })
       const [hyphenator] = await Promise.all([assets.hyphenator(doc.language), assets.ensure(fontsNeeded(doc, assets.resolver))])
       return layoutText(doc, assets.fonts, assets.resolver, { hyphenator })
@@ -218,10 +219,11 @@ export function slideSource(session: SlideSession): PrintSource {
     language: () => state.language,
     canSetLanguage: () => !session.readOnly && state.language !== undefined,
     setLanguage: (tag) => void session.setLanguage(tag),
-    watched: () => [state.slides, state.objects, state.order, state.styles, state.shapes, state.images, state.printSetup, state.language, state.labels, state.agendas, state.referenced],
+    watched: () => [state.slides, state.objects, state.order, state.styles, state.shapes, state.images, state.printSetup, state.language, state.labels, state.agendas, state.referenced, state.fontsDrawn],
     prepare: async () => {},
     images: () => Object.values(state.images),
-    async layOut(assets) {
+    async layOut(shared) {
+      const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const doc = slideDocument(session)
       const [hyphenator] = await Promise.all([assets.hyphenator(doc.language ?? null), assets.ensure(slideFontsNeeded(doc, assets.resolver))])
       return layoutSlides(doc, assets.fonts, assets.resolver, { hyphenator })
@@ -290,10 +292,11 @@ export function sheetSource(session: Session, window: SheetWindow): PrintSource 
     setLanguage: (tag) => void session.setLanguage(tag),
     // The cells themselves are not watched (a map of every cell would be walked on every look): any step of the history
     // moves the revision, and a preview that is open lays out again.
-    watched: () => [contents.value, window.shown(), window.selection(), state.revision, state.generation, state.sheets, state.tabs, state.sheetPrint, state.printPage, state.language, state.styles, state.cellStyles, state.numberFormats, state.names, state.order, state.objects, state.images, state.rowHeights, state.colWidths],
+    watched: () => [contents.value, window.shown(), window.selection(), state.revision, state.generation, state.sheets, state.tabs, state.sheetPrint, state.printPage, state.language, state.styles, state.cellStyles, state.numberFormats, state.names, state.order, state.objects, state.images, state.rowHeights, state.colWidths, state.fontsDrawn],
     prepare: async () => {},
     images: () => Object.values(state.images),
-    async layOut(assets) {
+    async layOut(shared) {
+      const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const asked = request()
       await loadForPrint(session, asked)
       if (madeAt !== state.revision) {

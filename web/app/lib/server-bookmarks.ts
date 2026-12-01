@@ -4,6 +4,7 @@
 // in-page fetch to another origin: the same "page and socket share one origin" choice the project already made for
 // the Linux shell (D115), and it means none of this ever has to think about CORS.
 
+import type { AdminStatus } from './admin-api'
 import { translate } from './i18n'
 import { safeStorage } from './storage'
 
@@ -80,10 +81,14 @@ export function rename(origin: string, label: string, storage: Pick<Storage, 'ge
   return bookmarks
 }
 
-/** The label a fresh bookmark gets: the administrator's name if the server has one; "Shared on this computer" for a
+/** The label a fresh bookmark gets, from what the server says of itself (`/api/admin/status`): its own name, once an
+ *  administrator gave it one (D1060); else its first administrator's name (D168); else "Shared on this computer" for a
  *  server on this computer seen from a plain browser tab, which cannot tell whose it is (E8.5, D1623; it was "This
- *  computer", D243); else its own host. `t` is the translator (the language now, unless a test gives another). */
-export function defaultLabel(origin: string, administrator: string | null, t: typeof translate = translate): string {
+ *  computer", D243); else its own host. A label a person gave the bookmark stays theirs (`withBookmark`). `t` is the
+ *  translator (the language now, unless a test gives another). */
+export function defaultLabel(origin: string, server: Pick<AdminStatus, 'administrator' | 'name'>, t: typeof translate = translate): string {
+  if (server.name) return server.name
+  const administrator = server.administrator
   if (administrator) return t('{administrator}\'s server', { administrator })
   try {
     const host = new URL(origin).hostname

@@ -14,7 +14,10 @@ import { lookOnlyWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
 import type { Thing } from './chat-references'
-import type { FontReport } from './font-report'
+import type { FontFileCheck } from './add-font'
+import { NOTHING_CHECKED, type FontsInDocument } from './fonts-in-document'
+import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
+import { browserFaces } from './font-faces'
 import type { ThingDetails } from './name-and-describe'
 import type { SchemeInfo } from './numbering'
 import type { Toc } from './contents'
@@ -191,6 +194,13 @@ export interface ObjectLayerState {
  *  when the failure is nothing special and is told to the person as any other. */
 type Told = (error: unknown) => WireData | undefined
 
+/** Why the server did not take a font: `unauthorized` (no administrator's sign-in it accepts), `command_error`, or
+ *  `failed` (told to the person already). */
+export interface ServerRefusal {
+  code: string
+  message: string
+}
+
 export interface BaseState extends ObjectLayerState {
   /** Which app the document belongs to (`computes`, `composes`): the server says so when it welcomes us. */
   app: string
@@ -247,6 +257,10 @@ export interface BaseState extends ObjectLayerState {
   containers: Record<string, ContainerDef>
   /** What the server last said of making a container's picture, by id; gone when its text changes. */
   renderOutcomes: Record<string, RenderOutcome>
+  /** How often the fonts the editors draw with changed (E3.13 h): a print preview that is open lays out again. */
+  fontsDrawn: number
+  /** Counts the changes of the styles and of the font pins heard: what Fonts… says may have changed (E3.13 slice i). */
+  fontsChanged: number
 }
 
 export interface SessionOptions {
@@ -265,6 +279,8 @@ function initialState(): BaseState {
     app: '',
     host: '',
     aiMode: DEFAULT_AI_MODE,
+    fontsDrawn: 0,
+    fontsChanged: 0,
     status: 'idle',
     error: '',
     me: { user: '', role: '', color: '' },
@@ -326,6 +342,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   imported: { name: string; format: string; kept: boolean; losses: { kind: string; count: number }[] } | null = null
 
   protected link: LinkLike | null = null
+  /** The font files the editors draw this document with (E3.13 h, D1045); `null` outside a browser. */
+  readonly fonts: DocumentFonts<unknown> | null
   private tasks = new Set<Promise<unknown>>()
   private noticeCount = 0
   private closing = false
@@ -349,6 +367,17 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     this.retryDelays = options.retryDelays ?? [1000, 2000, 4000, 8000]
     this.storage = options.storage ?? safeStorage()
     this.state = reactive({ ...initialState(), ...app, host: options.host ?? '' }) as unknown as S
+    const faces = browserFaces()
+    this.fonts =
+      faces &&
+      new DocumentFonts(
+        {
+          rows: async () => (await this.need().request<{ fonts: ShownRow[] }>('fonts_in_document')).fonts,
+          file: (sha256) => this.need().request<FontFileAnswer>('font_file', { sha256 }),
+        },
+        faces,
+        { swapped: () => this.state.fontsDrawn++ },
+      )
   }
 
   /** Load what the app shows of the document (called with every (re)load, next to the common parts). */
@@ -380,6 +409,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     this.closing = true
     this.stopLanguage?.()
     this.stopLanguage = null
+    this.fonts?.close()
     this.link?.close()
     this.state.status = 'closed'
   }
@@ -524,6 +554,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       reads ? this.optional<AuditRow[]>('audit_log') : Promise.resolve<AuditRow[] | null>(null),
       this.optional<ConsentView>('ai_consent'),
       this.loadApp(),
+      this.fonts?.update(WAIT_MS), // the first draw waits a moment for the document's fonts (E3.13 h)
     ]).then(([e, c, k, h, l, p, rt, rd, au, co]) => [e, c, k, h, l, p, rt, rd, au, co] as const)
     s.entries = entries
     s.chat = chat
@@ -557,6 +588,11 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   // ------------------------------------------------------------------------------ events
   private onEvent(name: string, data: WireData) {
     const s = this.state
+    // a style may ask for another font, and a step may have pinned one: the editors draw with what it is shown with now
+    if (name === 'styles' || name === 'font_pins') {
+      this.state.fontsChanged++
+      void this.fonts?.update()
+    }
     // while looking at the past or at a preview, the present does not disturb the views
     if (!s.replay && !s.preview && (this.onObjectLayerEvent(name, data) || this.onAppEvent(name, data))) return
     switch (name) {
@@ -981,14 +1017,53 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     }
   }
 
-  /** The fonts this document asks for that the server does not have (D1306); an answer that says nothing when the server
-   * does not know the request (an older one) or fails, because a banner is no reason to bother anybody. */
-  async fontReport(): Promise<FontReport> {
+  /** The fonts this document asks for and what each is shown with here (Format ▸ Style ▸ Fonts…, the notice on
+   * opening; E3.13 slice i). An answer that says nothing when the server does not know the request (an older one) or
+   * fails: the dialog then lists nothing, and no notice is shown. */
+  async fontsInDocument(): Promise<FontsInDocument> {
     try {
-      return (await this.need().request('font_report', {})) as unknown as FontReport
+      return await this.need().request<FontsInDocument>('fonts_in_document')
     } catch {
-      return { checked: false, missing: [] }
+      return NOTHING_CHECKED
     }
+  }
+
+  /** Replace…: every style that sets `family` asks for `by` instead, as one step (D1052). */
+  async replaceFont(family: string, by: string): Promise<boolean> {
+    return this.changed('replace_font', { family, by })
+  }
+
+  /** Use this version: pin a family shown in another version to the files here, as a step (D1054). */
+  async useThisVersion(family: string): Promise<boolean> {
+    return this.changed('use_this_version', { family })
+  }
+
+  /** Also keep the fonts this server has, on or off: a step in the history (D1053). */
+  async keepServerFonts(on: boolean): Promise<boolean> {
+    return this.changed('keep_server_fonts', { on })
+  }
+
+  /** Add font…, first step (D1056): what one font file (`data`, base64) is and whether the document may keep it for
+   *  `family`. Changes nothing. `null` after telling the person why it could not be checked. */
+  async checkFontFile(family: string, name: string, data: string): Promise<FontFileCheck | null> {
+    const answer = await this.attempt('check_font_file', { family, name, data })
+    return answer === false ? null : (answer as unknown as FontFileCheck)
+  }
+
+  /** Add font… ▸ Only to this document: keep the checked files (`files`, their hashes) as a step (D1056). */
+  async addFont(family: string, files: string[]): Promise<boolean> {
+    return this.changed('add_font', { family, files })
+  }
+
+  /** Add font… ▸ Add to <server> (`files`, the checked files' hashes), or Add to server… on a kept font (no `files`),
+   *  with the administrator's sign-in `admin` (D1057, D1058). `null` when it worked; otherwise what the server said, in
+   *  words, for the dialog to show (`unauthorized`: the sign-in was not taken, and nothing changed). */
+  async addFontToServer(params: { family: string; admin: string; licence: string; files?: string[] }): Promise<ServerRefusal | null> {
+    const answer = await this.write('add_font_to_server', params, (error) =>
+      error instanceof ProtocolError && (error.code === 'unauthorized' || error.code === 'command_error') ? { refused: error.code, message: error.message } : undefined,
+    )
+    if (answer === false) return { code: 'failed', message: '' } // told already, as any other failure
+    return 'refused' in answer ? { code: String(answer.refused), message: String(answer.message) } : null
   }
 
   /** How many paragraphs have a description an export could write as a review comment (A4): none for an app that has no
