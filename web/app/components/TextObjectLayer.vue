@@ -257,14 +257,15 @@ function select(id: string, event?: Event) {
   focusObject(id)
 }
 
-// An object the session selects by itself (one just inserted from a menu, whose entry had the keyboard) takes the
-// keyboard when nothing else has it, so that its keys work at once: Esc goes back to the words (UX-104).
+// An object the session selects by itself (one just inserted from a menu) takes the keyboard from the words, or when
+// nothing has it, so that its keys work at once: Esc lets go of it and goes back to the words (UX-104). A dialog, the
+// chat or a field keeps the keyboard.
 watch(
   () => [state.selectedObject, state.selectedObject ? !!placedById.value[state.selectedObject] : false] as const,
   ([id, shown]) => {
     if (!id || !shown || editing.value) return
     const active = document.activeElement
-    if (active && active !== document.body) return
+    if (active && active !== document.body && !active.matches('[data-testid=text]')) return
     focusObject(id)
   },
 )

@@ -864,11 +864,13 @@ def at_the_end(person: Person) -> None:
     eventually(lambda: _equal(person.caret(), (paragraphs(person)[-1], len(paragraphs(person)[-1]))))
 
 
-def end_and_type(person: Person, keys: tuple[str, ...], words: str) -> None:
-    """Esc, Ctrl+End and then ``keys``, and type ``words``."""
+def end_and_type(person: Person, made: EndKind, keys: tuple[str, ...], words: str) -> None:
+    """Esc, Ctrl+End and then ``keys``, and type ``words``. After an object that floats, the next key comes at once, as
+    a fast typist's does; a paragraph after a table or a table of contents is made by the server first."""
     leave_object(person)
     person.page.keyboard.press("Control+End")
-    at_the_end(person)
+    if made.in_flow:
+        at_the_end(person)
     for key in keys:
         person.page.keyboard.press(key)
     if words:
@@ -878,7 +880,7 @@ def end_and_type(person: Person, keys: tuple[str, ...], words: str) -> None:
 @given(parsers.re(r'I have pressed Esc, then Ctrl\+End, and typed "(?P<words>[^"]+)"$'))
 @when(parsers.re(r'I press Esc, then Ctrl\+End, and type "(?P<words>[^"]+)"$'))
 def _end_type(world, scene, words):
-    end_and_type(world.ann, (), words)
+    end_and_type(world.ann, END_KINDS[scene.end], (), words)
     wait_for_entries(world.ann, (words,))
     scene.where = steady(world.ann, lambda: END_KINDS[scene.end].box(world.ann))
     scene.entries = len(history(world.ann))
@@ -889,13 +891,13 @@ def _end_type(world, scene, words):
 @when(parsers.re(r'I press Esc, then Ctrl\+End, then Enter, and type "(?P<words>[^"]+)"$'))
 def _end_enter_type(world, scene, words):
     scene.made = made_paragraphs(world.ann)
-    end_and_type(world.ann, ("Enter",), words)
+    end_and_type(world.ann, END_KINDS[scene.end], ("Enter",), words)
     wait_for_entries(world.ann, (words,))
 
 
 @when("I press Esc, then Ctrl+End")
-def _end(world):
-    end_and_type(world.ann, (), "")
+def _end(world, scene):
+    end_and_type(world.ann, END_KINDS[scene.end], (), "")
 
 
 @when(parsers.re(r'I click in the empty space below the (?P<kind>.+) and type "(?P<words>[^"]+)"$'))
@@ -937,9 +939,9 @@ def _right_past(world, words):
 
 
 @when('I press Esc, then Ctrl+End, click at the start of "Before", and press Ctrl+End again')
-def _there_and_back(world):
+def _there_and_back(world, scene):
     ann = world.ann
-    end_and_type(ann, (), "")
+    end_and_type(ann, END_KINDS[scene.end], (), "")
     ann.page.click(f'{PARAGRAPHS}:has-text("Before")')
     ann.page.keyboard.press("Home")
     ann.page.keyboard.press("Control+End")

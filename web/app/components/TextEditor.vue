@@ -270,8 +270,10 @@ async function land(to: Landing | null) {
     tableViews.get(to.object)?.enter(to.where)
     return
   }
-  if (to.kind === 'text') props.session.setSelection({ paragraph: to.paragraph, offset: to.offset })
-  else if (!(await props.session.addParagraphAfter(to.after))) return
+  if (to.kind === 'text') {
+    props.session.setSelection({ paragraph: to.paragraph, offset: to.offset })
+    placeSelection() // the page's caret follows now, so that a redraw before the next frame does not take it back
+  } else if (!(await props.session.addParagraphAfter(to.after))) return
   await nextTick()
   focus()
 }
@@ -318,7 +320,9 @@ function leadsPastObjects(event: KeyboardEvent): boolean {
   if (event.ctrlKey) {
     if (event.key !== 'End') return false
     event.preventDefault()
-    void props.session.flush().then(() => land(endOfText(path()))) // words typed just now count to the end
+    // at once, so that the next key is typed there: words typed just now and not sent yet are drawn at the end of their
+    // paragraph, and the caret goes behind them (UX-100); a paragraph to be made sends them first (`run`)
+    void land(endOfText(path()))
     return true
   }
   const paragraphs = path()
