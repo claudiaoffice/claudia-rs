@@ -8,7 +8,7 @@ import { DEFAULT_AI_MODE, readAiMode, storeAiMode, type AiMode, type ModeStorage
 import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
-import { closeMessage, ProtocolError, type BranchInfo, type LinkLike, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
+import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type LinkLike, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
@@ -494,6 +494,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       this.state.error = closeMessage(code)
       return
     }
+    if (code === NOT_SAVED_CLOSE) this.notice(closeMessage(code), 'warning')
     this.state.status = 'reconnecting'
     this.track(this.reconnect())
   }
