@@ -9,7 +9,7 @@ file of it through Server settings ▸ Fonts (the HTTP routes the page uses), as
 
 ``report.docx`` is made here: its built-in styles ask for Inter (Normal), Fraunces (Title), Calibri (Heading 1) and
 Liberation Serif (Heading 2). The Word importer takes only the styles Claudia has (the file's own "Footer" would be
-lost, CODE-111 in the slice i report), so the step gives the document the Footer style the file has, set in Segoe UI,
+lost, CODE-138), so the step gives the document the Footer style the file has, set in Segoe UI,
 the way a person does it: one style command through the document's own connection.
 """
 
