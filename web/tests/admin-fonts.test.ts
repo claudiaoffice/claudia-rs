@@ -114,7 +114,7 @@ describe('Add fonts…', () => {
       note: 'Replaces Hausschrift Sans Regular from Shipped with Claudia, for every document on this server.',
     })
     expect(checkLine({ ...added, verdict: 'left-out', code: 'forbids-embedding', detail: '2', style: 'Bold Italic' }, t).badge).toBe('Left out')
-    expect(checkLine({ ...added, outlines: 'cff' }, t).note).toBe('Shown on screen; print and PDF cannot use its outlines yet and use a stand-in.')
+    expect(checkLine({ ...added, outlines: 'cff' }, t).note).toBe('shown on screen; printed in a stand-in until Claudia can print this kind of font') // as in Fonts… and Add font… (owner, 2026-12-01)
   })
 
   it('states the scope before anything changes, with the server and who receives the fonts', () => {

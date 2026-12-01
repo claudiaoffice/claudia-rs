@@ -137,8 +137,12 @@ export function keptNote(row: FontRow): string | null {
   return row.status === 'kept' && !row.on_server ? t('this server does not have it') : null
 }
 
-/** What a font with CFF outlines is (owner, 2026-11-30): drawn on screen, printed in a stand-in for now. */
-export const screenOnlyWords = (): string => t('shown on screen; printed in a stand-in until Claudia can print this kind of font')
+/** What a font with CFF outlines is (owner, 2026-11-30): drawn on screen, printed in a stand-in for now. The same words
+ *  in Fonts…, Add font… and Server settings ▸ Fonts (owner, 2026-12-01); `translator` for a page that brings its own. */
+export const screenOnlyWords = (translator: typeof t = t): string => {
+  const t = translator
+  return t('shown on screen; printed in a stand-in until Claudia can print this kind of font')
+}
 
 /** The line under a font shown with CFF files only; `null` for every other row. */
 export function printNote(row: FontRow): string | null {
