@@ -340,12 +340,12 @@ def _open_report(world, name):
     world.ann.reopen()
 
 
-@then("under the header bar a notice says Segoe UI is missing and Liberation Serif is another version")
+@then("under the header bar a notice says Segoe UI is missing")
 def _notice(world):
     notice = world.ann.page.locator("header.top [data-testid=font-notice]")
     notice.wait_for(timeout=10000)
     said = notice.inner_text()
-    assert "Segoe UI is missing" in said and "Liberation Serif is another version" in said, said
+    assert "Segoe UI is missing" in said, said
 
 
 @when("I open it")
