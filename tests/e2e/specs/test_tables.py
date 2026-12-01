@@ -512,7 +512,7 @@ def _type(world, text):
 @when(parsers.parse('I click in the empty space below the table and type "{text}"'))
 def _click_below(world, text):
     page = world.ann.page
-    page.click("[data-testid=after-tables]")
+    page.click("[data-testid=after-end]")
     eventually(lambda: _assert_true(caret_in_text(world.ann) is not None, "the caret is in the words"))
     page.keyboard.type(text)
 
@@ -601,20 +601,7 @@ def _assert_true(value, what: str) -> None:
 
 # --------------------------------------------------------------------- a table in an empty last paragraph (D1785)
 ADD_TABLE = "Add table"  # how the history speaks of a table that was added
-
-
-@given('the text has an empty paragraph after "After", the last of the text')
-def _empty_last(world):
-    page = world.ann.page
-    page.click('[data-testid=text] [data-paragraph]:has-text("After")')
-    page.keyboard.press("End")
-    page.keyboard.press("Enter")
-    eventually(lambda: _assert_equal(world.ann.paragraphs(), ["Before", "After", ""]))
-
-
-@given("my caret is in that empty paragraph")
-def _in_empty(world):
-    eventually(lambda: _assert_equal(caret_in_text(world.ann), ("", 0)))
+JOINED = "join"  # and of paragraphs that were joined
 
 
 @when("I undo")
@@ -623,8 +610,8 @@ def _undo(world):
     world.ann.menu("Edit", "Undo")
 
 
-@then("the history shows one entry for adding the table")
+@then("the history shows one entry for adding the table, and none for joining paragraphs")
 def _one_table_entry(world):
     eventually(lambda: _assert_equal(history_count(world.ann, ADD_TABLE), 1))
-    settle(world.ann)
-    _assert_equal(history_count(world.ann, ADD_TABLE), 1)
+    settle(world.ann)  # must not happen: a second entry, or one for the join, coming late
+    _assert_equal((history_count(world.ann, ADD_TABLE), history_count(world.ann, JOINED)), (1, 0))

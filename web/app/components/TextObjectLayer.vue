@@ -246,10 +246,15 @@ const label = (id: string) => {
   return wrap === 'over' ? name : `${name}, ${wrapLabel(wrap)}`
 }
 
+/** Give the keyboard to the object `id`, once it is drawn. */
+function focusObject(id: string) {
+  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+}
+
 function select(id: string, event?: Event) {
   event?.stopPropagation()
   session.selectObject(id)
-  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+  focusObject(id)
 }
 
 // An object the session selects by itself (one just inserted from a menu, whose entry had the keyboard) takes the
@@ -260,7 +265,7 @@ watch(
     if (!id || !shown || editing.value) return
     const active = document.activeElement
     if (active && active !== document.body) return
-    nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+    focusObject(id)
   },
 )
 
@@ -291,7 +296,7 @@ async function commitWords(id: string, text: string) {
 }
 function done() {
   editing.value = null
-  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(state.selectedObject ?? '')}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+  focusObject(state.selectedObject ?? '')
 }
 async function commit(id: string, text: string) {
   const object = state.objects[id]

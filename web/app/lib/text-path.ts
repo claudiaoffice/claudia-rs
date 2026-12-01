@@ -1,15 +1,15 @@
 // The path of the caret through a composes text. The tables are on it as its paragraphs are (D1330, D1331): a table
-// hangs from a paragraph and is shown after it, several in the order of their anchors. A table of contents is a block
-// the caret steps over (D1784). These say where the caret goes when it leaves a table, which table it goes into from
+// hangs from a paragraph and is shown after it, several in the order of their anchors. A table of contents is on it as
+// something the caret steps over (D1784). These say where the caret goes when it leaves a table, which table it goes into from
 // the words, and where the end of the text is (D1780); the editor does what they say.
 
 /** A paragraph of the text, as far as this path needs it: its id, its length, the tables shown after it, and whether
- *  it is a block the caret cannot be in (a table of contents). */
+ *  it is a table of contents, which the caret steps over. */
 export interface PathParagraph {
   id: string
   length: number
   tables: readonly string[] // object ids, in the order they are shown
-  block?: boolean
+  contents?: boolean
 }
 
 /** Where the caret goes: into a table (`first` box, first box of the `lastRow`, the end of the `lastBox`), to a
@@ -52,23 +52,24 @@ export function tableAbove(paragraphs: readonly PathParagraph[], paragraph: stri
 export function endOfText(paragraphs: readonly PathParagraph[]): Landing | null {
   const last = paragraphs.at(-1)
   if (!last) return null
-  return last.block || last.tables.length ? { kind: 'new', after: last.id } : { kind: 'text', paragraph: last.id, offset: last.length }
+  return last.contents || last.tables.length ? { kind: 'new', after: last.id } : { kind: 'text', paragraph: last.id, offset: last.length }
 }
 
 /** Where the down or the right arrow goes from the end of `paragraph` when a table of contents that ends the text comes
- *  next: past it (D1784). `null` when nothing is to be done: the caret steps over a block by itself. */
-export function pastBlock(paragraphs: readonly PathParagraph[], paragraph: string): Landing | null {
+ *  right after it, and no table hangs from it: past it (D1784). `null` when nothing is to be done: the caret steps over
+ *  a table of contents by itself, and goes into a table first. */
+export function pastContents(paragraphs: readonly PathParagraph[], paragraph: string): Landing | null {
   const i = paragraphs.findIndex((b) => b.id === paragraph)
   const next = paragraphs[i + 1]
-  return i >= 0 && next?.block && i + 2 === paragraphs.length ? endOfText(paragraphs) : null
+  return i >= 0 && !paragraphs[i]!.tables.length && next?.contents && i + 2 === paragraphs.length ? endOfText(paragraphs) : null
 }
 
 /** Where Backspace at the start of `paragraph` goes when a table of contents comes right before it: to the end of the
  *  paragraph before that, joining nothing, as the left arrow does (D1784); to where it is when there is none. `null`
  *  when no table of contents comes right before it. */
-export function backPastBlock(paragraphs: readonly PathParagraph[], paragraph: string): Landing | null {
+export function backPastContents(paragraphs: readonly PathParagraph[], paragraph: string): Landing | null {
   const i = paragraphs.findIndex((b) => b.id === paragraph)
-  if (i < 1 || !paragraphs[i - 1]!.block) return null
-  const before = paragraphs.slice(0, i - 1).findLast((b) => !b.block)
+  if (i < 1 || !paragraphs[i - 1]!.contents) return null
+  const before = paragraphs.slice(0, i - 1).findLast((b) => !b.contents)
   return before ? { kind: 'text', paragraph: before.id, offset: before.length } : { kind: 'text', paragraph, offset: 0 }
 }

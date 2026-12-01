@@ -20,7 +20,7 @@ import { wrapOf } from '~/lib/wrap'
 import { floatStyle, measureFloats, takesRoom, type Hung, type WrapFloat, type WrapPage } from '~/lib/wrap-flow'
 import { pointer } from '~/lib/objects'
 import TableView from './TableView.vue'
-import { backPastBlock, endOfText, pastBlock, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
+import { backPastContents, endOfText, pastContents, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
 
 const { t } = useI18n()
 
@@ -258,9 +258,9 @@ function domPoint(pos: Pos, afterOverlay: boolean): [Node, number] | null {
 const tableViews = new Map<string, InstanceType<typeof TableView>>()
 const tableRef = (id: string) => (el: unknown) => (el ? tableViews.set(id, el as InstanceType<typeof TableView>) : tableViews.delete(id))
 
-/** The paragraphs and the tables after each, as the arrow keys go through them; a table of contents is a block. */
+/** The paragraphs and the tables after each, as the arrow keys go through them, and which are tables of contents. */
 const path = (): PathParagraph[] =>
-  state.paragraphs.map((b) => ({ id: b.id, length: b.text.length, tables: tablesAfter(b.id).map((t) => t.object.id), block: !!b.generated }))
+  state.paragraphs.map((b) => ({ id: b.id, length: b.text.length, tables: tablesAfter(b.id).map((t) => t.object.id), contents: !!b.generated }))
 
 /** Put the caret where `to` says: into a table, at a place in the words, or into a paragraph made for it first. */
 async function land(to: Landing | null) {
@@ -312,16 +312,16 @@ function onEdgeLine(paragraph: string, which: 'first' | 'last', offset: number, 
 
 /** The keys that lead from the words into a table, past a table of contents, or to the end of the text whatever ends
  *  it (D1780); `true` when one did. */
-function leadsPastBlocks(event: KeyboardEvent): boolean {
-  // a reader's keys are the browser's: nothing is made for her at the end (D1780)
+function leadsPastObjects(event: KeyboardEvent): boolean {
+  // someone who may only look has no caret in the words, and nothing is made for her (D1780)
   if (event.altKey || event.metaKey || event.shiftKey || props.session.readOnly) return false
-  const paragraphs = path()
   if (event.ctrlKey) {
     if (event.key !== 'End') return false
     event.preventDefault()
     void props.session.flush().then(() => land(endOfText(path()))) // words typed just now count to the end
     return true
   }
+  const paragraphs = path()
   if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace'].includes(event.key)) return false
   adoptSelection()
   const sel = state.selection
@@ -341,13 +341,13 @@ function landingFor(key: string, at: Pos, length: number, paragraphs: PathParagr
   if (key === 'Backspace') {
     if (at.offset !== 0 || unsent) return null
     const table = tableAbove(paragraphs, at.paragraph)
-    return table ? { kind: 'table', object: table, where: 'lastBox' } : backPastBlock(paragraphs, at.paragraph)
+    return table ? { kind: 'table', object: table, where: 'lastBox' } : backPastContents(paragraphs, at.paragraph)
   }
-  if (key === 'ArrowRight') return at.offset === length && !unsent ? pastBlock(paragraphs, at.paragraph) : null
+  if (key === 'ArrowRight') return at.offset === length && !unsent ? pastContents(paragraphs, at.paragraph) : null
   if (key === 'ArrowDown') {
     if (!onEdgeLine(at.paragraph, 'last', at.offset, length)) return null
     const table = tableBelow(paragraphs, at.paragraph)
-    return table ? { kind: 'table', object: table, where: 'first' } : pastBlock(paragraphs, at.paragraph)
+    return table ? { kind: 'table', object: table, where: 'first' } : pastContents(paragraphs, at.paragraph)
   }
   const table = tableAbove(paragraphs, at.paragraph) // the up arrow
   return table && onEdgeLine(at.paragraph, 'first', at.offset, length) ? { kind: 'table', object: table, where: 'lastRow' } : null
@@ -575,7 +575,7 @@ function keepsCaretInText(event: KeyboardEvent): boolean {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (fromTable(event) || composing || leadsPastBlocks(event) || keepsCaretInText(event)) return
+  if (fromTable(event) || composing || leadsPastObjects(event) || keepsCaretInText(event)) return
   if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return
   adoptSelection()
   if (props.session.tab(event.shiftKey)) event.preventDefault()
@@ -742,7 +742,7 @@ function measureWrap() {
 }
 watch(wrapKey, () => nextTick(() => layoutTick.value++))
 watch(layoutTick, measureWrap, { flush: 'post' })
-watch([layoutTick, wrapVersion], () => nextTick(measureEnd), { flush: 'post' })
+watch([layoutTick, wrapVersion], measureEnd, { flush: 'post' })
 
 function focus() {
   root.value?.focus()

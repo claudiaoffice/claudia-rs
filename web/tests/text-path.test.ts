@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backPastBlock, endOfText, pastBlock, pastTable, tableAbove, tableBelow, type PathParagraph } from '~/lib/text-path'
+import { backPastContents, endOfText, pastContents, pastTable, tableAbove, tableBelow, type PathParagraph } from '~/lib/text-path'
 
 // "Before" with two tables after it, then "After"; and a text that ends with a table
 const TWO: PathParagraph[] = [
@@ -40,12 +40,12 @@ describe('which table the words lead into', () => {
   })
 })
 
-// "Before", "After", the title "Contents" and a table of contents (a block: the caret steps over it), at the end or not
+// "Before", "After", the title "Contents" and a table of contents (the caret steps over it), at the end or not
 const CONTENTS_LAST: PathParagraph[] = [
   { id: 'b1', length: 6, tables: [] },
   { id: 'b2', length: 5, tables: [] },
   { id: 'b3', length: 8, tables: [] },
-  { id: 'toc', length: 0, tables: [], block: true },
+  { id: 'toc', length: 0, tables: [], contents: true },
 ]
 const CONTENTS_THEN_WORDS: PathParagraph[] = [...CONTENTS_LAST, { id: 'b4', length: 4, tables: [] }]
 
@@ -68,21 +68,26 @@ describe('the end of the text (D1780)', () => {
 
 describe('the keys around a table of contents (D1784)', () => {
   it('forward from the paragraph before one that ends the text: past it, into a paragraph to be made', () => {
-    expect(pastBlock(CONTENTS_LAST, 'b3')).toEqual({ kind: 'new', after: 'toc' })
+    expect(pastContents(CONTENTS_LAST, 'b3')).toEqual({ kind: 'new', after: 'toc' })
+  })
+
+  it('forward from a paragraph a table hangs from: into the table first, not past both', () => {
+    const tableThenContents = CONTENTS_LAST.map((b) => (b.id === 'b3' ? { ...b, tables: ['o1'] } : b))
+    expect(pastContents(tableThenContents, 'b3')).toBeNull()
   })
 
   it('forward elsewhere: nothing to do, the caret steps over it by itself', () => {
-    expect(pastBlock(CONTENTS_THEN_WORDS, 'b3')).toBeNull()
-    expect(pastBlock(CONTENTS_LAST, 'b2')).toBeNull()
+    expect(pastContents(CONTENTS_THEN_WORDS, 'b3')).toBeNull()
+    expect(pastContents(CONTENTS_LAST, 'b2')).toBeNull()
   })
 
   it('back from the paragraph after one: to the end of the paragraph before it, nothing joined', () => {
-    expect(backPastBlock(CONTENTS_THEN_WORDS, 'b4')).toEqual({ kind: 'text', paragraph: 'b3', offset: 8 })
+    expect(backPastContents(CONTENTS_THEN_WORDS, 'b4')).toEqual({ kind: 'text', paragraph: 'b3', offset: 8 })
   })
 
   it('back from a paragraph that has no table of contents before it: nothing to do', () => {
-    expect(backPastBlock(CONTENTS_THEN_WORDS, 'b2')).toBeNull()
-    expect(backPastBlock([{ id: 'toc', length: 0, tables: [], block: true }, { id: 'b1', length: 0, tables: [] }], 'b1')).toEqual({
+    expect(backPastContents(CONTENTS_THEN_WORDS, 'b2')).toBeNull()
+    expect(backPastContents([{ id: 'toc', length: 0, tables: [], contents: true }, { id: 'b1', length: 0, tables: [] }], 'b1')).toEqual({
       kind: 'text',
       paragraph: 'b1',
       offset: 0,

@@ -30,6 +30,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from pytest_bdd import given
 from pytest_bdd.scenario import get_step_function
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # tests/e2e: live.py and test_greeting.py
@@ -421,3 +422,22 @@ def looked_after(made: World, request) -> Iterator[World]:
     for person in made.people.values():
         person.close()
     assert not errors, "the browser reported errors:\n" + "\n".join(errors)
+
+
+# ------------------------------------------------------------------------------- steps shared by the spec files
+@given('the text has an empty paragraph after "After", the last of the text')
+def _empty_last_paragraph(world: World) -> None:
+    page = world.ann.page
+    page.click('[data-testid=text] [data-paragraph]:has-text("After")')
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    eventually(lambda: _same(world.ann.paragraphs(), ["Before", "After", ""]))
+
+
+@given("my caret is in that empty paragraph")
+def _caret_in_empty(world: World) -> None:
+    eventually(lambda: _same(world.ann.caret(), ("", 0)))
+
+
+def _same(got, want) -> None:
+    assert got == want, f"expected {want!r}, the page shows {got!r}"

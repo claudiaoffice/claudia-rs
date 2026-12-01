@@ -17,6 +17,7 @@ a real network, and reconnects by itself.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from conftest import Person, World, eventually, steady
 from playwright.sync_api import expect
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_names import choose
+from things import insert_picture, insert_text_box
 
 scenarios("../../../claudiaoffice-log/specs/invariants/objects-in-composes.feature")
 
@@ -708,21 +710,16 @@ def _copy_has_it(scene, kind, top, bottom):
 NEW_PARAGRAPH = "new paragraph"  # how the history speaks of a paragraph that was made
 
 
-def picture_file(folder: Path) -> Path:
-    """A small red PNG, made here: a picture to insert."""
-    import struct
-    import zlib
+def by_menu(*path: str):
+    """Insert the object with the menu entry ``path``."""
+    return lambda person: person.menu(*path)
 
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
 
-    rows = b"".join(b"\x00" + b"\xcc\x22\x22" * 60 for _ in range(40))
-    head = struct.pack(">IIBBBBB", 60, 40, 8, 2, 0, 0, 0)
-    target = folder / "red.png"
-    target.write_bytes(
-        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
-    )
-    return target
+def insert_table(person: Person) -> None:
+    """Insert ▸ Table…, as the dialog offers it."""
+    person.menu("Insert", "Table…")
+    person.page.wait_for_selector("[data-testid=table-dialog]")
+    person.page.click("[data-testid=table-insert]")
 
 
 @dataclass(frozen=True)
@@ -730,38 +727,27 @@ class EndKind:
     """A kind of object as the end of the text needs it: how it is inserted, what is drawn for it, and how the text
     names it when it stands in the flow (``None``: it floats)."""
 
-    menu: tuple[str, ...]
-    selector: str
+    make: Callable[[Person], None]
+    selector: str = "[data-object]"
     in_flow: str | None = None
 
-    def insert(self, person: Person, folder: Path) -> None:
-        page = person.page
-        before = page.locator(self.selector).count()
-        if self.menu == ("Insert", "Image…"):
-            person.menu(*self.menu)
-            page.set_input_files(f"{DIALOG} input[type=file]", str(picture_file(folder)))
-            page.check(f"{DIALOG} input[type=checkbox] >> nth=0")  # decorative: no description to write
-            page.click(f"{DIALOG} button[type=submit]")
-        elif self.menu == ("Insert", "Table…"):
-            person.menu(*self.menu)
-            page.wait_for_selector("[data-testid=table-dialog]")
-            page.click("[data-testid=table-insert]")
-        else:
-            person.menu(*self.menu)
-        eventually(lambda: _equal(page.locator(self.selector).count(), before + 1), seconds=20)
+    def insert(self, person: Person) -> None:
+        before = person.page.locator(self.selector).count()
+        self.make(person)
+        eventually(lambda: _equal(person.page.locator(self.selector).count(), before + 1), seconds=20)
 
     def box(self, person: Person) -> dict:
         return person.page.locator(self.selector).last.bounding_box()
 
 
 END_KINDS = {
-    "text box": EndKind(("Insert", "Text Box"), "[data-object]"),
-    "rectangle": EndKind(("Insert", "Shape", "Rectangle"), "[data-object]"),
-    "picture": EndKind(("Insert", "Image…"), "[data-object]"),
-    "LaTeX container": EndKind(("Insert", "Container", "LaTeX"), "[data-object]"),
-    "table": EndKind(("Insert", "Table…"), "[data-testid=table]", in_flow="the table"),
+    "text box": EndKind(insert_text_box),
+    "rectangle": EndKind(by_menu("Insert", "Shape", "Rectangle")),
+    "picture": EndKind(insert_picture),
+    "LaTeX container": EndKind(by_menu("Insert", "Container", "LaTeX")),
+    "table": EndKind(insert_table, "[data-testid=table]", "the table"),
     "table of contents": EndKind(
-        ("Insert", "Table of Contents"), "[data-testid=contents]", in_flow="the table of contents"
+        by_menu("Insert", "Table of Contents"), "[data-testid=contents]", "the table of contents"
     ),
 }
 END = "(?P<kind>" + "|".join(sorted(END_KINDS, key=len, reverse=True)) + ")"
@@ -795,10 +781,6 @@ WORD_TOP = """word => {
 LOWEST = """() => Math.max(...[...document.querySelectorAll(
     '[data-testid=text] [data-paragraph], [data-testid=table], [data-object]')]
     .map(e => e.getBoundingClientRect().bottom))"""
-
-
-def end_kind(name: str) -> EndKind:
-    return END_KINDS[name]
 
 
 def made_paragraphs(person: Person) -> int:
@@ -868,26 +850,12 @@ def until_still(person: Person, key: str, most: int = 12) -> None:
 # ---------------------------------------------------------------------------------------- making the end of the text
 @given(parsers.re(rf"I have inserted an? {END} there$"))
 @when(parsers.re(rf"I insert an? {END} there$"))
-def _end_insert(world, scene, kind, tmp_path):
+def _end_insert(world, scene, kind):
     scene.end = kind
-    made = end_kind(kind)
-    made.insert(world.ann, tmp_path)
+    made = END_KINDS[kind]
+    made.insert(world.ann)
     scene.where = steady(world.ann, lambda: made.box(world.ann))
     scene.entries = len(history(world.ann))
-
-
-@given('the text has an empty paragraph after "After", the last of the text')
-def _empty_last(world):
-    page = world.ann.page
-    page.click(f'{PARAGRAPHS}:has-text("After")')
-    page.keyboard.press("End")
-    page.keyboard.press("Enter")
-    eventually(lambda: _equal(paragraphs(world.ann), ["Before", "After", ""]))
-
-
-@given("my caret is in that empty paragraph")
-def _in_empty(world):
-    eventually(lambda: _equal(world.ann.caret(), ("", 0)))
 
 
 # ------------------------------------------------------------------------------------------------ going to the end
@@ -912,7 +880,7 @@ def end_and_type(person: Person, keys: tuple[str, ...], words: str) -> None:
 def _end_type(world, scene, words):
     end_and_type(world.ann, (), words)
     wait_for_entries(world.ann, (words,))
-    scene.where = steady(world.ann, lambda: scene_kind(scene).box(world.ann))
+    scene.where = steady(world.ann, lambda: END_KINDS[scene.end].box(world.ann))
     scene.entries = len(history(world.ann))
 
 
@@ -991,14 +959,10 @@ def _home_backspace(world):
     world.ann.page.keyboard.press("Backspace")
 
 
-@when(parsers.re(rf"I undo until the {END} is the last thing in the text again$"))
-def _undo_to_end(world, kind):
-    ann, made = world.ann, end_kind(kind)
-    for _ in range(8):
-        if steady(ann, lambda: last_is(ann, made)):
-            break
-        ann.menu("Edit", "Undo")
-    _equal(made.box(ann) is not None, True)  # still there: the undoing stopped before it
+@when(parsers.parse("I undo {times:d} times"))
+def _undo_times(world, times):
+    for _ in range(times):
+        world.ann.menu("Edit", "Undo")
 
 
 @then(parsers.parse('the caret is at the end of "{words}"'))
@@ -1014,10 +978,6 @@ def _cleo_end(world, scene):
     cleo.page.keyboard.press("Control+End")
 
 
-def scene_kind(scene: Scene) -> EndKind:
-    return end_kind(scene.end)
-
-
 # ------------------------------------------------------------------------------------------------ what it shows
 @then(parsers.re(r"the text reads (?P<parts>.+)$"))
 def _text_reads(world, parts):
@@ -1028,13 +988,13 @@ def _text_reads(world, parts):
 
 @then(parsers.re(rf'"(?P<word>[^"]+)" is shown below the {END}$'))
 def _word_below(world, word, kind):
-    word_below(world.ann, end_kind(kind), word)
+    word_below(world.ann, END_KINDS[kind], word)
 
 
 @then(parsers.re(rf'"(?P<word>[^"]+)" is shown below the {END}, in a paragraph of its own$'))
 def _word_below_alone(world, word, kind):
     eventually(lambda: _equal(word in paragraphs(world.ann), True))
-    word_below(world.ann, end_kind(kind), word)
+    word_below(world.ann, END_KINDS[kind], word)
 
 
 @then(parsers.re(r'"(?P<lower>[^"]+)" is shown below "(?P<upper>[^"]+)"$'))
@@ -1046,25 +1006,26 @@ def _below_word(world, lower, upper):
 @then(parsers.re(rf'the caret is shown after "(?P<word>[^"]+)", not under the {END}$'))
 def _caret_after(world, word, kind):
     ann = world.ann
-    eventually(lambda: _equal((ann.caret() or ("", 0))[0].endswith(word), True))
-    caret_below(ann, end_kind(kind))
+    at_the_end(ann)
+    _equal(paragraphs(ann)[-1].endswith(word), True)
+    caret_below(ann, END_KINDS[kind])
 
 
 @then(parsers.re(rf"the caret is shown below the {END}, not under it$"))
 def _caret_below(world, kind):
-    caret_below(world.ann, end_kind(kind))
+    caret_below(world.ann, END_KINDS[kind])
 
 
 @then(parsers.re(rf'when I type "(?P<word>[^"]+)", "(?P=word)" is shown below the {END}$'))
 def _type_then_below(world, word, kind):
     world.ann.page.keyboard.type(word)
     wait_for_entries(world.ann, (word,))
-    word_below(world.ann, end_kind(kind), word)
+    word_below(world.ann, END_KINDS[kind], word)
 
 
 @then(parsers.re(rf"the {END} is where it was on the page$"))
 def _where_it_was(world, scene, kind):
-    made = end_kind(kind)
+    made = END_KINDS[kind]
     now = steady(world.ann, lambda: made.box(world.ann))
     _equal((round(now["x"]), round(now["y"])), (round(scene.where["x"]), round(scene.where["y"])))
 
@@ -1077,7 +1038,7 @@ def _one_new_paragraph(world, scene):
 
 @then(parsers.re(rf"nothing comes after the {END} in the text$"))
 def _nothing_after(world, kind):
-    made = end_kind(kind)
+    made = END_KINDS[kind]
     eventually(lambda: _equal(last_is(world.ann, made), True))
     _equal(steady(world.ann, lambda: last_is(world.ann, made)), True)
 
@@ -1091,7 +1052,7 @@ def _nothing_after_reload(world, kind):
 @then(parsers.re(rf"at most one empty paragraph comes after the {END}$"))
 def _at_most_one(world, kind):
     read = steady(world.ann, lambda: text_reads(world.ann))
-    after = read[read.index(end_kind(kind).in_flow) + 1 :]
+    after = read[read.index(END_KINDS[kind].in_flow) + 1 :]
     assert after in ([], ['""']), f"after it: {after!r}"
 
 
@@ -1102,7 +1063,7 @@ def _caret_in_last(world):
 
 @then(parsers.re(rf"nothing comes after the {END} in the text, for her and for me$"))
 def _nothing_after_both(world, kind):
-    made = end_kind(kind)
+    made = END_KINDS[kind]
     for person in (world.people["Cleo"], world.ann):
         _equal(steady(person, lambda p=person: last_is(p, made)), True)
 
@@ -1114,5 +1075,5 @@ def _history_unchanged(world, scene):
 
 @then(parsers.re(rf"nothing comes after the {END} in the text of the new document$"))
 def _nothing_after_in_copy(scene, kind):
-    made = end_kind(kind)
+    made = END_KINDS[kind]
     eventually(lambda: _equal(last_is(scene.copy, made), True), seconds=20)
