@@ -41,6 +41,7 @@ const signIn = ref<InstanceType<typeof AdminSignIn> | null>(null)
 const serverReachable = canSignInHere(props.session.state.host, location.host)
 const family = computed(() => props.row.family)
 const files = computed(() => addable(lines.value, destination.value))
+const checked = computed(() => lines.value.map((line) => ({ line, verdict: checkVerdict(line, family.value, props.limits) })))
 const notChosen = computed(() => stylesNotChosen(lines.value))
 
 onMounted(async () => {
@@ -105,13 +106,14 @@ async function add() {
         <p v-if="busy" class="muted">{{ t('Checking the files…') }}</p>
       </div>
       <ul v-if="lines.length" class="checks" :aria-label="t('The files, checked')" data-testid="add-font-lines">
-        <li v-for="line in lines" :key="line.sha256 || line.name" class="check" :class="{ bad: !checkVerdict(line, family, limits).ok }" :data-file="line.name">
+        <li v-for="{ line, verdict } in checked" :key="line.sha256 || line.name" class="check" :class="{ bad: !verdict.ok }" :data-file="line.name">
           <div class="head">
             <span class="file">{{ line.name }}</span>
-            <span class="verdict" data-testid="add-font-verdict">{{ checkVerdict(line, family, limits).words }}</span>
+            <span class="verdict" data-testid="add-font-verdict">{{ verdict.words }}</span>
           </div>
           <div class="description" data-testid="add-font-description">{{ fileDescription(line) }}</div>
-          <div v-if="checkVerdict(line, family, limits).why" class="why">{{ checkVerdict(line, family, limits).why }}</div>
+          <div v-if="verdict.why" class="why" data-testid="add-font-why">{{ verdict.why }}</div>
+          <div v-if="verdict.note" class="note" data-testid="add-font-note">{{ verdict.note }}</div>
         </li>
       </ul>
       <p v-if="notChosen" class="muted" data-testid="add-font-not-chosen">{{ notChosen }}</p>
@@ -159,6 +161,7 @@ async function add() {
 }
 .muted,
 .description,
+.note,
 .choice-sub {
   color: var(--muted);
   font-size: 12px;
@@ -191,9 +194,12 @@ async function add() {
 .why {
   color: color-mix(in srgb, var(--rose) 72%, var(--text));
 }
+.why,
+.note {
+  margin-top: 4px;
+}
 .why {
   font-size: 12px;
-  margin-top: 4px;
 }
 .where {
   border: 0;

@@ -44,36 +44,44 @@ export function fileDescription(line: FontFileCheck): string {
   return [line.family, line.style, outlines, megabytes(line.size)].filter(Boolean).join(' · ')
 }
 
-/** Whether a file may be kept, in words with a sign, and the way on for one that may not; `limits` are the server's. */
-export function checkVerdict(line: FontFileCheck, family: string, limits: KeepLimits): { ok: boolean; words: string; why: string } {
+/** What the check says of a file: whether it may be kept, in words with a sign; for one it refuses, why and the way
+ *  on (`why`, shown as a refusal); for one it accepts, what else to know (`note`, shown like the dialog's other notes). */
+export interface Verdict {
+  ok: boolean
+  words: string
+  why: string
+  note: string
+}
+
+const refused = (words: string, why = ''): Verdict => ({ ok: false, words, why, note: '' })
+
+/** The check's verdict on a file for the font of the line; `limits` are the server's. */
+export function checkVerdict(line: FontFileCheck, family: string, limits: KeepLimits): Verdict {
   switch (line.problem) {
     case null:
-      return { ok: true, words: t('✓ may be kept'), why: line.outlines === 'cff' ? atStart(screenOnlyWords()) : '' }
+      return { ok: true, words: t('✓ may be kept'), why: '', note: line.outlines === 'cff' ? atStart(screenOnlyWords()) : '' }
     case 'other-family':
-      return {
-        ok: false,
-        words: t('✗ is {other}, not {family}', { other: line.family ?? '', family }),
-        why: t('This line asks for {family}. To use {other} for it, choose Replace… instead; that changes the font of the styles that ask for {family}.', {
+      return refused(
+        t('✗ is {other}, not {family}', { other: line.family ?? '', family }),
+        t('This line asks for {family}. To use {other} for it, choose Replace… instead; that changes the font of the styles that ask for {family}.', {
           family,
           other: line.family ?? '',
         }),
-      }
+      )
     case 'forbids-embedding':
-      return {
-        ok: false,
-        words: `✗ ${problemWords(line.problem, limits)}`,
-        why: t('Its maker forbids putting it into documents, so neither this document nor the server can use it. {family} stays as it is.', { family }),
-      }
+      return refused(
+        `✗ ${problemWords(line.problem, limits)}`,
+        t('Its maker forbids putting it into documents, so neither this document nor the server can use it. {family} stays as it is.', { family }),
+      )
     case 'preview-and-print':
-      return {
-        ok: false,
-        words: `✗ ${problemWords(line.problem, limits)}`,
-        why: t('Its licence allows preview and print only, so neither this document nor the server can use it. {family} stays as it is.', { family }),
-      }
+      return refused(
+        `✗ ${problemWords(line.problem, limits)}`,
+        t('Its licence allows preview and print only, so neither this document nor the server can use it. {family} stays as it is.', { family }),
+      )
     case 'document-full':
-      return { ok: false, words: `✗ ${problemWords(line.problem, limits)}`, why: t('It can still be added to the server.') }
+      return refused(`✗ ${problemWords(line.problem, limits)}`, t('It can still be added to the server.'))
     default:
-      return { ok: false, words: `✗ ${problemWords(line.problem, limits)}`, why: '' }
+      return refused(`✗ ${problemWords(line.problem, limits)}`)
   }
 }
 

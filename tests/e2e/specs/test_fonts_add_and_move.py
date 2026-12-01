@@ -277,7 +277,12 @@ def _check_says(world, said):
 def _check_may_keep(world, note):
     dialog = add_dialog(world.actor)
     assert dialog.locator("[data-testid=add-font-verdict]").inner_text().strip() == "✓ may be kept"
-    assert dialog.locator(".check .why").inner_text().strip() == note
+    said = dialog.locator("[data-testid=add-font-note]")
+    assert said.inner_text().strip() == note
+    # a note, drawn like the dialog's other notes, not in the colour of a refusal (UX-107)
+    colour = "e => getComputedStyle(e).color"
+    assert said.evaluate(colour) == dialog.locator("[data-testid=add-font-description]").evaluate(colour)
+    assert not dialog.locator("[data-testid=add-font-why]").count()
 
 
 @when("I add it only to this document")

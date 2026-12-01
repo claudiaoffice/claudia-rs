@@ -52,14 +52,15 @@ describe('the check, one line per file', () => {
   })
 
   it('says whether it may be kept, in words only (owner, 2026-12-01)', () => {
-    expect(verdict(REGULAR, 'Segoe UI')).toEqual({ ok: true, words: '✓ may be kept', why: '' })
+    expect(verdict(REGULAR, 'Segoe UI')).toEqual({ ok: true, words: '✓ may be kept', why: '', note: '' })
   })
 
-  it('accepts a font with CFF outlines and says that print uses a stand-in for it (owner, 2026-11-30)', () => {
+  it('accepts a font with CFF outlines and says, as a note and not as a refusal, that print uses a stand-in for it (owner, 2026-11-30; UX-107)', () => {
     expect(verdict({ ...REGULAR, outlines: 'cff' }, 'Segoe UI')).toEqual({
       ok: true,
       words: '✓ may be kept',
-      why: 'Shown on screen; printed in a stand-in until Claudia can print this kind of font', // a line of its own: capitalised (D1056)
+      why: '',
+      note: 'Shown on screen; printed in a stand-in until Claudia can print this kind of font', // a line of its own: capitalised (D1056)
     })
   })
 
@@ -73,13 +74,14 @@ describe('the check, one line per file', () => {
       ok: false,
       words: '✗ may only be shown and printed',
       why: 'Its licence allows preview and print only, so neither this document nor the server can use it. Segoe UI stays as it is.',
+      note: '',
     })
     expect(verdict(line('a.ttf', { problem: 'unreadable' }), 'Segoe UI').words).toBe('✗ could not be read')
     expect(verdict(line('a.ttf', { problem: 'too-large' }), 'Segoe UI').words).toBe('✗ too large to keep')
   })
 
   it('says of a font the document has no room for that it can still go to the server', () => {
-    expect(verdict(FULL, 'Segoe UI')).toEqual({ ok: false, words: '✗ the document keeps 16 MB of fonts already', why: 'It can still be added to the server.' })
+    expect(verdict(FULL, 'Segoe UI')).toEqual({ ok: false, words: '✗ the document keeps 16 MB of fonts already', why: 'It can still be added to the server.', note: '' })
   })
 
   it('refuses a file over the server’s limit before it is sent', () => {
