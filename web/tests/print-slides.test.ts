@@ -287,7 +287,7 @@ describe('printing a presentation: its print source', () => {
 
 describe('printing a text: its print source', () => {
   function textSession(over: Partial<Record<string, unknown>> = {}) {
-    const state = reactive({ doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'Hi', runs: [] }], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null | undefined, ...over })
+    const state = reactive({ revision: 'main:1', entries: [] as { revision: string; author: string }[], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'Hi', runs: [] }], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null | undefined, ...over })
     const session = {
       state,
       readOnly: false,
@@ -350,18 +350,111 @@ describe('what every window that prints has (D906, D918)', () => {
   it('opens the preview, prints from it once open, and goes back', () => {
     vi.useFakeTimers()
     const focus = vi.fn()
-    const p = usePrint(focus)
+    const session = { openPrintPreview: vi.fn(), closePrintPreview: vi.fn() }
+    const p = usePrint(session, focus)
     p.open()
     expect(p.printing.value).toBe(true)
+    expect(session.openPrintPreview).toHaveBeenCalledOnce()
     const print = vi.fn(async () => {})
     p.preview.value = { print }
     p.open()
     expect(print).toHaveBeenCalledOnce()
     p.close()
     expect(p.printing.value).toBe(false)
+    expect(session.closePrintPreview).toHaveBeenCalledOnce()
     vi.runAllTimers()
     expect(focus).toHaveBeenCalledOnce()
-    usePrint().close() // nothing to focus
+    usePrint(session).close() // nothing to focus
     vi.useRealTimers()
+  })
+})
+
+// While A's preview is open it shows the document as it was when she opened it (UX-103, D1761): another person's change
+// does not reach her pages, what she prints is what she sees, and her own page setup still lays them out again.
+describe('the pages of a preview, frozen when it opens (UX-103, D1761)', () => {
+  const step = (revision: string, author: string) => ({ revision, author })
+
+  it('[must not break: UX-103] a text: lays out the words as they were, and says the document moved', async () => {
+    // The key risk of UX-103: Ben's change slips into Ann's open preview, or into what she prints from it.
+    const session = {
+      state: reactive({ revision: 'main:1', entries: [step('main:1', 'ann')], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'First', runs: [] }], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null }),
+      readOnly: false,
+      setPage: vi.fn(),
+      setLanguage: vi.fn(),
+      printExtras: vi.fn(async () => ({ objects: [], shapes: [], images: [] })),
+    } as unknown as TextSession
+    const source = textSource(session)
+    source.freeze()
+    session.state.paragraphs.push({ id: 'b2', style: 'body', text: 'Second', runs: [] } as never)
+    session.state.revision = 'main:2'
+    session.state.entries.push(step('main:2', 'ben') as never)
+    expect(source.moved()).toBe(true)
+    layoutCalls.text.length = 0
+    await source.layOut(fakeAssets())
+    const [doc] = layoutCalls.text[0] as [unknown]
+    expect(JSON.stringify(doc)).toContain('First')
+    expect(JSON.stringify(doc)).not.toContain('Second')
+  })
+
+  it('a text: her own page setup lays the frozen words out again, and is not a move of the document', async () => {
+    const state = reactive({ revision: 'main:1', entries: [step('main:1', 'ann')], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'First', runs: [] }], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null })
+    const session = { state, readOnly: false, setPage: vi.fn(), setLanguage: vi.fn(), printExtras: vi.fn(async () => ({ objects: [], shapes: [], images: [] })) } as unknown as TextSession & { setPage: ReturnType<typeof vi.fn> }
+    const source = textSource(session)
+    source.freeze()
+    const before = JSON.stringify(source.watched())
+    const landscape = { ...DEFAULT_PAGE, orientation: 'landscape' as const }
+    source.setPage(landscape)
+    expect(session.setPage).toHaveBeenCalledWith(landscape)
+    expect(source.page()).toEqual(landscape)
+    expect(JSON.stringify(source.watched())).not.toBe(before)
+    state.revision = 'main:2'
+    state.entries.push(step('main:2', 'ann'))
+    expect(source.moved()).toBe(false)
+    // Ben's paper, his step: her preview keeps hers, and says the document moved
+    state.page = { ...DEFAULT_PAGE, paper: 'letter' } as never
+    state.revision = 'main:3'
+    state.entries.push(step('main:3', 'ben'))
+    expect(source.page()).toEqual(landscape)
+    expect(source.moved()).toBe(true)
+  })
+
+  it('a text: once thawed (the preview closed), reads the document as it is again and has nothing to say', async () => {
+    const state = reactive({ revision: 'main:1', entries: [step('main:1', 'ann')], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null })
+    const source = textSource({ state, readOnly: false, setPage: vi.fn(), setLanguage: vi.fn() } as unknown as TextSession)
+    source.freeze()
+    state.page = { ...DEFAULT_PAGE, paper: 'letter' } as never
+    state.revision = 'main:2'
+    state.entries.push(step('main:2', 'ben'))
+    source.thaw()
+    expect(source.page()).toMatchObject({ paper: 'letter' })
+    expect(source.moved()).toBe(false)
+  })
+
+  it('a text: a viewer, who is told no steps, is told the document moved as soon as its revision does', async () => {
+    const state = reactive({ revision: 'main:1', entries: [], me: { user: 'vic', role: 'viewer' }, doc: 'essay', paragraphs: [], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null })
+    const source = textSource({ state, readOnly: true } as unknown as TextSession)
+    source.freeze()
+    expect(source.moved()).toBe(false)
+    state.revision = 'main:2'
+    expect(source.moved()).toBe(true)
+  })
+
+  it('a presentation: lays out the slides as they were, with her own layout', async () => {
+    const { session, state } = await opened(PRINTING)
+    const source = slideSource(session)
+    source.freeze()
+    const slides = state.slides.length
+    state.slides.splice(0, state.slides.length)
+    state.revision = 'main:7'
+    state.entries.push(step('main:7', 'ben') as never)
+    source.setLayout('handouts-2')
+    expect(source.layout()).toBe('handouts-2')
+    layoutCalls.slides.length = 0
+    await source.layOut(fakeAssets())
+    const [doc] = layoutCalls.slides[0] as [import('@claudia/layout').SlideDocument]
+    expect(doc.slides.length).toBe(slides)
+    expect(doc.print.layout).toBe('handouts-2')
+    expect(source.moved()).toBe(true)
+    session.close()
   })
 })

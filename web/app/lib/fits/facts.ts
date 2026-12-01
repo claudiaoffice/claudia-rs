@@ -1,8 +1,9 @@
 // What is true now, for judging whether a menu entry fits (D1601): who you are, what the server, the client and the
 // ai can do, what the document has, and what is selected. Plain data, gathered by the window and its workspace.
 
-/** Why an entry does not fit, in the order a notice names them (D1642): who you are matters more than what is selected. */
-export const REASONS = ['role', 'server', 'client', 'ai', 'document', 'selection'] as const
+/** Why an entry does not fit, in the order a notice names them (D1642): who you are matters more than what is selected,
+ * and the print preview, which holds whoever you are, comes first (D1760). */
+export const REASONS = ['preview', 'role', 'server', 'client', 'ai', 'document', 'selection'] as const
 export type Reason = (typeof REASONS)[number]
 
 /** One selected thing. A caret in text is a thing (`range: false`), so that text entries fit it, but not "something".
@@ -32,4 +33,6 @@ export interface Facts {
   }
   /** Everything selected; several things fit only when each fits (D1601). */
   selection: readonly Thing[]
+  /** The print preview is open in this window: only what is marked for it fits (D1760). */
+  previewing: boolean
 }

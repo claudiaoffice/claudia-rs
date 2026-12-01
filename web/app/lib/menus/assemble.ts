@@ -75,7 +75,7 @@ export interface ShortcutRow {
   /** The rule in plain words: "editors and owners, when something is selected". */
   when: string
   fits: boolean
-  /** Why not, in a few words: "not for you" (role), "not now" (document, selection), "not here" (server, client, ai). */
+  /** Why not, in a few words: "not for you" (role), "not now" (preview, document, selection), "not here" (server, client, ai). */
   tag: string | null
 }
 

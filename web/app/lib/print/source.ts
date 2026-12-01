@@ -2,7 +2,7 @@
 // zoom, Print… and Download PDF — is one component and looks and behaves the same in composes and creates. A source
 // says what the document offers (papers, margins, layouts, a language), reads and changes its print setup as the
 // session holds it, and lays the document out with the layout library's adapter for its app.
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import {
   fontsNeeded,
   layoutSheet,
@@ -19,11 +19,14 @@ import {
   type PageGeometry,
   type PageSetupData,
   type PaperSize,
+  type PrintSetupData,
+  type SheetDocument,
   type SlideDocument,
   type SlideLayout,
   type SlideObject as LayoutSlideObject,
 } from '@claudia/layout'
 import type { PrintAssets } from './assets'
+import { copyOf, markOf, movedSince, type Mark } from './frozen'
 import { fromBase64, textDocument } from './document'
 import { DEFAULT_PAGE, DEFAULT_PRINT, describe, LAYOUTS, MARGINS, mm, NO_MARGIN, SLIDE_PAPERS, TEXT_PAPERS, withLayout, withSlidePaper, type MarginChoice } from './setup'
 import type { PrintExtras, TextSession } from '../text-session'
@@ -35,7 +38,7 @@ import { entryWords, type ContentsEntry } from '../contents'
 import { pointer } from '../objects'
 import { pictureOf } from '../containers'
 import { readAs, type Shown } from '../references'
-import { CONTENTS, describeSheets, SCALES, scaleId, withScale, type Contents, type PrintedTabs } from './sheet'
+import { CONTENTS, DEFAULT_SHEET_PRINT_DATA, describeSheets, layoutPrint, SCALES, scaleId, withScale, type Contents, type PrintedTabs, type SheetPrintData } from './sheet'
 
 import { translate as t } from '../i18n'
 /** A picture the document holds, as the server sends it: `data` is base64. */
@@ -111,6 +114,13 @@ export interface PrintSource {
   readonly producer: string
   /** tell the server that this window printed, or saved a PDF of, `pages` pages: it records it (D1271) */
   report(kind: 'print' | 'pdf', pages: number): void
+  /** the preview opens: from now on the pages are laid out from the document as it is now, and only this person's own
+   *  page setup and language change them (UX-103, D1761) */
+  freeze(): void
+  /** someone else changed the document since it was frozen: the preview says so */
+  moved(): boolean
+  /** the preview closed: the copy is let go, and the source reads the document as it is again */
+  thaw(): void
 }
 
 /** The PDF of laid-out pages. No date is written into it, so the same document gives the same file everywhere. */
@@ -128,19 +138,33 @@ const ONE_WAY = { layouts: [] as const, layout: () => null, setLayout: () => {} 
 export function textSource(session: TextSession): PrintSource {
   const state = session.state
   let extras: PrintExtras | null = null
+  const live = () => ({ paragraphs: state.paragraphs, styles: Object.values(state.styles), lists: state.lists, schemes: state.schemes })
+  const frozen = shallowRef<{ mark: Mark; content: ReturnType<typeof live>; page: PageSetupData; language: string | null | undefined } | null>(null)
+  const page = () => frozen.value?.page ?? state.page ?? DEFAULT_PAGE
+  const language = () => (frozen.value ? frozen.value.language : state.language)
   return {
     back: t('the text'),
     title: () => state.doc || 'document',
     canChange: () => !session.readOnly && state.page !== null,
-    page: () => state.page ?? DEFAULT_PAGE,
-    setPage: (page) => void session.setPage(page),
+    page,
+    setPage: (next) => {
+      if (frozen.value) frozen.value = { ...frozen.value, page: next }
+      void session.setPage(next)
+    },
     papers: TEXT_PAPERS,
     margins: MARGINS,
     ...ONE_WAY,
-    language: () => state.language,
+    language,
     canSetLanguage: () => !session.readOnly && state.language !== undefined,
-    setLanguage: (tag) => void session.setLanguage(tag),
-    watched: () => [state.paragraphs, state.styles, state.page, state.language, state.fontsDrawn],
+    setLanguage: (tag) => {
+      if (frozen.value) frozen.value = { ...frozen.value, language: tag }
+      void session.setLanguage(tag)
+    },
+    watched: () =>
+      frozen.value ? [frozen.value.page, frozen.value.language, state.fontsDrawn] : [state.paragraphs, state.styles, state.page, state.language, state.fontsDrawn],
+    freeze: () => void (frozen.value = { mark: markOf(state), content: copyOf(live()), page: copyOf(page()), language: state.language }),
+    moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
+    thaw: () => void (frozen.value = null),
     async prepare() {
       try {
         extras = await session.printExtras()
@@ -151,7 +175,8 @@ export function textSource(session: TextSession): PrintSource {
     images: () => extras?.images ?? [],
     async layOut(shared) {
       const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
-      const doc = textDocument(state.paragraphs, Object.values(state.styles), state.page ?? DEFAULT_PAGE, extras, state.language, { lists: state.lists, schemes: state.schemes })
+      const content = frozen.value?.content ?? live()
+      const doc = textDocument(content.paragraphs, content.styles, page(), extras, language(), { lists: content.lists, schemes: content.schemes })
       const [hyphenator] = await Promise.all([assets.hyphenator(doc.language), assets.ensure(fontsNeeded(doc, assets.resolver))])
       return layoutText(doc, assets.fonts, assets.resolver, { hyphenator })
     },
@@ -202,29 +227,41 @@ export function slideDocument(session: SlideSession): SlideDocument {
 /** A presentation (creates): slides one to a page or as handouts (D917); everything it needs is in the session. */
 export function slideSource(session: SlideSession): PrintSource {
   const state = session.state
-  const setup = () => state.printSetup ?? DEFAULT_PRINT
+  const frozen = shallowRef<{ mark: Mark; doc: SlideDocument; images: PrintImage[]; print: PrintSetupData; language: string | null | undefined } | null>(null)
+  const setup = () => frozen.value?.print ?? state.printSetup ?? DEFAULT_PRINT
   const canChange = () => !session.readOnly && state.printSetup !== null
+  const changeSetup = (next: PrintSetupData) => {
+    if (frozen.value) frozen.value = { ...frozen.value, print: next }
+    void session.setPrintSetup(next)
+  }
   return {
     back: t('the slides'),
     title: () => state.doc || 'presentation',
     canChange,
     page: () => setup().page,
-    setPage: (page) => void session.setPrintSetup({ ...setup(), page }),
+    setPage: (page) => changeSetup({ ...setup(), page }),
     papers: SLIDE_PAPERS,
     margins: [NO_MARGIN, ...MARGINS],
     layouts: LAYOUTS,
     layout: () => setup().layout,
-    setLayout: (layout) => void session.setPrintSetup(withLayout(setup(), layout)),
+    setLayout: (layout) => changeSetup(withLayout(setup(), layout)),
     withPaper: (page, id) => (id === 'slide' ? withSlidePaper(page) : null),
-    language: () => state.language,
+    language: () => (frozen.value ? frozen.value.language : state.language),
     canSetLanguage: () => !session.readOnly && state.language !== undefined,
-    setLanguage: (tag) => void session.setLanguage(tag),
-    watched: () => [state.slides, state.objects, state.order, state.styles, state.shapes, state.images, state.printSetup, state.language, state.labels, state.agendas, state.referenced, state.fontsDrawn],
+    setLanguage: (tag) => {
+      if (frozen.value) frozen.value = { ...frozen.value, language: tag }
+      void session.setLanguage(tag)
+    },
+    watched: () => (frozen.value ? [frozen.value.print, frozen.value.language, state.fontsDrawn] : [state.slides, state.objects, state.order, state.styles, state.shapes, state.images, state.printSetup, state.language, state.labels, state.agendas, state.referenced, state.fontsDrawn]),
+    freeze: () =>
+      void (frozen.value = { mark: markOf(state), doc: copyOf(slideDocument(session)), images: copyOf(Object.values(state.images)), print: copyOf(setup()), language: state.language }),
+    moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
+    thaw: () => void (frozen.value = null),
     prepare: async () => {},
-    images: () => Object.values(state.images),
+    images: () => frozen.value?.images ?? Object.values(state.images),
     async layOut(shared) {
       const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
-      const doc = slideDocument(session)
+      const doc = frozen.value ? { ...frozen.value.doc, print: frozen.value.print, language: frozen.value.language ?? null } : slideDocument(session)
       const [hyphenator] = await Promise.all([assets.hyphenator(doc.language ?? null), assets.ensure(slideFontsNeeded(doc, assets.resolver))])
       return layoutSlides(doc, assets.fonts, assets.resolver, { hyphenator })
     },
@@ -252,7 +289,40 @@ export function sheetSource(session: Session, window: SheetWindow): PrintSource 
   const made = new Map<string, string | null>() // the pictures of charts for one revision of the document
   let madeAt: string | null = null
   const request = (): SheetRequest => ({ contents: contents.value, shown: window.shown(), selection: window.selection() })
-  const setup = () => setupOf(session, window.shown().id)
+  /** Once frozen (D1761): her page, language and sheets' setups, and the workbook as laid out for each request. */
+  const frozen = shallowRef<{ mark: Mark; page: PageSetupData; language: string | null | undefined; sheetPrint: Record<string, SheetPrintData>; docs: Map<string, SheetDocument> } | null>(null)
+  const setupOfSheet = (id: string) => (frozen.value ? (frozen.value.sheetPrint[id] ?? DEFAULT_SHEET_PRINT_DATA) : setupOf(session, id))
+  const setup = () => setupOfSheet(window.shown().id)
+  const page = () => frozen.value?.page ?? state.printPage ?? DEFAULT_PAGE
+  const language = () => (frozen.value ? frozen.value.language : state.language)
+  const changeSheet = (id: string, next: SheetPrintData) => {
+    if (frozen.value) frozen.value = { ...frozen.value, sheetPrint: { ...frozen.value.sheetPrint, [id]: next } }
+    void session.setSheetPrint(id, next)
+  }
+  /** The workbook as the layout library reads it, from the session as it is now, with the pictures of its charts. */
+  async function workbook(asked: SheetRequest): Promise<SheetDocument> {
+    await loadForPrint(session, asked)
+    if (madeAt !== state.revision) {
+      made.clear()
+      madeAt = state.revision
+    }
+    const sizes = chartSizes(session, asked)
+    await Promise.all([...sizes].filter(([spec]) => !made.has(spec)).map(async ([spec, [w, h]]) => void made.set(spec, await pictures(spec, w, h))))
+    const drawn = new Map<string, string>()
+    for (const spec of sizes.keys()) {
+      const svg = made.get(spec)
+      if (svg) drawn.set(spec, svg)
+    }
+    return sheetDocument(session, asked, drawn)
+  }
+  /** The frozen workbook of this request (laid out from the session the first time it is asked for), with her setup. */
+  async function frozenWorkbook(asked: SheetRequest, now: NonNullable<typeof frozen.value>): Promise<SheetDocument> {
+    const key = JSON.stringify(asked)
+    let kept = now.docs.get(key)
+    if (!kept) now.docs.set(key, (kept = copyOf(await workbook(asked))))
+    const sheets = kept.sheets.map((sheet) => (sheet.kind === 'slide' ? sheet : { ...sheet, print: layoutPrint(setupOfSheet(sheet.id)) }))
+    return { ...kept, sheets, page: page(), language: language() ?? null }
+  }
   const canChange = () => !session.readOnly && state.printPage !== null
   const selected = () => {
     const [r0, c0, r1, c1] = window.selection() ?? [0, 0, 0, 0]
@@ -262,8 +332,11 @@ export function sheetSource(session: Session, window: SheetWindow): PrintSource 
     back: t('the sheets'),
     title: () => state.doc || 'workbook',
     canChange,
-    page: () => state.printPage ?? DEFAULT_PAGE,
-    setPage: (page) => void session.setPrintPage(page),
+    page,
+    setPage: (next) => {
+      if (frozen.value) frozen.value = { ...frozen.value, page: next }
+      void session.setPrintPage(next)
+    },
     papers: TEXT_PAPERS,
     margins: MARGINS,
     ...ONE_WAY,
@@ -279,38 +352,35 @@ export function sheetSource(session: Session, window: SheetWindow): PrintSource 
     scale: {
       options: SCALES.map((s) => ({ value: s.id, label: s.label })),
       value: () => scaleId(setup().scale),
-      set: (id) => void session.setSheetPrint(window.shown().id, withScale(setup(), id)),
+      set: (id) => changeSheet(window.shown().id, withScale(setup(), id)),
       enabled: () => window.shown().kind === 'sheet' || contents.value === 'workbook',
     },
     orientation: {
       // a slide lies the way its 16:9 frame does (D1473): it has no setup of its own to change
       value: () => (window.shown().kind === 'slide' ? 'landscape' : setup().orientation),
-      set: (orientation) => void (window.shown().kind !== 'slide' && session.setSheetPrint(window.shown().id, { ...setup(), orientation })),
+      set: (orientation) => void (window.shown().kind !== 'slide' && changeSheet(window.shown().id, { ...setup(), orientation })),
     },
-    language: () => state.language,
+    language,
     canSetLanguage: () => !session.readOnly && state.language !== undefined,
-    setLanguage: (tag) => void session.setLanguage(tag),
+    setLanguage: (tag) => {
+      if (frozen.value) frozen.value = { ...frozen.value, language: tag }
+      void session.setLanguage(tag)
+    },
     // The cells themselves are not watched (a map of every cell would be walked on every look): any step of the history
     // moves the revision, and a preview that is open lays out again.
-    watched: () => [contents.value, window.shown(), window.selection(), state.revision, state.generation, state.sheets, state.tabs, state.sheetPrint, state.printPage, state.language, state.styles, state.cellStyles, state.numberFormats, state.names, state.order, state.objects, state.images, state.rowHeights, state.colWidths, state.fontsDrawn],
+    watched: () =>
+      frozen.value
+        ? [contents.value, window.shown(), window.selection(), frozen.value.page, frozen.value.language, frozen.value.sheetPrint, state.fontsDrawn]
+        : [contents.value, window.shown(), window.selection(), state.revision, state.generation, state.sheets, state.tabs, state.sheetPrint, state.printPage, state.language, state.styles, state.cellStyles, state.numberFormats, state.names, state.order, state.objects, state.images, state.rowHeights, state.colWidths, state.fontsDrawn],
+    freeze: () => void (frozen.value = { mark: markOf(state), page: copyOf(page()), language: state.language, sheetPrint: copyOf(state.sheetPrint), docs: new Map() }),
+    moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
+    thaw: () => void (frozen.value = null),
     prepare: async () => {},
     images: () => Object.values(state.images),
     async layOut(shared) {
       const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const asked = request()
-      await loadForPrint(session, asked)
-      if (madeAt !== state.revision) {
-        made.clear()
-        madeAt = state.revision
-      }
-      const sizes = chartSizes(session, asked)
-      await Promise.all([...sizes].filter(([spec]) => !made.has(spec)).map(async ([spec, [w, h]]) => void made.set(spec, await pictures(spec, w, h))))
-      const drawn = new Map<string, string>()
-      for (const spec of sizes.keys()) {
-        const svg = made.get(spec)
-        if (svg) drawn.set(spec, svg)
-      }
-      const doc = sheetDocument(session, asked, drawn)
+      const doc = frozen.value ? await frozenWorkbook(asked, frozen.value) : await workbook(asked)
       await assets.ensure(sheetFontsNeeded(doc, assets.resolver))
       const out = layoutSheet(doc, assets.fonts, assets.resolver)
       const first = doc.sheets[0]
