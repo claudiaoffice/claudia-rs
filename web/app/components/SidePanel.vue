@@ -286,6 +286,7 @@ const kindLabels: Record<ThingKind, string> = {
   chart: t('Chart'),
   container: t('Container'),
   table: t('Table'),
+  group: t('Group'),
   slide: t('Slide'),
   sheet: t('Sheet'),
   range: t('Range'),

@@ -8,7 +8,7 @@ import { BaseSession, type BaseState, type SessionOptions } from './base-session
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
 import type { ImageAsset } from './images'
-import { othersOn, paintingOrder, stackOrder, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
+import { othersOn, stackOrder, type ObjectsEvent, type SlideAnchor, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
 import type { CssEdit } from './style-css'
 import type { PrintSetupData } from '@claudia/layout'
 import { pointOf, type Label } from './paragraphs'
@@ -16,6 +16,7 @@ import type { ListInfo, SchemeInfo } from './numbering'
 import type { ContentsEntry } from './contents'
 import type { ReferenceTarget, RefField, Show, Shown } from './references'
 import { SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
+import { drawnObjects } from './groups'
 
 // `ImageAsset`/`ImageImport` moved to `./images` (shared with computes' `session.ts`, E6.17); re-exported here
 // so existing imports of them from this module keep working.
@@ -185,7 +186,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
 
   /** The objects of a slide, the one in front last: the order they are painted in. */
   slideObjects(slide: string): SlideObject[] {
-    return paintingOrder(this.state.order[slide], this.state.objects)
+    return drawnObjects<SlideAnchor>(this.state as never, slide) as SlideObject[] // a group as its members (D1746)
   }
 
   /** The objects of a slide that colleagues have selected, and whether they hold them. */
@@ -470,6 +471,14 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
 
   moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
     return this.slide.moveMany(moves)
+  }
+
+  group(ids: readonly string[]): Promise<string | null> {
+    return this.slide.group(ids)
+  }
+
+  ungroup(id: string): Promise<boolean> {
+    return this.slide.ungroup(id)
   }
 
   resize(id: string, frame: Frame): Promise<boolean> {

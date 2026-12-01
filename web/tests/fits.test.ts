@@ -110,6 +110,16 @@ describe('judging an entry', () => {
     expect(verdict('selection: an object that can turn', { selection: [turning, turning] }).why).toBe('Select one object that can turn first.')
   })
 
+  it('offers Group for two or more objects and Ungroup for one group (D1747)', () => {
+    const group: Thing = { ...turning, group: true }
+    expect(verdict('selection: two or more objects', { selection: [turning] }).enabled).toBe(false)
+    expect(verdict('selection: two or more objects', { selection: [turning, group] }).enabled).toBe(true)
+    expect(verdict('selection: two or more objects', { selection: [turning] }).why).toBe('Select two or more objects first.')
+    expect(verdict('selection: an object group', { selection: [group] }).enabled).toBe(true)
+    expect(verdict('selection: an object group', { selection: [turning] }).why).toBe('Select a group first.')
+    expect(verdict('selection: an object group', { selection: [group, group] }).enabled).toBe(false)
+  })
+
   it('arranges several objects together (D1745)', () => {
     const notInFront: Thing = { ...turning, front: false, back: true }
     expect(verdict('selection: an object with something in front of it', { selection: [notInFront, notInFront] }).enabled).toBe(true)

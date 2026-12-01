@@ -107,6 +107,8 @@ function server(link: FakeServer, objects: any[] = []) {
     remove_object: () => ({ revision: 'main:2' }),
     remove_objects: () => ({ revision: 'main:2' }),
     move_objects: () => ({ revision: 'main:2' }),
+    group_objects: () => ({ group: 'g1', revision: 'main:2' }),
+    ungroup_object: () => ({ revision: 'main:3' }),
     add_slide: () => ({ slide: 's2', revision: 'main:2' }),
     lock: () => ({}),
     unlock: () => ({}),
@@ -476,6 +478,20 @@ describe('several objects at once (E10.34, D1745)', () => {
     expect(link.last('remove_objects')).toEqual({ ids: ['a', 'b'], base: 'main:0' })
     expect(await session.restackObjects(['a', 'b'], 'back')).toBe(true)
     expect(link.last('restack_objects')).toEqual({ ids: ['a', 'b'], to: 'back', base: 'main:0' })
+  })
+})
+
+describe('groups (E10.34, D1747)', () => {
+  it('makes a group of the selection and selects it; ungroup selects its members again', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    await session.selectMany(['a', 'b'])
+    expect(await session.group(['a', 'b'])).toBe('g1')
+    expect(link.last('group_objects')).toEqual({ ids: ['a', 'b'], base: 'main:0' })
+    expect(state.selection).toEqual(['g1'])
+    state.order.g1 = ['a', 'b']
+    expect(await session.ungroup('g1')).toBe(true)
+    expect(link.last('ungroup_object')).toEqual({ id: 'g1', base: 'main:0' })
+    expect(state.selection).toEqual(['a', 'b'])
   })
 })
 

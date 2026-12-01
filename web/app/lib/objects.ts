@@ -40,7 +40,14 @@ export interface ParagraphAnchor {
   wrap?: 'over' | 'around' | 'above-below' | 'behind'
   gap?: number
 }
-export type Anchor = SlideAnchor | CellAnchor | ParagraphAnchor
+/** A member of an object group (D1746): the top-left corner of its frame in the group's upright frame. */
+export interface GroupAnchor {
+  kind: 'group'
+  holder: string
+  x: number
+  y: number
+}
+export type Anchor = SlideAnchor | CellAnchor | ParagraphAnchor | GroupAnchor
 
 /** What an object is and how it looks: the same fields in all three apps. */
 export interface ObjectBody {

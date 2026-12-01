@@ -90,6 +90,10 @@ export interface SlideHost
   move(id: string, x: number, y: number): Promise<boolean>
   /** Move several objects as one step in the history (D1745). */
   moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean>
+  /** Make a group of these objects and select it (D1747); its id, or `null` after the session told why not. */
+  group(ids: readonly string[]): Promise<string | null>
+  /** Let a group go and select its members (D1747). */
+  ungroup(id: string): Promise<boolean>
   resize(id: string, frame: Frame): Promise<boolean>
   /** Put a picture on the slide on screen, in `frame`; its id, or `null` after telling why not. */
   addImage(picture: PictureImport, frame: Frame): Promise<string | null>
@@ -116,6 +120,7 @@ export interface SlidePort {
     selection: string[]
     selected: string | null
     objects: Record<string, VisualObject<Anchor>>
+    order: Record<string, string[]>
   }
   write(method: string, params: Record<string, unknown>): Promise<WireData | false>
   /** lock the objects selected, or unlock (`[]`); false when a colleague holds one (`BaseSession.lockObjects`) */
@@ -181,6 +186,20 @@ export class SlideActions {
 
   async move(id: string, x: number, y: number): Promise<boolean> {
     return this.port.changed('move_object', { id, x, y })
+  }
+
+  async group(ids: readonly string[]): Promise<string | null> {
+    const done = await this.port.write('group_objects', { ids: [...ids] })
+    if (done === false) return null
+    await this.select(done.group)
+    return done.group
+  }
+
+  async ungroup(id: string): Promise<boolean> {
+    const members = [...(this.port.state.order[id] ?? [])]
+    if (!(await this.port.changed('ungroup_object', { id }))) return false
+    await this.selectMany(members)
+    return true
   }
 
   async moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {

@@ -11,7 +11,7 @@ import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
 import { notYet, windowHandlers } from '~/lib/menus/window-handlers'
-import { canTurn } from '~/lib/turning'
+import { turns } from '~/lib/groups'
 import { useI18n } from '~/lib/i18n'
 import { objectStyleHost, type ObjectStyling } from '~/lib/object-style-host'
 import { hintOf, searchShortcuts } from '~/lib/shortcuts'
@@ -280,7 +280,8 @@ function selectionNow(): Thing[] {
   const back = !at || at.every((p) => p.place >= p.of - chosen.length)
   return chosen.map((o) => {
     const holdsText = o.kind !== 'image' && o.kind !== 'chart'
-    return { kind: 'object', holdsText, canTurn: canTurn(o.kind), onGrid: !!o.snap, listItem: holdsText && !!session.selectedItem(), front, back }
+    const group = o.kind === 'group'
+    return { kind: 'object', holdsText: holdsText && !group, canTurn: turns(state as never, o.id), onGrid: !!o.snap, listItem: holdsText && !group && !!session.selectedItem(), front, back, group }
   })
 }
 /** Arrange (E10.33, D1741): the selected object in front of all the others, or behind them; several keep their order
@@ -293,6 +294,8 @@ function restack(to: 'front' | 'back') {
 }
 /** What an entry that acts on one object says while several are selected (D1745). */
 const oneOnly = () => (state.selection.length > 1 ? t('Select one object for this.') : null)
+/** A group has no style of its own (D1746): its members keep theirs. */
+const styleNotNow = () => oneOnly() ?? (state.selected && state.objects[state.selected]?.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null)
 /** What the key of an Arrange entry that is not shown says (D1604): a viewer may not arrange; the selected object lies
  * there already. Nothing selected: the condition's own sentence. */
 function alreadyThere(to: 'front' | 'back'): Partial<Record<Reason, string>> {
@@ -345,10 +348,12 @@ const handlers = computed<Handlers>(() => ({
   'insert.shape.triangle': shape('triangle'),
   ...Object.fromEntries(['latex', 'mermaid', 'typst'].map((type) => [`insert.container.${type}`, { run: () => void addContainer(type) }])),
   'edit.new-slide': { run: () => void session.addSlide() },
-  'format.apply-style': { run: () => canvas.value?.openStyleMenu(undefined, 'apply'), notNow: oneOnly },
-  'format.look': { run: () => canvas.value?.openStyleMenu(), notNow: oneOnly },
+  'format.apply-style': { run: () => canvas.value?.openStyleMenu(undefined, 'apply'), notNow: styleNotNow },
+  'format.look': { run: () => canvas.value?.openStyleMenu(), notNow: styleNotNow },
   'format.all-styles': { run: () => (dialog.value = 'styles') },
   'format.rotate-by': { run: () => canvas.value?.openRotateBy() },
+  'format.group': { run: () => void session.group(state.selection), why: { role: t('Only editors and owners can group or arrange objects.') } },
+  'format.ungroup': { run: () => void (state.selected && session.ungroup(state.selected)), why: { role: t('Only editors and owners can group or arrange objects.') } },
   'format.bring-to-front': {
     run: () => restack('front'),
     get why() {

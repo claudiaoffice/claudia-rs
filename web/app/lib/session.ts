@@ -411,6 +411,14 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.slide.moveMany(moves)
   }
 
+  group(ids: readonly string[]): Promise<string | null> {
+    return this.slide.group(ids)
+  }
+
+  ungroup(id: string): Promise<boolean> {
+    return this.slide.ungroup(id)
+  }
+
   resize(id: string, frame: Frame): Promise<boolean> {
     return this.slide.resize(id, frame)
   }

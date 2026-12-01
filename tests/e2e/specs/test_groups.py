@@ -7,6 +7,7 @@ The three shapes come from a presentation file, as `slide_objects.py` makes them
 
 from __future__ import annotations
 
+import math
 import re
 
 import pytest
@@ -39,16 +40,63 @@ def _scale(person: Person) -> float:
     return box["width"] / SLIDE_UNITS
 
 
-def _left(person: Person, name: str) -> float:
-    """Where the left edge of ``name`` is, in slide units from the slide's left edge."""
+def _corner(person: Person, name: str) -> tuple[float, float]:
+    """Where the top-left corner of ``name`` is, in slide units from the slide's own."""
     box, slide = shape_of(person, name).bounding_box(), person.page.locator(SLIDE).bounding_box()
     assert box and slide
-    return (box["x"] - slide["x"]) / _scale(person)
+    return (box["x"] - slide["x"]) / _scale(person), (box["y"] - slide["y"]) / _scale(person)
+
+
+def _left(person: Person, name: str) -> float:
+    return _corner(person, name)[0]
 
 
 def _remember(person: Person, scene: dict) -> None:
     scene["entries"] = len(history(person))
-    scene["left"] = {name: _left(person, name) for name in scene["shapes"].names}
+    scene["corner"] = {name: _corner(person, name) for name in scene["shapes"].names}
+    scene.setdefault("first corner", dict(scene["corner"]))
+
+
+def _member_for(scene: dict, name: str) -> str:
+    """A shape to press for ``name``: the shape itself, or for a group its first member."""
+    return scene.get("groups", {}).get(name, [name])[0]
+
+
+def _group_of(person: Person, name: str) -> str | None:
+    """The id of the outermost group a shape is drawn in, or ``None``."""
+    return shape_of(person, name).get_attribute("data-group")
+
+
+def _name_of_selected(person: Person) -> str:
+    """The name Name & describe… shows for what is selected; the dialog is closed again."""
+    person.page.keyboard.press("Control+Alt+d")
+    person.page.wait_for_selector(".modal input[type=text]")
+    name = person.page.input_value(".modal input[type=text]")
+    person.page.keyboard.press("Escape")
+    return name
+
+
+def _choose_format(person: Person, entry: str) -> None:
+    person.page.click('.menus .title:text-is("Format")')
+    person.page.locator(
+        ".menus .drop [role=menuitem]", has_text=re.compile(f"^{re.escape(entry)}(?![a-z])")
+    ).first.click()
+
+
+def _make_group(person: Person, scene: dict, members: list[str], name: str) -> None:
+    """Select ``members`` and choose Format ▸ Group; ``name`` is what the group is expected to be called."""
+    first = members[0]
+    if first in scene.get("groups", {}):
+        scene["shapes"].select_group(person, _member_for(scene, first))
+    else:
+        scene["shapes"].select(person, first)
+    for member in members[1:]:
+        scene["shapes"].press_on(person, _member_for(scene, member), shift=True)
+    _remember(person, scene)
+    _choose_format(person, "Group")
+    inside = [shape for member in members for shape in scene.get("groups", {}).get(member, [member])]
+    eventually(lambda: equal(len({_group_of(person, shape) for shape in inside} - {None}), 1))
+    scene.setdefault("groups", {})[name] = inside
 
 
 def _choose_both(person: Person, scene: dict, first: str, second: str) -> None:
@@ -96,27 +144,34 @@ def _both_selected(world, first, second):
     eventually(lambda: equal(sorted(selected(world.ann)), sorted([first, second])))
 
 
-@when(parsers.parse('I drag "{name}" {units:d} units to the right'))
-def _drag(world, scene, name, units):
+STEP = {"to the right": (1, 0), "down": (0, 1)}
+
+
+@when(parsers.parse('I drag "{name}" {units:d} units {direction}'))
+def _drag(world, scene, name, units, direction):
     ann = world.ann
     _remember(ann, scene)
-    x, y = scene["shapes"].own_spot(ann, name)
+    x, y = scene["shapes"].own_spot(ann, _member_for(scene, name))
+    dx, dy = STEP[direction]
     ann.page.mouse.move(x, y)
     ann.page.mouse.down()
-    ann.page.mouse.move(x + units * _scale(ann), y, steps=8)
+    ann.page.mouse.move(x + dx * units * _scale(ann), y + dy * units * _scale(ann), steps=8)
     ann.page.mouse.up()
 
 
-MOVED_AS_ONE = '"{first}" and "{second}" have both moved {units:d} units to the right, as one entry in the history'
+MOVED_AS_ONE = '"{first}" and "{second}" have both moved {units:d} units {direction}, as one entry in the history'
 
 
 @then(parsers.parse(MOVED_AS_ONE))
-def _moved_as_one(world, scene, first, second, units):
+def _moved_as_one(world, scene, first, second, units, direction):
     ann = world.ann
+    dx, dy = STEP[direction]
 
     def moved() -> None:
         for name in (first, second):
-            assert abs(_left(ann, name) - scene["left"][name] - units) < 2, (name, _left(ann, name), scene["left"])
+            x, y = _corner(ann, name)
+            was_x, was_y = scene["corner"][name]
+            assert abs(x - was_x - dx * units) < 2 and abs(y - was_y - dy * units) < 2, (name, (x, y), (was_x, was_y))
 
     eventually(moved)
     assert len(history(ann)) - scene["entries"] == 1, history(ann)
@@ -204,3 +259,311 @@ def _ben_is_told(world, scene):
     ben.page.mouse.up()
     ben.page.wait_for_timeout(500)  # a move that went through has come back by now
     assert abs(_left(world.ann, name) - before) < 1, "it did not move"
+
+
+# ------------------------------------------------------------------------------------------ group and ungroup
+@when("I choose Format ▸ Group")
+def _group(world, scene):
+    ann = world.ann
+    chosen = selected(ann)
+    _remember(ann, scene)
+    _choose_format(ann, "Group")
+    eventually(lambda: equal(len({_group_of(ann, shape) for shape in chosen} - {None}), 1))
+    scene.setdefault("groups", {})["Group 1"] = chosen
+
+
+@then(parsers.parse('one object "{name}" is selected, its frame around "{a}" and "{b}"'))
+def _group_selected(world, name, a, b):
+    ann = world.ann
+    frame = ann.page.locator("[data-testid=selected-frame]")
+    eventually(lambda: equal(frame.count(), 1))
+    assert frame.get_attribute("data-id") == _group_of(ann, a) == _group_of(ann, b)
+    around = frame.bounding_box()
+    for member in (a, b):
+        box = shape_of(ann, member).bounding_box()
+        assert around and box
+        assert around["x"] - 1 <= box["x"] and box["x"] + box["width"] <= around["x"] + around["width"] + 1, member
+    assert _name_of_selected(ann) == name
+
+
+@then("the history has one entry for it")
+def _one_entry(world, scene):
+    eventually(lambda: equal(len(history(world.ann)) - scene["entries"], 1))
+
+
+@when("I reload the page")
+def _reload(world):
+    world.ann.reopen()
+
+
+@then(parsers.parse('"{name}" is still there, with "{a}" and "{b}" in it'))
+@then(parsers.parse('"{name}" is back, with "{a}" and "{b}" in it'))
+def _still_a_group(world, scene, name, a, b):
+    ann = world.ann
+    eventually(lambda: equal(_group_of(ann, a) is not None and _group_of(ann, a) == _group_of(ann, b), True))
+    scene["shapes"].select_group(ann, a)
+    assert _name_of_selected(ann) == name
+
+
+@then(parsers.parse('"{name}" lies in front of "{other}"'))
+def _group_in_front(world, scene, name, other):
+    order = front_first(world.ann)
+    assert all(order.index(member) < order.index(other) for member in scene["groups"][name]), order
+
+
+@then(parsers.parse('inside "{name}" "{a}" lies in front of "{b}"'))
+def _inside_order(world, name, a, b):
+    order = front_first(world.ann)
+    assert order.index(a) < order.index(b) and _group_of(world.ann, a) == _group_of(world.ann, b), order
+
+
+@given(parsers.parse('"{a}" and "{b}" are a group "{name}"'))
+def _a_group(world, scene, a, b, name):
+    _make_group(world.ann, scene, [a, b], name)
+    _remember(world.ann, scene)
+
+
+@when(parsers.parse('I select "{name}" and choose Format ▸ Ungroup'))
+def _ungroup(world, scene, name):
+    ann = world.ann
+    scene["shapes"].select_group(ann, scene["groups"][name][0])
+    _remember(ann, scene)
+    _choose_format(ann, "Ungroup")
+
+
+THEY_ARE_BACK = (
+    '"{a}" and "{b}" are on the slide with their names, at their places and in their order, and "{name}" is gone'
+)
+
+
+@then(parsers.parse(THEY_ARE_BACK))
+def _ungrouped(world, scene, a, b, name):  # noqa: ARG001 (the group is gone when no shape is drawn in one)
+    ann = world.ann
+    eventually(lambda: equal([_group_of(ann, a), _group_of(ann, b)], [None, None]))
+    for member in (a, b):
+        x, y = _corner(ann, member)
+        was_x, was_y = scene["first corner"][member]
+        assert abs(x - was_x) < 2 and abs(y - was_y) < 2, member
+    order = front_first(ann)
+    assert order.index(a) < order.index(b), order
+    scene["shapes"].select(ann, a)
+    assert _name_of_selected(ann) == a
+
+
+@when(parsers.parse("I open Format"))
+def _open_format(world):
+    world.ann.page.click('.menus .title:text-is("Format")')
+
+
+@then(parsers.parse("{entry} is not there"))
+def _not_there(world, entry):
+    entries = world.ann.page.eval_on_selector_all(
+        ".menus .drop [role=menuitem]", "els => els.map(e => e.textContent.trim())"
+    )
+    assert not any(re.match(f"^{re.escape(entry)}(?![a-z])", e) for e in entries), entries
+
+
+@when(parsers.parse('I select "{group}" and "{other}" and choose Format ▸ Group'))
+def _group_again(world, scene, group, other):
+    _make_group(world.ann, scene, [group, other], "Group 2")
+
+
+@then(parsers.parse('"{outer}" holds "{inner}" and "{other}"'))
+def _holds(world, scene, outer, inner, other):
+    ann = world.ann
+    shapes = scene["groups"][inner] + [other]
+    eventually(lambda: equal(len({_group_of(ann, shape) for shape in shapes}), 1))
+    scene["shapes"].select_group(ann, other)
+    assert _name_of_selected(ann) == outer
+
+
+@when(parsers.parse('I ungroup "{name}"'))
+def _ungroup_named(world, scene, name):
+    _ungroup(world, scene, name)
+
+
+@then(parsers.parse('"{inner}" and "{other}" are on the slide, and "{again}" still holds "{a}" and "{b}"'))
+def _inner_kept(world, scene, inner, other, again, a, b):  # noqa: ARG001
+    ann = world.ann
+    eventually(lambda: equal(_group_of(ann, other), None))
+    assert _group_of(ann, a) is not None and _group_of(ann, a) == _group_of(ann, b)
+    scene["shapes"].select_group(ann, a)
+    assert _name_of_selected(ann) == inner
+
+
+@when(parsers.parse('I select "{name}" and press Delete'))
+def _delete_group(world, scene, name):
+    scene["shapes"].select_group(world.ann, scene["groups"][name][0])
+    world.ann.page.keyboard.press("Delete")
+
+
+@then(parsers.parse('only "{name}" is left on the slide'))
+def _only(world, name):
+    eventually(lambda: equal(front_first(world.ann), [name]))
+
+
+@given(parsers.parse('Ann made me a viewer of "{document}"'))
+def _made_a_viewer(world, scene, document):  # noqa: ARG001
+    ben = world.join("Ben")
+    world.ann.share(ben, "viewer")
+    ben.open()
+    ben.wait_until_open()
+    eventually(lambda: equal(len(front_first(ben)), 3))
+    scene["me"] = ben
+
+
+@when(parsers.parse('I select "{a}" and "{b}" and press the key of Group'))
+def _viewer_groups(world, scene, a, b):
+    me = scene.get("me") or world.ann
+    _choose_both(me, scene, a, b)
+    me.page.keyboard.press("Control+Alt+Shift+2")
+
+
+@then(parsers.parse('a notice says "{words}"'))
+def _notice(world, scene, words):
+    me = scene.get("me") or world.ann
+    eventually(lambda: equal(notices(me), words, within=True))
+
+
+@given(parsers.parse('"{a}" and "{b}" are a group "{name}", and Ben, an editor, has selected it'))
+def _held_by_ben(world, scene, a, b, name):
+    _make_group(world.ann, scene, [a, b], name)
+    scene["shapes"].let_go(world.ann)
+    ben = world.join("Ben")
+    world.ann.share(ben, "editor")
+    ben.open()
+    ben.wait_until_open()
+    eventually(lambda: equal(len(front_first(ben)), 3))
+    scene["shapes"].select_group(ben, a)
+
+
+@when(parsers.parse('I press "{name}"'))
+def _ann_presses(world, scene, name):
+    scene["shapes"].press_on(world.ann, name)
+    scene["pressed"] = name
+
+
+@then(parsers.parse('I am told that Ben holds "{name}", and "{member}" is not selected'))
+def _told_ben_holds(world, member, name):  # noqa: ARG001
+    ann = world.ann
+    eventually(lambda: equal(" ".join(notices(ann)).lower(), "ben", within=True))
+    assert ann.page.locator("[data-testid=selected-frame]").count() == 0, "nothing is selected"
+
+
+@then("Format offers me neither Ungroup nor Arrange for it")
+def _nothing_offered(world):
+    ann = world.ann
+    ann.page.click('.menus .title:text-is("Format")')
+    entries = ann.page.eval_on_selector_all(".menus .drop [role=menuitem]", "els => els.map(e => e.textContent.trim())")
+    assert not any(e.startswith(("Ungroup", "Arrange")) for e in entries), entries
+
+
+# ------------------------------------------------------------------------------------------------------- turning
+ROTATE_BY = "Control+Alt+Shift+z"
+FIELD = "form.rotate input[type=text]"
+
+
+def _turn_selected(person: Person, degrees: int) -> None:
+    """Rotate By… on what is selected: the angle typed, and Enter."""
+    person.page.keyboard.press(ROTATE_BY)
+    person.page.locator(FIELD).fill(str(degrees))
+    person.page.locator(FIELD).press("Enter")
+
+
+def _angle(person: Person, name: str) -> int:
+    """The angle ``name`` is drawn at, whole degrees."""
+    style = shape_of(person, name).get_attribute("style") or ""
+    found = re.search(r"rotate\((-?\d+)deg\)", style)
+    return int(found.group(1)) if found else 0
+
+
+def _centre(person: Person, name: str) -> tuple[float, float]:
+    """The centre of ``name`` in slide units (a turned box turns about its centre, so its bounding box keeps it)."""
+    box, slide = shape_of(person, name).bounding_box(), person.page.locator(SLIDE).bounding_box()
+    assert box and slide
+    scale = _scale(person)
+    return (box["x"] + box["width"] / 2 - slide["x"]) / scale, (box["y"] + box["height"] / 2 - slide["y"]) / scale
+
+
+GROUP_AND_TURN = '"{a}" and "{b}" are a group "{name}", and "{turned}" is turned by {degrees:d}°'
+
+
+@given(parsers.parse(GROUP_AND_TURN))
+def _a_group_with_a_turn(world, scene, a, b, name, turned, degrees):
+    ann = world.ann
+    scene["shapes"].select(ann, turned)
+    _turn_selected(ann, degrees)
+    eventually(lambda: equal(_angle(ann, turned), degrees))
+    _make_group(ann, scene, [a, b], name)
+    scene["centres"] = {shape: _centre(ann, shape) for shape in (a, b)}
+    scene["angles"] = {shape: _angle(ann, shape) for shape in (a, b)}
+    scene["pivot"] = _frame_centre(ann)
+
+
+def _frame_centre(person: Person) -> tuple[float, float]:
+    """The centre of the selected object's frame, in slide units (a turned frame keeps it)."""
+    frame = person.page.locator("[data-testid=selected-frame]").bounding_box()
+    slide = person.page.locator(SLIDE).bounding_box()
+    assert frame and slide
+    scale = _scale(person)
+    return (frame["x"] + frame["width"] / 2 - slide["x"]) / scale, (
+        frame["y"] + frame["height"] / 2 - slide["y"]
+    ) / scale
+
+
+@when(parsers.parse('I turn "{name}" to {degrees:d}°'))
+@when(parsers.parse('I turn "{name}" back to {degrees:d}°'))
+def _turn_group(world, scene, name, degrees):
+    ann = world.ann
+    scene["shapes"].select_group(ann, scene["groups"][name][0])
+    _turn_selected(ann, degrees)
+    scene["turn"] = degrees
+
+
+TURNED_ABOUT = (
+    '"{a}" and "{b}" turn about the centre of "{name}", and "{turned}" still lies at {degrees:d}° to the group'
+)
+
+
+@then(parsers.parse(TURNED_ABOUT))
+def _turned_about(world, scene, a, b, name, turned, degrees):  # noqa: ARG001
+    ann, turn = world.ann, scene["turn"]
+    eventually(lambda: equal(_angle(ann, turned), (degrees + turn) % 360))
+    px, py = scene["pivot"]
+    # the group may have been moved to keep its turned outline on the slide (D1022): it turned about its centre there
+    qx, qy = _frame_centre(ann)
+    for shape in (a, b):
+        x, y = scene["centres"][shape]
+        r = math.radians(turn)
+        want = (
+            qx + (x - px) * math.cos(r) - (y - py) * math.sin(r),
+            qy + (x - px) * math.sin(r) + (y - py) * math.cos(r),
+        )
+        got = _centre(ann, shape)
+        assert abs(got[0] - want[0]) < 2 and abs(got[1] - want[1]) < 2, (shape, got, want)
+
+
+@then(parsers.parse('Rotate by… shows {degrees:d}° for "{name}"'))
+def _rotate_by_shows(world, degrees, name):  # noqa: ARG001
+    ann = world.ann
+    ann.page.keyboard.press(ROTATE_BY)
+    assert ann.page.locator(FIELD).input_value().strip().rstrip("°") == str(degrees)
+    ann.page.keyboard.press("Escape")
+
+
+@then(parsers.parse('"{a}" and "{b}" lie exactly where they lay before, "{turned}" at {degrees:d}°'))
+def _exactly_back(world, scene, a, b, turned, degrees):
+    ann = world.ann
+    eventually(lambda: equal(_angle(ann, turned), degrees))
+    for shape in (a, b):
+        got, was = _centre(ann, shape), scene["centres"][shape]
+        assert abs(got[0] - was[0]) < 1 and abs(got[1] - was[1]) < 1, (shape, got, was)
+    assert {shape: _angle(ann, shape) for shape in (a, b)} == scene["angles"]
+
+
+@then(parsers.parse('only "{name}" is selected, and a notice says that "{group}" is held by Ben'))
+def _only_selected(world, name, group):
+    ann = world.ann
+    eventually(lambda: equal(selected(ann), [name]))
+    said = " ".join(notices(ann))
+    assert group in said and "ben" in said.lower(), said

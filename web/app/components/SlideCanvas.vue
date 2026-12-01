@@ -14,9 +14,10 @@ import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
+import { drawnObjects, outermost, turns } from '~/lib/groups'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
-import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf } from '~/lib/objects'
+import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type SlideAnchor } from '~/lib/objects'
 import type { ContextMenuOf } from '~/lib/menus/assemble'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
@@ -86,7 +87,19 @@ const scale = computed(() => fitScale(size.value, MARGIN))
 const readonly = computed(() => lookOnly(state))
 usePointed(state, area, (id) => `[data-id="${CSS.escape(id)}"]`)
 
-const objects = computed(() => session.slideObjects(state.activeSlide))
+/** What is drawn on the slide, back to front, a group as its members (D1746); a group being turned is drawn at the
+ * angle being tried. */
+const objects = computed(() => {
+  const o = selected.value
+  const trying = o?.kind === 'group' ? interaction.rotationOf(o.id) : null
+  return trying === null ? session.slideObjects(state.activeSlide) : (drawnObjects<SlideAnchor>(state as never, state.activeSlide, { [o!.id]: trying }) as SlideObject[])
+})
+/** The objects of the slide itself, a group as one: what Select all and a drawn frame take. */
+const onSlide = computed(() => (state.order[state.activeSlide] ?? []).map((id) => slideObject(id)).filter((o): o is SlideObject => !!o))
+/** The outermost group an object drawn on the slide belongs to, or the object itself: what a press on it takes. */
+const outerOf = (id: string) => outermost(state.objects, id)
+/** Does this object turn? A group only when everything in it does (D1748). */
+const turnsNow = (o: SlideObject) => (o.kind === 'group' ? turns(state as never, o.id) : canTurn(o.kind))
 /** What a search found in the words of an object (E10.19), to draw there. */
 const marksOf = (id: string) => (props.marks ?? []).filter((m) => m.object === id)
 const others = computed(() => session.selectedByOthers(state.activeSlide))
@@ -116,8 +129,10 @@ function frameOf(o: SlideObject): Frame {
   if (own) return own
   const f = slideFrame(o)
   const g = interaction.gesture.value
-  if (!g || g.subject.id !== SELECTION || !g.moved || !state.selection.includes(o.id)) return f
-  return { ...f, x: f.x + g.frame.x - g.subject.frame.x, y: f.y + g.frame.y - g.subject.frame.y }
+  if (!g || g.grab !== 'move' || !g.moved) return f
+  const outer = outerOf(o.id)
+  const carried = g.subject.id === SELECTION ? state.selection.includes(outer) : g.subject.id === outer && outer !== o.id
+  return carried ? { ...f, x: f.x + g.frame.x - g.subject.frame.x, y: f.y + g.frame.y - g.subject.frame.y } : f
 }
 /** How far an object is turned on the screen: the turn being tried while the handle or Rotate By… is at work, else its own. */
 function rotationOf(o: SlideObject): number {
@@ -271,7 +286,7 @@ function nameOf(id: string): string {
 /** Edit ▸ Select All Objects (Ctrl+A): every object of the slide; while words are written, all the words instead. */
 async function selectAll() {
   if (editing.value) return void document.execCommand('selectAll')
-  await selectFree(objects.value.map((o) => o.id))
+  await selectFree(onSlide.value.map((o) => o.id))
 }
 /** A frame drawn on the empty slide, from where the press was to where the pointer is, in slide units. */
 const drawing = ref<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null)
@@ -285,7 +300,7 @@ async function finishDrawing() {
   const frame = drawn.value
   drawing.value = null
   if (!frame || (frame.w * scale.value < DRAW_THRESHOLD && frame.h * scale.value < DRAW_THRESHOLD)) return session.select(null)
-  await selectFree(objects.value.filter((o) => liesWithin(outlineBox(slideFrame(o), o.rotation), frame)).map((o) => o.id))
+  await selectFree(onSlide.value.filter((o) => liesWithin(outlineBox(slideFrame(o), o.rotation), frame)).map((o) => o.id))
 }
 /** Screen pixels a press on the empty slide travels before it draws a frame. */
 const DRAW_THRESHOLD = 4
@@ -302,7 +317,7 @@ function aspectOf(o: SlideObject): number | null {
 /** The turn handle is for an object that turns (not a chart), when it can be changed and is not being written in. */
 const turnable = computed(() => {
   const o = selected.value
-  return !!o && canTurn(o.kind) && !readonly.value && !editing.value && !containerEditing.value
+  return !!o && turnsNow(o) && !readonly.value && !editing.value && !containerEditing.value
 })
 const selectedTurn = computed(() => (selected.value ? rotationOf(selected.value) : 0))
 /** Where the handle would be is off the slide (an object at the top edge, say): it goes to the other side of the object
@@ -319,7 +334,7 @@ const handleBelow = computed(() => {
 })
 const handles = computed<Handle[]>(() => {
   const o = selected.value
-  if (!o || readonly.value || editing.value || containerEditing.value) return []
+  if (!o || o.kind === 'group' || readonly.value || editing.value || containerEditing.value) return [] // a group is not scaled yet
   return aspectOf(o) !== null ? CORNERS : HANDLES
 })
 
@@ -328,16 +343,20 @@ function point(event: { clientX: number; clientY: number }) {
   return toSlide(event.clientX, event.clientY, box, scale.value)
 }
 
-async function onObjectDown(event: PointerEvent, o: SlideObject) {
+async function onObjectDown(event: PointerEvent, drawn: SlideObject) {
   if (event.button !== 0) return
   event.stopPropagation()
+  const o = slideObject(outerOf(drawn.id)) ?? drawn // a press on a member takes its group (D1749)
   if (editing.value && editing.value.id === o.id) return
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
   await commitEdit()
   area.value?.focus({ preventScroll: true })
   if (event.shiftKey) return void session.toggle(o.id) // Shift and a press: one more, or one less (D1745)
-  if (state.selection.length > 1 && state.selection.includes(o.id)) return void interaction.begin(SELECTION, 'move', event)
+  if (state.selection.length > 1 && state.selection.includes(o.id)) {
+    pressedInSelection = o.id // a press that does not move selects this one alone, at the release
+    return void interaction.begin(SELECTION, 'move', event)
+  }
   interaction.begin(o.id, 'move', event)
   session.select(o.id)
 }
@@ -356,9 +375,14 @@ function onPointerMove(event: PointerEvent) {
 }
 
 /** The release: one change (a move, a resize or a turn) is sent, and what was tried stays on screen until the answer is in. */
+/** The object of a selection of several that a press took, until the release. */
+let pressedInSelection: string | null = null
 async function onPointerUp() {
   if (drawing.value) return finishDrawing()
+  const pressed = pressedInSelection
+  pressedInSelection = null
   const change = await interaction.release()
+  if (pressed && !change) return void session.select(pressed)
   if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(change.rotation) })
 }
 
@@ -394,7 +418,7 @@ async function onTurnKey(event: KeyboardEvent) {
 /** Format ▸ Rotate ▸ Rotate Right 90° / Rotate Left 90°, and the same two in the context menu. */
 async function quarter(direction: 1 | -1, id: string | null = state.selected) {
   const o = slideObject(id) ?? null
-  if (!o || !canTurn(o.kind)) return
+  if (!o || !turnsNow(o)) return
   if (readonly.value) return session.tellLookOnly()
   if (await session.rotateObject(o.id, quarterTurn(o.rotation, direction))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(slideObject(o.id)?.rotation ?? 0) })
 }
@@ -403,7 +427,7 @@ async function quarter(direction: 1 | -1, id: string | null = state.selected) {
 const rotating = ref<{ id: string; x: number; y: number } | null>(null)
 function openRotateBy(id: string | null = state.selected, at?: { x: number; y: number }) {
   const o = slideObject(id) ?? null
-  if (!o || !canTurn(o.kind)) return
+  if (!o || !turnsNow(o)) return
   if (readonly.value) return session.tellLookOnly()
   const el = area.value?.querySelector(`[data-id="${CSS.escape(o.id)}"]`)
   const where = at ?? (el ? besideRect(el.getBoundingClientRect(), 264, window.innerWidth) : { x: 120, y: 160 })
@@ -453,11 +477,13 @@ const contextItems = computed<MenuItem[]>(() => {
   return props.menuOf('object', {
     'format.describe': { run: () => openDescribe(o.id), notNow: oneOnly },
     'edit.edit-text': { run: () => void beginEdit(o.id), notNow: oneOnly },
-    'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }), notNow: oneOnly },
+    'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }), notNow: () => oneOnly() ?? (o.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null) },
     'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
     'format.bring-to-front': { run: () => void (all ? session.restackObjects(all, 'front') : session.restackObject(o.id, 0)) },
     'format.send-to-back': { run: () => void (all ? session.restackObjects(all, 'back') : sendToBack(o.id)) },
     'edit.delete': { run: () => void (all ? session.removeObjects(all) : session.removeObject(o.id)) },
+    'format.group': { run: () => void session.group(all ?? [o.id]) },
+    'format.ungroup': { run: () => void session.ungroup(o.id) },
     // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the canvas does
     'edit.cut': { run: () => void clip.cut(), notNow: () => pictureOnly(o.kind) },
     'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
@@ -546,7 +572,8 @@ function openDescribe(id: string | null = state.selected) {
 /** Was showing the browser's own menu here (Back, Inspect, …) over a shape, a text box or a picture — the bug
  * this fixes. Shift + right button still gets the browser's own menu, the same escape hatch `TextEditor.vue`'s
  * `onContextMenu` already gives composes, and editing text keeps its own menu too (spelling, …), same as before. */
-function onObjectContext(event: MouseEvent, o: SlideObject) {
+function onObjectContext(event: MouseEvent, drawn: SlideObject) {
+  const o = slideObject(outerOf(drawn.id)) ?? drawn
   if (event.shiftKey || editing.value?.id === o.id) return
   event.preventDefault()
   event.stopPropagation()
@@ -707,10 +734,11 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
         :style="boxStyle(o)"
         :data-id="o.id"
         :data-thing="o.id"
+        :data-group="outerOf(o.id) === o.id ? undefined : outerOf(o.id)"
         :aria-label="label(o)"
         role="button"
         @pointerdown="onObjectDown($event, o)"
-        @dblclick.stop="beginEdit(o.id)"
+        @dblclick.stop="outerOf(o.id) === o.id && beginEdit(o.id)"
         @contextmenu="onObjectContext($event, o)"
       >
         <img v-if="o.kind === 'image'" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
@@ -760,7 +788,7 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
       </template>
 
       <!-- my selection and its handles -->
-      <div v-if="selected && selectedFrame" class="mine" :style="{ left: px(selectedFrame.x), top: px(selectedFrame.y), width: px(selectedFrame.w), height: px(selectedFrame.h), ...turnCss(selectedTurn) }">
+      <div v-if="selected && selectedFrame" class="mine" data-testid="selected-frame" :data-id="selected.id" :aria-label="label(selected)" :style="{ left: px(selectedFrame.x), top: px(selectedFrame.y), width: px(selectedFrame.w), height: px(selectedFrame.h), ...turnCss(selectedTurn) }">
         <ObjectFrame :handles="handles" :turnable="turnable" :turn="selectedTurn" :turning="interaction.turningNow(selected.id)" :below="handleBelow" @handle="onHandleDown" @turn-down="onTurnDown" @turn-key="onTurnKey" />
       </div>
       <!-- several selected: each its frame, without handles to scale or turn (D1745) -->

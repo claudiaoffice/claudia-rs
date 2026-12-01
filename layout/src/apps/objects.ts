@@ -47,7 +47,7 @@ export interface PageSetupData {
 
 /** The kinds of floating object, as `claudia_core.OBJECT_KINDS` names them (`tests/test_object_kinds_agree.py` keeps the
  *  two lists the same). A `container` shows the picture made from its text, once somebody drew one. */
-export type ObjectKind = 'text' | 'shape' | 'image' | 'chart' | 'container' | 'table'
+export type ObjectKind = 'text' | 'shape' | 'image' | 'chart' | 'container' | 'table' | 'group'
 
 /** A floating object, the shape all three apps share (without its app's anchor). Lengths in CSS pixels. */
 export interface VisualObject {

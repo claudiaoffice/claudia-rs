@@ -2,7 +2,7 @@
 a presentation file, as a person would bring one, and read from what a person sees. Not a test file.
 
 The shapes are rectangles of 3 by 2 inches, given back to front, each with its name as its words. The back one lies at
-(1, 1), the middle one at (2, 1.5) and the front one at (3, 2), so all three overlap at (3..4, 2..3), and each has a
+(1, 2), the middle one at (2, 2.5) and the front one at (3, 3), so all three overlap at (3..4, 3..4), and each has a
 corner nothing else covers: the back one its top left, the middle one its top right, the front one its bottom right. A
 press there reaches that shape whatever lies in front of the others.
 """
@@ -21,7 +21,7 @@ from things import OBJECTS
 
 ENTRIES = "ol.log > li.entry"
 #: Where the shapes lie, in inches, back to front: (left, top).
-PLACES = ((1, 1), (2, 1.5), (3, 2))
+PLACES = ((1, 2), (2, 2.5), (3, 3))  # low enough that a group of them can turn without being moved onto the slide
 #: The corner of each that nothing else covers, back to front.
 OWN_CORNERS = (("left", "top"), ("right", "top"), ("right", "bottom"))
 SLIDE_NS = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -66,6 +66,12 @@ class Shapes:
         box = shape_of(person, name).bounding_box()
         assert box, f"{name} is not on the slide"
         across, down = self.corner[name]
+        # spots that stay on the shape when it is turned: the back one's own left part (from x 1 to 2), and the
+        # front one's centre, which nothing covers
+        if (across, down) == ("left", "top"):
+            return box["x"] + box["width"] / 6, box["y"] + box["height"] / 2
+        if (across, down) == ("right", "bottom"):
+            return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
         x = box["x"] + (INSET if across == "left" else box["width"] - INSET)
         y = box["y"] + (INSET if down == "top" else box["height"] - INSET)
         return x, y
@@ -78,9 +84,24 @@ class Shapes:
         position = {"x": x - box["x"], "y": y - box["y"]}
         shape_of(person, name).click(position=position, button=button, modifiers=["Shift"] if shift else None)
 
+    @staticmethod
+    def let_go(person: Person) -> None:
+        """Select nothing: a press on the slide where nothing lies, its bottom right corner."""
+        slide = person.page.locator("[data-testid=slide]").bounding_box()
+        assert slide
+        person.page.mouse.click(slide["x"] + slide["width"] - 10, slide["y"] + slide["height"] - 10)
+
+    def select_group(self, person: Person, member: str) -> None:
+        """Select the group ``member`` is drawn in, by a press on ``member`` (D1749)."""
+        self.let_go(person)
+        self.press_on(person, member)
+        group = shape_of(person, member).get_attribute("data-group")
+        frame = person.page.locator("[data-testid=selected-frame]")
+        eventually(lambda: equal(frame.first.get_attribute("data-id") if frame.count() else None, group))
+
     def select(self, person: Person, name: str) -> None:
         """Select ``name`` alone."""
-        person.page.keyboard.press("Escape")
+        self.let_go(person)
         self.press_on(person, name)
         eventually(lambda: equal(selected(person), [name]))
 

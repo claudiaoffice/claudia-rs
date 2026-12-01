@@ -187,6 +187,20 @@ const LIST: readonly Condition[] = [
     plain: (t) => t('when an object with something behind it is selected'),
   },
   {
+    words: 'selection: two or more objects',
+    reason: 'selection',
+    holds: (f) => f.selection.length >= 2 && each(f, (x) => x.kind === 'object'),
+    why: (t) => t('Select two or more objects first.'),
+    plain: (t) => t('when two or more objects are selected'),
+  },
+  {
+    words: 'selection: an object group',
+    reason: 'selection',
+    holds: (f) => one(f, (x) => x.kind === 'object' && !!x.group),
+    why: (t) => t('Select a group first.'),
+    plain: (t) => t('when a group is selected'),
+  },
+  {
     words: 'selection: an object on the grid',
     reason: 'selection',
     holds: (f) => one(f, (x) => x.kind === 'object' && x.onGrid),
