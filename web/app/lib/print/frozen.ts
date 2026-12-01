@@ -15,6 +15,7 @@ interface Steps {
   me: { user: string }
 }
 
+/** Where the document stands now: its revision and the steps this person has been told of. */
 export function markOf(state: Steps): Mark {
   return { revision: state.revision, seen: new Set(state.entries.map((entry) => entry.revision)) }
 }

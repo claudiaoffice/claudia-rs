@@ -1266,9 +1266,14 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return lookOnly(this.state)
   }
 
-  /** Open or close the print preview of this window: while it is open, a change is refused before it is sent (D1762). */
-  setPrintPreview(open: boolean) {
-    this.printPreviewOpen = open
+  /** The print preview of this window opened: from now on a change is refused before it is sent (D1762). */
+  openPrintPreview() {
+    this.printPreviewOpen = true
+  }
+
+  /** The print preview of this window closed: changes go out again. */
+  closePrintPreview() {
+    this.printPreviewOpen = false
   }
 
   /** Refuse, while the print preview is open, a request that would change the document and does not belong to

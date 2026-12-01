@@ -79,8 +79,8 @@ def page_words(person: Person) -> list[str]:
     return " ".join(drawn).split()
 
 
-def page_marks(person: Person) -> str:
-    """Everything the preview draws, as markup: what changes when something is added to a page."""
+def page_signature(person: Person) -> str:
+    """What the preview draws, in short (each mark's tag and size): it changes when something is added to a page."""
     return "".join(person.page.eval_on_selector_all(PAGE_MARKS, "els => els.map(e => e.outerHTML.length + e.tagName)"))
 
 
@@ -298,7 +298,7 @@ def _ben_changes(world):
 
 @when("Ben inserts a text box on the slide in his window")
 def _ben_inserts_text_box(world):
-    world.scene_marks = page_marks(world.ann)
+    world.scene_signature = page_signature(world.ann)
     ben = world.people["Ben"]
     ben.menu("Insert", "Text Box")
     ben.page.wait_for_selector(TEXT_BOXES)
@@ -334,12 +334,12 @@ def _preview_shows(world, first, second):
 
 @then("my preview shows the slide without it")
 def _without_it(world):
-    assert page_marks(world.ann) == world.scene_marks
+    assert page_signature(world.ann) == world.scene_signature
 
 
 @then("my preview shows the slide with the text box")
 def _with_it(world):
-    assert page_marks(world.ann) != world.scene_marks
+    assert page_signature(world.ann) != world.scene_signature
 
 
 @when("I download the PDF from the preview")

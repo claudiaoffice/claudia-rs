@@ -119,6 +119,8 @@ export interface PrintSource {
   freeze(): void
   /** someone else changed the document since it was frozen: the preview says so */
   moved(): boolean
+  /** the preview closed: the copy is let go, and the source reads the document as it is again */
+  thaw(): void
 }
 
 /** The PDF of laid-out pages. No date is written into it, so the same document gives the same file everywhere. */
@@ -161,6 +163,7 @@ export function textSource(session: TextSession): PrintSource {
     watched: () => (frozen.value ? [frozen.value.page, frozen.value.language] : [state.paragraphs, state.styles, state.page, state.language]),
     freeze: () => void (frozen.value = { mark: markOf(state), content: copyOf(live()), page: copyOf(page()), language: state.language }),
     moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
+    thaw: () => void (frozen.value = null),
     async prepare() {
       try {
         extras = await session.printExtras()
@@ -254,6 +257,7 @@ export function slideSource(session: SlideSession): PrintSource {
     freeze: () =>
       void (frozen.value = { mark: markOf(state), doc: copyOf(slideDocument(session)), images: copyOf(Object.values(state.images)), print: copyOf(setup()), language: state.language }),
     moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
+    thaw: () => void (frozen.value = null),
     prepare: async () => {},
     images: () => frozen.value?.images ?? Object.values(state.images),
     async layOut(assets) {
@@ -370,6 +374,7 @@ export function sheetSource(session: Session, window: SheetWindow): PrintSource 
         : [contents.value, window.shown(), window.selection(), state.revision, state.generation, state.sheets, state.tabs, state.sheetPrint, state.printPage, state.language, state.styles, state.cellStyles, state.numberFormats, state.names, state.order, state.objects, state.images, state.rowHeights, state.colWidths],
     freeze: () => void (frozen.value = { mark: markOf(state), page: copyOf(page()), language: state.language, sheetPrint: copyOf(state.sheetPrint), docs: new Map() }),
     moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
+    thaw: () => void (frozen.value = null),
     prepare: async () => {},
     images: () => Object.values(state.images),
     async layOut(assets) {

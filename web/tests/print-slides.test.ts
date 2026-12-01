@@ -347,18 +347,18 @@ describe('what every window that prints has (D906, D918)', () => {
   it('opens the preview, prints from it once open, and goes back', () => {
     vi.useFakeTimers()
     const focus = vi.fn()
-    const session = { setPrintPreview: vi.fn() }
+    const session = { openPrintPreview: vi.fn(), closePrintPreview: vi.fn() }
     const p = usePrint(session, focus)
     p.open()
     expect(p.printing.value).toBe(true)
-    expect(session.setPrintPreview).toHaveBeenLastCalledWith(true)
+    expect(session.openPrintPreview).toHaveBeenCalledOnce()
     const print = vi.fn(async () => {})
     p.preview.value = { print }
     p.open()
     expect(print).toHaveBeenCalledOnce()
     p.close()
     expect(p.printing.value).toBe(false)
-    expect(session.setPrintPreview).toHaveBeenLastCalledWith(false)
+    expect(session.closePrintPreview).toHaveBeenCalledOnce()
     vi.runAllTimers()
     expect(focus).toHaveBeenCalledOnce()
     usePrint(session).close() // nothing to focus
@@ -413,6 +413,18 @@ describe('the pages of a preview, frozen when it opens (UX-103, D1761)', () => {
     state.entries.push(step('main:3', 'ben'))
     expect(source.page()).toEqual(landscape)
     expect(source.moved()).toBe(true)
+  })
+
+  it('a text: once thawed (the preview closed), reads the document as it is again and has nothing to say', async () => {
+    const state = reactive({ revision: 'main:1', entries: [step('main:1', 'ann')], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null })
+    const source = textSource({ state, readOnly: false, setPage: vi.fn(), setLanguage: vi.fn() } as unknown as TextSession)
+    source.freeze()
+    state.page = { ...DEFAULT_PAGE, paper: 'letter' } as never
+    state.revision = 'main:2'
+    state.entries.push(step('main:2', 'ben'))
+    source.thaw()
+    expect(source.page()).toMatchObject({ paper: 'letter' })
+    expect(source.moved()).toBe(false)
   })
 
   it('a text: a viewer, who is told no steps, is told the document moved as soon as its revision does', async () => {

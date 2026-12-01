@@ -29,7 +29,7 @@ describe('a session whose print preview is open', () => {
   it('[must not break: UX-103] refuses a change before it is sent, and says why', async () => {
     // The key risk of UX-103: a key, a paste or a gesture changes the document from behind the preview.
     const { link, session } = await opened()
-    session.setPrintPreview(true)
+    session.openPrintPreview()
     expect(await session.setCells('s1', [{ row: 0, col: 0, input: '2' }])).toBe(false)
     expect(sent(link)).toEqual([])
     expect(session.state.notice).toMatchObject({ kind: 'warning', text: PREVIEW })
@@ -37,14 +37,14 @@ describe('a session whose print preview is open', () => {
 
   it('refuses to move through the history', async () => {
     const { link, session } = await opened()
-    session.setPrintPreview(true)
+    session.openPrintPreview()
     expect(await session.undo()).toBe(false)
     expect(sent(link)).toEqual([])
   })
 
   it('still sends what belongs to printing: the page setup, the language and the record of a print', async () => {
     const { link, session } = await opened()
-    session.setPrintPreview(true)
+    session.openPrintPreview()
     await session.setPrintPage(DEFAULT_PAGE)
     await session.setLanguage('de')
     await session.reportOutput('print', 2)
@@ -53,15 +53,15 @@ describe('a session whose print preview is open', () => {
 
   it('still sends a chat message', async () => {
     const { link, session } = await opened()
-    session.setPrintPreview(true)
+    session.openPrintPreview()
     await session.say('Looks good')
     expect(sent(link)).toEqual(['chat'])
   })
 
   it('sends changes again once the preview is closed', async () => {
     const { link, session } = await opened()
-    session.setPrintPreview(true)
-    session.setPrintPreview(false)
+    session.openPrintPreview()
+    session.closePrintPreview()
     expect(await session.setCells('s1', [{ row: 0, col: 0, input: '2' }])).toBe(true)
     expect(sent(link)).toEqual(['set_cells'])
   })

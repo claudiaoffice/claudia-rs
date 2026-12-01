@@ -113,6 +113,7 @@ onMounted(async () => {
   await current
 })
 onBeforeUnmount(() => {
+  source.thaw()
   window.removeEventListener('keydown', onKey, true)
   for (const url of imageUrls.values()) URL.revokeObjectURL(url)
   frame?.remove()

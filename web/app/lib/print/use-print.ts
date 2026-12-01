@@ -16,19 +16,21 @@ export interface Printing {
 
 /** The session of the document: while the preview is open it refuses every change (D1762). */
 export interface PreviewedSession {
-  setPrintPreview(open: boolean): void
+  openPrintPreview(): void
+  closePrintPreview(): void
 }
 
+/** File ▸ Print… of a window: the preview in place of the document, and the session told while it is open. */
 export function usePrint(session: PreviewedSession, then: () => void = () => {}): Printing {
   const printing = ref(false)
   const preview = ref<{ print(): Promise<void> } | null>(null)
   function open() {
     if (printing.value) return void preview.value?.print()
-    session.setPrintPreview(true)
+    session.openPrintPreview()
     printing.value = true
   }
   function close() {
-    session.setPrintPreview(false)
+    session.closePrintPreview()
     printing.value = false
     setTimeout(then)
   }
