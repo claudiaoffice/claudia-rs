@@ -86,7 +86,7 @@ def page_signature(person: Person) -> str:
 
 # ------------------------------------------------------------------------------------------------ the menu bar
 # A menu's lines: `(off)` after a greyed entry; separators are left out. A menu is closed by its title again: Esc
-# would close the preview as well (UX-104).
+# would close the preview as well (UX-105).
 LINES = """els => els.filter(li => !li.classList.contains('sep'))
   .map(li => li.querySelector('.label').textContent.trim() + (li.querySelector('button').disabled ? ' (off)' : ''))"""
 
