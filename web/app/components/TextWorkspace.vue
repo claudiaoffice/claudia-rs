@@ -49,6 +49,12 @@ const { t, locale, choose } = useI18n()
 const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 /** composes' own dialogs; the window's (save, share, export, …) are DocumentFrame's. */
 const dialog = ref<null | 'styles' | 'colours' | 'list-start' | 'numbering' | 'contents' | 'image' | 'table' | 'table-options'>(null)
+/** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
+const styleToEdit = ref<string | undefined>()
+function editStyle(style: string) {
+  styleToEdit.value = style
+  dialog.value = 'styles'
+}
 const styleMenu = ref<{ x: number; y: number; mode?: 'edit' | 'apply' } | null>(null)
 const styleHost = textStyleHost(session)
 const active = ref<string | null>(null)
@@ -574,6 +580,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :extra-shortcuts="extraShortcuts"
     :shortcut-notes="SHORTCUT_NOTES"
     @leave="(opts) => emit('leave', opts)"
+    @edit-style="editStyle"
   >
     <template #toolbar>
       <StyleBar v-if="!printing" data-region="toolbar" :session="session" :view="view" :authors="authors" @view="view = $event" @authors="authors = $event" @styled="editor?.focus()" @look="openStyleMenu" />
@@ -603,7 +610,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
       <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="closeStyleMenu" @styles="(styleMenu = null), (dialog = 'styles')" />
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="pictureInserted" />
-      <StylesDialog v-if="dialog === 'styles'" :host="styleHost" @close="dialog = null" />
+      <StylesDialog v-if="dialog === 'styles'" :host="styleHost" :edit-first="styleToEdit" @close="(dialog = null), (styleToEdit = undefined)" />
       <ReferencePicker v-if="picker" :x="picker.x" :y="picker.y" :targets="(q) => session.referenceTargets(q)" @choose="putReference" @close="(picker = null), editor?.focus()" />
       <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
       <TextObjectMenu ref="objectMenuHost" :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @turning="turning = $event" @styles="dialog = 'styles'" />

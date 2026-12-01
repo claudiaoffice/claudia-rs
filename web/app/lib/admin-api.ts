@@ -28,6 +28,9 @@ export interface AdminStatus {
   /** The earliest-added administrator's name, or `null` if there is none yet. A hint for a default label
    *  (server-bookmarks.ts), never a credential and never required to be signed in. */
   administrator: string | null
+  /** The server's own name (D1060), `null` while nobody named it; missing from an older server. The pages' label
+   *  prefers it to the administrator's (server-bookmarks.ts, D168). */
+  name?: string | null
   /** Does `setup` ask for the setup code (SEC-12, D1371)? Never the code itself. Missing from an older server. */
   setup_code?: boolean
 }
@@ -128,6 +131,8 @@ export interface KdfView {
 
 export interface ServerSettingsView {
   max_documents: number
+  /** The server's own name (D1060); `null` while nobody named it, and a document's history says "this server". */
+  name: string | null
   access_secret_set: boolean
   ai: AiSettings & AiState
   typeset: TypesetSettings
@@ -199,6 +204,7 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => 
       call('POST', `/admins/${encodeURIComponent(name)}/password`, { password }, token),
 
     getSettings: (token: string): Promise<ServerSettingsView> => call('GET', '/settings', undefined, token),
+    setServerName: (token: string, name: string): Promise<ServerSettingsView> => call('PUT', '/settings/name', { name }, token),
     setMaxDocuments: (token: string, maxDocuments: number): Promise<ServerSettingsView> =>
       call('PUT', '/settings/max-documents', { max_documents: maxDocuments }, token),
     revealAccessSecret: (token: string): Promise<{ access_secret: string | null }> => call('GET', '/settings/access-secret', undefined, token),

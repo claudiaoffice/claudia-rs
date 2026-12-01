@@ -579,7 +579,7 @@ export class Session extends BaseSession<State> implements SlideHost {
   }
 
   // ------------------------------------------------------------------------------ events
-  /** CODE-138: a sheet holds at least `rows` rows and `cols` columns now; what prints it reads its size. It only grows
+  /** CODE-144: a sheet holds at least `rows` rows and `cols` columns now; what prints it reads its size. It only grows
    *  here: the next load of the sheets says how big it is when cells, rows or columns were taken away. */
   private growSheet(sheet: string, rows: number, cols: number): void {
     const info = this.state.sheets.find((x) => x.id === sheet)

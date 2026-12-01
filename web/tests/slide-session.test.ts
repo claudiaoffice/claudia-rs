@@ -239,12 +239,46 @@ describe('renaming a slide (D550)', () => {
     expect(await session.nameAndDescribe({ id: 't1', name: 'Headline', description: 'The title', decorative: false })).toBe(true)
     expect(link.last('name_and_describe')).toEqual({ id: 't1', name: 'Headline', description: 'The title', decorative: false, base: 'main:0' })
   })
-  it('asks which fonts the document lacks, and takes a server that cannot say as having nothing to report', async () => {
+  it('asks for the fonts of the document, and takes a server that cannot say as listing none', async () => {
     const { link, session } = await opened()
-    link.handlers.font_report = () => ({ checked: true, missing: [{ family: 'Calibri', stand_in: 'Carlito', closeness: 'same-widths' }] })
-    expect((await session.fontReport()).missing.map((m) => m.family)).toEqual(['Calibri'])
-    delete link.handlers.font_report
-    expect(await session.fontReport()).toEqual({ checked: false, missing: [] })
+    const keep = { on: false, cost: 0 }
+    link.handlers.fonts_in_document = () => ({ checked: true, fonts: [{ family: 'Calibri', status: 'stand-in', stand_in: 'Carlito' }], keep_server: keep })
+    expect((await session.fontsInDocument()).fonts.map((f) => f.family)).toEqual(['Calibri'])
+    delete link.handlers.fonts_in_document
+    expect(await session.fontsInDocument()).toEqual({ checked: false, fonts: [], keep_server: { on: false, cost: 0, kept: 0 }, imported_from: null, limits: { font: 0, document: 0 } })
+  })
+  it('replaces a font, uses the version here and keeps the fonts of the server, each as a change of the document', async () => {
+    const { link, session } = await opened()
+    for (const name of ['replace_font', 'use_this_version', 'keep_server_fonts']) link.handlers[name] = () => ({ revision: 'main:1' })
+    expect(await session.replaceFont('Segoe UI', 'Inter')).toBe(true)
+    expect(link.last('replace_font')).toEqual({ family: 'Segoe UI', by: 'Inter', base: 'main:0' })
+    expect(await session.useThisVersion('Fraunces')).toBe(true)
+    expect(link.last('use_this_version')).toEqual({ family: 'Fraunces', base: 'main:0' })
+    expect(await session.keepServerFonts(true)).toBe(true)
+    expect(link.last('keep_server_fonts')).toEqual({ on: true, base: 'main:0' })
+  })
+  it('checks a font file, keeps it in the document, and gives it to the server with the sign-in (slice k)', async () => {
+    const { link, session } = await opened()
+    const line = { sha256: 'abc', name: 'SegoeUI.ttf', problem: null }
+    link.handlers.check_font_file = () => line
+    expect(await session.checkFontFile('Segoe UI', 'SegoeUI.ttf', 'AAAA')).toEqual(line)
+    expect(link.last('check_font_file')).toEqual({ family: 'Segoe UI', name: 'SegoeUI.ttf', data: 'AAAA' })
+    link.handlers.add_font = () => ({ revision: 'main:1' })
+    expect(await session.addFont('Segoe UI', ['abc'])).toBe(true)
+    expect(link.last('add_font')).toEqual({ family: 'Segoe UI', files: ['abc'], base: 'main:0' })
+    link.handlers.add_font_to_server = () => ({ revision: 'main:1' })
+    const asked = { family: 'Segoe UI', admin: 'token', licence: 'not stated', files: ['abc'] }
+    expect(await session.addFontToServer(asked)).toBeNull()
+    expect(link.last('add_font_to_server')).toEqual({ ...asked, base: 'main:0' })
+  })
+  it('gives the dialog the server\'s words when it does not take the sign-in, and tells nobody else', async () => {
+    const { link, session } = await opened()
+    link.handlers.add_font_to_server = () => {
+      throw new ProtocolError('unauthorized', 'sign in as an administrator first')
+    }
+    const refusal = await session.addFontToServer({ family: 'Segoe UI', admin: 'old', licence: 'x' })
+    expect(refusal).toEqual({ code: 'unauthorized', message: 'sign in as an administrator first' })
+    expect(session.state.notice).toBeNull()
   })
   it('says no, with the server\'s words, when it refuses a name', async () => {
     const { link, session } = await opened()

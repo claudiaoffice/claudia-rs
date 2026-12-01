@@ -199,8 +199,8 @@ describe('the workbook as the layout library reads it', () => {
     expect(printedIds(session, ask('workbook'))).toEqual([shown('s1'), shown('s2')])
   })
 
-  it('[must not break: CODE-138] prints what was typed since the sheet was loaded, also outside what the sheet held then', async () => {
-    // The key risk of CODE-138: cells typed into a new sheet (which held nothing when it was loaded) do not print.
+  it('[must not break: CODE-144] prints what was typed since the sheet was loaded, also outside what the sheet held then', async () => {
+    // The key risk of CODE-144: cells typed into a new sheet (which held nothing when it was loaded) do not print.
     const { session, link } = await opened()
     link.push('cells', { sheet: 's2', positions: [[2, 1]], cells: [[2, 1, { t: 'text', v: 'Typed' }]] })
     const doc = sheetDocument(session, ask('sheet', shown('s2')))
@@ -210,7 +210,7 @@ describe('the workbook as the layout library reads it', () => {
     expect(session.state.sheets.find((x) => x.id === 's2')).toMatchObject({ rows: 3, cols: 2 })
   })
 
-  it('prints a sheet to its new size when rows or columns are put into what it holds (CODE-138)', async () => {
+  it('prints a sheet to its new size when rows or columns are put into what it holds (CODE-144)', async () => {
     const { session, link } = await opened()
     const size = () => session.state.sheets.find((x) => x.id === 's1')
     link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 0, count: 2 })
@@ -336,7 +336,15 @@ describe('the print source of a workbook', () => {
     const source = sheetSource(session, { shown: () => at.shown, selection: () => at.selection, charts })
     return { session, link, source, charts }
   }
-  const assets = { ensure: vi.fn(async () => {}), fonts: {}, resolver: {}, hyphenator: vi.fn() } as unknown as PrintAssets
+  const assets = {
+    ensure: vi.fn(async () => {}),
+    fonts: {},
+    resolver: {},
+    hyphenator: vi.fn(),
+    withDocument() {
+      return this // a session outside a browser draws with no fonts of its own
+    },
+  } as unknown as PrintAssets
 
   it('prints on the workbook\'s page and says "the sheets" when the person goes back', async () => {
     const { source } = await make()

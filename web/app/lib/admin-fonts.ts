@@ -4,6 +4,8 @@
 // The server says *what* (codes, counts, names); the words are made here, through the catalog, so the page speaks the
 // App Language. Who may receive a collection's fonts is always a sign and a word (BITV: never colour alone).
 
+import { atStart, screenOnlyWords } from './fonts-in-document'
+
 type T = (msgid: string, vars?: Record<string, string | number>) => string
 
 export type MayGo = 'anywhere' | 'this-server'
@@ -216,7 +218,7 @@ export function checkLine(check: FileCheckView, t: T): CheckLine {
       note: t('Replaces {family} {style} from {collection}, for every document on this server.', { family: check.family ?? '', style: check.style ?? '', collection: check.detail }),
     }
   }
-  const note = check.outlines === 'cff' ? t('Shown on screen; print and PDF cannot use its outlines yet and use a stand-in.') : ''
+  const note = check.outlines === 'cff' ? atStart(screenOnlyWords(t)) : ''
   return { badge: t('Will be added'), tone: 'ok', note }
 }
 

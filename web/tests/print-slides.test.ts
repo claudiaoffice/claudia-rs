@@ -171,6 +171,9 @@ function fakeAssets() {
     ensure: vi.fn(async () => {}),
     fonts: { fonts: true },
     resolver: { resolver: true },
+    withDocument() {
+      return this // a session outside a browser draws with no fonts of its own
+    },
   } as unknown as PrintAssets & { hyphenator: ReturnType<typeof vi.fn>; ensure: ReturnType<typeof vi.fn> }
 }
 

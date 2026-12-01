@@ -14,7 +14,8 @@ import { actionForKey, deletedLine, mnemonic, type DeleteHow, type RowAction } f
 
 const { t } = useI18n()
 
-const props = defineProps<{ host: StyleHost }>()
+/** `editFirst`: the style whose editor opens at once (Fonts… ▸ Used by, E3.13). */
+const props = defineProps<{ host: StyleHost; editFirst?: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const onlyUnnamed = ref(false)
@@ -48,6 +49,7 @@ function edit(id: string) {
   editing.value = id
   editor.pick(id)
 }
+if (props.editFirst) edit(props.editFirst)
 /** Only the document's own styles can be deleted; the others can only be hidden (D780). */
 const canDelete = (s: StyleView) => !s.origin && !!props.host.deletion
 const canHide = (s: StyleView) => !!s.origin && !!props.host.deletion

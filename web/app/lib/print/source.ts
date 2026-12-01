@@ -160,7 +160,8 @@ export function textSource(session: TextSession): PrintSource {
       if (frozen.value) frozen.value = { ...frozen.value, language: tag }
       void session.setLanguage(tag)
     },
-    watched: () => (frozen.value ? [frozen.value.page, frozen.value.language] : [state.paragraphs, state.styles, state.page, state.language]),
+    watched: () =>
+      frozen.value ? [frozen.value.page, frozen.value.language, state.fontsDrawn] : [state.paragraphs, state.styles, state.page, state.language, state.fontsDrawn],
     freeze: () => void (frozen.value = { mark: markOf(state), content: copyOf(live()), page: copyOf(page()), language: state.language }),
     moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
     thaw: () => void (frozen.value = null),
@@ -172,7 +173,8 @@ export function textSource(session: TextSession): PrintSource {
       }
     },
     images: () => extras?.images ?? [],
-    async layOut(assets) {
+    async layOut(shared) {
+      const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const content = frozen.value?.content ?? live()
       const doc = textDocument(content.paragraphs, content.styles, page(), extras, language(), { lists: content.lists, schemes: content.schemes })
       const [hyphenator] = await Promise.all([assets.hyphenator(doc.language), assets.ensure(fontsNeeded(doc, assets.resolver))])
@@ -250,17 +252,15 @@ export function slideSource(session: SlideSession): PrintSource {
       if (frozen.value) frozen.value = { ...frozen.value, language: tag }
       void session.setLanguage(tag)
     },
-    watched: () =>
-      frozen.value
-        ? [frozen.value.print, frozen.value.language]
-        : [state.slides, state.objects, state.order, state.styles, state.shapes, state.images, state.printSetup, state.language, state.labels, state.agendas, state.referenced],
+    watched: () => (frozen.value ? [frozen.value.print, frozen.value.language, state.fontsDrawn] : [state.slides, state.objects, state.order, state.styles, state.shapes, state.images, state.printSetup, state.language, state.labels, state.agendas, state.referenced, state.fontsDrawn]),
     freeze: () =>
       void (frozen.value = { mark: markOf(state), doc: copyOf(slideDocument(session)), images: copyOf(Object.values(state.images)), print: copyOf(setup()), language: state.language }),
     moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
     thaw: () => void (frozen.value = null),
     prepare: async () => {},
     images: () => frozen.value?.images ?? Object.values(state.images),
-    async layOut(assets) {
+    async layOut(shared) {
+      const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const doc = frozen.value ? { ...frozen.value.doc, print: frozen.value.print, language: frozen.value.language ?? null } : slideDocument(session)
       const [hyphenator] = await Promise.all([assets.hyphenator(doc.language ?? null), assets.ensure(slideFontsNeeded(doc, assets.resolver))])
       return layoutSlides(doc, assets.fonts, assets.resolver, { hyphenator })
@@ -370,14 +370,15 @@ export function sheetSource(session: Session, window: SheetWindow): PrintSource 
     // moves the revision, and a preview that is open lays out again.
     watched: () =>
       frozen.value
-        ? [contents.value, window.shown(), window.selection(), frozen.value.page, frozen.value.language, frozen.value.sheetPrint]
-        : [contents.value, window.shown(), window.selection(), state.revision, state.generation, state.sheets, state.tabs, state.sheetPrint, state.printPage, state.language, state.styles, state.cellStyles, state.numberFormats, state.names, state.order, state.objects, state.images, state.rowHeights, state.colWidths],
+        ? [contents.value, window.shown(), window.selection(), frozen.value.page, frozen.value.language, frozen.value.sheetPrint, state.fontsDrawn]
+        : [contents.value, window.shown(), window.selection(), state.revision, state.generation, state.sheets, state.tabs, state.sheetPrint, state.printPage, state.language, state.styles, state.cellStyles, state.numberFormats, state.names, state.order, state.objects, state.images, state.rowHeights, state.colWidths, state.fontsDrawn],
     freeze: () => void (frozen.value = { mark: markOf(state), page: copyOf(page()), language: state.language, sheetPrint: copyOf(state.sheetPrint), docs: new Map() }),
     moved: () => !!frozen.value && movedSince(state, frozen.value.mark),
     thaw: () => void (frozen.value = null),
     prepare: async () => {},
     images: () => Object.values(state.images),
-    async layOut(assets) {
+    async layOut(shared) {
+      const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const asked = request()
       const doc = frozen.value ? await frozenWorkbook(asked, frozen.value) : await workbook(asked)
       await assets.ensure(sheetFontsNeeded(doc, assets.resolver))

@@ -74,6 +74,12 @@ const pointed = ref(false) // the selection is the last cell range picked with t
 let original = ''
 /** computes' own dialogs; the window's (save, share, export, …) are DocumentFrame's. */
 const dialog = ref<null | 'sheet' | 'rename' | 'image' | 'chart' | 'names' | 'pivot-new' | 'row-size' | 'col-size' | 'styles' | 'colours' | 'random'>(null)
+/** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
+const styleToEdit = ref<string | undefined>()
+function editStyle(style: string) {
+  styleToEdit.value = style
+  dialog.value = 'styles'
+}
 const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 
 const EXPORT_FORMATS = [
@@ -1086,6 +1092,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :shortcut-notes="SHORTCUT_NOTES"
     :extra-shortcuts="extraShortcuts"
     @leave="(opts) => emit('leave', opts)"
+    @edit-style="editStyle"
     @saved="grid?.focus()"
   >
     <template #toolbar>
@@ -1321,7 +1328,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @select-blocker="noteSelectBlocker"
         @use-word="noteUseWord"
       />
-      <StylesDialog v-if="dialog === 'styles'" :host="cellHost" @close="dialog = null" />
+      <StylesDialog v-if="dialog === 'styles'" :host="cellHost" :edit-first="styleToEdit" @close="(dialog = null), (styleToEdit = undefined)" />
       <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette" />
       <LineSizeDialog
         v-if="dialog === 'row-size' || dialog === 'col-size'"
