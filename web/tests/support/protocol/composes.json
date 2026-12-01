@@ -119,6 +119,7 @@
     "remove_table": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "rename_style": {"write": true, "params": [{"name": "style", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "rename_thing": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "reorder_objects": {"write": true, "params": [{"name": "ids", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "replace_font": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "by", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "replace_palette": {"write": true, "params": [{"name": "roles", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "replace_text": {"write": true, "params": [{"name": "paragraph", "type": "str", "required": true}, {"name": "start", "type": "int", "required": true}, {"name": "end_paragraph", "type": "str", "required": true}, {"name": "end", "type": "int", "required": true}, {"name": "text", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}]},

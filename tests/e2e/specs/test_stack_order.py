@@ -13,8 +13,8 @@ import re
 import pytest
 from conftest import Person, World, eventually
 from pytest_bdd import given, parsers, scenarios, then, when
-from slide_objects import Shapes, equal, front_first, history, notices, seen_on_top
-from things import OBJECTS
+from slide_objects import Shapes, equal, front_first, history, notices, seen_on_top, selected, shape_of
+from things import OBJECTS, insert_picture
 
 scenarios("../../../claudiaoffice-log/specs/creates/stack-order.feature")
 
@@ -105,7 +105,8 @@ def _send_to_back_from_the_object(world, scene):
     person = me(world, scene)
     _remember_history(person, scene)
     selected = person.page.locator(f"{OBJECTS['creates']}.selected").inner_text().strip()
-    scene["shapes"].press_on(person, selected, button="right")
+    # where it lies alone: where more lie, a right press opens the list of them (D1742)
+    person.page.mouse.click(*scene["shapes"].lone_spot(person, selected), button="right")
     menu = person.page.locator(CONTEXT_MENU)
     menu.get_by_role("menuitem", name=re.compile("^Arrange")).click()
     menu.get_by_role("menuitem", name=re.compile("^Send to back", re.I)).click()
@@ -215,3 +216,385 @@ def _still_at_the_back(world, scene, name):
     person.page.wait_for_timeout(500)
     assert front_first(person)[-1] == name, front_first(person)
     assert front_first(world.ann)[-1] == name, "and for the owner too"
+
+
+# ----------------------------------------------------------------------------- the objects that lie at a spot
+LIST = "[data-testid=objects-list]"
+ROWS = f"{LIST} [role=treeitem]"
+
+
+def _overlap(person: Person) -> tuple[float, float]:
+    """The middle of the spot where all three shapes overlap, in the window."""
+    boxes = [shape_of(person, name).bounding_box() for name in ("Back", "Middle", "Front")]
+    assert all(boxes)
+    left, right = max(b["x"] for b in boxes), min(b["x"] + b["width"] for b in boxes)
+    top, bottom = max(b["y"] for b in boxes), min(b["y"] + b["height"] for b in boxes)
+    return (left + right) / 2, (top + bottom) / 2
+
+
+def _rows(person: Person) -> list[str]:
+    return person.page.locator(f"{ROWS} .name").all_inner_texts()
+
+
+def _row(person: Person, name: str):
+    return person.page.locator(ROWS).filter(
+        has=person.page.locator(".name", has_text=re.compile(f"^{re.escape(name)}$"))
+    )
+
+
+def _open_list_at_overlap(person: Person) -> None:
+    x, y = _overlap(person)
+    person.page.mouse.click(x, y, button="right")
+    person.page.locator(LIST).wait_for()
+
+
+@when("I press the right button where all three overlap")
+def _right_press_at_overlap(world, scene):
+    person = me(world, scene)
+    scene["selected before"] = selected(person)
+    _open_list_at_overlap(person)
+
+
+@given('the list "Objects here" is open where all three overlap')
+@when('I open the list "Objects here" where all three overlap')
+def _list_open(world, scene):
+    person = me(world, scene)
+    _remember_history(person, scene)
+    _open_list_at_overlap(person)
+
+
+@then('the list "Objects here" opens, and no object\'s menu')
+def _list_not_menu(world, scene):
+    page = me(world, scene).page
+    page.locator(LIST).wait_for()
+    assert not page.locator(CONTEXT_MENU).count()
+
+
+@then(
+    parsers.parse('its rows are "{a}", "{b}" and "{c}", in this order, the top one marked FRONT and the last one BACK')
+)
+def _rows_in_order(world, scene, a, b, c):
+    person = me(world, scene)
+    eventually(lambda: equal(_rows(person), [a, b, c]))
+    ends = person.page.locator(f"{LIST} .end").all_inner_texts()
+    assert [e.strip() for e in ends] == ["FRONT", "BACK"], ends
+
+
+@then(parsers.parse('"{name}" is still the only object selected'))
+def _still_only(world, scene, name):
+    assert selected(me(world, scene)) == [name]
+
+
+@when(parsers.parse('I press the right button on a part of "{name}" that covers nothing'))
+def _right_press_alone(world, scene, name):
+    person = me(world, scene)
+    person.page.mouse.click(*scene["shapes"].lone_spot(person, name), button="right")
+
+
+@then(parsers.parse('the object\'s menu of "{name}" opens'))
+def _object_menu(world, scene, name):
+    page = me(world, scene).page
+    page.locator(CONTEXT_MENU).wait_for()
+    assert page.locator(CONTEXT_MENU).get_attribute("aria-label") == "Object menu"
+    assert not page.locator(LIST).count(), f"one object lies there, {name}: its menu, not the list"
+
+
+@then("its Arrange holds Bring to front, Send to back and Objects here…")
+def _arrange_holds(world, scene):
+    menu = me(world, scene).page.locator(CONTEXT_MENU)
+    menu.get_by_role("menuitem", name=re.compile("^Arrange")).click()
+    entries = [e.strip().lower() for e in menu.locator(".sub [role=menuitem]").all_inner_texts()]
+    for entry in ("bring to front", "send to back", "objects here…"):
+        assert any(e.startswith(entry) for e in entries), entries
+
+
+# ---------------------------------------------------------------------------------------- dragging a row
+def _press_row(person: Person, name: str) -> None:
+    box = _row(person, name).bounding_box()
+    assert box
+    person.page.mouse.move(box["x"] + 40, box["y"] + box["height"] / 2)
+    person.page.mouse.down()
+
+
+def _drag_above(person: Person, name: str) -> None:
+    box = _row(person, name).bounding_box()
+    assert box
+    for step in range(1, 6):  # in steps, as a hand moves: the list follows each one
+        person.page.mouse.move(box["x"] + 40, box["y"] + box["height"] * (0.45 - step * 0.07))
+
+
+@given(parsers.parse('I am dragging the row "{row}" above the row "{target}" in the list "Objects here"'))
+@when(parsers.parse('I drag the row "{row}" above the row "{target}"'))
+def _dragging(world, scene, row, target):
+    person = me(world, scene)
+    if not person.page.locator(LIST).count():
+        _remember_history(person, scene)
+        _open_list_at_overlap(person)
+    _press_row(person, row)
+    _drag_above(person, target)
+
+
+@then(parsers.parse('a line shows where it would land, and the slide shows "{name}" in front while the line is there'))
+def _line_and_preview(world, scene, name):
+    person = me(world, scene)
+    eventually(lambda: equal(person.page.locator(f"{ROWS}.line, {ROWS}.line-below").count(), 1))
+    eventually(lambda: equal(front_first(person)[0], name))
+
+
+@when("I let go")
+def _let_go(world, scene):
+    me(world, scene).page.mouse.up()
+
+
+@then(parsers.parse('"{name}" is drawn over the other two, and the history has one entry for it'))
+def _over_and_one_entry(world, scene, name):
+    person = me(world, scene)
+    eventually(lambda: _lies_over(person, name, *[n for n in scene["shapes"].names if n != name]))
+    eventually(lambda: equal(len(history(person)) - scene["entries"], 1))
+
+
+@when("I press Esc")
+def _press_esc(world, scene):
+    me(world, scene).page.keyboard.press("Escape")
+
+
+@then("the rows and the slide show the order as it was, and nothing is added to the history")
+def _as_it_was(world, scene):
+    person = me(world, scene)
+    eventually(lambda: equal(front_first(person), scene["shapes"].names[::-1]))
+    assert person.page.locator(LIST).count(), "the list stays open"
+    assert _rows(person) == scene["shapes"].names[::-1]
+    assert not person.page.locator(f"{ROWS}.line, {ROWS}.line-below").count()
+    person.page.mouse.up()
+    person.page.wait_for_timeout(500)
+    assert len(history(person)) == scene["entries"], history(person)
+
+
+@given(parsers.parse('a shape "{name}", elsewhere on the slide, lies between "{a}" and "{b}" in the stack'))
+def _far_shape(world, scene, name, a, b):  # noqa: ARG001 (the names say where; the steps below put it there)
+    person = me(world, scene)
+    Shapes.let_go(person)
+    shape = _inserted(person, lambda: person.menu("Insert", "Shape", "Rectangle"))
+    box, room = shape.bounding_box(), person.page.locator("[data-testid=slide]").bounding_box()
+    assert box and room
+    # dragged by its middle to the slide's top right corner, where none of the three lies
+    middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    _drag(person, middle, (room["x"] + room["width"] - box["width"] / 2 - 20, room["y"] + box["height"] / 2 + 20))
+    person.page.keyboard.press("Enter")  # write in it: its words name it
+    person.page.keyboard.type(name)
+    person.page.keyboard.press("Enter")
+    eventually(lambda: equal(front_first(person)[0], name))
+    person.page.keyboard.press("Control+Alt+Shift+End")  # to the back, behind "Back"
+    eventually(lambda: equal(front_first(person)[-1], name))
+    scene["shapes"].select(person, b)
+    person.page.keyboard.press("Control+Alt+Shift+End")  # and "Back" behind it
+    eventually(lambda: equal(front_first(person)[-2:], [name, b]))
+    Shapes.let_go(person)
+
+
+def _ids(person: Person) -> list[str]:
+    return person.page.eval_on_selector_all("[data-testid=slide] .obj", "els => els.map(e => e.dataset.id)")
+
+
+def _inserted(person: Person, insert):
+    """What ``insert`` puts on the slide, as the page draws it."""
+    known = set(_ids(person))
+    insert()
+    eventually(lambda: equal(len(_ids(person)), len(known) + 1))
+    new = next(i for i in _ids(person) if i not in known)
+    return person.page.locator(f'[data-testid=slide] .obj[data-id="{new}"]')
+
+
+@when(parsers.parse('I drag the row "{row}" to the top of the list "Objects here" where the three overlap'))
+def _drag_to_top(world, scene, row):
+    person = me(world, scene)
+    _remember_history(person, scene)
+    _open_list_at_overlap(person)
+    _press_row(person, row)
+    _drag_above(person, _rows(person)[0])
+    person.page.mouse.up()
+
+
+@then(parsers.parse('"{name}" lies in front of "{a}" and "{b}"'))
+def _in_front_of(world, scene, name, a, b):
+    person = me(world, scene)
+
+    def in_front() -> None:
+        order = front_first(person)
+        assert order.index(name) < order.index(a) and order.index(name) < order.index(b), order
+
+    eventually(in_front)
+
+
+@then(parsers.parse('"{name}" is still the third object of four from the front'))
+def _still_third(world, scene, name):
+    person = me(world, scene)
+    eventually(lambda: equal(front_first(person).index(name), 2))
+    assert len(front_first(person)) == 4
+
+
+# ---------------------------------------------------------------------------------------- a row and its object
+@when(parsers.parse('I point at the row "{name}"'))
+def _point_at_row(world, scene, name):
+    _row(me(world, scene), name).hover()
+
+
+@then(parsers.parse('the outline of "{name}" is drawn on the slide, also where the others cover it'))
+def _outline_drawn(world, scene, name):
+    person = me(world, scene)
+    outline = person.page.locator("[data-testid=listed-outline]")
+    eventually(lambda: equal(outline.count(), 1))
+    drawn, shape = outline.bounding_box(), shape_of(person, name).bounding_box()
+    assert drawn and shape
+    assert all(abs(drawn[k] - shape[k]) < 2 for k in ("x", "y", "width", "height")), (drawn, shape)
+
+
+@when(parsers.parse('I press the {button} button on the row "{name}"'))
+def _press_on_row(world, scene, button, name):
+    _row(me(world, scene), name).click(button=button)
+
+
+@then(parsers.parse('"{name}" is selected and the list closes'))
+def _row_selected(world, scene, name):
+    person = me(world, scene)
+    eventually(lambda: equal(selected(person), [name]))
+    assert not person.page.locator(LIST).count()
+
+
+@then(parsers.parse('the object\'s menu of "{name}" opens, the list stays below'))
+def _row_menu(world, scene, name):  # noqa: ARG001 (the menu is the object's: its entries are those of one object)
+    page = me(world, scene).page
+    page.locator(CONTEXT_MENU).wait_for()
+    assert page.locator(CONTEXT_MENU).get_attribute("aria-label") == "Object menu"
+    assert page.locator(LIST).count()
+
+
+# ---------------------------------------------------------------------------------------- held by a colleague
+@given(parsers.parse('Ben, an editor, has selected "{name}"'))
+def _ben_selected(world, scene, name):
+    ben = world.join("Ben")
+    world.ann.share(ben, "editor")
+    ben.open()
+    ben.wait_until_open()
+    eventually(lambda: equal(len(front_first(ben)), 3))
+    scene["shapes"].select(ben, name)
+
+
+@then(parsers.parse('the row "{name}" shows Ben\'s colour and has no grip'))
+def _held_row(world, scene, name):
+    row = _row(me(world, scene), name)
+    eventually(lambda: equal(row.locator(".holder").count(), 1))
+    assert "ben" in row.locator(".holder").inner_text().lower()
+    assert row.locator(".grip").inner_text().strip() == ""
+
+
+@when(parsers.parse('I drag the row "{row}" to the top, past "{held}"'))
+def _drag_past(world, scene, row, held):  # noqa: ARG001
+    person = me(world, scene)
+    _press_row(person, row)
+    _drag_above(person, _rows(person)[0])
+    person.page.mouse.up()
+
+
+@then(parsers.parse('"{name}" is in front, and "{held}" kept its place'))
+def _front_and_kept(world, scene, name, held):
+    person = me(world, scene)
+    eventually(lambda: equal(front_first(person)[0], name))
+    assert front_first(person).index(held) == scene["shapes"].names[::-1].index(held), front_first(person)
+
+
+# ---------------------------------------------------------------------------------------- by keyboard
+@when("I press Shift+F10")
+def _shift_f10(world, scene):
+    me(world, scene).page.keyboard.press("Shift+F10")
+
+
+@then(parsers.parse('the list "Objects here" opens for the middle of "{name}", with its row focused'))
+def _list_for_selected(world, scene, name):
+    person = me(world, scene)
+    person.page.locator(LIST).wait_for()
+    focused = person.page.evaluate("document.activeElement?.querySelector('.name')?.textContent.trim()")
+    assert focused == name, focused
+    assert len(_rows(person)) == 3, _rows(person)
+
+
+@when("I press Alt+↑")
+def _alt_up(world, scene):
+    person = me(world, scene)
+    _remember_history(person, scene)
+    person.page.keyboard.press("Alt+ArrowUp")
+
+
+@then(parsers.parse('"{name}" is in front, and I hear "{words}"'))
+def _in_front_and_said(world, scene, name, words):
+    person = me(world, scene)
+    eventually(lambda: equal(front_first(person)[0], name))
+    eventually(lambda: equal(person.page.locator(f"{LIST} [role=status]").inner_text().strip(), words))
+
+
+@when("I press Enter")
+def _enter(world, scene):
+    me(world, scene).page.keyboard.press("Enter")
+
+
+@then(parsers.parse('the list closes, and "{name}" is selected and drawn over the others'))
+def _closed_selected_over(world, scene, name):
+    person = me(world, scene)
+    eventually(lambda: equal(person.page.locator(LIST).count(), 0))
+    assert selected(person) == [name]
+    _lies_over(person, name, *[n for n in scene["shapes"].names if n != name])
+
+
+# ------------------------------------------------------------------------------------ a picture as large as the slide
+def _drag(person: Person, start: tuple[float, float], end: tuple[float, float]) -> None:
+    """Press at ``start`` and let go at ``end``, moving in steps as a hand does."""
+    person.page.mouse.move(*start)
+    person.page.mouse.down()
+    for step in range(1, 11):
+        person.page.mouse.move(start[0] + (end[0] - start[0]) * step / 10, start[1] + (end[1] - start[1]) * step / 10)
+    person.page.mouse.up()
+
+
+@given("a picture as large as the slide lies behind the three shapes")
+def _picture_behind(world, scene):
+    person = me(world, scene)
+    Shapes.let_go(person)
+    picture = _inserted(person, lambda: insert_picture(person))
+    slide = person.page.locator("[data-testid=slide]").bounding_box()
+    box = picture.bounding_box()
+    assert slide and box
+    # its top left corner to the slide's, then its bottom right handle to the slide's bottom right corner
+    middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    _drag(person, middle, (middle[0] - box["x"] + slide["x"], middle[1] - box["y"] + slide["y"]))
+    handle = person.page.locator("[data-handle=se]").bounding_box()
+    assert handle
+    _drag(
+        person,
+        (handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2),
+        (slide["x"] + slide["width"], slide["y"] + slide["height"]),
+    )
+    person.page.keyboard.press("Control+Alt+Shift+End")
+    eventually(lambda: equal(front_first(person)[-1], ""))  # a picture has no words: it lies at the back
+    spot, cover = scene["shapes"].lone_spot(person, "Front"), picture.bounding_box()
+    assert (
+        cover
+        and cover["x"] <= spot[0] <= cover["x"] + cover["width"]
+        and cover["y"] <= spot[1] <= cover["y"] + cover["height"]
+    )
+    Shapes.let_go(person)
+
+
+@when(parsers.parse('I press the right button on a part of "{name}" that covers nothing else but the picture'))
+def _right_press_over_picture(world, scene, name):
+    person = me(world, scene)
+    person.page.mouse.click(*scene["shapes"].lone_spot(person, name), button="right")
+
+
+@then(parsers.parse('the list "Objects here" opens with the rows "{name}" and the picture'))
+def _rows_with_picture(world, scene, name):
+    person = me(world, scene)
+    person.page.locator(LIST).wait_for()
+    rows = person.page.locator(ROWS)
+    eventually(lambda: equal(rows.count(), 2))
+    assert _rows(person)[0] == name
+    assert rows.nth(1).locator(".kind").inner_text().strip() == "Picture"

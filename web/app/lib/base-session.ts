@@ -1343,6 +1343,12 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.changed('restack_objects', { ids: [...ids], to })
   }
 
+  /** Put objects of one stack in this order, front first (the Objects here list, D1742): they take the places they have
+   * among themselves, and one a colleague holds keeps its own. One step, none when they lie so already. */
+  async reorderObjects(ids: readonly string[]): Promise<boolean> {
+    return this.changed('reorder_objects', { ids: [...ids] })
+  }
+
   /** Change a style for everything that has it — and for the styles based on it, where they say nothing (D73). */
   async changeStyle(style: string, edit: CssEdit): Promise<boolean> {
     return this.changed('change_style', { style, ...edit })

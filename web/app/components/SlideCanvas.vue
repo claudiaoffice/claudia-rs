@@ -15,6 +15,8 @@ import { useObjectInteraction } from '~/lib/object-interaction'
 import { objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } from '~/lib/groups'
+import { listRows, placeIn, reordered, rowsHere } from '~/lib/objects-list'
+import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type SlideAnchor } from '~/lib/objects'
@@ -170,7 +172,11 @@ usePointed(state, area, (id) => `[data-id="${CSS.escape(id)}"]`)
 const objects = computed(() => {
   const o = selected.value
   const trying = o?.kind === 'group' ? interaction.rotationOf(o.id) : null
-  return trying === null ? session.slideObjects(state.activeSlide) : (drawnObjects<SlideAnchor>(state as never, state.activeSlide, { [o!.id]: trying }) as SlideObject[])
+  const tried = listPreview.value
+  if (trying === null && !tried) return session.slideObjects(state.activeSlide)
+  // a row of the Objects here list being dragged: the slide shows the order it would give (D1742)
+  const order = tried ? { ...state.order, [tried.stack]: reordered(state.order[tried.stack] ?? [], tried.ids, heldIn(tried.ids)) } : state.order
+  return drawnObjects<SlideAnchor>({ objects: state.objects, order } as never, state.activeSlide, trying === null ? {} : { [o!.id]: trying }) as SlideObject[]
 })
 /** The objects of the slide itself, a group as one: what Select all and a drawn frame take. */
 const onSlide = computed(() => (state.order[state.activeSlide] ?? []).map((id) => slideObject(id)).filter((o): o is SlideObject => !!o))
@@ -560,7 +566,7 @@ async function onSlideDown(event: PointerEvent) {
 /** The object a right click opened the menu for, and where — not necessarily `selected`'s object once a second
  * right click lands on a different one while the first's menu is still fading, so this is tracked on its own. An
  * empty id is the slide itself, pressed away from any object (D1619). */
-const contextMenu = ref<{ x: number; y: number; id: string } | null>(null)
+const contextMenu = ref<{ x: number; y: number; id: string; ids?: string[] } | null>(null)
 const contextItems = computed<MenuItem[]>(() => {
   const at = contextMenu.value
   if (!at) return []
@@ -568,7 +574,7 @@ const contextItems = computed<MenuItem[]>(() => {
   const o = slideObject(at.id) ?? null
   if (!o) return []
   // the menu of an object of a selection of several acts on all of them, where it acts at all (D1745)
-  const all = several.value.length && state.selection.includes(o.id) ? [...state.selection] : null
+  const all = at.ids ?? (several.value.length && state.selection.includes(o.id) ? [...state.selection] : null)
   const oneOnly = () => (all ? t('Select one object for this.') : null)
   return props.menuOf('object', {
     'format.describe': { run: () => openDescribe(o.id), notNow: oneOnly },
@@ -577,6 +583,7 @@ const contextItems = computed<MenuItem[]>(() => {
     'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
     'format.bring-to-front': { run: () => void (all ? session.restackObjects(all, 'front') : session.restackObject(o.id, 0)) },
     'format.send-to-back': { run: () => void (all ? session.restackObjects(all, 'back') : sendToBack(o.id)) },
+    'format.objects-here': { run: () => openObjectsHere(at.x, at.y, o.id), notNow: oneOnly },
     'edit.delete': { run: () => void (all ? session.removeObjects(all) : session.removeObject(o.id)) },
     'format.group': { run: () => void session.group(all ?? [o.id]) },
     'format.ungroup': { run: () => void session.ungroup(o.id) },
@@ -591,6 +598,107 @@ function sendToBack(id: string) {
   const at = session.stackPlace(id)
   if (at) return session.restackObject(id, at.of - 1)
 }
+
+// ------------------------------------------------------------------------------ the Objects here list (D1742, D1744)
+/** The list, where it is open: the stack it shows (the slide, or the group gone inside), the objects that lay at the
+ * spot it was opened for, whether it shows the whole stack instead, and the groups opened in it. */
+const objectsHere = ref<{ x: number; y: number; stack: string; spot: string[]; whole: boolean; opened: Set<string>; focus: string | null } | null>(null)
+/** The order a row being dragged would give its stack, drawn on the slide until it is let go or put back. */
+const listPreview = ref<{ stack: string; ids: string[] } | null>(null)
+/** The row pointed at or focused: its object is outlined on the slide, also where others cover it. */
+const listPointed = ref<string | null>(null)
+const listSaid = ref('')
+/** Who holds an object (its outermost group, D1749), if a colleague does. */
+function heldBy(id: string): { user: string; color: string } | null {
+  const other = others.value.find((x) => x.locked && x.id === outerOf(id))
+  return other ? { user: other.user, color: colorOf(state, other.user) } : null
+}
+const heldIn = (ids: readonly string[]) => ids.filter((id) => heldBy(id))
+const kindLabels: Record<string, string> = { text: t('Text box'), shape: t('Shape'), image: t('Picture'), chart: t('Chart'), container: t('Container'), table: t('Table'), group: t('Group') }
+const listRowsNow = computed<ObjectsListRow[]>(() => {
+  const at = objectsHere.value
+  if (!at) return []
+  const stack = state.order[at.stack] ?? []
+  const ids = at.whole ? stack : stack.filter((id) => at.spot.includes(id))
+  return listRows(state as never, at.stack, ids, at.opened).map((row) => {
+    const o = state.objects[row.id]!
+    return { ...row, open: at.opened.has(row.id), name: nameOf(row.id), kind: o.kind, kindLabel: kindLabels[o.kind] ?? o.kind, heldBy: heldBy(row.id) }
+  })
+})
+/** The objects drawn under a point of the window, front first as the page draws them. */
+function drawnAt(x: number, y: number): string[] {
+  return document
+    .elementsFromPoint(x, y)
+    .map((el) => el.closest<HTMLElement>('.obj'))
+    .filter((el): el is HTMLElement => !!el && !!area.value?.contains(el))
+    .map((el) => el.dataset.id!)
+}
+/** What lies at a point, a group counted once (inside a group, its members): the rows the list would have there. */
+const hereAt = (x: number, y: number) => rowsHere(state as never, insideOf.value ?? state.activeSlide, drawnAt(x, y))
+/** Open the list for a point of the window; `focus` is the row to start on. */
+function openObjectsHere(x: number, y: number, focus: string | null = null) {
+  const spot = hereAt(x, y)
+  contextMenu.value = null
+  objectsHere.value = { x, y, stack: insideOf.value ?? state.activeSlide, spot, whole: spot.length === 0, opened: new Set(), focus: focus ?? spot[0] ?? null }
+}
+/** The middle of an object as the window shows it: where the keyboard opens the list for it (D1744). */
+function middleOf(id: string): { x: number; y: number } | null {
+  const el = area.value?.querySelector(`[data-testid=selected-frame][data-id="${CSS.escape(id)}"]`) ?? area.value?.querySelector(`.obj[data-id="${CSS.escape(id)}"]`)
+  const box = el?.getBoundingClientRect()
+  return box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null
+}
+/** Format ▸ Arrange ▸ Objects here… and Shift+F10: the list for the middle of the selected object, its row focused. */
+function objectsHereOfSelected(): boolean {
+  const o = selected.value
+  const at = o && middleOf(o.id)
+  if (!o || !at) return false
+  openObjectsHere(at.x, at.y, o.id)
+  return true
+}
+function closeObjectsHere() {
+  objectsHere.value = null
+  listPreview.value = null
+  listPointed.value = null
+  listSaid.value = ''
+  area.value?.focus({ preventScroll: true })
+}
+/** A row chosen: its object is selected (a member inside its groups), and the list closes. */
+async function selectFromList(id: string) {
+  const at = objectsHere.value
+  const way: string[] = []
+  for (let o = state.objects[id]; o?.anchor.kind === 'group' && o.anchor.holder !== at?.stack; o = state.objects[o.anchor.holder]) way.unshift(o.anchor.holder)
+  closeObjectsHere()
+  inside.value = [...inside.value, ...way]
+  await session.select(id)
+}
+/** The object's menu for a row (or the rows chosen), over the list; the list is not the selection. */
+function menuFromList(ids: string[], x: number, y: number) {
+  contextMenu.value = { x, y, id: ids[0]!, ids: ids.length > 1 ? ids : undefined }
+}
+async function commitFromList(stack: string, ids: string[], moved: string) {
+  listPreview.value = null
+  if (readonly.value) return session.tellLookOnly()
+  if (!(await session.reorderObjects(ids))) return
+  const at = placeIn(state.order[stack] ?? [], moved)
+  listSaid.value = t('{name}, {place} of {of} from the front', { name: nameOf(moved), ...at })
+}
+function toggleListGroup(id: string) {
+  const at = objectsHere.value
+  if (!at) return
+  const opened = new Set(at.opened)
+  if (!opened.delete(id)) opened.add(id)
+  objectsHere.value = { ...at, opened }
+}
+function toggleListWhole() {
+  const at = objectsHere.value
+  if (at) objectsHere.value = { ...at, whole: !at.whole }
+}
+/** The outline of the row pointed at, where its object lies on the slide (turned with it). */
+const listOutline = computed(() => {
+  const id = listPointed.value
+  const at = id ? pagePlace(state as never, id) : null
+  return at && id ? { id, frame: at, rotation: at.rotation } : null
+})
 
 // ------------------------------------------------------------------------------ the style menu (E9.7, D203)
 /** Where the style menu is open, if it is. The menu itself is the one every app uses; what it styles is whatever
@@ -666,10 +774,12 @@ function openDescribe(id: string | null = state.selected) {
  * this fixes. Shift + right button still gets the browser's own menu, the same escape hatch `TextEditor.vue`'s
  * `onContextMenu` already gives composes, and editing text keeps its own menu too (spelling, …), same as before. */
 function onObjectContext(event: MouseEvent, drawn: SlideObject) {
-  const o = slideObject(pressTarget(drawn.id)) ?? drawn
-  if (event.shiftKey || editing.value?.id === o.id) return
+  if (event.shiftKey || editing.value?.id === drawn.id) return
   event.preventDefault()
   event.stopPropagation()
+  // more than one object (a group counted once) under the pointer: the list of them, and nothing is selected (D1742)
+  if (hereAt(event.clientX, event.clientY).length > 1) return openObjectsHere(event.clientX, event.clientY)
+  const o = slideObject(pressTarget(drawn.id)) ?? drawn
   if (!(several.value.length && state.selection.includes(o.id))) session.select(o.id) // a press on the selection keeps it
   contextMenu.value = { x: event.clientX, y: event.clientY, id: o.id }
 }
@@ -759,6 +869,15 @@ async function onKey(event: KeyboardEvent) {
   }
   if (several.value.length) return onKeySeveral(event)
   if (!o) return
+  if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
+    // as a right press at the object's middle: the list where more than one lies, else its menu (D1744)
+    event.preventDefault()
+    const at = middleOf(o.id)
+    if (!at) return
+    if (hereAt(at.x, at.y).length > 1) return openObjectsHere(at.x, at.y, o.id)
+    contextMenu.value = { x: at.x, y: at.y, id: o.id }
+    return
+  }
   if (event.key === 'Enter' || event.key === 'F2') {
     event.preventDefault()
     if (o.kind === 'group') return void goInside(o.id, lastPressed)
@@ -796,7 +915,7 @@ async function onKeySeveral(event: KeyboardEvent) {
   await moveSelectionBy(to.x - box.x, to.y - box.y)
 }
 
-defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.activeSlide), paste: () => clip.paste(), focus: () => area.value?.focus(), beginEdit, openStyleMenu, openDescribe, quarter, openRotateBy, referencePlace })
+defineExpose({ selectAll, objectsHere: objectsHereOfSelected, describeSlide: () => void nameDialog.open(state.activeSlide), paste: () => clip.paste(), focus: () => area.value?.focus(), beginEdit, openStyleMenu, openDescribe, quarter, openRotateBy, referencePlace })
 
 </script>
 
@@ -891,6 +1010,15 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
       <div v-for="o in several" :key="`several:${o.id}`" class="mine several" data-testid="selected-frame" :style="boxStyle(o)">
         <ObjectFrame :handles="[]" :turnable="false" :turn="rotationOf(o)" :turning="false" :below="false" />
       </div>
+      <!-- the object of the row pointed at in the Objects here list, drawn over what covers it (D1742) -->
+      <div
+        v-if="listOutline"
+        class="listed"
+        data-testid="listed-outline"
+        :data-id="listOutline.id"
+        aria-hidden="true"
+        :style="{ left: px(listOutline.frame.x), top: px(listOutline.frame.y), width: px(listOutline.frame.w), height: px(listOutline.frame.h), ...turnCss(listOutline.rotation) }"
+      />
       <!-- the frame being drawn on the empty slide -->
       <div v-if="drawn" class="drawn" aria-hidden="true" :style="{ left: px(drawn.x), top: px(drawn.y), width: px(drawn.w), height: px(drawn.h) }" />
     </div>
@@ -898,6 +1026,25 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
     <p class="way" data-testid="way" role="status">{{ insideOf ? way : '' }}</p>
     <p class="sr" role="status" aria-live="polite">{{ turnSaid }}</p>
     <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="previewTurn" @done="doneRotateBy" @cancel="cancelRotateBy" />
+    <ObjectsList
+      v-if="objectsHere"
+      :x="objectsHere.x"
+      :y="objectsHere.y"
+      :rows="listRowsNow"
+      :whole="objectsHere.whole"
+      :whole-count="(state.order[objectsHere.stack] ?? []).length"
+      :focus="objectsHere.focus"
+      :read-only="readonly"
+      :said="listSaid"
+      @close="closeObjectsHere"
+      @select="selectFromList"
+      @menu="menuFromList"
+      @point="listPointed = $event"
+      @preview="(stack, ids) => (listPreview = ids ? { stack, ids } : null)"
+      @commit="commitFromList"
+      @open="toggleListGroup"
+      @whole="toggleListWhole"
+    />
     <ContextMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y" :items="contextItems" :label="contextMenu.id ? t('Object menu') : t('Slide menu')" @close="closeContextMenu" />
     <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" :properties="pictureProperties" @close="styleMenu = null" @styles="((styleMenu = null), emit('styles'))" />
     <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
@@ -1009,6 +1156,12 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
   background: var(--paper);
   border: 1px solid var(--iris);
   font-size: 0.85em;
+}
+.listed {
+  position: absolute;
+  z-index: 4;
+  border: 2px dashed var(--iris); /* 5.9:1 on white (1.4.11) */
+  pointer-events: none;
 }
 .drawn {
   position: absolute;

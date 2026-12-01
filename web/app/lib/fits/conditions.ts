@@ -185,6 +185,13 @@ const LIST: readonly Condition[] = [
     plain: (t) => t('when a merged box of a table is selected'),
   },
   {
+    words: 'selection: an object',
+    reason: 'selection',
+    holds: (f) => one(f, (x) => x.kind === 'object'),
+    why: (t) => t('Select one object first.'),
+    plain: (t) => t('when one object is selected'),
+  },
+  {
     words: 'selection: an object that holds text',
     reason: 'selection',
     holds: (f) => one(f, (x) => x.kind === 'object' && x.holdsText),

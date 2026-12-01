@@ -120,6 +120,12 @@ describe('judging an entry', () => {
     expect(verdict('selection: an object group', { selection: [group, group] }).enabled).toBe(false)
   })
 
+  it('opens the Objects here list for one object (D1744)', () => {
+    expect(verdict('selection: an object', { selection: [turning] }).enabled).toBe(true)
+    expect(verdict('selection: an object', { selection: [turning, turning] }).why).toBe('Select one object first.')
+    expect(verdict('selection: an object', { selection: [] }).enabled).toBe(false)
+  })
+
   it('arranges several objects together (D1745)', () => {
     const notInFront: Thing = { ...turning, front: false, back: true }
     expect(verdict('selection: an object with something in front of it', { selection: [notInFront, notInFront] }).enabled).toBe(true)

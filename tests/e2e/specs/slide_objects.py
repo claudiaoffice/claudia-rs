@@ -76,6 +76,15 @@ class Shapes:
         y = box["y"] + (INSET if down == "top" else box["height"] - INSET)
         return x, y
 
+    def lone_spot(self, person: Person, name: str) -> tuple[float, float]:
+        """A point in the own corner of ``name``, under which nothing else lies: a right press there finds it alone."""
+        box = shape_of(person, name).bounding_box()
+        assert box, f"{name} is not on the slide"
+        across, down = self.corner[name]
+        x = box["x"] + (INSET if across == "left" else box["width"] - INSET)
+        y = box["y"] + (INSET if down == "top" else box["height"] - INSET)
+        return x, y
+
     def press_on(self, person: Person, name: str, *, button: str = "left", shift: bool = False) -> None:
         """Press on the corner of ``name`` that nothing else covers."""
         x, y = self.own_spot(person, name)

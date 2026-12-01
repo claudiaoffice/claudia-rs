@@ -62,6 +62,7 @@ export interface SlideHost
     | 'rotateObject'
     | 'restackObject'
     | 'restackObjects'
+    | 'reorderObjects'
     | 'stackPlace'
     | 'removeObject'
     | 'removeObjects'

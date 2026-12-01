@@ -366,6 +366,8 @@ const handlers = computed<Handlers>(() => ({
       return alreadyThere('back')
     },
   },
+  // the list is for looking at, too: a viewer sees what lies at the spot and selects from it; its rows have no grip
+  'format.objects-here': { run: () => void canvas.value?.objectsHere(), notNow: oneOnly },
   'format.bulleted-list': { run: () => void session.makeList('bullets'), checked: () => session.selectedScheme() === 'bullets' },
   'format.numbered-list': { run: () => void session.makeList('numbers'), checked: () => session.selectedScheme() === 'numbers' },
   'format.list-continue': { run: () => void session.continueList(), notNow: () => (session.canContinue() ? null : t('There is no list before this one to go on from.')) },

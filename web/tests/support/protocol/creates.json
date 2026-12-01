@@ -95,6 +95,7 @@
     "remove_scheme": {"write": true, "params": [{"name": "scheme", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "rename_style": {"write": true, "params": [{"name": "style", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "rename_thing": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "reorder_objects": {"write": true, "params": [{"name": "ids", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "replace_font": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "by", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "replace_palette": {"write": true, "params": [{"name": "roles", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "report_output": {"write": false, "params": [{"name": "kind", "type": "str", "required": true}, {"name": "format", "type": "str", "required": true}, {"name": "pages", "type": "int", "required": true}]},

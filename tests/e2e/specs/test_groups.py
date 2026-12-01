@@ -714,10 +714,17 @@ def _a_kind_selected(world, scene, kind):
 @when("I open its menu")
 def _open_its_menu(world):
     ann = world.ann
-    frame = ann.page.locator("[data-testid=selected-frame]").bounding_box()
+    selected = ann.page.locator("[data-testid=selected-frame]")
+    frame, chosen = selected.bounding_box(), selected.get_attribute("data-id")
     assert frame
-    # the middle of the selected frame: what lies there in front is the selected object, or a member of its group
+    # a right press in the middle of the selected frame; where more objects lie there, that opens the list of them
+    # (D1742), and a right press on its row opens its menu
     ann.page.mouse.click(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2, button="right")
+    row = ann.page.locator(f"[data-testid=objects-list] [data-testid='row-{chosen}']")
+    menu = ann.page.locator("[role=menu]:not(.menus [role=menu])")
+    eventually(lambda: equal(menu.count() + row.count() > 0, True))
+    if not menu.count():
+        row.click(button="right")
 
 
 @then("it offers Cut and Copy")
