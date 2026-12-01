@@ -204,7 +204,10 @@ function setters(row: FontRow) {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
-  min-width: 140px;
+}
+.actions .btn,
+.link {
+  white-space: nowrap; /* a button's label never wraps: the actions cell takes the width its buttons need */
 }
 .uses ul {
   margin: 0;
