@@ -52,6 +52,21 @@ watch(session.name, async (name) => {
   }
 })
 
+/** The first administrator's name, as `/api/admin/status` said it: with the server's own name, what its label is made of. */
+let administrator: string | null = null
+
+/** Bookmark this server under the label made from what it says of itself (D168, D1060), unless a person renamed it,
+ *  and show that label: on arriving, and again once an administrator names the server here. */
+function relabel(name: string | null) {
+  upsert(origin, defaultLabel(origin, { administrator, name }))
+  label.value = friendlyLabel(origin, host)
+}
+
+function named(name: string | null) {
+  serverName.value = name
+  relabel(name)
+}
+
 function taken() {
   noAdministrator.value = false
   forgetSetupCode() // somebody else spent it
@@ -71,8 +86,8 @@ onMounted(async () => {
     setupCode.value = status.setup_code === true
     // Reaching the settings pages directly (not through the Open dialog) is a fine way to arrive here, so this
     // bookmarks the server too — same default-label rule as OpenDialog.vue's own `loadServer`.
-    upsert(origin, defaultLabel(origin, status.administrator))
-    label.value = friendlyLabel(origin, host)
+    administrator = status.administrator
+    relabel(status.name ?? null)
     if (!noAdministrator.value) await session.refresh()
   } catch (e) {
     loadError.value = e instanceof AdminApiError ? e.message : t('Could not reach this server.')
@@ -97,7 +112,7 @@ function close() {
         <AdminTypesetting v-else-if="active === 'typeset'" :token="session.token.value!" />
         <AdminFonts v-else-if="active === 'fonts'" :token="session.token.value!" :server="label" />
         <AdminSecurity v-else-if="active === 'security'" :token="session.token.value!" />
-        <AdminAccessDocuments v-else :token="session.token.value!" @named="serverName = $event" />
+        <AdminAccessDocuments v-else :token="session.token.value!" @named="named" />
       </AdminShell>
     </template>
     <p v-else class="loading">{{ t('Loading…') }}</p>

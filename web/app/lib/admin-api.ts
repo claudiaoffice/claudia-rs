@@ -28,6 +28,9 @@ export interface AdminStatus {
   /** The earliest-added administrator's name, or `null` if there is none yet. A hint for a default label
    *  (server-bookmarks.ts), never a credential and never required to be signed in. */
   administrator: string | null
+  /** The server's own name (D1060), `null` while nobody named it; missing from an older server. The pages' label
+   *  prefers it to the administrator's (server-bookmarks.ts, D168). */
+  name?: string | null
   /** Does `setup` ask for the setup code (SEC-12, D1371)? Never the code itself. Missing from an older server. */
   setup_code?: boolean
 }
