@@ -596,7 +596,8 @@ const setEditor = (el: unknown) => {
 
 async function beginEdit(id: string | null = state.selected) {
   const o = slideObject(id) ?? null
-  if (!o || editing.value || containerEditing.value || o.kind === 'image' || o.kind === 'chart') return // a picture and a chart have no text to write
+  // a picture and a chart have no text to write; a group's members are reached by going inside it, which comes later
+  if (!o || editing.value || containerEditing.value || o.kind === 'image' || o.kind === 'chart' || o.kind === 'group') return
   if (readonly.value) return session.tellLookOnly()
   await session.select(o.id)
   if (state.selected !== o.id) return // a colleague holds it
