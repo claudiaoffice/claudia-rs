@@ -14,6 +14,7 @@ import pytest
 from conftest import Person, World, eventually
 from pytest_bdd import given, parsers, scenarios, then, when
 from slide_objects import Shapes, equal, front_first, history, notices, selected, shape_of
+from things import insert_picture, insert_text_box
 
 scenarios("../../../claudiaoffice-log/specs/creates/groups.feature")
 
@@ -567,3 +568,142 @@ def _only_selected(world, name, group):
     eventually(lambda: equal(selected(ann), [name]))
     said = " ".join(notices(ann))
     assert group in said and "ben" in said.lower(), said
+
+
+# --------------------------------------------------------------------------------------------- inside a group
+@then(parsers.parse('"{name}" is selected'))
+def _group_is_selected(world, scene, name):
+    ann = world.ann
+    group = _group_of(ann, scene["groups"][name][0])
+    frame = ann.page.locator("[data-testid=selected-frame]")
+    eventually(lambda: equal(frame.first.get_attribute("data-id") if frame.count() else None, group))
+
+
+@when("I press Enter")
+def _enter(world):
+    world.ann.page.keyboard.press("Enter")
+
+
+INSIDE = '"{member}" is selected inside "{name}", the rest of the slide is veiled, and the bar says "{way}"'
+
+
+@then(parsers.parse(INSIDE))
+def _inside(world, scene, member, name, way):  # noqa: ARG001
+    ann = world.ann
+    eventually(lambda: equal(selected(ann), [member]))
+    others = [shape for shape in scene["shapes"].names if shape not in scene["groups"][name]]
+    for other in others:
+        assert "veiled" in (shape_of(ann, other).get_attribute("class") or ""), other
+    assert ann.page.locator("[data-testid=way]").inner_text().strip() == way
+
+
+@when("I press Esc")
+def _esc(world):
+    world.ann.page.keyboard.press("Escape")
+
+
+@then(parsers.parse('"{name}" is selected again, and the veil is gone'))
+def _out_again(world, scene, name):
+    _group_is_selected(world, scene, name)
+    ann = world.ann
+    for shape in scene["shapes"].names:
+        assert "veiled" not in (shape_of(ann, shape).get_attribute("class") or ""), shape
+    assert ann.page.locator("[data-testid=way]").inner_text().strip() == ""
+
+
+# ----------------------------------------------------------------------------------------- cut, copy and paste
+def _drawn(person: Person) -> list[tuple[str, str | None]]:
+    """The words of what is drawn on the slide and the group each is drawn in, front first."""
+    painted = person.page.eval_on_selector_all(
+        "[data-testid=slide] .obj",
+        "els => els.map(e => [e.querySelector('.words')?.textContent.trim() ?? '', e.getAttribute('data-group')])",
+    )
+    return [(words, group) for words, group in reversed(painted)]
+
+
+@when(parsers.parse('I select "{name}", copy it and paste it'))
+def _copy_paste(world, scene, name):
+    ann = world.ann
+    scene["shapes"].select_group(ann, scene["groups"][name][0])
+    scene["copied"] = _group_of(ann, scene["groups"][name][0])
+    _remember(ann, scene)
+    ann.page.keyboard.press("Control+c")
+    ann.page.keyboard.press("Control+v")
+
+
+PASTED = 'a second group lies on the slide in front of everything, with two members that look like "{a}" and "{b}"'
+
+
+@then(parsers.parse(PASTED))
+def _pasted_group(world, scene, a, b):
+    ann = world.ann
+
+    def two_in_front() -> None:
+        (first, g1), (second, g2) = _drawn(ann)[:2]
+        assert g1 == g2 and g1 not in (None, scene["copied"]), _drawn(ann)
+        assert {first, second} == {a, b}, _drawn(ann)
+
+    eventually(two_in_front)
+    scene["pasted"] = _drawn(ann)[0][1]
+
+
+def _press_pasted(person: Person, scene: dict, words: str, *, double: bool = False) -> None:
+    """Press the pasted copy of ``words`` where it shows; it lies in front of the one copied, at the same place."""
+    x, y = scene["shapes"].own_spot(person, words)
+    if double:
+        person.page.mouse.dblclick(x, y)
+    else:
+        person.page.mouse.click(x, y)
+
+
+@then(parsers.parse('they are called "{group}", "{first}" and "{second}", the first free names of their kinds'))
+def _pasted_names(world, scene, group, first, second):
+    ann = world.ann
+    frame = ann.page.locator("[data-testid=selected-frame]")
+    eventually(lambda: equal(frame.first.get_attribute("data-id") if frame.count() else None, scene["pasted"]))
+    assert _name_of_selected(ann) == group
+    names = set()
+    for words, _ in [d for d in _drawn(ann) if d[1] == scene["pasted"]]:
+        # Esc that closes the dialog also lets go of the selection (UX-107), so each member is gone into anew
+        _press_pasted(ann, scene, words, double=True)
+        eventually(lambda: equal(ann.page.locator("[data-testid=way]").inner_text().strip().endswith(group), True))
+        names.add(_name_of_selected(ann))
+    assert names == {first, second}, names
+
+
+@then("the history has one entry for the paste")
+def _one_paste_entry(world, scene):
+    eventually(lambda: equal(len(history(world.ann)) - scene["entries"], 1))
+
+
+@given(parsers.parse("a {kind} is selected"))
+def _a_kind_selected(world, scene, kind):
+    ann = world.ann
+    if kind == "shape":
+        scene["shapes"].select(ann, "Head")
+    elif kind == "group":
+        _make_group(ann, scene, ["Head", "Body"], "Group 1")
+    elif kind == "text box":
+        insert_text_box(ann)
+    elif kind == "picture":
+        insert_picture(ann)
+    frame = ann.page.locator("[data-testid=selected-frame]")
+    eventually(lambda: equal(frame.count(), 1))
+
+
+@when("I open its menu")
+def _open_its_menu(world):
+    ann = world.ann
+    frame = ann.page.locator("[data-testid=selected-frame]").bounding_box()
+    assert frame
+    # the middle of the selected frame: what lies there in front is the selected object, or a member of its group
+    ann.page.mouse.click(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2, button="right")
+
+
+@then("it offers Cut and Copy")
+def _offers_cut_copy(world):
+    menu = world.ann.page.locator("[role=menu]:not(.menus [role=menu])")
+    menu.wait_for()
+    entries = menu.locator("[role=menuitem]").all_inner_texts()
+    for entry in ("Cut", "Copy"):
+        assert any(e.strip().startswith(entry) for e in entries), entries

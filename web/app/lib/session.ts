@@ -419,6 +419,10 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.slide.ungroup(id)
   }
 
+  paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null> {
+    return this.slide.paste(objects)
+  }
+
   resize(id: string, frame: Frame): Promise<boolean> {
     return this.slide.resize(id, frame)
   }

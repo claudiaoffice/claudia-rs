@@ -57,6 +57,7 @@ export interface SlideHost
     BaseSession<SlideHostState>,
     | 'tellLookOnly'
     | 'notice'
+    | 'nameOf'
     | 'readOnly'
     | 'rotateObject'
     | 'restackObject'
@@ -94,6 +95,8 @@ export interface SlideHost
   group(ids: readonly string[]): Promise<string | null>
   /** Let a group go and select its members (D1747). */
   ungroup(id: string): Promise<boolean>
+  /** Put copied objects on the slide shown, in front of everything, and select them (D1751). */
+  paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null>
   resize(id: string, frame: Frame): Promise<boolean>
   /** Put a picture on the slide on screen, in `frame`; its id, or `null` after telling why not. */
   addImage(picture: PictureImport, frame: Frame): Promise<string | null>
@@ -193,6 +196,13 @@ export class SlideActions {
     if (done === false) return null
     await this.select(done.group)
     return done.group
+  }
+
+  async paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null> {
+    const done = await this.port.write('paste_objects', { objects: [...objects], holder: this.port.state.activeSlide })
+    if (done === false) return null
+    await this.selectMany(done.objects)
+    return done.objects
   }
 
   async ungroup(id: string): Promise<boolean> {

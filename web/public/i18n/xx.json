@@ -2299,6 +2299,8 @@
   "a palette holds at most {limit} colour roles": "[à pàlétté hôlds àt môst {limit} côlôûr rôlés~~~~~~~~~~~~~~~~~~]",
   "a paragraph holds text of at most {limit} characters": "[à pàràgràph hôlds téxt ôf àt môst {limit} chàràctérs~~~~~~~~~~~~~~~~~~~~~]",
   "a password is needed": "[à pàsswôrd îs néédéd~~~~~~~~]",
+  "a pasted object is an object and the members it holds": "[à pàstéd ôbjéct îs àn ôbjéct ànd thé mémbérs ît hôlds~~~~~~~~~~~~~~~~~~~~~]",
+  "a pasted object is an object as the document sends it": "[à pàstéd ôbjéct îs àn ôbjéct às thé dôcûmént sénds ît~~~~~~~~~~~~~~~~~~~~~]",
   "a planned time is a whole number of seconds from 1 to {limit}": "[à plànnéd tîmé îs à whôlé nûmbér ôf sécônds frôm 1 tô {limit}~~~~~~~~~~~~~~~~~~~~~~~~]",
   "a proposal stays inside its paragraph; remark on new paragraphs instead": "[à prôpôsàl stàys însîdé îts pàràgràph; rémàrk ôn néw pàràgràphs înstéàd~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
   "a random number from the named distribution, for example RANDOM(\"normal\", 1000, 150). Without arguments it is RAND(). ``low`` and ``high`` cut the distribution (continuous ones only). Distributions: uniform, normal, lognormal, triangular, pert, exponential, weibull, beta, gamma, binomial, poisson, discrete.": "[à ràndôm nûmbér frôm thé nàméd dîstrîbûtîôn, fôr éxàmplé RÀNDÔM(\"nôrmàl\", 1000, 150). Wîthôût àrgûménts ît îs RÀND(). ``lôw`` ànd ``hîgh`` cût thé dîstrîbûtîôn (côntînûôûs ônés ônly). Dîstrîbûtîôns: ûnîfôrm, nôrmàl, lôgnôrmàl, trîàngûlàr, pért, éxpônéntîàl, wéîbûll, bétà, gàmmà, bînômîàl, pôîssôn, dîscrété.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",

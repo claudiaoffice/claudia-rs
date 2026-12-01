@@ -25,6 +25,7 @@ import type { Deleted, DeleteHow, StyleDeletion } from './style-deletion'
 import { lookOnly, nearest, PastLink, PlannedLink, step as stepRow, timeline, type Filter, type Item } from './replay'
 import { requestOf, type Picked, type RedactionPlan } from './redaction'
 import type { ImageAsset } from './images'
+import { outermost } from './groups'
 import { describeParams } from './descriptions'
 import type { ColourRole, ObjectBody, ObjectsEvent, PaletteEvent, VisualObject } from './objects'
 import type { CssCheck, CssEdit } from './style-css'
@@ -778,7 +779,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       return true
     }
     const byHolder = new Map<string, string[]>()
-    for (const id of ids) {
+    // a member is held with its outermost group, which is held whole (D1749)
+    for (const id of new Set(ids.map((x) => outermost(this.state.objects, x)))) {
       const on = holder ?? this.state.objects[id]?.anchor.holder
       if (on === undefined) return false
       byHolder.set(on, [...(byHolder.get(on) ?? []), id])

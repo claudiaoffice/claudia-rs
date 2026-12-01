@@ -93,6 +93,7 @@
     "page": {"write": false, "params": []},
     "palette": {"write": false, "params": []},
     "paragraphs": {"write": false, "params": []},
+    "paste_objects": {"write": true, "params": [{"name": "objects", "type": "list", "required": true}, {"name": "holder", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "peek_branch": {"write": false, "params": [{"name": "branch", "type": "str", "required": true}]},
     "peek_revision": {"write": false, "params": [{"name": "revision", "type": "revision", "required": true}, {"name": "state", "type": "bool", "required": false}]},
     "ping": {"write": false, "params": []},

@@ -72,3 +72,45 @@ export function drawnObjects<A extends Anchor & { x: number; y: number }>(
   }
   return out
 }
+
+/** Where an object lies on the page: its corner, size and angle there, a member's worked out through its groups. */
+export function pagePlace(state: Objects<Anchor>, id: string): { x: number; y: number; w: number; h: number; rotation: number } | null {
+  const o = state.objects[id]
+  if (!o) return null
+  const a = o.anchor as Anchor & { x?: number; y?: number }
+  if (a.kind !== 'group') return a.x === undefined || a.y === undefined ? null : { x: a.x, y: a.y, w: o.w, h: o.h, rotation: o.rotation }
+  const group = pagePlace(state, a.holder)
+  if (!group) return null
+  const at = outOfGroup({ x: a.x, y: a.y, w: o.w, h: o.h }, o.rotation, group, group.rotation)
+  return { x: at.x, y: at.y, w: o.w, h: o.h, rotation: at.rotation }
+}
+
+/** Where a member's corner and angle are in its group's plane, when its frame lies at `page` on the page at the angle
+ * `rotation` there: the inverse of `outOfGroup`, for a move, a resize or a turn tried on the page. */
+export function intoGroupPlane(
+  state: Objects<Anchor>,
+  id: string,
+  page: { x: number; y: number; w: number; h: number },
+  rotation: number,
+): { x: number; y: number; rotation: number } | null {
+  const o = state.objects[id]
+  if (o?.anchor.kind !== 'group') return null
+  const group = pagePlace(state, o.anchor.holder)
+  if (!group) return null
+  const r = (-group.rotation * Math.PI) / 180
+  const dx = page.x + page.w / 2 - (group.x + group.w / 2)
+  const dy = page.y + page.h / 2 - (group.y + group.h / 2)
+  const cx = group.w / 2 + dx * Math.cos(r) - dy * Math.sin(r)
+  const cy = group.h / 2 + dx * Math.sin(r) + dy * Math.cos(r)
+  return { x: Math.round(cx - page.w / 2), y: Math.round(cy - page.h / 2), rotation: (((rotation - group.rotation) % 360) + 360) % 360 }
+}
+
+/** The member of `group` that `id` is, or lies in at any depth; `null` when it is not in the group. */
+export function childIn(objects: Readonly<Record<string, VisualObject<Anchor>>>, group: string, id: string): string | null {
+  let at = id
+  for (let o = objects[at]; o?.anchor.kind === 'group'; o = objects[at]) {
+    if (o.anchor.holder === group) return at
+    at = o.anchor.holder
+  }
+  return null
+}

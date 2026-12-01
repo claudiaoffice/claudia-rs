@@ -14,7 +14,7 @@ import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
-import { drawnObjects, outermost, turns } from '~/lib/groups'
+import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } from '~/lib/groups'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type SlideAnchor } from '~/lib/objects'
@@ -26,6 +26,7 @@ import { withDisplayInk } from '~/lib/style-css'
 import type { SlideObject } from '~/lib/slide-session'
 import { isOnSlide, type SlideHost } from '~/lib/slide-host'
 import type { MenuItem } from './MenuBar.vue'
+import type { WireData } from '~/lib/protocol'
 import { useI18n } from '~/lib/i18n'
 import type { SlideMark } from '~/lib/slide-search-host'
 import { containerView } from '~/lib/containers'
@@ -46,11 +47,76 @@ const props = defineProps<{
 const emit = defineEmits<{ styles: []; agenda: [id: string] }>()
 const session = props.session
 const state = session.state
-/** An object of the document as an object on a slide, or `undefined` (a workbook's objects hang at cells too). */
+/** An object of the document as an object on a slide, or `undefined` (a workbook's objects hang at cells too). A member
+ * of a group is given where it lies on the slide and at its angle there (D1746); `toSlide`'s helpers below turn a
+ * change of it back into its group's plane. */
 const slideObject = (id: string | null | undefined): SlideObject | undefined => {
   const o = id ? state.objects[id] : undefined
-  return isOnSlide(o) ? o : undefined
+  if (isOnSlide(o)) return o
+  if (o?.anchor.kind !== 'group') return undefined
+  const at = pagePlace(state as never, o.id)
+  return at ? ({ ...o, anchor: { kind: 'slide', holder: state.activeSlide, x: at.x, y: at.y }, rotation: at.rotation } as SlideObject) : undefined
 }
+/** Move an object to `(x, y)` of the slide: a member to where that is in its group's plane. */
+function moveTo(id: string, x: number, y: number) {
+  const o = slideObject(id)
+  const inGroup = o && intoGroupPlane(state as never, id, { x, y, w: o.w, h: o.h }, o.rotation)
+  return inGroup ? session.move(id, inGroup.x, inGroup.y) : session.move(id, x, y)
+}
+/** Give an object the frame `frame` on the slide: a member that frame in its group's plane. */
+function resizeTo(id: string, frame: Frame) {
+  const o = slideObject(id)
+  const inGroup = o && intoGroupPlane(state as never, id, frame, o.rotation)
+  return inGroup ? session.resize(id, { ...frame, x: inGroup.x, y: inGroup.y }) : session.resize(id, frame)
+}
+/** Turn an object to `rotation` degrees on the slide: a member to that angle less its groups' turn. */
+function turnTo(id: string, rotation: number) {
+  const o = slideObject(id)
+  const inGroup = o && intoGroupPlane(state as never, id, slideFrame(o), rotation)
+  return session.rotateObject(id, inGroup ? inGroup.rotation : rotation)
+}
+
+// ------------------------------------------------------------------------------ inside a group (D1746)
+/** The groups gone inside, outermost first: Enter or a double press goes in, Esc comes out one level. */
+const inside = ref<string[]>([])
+const insideOf = computed(() => inside.value.at(-1) ?? null)
+/** What a press on an object drawn on the slide takes: inside a group, the member of it the object is or lies in;
+ * elsewhere the outermost group it lies in, or the object itself (D1749). A press outside the group leaves it. */
+function pressTarget(id: string): string {
+  const group = insideOf.value
+  const child = group ? childIn(state.objects, group, id) : null
+  if (child) return child
+  inside.value = []
+  return outerOf(id)
+}
+/** Go inside the selected group, with one of its members selected: the one `drawn` lies in, else its front one. */
+async function goInside(group: string, drawn?: string) {
+  const member = (drawn && childIn(state.objects, group, drawn)) || state.order[group]?.[0]
+  if (!member) return
+  inside.value = [...inside.value, group]
+  await session.select(member)
+}
+/** Esc inside a group: the group is selected again, and the slide is shown whole if it was the outermost. */
+async function comeOut() {
+  const group = inside.value.at(-1)!
+  inside.value = inside.value.slice(0, -1)
+  await session.select(group)
+}
+// a group that went (ungrouped, removed, undone) is left
+watch(
+  () => inside.value.map((g) => state.objects[g]?.kind === 'group'),
+  (there) => {
+    const first = there.indexOf(false)
+    if (first >= 0) inside.value = inside.value.slice(0, first)
+  },
+)
+/** The way in, for the bar: the slide's name and the groups', "Opening ▸ Group 1". */
+const way = computed(() => {
+  const slide = session.nameOf(state.activeSlide) || t('Slide')
+  return [slide, ...inside.value.map((g) => session.nameOf(g) || state.objects[g]?.name || t('Group'))].join(' ▸ ')
+})
+/** Is an object drawn on the slide outside the group gone into (it is veiled then)? */
+const veiled = (id: string) => insideOf.value !== null && childIn(state.objects, insideOf.value, id) === null
 
 /** Cut, Copy and Paste of a picture (D1229): one module for the three apps. A paste puts the picture where a new one goes,
  * at the size it had (and no further out than the slide). */
@@ -67,7 +133,19 @@ const clip = useObjectClipboard({
     const at = insertFrame('image', c.w / c.h, session.slideObjects(state.activeSlide).length)
     await session.addImage(clippedImport(c), { x: Math.max(0, Math.min(at.x, SLIDE_W - w)), y: Math.max(0, Math.min(at.y, SLIDE_H - h)), w, h })
   },
+  // any objects selected, a group with what it holds (D1751): a member copied alone is copied where it lies on the slide
+  objects: () => {
+    const trees = state.selection.map((id) => slideObject(id)).filter((o): o is SlideObject => !!o).map((o) => ({ object: o as unknown as WireData, members: membersOf(o.id) }))
+    if (!trees.length) return null
+    return { objects: trees, marker: trees.map(({ object }) => nameOf(String(object.id))).join(', ') }
+  },
+  removeObjects: () => session.removeObjects(state.selection),
+  addObjects: (c) => session.paste(c.objects),
 })
+/** What a group holds, every level, each group before its members, front first: as a paste takes it. */
+function membersOf(id: string): WireData[] {
+  return (state.order[id] ?? []).flatMap((member) => [state.objects[member] as unknown as WireData, ...membersOf(member)])
+}
 /** What a replay marks on this slide (D553): by object, what the step changed or what changed after it. */
 const tints = computed(() => viewTints(state))
 const replayClass = (id: string) => {
@@ -241,9 +319,9 @@ const interaction = useObjectInteraction({
       const box = selectionBox()
       return box ? moveSelectionBy(change.x - box.x, change.y - box.y) : false
     }
-    if (change.kind === 'move') return session.move(change.id, change.x, change.y)
-    if (change.kind === 'resize') return session.resize(change.id, change.frame)
-    return session.rotateObject(change.id, change.rotation)
+    if (change.kind === 'move') return moveTo(change.id, change.x, change.y)
+    if (change.kind === 'resize') return resizeTo(change.id, change.frame)
+    return turnTo(change.id, change.rotation)
   },
 })
 /** A turn being tried from Rotate By… (open to Done): a ref, so the template unwraps it. */
@@ -308,11 +386,19 @@ const selectedFrame = computed(() => (selected.value ? frameOf(selected.value) :
 /** An image always keeps its own proportions, the same way a shape with a fixed `aspect` does (the server
  * refuses a `resize_object` that would not keep it, `claudia_creates._check_visual`). */
 function aspectOf(o: SlideObject): number | null {
+  if (o.kind === 'group') return keepsAspect(o.id) ? o.w / o.h : null // scaled as a whole, so its members keep theirs
   if (o.kind === 'image') {
     const asset = pictureOf(o)
     return asset ? asset.width / asset.height : null
   }
   return outline(o)?.aspect ?? null
+}
+/** Does a group hold, at any depth, an object that keeps its proportions (a picture, a circle)? */
+function keepsAspect(group: string): boolean {
+  return (state.order[group] ?? []).some((id) => {
+    const o = slideObject(id)
+    return !!o && (o.kind === 'group' ? keepsAspect(id) : aspectOf(o) !== null)
+  })
 }
 /** The turn handle is for an object that turns (not a chart), when it can be changed and is not being written in. */
 const turnable = computed(() => {
@@ -334,7 +420,7 @@ const handleBelow = computed(() => {
 })
 const handles = computed<Handle[]>(() => {
   const o = selected.value
-  if (!o || o.kind === 'group' || readonly.value || editing.value || containerEditing.value) return [] // a group is not scaled yet
+  if (!o || readonly.value || editing.value || containerEditing.value) return []
   return aspectOf(o) !== null ? CORNERS : HANDLES
 })
 
@@ -343,10 +429,19 @@ function point(event: { clientX: number; clientY: number }) {
   return toSlide(event.clientX, event.clientY, box, scale.value)
 }
 
+/** The object last pressed, as drawn: what Enter on its group goes inside to. */
+let lastPressed: string | undefined
+/** A double press: on a member of a group, go inside to it (one level at a time); on an object, write in it. */
+function onDouble(drawn: SlideObject) {
+  const target = pressTarget(drawn.id)
+  if (target === drawn.id) return void beginEdit(drawn.id)
+  if (state.objects[target]?.kind === 'group') void goInside(target, drawn.id)
+}
 async function onObjectDown(event: PointerEvent, drawn: SlideObject) {
   if (event.button !== 0) return
   event.stopPropagation()
-  const o = slideObject(outerOf(drawn.id)) ?? drawn // a press on a member takes its group (D1749)
+  lastPressed = drawn.id
+  const o = slideObject(pressTarget(drawn.id)) ?? drawn // a press on a member takes its group (D1749)
   if (editing.value && editing.value.id === o.id) return
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
@@ -412,7 +507,7 @@ async function onTurnKey(event: KeyboardEvent) {
   if (to === null) return
   event.preventDefault()
   event.stopPropagation()
-  if (to !== o.rotation && (await session.rotateObject(o.id, to))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(slideObject(o.id)?.rotation ?? to) })
+  if (to !== o.rotation && (await turnTo(o.id, to))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(slideObject(o.id)?.rotation ?? to) })
 }
 
 /** Format ▸ Rotate ▸ Rotate Right 90° / Rotate Left 90°, and the same two in the context menu. */
@@ -420,7 +515,7 @@ async function quarter(direction: 1 | -1, id: string | null = state.selected) {
   const o = slideObject(id) ?? null
   if (!o || !turnsNow(o)) return
   if (readonly.value) return session.tellLookOnly()
-  if (await session.rotateObject(o.id, quarterTurn(o.rotation, direction))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(slideObject(o.id)?.rotation ?? 0) })
+  if (await turnTo(o.id, quarterTurn(o.rotation, direction))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(slideObject(o.id)?.rotation ?? 0) })
 }
 
 /** Rotate By…: the popover, beside the object. Its angles are previews on the slide until Done. */
@@ -453,6 +548,7 @@ function cancelRotateBy() {
  * selected any more. */
 async function onSlideDown(event: PointerEvent) {
   if (event.button !== 0) return
+  inside.value = [] // a press beside the group gone into comes out of it
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   const from = point(event)
   drawing.value = { from, to: from }
@@ -484,9 +580,9 @@ const contextItems = computed<MenuItem[]>(() => {
     'edit.delete': { run: () => void (all ? session.removeObjects(all) : session.removeObject(o.id)) },
     'format.group': { run: () => void session.group(all ?? [o.id]) },
     'format.ungroup': { run: () => void session.ungroup(o.id) },
-    // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the canvas does
-    'edit.cut': { run: () => void clip.cut(), notNow: () => pictureOnly(o.kind) },
-    'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
+    // any object goes onto the clipboard, several and a group too (D1751)
+    'edit.cut': { run: () => void clip.cut() },
+    'edit.copy': { run: () => void clip.copy() },
     'edit.release-from-grid': { run: () => void session.setSnap?.(o.id, false) },
   })
 })
@@ -494,9 +590,6 @@ const contextItems = computed<MenuItem[]>(() => {
 function sendToBack(id: string) {
   const at = session.stackPlace(id)
   if (at) return session.restackObject(id, at.of - 1)
-}
-function pictureOnly(kind: string): string | null {
-  return kind === 'image' ? null : t('Only a picture can be cut or copied.')
 }
 
 // ------------------------------------------------------------------------------ the style menu (E9.7, D203)
@@ -573,7 +666,7 @@ function openDescribe(id: string | null = state.selected) {
  * this fixes. Shift + right button still gets the browser's own menu, the same escape hatch `TextEditor.vue`'s
  * `onContextMenu` already gives composes, and editing text keeps its own menu too (spelling, …), same as before. */
 function onObjectContext(event: MouseEvent, drawn: SlideObject) {
-  const o = slideObject(outerOf(drawn.id)) ?? drawn
+  const o = slideObject(pressTarget(drawn.id)) ?? drawn
   if (event.shiftKey || editing.value?.id === o.id) return
   event.preventDefault()
   event.stopPropagation()
@@ -661,12 +754,14 @@ async function onKey(event: KeyboardEvent) {
   if ((event.target as HTMLElement).closest('[role=dialog]')) return // a popover on the slide (Rotate by…) has its own keys: Enter submits, Backspace edits the number
   if (event.key === 'Escape') {
     if (cancelTurn()) return
+    if (inside.value.length) return void comeOut()
     return void session.select(null)
   }
   if (several.value.length) return onKeySeveral(event)
   if (!o) return
   if (event.key === 'Enter' || event.key === 'F2') {
     event.preventDefault()
+    if (o.kind === 'group') return void goInside(o.id, lastPressed)
     return void beginEdit()
   }
   if (readonly.value) return
@@ -680,7 +775,7 @@ async function onKey(event: KeyboardEvent) {
     event.preventDefault()
     const step = event.shiftKey ? NUDGE_FINE : NUDGE
     const f = o.rotation ? moveTurned(slideFrame(o), o.rotation, arrow[0] * step, arrow[1] * step, null) : moveFrame(slideFrame(o), arrow[0] * step, arrow[1] * step)
-    if (f.x !== o.anchor.x || f.y !== o.anchor.y) await session.move(o.id, f.x, f.y)
+    if (f.x !== o.anchor.x || f.y !== o.anchor.y) await moveTo(o.id, f.x, f.y)
   }
 }
 
@@ -731,7 +826,7 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
         v-for="o in objects"
         :key="o.id"
         class="obj"
-        :class="[o.kind, { selected: state.selection.includes(o.id), empty: wordsOf(o) === '' && !o.paragraph?.generated }, replayClass(o.id)]"
+        :class="[o.kind, { selected: state.selection.includes(o.id), veiled: veiled(o.id), empty: wordsOf(o) === '' && !o.paragraph?.generated }, replayClass(o.id)]"
         :style="boxStyle(o)"
         :data-id="o.id"
         :data-thing="o.id"
@@ -739,7 +834,7 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
         :aria-label="label(o)"
         role="button"
         @pointerdown="onObjectDown($event, o)"
-        @dblclick.stop="outerOf(o.id) === o.id && beginEdit(o.id)"
+        @dblclick.stop="onDouble(o)"
         @contextmenu="onObjectContext($event, o)"
       >
         <img v-if="o.kind === 'image'" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
@@ -800,6 +895,7 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
       <div v-if="drawn" class="drawn" aria-hidden="true" :style="{ left: px(drawn.x), top: px(drawn.y), width: px(drawn.w), height: px(drawn.h) }" />
     </div>
 
+    <p class="way" data-testid="way" role="status">{{ insideOf ? way : '' }}</p>
     <p class="sr" role="status" aria-live="polite">{{ turnSaid }}</p>
     <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="previewTurn" @done="doneRotateBy" @cancel="cancelRotateBy" />
     <ContextMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y" :items="contextItems" :label="contextMenu.id ? t('Object menu') : t('Slide menu')" @close="closeContextMenu" />
@@ -811,6 +907,7 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
 
 <style scoped>
 .area {
+  position: relative; /* the way into a group is shown at its top left */
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -895,6 +992,23 @@ defineExpose({ selectAll, describeSlide: () => void nameDialog.open(state.active
   position: absolute;
   outline: 2px solid var(--iris);
   pointer-events: none;
+}
+.obj.veiled {
+  opacity: 0.3;
+}
+.way:empty {
+  display: none;
+}
+.way {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  margin: 0;
+  padding: 2px 10px;
+  border-radius: 6px;
+  background: var(--paper);
+  border: 1px solid var(--iris);
+  font-size: 0.85em;
 }
 .drawn {
   position: absolute;

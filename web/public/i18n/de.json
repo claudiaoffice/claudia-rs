@@ -2299,6 +2299,8 @@
   "a palette holds at most {limit} colour roles": "Eine Palette enthält höchstens {limit} Farbrollen",
   "a paragraph holds text of at most {limit} characters": "Ein Absatz hat höchstens {limit} Zeichen",
   "a password is needed": "Ein Passwort wird gebraucht",
+  "a pasted object is an object and the members it holds": "ein eingefügtes Objekt ist ein Objekt mit den Objekten, die es enthält",
+  "a pasted object is an object as the document sends it": "ein eingefügtes Objekt ist ein Objekt, wie das Dokument es sendet",
   "a planned time is a whole number of seconds from 1 to {limit}": "Eine geplante Zeit ist eine ganze Zahl von Sekunden von 1 bis {limit}",
   "a proposal stays inside its paragraph; remark on new paragraphs instead": "ein Vorschlag bleibt in seinem Absatz; zu neuen Absätzen ist eine Bemerkung möglich",
   "a random number from the named distribution, for example RANDOM(\"normal\", 1000, 150). Without arguments it is RAND(). ``low`` and ``high`` cut the distribution (continuous ones only). Distributions: uniform, normal, lognormal, triangular, pert, exponential, weibull, beta, gamma, binomial, poisson, discrete.": "eine Zufallszahl aus der genannten Verteilung, zum Beispiel RANDOM(\"normal\", 1000, 150). Ohne Argumente ist es RAND(). ``low`` und ``high`` schneiden die Verteilung ab (nur stetige). Verteilungen: uniform, normal, lognormal, triangular, pert, exponential, weibull, beta, gamma, binomial, poisson, discrete.",

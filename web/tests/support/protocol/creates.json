@@ -75,6 +75,7 @@
     "new_scheme": {"write": true, "params": [{"name": "like", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "number_headings": {"write": true, "params": [{"name": "on", "type": "bool", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "palette": {"write": false, "params": []},
+    "paste_objects": {"write": true, "params": [{"name": "objects", "type": "list", "required": true}, {"name": "holder", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "peek_branch": {"write": false, "params": [{"name": "branch", "type": "str", "required": true}]},
     "peek_revision": {"write": false, "params": [{"name": "revision", "type": "revision", "required": true}, {"name": "state", "type": "bool", "required": false}]},
     "ping": {"write": false, "params": []},
