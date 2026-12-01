@@ -579,19 +579,23 @@ export class Session extends BaseSession<State> implements SlideHost {
   }
 
   // ------------------------------------------------------------------------------ events
+  /** CODE-138: a sheet holds at least `rows` rows and `cols` columns now; what prints it reads its size. It only grows
+   *  here: the next load of the sheets says how big it is when cells, rows or columns were taken away. */
+  private growSheet(sheet: string, rows: number, cols: number): void {
+    const info = this.state.sheets.find((x) => x.id === sheet)
+    if (info) Object.assign(info, { rows: Math.max(info.rows, rows), cols: Math.max(info.cols, cols) })
+  }
+
   protected onAppEvent(name: string, data: WireData): boolean {
     const s = this.state
     switch (name) {
       case 'cells': {
         const map = (s.cells[data.sheet] ??= new Map())
-        const info = s.sheets.find((sheet) => sheet.id === data.sheet)
         for (const [r, c, content] of data.cells as [number, number, Content][]) {
           if (content === null) map.delete(key(r, c))
           else {
             map.set(key(r, c), content)
-            // CODE-138: the sheet holds this cell now; what prints it reads the sheet's size. It only grows here: the
-            // next load of the sheets says how big it is when cells were taken away.
-            if (info) Object.assign(info, { rows: Math.max(info.rows, r + 1), cols: Math.max(info.cols, c + 1) })
+            this.growSheet(data.sheet, r + 1, c + 1)
           }
         }
         this.refollow()
@@ -606,11 +610,19 @@ export class Session extends BaseSession<State> implements SlideHost {
         }
         return true
       }
-      case 'structure':
+      case 'structure': {
+        // what was put inside what the sheet holds pushes the rest out by as many rows or columns
+        const info = s.sheets.find((sheet) => sheet.id === data.sheet)
+        const held = data.axis === 'row' ? info?.rows : info?.cols
+        if (data.insert && held !== undefined && data.at < held) {
+          if (data.axis === 'row') this.growSheet(data.sheet, held + data.count, 0)
+          else this.growSheet(data.sheet, 0, held + data.count)
+        }
         this.forgetCells(data.sheet)
         this.refollow()
         if (s.pivots.length) this.track(this.reloadPivots())
         return true
+      }
       case 'sizes': {
         const target = (data.axis as Axis) === 'row' ? (s.rowHeights[data.sheet] ??= new Map()) : (s.colWidths[data.sheet] ??= new Map())
         for (const [i, size] of data.sizes as [number, number | null][]) {

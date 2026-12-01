@@ -210,6 +210,17 @@ describe('the workbook as the layout library reads it', () => {
     expect(session.state.sheets.find((x) => x.id === 's2')).toMatchObject({ rows: 3, cols: 2 })
   })
 
+  it('prints a sheet to its new size when rows or columns are put into what it holds (CODE-138)', async () => {
+    const { session, link } = await opened()
+    const size = () => session.state.sheets.find((x) => x.id === 's1')
+    link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 0, count: 2 })
+    link.push('structure', { sheet: 's1', axis: 'col', insert: true, at: 1, count: 1 })
+    expect(size()).toMatchObject({ rows: 4, cols: 4 })
+    // put after the last row or column, nothing moves out: the size stays
+    link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 4, count: 3 })
+    expect(size()).toMatchObject({ rows: 4, cols: 4 })
+  })
+
   it('shows cells the way the grid does: through their number formats, aligned, in the colour the format asks for', async () => {
     const { session } = await opened()
     await loadForPrint(session, ask('sheet'))
