@@ -337,7 +337,12 @@ export class TextSession extends BaseSession<TextState> {
   /** An empty paragraph after `paragraph` and after what hangs from its end, such as a table at the end of the text
    *  (D1331); the caret goes to it. Its id, or `null` when the server refused (the person is told why). */
   async addParagraphAfter(paragraph: string): Promise<string | null> {
-    const done = await this.write('add_paragraph_after', { paragraph })
+    return this.refused() ? null : this.run(() => this.paragraphAfter(paragraph))
+  }
+
+  /** `addParagraphAfter`, as a job that is already running (`run`). */
+  private async paragraphAfter(paragraph: string): Promise<string | null> {
+    const done = await this.attempt('add_paragraph_after', { paragraph, base: this.state.revision })
     if (done === false) return null
     const made = done.paragraph as string
     if (!this.state.paragraphs.some((b) => b.id === made)) await this.reload() // the event did not come before the answer
@@ -785,6 +790,7 @@ export class TextSession extends BaseSession<TextState> {
   /**
    * Enter: ends the paragraph at the caret (a selection is replaced). In an item the server gives the new paragraph the
    * same item; an *empty* item is the way out instead: one level out, and at the first level out of the list (E9.21).
+   * At the end of a paragraph that something floats from, that stays where it is (D1781).
    */
   newline(): Promise<boolean> | undefined {
     if (this.refused()) return undefined
@@ -793,8 +799,17 @@ export class TextSession extends BaseSession<TextState> {
       if (!r) return false
       const paragraph = this.state.paragraphs.find((b) => b.id === r[0].paragraph)
       if (paragraph?.item && !paragraph.text && same(r[0], r[1])) return this.leaveList(paragraph)
+      if (paragraph && same(r[0], r[1]) && this.keepsWhatFloats(paragraph, r[0].offset)) return (await this.paragraphAfter(paragraph.id)) !== null
       return this.replaceText(r[0], r[1], '\n')
     })
+  }
+
+  /** Whether Enter at `offset` of `paragraph` keeps where they are the objects that hang there (D1781): at its end,
+   *  where something that floats hangs and no table does (a table goes along, below the new paragraph, D1331). */
+  private keepsWhatFloats(paragraph: Paragraph, offset: number): boolean {
+    if (offset !== paragraph.text.length) return false
+    const there = this.objectsIn(paragraph.id).filter((o) => this.placeOf(o)?.offset === offset)
+    return there.length > 0 && there.every((o) => o.kind !== 'table')
   }
 
   /** Put text in place of the selection (paste; Enter). */

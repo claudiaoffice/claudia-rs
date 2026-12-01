@@ -246,11 +246,29 @@ const label = (id: string) => {
   return wrap === 'over' ? name : `${name}, ${wrapLabel(wrap)}`
 }
 
+/** Give the keyboard to the object `id`, once it is drawn. */
+function focusObject(id: string) {
+  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+}
+
 function select(id: string, event?: Event) {
   event?.stopPropagation()
   session.selectObject(id)
-  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+  focusObject(id)
 }
+
+// An object the session selects by itself (one just inserted from a menu) takes the keyboard from the words, or when
+// nothing has it, so that its keys work at once: Esc lets go of it and goes back to the words (UX-104). A dialog, the
+// chat or a field keeps the keyboard.
+watch(
+  () => [state.selectedObject, state.selectedObject ? !!placedById.value[state.selectedObject] : false] as const,
+  ([id, shown]) => {
+    if (!id || !shown || editing.value) return
+    const active = document.activeElement
+    if (active && active !== document.body && !active.matches('[data-testid=text]')) return
+    focusObject(id)
+  },
+)
 
 /** The words of a text box or a shape are written in an editor like the one on a slide (D1232); a container has
  * its own, for its definition. A picture, a chart and a table have no words (a table is written in its boxes). */
@@ -279,7 +297,7 @@ async function commitWords(id: string, text: string) {
 }
 function done() {
   editing.value = null
-  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(state.selectedObject ?? '')}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+  focusObject(state.selectedObject ?? '')
 }
 async function commit(id: string, text: string) {
   const object = state.objects[id]
