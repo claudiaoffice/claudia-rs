@@ -100,11 +100,7 @@ def _both_selected(world, first, second):
 def _drag(world, scene, name, units):
     ann = world.ann
     _remember(ann, scene)
-    box = shape_of(ann, name).bounding_box()
-    assert box
-    across, down = scene["shapes"].corner[name]
-    x = box["x"] + (6 if across == "left" else box["width"] - 6)
-    y = box["y"] + (6 if down == "top" else box["height"] - 6)
+    x, y = scene["shapes"].own_spot(ann, name)
     ann.page.mouse.move(x, y)
     ann.page.mouse.down()
     ann.page.mouse.move(x + units * _scale(ann), y, steps=8)
@@ -201,11 +197,7 @@ def _ben_is_told(world, scene):
     eventually(lambda: equal(" ".join(notices(ben)), "ann", within=True))
     assert name not in selected(ben)
     before = _left(world.ann, name)
-    box = shape_of(ben, name).bounding_box()
-    assert box
-    across, down = scene["shapes"].corner[name]
-    x = box["x"] + (6 if across == "left" else box["width"] - 6)
-    y = box["y"] + (6 if down == "top" else box["height"] - 6)
+    x, y = scene["shapes"].own_spot(ben, name)
     ben.page.mouse.move(x, y)
     ben.page.mouse.down()
     ben.page.mouse.move(x + 100 * _scale(ben), y, steps=8)

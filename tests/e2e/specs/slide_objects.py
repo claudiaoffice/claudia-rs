@@ -25,6 +25,8 @@ PLACES = ((1, 1), (2, 1.5), (3, 2))
 #: The corner of each that nothing else covers, back to front.
 OWN_CORNERS = (("left", "top"), ("right", "top"), ("right", "bottom"))
 SLIDE_NS = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+#: Screen pixels from a corner to the spot pressed: past the handles of a selected object.
+INSET = 18
 
 
 class Shapes:
@@ -58,15 +60,23 @@ class Shapes:
         person.wait_until_open(timeout=30000)
         eventually(lambda: equal(front_first(person), self.names[::-1]))
 
-    def press_on(self, person: Person, name: str, *, button: str = "left", shift: bool = False) -> None:
-        """Press on the corner of ``name`` that nothing else covers."""
-        shape = shape_of(person, name)
-        box = shape.bounding_box()
+    def own_spot(self, person: Person, name: str) -> tuple[float, float]:
+        """A point of the page in the corner of ``name`` that nothing else covers, far enough in that the handles of a
+        selected object are not there."""
+        box = shape_of(person, name).bounding_box()
         assert box, f"{name} is not on the slide"
         across, down = self.corner[name]
-        x = 6 if across == "left" else box["width"] - 6
-        y = 6 if down == "top" else box["height"] - 6
-        shape.click(position={"x": x, "y": y}, button=button, modifiers=["Shift"] if shift else None)
+        x = box["x"] + (INSET if across == "left" else box["width"] - INSET)
+        y = box["y"] + (INSET if down == "top" else box["height"] - INSET)
+        return x, y
+
+    def press_on(self, person: Person, name: str, *, button: str = "left", shift: bool = False) -> None:
+        """Press on the corner of ``name`` that nothing else covers."""
+        x, y = self.own_spot(person, name)
+        box = shape_of(person, name).bounding_box()
+        assert box
+        position = {"x": x - box["x"], "y": y - box["y"]}
+        shape_of(person, name).click(position=position, button=button, modifiers=["Shift"] if shift else None)
 
     def select(self, person: Person, name: str) -> None:
         """Select ``name`` alone."""
