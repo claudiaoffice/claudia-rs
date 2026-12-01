@@ -76,7 +76,8 @@ export function acceptedExtensions(accept: string): string[] {
   return found.slice(0, 32)
 }
 
-function toBase64(bytes: Uint8Array): string {
+/** Bytes as base64 text, in pieces so that a large file does not overflow the call stack. */
+export function toBase64(bytes: Uint8Array): string {
   let text = ''
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   return btoa(text)

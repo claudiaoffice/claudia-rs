@@ -1,7 +1,8 @@
 // What the entries every document window has do, whatever the app (D120's shared blocks, D1644): File, Undo and Redo,
-// the clipboard, Search and Replace…, History & Chat, Replay…, Back Where I Was, Dark Mode, Ask ai…, Preferences and
-// Help. Each workspace adds its own handlers to these. Where an entry stands and when it fits is the definition's
-// (`menus.generated.ts`); this only says what it does. The calls are `t('...')` on purpose, for `scripts/extract_i18n.py`.
+// the clipboard, Search and Replace…, Format ▸ Style ▸ Fonts… (E3.13), History & Chat, Replay…, Back Where I Was, Dark
+// Mode, Ask ai…, Preferences and Help. Each workspace adds its own handlers to these. Where an entry stands and when it
+// fits is the definition's (`menus.generated.ts`); this only says what it does. The calls are `t('...')` on purpose, for
+// `scripts/extract_i18n.py`.
 import { copySelection, cutSelection } from '../clipboard'
 import type { Translate } from '../fits/conditions'
 import { LANGUAGES } from '../i18n'
@@ -24,6 +25,7 @@ export type FrameDialog =
   | 'open'
   | 'open-file'
   | 'ai'
+  | 'fonts'
 
 /** What the shared entries need from the window they are in. */
 export interface WindowContext {
@@ -92,6 +94,7 @@ export function windowHandlers(c: WindowContext): Handlers {
     'edit.paste': { run: () => c.paste() },
     'edit.paste-as-plain': { run: () => c.paste() },
     'edit.search-replace': { run: () => c.search() },
+    'format.fonts': dialog('fonts'),
     'view.panel': { run: () => c.panel.toggle(), checked: () => c.panel.open() },
     'view.replay': { run: () => c.replay.start(), notNow: c.replay.notNow },
     'view.back': { run: () => c.back() },

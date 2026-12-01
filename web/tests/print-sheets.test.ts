@@ -314,7 +314,15 @@ describe('the print source of a workbook', () => {
     const source = sheetSource(session, { shown: () => at.shown, selection: () => at.selection, charts })
     return { session, link, source, charts }
   }
-  const assets = { ensure: vi.fn(async () => {}), fonts: {}, resolver: {}, hyphenator: vi.fn() } as unknown as PrintAssets
+  const assets = {
+    ensure: vi.fn(async () => {}),
+    fonts: {},
+    resolver: {},
+    hyphenator: vi.fn(),
+    withDocument() {
+      return this // a session outside a browser draws with no fonts of its own
+    },
+  } as unknown as PrintAssets
 
   it('prints on the workbook\'s page and says "the sheets" when the person goes back', async () => {
     const { source } = await make()

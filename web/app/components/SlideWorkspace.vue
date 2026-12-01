@@ -50,6 +50,12 @@ const canvas = ref<InstanceType<typeof SlideCanvas> | null>(null)
 const showImageDialog = ref(false)
 /** The modal layer: creates had only the image dialog before the styles arrived. */
 const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda'>(null)
+/** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
+const styleToEdit = ref<string | undefined>()
+function editStyle(style: string) {
+  styleToEdit.value = style
+  dialog.value = 'styles'
+}
 const EXPORT_FORMATS = [
   { value: 'pptx', get label() { return t('PowerPoint presentation (.pptx)') } },
   { value: 'odp', get label() { return t('OpenDocument presentation (.odp)') } },
@@ -414,6 +420,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :extra-shortcuts="extraShortcuts"
     :shortcut-notes="SHORTCUT_NOTES"
     @leave="(opts) => emit('leave', opts)"
+    @edit-style="editStyle"
     @saved="canvas?.focus()"
   >
     <template #toolbar>
@@ -462,7 +469,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <PresentShow v-if="presenting" :session="session" :from="presenting.from" view="audience" :t="t" @close="endShow" />
       <ImageImportDialog v-if="showImageDialog" :add="addPicture" @close="showImageDialog = false" @inserted="imageInserted" />
       <PromptDialog v-if="dialog === 'rename' && renaming" :title="t('Rename slide')" :label="t('Name')" :ok="t('Rename')" required :initial="renaming.name" @ok="rename" @close="dialog = null" />
-      <StylesDialog v-if="dialog === 'styles'" :host="styleHost" @close="dialog = null" />
+      <StylesDialog v-if="dialog === 'styles'" :host="styleHost" :edit-first="styleToEdit" @close="(dialog = null), (styleToEdit = undefined)" />
       <ReferencePicker v-if="picker" :x="picker.x" :y="picker.y" :targets="(q) => session.referenceTargets(q)" @choose="putReference" @close="picker = null" />
       <ContentsDialog
         v-if="dialog === 'agenda' && agendaHost"

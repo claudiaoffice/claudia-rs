@@ -13,6 +13,7 @@ import { createShellBridge, detectHandler, detectParentSink, isApp, type ShellBr
 import { LANGUAGES, useI18n } from '~/lib/i18n'
 import { useLoginWait } from '~/lib/login-wait'
 import { useTheme } from '~/lib/theme'
+import type { AdminStatus } from '~/lib/admin-api'
 import { remember, rememberedText } from '~/lib/storage'
 import Modal from './Modal.vue'
 
@@ -268,14 +269,17 @@ async function loadServer() {
     // guess the app from the first of them, so a server with none looked like computes whatever it was serving.
     serverApp.value = listing.app
   }
-  let administrator: string | null = null
+  let server: Pick<AdminStatus, 'administrator' | 'name'> = { administrator: null, name: null }
   try {
     const answer = await fetch(`${origin.value}/api/admin/status`)
-    if (answer.ok) administrator = (await answer.json()).administrator ?? null
+    if (answer.ok) {
+      const status = await answer.json()
+      server = { administrator: status.administrator ?? null, name: status.name ?? null }
+    }
   } catch {
     /* no hint this time — the bare host still makes a fine default label, and it's refreshed on the next visit */
   }
-  pendingLabel = defaultLabel(origin.value, administrator)
+  pendingLabel = defaultLabel(origin.value, server)
 }
 
 /** Remember this server under `pendingLabel`: in this browser's bookmarks, or — in a shell that keeps the list — by

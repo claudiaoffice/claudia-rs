@@ -3,6 +3,7 @@
 // kept for the life of the page: a font file never changes under its hash.
 import { type Catalogue, FontResolver, FontSet, HARFBUZZ_PIN, HarfBuzz, type HyphenationEntry, Hyphenator, pickHyphenation, readSfnt, UnusableFont } from '@claudia/layout'
 
+import type { Face } from '../document-fonts'
 import { translate as t } from '../i18n'
 // Copied into public/wasm by `npm run build` (and `dev`) from harfbuzzjs, checked there and again here (D903).
 const shapingUrl = `/wasm/${HARFBUZZ_PIN.shaping.file}`
@@ -29,12 +30,21 @@ export interface ListedFont {
   file: string
 }
 
+/** `catalogue` with the faces a document's windows draw with (E3.13 slice h): a family they draw is laid out with
+ *  those very files and no other of the catalogue's; a stand-in's file under the name the document asks for. */
+export function documentCatalogue(catalogue: Catalogue, faces: readonly Face[]): Catalogue {
+  const own = new Set(faces.map((f) => f.family.toLowerCase()))
+  return {
+    ...catalogue,
+    fonts: [
+      ...catalogue.fonts.filter((f) => !own.has(f.family.toLowerCase())),
+      ...faces.map(({ family, file }) => ({ family, style: file.style, weight: file.weight, italic: file.italic, sha256: file.sha256, axes: file.axes, outlines: file.outlines })),
+    ],
+  }
+}
+
 /** The fonts and the shaping engine of one page, loaded once. */
 export class PrintAssets {
-  private files = new Map<string, Promise<void>>()
-
-  private hyphenators = new Map<string, Promise<Hyphenator>>()
-
   private constructor(
     readonly fonts: FontSet,
     readonly resolver: FontResolver,
@@ -42,7 +52,20 @@ export class PrintAssets {
     private readonly listed: Map<string, ListedFont>,
     /** the languages the server has hyphenation patterns for (empty for a server without any) */
     readonly languages: readonly HyphenationEntry[],
+    /** the files a document's windows draw with, by hash (they arrived intact through its connection) */
+    private readonly own: ReadonlyMap<string, Face['file']> = new Map(),
+    private readonly files = new Map<string, Promise<void>>(),
+    private readonly hyphenators = new Map<string, Promise<Hyphenator>>(),
   ) {}
+
+  /** These assets as a document is printed with them: with the files its windows draw with (`documentCatalogue`), so
+   *  screen and print use one file (E3.13 slice h, D1046). */
+  withDocument(faces: readonly Face[]): PrintAssets {
+    if (!faces.length) return this
+    const catalogue = documentCatalogue(this.catalogue, faces)
+    const own = new Map(faces.map((f) => [f.file.sha256, f.file]))
+    return new PrintAssets(this.fonts, new FontResolver(catalogue), catalogue, this.listed, this.languages, own, this.files, this.hyphenators)
+  }
 
   /** Load the shaping engine and the server's catalogue. `Error` with a message for people if either fails. */
   static async load(): Promise<PrintAssets> {
@@ -73,14 +96,11 @@ export class PrintAssets {
         let pending = this.files.get(h)
         if (!pending) {
           pending = (async () => {
-            const listed = this.listed.get(h)
-            if (!listed) throw new Error(t('font {hash}… is not in the server\'s catalogue', { hash: h.slice(0, 12) }))
-            const bytes = await bytesOf(listed.file)
-            if ((await sha256(bytes)) !== h) throw new Error(t('the font {family} {style} did not arrive intact', { family: listed.family, style: listed.style }))
+            const { family, style, bytes } = this.own.get(h) ?? (await this.fetchListed(h))
             try {
               this.fonts.add(h, bytes)
             } catch (e) {
-              if (e instanceof UnusableFont) throw new Error(`${listed.family} ${listed.style}: ${e.message}`, { cause: e })
+              if (e instanceof UnusableFont) throw new Error(`${family} ${style}: ${e.message}`, { cause: e })
               throw e
             }
           })()
@@ -90,6 +110,15 @@ export class PrintAssets {
         return pending
       }),
     )
+  }
+
+  /** A font file of the server's catalogue, fetched from its public address and checked. */
+  private async fetchListed(h: string): Promise<{ family: string; style: string; bytes: Uint8Array }> {
+    const listed = this.listed.get(h)
+    if (!listed) throw new Error(t('font {hash}… is not in the server\'s catalogue', { hash: h.slice(0, 12) }))
+    const bytes = await bytesOf(listed.file)
+    if ((await sha256(bytes)) !== h) throw new Error(t('the font {family} {style} did not arrive intact', { family: listed.family, style: listed.style }))
+    return { family: listed.family, style: listed.style, bytes }
   }
 
   /** The hyphenation patterns for `language` (a BCP 47 tag), fetched and checked once; `null` if the server has
