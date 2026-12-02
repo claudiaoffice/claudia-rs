@@ -121,6 +121,7 @@ const exportFormats = [
 ]
 
 function openStyleMenu(at = editor.value?.caretPoint() ?? { x: 80, y: 120 }, mode: 'edit' | 'apply' = 'edit') {
+  if (!state.box) editor.value?.syncCaret() // a caret in a box of a table stays there
   styleMenu.value = { ...at, mode }
 }
 
