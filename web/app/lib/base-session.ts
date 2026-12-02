@@ -1728,6 +1728,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     const params: Record<string, unknown> = { format }
     if (options.trackedChanges) params.tracked_changes = true
     if (options.descriptionComments) params.description_comments = true
+    await this.flush() // the file shows what she typed before she asked (CODE-150); typing on does not wait for it
     return await this.recorded(await this.attempt('export_office', params))
   }
 
