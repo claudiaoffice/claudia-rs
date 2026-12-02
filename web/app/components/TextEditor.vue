@@ -670,12 +670,23 @@ function spotOf(place: Pos): { left: number; top: number } | null {
   return { left: at.left + kept.left, top: at.top + kept.top }
 }
 
+/** Page view shows the text on its page: as wide as the paper lies, with the document's margins (D904), so that its
+ * lines break as the printed page's do and an object stands where it is printed. */
+const pageCss = computed((): Record<string, string> => {
+  const page = state.page
+  if (props.view !== 'page' || !page) return {}
+  const px = (mpt: number) => `${mpt / 750}px`
+  const [top, right, bottom, left] = page.margins
+  const [wide, tall] = page.orientation === 'landscape' ? [page.height, page.width] : [page.width, page.height]
+  return { width: px(wide), minHeight: px(tall), padding: `${px(top)} ${px(right)} ${px(bottom)} ${px(left)}` }
+})
+
 // ------------------------------------------------------------------------------ the words go round an object
 // The browser makes the lines, so an object that takes room from them (*around*, *above and below*, D1061) is told to it
-// by a box that floats in the paragraph the object hangs from, as large as the room it takes (CODE-64, D1068; the
-// printed pages are laid out by the engine instead, D1062). The boxes are measured one after the other, in the order of
-// the text, each with those before it in place and itself out of it, so that nothing is measured against its own box
-// and the same text always gives the same boxes.
+// by a box that floats in the paragraph where the band print keeps free round it starts (CODE-64, D1068, D1705; the
+// printed pages are laid out by the engine instead, D1062), round the box that holds the object turned (D1704). The
+// boxes are measured one after the other, in the order of the text, each with those before it in place and itself out
+// of it, so that nothing is measured against its own box and the same text always gives the same boxes.
 /** The objects the words go round, in the order of the text. */
 const hung = computed<Hung[]>(() => {
   const order = new Map(state.paragraphs.map((b, at) => [b.id, at]))
@@ -683,11 +694,13 @@ const hung = computed<Hung[]>(() => {
   for (const o of Object.values(state.objects)) {
     if (!('holder' in o.anchor) || !takesRoom(wrapOf(o.anchor).wrap)) continue
     const place = props.session.placeOf(o)
-    if (place) out.push({ id: o.id, paragraph: place.paragraph, offset: place.offset, ...wrapOf(o.anchor), dx: o.anchor.dx, dy: o.anchor.dy, w: o.w, h: o.h })
+    if (place) out.push({ id: o.id, paragraph: place.paragraph, offset: place.offset, ...wrapOf(o.anchor), dx: o.anchor.dx, dy: o.anchor.dy, w: o.w, h: o.h, rotation: o.rotation })
   }
   return out.sort((a, b) => (order.get(a.paragraph) ?? 0) - (order.get(b.paragraph) ?? 0) || a.offset - b.offset || a.id.localeCompare(b.id))
 })
-const wrapSlots = (paragraph: string) => hung.value.filter((h) => h.paragraph === paragraph).map((h) => h.id)
+/** The paragraph each object's room is put in, as last measured (D1705); until then the one it hangs from. */
+const wrapHosts = shallowRef<Record<string, string>>({})
+const wrapSlots = (paragraph: string) => hung.value.filter((h) => (wrapHosts.value[h.id] ?? h.paragraph) === paragraph).map((h) => h.id)
 const wrapFloats = shallowRef<Record<string, WrapFloat>>({})
 /** Where each object the words go round hangs, from the top left of the text (the page scrolls; this does not). */
 const wrapSpots = new Map<string, { left: number; top: number }>()
@@ -704,6 +717,17 @@ function pageOfWords(host: HTMLElement): WrapPage {
   }
   const boxes = new Map([...host.querySelectorAll<HTMLElement>('[data-wrap-float]')].map((el) => [el.dataset.for ?? '', el]))
   const length = (css: CSSStyleDeclaration, ...names: string[]) => names.reduce((sum, name) => sum + (parseFloat(css.getPropertyValue(name)) || 0), 0)
+  const paragraphOf = (paragraph: string) => {
+    const el = paragraphEl(paragraph)
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const css = getComputedStyle(el)
+    return {
+      left: r.left + length(css, 'padding-left', 'border-left-width'),
+      top: r.top + length(css, 'padding-top', 'border-top-width'),
+      width: r.width - length(css, 'padding-left', 'padding-right', 'border-left-width', 'border-right-width'),
+    }
+  }
   return {
     clear: () => boxes.forEach((el) => (el.style.display = 'none')),
     origin,
@@ -713,38 +737,61 @@ function pageOfWords(host: HTMLElement): WrapPage {
       return columnOf({ left: r.left, top: r.top, width: r.width, height: r.height }, parseFloat(css.paddingLeft) || 0, parseFloat(css.paddingRight) || 0)
     },
     spotOf: (paragraph, offset) => liveSpot({ paragraph, offset }),
-    paragraphOf: (paragraph) => {
-      const el = paragraphEl(paragraph)
-      if (!el) return null
-      const r = el.getBoundingClientRect()
-      const css = getComputedStyle(el)
-      return {
-        left: r.left + length(css, 'padding-left', 'border-left-width'),
-        top: r.top + length(css, 'padding-top', 'border-top-width'),
-        width: r.width - length(css, 'padding-left', 'padding-right', 'border-left-width', 'border-right-width'),
-      }
+    paragraphOf,
+    hostOf: (top) => {
+      // the paragraphs that carry the boxes of the room (a table of contents does not)
+      const hosts = [...host.querySelectorAll<HTMLElement>('.para[data-paragraph]:not(.toc)')]
+      const at = hosts.findLast((el) => (paragraphOf(el.dataset.paragraph!)?.top ?? Infinity) <= top) ?? hosts[0]
+      return at?.dataset.paragraph ?? null
     },
-    put: (id, f) => {
+    put: (id, f, paragraph) => {
       const el = boxes.get(id)
-      if (!el) return
+      if (!el) return f
       el.style.display = ''
-      if (f) Object.assign(el.style, floatStyle(f))
+      if (!f) return null
+      Object.assign(el.style, floatStyle(f))
+      // a float that meets one put before in this paragraph is moved down by the browser: the band still starts where
+      // it did, so the box is shortened from the top by as much (D1705); in another paragraph (not moved there yet)
+      // the next measuring puts it right
+      const top = paragraphOf(paragraph)?.top
+      const pushed = el.closest('[data-paragraph]') === paragraphEl(paragraph) && top !== undefined ? el.getBoundingClientRect().top - top : 0
+      if (pushed <= 0) return f
+      const shortened = { ...f, top: Math.max(0, f.top - pushed), height: f.height - Math.max(0, pushed - f.top) }
+      if (shortened.height <= 0) {
+        el.style.display = 'none'
+        return null
+      }
+      Object.assign(el.style, floatStyle(shortened))
+      return shortened
     },
   }
 }
 
+/** How often in a row the boxes were measured in another paragraph than the one they were in: each time the boxes are
+ * put where they belong and measured again, and each measuring puts one more right, so this never needs more than one
+ * more than there are objects. */
+let rehosted = 0
 function measureWrap() {
   const host = root.value
   if (!host) return
-  const { floats, spots } = measureFloats(hung.value, pageOfWords(host))
+  const { floats, hosts, spots } = measureFloats(hung.value, pageOfWords(host))
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const moved = !same(hosts, wrapHosts.value) && rehosted <= hung.value.length
+  rehosted = moved ? rehosted + 1 : 0
+  if (moved) {
+    wrapHosts.value = hosts
+    void nextTick(() => layoutTick.value++)
+  }
   if (same(floats, wrapFloats.value) && same([...wrapSpots.entries()], [...spots.entries()])) return
   wrapSpots.clear()
   for (const [key, spot] of spots) wrapSpots.set(key, spot)
   wrapFloats.value = floats
   wrapVersion.value++
 }
-watch(wrapKey, () => nextTick(() => layoutTick.value++))
+watch(wrapKey, () => {
+  rehosted = 0
+  void nextTick(() => layoutTick.value++)
+})
 watch(layoutTick, measureWrap, { flush: 'post' })
 watch([layoutTick, wrapVersion], measureEnd, { flush: 'post' })
 
@@ -905,7 +952,7 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
 
 <template>
   <div ref="scroller" class="scroller" :class="view" data-testid="text-scroller" @contextmenu.capture="onContextMenu" @pointerdown.capture="letGoOfObject" @focusin="letGoOfObject">
-    <div class="sheet">
+    <div class="sheet" :style="pageCss">
       <TextObjectLayer behind :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
       <div
         :key="renderKey"
@@ -1058,7 +1105,9 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
   padding: 28px 0;
 }
 .scroller.page .sheet {
-  width: min(816px, calc(100% - 32px));
+  /* a Letter page with an inch of margin until the document's page is known; then its own (`pageCss`) */
+  width: 816px;
+  max-width: calc(100% - 32px);
   min-height: 1056px;
   padding: 96px 96px 120px;
   background: var(--surface);

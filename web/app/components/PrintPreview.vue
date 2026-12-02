@@ -10,6 +10,7 @@ import { printAssets, type PrintAssets } from '~/lib/print/assets'
 import { facesOf, pageSvg, registerFaces } from '~/lib/print/paint'
 import { marginPreset, mm, withCustomSize, withPaper } from '~/lib/print/setup'
 import { fromBase64 } from '~/lib/print/document'
+import { reasonText } from '~/lib/print/note-reasons'
 import { pdfOfPages, type PrintPages, type PrintSource } from '~/lib/print/source'
 import { saveBlob } from '~/lib/download'
 import { currentShell } from '~/lib/shell-bridge'
@@ -289,12 +290,12 @@ const noteText = computed(() => [
       n.kind === 'font'
         ? t('“{requested}” is not on this server; the preview and the PDF use {used} for it.', { requested: n.requested ?? '', used: n.used ?? '' })
         : n.kind === 'hyphenation'
-          ? t('Not hyphenated: {reason}.', { reason: n.reason?.replace(/, so words are not hyphenated$/, '') ?? '' })
+          ? t('Not hyphenated: {reason}.', { reason: reasonText(n, t) })
           : n.kind === 'sheet'
-            ? t('Sheet: {reason}.', { reason: n.reason ?? '' })
+            ? t('Sheet: {reason}.', { reason: reasonText(n, t) })
             : n.partial
-            ? t('A picture is printed without some of it: {reason}.', { reason: n.reason ?? '' })
-            : t('An object cannot be printed: {reason}.', { reason: n.reason ?? '' }),
+            ? t('A picture is printed without some of it: {reason}.', { reason: reasonText(n, t) })
+            : t('An object cannot be printed: {reason}.', { reason: reasonText(n, t) }),
     ),
   ),
 ])

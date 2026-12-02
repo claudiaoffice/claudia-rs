@@ -1,16 +1,14 @@
 // A workbook as the layout library's `layoutSheet` reads it (E6.19, D1001–D1009): the cells as they are shown (through
 // their number formats and styles), the sizes of rows and columns, the floating pictures and charts, and how each
 // sheet prints. Everything comes from the session; what is not loaded yet is loaded first (`loadForPrint`).
-import { utf8Decode, type CellArea, type CellPurpose, type ImageInfo, type PrintedSheet, type PrintedSlide, type SheetCell, type SheetDocument, type SheetPicture, type SlideObject as LayoutSlideObject, type TextStyle } from '@claudia/layout'
-import { pointer } from '../objects'
-import { pictureOf } from '../containers'
+import { chartPicture, type CellArea, type CellPurpose, type ImageInfo, type PrintedSheet, type PrintedSlide, type SheetCell, type SheetDocument, type SheetPicture, type TextStyle } from '@claudia/layout'
 import { showFormatted } from '../cells'
 import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook, type CellRange } from '../cell-styles'
 import { formatCodeOf, inkOf, symbolsFor } from '../number-format'
 import { tableAt } from '../names'
 import { currentLocale } from '../locale'
 import type { Session } from '../session'
-import { fromBase64 } from './document'
+import { printedContainers, printedImages } from './document'
 import { DEFAULT_PAGE } from './setup'
 import { DEFAULT_SHEET_PRINT_DATA, layoutPrint, type Contents, type SheetPrintData } from './sheet'
 
@@ -29,9 +27,6 @@ export interface SheetRequest {
 /** A chart as an SVG picture, by the id of its definition; `null` where one cannot be made (a server without the
  * figure, a browser without the chart library). */
 export type ChartPictures = (spec: string, w: number, h: number) => Promise<string | null>
-
-/** The id a chart's picture has among the document's images. */
-export const chartImage = (spec: string): string => `chart:${spec}`
 
 /** The sheets and slides the request prints, in the order of their tabs (E6.31, D1473). */
 export function printedIds(session: Session, request: SheetRequest): { kind: 'sheet' | 'slide'; id: string }[] {
@@ -132,24 +127,9 @@ function purposeOf(names: Session['state']['names'], sheet: string, row: number,
   return found === 'input' || found === 'calc' || found === 'result' ? found : undefined
 }
 
-function picturesOf(session: Session, sheet: string, pictures: ReadonlyMap<string, string>): SheetPicture[] {
-  return session.sheetObjects(sheet).flatMap((o): SheetPicture[] => {
-    const anchor = { kind: 'cell' as const, row: o.anchor.row, col: o.anchor.col }
-    const base = { id: o.id, kind: o.kind, w: o.w, h: o.h, style: o.style, paragraph: o.paragraph ? { style: o.paragraph.style, text: o.paragraph.text } : null, shape: pointer(o, 'shape'), image: pointer(o, 'image'), rotation: o.rotation, anchor }
-    if (o.kind === 'chart') return [{ ...base, kind: 'chart', image: o.ref && pictures.has(o.ref) ? chartImage(o.ref) : null }]
-    // a container (D390) is the layout's to print: as the picture it shows, or not at all
-    return [base as SheetPicture]
-  })
-}
-
-/** The objects of a slide as the layout library draws them (as creates' are): a chart as the picture made of it, a
- * container as the picture it shows. */
-function slideObjectsOf(session: Session, slide: string, pictures: ReadonlyMap<string, string>): LayoutSlideObject[] {
-  const containers = session.state.containers
-  return session.slideObjects(slide).map((o) => {
-    const image = o.kind === 'chart' ? (o.ref && pictures.has(o.ref) ? chartImage(o.ref) : null) : (pointer(o, 'image') ?? pictureOf(containers[pointer(o, 'container') ?? '']))
-    return { ...o, shape: pointer(o, 'shape'), image } as LayoutSlideObject
-  })
+/** The objects of a sheet as the layout library reads them: as the server sent them, pinned to their cell (D1701). */
+function picturesOf(session: Session, sheet: string): SheetPicture[] {
+  return session.sheetObjects(sheet).map((o) => ({ ...o, anchor: { kind: 'cell' as const, row: o.anchor.row, col: o.anchor.col } }))
 }
 
 /** The workbook as the layout library reads it. `charts` holds the SVG pictures made of the charts that are printed,
@@ -160,7 +140,7 @@ export function sheetDocument(session: Session, request: SheetRequest, charts: R
   const printed: (PrintedSheet | PrintedSlide)[] = []
   for (const { kind, id } of printedIds(session, request)) {
     if (kind === 'slide') {
-      printed.push({ kind: 'slide', id, name: state.tabs.find((x) => x.id === id)?.name ?? '', objects: slideObjectsOf(session, id, charts) })
+      printed.push({ kind: 'slide', id, name: state.tabs.find((x) => x.id === id)?.name ?? '', objects: session.slideObjects(id) })
       continue
     }
     const setup = setupOf(session, id)
@@ -174,18 +154,15 @@ export function sheetDocument(session: Session, request: SheetRequest, charts: R
       cells: cellsOf(session, id, area, setup.purposes, styles),
       colWidths: [...(state.colWidths[id] ?? [])].sort((a, b) => a[0] - b[0]),
       rowHeights: [...(state.rowHeights[id] ?? [])].sort((a, b) => a[0] - b[0]),
-      objects: picturesOf(session, id, charts),
+      objects: picturesOf(session, id),
       print: layoutPrint(setup),
     })
   }
-  const images: ImageInfo[] = [
-    // an SVG picture is drawn from its text (D914); the others from their bytes
-    ...Object.values(state.images).map((i) => ({ id: i.id, format: i.format, ...(i.format === 'svg' ? { svg: utf8Decode(fromBase64(i.data)) } : {}) })),
-    ...[...charts].map(([spec, svg]) => ({ id: chartImage(spec), format: 'svg', svg })),
-  ]
+  const images: ImageInfo[] = [...printedImages(Object.values(state.images)), ...[...charts].map(([spec, svg]) => ({ id: chartPicture(spec), format: 'svg', svg }))]
   return {
     sheets: printed,
     shapes: Object.values(state.shapes),
+    containers: printedContainers(state.containers),
     styles: [...Object.values(state.styles).map((s) => ({ id: s.id, based_on: s.based_on, resolved: s.resolved })), ...styles.merged.values()],
     images,
     page: state.printPage ?? DEFAULT_PAGE,
