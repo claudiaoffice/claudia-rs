@@ -121,7 +121,7 @@ def shape_of(person: Person, name: str):
 
 def front_first(person: Person) -> list[str]:
     """The words of the slide's objects in the order the page lists them, which is the order a screen reader reads
-    them in: front first (D1740, UX-115). ``seen_on_top`` checks that they are painted so."""
+    them in: front first (D1740, UX-116). ``seen_on_top`` checks that they are painted so."""
     return person.page.eval_on_selector_all(
         OBJECTS["creates"], "els => els.map(e => e.querySelector('.words')?.textContent.trim() ?? '')"
     )

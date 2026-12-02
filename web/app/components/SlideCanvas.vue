@@ -180,7 +180,7 @@ const objects = computed(() => {
   const order = tried ? { ...state.order, [tried.stack]: reordered(state.order[tried.stack] ?? [], tried.ids, heldIn(tried.ids)) } : state.order
   return drawnObjects<SlideAnchor>({ objects: state.objects, order }, state.activeSlide, trying === null ? {} : { [o!.id]: trying })
 })
-/** What is drawn, front first as the page lists it, so that a screen reader reads the front one first (D1740, UX-115);
+/** What is drawn, front first as the page lists it, so that a screen reader reads the front one first (D1740, UX-116);
  * ``z`` paints each at its place, the back one lowest. */
 const listed = computed(() => objects.value.map((o, back) => ({ o, z: back + 1 })).reverse())
 /** The objects of the slide itself, a group as one: what Select all and a drawn frame take. */
@@ -1053,6 +1053,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
             v-if="containerEditing === o.id && faceOf(o)"
             :text="faceOf(o)!.definition.source"
             :label="faceOf(o)!.label"
+            :turn="rotationOf(o)"
             @commit="commitContainer(o, $event)"
             @cancel="cancelContainer"
           />

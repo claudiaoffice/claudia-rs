@@ -3,7 +3,7 @@
 // asked, and the licence note a font gets on the server. Pure: AddFontDialog.vue and MoveFontDialog.vue only draw it.
 // Nothing here decides who may add to the server: the server does, by the sign-in it is sent (D151, D153).
 import type { Axis } from '@claudia/layout'
-import { atStart, listed, megabytes, problemWords, screenOnlyWords, type KeepLimits, type KeepProblem } from './fonts-in-document'
+import { atStart, comesWithWindowsWords, listed, megabytes, problemWords, screenOnlyWords, type KeepLimits, type KeepProblem, type ServerProblem } from './fonts-in-document'
 import { translate as t } from './i18n'
 
 /** Why a file cannot be kept for the font of the line: the document's reasons, or a font of another family. */
@@ -25,6 +25,8 @@ export interface FontFileCheck {
   /** Its variation axes (none for a static font): a `wght` axis covers more than one weight. */
   axes: Axis[]
   problem: CheckProblem | null
+  /** Why it may not go to the server although the document may keep it (D1806), or `null`. */
+  server_problem: ServerProblem | null
   /** Where the server says it may go (a file the document has no room for may still go to the server, D1057). */
   may_go_to: Destination[]
 }
@@ -33,7 +35,7 @@ export interface FontFileCheck {
  *  server refuses it as well). */
 export function localCheck(name: string, size: number, limits: KeepLimits): FontFileCheck | null {
   if (size <= limits.font) return null
-  return { sha256: '', name, size, family: null, style: null, weight: null, italic: null, outlines: null, axes: [], problem: 'too-large', may_go_to: [] }
+  return { sha256: '', name, size, family: null, style: null, weight: null, italic: null, outlines: null, axes: [], problem: 'too-large', server_problem: null, may_go_to: [] }
 }
 
 /** "Segoe UI · Regular · TrueType · 0.9 MB": what the file is, as far as it could be read. */
@@ -108,6 +110,13 @@ export function stylesNotChosen(lines: FontFileCheck[]): string | null {
   const missing = FOUR_STYLES.filter((style) => !has(style.bold, style.italic)).map((style) => style.words())
   if (!usable.length || !missing.length) return null
   return t('{styles} not chosen', { styles: listed(missing) })
+}
+
+/** Why "Add to <server>" cannot be chosen for the files checked so far: they may only be kept in the document, because
+ *  Windows or Office supplies them (D1806). `null` while any of them may go to the server, or none is checked yet. */
+export function serverRefusal(lines: FontFileCheck[], family: string): string | null {
+  const windows = lines.some((line) => line.server_problem === 'comes-with-windows')
+  return windows && !addable(lines, 'server').length ? comesWithWindowsWords(family) : null
 }
 
 /** The files that go when Add font is pressed, by hash: those the server said may go there. The server checks them

@@ -2,7 +2,7 @@
 D1740, D1741).
 
 The three shapes come from a presentation file, as `slide_objects.py` makes them. What lies in front is read from what
-a person sees: the page lists the objects front first, as a screen reader reads them (UX-115), paints each at its place
+a person sees: the page lists the objects front first, as a screen reader reads them (UX-116), paints each at its place
 in the stack, and at the spot where all three overlap shows the one in front.
 """
 

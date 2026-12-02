@@ -35,6 +35,7 @@ function row(family: string, status: FontStatus, more: Partial<FontRow> = {}): F
     used_by: [{ style: family.toLowerCase(), name: `${family} style`, sets: true, based_on: null }],
     on_server: true,
     stays_on_server: false,
+    server_problem: null,
     came_with: null,
     ...more,
   }
@@ -132,6 +133,10 @@ describe('the buttons each person gets', () => {
   it('gives Add font… on a stand-in and Add to server… on a kept font (slice k)', () => {
     expect(rowActions(CALIBRI, true)).toEqual(['add-font'])
     expect(rowActions(SOURCE, true)).toEqual(['add-to-server'])
+  })
+
+  it('gives no Add to server… on a kept font that comes with Windows or Office (D1806, CODE-148)', () => {
+    expect(rowActions(row('Calibri', 'kept', { server_problem: 'comes-with-windows' }), true)).toEqual([])
   })
 
   it('gives a viewer no button at all', () => {

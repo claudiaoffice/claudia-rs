@@ -3,42 +3,17 @@
 //
 // The arithmetic that decides what lies on the slide is the server's, digit for digit (`claudia_core.turning`, D910):
 // an integer table of sines in millionths and ceiling divisions, never a floating-point sine, so that the browser
-// and the server reach the same verdict about the same slide. What only the screen needs (the angle of a pointer, the
-// resize in an object's own axes) may use `Math`, because the server checks its result again with the integer rules.
+// and the server reach the same verdict about the same slide. The turned extent itself is the layout library's
+// (D1700), the one print and the editor measure with. What only the screen needs (the angle of a pointer, the resize
+// in an object's own axes) may use `Math`, because the server checks its result again with the integer rules.
 
+import { turnedExtent } from '@claudia/layout'
 import { MIN_SIZE, SLIDE_BOUNDS, type Bounds, type Frame, type Handle, type Point } from './geometry'
 
-/** `sin(d°)` in millionths for the whole degrees 0 to 90; every other angle is a reflection of one of these. */
-export const SINE_MILLIONTHS: readonly number[] = [
-  0, 17452, 34899, 52336, 69756, 87156, 104528, 121869, 139173, 156434,
-  173648, 190809, 207912, 224951, 241922, 258819, 275637, 292372, 309017, 325568,
-  342020, 358368, 374607, 390731, 406737, 422618, 438371, 453990, 469472, 484810,
-  500000, 515038, 529919, 544639, 559193, 573576, 587785, 601815, 615661, 629320,
-  642788, 656059, 669131, 681998, 694658, 707107, 719340, 731354, 743145, 754710,
-  766044, 777146, 788011, 798636, 809017, 819152, 829038, 838671, 848048, 857167,
-  866025, 874620, 882948, 891007, 898794, 906308, 913545, 920505, 927184, 933580,
-  939693, 945519, 951057, 956305, 961262, 965926, 970296, 974370, 978148, 981627,
-  984808, 987688, 990268, 992546, 994522, 996195, 997564, 998630, 999391, 999848,
-  1000000,
-]
-const MILLION = 1_000_000
+export { turnedExtent }
 
 const ceilDiv = (numerator: number, denominator: number) => -Math.floor(-numerator / denominator)
 const wholeTurn = (degrees: number) => ((Math.round(degrees) % 360) + 360) % 360
-
-/** `|sin|` and `|cos|` of a whole number of degrees, in millionths: what an outline's extent needs. */
-function magnitudes(rotation: number): [number, number] {
-  const degrees = wholeTurn(rotation) % 180
-  const folded = degrees <= 90 ? degrees : 180 - degrees
-  return [SINE_MILLIONTHS[folded]!, SINE_MILLIONTHS[90 - folded]!]
-}
-
-/** The width and height of the outline of a `w` by `h` frame turned `rotation` whole degrees about its centre,
- * rounded up so that the outline never reaches further than the numbers say. */
-export function turnedExtent(w: number, h: number, rotation: number): { w: number; h: number } {
-  const [sine, cosine] = magnitudes(rotation)
-  return { w: ceilDiv(w * cosine + h * sine, MILLION), h: ceilDiv(w * sine + h * cosine, MILLION) }
-}
 
 /** The lowest and highest top-left coordinate at which an outline `extent` wide, centred on a frame `size` wide, lies
  * inside `0 … space`. */

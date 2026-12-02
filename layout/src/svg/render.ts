@@ -15,6 +15,7 @@
  *
  * @module
  */
+import type { NoteReason } from '../notes'
 import { fromBase64, sha256Hex, utf8Decode, utf8Encode } from '../bytes'
 import { type DisplayItem, type Gradient, type GradientStop, type GroupItem, type Matrix, type Paint, type PathItem, type PathOp, type Rect } from '../display/list'
 import type { FaceRef, FontSet } from '../fonts/fontset'
@@ -50,7 +51,7 @@ export interface SvgContext {
 /** An SVG drawn: one group, what it could not draw, and the bytes of the pictures inside it by image id. */
 export interface SvgDrawing {
   item: GroupItem
-  notes: string[]
+  notes: NoteReason[]
   images: Map<string, Uint8Array>
 }
 
@@ -111,7 +112,7 @@ const NOTES = {
   style: 'some of its style rules are not understood',
   textStroke: 'outlined text is drawn filled',
   depth: 'it is nested too deeply to draw completely',
-} as const
+} as const satisfies Record<string, NoteReason>
 
 const MAX_DEPTH = 48
 const PX = 750 // mpt per CSS px
@@ -127,14 +128,14 @@ interface State {
 
 /** Draw `doc` into `box` (mpt, page coordinates), as a browser draws an SVG picture into an image box. */
 export function drawSvg(doc: SvgDocument, box: Rect, context: SvgContext = {}): SvgDrawing {
-  const notes = new Set<string>()
+  const notes = new Set<NoteReason>()
   const images = new Map<string, Uint8Array>()
   if (doc.sheet.skipped) notes.add(NOTES.style)
   const items = drawInto(doc, box, context, notes, images, 0)
   return { item: { kind: 'group', clip: box, rotation: 0, origin: { x: box.x, y: box.y }, items }, notes: [...notes], images }
 }
 
-function drawInto(doc: SvgDocument, box: Rect, context: SvgContext, notes: Set<string>, images: Map<string, Uint8Array>, nesting: number): DisplayItem[] {
+function drawInto(doc: SvgDocument, box: Rect, context: SvgContext, notes: Set<NoteReason>, images: Map<string, Uint8Array>, nesting: number): DisplayItem[] {
   const root = doc.root
   const px: LengthContext = { fontSize: 16, width: box.w / PX, height: box.h / PX }
   const vb = numbers(root.attrs.get('viewBox') ?? '')
@@ -175,7 +176,7 @@ class Drawer {
   constructor(
     private readonly doc: SvgDocument,
     private readonly context: SvgContext,
-    private readonly notes: Set<string>,
+    private readonly notes: Set<NoteReason>,
     private readonly images: Map<string, Uint8Array>,
     private readonly nesting: number,
   ) {}

@@ -463,9 +463,11 @@ function frameOf(o: SheetObject) {
   return interaction.frameOf(o.id) ?? { x: lineStart(colTable.value, W, o.anchor.col), y: lineStart(rowTable.value, H, o.anchor.row), w: o.w, h: o.h }
 }
 const turnCss = (degrees: number) => (degrees ? { transform: `rotate(${degrees}deg)` } : {})
+/** The angle an object is drawn at: the turn being tried by the handle, else its own. */
+const turnOf = (o: SheetObject) => interaction.rotationOf(o.id) ?? o.rotation
 function objectStyle(o: SheetObject) {
   const f = frameOf(o)
-  return { left: `${HW + f.x - scroll.value.left}px`, top: `${HH + f.y - scroll.value.top}px`, width: `${f.w}px`, height: `${f.h}px`, ...turnCss(interaction.rotationOf(o.id) ?? o.rotation) }
+  return { left: `${HW + f.x - scroll.value.left}px`, top: `${HH + f.y - scroll.value.top}px`, width: `${f.w}px`, height: `${f.h}px`, ...turnCss(turnOf(o)) }
 }
 /** A colleague's selection of an object: the object's box, with her name inside its top edge where above it would be
  * under the column letters (UX-86). */
@@ -551,7 +553,7 @@ const interaction = useObjectInteraction({
 const { rotatePreview } = interaction
 const selected = computed(() => (props.session.sheetObject(selectedObject.value) ?? null))
 const selectedBox = computed(() => (selected.value ? frameOf(selected.value) : null))
-const selectedTurn = computed(() => (selected.value ? (interaction.rotationOf(selected.value.id) ?? selected.value.rotation) : 0))
+const selectedTurn = computed(() => (selected.value ? turnOf(selected.value) : 0))
 const turnSaid = ref('')
 const turnable = computed(() => !!selected.value && canTurn(selected.value.kind) && !readonlyHere() && !containerEditing.value)
 const handles = computed<Handle[]>(() => (!selected.value || readonlyHere() || containerEditing.value ? [] : aspectOf(selected.value) !== null ? CORNERS : HANDLES))
@@ -1375,6 +1377,7 @@ defineExpose({
               v-if="containerEditing === o.id"
               :text="faceOf(o)!.definition.source"
               :label="faceOf(o)!.label"
+              :turn="turnOf(o)"
               @commit="commitContainer(o, $event)"
               @cancel="cancelContainer"
             />

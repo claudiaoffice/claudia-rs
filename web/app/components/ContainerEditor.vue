@@ -4,7 +4,9 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from '~/lib/i18n'
 
-const props = defineProps<{ text: string; label: string }>()
+/** `turn`: the turning angle of the object the editor covers. The source is written upright, over the object's centre
+ * (D1707): the editor fills the object's frame and is turned back by as much, about the same centre. */
+const props = defineProps<{ text: string; label: string; turn?: number }>()
 const emit = defineEmits<{ commit: [text: string]; cancel: [] }>()
 const { t } = useI18n()
 const value = ref(props.text)
@@ -36,7 +38,7 @@ function onKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="editor" data-testid="container-editor" @pointerdown.stop @dblclick.stop>
+  <div class="editor" data-testid="container-editor" :style="props.turn ? { transform: `rotate(${-props.turn}deg)` } : undefined" @pointerdown.stop @dblclick.stop>
     <span class="type">{{ props.label }}</span>
     <textarea
       ref="box"

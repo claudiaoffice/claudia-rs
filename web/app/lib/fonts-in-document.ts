@@ -35,9 +35,14 @@ export interface FontRow extends ShownRow {
   on_server: boolean
   /** A font of a *This server* collection: never kept in the document (D1041). */
   stays_on_server: boolean
+  /** Why the files the document keeps of it may not go to the server: Windows or Office supplies them (D1806). */
+  server_problem: ServerProblem | null
   /** For a kept font the file the document was imported from carried: that file's name (Add to server…'s note). */
   came_with: string | null
 }
+
+/** Why a font a document may keep may not go to the server (D1806). */
+export type ServerProblem = 'comes-with-windows'
 
 /** The most a document keeps of fonts, in bytes, as its server says: of one file, and of all together (D1048). */
 export interface KeepLimits {
@@ -144,6 +149,13 @@ export const screenOnlyWords = (translator: typeof t = t): string => {
   return t('shown on screen; printed in a stand-in until Claudia can print this kind of font')
 }
 
+/** Why a font Windows or Office supplies is not added to a server (D1806): the same words in Add font… and Server
+ *  settings ▸ Fonts; `translator` for a page that brings its own. */
+export const comesWithWindowsWords = (family: string, translator: typeof t = t): string => {
+  const t = translator
+  return t('{family} comes with Windows or Office; its licence lets it travel inside a document, not onto a server.', { family })
+}
+
 /** `words` where they start a line or a sentence: the first letter capitalised, so one translated string serves both
  *  places (owner, 2026-12-01: the CFF words, D1056). */
 export const atStart = (words: string): string => words.replace(/\p{L}/u, (letter) => letter.toLocaleUpperCase())
@@ -183,7 +195,8 @@ export function sentence(rows: FontRow[]): string {
 
 /** The buttons of a row: none for somebody who may only look (no button rather than a greyed one). */
 export function rowActions(row: FontRow, mayChange: boolean): RowAction[] {
-  return mayChange ? [...STATUS[row.status].actions] : []
+  if (!mayChange) return []
+  return STATUS[row.status].actions.filter((action) => action !== 'add-to-server' || !row.server_problem)
 }
 
 /** How many style names Used by shows before "+ n" (▾ opens the full list in place). */
