@@ -65,10 +65,11 @@ const emit = defineEmits<{
 const list = ref<HTMLElement | null>(null)
 /** The name field of each row, to open it by F2 or from the row before (Tab, D1752). */
 const names: Record<string, InstanceType<typeof NameField> | null> = {}
-const nameable = (row: ObjectsListRow) => !props.readOnly && !row.heldBy
+/** May the person change this row: move it, name it? Not a viewer, and not a row a colleague holds. */
+const changeable = (row: ObjectsListRow) => !props.readOnly && !row.heldBy
 /** Tab in a row's name field saved it: the next row whose name may change opens its field. */
 function nameNext(row: ObjectsListRow) {
-  const later = props.rows.slice(props.rows.indexOf(row) + 1).find(nameable)
+  const later = props.rows.slice(props.rows.indexOf(row) + 1).find(changeable)
   if (!later) return focusRow(row.id)
   focused.value = later.id
   names[later.id]?.open()
@@ -86,7 +87,6 @@ function siblings(row: ObjectsListRow): ObjectsListRow[] {
   return props.rows.filter((r) => r.stack === row.stack)
 }
 const rowOf = (id: string | null) => props.rows.find((r) => r.id === id) ?? null
-const movable = (row: ObjectsListRow) => !props.readOnly && !row.heldBy
 
 function focusRow(id: string | null) {
   if (!id) return
@@ -164,7 +164,7 @@ function onRowMove(event: PointerEvent) {
   if (!d) return
   if (!d.moving) {
     if (Math.abs(event.clientY - d.startY) < RAISE && Math.abs(event.clientX - d.startX) < RAISE) return
-    if (!movable(d.row)) return // a row a colleague holds can be passed, not moved: it stays a press
+    if (!changeable(d.row)) return // a row a colleague holds can be passed, not moved: it stays a press
     d.moving = true
   }
   // dragged to the left, a member leaves its group: the line shows it below the group's rows
@@ -275,7 +275,7 @@ function step(by: number, extend: boolean) {
   focusRow(next)
 }
 function restackBy(row: ObjectsListRow, by: -1 | 1) {
-  if (!movable(row)) return
+  if (!changeable(row)) return
   const order = siblings(row).map((r) => r.id)
   const at = order.indexOf(row.id)
   if (at + by < 0 || at + by >= order.length) return
@@ -373,14 +373,14 @@ function onRowMenu(event: MouseEvent, row: ObjectsListRow) {
             @pointerenter="drag ? undefined : emit('point', row.id)"
             @contextmenu="onRowMenu($event, row)"
           >
-            <span class="grip" aria-hidden="true">{{ movable(row) ? '⠿' : '' }}</span>
+            <span class="grip" aria-hidden="true">{{ changeable(row) ? '⠿' : '' }}</span>
             <button v-if="row.group" type="button" class="twist" tabindex="-1" :aria-label="row.open ? t('Close the group') : t('Open the group')" @pointerdown.stop @click="emit('open', row.id)">{{ row.open ? '▾' : '▸' }}</button>
             <span class="glyph" :class="`kind-${row.kind}`" aria-hidden="true" />
             <NameField
               :ref="(el) => (names[row.id] = el as InstanceType<typeof NameField> | null)"
               class="name"
               :name="row.name"
-              :editable="nameable(row)"
+              :editable="changeable(row)"
               :held-by="row.heldBy?.user ?? null"
               :rename="(name) => rename(row.id, name)"
               @next="nameNext(row)"

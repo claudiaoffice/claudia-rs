@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { listRows, movedRow, placeIn, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
+import { listRows, movedRow, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 
 const box = (id: string, anchor: object, extra: object = {}) => ({ id, kind: 'shape', w: 200, h: 100, rotation: 0, anchor, ...extra }) as any
 const onSlide = { kind: 'slide', holder: 's1', x: 0, y: 0 }
@@ -62,9 +62,10 @@ describe('moving a row among the rows of its stack', () => {
 })
 
 describe('what is said after a move (D1744, 4.1.3)', () => {
-  it('counts the place in its stack from the front, from 1', () => {
-    expect(placeIn(['m', 'f', 'b'], 'm')).toEqual({ place: 1, of: 3 })
-    expect(placeIn(['m', 'f', 'b'], 'b')).toEqual({ place: 3, of: 3 })
+  const t = (msgid: string, params: Record<string, string | number> = {}) => msgid.replace(/\{(\w+)\}/g, (_, k) => String(params[k]))
+  it('names the row moved and counts its place from the front, from 1', () => {
+    expect(placeSaid(t, { place: 0, of: 3 }, 'Middle')).toBe('Middle, 1 of 3 from the front')
+    expect(placeSaid(t, { place: 2, of: 3 }, 'Back')).toBe('Back, 3 of 3 from the front')
   })
 })
 

@@ -58,22 +58,27 @@ export interface ClippedObjects {
   marker: string
 }
 
-const held = shallowRef<ClippedPicture | null>(null)
-const heldObjects = shallowRef<ClippedObjects | null>(null)
+/** What is held: a picture, or objects (D1751); never both. */
+type Held = { kind: 'picture'; clip: ClippedPicture } | { kind: 'objects'; clip: ClippedObjects }
+const held = shallowRef<Held | null>(null)
 
-/** The picture held, if the system clipboard still holds what it was given with it (`text`: what the clipboard says). */
+/** What is held, if the system clipboard still holds what it was given with it (`text`: what the clipboard says). */
+const heldNow = (text: string | null | undefined) => (held.value && text === held.value.clip.marker ? held.value : null)
+/** The picture held, if the system clipboard still holds what it was given with it. */
 export function heldFor(text: string | null | undefined): ClippedPicture | null {
-  return held.value && text === held.value.marker ? held.value : null
+  const now = heldNow(text)
+  return now?.kind === 'picture' ? now.clip : null
 }
 /** The objects held, if the system clipboard still holds what it was given with them. */
 export function heldObjectsFor(text: string | null | undefined): ClippedObjects | null {
-  return heldObjects.value && text === heldObjects.value.marker ? heldObjects.value : null
+  const now = heldNow(text)
+  return now?.kind === 'objects' ? now.clip : null
 }
-export const hold = (clip: ClippedPicture) => void ((held.value = clip), (heldObjects.value = null))
-export const holdObjects = (clip: ClippedObjects) => void ((heldObjects.value = clip), (held.value = null))
-export const drop = () => void ((held.value = null), (heldObjects.value = null))
+export const hold = (clip: ClippedPicture) => void (held.value = { kind: 'picture', clip })
+export const holdObjects = (clip: ClippedObjects) => void (held.value = { kind: 'objects', clip })
+export const drop = () => void (held.value = null)
 /** Whether a picture or objects are held at all (a menu may offer Paste). */
-export const holding = () => held.value !== null || heldObjects.value !== null
+export const holding = () => held.value !== null
 
 /** What an app says to the clipboard: the one picture selected, how it is put somewhere new, and how it is taken away. */
 export interface ClipboardHost {
@@ -143,7 +148,7 @@ export function objectClipboard(host: ClipboardHost) {
       try {
         said = await navigator.clipboard.readText()
       } catch {
-        said = held.value?.marker // no permission to read: this window's own last copy stands
+        said = held.value?.clip.marker // no permission to read: this window's own last copy stands
       }
     }
     const clip = heldFor(said)

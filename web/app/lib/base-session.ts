@@ -1335,12 +1335,6 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return null
   }
 
-  /** Put an object at `place` of its stack, counted from the front (E10.33, D1741): one step in the history, none when it
-   *  lies there already. */
-  async restackObject(id: string, place: number): Promise<boolean> {
-    return this.changed('restack_object', { id, place })
-  }
-
   /** Say what an object is to someone who cannot see it, or that it is only decoration (BITV 1.1.1); its own step in the
    *  history. A picture needs one or the other, which the server insists on. */
   async describeObject(id: string, description: string, decorative: boolean): Promise<boolean> {
@@ -1356,8 +1350,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.changed('remove_objects', { ids: [...ids] })
   }
 
-  /** Bring several objects to the front of their stack or send them to the back, in the order they lie in among
-   * themselves (D1745): one step, none when they lie there already. */
+  /** Bring objects to the front of their stack or send them to the back (E10.33, D1741), several in the order they
+   * lie in among themselves (D1745): one step, none when they lie there already. */
   async restackObjects(ids: readonly string[], to: 'front' | 'back'): Promise<boolean> {
     return this.changed('restack_objects', { ids: [...ids], to })
   }

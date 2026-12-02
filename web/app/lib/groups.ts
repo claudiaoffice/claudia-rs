@@ -26,6 +26,12 @@ export function turns(state: Objects<Anchor>, id: string): boolean {
   return o.kind !== 'group' || (state.order[id] ?? []).every((member) => turns(state, member))
 }
 
+/** The offset `(dx, dy)` from a centre, turned `degrees` clockwise about it (y grows downwards). */
+function turned(dx: number, dy: number, degrees: number): { dx: number; dy: number } {
+  const r = (degrees * Math.PI) / 180
+  return { dx: dx * Math.cos(r) - dy * Math.sin(r), dy: dx * Math.sin(r) + dy * Math.cos(r) }
+}
+
 /** Where a member's corner and angle are in its group's holder, the group lying at `(gx, gy)` with size `gw` by `gh`,
  * turned `turn` degrees: its centre turns about the group's (`out_of_group` on the server). */
 export function outOfGroup(
@@ -34,11 +40,9 @@ export function outOfGroup(
   group: { x: number; y: number; w: number; h: number },
   turn: number,
 ): { x: number; y: number; rotation: number } {
-  const dx = member.x + member.w / 2 - group.w / 2
-  const dy = member.y + member.h / 2 - group.h / 2
-  const r = (turn * Math.PI) / 180
-  const cx = group.x + group.w / 2 + dx * Math.cos(r) - dy * Math.sin(r)
-  const cy = group.y + group.h / 2 + dx * Math.sin(r) + dy * Math.cos(r)
+  const { dx, dy } = turned(member.x + member.w / 2 - group.w / 2, member.y + member.h / 2 - group.h / 2, turn)
+  const cx = group.x + group.w / 2 + dx
+  const cy = group.y + group.h / 2 + dy
   return { x: Math.round(cx - member.w / 2), y: Math.round(cy - member.h / 2), rotation: (((rotation + turn) % 360) + 360) % 360 }
 }
 
@@ -97,11 +101,9 @@ export function intoGroupPlane(
   if (o?.anchor.kind !== 'group') return null
   const group = pagePlace(state, o.anchor.holder)
   if (!group) return null
-  const r = (-group.rotation * Math.PI) / 180
-  const dx = page.x + page.w / 2 - (group.x + group.w / 2)
-  const dy = page.y + page.h / 2 - (group.y + group.h / 2)
-  const cx = group.w / 2 + dx * Math.cos(r) - dy * Math.sin(r)
-  const cy = group.h / 2 + dx * Math.sin(r) + dy * Math.cos(r)
+  const { dx, dy } = turned(page.x + page.w / 2 - (group.x + group.w / 2), page.y + page.h / 2 - (group.y + group.h / 2), -group.rotation)
+  const cx = group.w / 2 + dx
+  const cy = group.h / 2 + dy
   return { x: Math.round(cx - page.w / 2), y: Math.round(cy - page.h / 2), rotation: (((rotation - group.rotation) % 360) + 360) % 360 }
 }
 

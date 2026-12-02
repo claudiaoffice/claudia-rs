@@ -61,12 +61,14 @@ export function reordered(stack: readonly string[], rows: readonly string[], fix
   return out
 }
 
-/** Where `id` lies in its stack, counted from the front from 1, and how many lie there. */
-export function placeIn(stack: readonly string[], id: string): { place: number; of: number } {
-  return { place: stack.indexOf(id) + 1, of: stack.length }
-}
-
-/** What the status line says of the selected object's place (0 is the front): "2 of 4 from the front"; `''` for none. */
-export function placeSaid(t: (msgid: string, vars?: Record<string, string | number>) => string, at: { place: number; of: number } | null): string {
-  return at ? t('{place} of {of} from the front', { place: at.place + 1, of: at.of }) : ''
+/** What is said of an object's place in its stack, `at` as `stackPlace` gives it (0 is the front): "2 of 4 from the
+ * front", with its `name` before it where one is given (a row just moved, D1744); `''` for no place. */
+export function placeSaid(
+  t: (msgid: string, vars?: Record<string, string | number>) => string,
+  at: { place: number; of: number } | null,
+  name = '',
+): string {
+  if (!at) return ''
+  const place = { place: at.place + 1, of: at.of }
+  return name ? t('{name}, {place} of {of} from the front', { name, ...place }) : t('{place} of {of} from the front', place)
 }

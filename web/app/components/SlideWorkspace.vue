@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { oneObjectOnly } from '~/lib/fits/conditions'
 import { lookOnly } from '~/lib/replay'
 // A presentation: the slide, the tool bar to put things on it, the slides along the bottom and the panel.
 import { computed, nextTick, ref } from 'vue'
@@ -282,22 +283,17 @@ function selectionNow(): Thing[] {
   return chosen.map((o) => {
     const holdsText = o.kind !== 'image' && o.kind !== 'chart'
     const group = o.kind === 'group'
-    return { kind: 'object', holdsText: holdsText && !group, canTurn: turns(state as never, o.id), onGrid: !!o.snap, listItem: holdsText && !group && !!session.selectedItem(), front, back, group }
+    return { kind: 'object', holdsText: holdsText && !group, canTurn: turns(state, o.id), onGrid: !!o.snap, listItem: holdsText && !group && !!session.selectedItem(), front, back, group }
   })
 }
-/** Arrange (E10.33, D1741): the selected object in front of all the others, or behind them; several keep their order
+/** Arrange (E10.33, D1741): the selected objects in front of all the others, or behind them, keeping their order
  * among themselves (D1745). */
 function restack(to: 'front' | 'back') {
-  if (state.selection.length > 1) return void session.restackObjects(state.selection, to)
-  const id = state.selected
-  const at = id ? session.stackPlace(id) : null
-  if (id && at) void session.restackObject(id, to === 'front' ? 0 : at.of - 1)
+  if (state.selection.length) void session.restackObjects(state.selection, to)
 }
-/** What an entry that acts on one object says while several are selected (D1745). */
 /** Where the one selected object lies in its stack, for the status line: "2 of 4 from the front" (D1740). */
 const objectPlace = computed(() => placeSaid(t, state.selected ? session.stackPlace(state.selected) : null))
-const oneOnly = () => (state.selection.length > 1 ? t('Select one object for this.') : null)
-/** A group has no style of its own (D1746): its members keep theirs. */
+const oneOnly = () => oneObjectOnly(state.selection.length > 1, t)
 const styleNotNow = () => oneOnly() ?? (state.selected && state.objects[state.selected]?.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null)
 /** What the key of an Arrange entry that is not shown says (D1604): a viewer may not arrange; the selected object lies
  * there already. Nothing selected: the condition's own sentence. */
@@ -396,7 +392,7 @@ const handlers = computed<Handlers>(() => ({
 
 const menus = useMenus('creates', {
   handlers: () => handlers.value,
-  facts: () => windowFacts(state, { selection: selectionNow(), slides: state.slides.length, objectsHere: session.slideObjects(state.activeSlide).length, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
+  facts: () => windowFacts(state, { selection: selectionNow(), slides: state.slides.length, objectsHere: count.value, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */

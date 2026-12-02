@@ -424,8 +424,8 @@ describe('making changes', () => {
     expect(session.stackPlace('c')).toEqual({ place: 0, of: 3 })
     expect(session.stackPlace('a')).toEqual({ place: 2, of: 3 })
     expect(session.stackPlace('nothing')).toBeNull()
-    expect(await session.restackObject('a', 0)).toBe(true)
-    expect(link.last('restack_object')).toEqual({ id: 'a', place: 0, base: 'main:0' })
+    expect(await session.restackObjects(['a'], 'front')).toBe(true)
+    expect(link.last('restack_objects')).toEqual({ ids: ['a'], to: 'front', base: 'main:0' })
   })
   it('a colleague holding the object refuses the change and the person is told', async () => {
     const { link, session, state } = await opened([text('a')])

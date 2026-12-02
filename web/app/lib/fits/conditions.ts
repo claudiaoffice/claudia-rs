@@ -27,6 +27,11 @@ export function previewWords(t: Translate): string {
   return t('Not while the print preview is open.')
 }
 
+/** What an entry that acts on one object says while several are selected (D1745), or `null` while one is. */
+export function oneObjectOnly(several: boolean, t: Translate): string | null {
+  return several ? t('Select one object for this.') : null
+}
+
 /** The marker of an entry that stays while the print preview is open (D1760). It always holds: what it changes is that
  * the entry escapes `NOT_IN_PREVIEW`, which `judge` adds to every rule without it. */
 export const ALSO_IN_PREVIEW: Condition = {

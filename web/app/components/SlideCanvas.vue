@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { oneObjectOnly } from '~/lib/fits/conditions'
 import { usePointed } from '~/lib/pointed'
 import { lookOnly } from '~/lib/replay'
 import { viewTints } from '~/lib/replay-tint'
@@ -15,7 +16,7 @@ import { useObjectInteraction } from '~/lib/object-interaction'
 import { cycleObject, objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } from '~/lib/groups'
-import { listRows, placeIn, reordered, rowsHere } from '~/lib/objects-list'
+import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
@@ -23,6 +24,7 @@ import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type Sl
 import type { ContextMenuOf } from '~/lib/menus/assemble'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
+import { thingKindLabel } from '~/lib/chat-references'
 import { facetCss, scaleCss } from '~/lib/slide-style'
 import { withDisplayInk } from '~/lib/style-css'
 import type { SlideObject } from '~/lib/slide-session'
@@ -56,25 +58,25 @@ const slideObject = (id: string | null | undefined): SlideObject | undefined => 
   const o = id ? state.objects[id] : undefined
   if (isOnSlide(o)) return o
   if (o?.anchor.kind !== 'group') return undefined
-  const at = pagePlace(state as never, o.id)
+  const at = pagePlace(state, o.id)
   return at ? ({ ...o, anchor: { kind: 'slide', holder: state.activeSlide, x: at.x, y: at.y }, rotation: at.rotation } as SlideObject) : undefined
 }
 /** Move an object to `(x, y)` of the slide: a member to where that is in its group's plane. */
 function moveTo(id: string, x: number, y: number) {
   const o = slideObject(id)
-  const inGroup = o && intoGroupPlane(state as never, id, { x, y, w: o.w, h: o.h }, o.rotation)
+  const inGroup = o && intoGroupPlane(state, id, { x, y, w: o.w, h: o.h }, o.rotation)
   return inGroup ? session.move(id, inGroup.x, inGroup.y) : session.move(id, x, y)
 }
 /** Give an object the frame `frame` on the slide: a member that frame in its group's plane. */
 function resizeTo(id: string, frame: Frame) {
   const o = slideObject(id)
-  const inGroup = o && intoGroupPlane(state as never, id, frame, o.rotation)
+  const inGroup = o && intoGroupPlane(state, id, frame, o.rotation)
   return inGroup ? session.resize(id, { ...frame, x: inGroup.x, y: inGroup.y }) : session.resize(id, frame)
 }
 /** Turn an object to `rotation` degrees on the slide: a member to that angle less its groups' turn. */
 function turnTo(id: string, rotation: number) {
   const o = slideObject(id)
-  const inGroup = o && intoGroupPlane(state as never, id, slideFrame(o), rotation)
+  const inGroup = o && intoGroupPlane(state, id, slideFrame(o), rotation)
   return session.rotateObject(id, inGroup ? inGroup.rotation : rotation)
 }
 
@@ -176,7 +178,7 @@ const objects = computed(() => {
   if (trying === null && !tried) return session.slideObjects(state.activeSlide)
   // a row of the Objects here list being dragged: the slide shows the order it would give (D1742)
   const order = tried ? { ...state.order, [tried.stack]: reordered(state.order[tried.stack] ?? [], tried.ids, heldIn(tried.ids)) } : state.order
-  return drawnObjects<SlideAnchor>({ objects: state.objects, order } as never, state.activeSlide, trying === null ? {} : { [o!.id]: trying }) as SlideObject[]
+  return drawnObjects<SlideAnchor>({ objects: state.objects, order }, state.activeSlide, trying === null ? {} : { [o!.id]: trying })
 })
 /** What is drawn, front first as the page lists it, so that a screen reader reads the front one first (D1740, UX-115);
  * ``z`` paints each at its place, the back one lowest. */
@@ -186,7 +188,7 @@ const onSlide = computed(() => (state.order[state.activeSlide] ?? []).map((id) =
 /** The outermost group an object drawn on the slide belongs to, or the object itself: what a press on it takes. */
 const outerOf = (id: string) => outermost(state.objects, id)
 /** Does this object turn? A group only when everything in it does (D1748). */
-const turnsNow = (o: SlideObject) => (o.kind === 'group' ? turns(state as never, o.id) : canTurn(o.kind))
+const turnsNow = (o: SlideObject) => (o.kind === 'group' ? turns(state, o.id) : canTurn(o.kind))
 /** What a search found in the words of an object (E10.19), to draw there. */
 const marksOf = (id: string) => (props.marks ?? []).filter((m) => m.object === id)
 const others = computed(() => session.selectedByOthers(state.activeSlide))
@@ -598,14 +600,14 @@ const contextItems = computed<MenuItem[]>(() => {
   if (!o) return []
   // the menu of an object of a selection of several acts on all of them, where it acts at all (D1745)
   const all = at.ids ?? (several.value.length && state.selection.includes(o.id) ? [...state.selection] : null)
-  const oneOnly = () => (all ? t('Select one object for this.') : null)
+  const oneOnly = () => oneObjectOnly(!!all, t)
   return props.menuOf('object', {
     'format.describe': { run: () => openDescribe(o.id), notNow: oneOnly },
     'edit.edit-text': { run: () => void beginEdit(o.id), notNow: oneOnly },
     'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }), notNow: () => oneOnly() ?? (o.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null) },
     'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
-    'format.bring-to-front': { run: () => void (all ? session.restackObjects(all, 'front') : session.restackObject(o.id, 0)) },
-    'format.send-to-back': { run: () => void (all ? session.restackObjects(all, 'back') : sendToBack(o.id)) },
+    'format.bring-to-front': { run: () => void session.restackObjects(all ?? [o.id], 'front') },
+    'format.send-to-back': { run: () => void session.restackObjects(all ?? [o.id], 'back') },
     'format.objects-here': { run: () => openObjectsHere(at.x, at.y, o.id), notNow: oneOnly },
     'edit.delete': { run: () => void (all ? session.removeObjects(all) : session.removeObject(o.id)) },
     'format.group': { run: () => void session.group(all ?? [o.id]) },
@@ -616,11 +618,6 @@ const contextItems = computed<MenuItem[]>(() => {
     'edit.release-from-grid': { run: () => void session.setSnap?.(o.id, false) },
   })
 })
-/** Send to back (E10.33): the last place of the object's stack. */
-function sendToBack(id: string) {
-  const at = session.stackPlace(id)
-  if (at) return session.restackObject(id, at.of - 1)
-}
 
 // ------------------------------------------------------------------------------ the Objects here list (D1742, D1744)
 /** The list, where it is open: the stack it shows (the slide, or the group gone inside), the objects that lay at the
@@ -637,16 +634,15 @@ function heldBy(id: string): { user: string; color: string } | null {
   return other ? { user: other.user, color: colorOf(state, other.user) } : null
 }
 const heldIn = (ids: readonly string[]) => ids.filter((id) => heldBy(id))
-const kindLabels: Record<string, string> = { text: t('Text box'), shape: t('Shape'), image: t('Picture'), chart: t('Chart'), container: t('Container'), table: t('Table'), group: t('Group') }
 const listRowsNow = computed<ObjectsListRow[]>(() => {
   const at = objectsHere.value
   if (!at) return []
   const stack = state.order[at.stack] ?? []
   // what lay at the spot, as its stack has it now: a group made of rows there is a row there (D1750)
-  const ids = at.whole ? stack : rowsHere(state as never, at.stack, at.spot)
-  return listRows(state as never, at.stack, ids, at.opened).map((row) => {
+  const ids = at.whole ? stack : rowsHere(state, at.stack, at.spot)
+  return listRows(state, at.stack, ids, at.opened).map((row) => {
     const o = state.objects[row.id]!
-    return { ...row, open: at.opened.has(row.id), name: nameOf(row.id), kind: o.kind, kindLabel: kindLabels[o.kind] ?? o.kind, heldBy: heldBy(row.id) }
+    return { ...row, open: at.opened.has(row.id), name: nameOf(row.id), kind: o.kind, kindLabel: thingKindLabel(o.kind), heldBy: heldBy(row.id) }
   })
 })
 /** The objects drawn under a point of the window, front first as the page draws them. */
@@ -658,7 +654,7 @@ function drawnAt(x: number, y: number): string[] {
     .map((el) => el.dataset.id!)
 }
 /** What lies at a point, a group counted once (inside a group, its members): the rows the list would have there. */
-const hereAt = (x: number, y: number) => rowsHere(state as never, insideOf.value ?? state.activeSlide, drawnAt(x, y))
+const hereAt = (x: number, y: number) => rowsHere(state, insideOf.value ?? state.activeSlide, drawnAt(x, y))
 /** Open the list for a point of the window; `focus` is the row to start on. */
 function openObjectsHere(x: number, y: number, focus: string | null = null) {
   const spot = hereAt(x, y)
@@ -700,12 +696,11 @@ async function selectFromList(id: string) {
 function menuFromList(ids: string[], x: number, y: number) {
   contextMenu.value = { x, y, id: ids[0]!, ids: ids.length > 1 ? ids : undefined }
 }
-async function commitFromList(stack: string, ids: string[], moved: string) {
+async function commitFromList(_stack: string, ids: string[], moved: string) {
   listPreview.value = null
   if (readonly.value) return session.tellLookOnly()
   if (!(await session.reorderObjects(ids))) return
-  const at = placeIn(state.order[stack] ?? [], moved)
-  listSaid.value = t('{name}, {place} of {of} from the front', { name: nameOf(moved), ...at })
+  listSaid.value = placeSaid(t, session.stackPlace(moved), nameOf(moved))
 }
 function toggleListGroup(id: string) {
   const at = objectsHere.value
@@ -725,7 +720,7 @@ const listForming = ref<{ dragged: string; target: string } | null>(null)
 const listOutlines = computed(() => {
   const ids = listForming.value ? [listForming.value.dragged, listForming.value.target] : listPointed.value ? [listPointed.value] : []
   return ids.flatMap((id) => {
-    const at = pagePlace(state as never, id)
+    const at = pagePlace(state, id)
     return at ? [{ id, frame: at as Frame, rotation: at.rotation }] : []
   })
 })
@@ -733,13 +728,12 @@ const formingBox = computed(() => {
   if (!listForming.value || listOutlines.value.length < 2) return null
   return boxAround(listOutlines.value.map((o) => outlineBox(o.frame, o.rotation)))
 })
-/** The first free "Group n" of the document, as the server will name a new group (shown before it does). */
-function freeGroupName(): string {
-  const taken = new Set(Object.keys(state.objects).map((id) => nameOf(id)))
-  let n = 1
-  while (taken.has(t('Group {n}', { n }))) n++
-  return t('Group {n}', { n })
-}
+/** What a new group would be called, as the server names it (asked when a group starts forming in the list). */
+const formingName = ref('')
+watch(listForming, async (forming) => {
+  formingName.value = ''
+  if (forming) formingName.value = (await session.freeName('group')) ?? ''
+})
 /** What a drop would make: a new group, or the group the other one joins (exactly one of the two is a group). */
 const formingLabel = computed(() => {
   const f = listForming.value
@@ -747,7 +741,7 @@ const formingLabel = computed(() => {
   const [a, b] = [state.objects[f.dragged], state.objects[f.target]]
   const groups = [a, b].filter((o) => o?.kind === 'group')
   if (a && b && a.anchor.holder === b.anchor.holder && groups.length === 1) return t('Add to {group}', { group: nameOf(groups[0]!.id) })
-  return freeGroupName()
+  return formingName.value
 })
 /** Tell what was made, with Undo; a join also offers to make a new group of both instead (D1750). */
 function told(text: string, undoAlso: readonly { label: string; run: () => void }[] = []) {
@@ -765,7 +759,7 @@ async function dropFromList(dragged: string, target: string) {
     const both = async () => (await session.undo()) && (await session.group([group, other]))
     return told(t('{object} added to {group}', { object: nameOf(other), group: nameOf(group) }), [{ label: t('New group of both'), run: () => void both() }])
   }
-  told(t('{group} made from {a} and {b}', { group: done.group ? nameOf(done.group) : freeGroupName(), ...names }))
+  told(t('{group} made from {a} and {b}', { group: nameOf(done.group ?? ''), ...names }))
 }
 async function takeOutFromList(id: string) {
   const group = nameOf(state.objects[id]?.anchor.holder ?? '')
@@ -774,9 +768,7 @@ async function takeOutFromList(id: string) {
   // it lay where its group lay: it stays a row of the list, now of the group's stack
   const at = objectsHere.value
   if (at && !at.spot.includes(id)) objectsHere.value = { ...at, spot: [...at.spot, id] }
-  const text = done.gone ? t('{group} had one object left and is gone.', { group }) : t('{object} taken out of {group}', { object: nameOf(id), group })
-  listSaid.value = text
-  session.notice(text, 'info', [{ label: t('Undo'), run: () => void session.undo() }])
+  told(done.gone ? t('{group} had one object left and is gone.', { group }) : t('{object} taken out of {group}', { object: nameOf(id), group }))
 }
 /** The rows chosen, grouped by the key of Group (D1744): what was made is said. */
 async function groupFromList(ids: string[]) {
