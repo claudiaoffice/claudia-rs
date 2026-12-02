@@ -5,6 +5,7 @@
 // nothing of slides: the page gives it the rows and does what it asks, so a sheet or a text can show it too.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { movedRow } from '~/lib/objects-list'
+import { chordOf, matches } from '~/lib/shortcuts'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
@@ -36,6 +37,8 @@ const props = defineProps<{
   readOnly: boolean
   /** What a screen reader is told after a move ("Middle, 1 of 3 from the front"). */
   said: string
+  /** What a drop on the row the dragged row rests on would make: "Group 1", or "Add to Group 1" (D1750). */
+  formingLabel: string
 }>()
 const emit = defineEmits<{
   close: []
@@ -46,6 +49,12 @@ const emit = defineEmits<{
   commit: [stack: string, ids: string[], moved: string]
   open: [id: string]
   whole: []
+  /** The dragged row rests on another row: what a drop would make is shown (null: no longer). */
+  forming: [dragged: string | null, target: string | null]
+  drop: [dragged: string, target: string]
+  takeOut: [id: string]
+  group: [ids: string[]]
+  ungroup: [id: string]
 }>()
 
 const list = ref<HTMLElement | null>(null)
@@ -82,38 +91,107 @@ watch(
   },
 )
 
-// ------------------------------------------------------------------------------ dragging a row (D1742)
+// ------------------------------------------------------------------------------ dragging a row (D1742, D1750)
+/** A line moves the row; resting on the middle of another row forms a group, which a drop makes; dragged left out of
+ * its group's rows, a member is taken out. */
+type Mode = 'line' | 'forming' | 'out'
 interface Drag {
   row: ObjectsListRow
+  startX: number
   startY: number
   moving: boolean
+  mode: Mode
   /** Before which sibling it would land (their count: at the end), and the order that gives. */
   before: number
   order: string[]
+  /** The row it rests on, or will once the pointer has rested there long enough. */
+  target: string | null
 }
 const drag = ref<Drag | null>(null)
 const RAISE = 4 // px a press moves before it is a drag
+const EDGE = 8 // px at the top and the bottom of a row where a drop is a move, whatever else (D1750)
+const REST = 300 // ms the pointer rests in the middle of a row before a group forms there (D1750)
+const OUT = 24 // px a member is dragged to the left of where it was pressed, to be taken out of its group
+let resting: ReturnType<typeof setTimeout> | undefined
+
+const boxOf = (id: string) => list.value?.querySelector(`[data-row="${CSS.escape(id)}"]`)?.getBoundingClientRect()
+/** The rows of the groups `id` lies in, inner first: what it cannot be dropped on, nor they on it. */
+function around(row: ObjectsListRow): Set<string> {
+  const out = new Set<string>()
+  for (let r: ObjectsListRow | null = row; r && r.depth > 0; r = rowOf(r.stack)) out.add(r.stack)
+  return out
+}
+/** Whether a drop of `d` on the middle of `target` makes or joins a group (D1750): a row of its own stack, or a
+ * member of a group of its own stack; never a row a colleague holds, nor one it lies in or that lies in it. */
+function droppable(d: ObjectsListRow, target: ObjectsListRow): boolean {
+  if (target.id === d.id || target.heldBy || props.readOnly) return false
+  if (around(target).has(d.id) || around(d).has(target.id)) return false
+  return target.stack === d.stack || rowOf(target.stack)?.stack === d.stack
+}
 
 function onRowDown(event: PointerEvent, row: ObjectsListRow) {
   if (event.button !== 0) return
   focusRow(row.id)
   if (event.ctrlKey || event.metaKey || event.shiftKey) return void choose(row.id, event.shiftKey)
-  drag.value = { row, startY: event.clientY, moving: false, before: -1, order: siblings(row).map((r) => r.id) }
+  const order = siblings(row).map((r) => r.id)
+  drag.value = { row, startX: event.clientX, startY: event.clientY, moving: false, mode: 'line', before: -1, order, target: null }
   ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+}
+function setMode(d: Drag, mode: Mode, target: string | null = null) {
+  clearTimeout(resting)
+  const was = d.mode === 'forming' ? d.target : null
+  d.mode = mode
+  d.target = target
+  if (was && (mode !== 'forming' || target !== was)) emit('forming', null, null)
 }
 function onRowMove(event: PointerEvent) {
   const d = drag.value
   if (!d) return
   if (!d.moving) {
-    if (Math.abs(event.clientY - d.startY) < RAISE) return
+    if (Math.abs(event.clientY - d.startY) < RAISE && Math.abs(event.clientX - d.startX) < RAISE) return
     if (!movable(d.row)) return // a row a colleague holds can be passed, not moved: it stays a press
     d.moving = true
   }
+  // dragged to the left, a member leaves its group: the line shows it below the group's rows
+  if (d.row.depth > 0 && event.clientX < d.startX - OUT) {
+    if (d.mode !== 'out') {
+      setMode(d, 'out')
+      emit('preview', d.row.stack, null)
+    }
+    return
+  }
+  if (d.mode === 'out') setMode(d, 'line')
+  // a group forming stays while the pointer is in its frame (the target, the docked row and the new group's row)
+  if (d.mode === 'forming') {
+    const head = list.value?.querySelector('.forming-head')?.getBoundingClientRect()
+    const foot = list.value?.querySelector('.forming-foot')?.getBoundingClientRect()
+    if (head && foot && event.clientY >= head.top && event.clientY <= foot.bottom) return
+    setMode(d, 'line')
+  }
+  const over = props.rows.find((r) => {
+    const box = boxOf(r.id)
+    return box && event.clientY >= box.top + EDGE && event.clientY <= box.bottom - EDGE
+  })
+  if (over && droppable(d.row, over)) {
+    if (d.target !== over.id) {
+      setMode(d, 'line', over.id)
+      resting = setTimeout(() => {
+        if (drag.value !== d || d.target !== over.id) return
+        d.mode = 'forming'
+        emit('preview', d.row.stack, null)
+        emit('forming', d.row.id, over.id)
+      }, REST)
+    }
+  } else if (d.target) setMode(d, 'line')
+  lineTo(d, event.clientY)
+}
+/** The line between two rows of the dragged row's stack, and the order it gives, drawn on the slide too. */
+function lineTo(d: Drag, y: number) {
   const others = siblings(d.row)
   let before = others.length
   for (const [i, r] of others.entries()) {
-    const box = list.value?.querySelector(`[data-row="${CSS.escape(r.id)}"]`)?.getBoundingClientRect()
-    if (box && event.clientY < box.top + box.height / 2) {
+    const box = boxOf(r.id)
+    if (box && y < box.top + box.height / 2) {
       before = i
       break
     }
@@ -127,26 +205,43 @@ function onRowUp(row: ObjectsListRow) {
   const d = drag.value
   drag.value = null
   if (!d) return
+  clearTimeout(resting)
   if (!d.moving) return void emit('select', row.id) // a press without a drag: that object, and the list closes
   emit('preview', d.row.stack, null)
+  if (d.mode === 'forming' && d.target) {
+    emit('forming', null, null)
+    return emit('drop', d.row.id, d.target)
+  }
+  if (d.mode === 'out') return emit('takeOut', d.row.id)
   if (d.order.join(' ') !== siblings(d.row).map((r) => r.id).join(' ')) emit('commit', d.row.stack, d.order, d.row.id)
 }
 /** Esc while dragging: everything as it was, and the list stays. */
 function cancelDrag(): boolean {
   const d = drag.value
   if (!d?.moving) return false
+  setMode(d, 'line')
   drag.value = null
   emit('preview', d.row.stack, null)
   return true
 }
-/** Where the line is drawn: above the sibling it would land before, or below the last one. */
+/** Where the line is drawn: above the sibling it would land before, or below the last one; dragged out of its group,
+ * below the group's rows, at the group's indent. */
 const lineAt = computed(() => {
   const d = drag.value
-  if (!d?.moving || d.before < 0) return null
+  if (!d?.moving || d.mode === 'forming') return null
+  if (d.mode === 'out') {
+    const at = props.rows.findIndex((r) => r.id === d.row.stack)
+    let last = at
+    while (props.rows[last + 1] && props.rows[last + 1]!.depth > props.rows[at]!.depth) last++
+    return props.rows[last] ? { id: props.rows[last]!.id, below: true, depth: props.rows[at]!.depth } : null
+  }
+  if (d.before < 0) return null
   const others = siblings(d.row)
   const target = others[d.before] ?? others.at(-1)
-  return target ? { id: target.id, below: d.before >= others.length } : null
+  return target ? { id: target.id, below: d.before >= others.length, depth: target.depth } : null
 })
+/** The row a group forms on, while it does. */
+const formingOn = computed(() => (drag.value?.mode === 'forming' ? drag.value.target : null))
 
 // ------------------------------------------------------------------------------ the keyboard (D1744)
 function choose(id: string, range = false) {
@@ -182,6 +277,17 @@ function onKey(event: KeyboardEvent) {
     handled()
     const box = list.value?.querySelector(`[data-row="${CSS.escape(row.id)}"]`)?.getBoundingClientRect()
     return emit('menu', chosen.value.includes(row.id) ? [...chosen.value] : [row.id], box?.right ?? props.x, box?.top ?? props.y)
+  }
+  // Group and Ungroup by their own keys, for the rows chosen (or the one focused): the list's way without a pointer
+  if (!props.readOnly && matches(chordOf('format.group'), event)) {
+    handled()
+    const ids = chosen.value.length ? [...chosen.value] : [row.id]
+    if (ids.length > 1) emit('group', ids)
+    return
+  }
+  if (!props.readOnly && row.group && matches(chordOf('format.ungroup'), event)) {
+    handled()
+    return emit('ungroup', row.id)
   }
   switch (event.key) {
     case 'ArrowUp':
@@ -225,37 +331,49 @@ function onRowMenu(event: MouseEvent, row: ObjectsListRow) {
       <p class="head"><strong>{{ title }}</strong><span>{{ readOnly ? t('Front first') : t('Front first · drag to reorder · right press for the menu') }}</span></p>
       <p class="end">{{ t('front') }}</p>
       <ul ref="list" role="tree" :aria-label="title" aria-multiselectable="true" @keydown="onKey">
-        <li
-          v-for="row in rows"
-          :key="row.id"
-          role="treeitem"
-          :data-row="row.id"
-          :data-testid="`row-${row.id}`"
-          :aria-level="row.depth + 1"
-          :aria-expanded="row.group ? row.open : undefined"
-          :aria-selected="chosen.includes(row.id)"
-          :aria-label="row.heldBy ? t('{name}, {kind}, held by {user}', { name: row.name, kind: row.kindLabel, user: row.heldBy.user }) : t('{name}, {kind}', { name: row.name, kind: row.kindLabel })"
-          :tabindex="focused === row.id ? 0 : -1"
-          class="row"
-          :class="{ chosen: chosen.includes(row.id), focused: focused === row.id, dragged: drag?.moving && drag.row.id === row.id, held: !!row.heldBy, line: lineAt?.id === row.id && !lineAt.below, 'line-below': lineAt?.id === row.id && lineAt.below }"
-          :style="{ paddingLeft: `${6 + row.depth * 18}px` }"
-          @pointerdown="onRowDown($event, row)"
-          @pointermove="onRowMove"
-          @pointerup="onRowUp(row)"
-          @pointerenter="drag ? undefined : emit('point', row.id)"
-          @contextmenu="onRowMenu($event, row)"
-        >
-          <span class="grip" aria-hidden="true">{{ movable(row) ? '⠿' : '' }}</span>
-          <button v-if="row.group" type="button" class="twist" tabindex="-1" :aria-label="row.open ? t('Close the group') : t('Open the group')" @pointerdown.stop @click="emit('open', row.id)">{{ row.open ? '▾' : '▸' }}</button>
-          <span class="glyph" :class="`kind-${row.kind}`" aria-hidden="true" />
-          <span class="name">{{ row.name }}</span>
-          <span v-if="row.heldBy" class="holder"><span class="dot" :style="{ background: row.heldBy.color }" />{{ t('held by {user}', { user: row.heldBy.user }) }}</span>
-          <span v-else class="kind">{{ row.kindLabel }}</span>
-        </li>
+        <template v-for="row in rows" :key="row.id">
+          <!-- the group a drop would make, over the row it forms on (D1750) -->
+          <li v-if="formingOn === row.id" class="forming forming-head" data-testid="forming-row" role="none" aria-hidden="true">
+            <span class="glyph kind-group" />
+            <span class="name">{{ formingLabel }}</span>
+          </li>
+          <li
+            role="treeitem"
+            :data-row="row.id"
+            :data-testid="`row-${row.id}`"
+            :aria-level="row.depth + 1"
+            :aria-expanded="row.group ? row.open : undefined"
+            :aria-selected="chosen.includes(row.id)"
+            :aria-label="row.heldBy ? t('{name}, {kind}, held by {user}', { name: row.name, kind: row.kindLabel, user: row.heldBy.user }) : t('{name}, {kind}', { name: row.name, kind: row.kindLabel })"
+            :tabindex="focused === row.id ? 0 : -1"
+            class="row"
+            :class="{ chosen: chosen.includes(row.id), focused: focused === row.id, dragged: drag?.moving && drag.row.id === row.id, held: !!row.heldBy, line: lineAt?.id === row.id && !lineAt.below, 'line-below': lineAt?.id === row.id && lineAt.below, forming: formingOn === row.id }"
+            :style="{ paddingLeft: `${6 + row.depth * 18}px`, '--line-indent': `${4 + (lineAt?.depth ?? row.depth) * 18}px` }"
+            @pointerdown="onRowDown($event, row)"
+            @pointermove="onRowMove"
+            @pointerup="onRowUp(row)"
+            @pointerenter="drag ? undefined : emit('point', row.id)"
+            @contextmenu="onRowMenu($event, row)"
+          >
+            <span class="grip" aria-hidden="true">{{ movable(row) ? '⠿' : '' }}</span>
+            <button v-if="row.group" type="button" class="twist" tabindex="-1" :aria-label="row.open ? t('Close the group') : t('Open the group')" @pointerdown.stop @click="emit('open', row.id)">{{ row.open ? '▾' : '▸' }}</button>
+            <span class="glyph" :class="`kind-${row.kind}`" aria-hidden="true" />
+            <span class="name">{{ row.name }}</span>
+            <span v-if="row.heldBy" class="holder"><span class="dot" :style="{ background: row.heldBy.color }" />{{ t('held by {user}', { user: row.heldBy.user }) }}</span>
+            <span v-else class="kind">{{ row.kindLabel }}</span>
+          </li>
+          <!-- the dragged row, docked in the frame -->
+          <li v-if="formingOn === row.id && drag" class="forming forming-foot" data-testid="docked-row" role="none" aria-hidden="true" :style="{ paddingLeft: `${6 + row.depth * 18}px` }">
+            <span class="grip" />
+            <span class="glyph" :class="`kind-${drag.row.kind}`" />
+            <span class="name">{{ drag.row.name }}</span>
+          </li>
+        </template>
       </ul>
       <p class="end">{{ t('back') }}</p>
       <label class="whole"><input type="checkbox" role="switch" :checked="whole" @change="emit('whole')" >{{ t('Show the whole slide ({count})', { count: wholeCount }) }}</label>
       <p class="sr" role="status" aria-live="polite">{{ said }}</p>
+      <p class="sr" role="status" aria-live="polite">{{ formingOn && drag ? t('{label}: {a} and {b}', { label: formingLabel, a: rowOf(formingOn)?.name ?? '', b: drag.row.name }) : '' }}</p>
     </div>
   </Popover>
 </template>
@@ -316,7 +434,7 @@ ul {
 .row.line-below::after {
   content: '';
   position: absolute;
-  left: 4px;
+  left: var(--line-indent, 4px);
   right: 4px;
   height: 2px;
   background: var(--iris);
@@ -326,6 +444,33 @@ ul {
 }
 .row.line-below::after {
   bottom: -1px;
+}
+/* a group forming: the new group's row, the row it forms on and the docked row, framed by a dashed line (D1750) */
+.forming {
+  border: 1.5px dashed var(--iris);
+  border-block: 0;
+  border-radius: 0;
+  background: var(--mist);
+  color: var(--ink);
+}
+.forming-head,
+.forming-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding-right: 8px;
+}
+.forming-head {
+  border-top: 1.5px dashed var(--iris);
+  border-radius: 6px 6px 0 0;
+  padding-left: 6px;
+  font-weight: 600;
+}
+.forming-foot {
+  border-bottom: 1.5px dashed var(--iris);
+  border-radius: 0 0 6px 6px;
+  opacity: 0.8;
 }
 .grip {
   width: 10px;

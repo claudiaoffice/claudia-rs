@@ -369,7 +369,7 @@ def _group_again(world, scene, group, other):
     _make_group(world.ann, scene, [group, other], "Group 2")
 
 
-@then(parsers.parse('"{outer}" holds "{inner}" and "{other}"'))
+@then(parsers.re(r'"(?P<outer>[^"]+)" holds "(?P<inner>[^"]+)" and "(?P<other>[^"]+)"$'))
 def _holds(world, scene, outer, inner, other):
     ann = world.ann
     shapes = scene["groups"][inner] + [other]
@@ -734,3 +734,293 @@ def _offers_cut_copy(world):
     entries = menu.locator("[role=menuitem]").all_inner_texts()
     for entry in ("Cut", "Copy"):
         assert any(e.strip().startswith(entry) for e in entries), entries
+
+
+# ------------------------------------------------------------------------------------ groups made in the objects list
+LIST = "[data-testid=objects-list]"
+ROWS = f"{LIST} [role=treeitem]"
+
+
+def _overlap(person: Person, scene: dict) -> tuple[float, float]:
+    """The middle of the spot where the three shapes overlap, in the window."""
+    boxes = [shape_of(person, name).bounding_box() for name in scene["shapes"].names]
+    assert all(boxes)
+    left, right = max(b["x"] for b in boxes), min(b["x"] + b["width"] for b in boxes)
+    top, bottom = max(b["y"] for b in boxes), min(b["y"] + b["height"] for b in boxes)
+    return (left + right) / 2, (top + bottom) / 2
+
+
+def _open_list(person: Person, scene: dict) -> None:
+    """The list "Objects here" where the shapes overlap: a right press there, or, where one object lies there (a group
+    of all three), Format ▸ Arrange ▸ Objects here… for it."""
+    if person.page.locator(LIST).count():
+        return
+    person.page.mouse.click(*_overlap(person, scene), button="right")
+    menu = person.page.locator("[role=menu]:not(.menus [role=menu])")
+    eventually(lambda: equal(person.page.locator(LIST).count() + menu.count() > 0, True))
+    if menu.count():
+        person.page.keyboard.press("Escape")
+        scene["shapes"].select_group(person, scene["shapes"].names[0])
+        person.page.keyboard.press("Control+Alt+Shift+4")
+    person.page.locator(LIST).wait_for()
+
+
+def _row(person: Person, name: str):
+    return person.page.locator(ROWS).filter(
+        has=person.page.locator(".name", has_text=re.compile(f"^{re.escape(name)}$"))
+    )
+
+
+def _open_groups(person: Person) -> None:
+    """Every group row of the list opened, so that its members show."""
+    shut = person.page.locator(f"{ROWS}[aria-expanded=false] .twist")
+    for _ in range(10):
+        if not shut.count():
+            return
+        shut.first.click()
+
+
+def _tree(person: Person, scene: dict) -> list[tuple[int, str]]:
+    """The rows of the whole slide with every group open, as (level, name), front first."""
+    was_open = person.page.locator(LIST).count() > 0
+    _open_list(person, scene)
+    switch = person.page.locator(f"{LIST} input[role=switch]")
+    if not switch.is_checked():
+        switch.click()
+    _open_groups(person)
+    rows = person.page.locator(ROWS).evaluate_all(
+        "els => els.map(e => [Number(e.getAttribute('aria-level')), e.querySelector('.name').textContent.trim()])"
+    )
+    if not was_open:
+        person.page.keyboard.press("Escape")
+    return [tuple(r) for r in rows]
+
+
+def _members(tree: list[tuple[int, str]], group: str) -> list[str]:
+    """The names of the rows right inside ``group``, front first."""
+    at = next(i for i, (_, name) in enumerate(tree) if name == group)
+    level, out = tree[at][0], []
+    for depth, name in tree[at + 1 :]:
+        if depth <= level:
+            break
+        if depth == level + 1:
+            out.append(name)
+    return out
+
+
+def _drag_row(person: Person, row: str, target: str, *, rest: bool, edge: str = "middle", let_go: bool = True) -> None:
+    """Press the row ``row`` and move to the middle of ``target`` (or just above it), in steps; rest there long enough
+    for a group to form, or not."""
+    start = _row(person, row).bounding_box()
+    end = _row(person, target).bounding_box()
+    assert start and end
+    person.page.mouse.move(start["x"] + 60, start["y"] + start["height"] / 2)
+    person.page.mouse.down()
+    y = end["y"] + (end["height"] / 2 if edge == "middle" else 2)
+    for step in range(1, 9):
+        sy = start["y"] + start["height"] / 2
+        person.page.mouse.move(start["x"] + 60, sy + (y - sy) * step / 8)
+    if rest:
+        person.page.wait_for_timeout(700)
+    if let_go:
+        person.page.mouse.up()
+
+
+@given('the list "Objects here" is open where the three shapes overlap')
+def _list_open(world, scene):
+    _remember(world.ann, scene)
+    _open_list(world.ann, scene)
+
+
+@given(parsers.parse('the list "Objects here" is open where the three shapes overlap, with "{name}" focused'))
+def _list_open_focused(world, scene, name):
+    _list_open(world, scene)
+    _row(world.ann, name).focus()
+
+
+@when(parsers.parse('I drag the row "{row}" onto the middle of the row "{target}" and rest there'))
+def _rest_on(world, scene, row, target):
+    _drag_row(world.ann, row, target, rest=True, let_go=False)
+
+
+@then(
+    parsers.parse('the list shows "{a}" and "{b}" framed together as a new row "{name}", and the slide outlines both')
+)
+def _forming(world, scene, a, b, name):
+    page = world.ann.page
+    eventually(lambda: equal(page.locator("[data-testid=forming-row]").inner_text().strip(), name))
+    assert page.locator(f"{ROWS}.forming .name").inner_text().strip() == a
+    assert page.locator("[data-testid=docked-row]").inner_text().strip() == b
+    assert page.locator("[data-testid=listed-outline]").count() == 2
+    assert page.locator("[data-testid=forming-box]").count() == 1
+
+
+@when("I let go")
+def _let_go_row(world):
+    world.ann.page.mouse.up()
+
+
+@then(parsers.parse('"{name}" holds "{a}" and "{b}", and lies in front of "{other}"'))
+def _made_in_front(world, scene, name, a, b, other):
+    ann = world.ann
+    eventually(lambda: equal(_group_of(ann, a) is not None and _group_of(ann, a) == _group_of(ann, b), True))
+    tree = _tree(ann, scene)
+    assert sorted(_members(tree, name)) == sorted([a, b]), tree
+    top = [n for level, n in tree if level == 1]
+    assert top.index(name) < top.index(other), tree
+
+
+@then(parsers.parse('a notice says "{text}" and offers Undo'))
+def _notice_with_undo(world, text):
+    toast = world.ann.page.locator(".toast")
+    eventually(lambda: equal(text in toast.inner_text(), True))
+    assert toast.get_by_role("button", name="Undo").count() == 1
+
+
+@when(parsers.parse('I drag the row "{row}" up past "{a}" and "{b}" without resting and let go above "{target}"'))
+def _pass_over(world, scene, row, a, b, target):  # noqa: ARG001 (the rows passed lie between)
+    _remember(world.ann, scene)
+    _drag_row(world.ann, row, target, rest=False, edge="top")
+
+
+@then(parsers.parse('"{name}" lies in front of the others, and no group was made'))
+def _in_front_no_group(world, scene, name):
+    ann = world.ann
+    eventually(lambda: equal(front_first(ann)[0], name))
+    assert all(_group_of(ann, shape) is None for shape in scene["shapes"].names)
+
+
+@when(parsers.parse('I drop the row "{row}" on the row "{target}" in the list "Objects here"'))
+@when(parsers.parse('I drop the row "{row}" on the row "{target}"'))
+def _drop_on(world, scene, row, target):
+    _remember(world.ann, scene)
+    _open_list(world.ann, scene)
+    _open_groups(world.ann)
+    _drag_row(world.ann, row, target, rest=True)
+
+
+@then(parsers.parse('"{group}" holds "{a}", "{b}" and "{c}", "{last}" as the last member'))
+def _holds_three(world, scene, group, a, b, c, last):
+    ann = world.ann
+    eventually(lambda: equal(len({_group_of(ann, s) for s in (a, b, c)} - {None}), 1))
+    members = _members(_tree(ann, scene), group)
+    assert sorted(members) == sorted([a, b, c]) and members[-1] == last, members
+
+
+@then(parsers.parse('the notice offers "{offer}"'))
+def _notice_offers(world, offer):
+    eventually(lambda: equal(world.ann.page.locator(".toast").get_by_role("button", name=offer).count(), 1))
+
+
+@when(parsers.parse('I choose "{offer}"'))
+def _choose_offer(world, offer):
+    world.ann.page.locator(".toast").get_by_role("button", name=offer).click()
+
+
+@then(parsers.parse('"{outer}" holds "{a}" and "{b}", and "{inner}" holds "{c}" and "{d}"'))
+def _nested(world, scene, outer, a, b, inner, c, d):
+    ann = world.ann
+
+    def as_said() -> None:
+        tree = _tree(ann, scene)
+        assert sorted(_members(tree, outer)) == sorted([a, b]), tree
+        assert sorted(_members(tree, inner)) == sorted([c, d]), tree
+
+    eventually(as_said)
+
+
+@given(parsers.parse('"{a}" and "{b}" are a group "{name}", open in the list "Objects here"'))
+def _group_open(world, scene, a, b, name):
+    _make_group(world.ann, scene, [a, b], name)
+    _open_list(world.ann, scene)
+    _open_groups(world.ann)
+
+
+@given(parsers.parse('"{a}", "{b}" and "{c}" are a group "{name}", open in the list "Objects here"'))
+def _three_group_open(world, scene, a, b, c, name):
+    _make_group(world.ann, scene, [a, b, c], name)
+    _open_list(world.ann, scene)
+    _open_groups(world.ann)
+
+
+def _take_out(person: Person, row: str) -> None:
+    box = _row(person, row).bounding_box()
+    assert box
+    x, y = box["x"] + 80, box["y"] + box["height"] / 2
+    person.page.mouse.move(x, y)
+    person.page.mouse.down()
+    for step in range(1, 9):  # to the left and a little down, below the group's rows
+        person.page.mouse.move(x - 50 * step / 8, y + 6 * step / 8)
+    person.page.mouse.up()
+
+
+@when(parsers.parse('I drag the row "{row}" to the left, below "{group}", and let go'))
+def _drag_left(world, scene, row, group):  # noqa: ARG001
+    _take_out(world.ann, row)
+
+
+@when(parsers.parse('I drag the row "{row}" out in the same way'))
+def _drag_out_again(world, scene, row):
+    _open_groups(world.ann)
+    _take_out(world.ann, row)
+
+
+@then(parsers.parse('"{name}" lies on the slide behind "{group}", and "{group2}" holds "{a}" and "{b}"'))
+def _taken_out(world, scene, name, group, group2, a, b):  # noqa: ARG001 (the same group)
+    ann = world.ann
+    eventually(lambda: equal(_group_of(ann, name), None))
+    tree = _tree(ann, scene)
+    top = [n for level, n in tree if level == 1]
+    assert top.index(group) + 1 == top.index(name), tree
+    assert sorted(_members(tree, group)) == sorted([a, b]), tree
+
+
+@then(parsers.parse('"{group}" is gone, and a notice says "{text}"'))
+def _gone(world, scene, group, text):
+    ann = world.ann
+    eventually(lambda: equal(all(_group_of(ann, s) is None for s in scene["shapes"].names), True))
+    assert text in ann.page.locator(".toast").inner_text()
+    assert group not in [n for _, n in _tree(ann, scene)]
+
+
+@given(parsers.parse('Ben, an editor, has selected "{name}"'))
+def _ben_has_selected(world, scene, name):
+    ben = world.join("Ben")
+    world.ann.share(ben, "editor")
+    ben.open()
+    ben.wait_until_open()
+    eventually(lambda: equal(len(front_first(ben)), 3))
+    scene["shapes"].select(ben, name)
+
+
+@when(parsers.parse('I drag the row "{row}" onto the middle of the row "{target}" in the list "Objects here"'))
+def _rest_on_held(world, scene, row, target):
+    _remember(world.ann, scene)
+    _open_list(world.ann, scene)
+    eventually(lambda: equal(_row(world.ann, target).locator(".holder").count(), 1))
+    _drag_row(world.ann, row, target, rest=True, let_go=False)
+
+
+@then(parsers.parse('the list shows only a line, and letting go moves "{name}" without making a group'))
+def _only_a_line(world, scene, name):
+    page = world.ann.page
+    assert not page.locator("[data-testid=forming-row]").count()
+    assert page.locator(f"{ROWS}.line, {ROWS}.line-below").count() == 1
+    page.mouse.up()
+    eventually(lambda: equal(len(history(world.ann)) - scene["entries"], 1))
+    assert _group_of(world.ann, name) is None
+
+
+@when("I press Shift+↓ and then the key of Group")
+def _shift_down_group(world):
+    page = world.ann.page
+    page.keyboard.press("Shift+ArrowDown")
+    page.keyboard.press("Control+Alt+Shift+2")
+
+
+@then(parsers.parse('"{name}" holds "{a}" and "{b}", and I hear "{words}"'))
+def _made_and_said(world, scene, name, a, b, words):
+    ann = world.ann
+    eventually(lambda: equal(_group_of(ann, a) is not None and _group_of(ann, a) == _group_of(ann, b), True))
+    eventually(lambda: equal(words in ann.page.locator(f"{LIST} [role=status]").first.inner_text(), True))
+    assert sorted(_members(_tree(ann, scene), name)) == sorted([a, b])

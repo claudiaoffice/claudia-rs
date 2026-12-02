@@ -69,7 +69,7 @@ describe('what is said after a move (D1744, 4.1.3)', () => {
 })
 
 describe('the status line (D1740)', () => {
-  const t = (msgid: string, params: Record<string, unknown> = {}) => msgid.replace(/\{(\w+)\}/g, (_, k) => String(params[k]))
+  const t = (msgid: string, params: Record<string, string | number> = {}) => msgid.replace(/\{(\w+)\}/g, (_, k) => String(params[k]))
   it('says where the selected object lies, counted from the front from 1', () => {
     expect(placeSaid(t, { place: 0, of: 3 })).toBe('1 of 3 from the front')
     expect(placeSaid(t, null)).toBe('')

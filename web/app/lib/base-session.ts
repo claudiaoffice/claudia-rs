@@ -107,6 +107,12 @@ export interface Notice {
   id: number
   kind: 'info' | 'warning' | 'error'
   text: string
+  /** What the notice offers to do, as buttons ("Undo", D1750); the keyboard has its own ways to each. */
+  actions?: readonly NoticeAction[]
+}
+export interface NoticeAction {
+  label: string
+  run: () => void
 }
 /** A `help_search` result: everything but the body (E13.1, E13.3). */
 export interface HelpTopicSummary {
@@ -724,8 +730,21 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   // ------------------------------------------------------------------------------ doing things
-  notice(text: string, kind: Notice['kind'] = 'info') {
-    this.state.notice = { id: ++this.noticeCount, kind, text }
+  notice(text: string, kind: Notice['kind'] = 'info', actions?: readonly NoticeAction[]) {
+    this.state.notice = { id: ++this.noticeCount, kind, text, ...(actions?.length ? { actions } : {}) }
+  }
+
+  /** Make a group by dropping one row of the Objects here list on another (D1750): `group` the one made, `joined` the
+   * group the other joined; null where the server said no (it says why). */
+  async dropObject(id: string, on: string): Promise<{ group: string | null; joined: string | null } | null> {
+    const done = await this.write('drop_object', { id, on })
+    return done === false ? null : { group: (done.group as string | null) ?? null, joined: (done.joined as string | null) ?? null }
+  }
+
+  /** Take a member out of its group (D1750): `gone` the group, where it had one object left and went. */
+  async takeOutObject(id: string): Promise<{ gone: string | null } | null> {
+    const done = await this.write('take_out_object', { id })
+    return done === false ? null : { gone: (done.gone as string | null) ?? null }
   }
 
   // ------------------------------------------------------------------------------ where I am, and holding what I work on

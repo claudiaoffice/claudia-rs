@@ -671,6 +671,7 @@ function objectsHereOfSelected(): boolean {
 }
 function closeObjectsHere() {
   objectsHere.value = null
+  listForming.value = null
   listPreview.value = null
   listPointed.value = null
   listSaid.value = ''
@@ -707,12 +708,70 @@ function toggleListWhole() {
   const at = objectsHere.value
   if (at) objectsHere.value = { ...at, whole: !at.whole }
 }
-/** The outline of the row pointed at, where its object lies on the slide (turned with it). */
-const listOutline = computed(() => {
-  const id = listPointed.value
-  const at = id ? pagePlace(state as never, id) : null
-  return at && id ? { id, frame: at, rotation: at.rotation } : null
+/** The dragged row and the row it rests on, while a group forms (D1750). */
+const listForming = ref<{ dragged: string; target: string } | null>(null)
+/** The outlines drawn on the slide for the list: the row pointed at, or both objects of a group forming (turned with
+ * them), and then the dotted box of the group they would make. */
+const listOutlines = computed(() => {
+  const ids = listForming.value ? [listForming.value.dragged, listForming.value.target] : listPointed.value ? [listPointed.value] : []
+  return ids.flatMap((id) => {
+    const at = pagePlace(state as never, id)
+    return at ? [{ id, frame: at as Frame, rotation: at.rotation }] : []
+  })
 })
+const formingBox = computed(() => {
+  if (!listForming.value || listOutlines.value.length < 2) return null
+  return boxAround(listOutlines.value.map((o) => outlineBox(o.frame, o.rotation)))
+})
+/** The first free "Group n" of the document, as the server will name a new group (shown before it does). */
+function freeGroupName(): string {
+  const taken = new Set(Object.keys(state.objects).map((id) => nameOf(id)))
+  let n = 1
+  while (taken.has(t('Group {n}', { n }))) n++
+  return t('Group {n}', { n })
+}
+/** What a drop would make: a new group, or the group the other one joins (exactly one of the two is a group). */
+const formingLabel = computed(() => {
+  const f = listForming.value
+  if (!f) return ''
+  const [a, b] = [state.objects[f.dragged], state.objects[f.target]]
+  const groups = [a, b].filter((o) => o?.kind === 'group')
+  if (a && b && a.anchor.holder === b.anchor.holder && groups.length === 1) return t('Add to {group}', { group: nameOf(groups[0]!.id) })
+  return freeGroupName()
+})
+/** Tell what was made, with Undo; a join also offers to make a new group of both instead (D1750). */
+function told(text: string, undoAlso: readonly { label: string; run: () => void }[] = []) {
+  listSaid.value = text
+  session.notice(text, 'info', [{ label: t('Undo'), run: () => void session.undo() }, ...undoAlso])
+}
+async function dropFromList(dragged: string, target: string) {
+  listForming.value = null
+  const names = { a: nameOf(target), b: nameOf(dragged) }
+  const done = await session.dropObject(dragged, target)
+  if (!done) return
+  if (done.joined) {
+    const other = done.joined === dragged ? target : dragged
+    const group = done.joined
+    const both = async () => (await session.undo()) && (await session.group([group, other]))
+    return told(t('{object} added to {group}', { object: nameOf(other), group: nameOf(group) }), [{ label: t('New group of both'), run: () => void both() }])
+  }
+  told(t('{group} made from {a} and {b}', { group: done.group ? nameOf(done.group) : freeGroupName(), ...names }))
+}
+async function takeOutFromList(id: string) {
+  const group = nameOf(state.objects[id]?.anchor.holder ?? '')
+  const done = await session.takeOutObject(id)
+  if (!done) return
+  const text = done.gone ? t('{group} had one object left and is gone.', { group }) : t('{object} taken out of {group}', { object: nameOf(id), group })
+  listSaid.value = text
+  session.notice(text, 'info', [{ label: t('Undo'), run: () => void session.undo() }])
+}
+/** The rows chosen, grouped by the key of Group (D1744): what was made is said. */
+async function groupFromList(ids: string[]) {
+  const made = await session.group(ids)
+  if (!made) return
+  const group = nameOf(made)
+  told(ids.length === 2 ? t('{group} made from {a} and {b}', { group, a: nameOf(ids[0]!), b: nameOf(ids[1]!) }) : t('{group} made from {count} objects', { group, count: ids.length }))
+}
 
 // ------------------------------------------------------------------------------ the style menu (E9.7, D203)
 /** Where the style menu is open, if it is. The menu itself is the one every app uses; what it styles is whatever
@@ -1031,12 +1090,20 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       </div>
       <!-- the object of the row pointed at in the Objects here list, drawn over what covers it (D1742) -->
       <div
-        v-if="listOutline"
+        v-for="o in listOutlines"
+        :key="o.id"
         class="listed"
         data-testid="listed-outline"
-        :data-id="listOutline.id"
+        :data-id="o.id"
         aria-hidden="true"
-        :style="{ left: px(listOutline.frame.x), top: px(listOutline.frame.y), width: px(listOutline.frame.w), height: px(listOutline.frame.h), ...turnCss(listOutline.rotation) }"
+        :style="{ left: px(o.frame.x), top: px(o.frame.y), width: px(o.frame.w), height: px(o.frame.h), ...turnCss(o.rotation) }"
+      />
+      <div
+        v-if="formingBox"
+        class="listed forming"
+        data-testid="forming-box"
+        aria-hidden="true"
+        :style="{ left: px(formingBox.x), top: px(formingBox.y), width: px(formingBox.w), height: px(formingBox.h) }"
       />
       <!-- the frame being drawn on the empty slide -->
       <div v-if="drawn" class="drawn" aria-hidden="true" :style="{ left: px(drawn.x), top: px(drawn.y), width: px(drawn.w), height: px(drawn.h) }" />
@@ -1055,6 +1122,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       :focus="objectsHere.focus"
       :read-only="readonly"
       :said="listSaid"
+      :forming-label="formingLabel"
       @close="closeObjectsHere"
       @select="selectFromList"
       @menu="menuFromList"
@@ -1063,6 +1131,11 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       @commit="commitFromList"
       @open="toggleListGroup"
       @whole="toggleListWhole"
+      @forming="(dragged, target) => (listForming = dragged && target ? { dragged, target } : null)"
+      @drop="dropFromList"
+      @take-out="takeOutFromList"
+      @group="groupFromList"
+      @ungroup="(id) => void session.ungroup(id)"
     />
     <ContextMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y" :items="contextItems" :label="contextMenu.id ? t('Object menu') : t('Slide menu')" @close="closeContextMenu" />
     <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" :properties="pictureProperties" @close="styleMenu = null" @styles="((styleMenu = null), emit('styles'))" />
@@ -1181,6 +1254,9 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   z-index: 4;
   border: 2px dashed var(--iris); /* 5.9:1 on white (1.4.11) */
   pointer-events: none;
+}
+.listed.forming {
+  border: 2px dotted var(--iris);
 }
 .drawn {
   position: absolute;

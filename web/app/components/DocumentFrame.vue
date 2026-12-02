@@ -238,7 +238,11 @@ const noticeSaid = useNoticeSaid(() => state.notice)
     <slot name="overlay" />
 
     <!-- the toast is for the eyes; a screen reader is told by the region below it, which is always there (UX-88) -->
-    <div v-if="state.notice" class="toast" :class="state.notice.kind" aria-hidden="true" @click="state.notice = null">{{ state.notice.text }}</div>
+    <div v-if="state.notice" class="toast" :class="state.notice.kind" @click="state.notice = null">
+      <span aria-hidden="true">{{ state.notice.text }}</span>
+      <!-- what the notice offers (Undo, D1750): buttons a pointer reaches; the keyboard has its own way to each -->
+      <button v-for="action in state.notice.actions ?? []" :key="action.label" type="button" class="offer" @click.stop="(action.run(), (state.notice = null))">{{ action.label }}</button>
+    </div>
     <p class="sr-only" role="status" data-testid="notice-said">{{ noticeSaid }}</p>
 
     <div v-if="state.status === 'waiting'" class="gone" role="alertdialog" data-testid="waiting-for-an-editor">
@@ -315,6 +319,16 @@ const noticeSaid = useNoticeSaid(() => state.notice)
   box-shadow: var(--shadow);
   z-index: 50;
   cursor: pointer;
+}
+.toast .offer {
+  margin-left: 12px;
+  border: 0;
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
 }
 .toast.warning {
   background: var(--apricot);
