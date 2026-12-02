@@ -19,6 +19,13 @@ describe('where an object floats', () => {
   it('is never above the top of the layer', () => {
     expect(floatBox(layer, { left: 60, top: 30 }, { dy: -50 }, 20, 20).top).toBe(0)
   })
+  it('keeps the box that holds a turned object inside the column and below the layer’s top, as the wrap does (UX-51, D1704)', () => {
+    const column = { left: 50, top: 0, width: 600, height: 900 }
+    // 200 × 100 turned a quarter: 100 wide and 200 high about its centre, so its frame may reach 50 past the column
+    expect(floatBox(layer, { left: 600, top: 300 }, {}, 200, 100, column, 90).left).toBe(500 - 10)
+    // and its box starts 50 above its frame: the frame is 50 below the layer's top at least
+    expect(floatBox(layer, { left: 60, top: 30 }, {}, 200, 100, column, 90).top).toBe(50)
+  })
 })
 describe('the column objects may hang in', () => {
   it('is the box of the text without its padding', () => {

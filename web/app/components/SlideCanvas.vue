@@ -624,6 +624,7 @@ defineExpose({ describeSlide: () => void nameDialog.open(state.activeSlide), pas
             v-if="containerEditing === o.id && faceOf(o)"
             :text="faceOf(o)!.definition.source"
             :label="faceOf(o)!.label"
+            :turn="rotationOf(o)"
             @commit="commitContainer(o, $event)"
             @cancel="cancelContainer"
           />

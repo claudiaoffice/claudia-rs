@@ -136,6 +136,7 @@ export function paginate(items: readonly FlowItem[], geometry: PageGeometry): Fl
       inset,
       heights: lines.map((l) => l.advance ?? l.height),
       leads: lines.map((l) => l.lead ?? 0),
+      breaks: lines.map((l) => l.newPage === true),
       boxes: lines.map((l) => l.height),
       style: b.layout.style,
     }
@@ -147,6 +148,7 @@ export function paginate(items: readonly FlowItem[], geometry: PageGeometry): Fl
     let k = 0
     for (let l = from; l < g.heights.length; l++) {
       const bottom = l === g.heights.length - 1 ? g.inset.bottom : 0
+      if (l > from && g.breaks[l]) break // the rows beside objects start a new page here
       if (used + g.leads[l]! + g.boxes[l]! + bottom > box.h) break
       used += g.leads[l]! + g.heights[l]!
       k++
@@ -251,6 +253,11 @@ export function paginate(items: readonly FlowItem[], geometry: PageGeometry): Fl
     let from = 0
     let first = true
     while (from < n) {
+      if (g.breaks[from] && !empty()) {
+        // the objects left this line no room on this page (D1061): it starts the next one
+        newPage()
+        continue
+      }
       const gap = empty() ? 0 : first ? Math.max(prevAfter, g.style.spaceBefore) : 0
       const top = y + gap + (first ? g.inset.top : 0)
       const fit = fitting(i, from, top)
@@ -312,11 +319,15 @@ export function paginate(items: readonly FlowItem[], geometry: PageGeometry): Fl
   return pages
 }
 
-/** Where a character of a block ended up: page, the x of the character and the top of its line (page mpt). */
+/** Where a character of a block ended up: page, the x of the character, the top of its line and the top of its
+ *  letters (page mpt). */
 export interface Spot {
   page: number
   x: number
   top: number
+  /** where the letters of the line start, below its top by half the leading: the top of the character as a browser
+   *  measures it, where an object hangs (D1703) */
+  letters: number
   lineHeight: number
 }
 
@@ -348,7 +359,7 @@ export function locate(pages: readonly FlowPage[], blocks: readonly FlowItem[], 
         break
       }
     }
-    return { page: p.index, x: placed.x + x, top: placed.top, lineHeight: line.height }
+    return { page: p.index, x: placed.x + x, top: placed.top, letters: placed.top + line.baseline - layout.ascent, lineHeight: line.height }
   }
   return null
 }

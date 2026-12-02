@@ -11,7 +11,6 @@ import {
   PAPER_SIZES,
   sheetFontsNeeded,
   slideFontsNeeded,
-  utf8Decode,
   writePdf,
   type DisplayList,
   type Note,
@@ -27,16 +26,15 @@ import {
 } from '@claudia/layout'
 import type { PrintAssets } from './assets'
 import { copyOf, markOf, movedSince, type Mark } from './frozen'
-import { fromBase64, textDocument } from './document'
+import { printedContainers, printedImages, textDocument, type PrintedText } from './document'
 import { DEFAULT_PAGE, DEFAULT_PRINT, describe, LAYOUTS, MARGINS, mm, NO_MARGIN, SLIDE_PAPERS, TEXT_PAPERS, withLayout, withSlidePaper, type MarginChoice } from './setup'
-import type { PrintExtras, TextSession } from '../text-session'
+import type { TableInfo } from '../tables'
+import type { TextSession } from '../text-session'
 import type { SlideObject, SlideSession } from '../slide-session'
 import type { Session } from '../session'
 import { plotlyPictures } from './chart-picture'
 import { chartSizes, loadForPrint, setupOf, sheetDocument, type ChartPictures, type SheetRequest } from './sheet-document'
 import { entryWords, type ContentsEntry } from '../contents'
-import { pointer } from '../objects'
-import { pictureOf } from '../containers'
 import { readAs, type Shown } from '../references'
 import { CONTENTS, DEFAULT_SHEET_PRINT_DATA, describeSheets, layoutPrint, SCALES, scaleId, withScale, type Contents, type PrintedTabs, type SheetPrintData } from './sheet'
 
@@ -134,12 +132,25 @@ export function pdfOfPages(assets: PrintAssets, pages: PrintPages, images: Map<s
 const ONE_WAY = { layouts: [] as const, layout: () => null, setLayout: () => {} }
 
 // ------------------------------------------------------------------------------ composes
-/** A text (composes): its paragraphs flow over the pages; floating objects are fetched once for the preview. */
+/** A text (composes): its paragraphs flow over the pages, with the objects the session holds (D1701); the tables, with
+ * their totals, are fetched once for the preview. */
 export function textSource(session: TextSession): PrintSource {
   const state = session.state
-  let extras: PrintExtras | null = null
-  const live = () => ({ paragraphs: state.paragraphs, styles: Object.values(state.styles), lists: state.lists, schemes: state.schemes })
-  const frozen = shallowRef<{ mark: Mark; content: ReturnType<typeof live>; page: PageSetupData; language: string | null | undefined } | null>(null)
+  let tables: TableInfo[] = []
+  const live = (): PrintedText => ({
+    paragraphs: state.paragraphs,
+    styles: state.styles,
+    page: state.page,
+    language: state.language,
+    lists: state.lists,
+    schemes: state.schemes,
+    objects: state.objects,
+    shapes: state.shapes,
+    images: state.images,
+    containers: state.containers,
+  })
+  /** Once frozen (D1761): everything the pages are laid out from, with her own page and language. */
+  const frozen = shallowRef<{ mark: Mark; content: PrintedText; page: PageSetupData; language: string | null | undefined } | null>(null)
   const page = () => frozen.value?.page ?? state.page ?? DEFAULT_PAGE
   const language = () => (frozen.value ? frozen.value.language : state.language)
   return {
@@ -167,16 +178,15 @@ export function textSource(session: TextSession): PrintSource {
     thaw: () => void (frozen.value = null),
     async prepare() {
       try {
-        extras = await session.printExtras()
+        tables = await session.printTables()
       } catch {
-        extras = null // objects are not printed; the text is
+        tables = [] // the tables are not printed; the rest is
       }
     },
-    images: () => extras?.images ?? [],
+    images: () => Object.values(frozen.value?.content.images ?? state.images),
     async layOut(shared) {
       const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
-      const content = frozen.value?.content ?? live()
-      const doc = textDocument(content.paragraphs, content.styles, page(), extras, language(), { lists: content.lists, schemes: content.schemes })
+      const doc = textDocument({ ...(frozen.value?.content ?? live()), page: page(), language: language() }, tables)
       const [hyphenator] = await Promise.all([assets.hyphenator(doc.language), assets.ensure(fontsNeeded(doc, assets.resolver))])
       return layoutText(doc, assets.fonts, assets.resolver, { hyphenator })
     },
@@ -187,26 +197,22 @@ export function textSource(session: TextSession): PrintSource {
 }
 
 // ------------------------------------------------------------------------------ creates
-/** The objects of a slide as the layout library knows them (it prints a container, D390, as the picture
- * it shows, and leaves out one nothing has drawn yet). The words of a list
- * item or a numbered title carry their marker, and an agenda its lines (E9.31), so the pages draw what the slide does
- * (E9.21, E9.22). */
+/** The objects of a slide as the layout library knows them: as the server sent them (it reads what each points at,
+ * D1701). The words of a list item or a numbered title carry their marker, and an agenda its lines (E9.31), so the
+ * pages draw what the slide does (E9.21, E9.22). */
 function printable(
   objects: readonly SlideObject[],
-  markOf: (id: string) => { marker: string; indent: number } | null = () => null,
-  agendaOf: (id: string) => ContentsEntry[] | null = () => null,
-  shownOf: (id: string) => Shown[] | undefined = () => undefined,
-  pictureOf: (o: SlideObject) => string | null = () => null,
+  markOf: (id: string) => { marker: string; indent: number } | null,
+  agendaOf: (id: string) => ContentsEntry[] | null,
+  shownOf: (id: string) => Shown[] | undefined,
 ): LayoutSlideObject[] {
-  return objects.flatMap((o) => {
-    // the layout is told the outline and the picture, whatever kind of object points at them
-    const drawn = { ...o, shape: pointer(o, 'shape'), image: pictureOf(o) }
-    if (!o.paragraph) return [drawn as LayoutSlideObject]
+  return objects.map((o) => {
+    if (!o.paragraph) return o
     const mark = markOf(o.id)
     const entries = o.paragraph.generated ? agendaOf(o.id) : null
     const agenda = entries ? { lines: entries.map((e) => ({ words: entryWords(e), place: e.place })), leader: o.paragraph.generated!.leader } : null
     const text = o.paragraph.fields?.length ? readAs(o.paragraph.text, shownOf(o.id)) : o.paragraph.text // a reference: what it reads as
-    return [{ ...drawn, paragraph: { ...o.paragraph, text, ...(mark ? { mark } : {}), ...(agenda ? { agenda } : {}) } } as LayoutSlideObject]
+    return { ...o, paragraph: { ...o.paragraph, text, ...(mark ? { mark } : {}), ...(agenda ? { agenda } : {}) } }
   })
 }
 
@@ -214,11 +220,11 @@ function printable(
 export function slideDocument(session: SlideSession): SlideDocument {
   const state = session.state
   return {
-    slides: state.slides.map((s) => ({ id: s.id, objects: printable(session.slideObjects(s.id), (id) => session.markOf(id), (id) => session.agendaOf(id), (id) => state.referenced[id], (o) => pointer(o, 'image') ?? pictureOf(state.containers[pointer(o, 'container') ?? '']) ) })),
+    slides: state.slides.map((s) => ({ id: s.id, objects: printable(session.slideObjects(s.id), (id) => session.markOf(id), (id) => session.agendaOf(id), (id) => state.referenced[id]) })),
     styles: Object.values(state.styles).map((s) => ({ id: s.id, based_on: s.based_on, resolved: s.resolved })),
     shapes: Object.values(state.shapes),
-    // an SVG picture is drawn from its text (D914); the others from their bytes
-    images: Object.values(state.images).map((i) => ({ id: i.id, format: i.format, ...(i.format === 'svg' ? { svg: utf8Decode(fromBase64(i.data)) } : {}) })),
+    images: printedImages(Object.values(state.images)),
+    containers: printedContainers(state.containers),
     print: state.printSetup ?? DEFAULT_PRINT,
     language: state.language ?? null,
   }

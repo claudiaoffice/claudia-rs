@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  SINE_MILLIONTHS,
   canTurn,
   QUICK_TURNS,
   degreesText,
@@ -19,19 +18,8 @@ import {
 } from '~/lib/turning'
 
 // The integer arithmetic is the server's (`claudia_core.turning`, D910): the same numbers, so that the browser and the
-// server agree about what lies on the slide. The cases below are the ones `test_turning.py` checks, worked by hand.
-describe('the table of sines', () => {
-  it('has a value for every whole degree from 0 to 90', () => {
-    expect(SINE_MILLIONTHS).toHaveLength(91)
-    expect(SINE_MILLIONTHS[0]).toBe(0)
-    expect(SINE_MILLIONTHS[30]).toBe(500_000)
-    expect(SINE_MILLIONTHS[90]).toBe(1_000_000)
-  })
-  it('is the true sine to a millionth', () => {
-    SINE_MILLIONTHS.forEach((value, degrees) => expect(value).toBe(Math.round(Math.sin((degrees * Math.PI) / 180) * 1e6)))
-  })
-})
-
+// server agree about what lies on the slide. The table of sines is the layout library's, pinned to the server's there
+// (`layout/tests/turning.test.ts`, D1700). The cases below are the ones `test_turning.py` checks, worked by hand.
 describe('turnedExtent', () => {
   it('is the frame itself when upright', () => expect(turnedExtent(300, 100, 0)).toEqual({ w: 300, h: 100 }))
   it('swaps width and height for a quarter turn', () => {

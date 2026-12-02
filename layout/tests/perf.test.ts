@@ -1,11 +1,15 @@
 // Performance guards: generous limits, so a slow CI machine passes but an accidental quadratic step does not.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { layoutText, type TextObject } from '../src/apps/composes'
 import type { FontSet } from '../src/fonts/fontset'
 import type { FontResolver } from '../src/fonts/resolve'
 import { flowItems, paginate } from '../src/flow/paginate'
 import { contentBox, pageGeometry, paperById } from '../src/flow/paper'
 import { writePdf } from '../src/pdf/writer'
 import { blocks, sampleParagraphs } from './sample'
+import { here } from './helpers'
 import { world } from './world'
 import { hyphenatorFor } from './fonts'
 
@@ -32,5 +36,23 @@ describe('performance', () => {
     expect(pages.length).toBeGreaterThan(80)
     expect(t1 - t0).toBeLessThan(4000)
     expect(t2 - t1).toBeLessThan(6000)
+  })
+
+  it('places 40 objects the words give way to in a text of about 75 pages in a few seconds (D1703)', () => {
+    // each object is placed with the ones before it in place, so the text is settled once per object; the paragraphs
+    // no new object reaches are laid out once and kept
+    const styles = JSON.parse(readFileSync(join(here, 'composes-styles.json'), 'utf8'))
+    const paragraphs = sampleParagraphs(400).map((p, i) => ({ id: `b${i}`, style: 'body', text: p.text }))
+    const objects = Array.from({ length: 40 }, (_, k) => ({
+      id: `o${k}`, kind: 'text', w: 150, h: 90, style: 'plain-box', paragraph: null, ref: null, rotation: 30,
+      anchor: { kind: 'paragraph', holder: `b${k * 10}`, offset: 0, dx: (k % 3) * 120, dy: 0, wrap: k % 2 ? 'around' : 'above-below', gap: 8 },
+    })) as TextObject[]
+    const page = { paper: 'a4', width: 595276, height: 841890, orientation: 'portrait' as const, margins: [70866, 70866, 70866, 70866] as [number, number, number, number], page_numbers: false }
+    const t0 = performance.now()
+    const out = layoutText({ paragraphs, styles, page, language: 'de', objects }, fonts, resolver, { hyphenator: hyphenatorFor('de') })
+    const took = performance.now() - t0
+    console.log(`${out.list.pages.length} pages, 40 objects: ${Math.round(took)} ms`)
+    expect(out.list.pages.length).toBeGreaterThan(60)
+    expect(took).toBeLessThan(8000)
   })
 })
