@@ -7,6 +7,8 @@ import { here } from './helpers'
 
 export const LOCK = join(here, '..', '..', 'packages', 'claudia-fonts', 'src', 'claudia_fonts', 'starter.lock.json')
 export const CACHE = join(here, '..', '.fonts')
+/** The starter set as claudia-fonts ships it (D500). */
+export const BUILTIN = join(here, '..', '..', 'packages', 'claudia-fonts', 'src', 'claudia_fonts', 'builtin')
 
 export interface LockFile {
   name: string
@@ -14,10 +16,12 @@ export interface LockFile {
   sha256: string
   size: number
 }
+/** A file of the starter set: fetched from its URL, or (no URL) taken out of a release archive. */
+export type StarterFile = Omit<LockFile, 'url'> & { url?: string }
 export interface LockCollection {
   name: string
   folder: string
-  files: LockFile[]
+  files: StarterFile[]
 }
 export const lock = (): LockCollection[] => JSON.parse(readFileSync(LOCK, 'utf8')).collections
 
