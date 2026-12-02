@@ -167,8 +167,13 @@ watch(
   },
   { immediate: true },
 )
-const previewWidth = 368
+// The preview is as wide as the panel leaves it: a narrow window's panel is as wide as the window.
+const frame = ref<HTMLElement | null>(null)
+const previewWidth = ref(366)
 const previewHeight = 190
+const sized = new ResizeObserver(([entry]) => {
+  if (entry && entry.contentRect.width > 0) previewWidth.value = Math.round(entry.contentRect.width)
+})
 
 // ---------------------------------------------------------------------------------------------------------- inserting
 const busy = ref(false)
@@ -192,6 +197,7 @@ function onKey(event: KeyboardEvent) {
 }
 
 onMounted(async () => {
+  if (frame.value) sized.observe(frame.value)
   void nextTick(() => {
     refit()
     firstField.value?.focus()
@@ -202,7 +208,10 @@ onMounted(async () => {
   if (all[0]) chooseKind(all[0].id)
   await autofillTitles()
 })
-onBeforeUnmount(() => preview.stop())
+onBeforeUnmount(() => {
+  preview.stop()
+  sized.disconnect()
+})
 
 defineExpose({
   /** whether the person changed anything: then another panel leaves this one open */
@@ -221,7 +230,7 @@ defineExpose({
 
     <form class="form" @submit.prevent="submit" @input="changed = true">
       <div class="body">
-        <div class="preview" role="img" :aria-label="t('Preview of the chart')" data-testid="chart-preview" :data-shows="shown.what">
+        <div ref="frame" class="preview" role="img" :aria-label="t('Preview of the chart')" data-testid="chart-preview" :data-shows="shown.what">
           <ChartView v-if="'figure' in shown" :session="figures" chart-id="draft" :width="previewWidth" :height="previewHeight" />
           <span v-if="shown.what === 'sample'" class="badge">{{ t('Sample data') }}</span>
         </div>
@@ -334,6 +343,16 @@ header h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
+}
+.icon {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  padding: 6px;
+  border-radius: 6px;
+  cursor: pointer;
 }
 .form {
   display: flex;
