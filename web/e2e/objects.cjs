@@ -187,8 +187,8 @@ async function insertChart(page) {
   await page.keyboard.press('Shift+ArrowDown')
   await page.keyboard.press('Shift+ArrowDown')
   await menu(page, 'Insert', 'Chart…')
-  await page.check('.modal input[value=sheet]')
-  await page.click('.modal button[type=submit]')
+  await page.check('.chart-panel input[value=sheet]')
+  await page.click('.chart-panel button[type=submit]:enabled')
 }
 async function insertContainer(page) {
   await page.click('.menus .title:text-is("Insert")')

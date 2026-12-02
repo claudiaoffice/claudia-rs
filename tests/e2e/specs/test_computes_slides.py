@@ -135,20 +135,20 @@ def _second_sheet(world: World, name: str) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ Insert ▸ Chart…
-def open_chart_dialog(person: Person, cells: str) -> None:
+def open_chart_panel(person: Person, cells: str) -> None:
     go_to(person, cells)
     person.menu("Insert", "Chart…")
-    person.page.wait_for_selector(".modal >> text=Show as")
+    person.page.wait_for_selector(".chart-panel >> text=Show as")
 
 
 @when("I select A1:B4 and choose Insert ▸ Chart…")
 def _choose_chart(world: World) -> None:
-    open_chart_dialog(world.ann, "A1:B4")
+    open_chart_panel(world.ann, "A1:B4")
 
 
-@then(parsers.parse('the dialog offers to show the chart as "{first}" or as "{second}"'))
+@then(parsers.parse('the panel offers to show the chart as "{first}" or as "{second}"'))
 def _shown_as(world: World, first: str, second: str) -> None:
-    show_as = world.ann.page.locator(".modal fieldset", has_text="Show as")
+    show_as = world.ann.page.locator(".chart-panel fieldset", has_text="Show as")
     assert [t.strip() for t in show_as.locator("label").all_inner_texts()] == [first, second]
 
 
@@ -165,13 +165,13 @@ def _name_field(world: World) -> None:
 
 
 def insert_chart(person: Person, name: str, how: str) -> None:
-    open_chart_dialog(person, "A1:B4")
-    dialog = person.page.locator(".modal")
+    open_chart_panel(person, "A1:B4")
+    dialog = person.page.locator(".chart-panel")
     choice = {"as a slide": "A slide", "as a floating object on the sheet": "A floating object on the sheet"}
     dialog.get_by_role("radio", name=choice[how]).check()
     dialog.get_by_label("Name of the chart").fill(name)
-    dialog.locator("button[type=submit]").click()
-    person.page.wait_for_selector(".modal >> text=Show as", state="detached")
+    dialog.locator("button[type=submit]:enabled").click()
+    person.page.wait_for_selector(".chart-panel >> text=Show as", state="detached")
 
 
 INSERTED_AS = r'"(?P<name>[^"]+)" of A1:B4 (?P<how>as a slide|as a floating object on the sheet)'
