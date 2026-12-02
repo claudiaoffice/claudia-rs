@@ -15,8 +15,8 @@ import type { Shown } from './references'
 import { isOnSlide, SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
 import type { CssEdit } from './style-css'
 import { type Axis, lineSize } from './line-sizes'
-import type { ChartDraft, ChartFigure, ChartFigures, ChartSpec } from './charts'
-import { rangeTouchedBy } from './charts'
+import type { ChartDraft, ChartFigure, ChartFigures, ChartKind, ChartSpec } from './charts'
+import { chartTouchedBy, readsAName } from './charts'
 import type { NameDraft, NameInfo, NameRegion } from './names'
 import type { PivotDefinition, PivotInfo, PivotLabels } from './pivots'
 import type { OutcomeTable } from './outcomes'
@@ -101,6 +101,8 @@ export interface State extends BaseState {
   /** Same as `rowHeights`, for column widths away from `DEFAULT_COL_WIDTH`. */
   colWidths: Record<string, Map<number, number>>
   generation: number
+  /** goes up whenever cells may have changed, loaded here or not: what a chart's preview asks again on (D1863) */
+  contentChanges: number
   objects: Record<string, WorkbookObject>
   charts: Record<string, ChartSpec> // chart definitions this document knows, by id (E6.6)
   /** The workbook's names: named ranges, tables and the results of `SQL()` cells (E6.5), as `names` sends them. */
@@ -219,6 +221,7 @@ export class Session extends BaseSession<State> implements SlideHost {
       rowHeights: {},
       colWidths: {},
       generation: 0,
+      contentChanges: 0,
       charts: {},
       names: [],
       pivots: [],
@@ -447,7 +450,7 @@ export class Session extends BaseSession<State> implements SlideHost {
   private async reloadNames() {
     const answer = await this.need().request<{ names: NameInfo[] }>('names')
     this.state.names = answer.names
-    for (const spec of Object.values(this.state.charts)) if (spec.source !== undefined) delete this.state.figures[spec.id]
+    for (const spec of Object.values(this.state.charts)) if (readsAName(spec)) delete this.state.figures[spec.id]
   }
 
   private pivotsAsked = false
@@ -603,10 +606,9 @@ export class Session extends BaseSession<State> implements SlideHost {
         // A changed cell may feed a chart's figure even on another sheet's screen (a slide, say), so
         // every cached figure is checked, not only those for the active sheet.
         const positions = data.positions as [number, number][]
+        s.contentChanges++
         for (const spec of Object.values(s.charts)) {
-          // A chart that reads a name follows whatever the name is on, which may be a query result that moves: any
-          // change of cells may touch it, so it is asked for again.
-          if (spec.id in s.figures && (spec.range ? rangeTouchedBy(spec.range, data.sheet, positions) : true)) delete s.figures[spec.id]
+          if (spec.id in s.figures && chartTouchedBy(spec, data.sheet, positions)) delete s.figures[spec.id]
         }
         return true
       }
@@ -619,6 +621,7 @@ export class Session extends BaseSession<State> implements SlideHost {
           else this.growSheet(data.sheet, 0, held + data.count)
         }
         this.forgetCells(data.sheet)
+        s.contentChanges++
         this.refollow()
         if (s.pivots.length) this.track(this.reloadPivots())
         return true
@@ -833,6 +836,28 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.addContainerAt(type, { sheet: this.state.activeSheet, row: anchor.row, col: anchor.col }, { w: anchor.w, h: anchor.h }, undefined, true)
   }
 
+  private kindsAsked: Promise<ChartKind[]> | null = null
+
+  /** The catalogue of chart kinds (D1860), asked for once; none from a server that has no catalogue. */
+  chartKinds(): Promise<ChartKind[]> {
+    return (this.kindsAsked ??= this.need()
+      .request<ChartKind[]>('chart_kinds')
+      .catch(() => {
+        this.kindsAsked = null
+        return []
+      }))
+  }
+
+  /** The figure a draft would have as a chart (D1863), or why it cannot be one. */
+  async previewFigure(draft: ChartDraft): Promise<{ figure: ChartFigure } | { problem: string }> {
+    try {
+      const answer = await this.need().request<{ figure: ChartFigure }>('preview_figure', { draft })
+      return { figure: answer.figure }
+    } catch (error) {
+      return { problem: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
   /** Make a chart with a definition of its own, in one step of the history (E6.31, D1475): as a new slide right after
    * the tab shown (`slide`), on the slide shown (`on_slide`) or floating on the sheet shown at `anchor` (`sheet`). The
    * chart is called `name`, or the next free "Chart n"; a new slide is the next free "Slide n". What was made, or
@@ -841,7 +866,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     const s = this.state
     const place =
       showAs === 'slide' ? { after: s.activeSlide || s.activeSheet } : showAs === 'on_slide' ? { slide: s.activeSlide } : { sheet: s.activeSheet, ...anchor }
-    const done = await this.write('insert_chart', { definition: { kind: 'bar', ...draft }, show_as: showAs, place, name })
+    const done = await this.write('insert_chart', { definition: draft, show_as: showAs, place, name })
     return done === false ? null : { object: done.object as string, slide: (done.slide as string | null) ?? null }
   }
 
@@ -854,7 +879,7 @@ export class Session extends BaseSession<State> implements SlideHost {
 
   /** Redefine a chart in place: what a chart already showing `id` updates to. */
   async updateChart(id: string, draft: ChartDraft): Promise<boolean> {
-    return this.changed('update_chart', { id, definition: { kind: 'bar', ...draft } })
+    return this.changed('update_chart', { id, definition: draft })
   }
 
   /** Let a chart definition go. Refused (returns `false`) while a chart still shows it. */

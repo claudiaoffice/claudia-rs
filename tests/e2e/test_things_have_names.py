@@ -19,6 +19,8 @@ from collections.abc import Iterator
 import pytest
 from live import Live, Session, server
 
+from claudia_computes.testing import chart_definition
+
 
 def tiny_png() -> str:
     """A 2×1 PNG, base64: the smallest picture every app accepts."""
@@ -141,7 +143,7 @@ def test_everything_added_to_a_workbook_has_a_name(live: Live) -> None:
         sheet = session.ok("sheets")[0]["id"]
         session.ok("set_cells", sheet=sheet, cells=[{"row": r, "col": 0, "input": str(r + 1)} for r in range(3)])
         costs = session.ok("add_sheet", name="Costs")["sheet"]
-        definition = {"kind": "bar", "range": cells(sheet, 3), "series_in": "columns"}
+        definition = chart_definition(range=cells(sheet, 3), series_in="columns")
         floating = {"sheet": sheet, "row": 4, "col": 2, "w": 200, "h": 120}
         as_slide = session.ok(
             "insert_chart", definition=definition, show_as="slide", place={"after": sheet}, name="Sales chart"

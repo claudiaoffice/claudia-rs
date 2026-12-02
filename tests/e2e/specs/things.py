@@ -111,8 +111,8 @@ def insert_chart(person: Person) -> None:
     page.keyboard.press("Shift+ArrowDown")
     page.keyboard.press("Shift+ArrowDown")
     person.menu("Insert", "Chart…")
-    page.check(".modal input[value=sheet]")
-    page.click(".modal button[type=submit]")
+    page.check(".chart-panel input[value=sheet]")
+    page.click(".chart-panel button[type=submit]:enabled")
     page.wait_for_selector(f"{OBJECTS['computes']} .js-plotly-plot .main-svg", state="attached")  # drawn: it is there
 
 
