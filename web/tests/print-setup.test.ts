@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PAGE, MARGINS, describe as describePage, marginPreset, mm, paperLabel, withCustomSize, withPaper } from '~/lib/print/setup'
-import { fromBase64, textDocument } from '~/lib/print/document'
+import { fromBase64, textDocument, type PrintedText } from '~/lib/print/document'
 import { pageSvg } from '~/lib/print/paint'
 
 describe('the print bar (D904, D906)', () => {
@@ -22,17 +22,56 @@ describe('the print bar (D904, D906)', () => {
   })
 })
 
+/** A text session's state as printing reads it: nothing in it but what a test gives. */
+const text = (over: Partial<PrintedText> = {}): PrintedText => ({
+  paragraphs: [],
+  styles: {},
+  page: DEFAULT_PAGE,
+  language: null,
+  lists: [],
+  schemes: [],
+  objects: {},
+  shapes: {},
+  images: {},
+  containers: {},
+  ...over,
+})
+const asset = (id: string, format: string, data: string) => ({ id, format, data, width: 10, height: 10, animated: false, first_frame: null })
+
 describe('from a session to the layout library', () => {
-  it('passes paragraphs, resolved styles and objects through', () => {
+  it('passes paragraphs, resolved styles and pictures through', () => {
     const doc = textDocument(
-      [{ id: 'b1', style: 'body', text: 'Hallo', runs: [] }],
-      [{ id: 'body', name: 'Body', purpose: '', based_on: null, css: {}, computed: {}, resolved: { 'font-size': '12pt' }, to_name: false, kind: 'paragraph' }],
-      DEFAULT_PAGE,
-      { objects: [], shapes: [], images: [{ id: 'i1', format: 'png', data: 'AA==' }] },
-      'de',
+      text({
+        paragraphs: [{ id: 'b1', style: 'body', text: 'Hallo', runs: [] }],
+        styles: { body: { id: 'body', name: 'Body', purpose: '', based_on: null, css: {}, computed: {}, resolved: { 'font-size': '12pt' }, to_name: false, kind: 'paragraph' } },
+        images: { i1: asset('i1', 'png', 'AA==') },
+        language: 'de',
+      }),
     )
     expect(doc).toMatchObject({ paragraphs: [{ id: 'b1', style: 'body', text: 'Hallo' }], styles: [{ id: 'body', resolved: { 'font-size': '12pt' } }], images: [{ id: 'i1', format: 'png' }], language: 'de' })
     expect([...fromBase64('aGk=')]).toEqual([104, 105])
+  })
+  it('passes the objects the session holds as the server sent them, with what they point at (CODE-115, CODE-117, D1701)', () => {
+    const body = { w: 100, h: 60, style: 'plain-shape', paragraph: null, imported: null, rotation: 30, snap: false, description: '', decorative: false }
+    const anchor = { kind: 'paragraph' as const, holder: 'b1', offset: 0, wrap: 'around' as const }
+    const shape = { ...body, id: 'o1', kind: 'shape' as const, ref: 'rect', anchor }
+    const formula = { ...body, id: 'o2', kind: 'container' as const, ref: 'c1', anchor }
+    const outline = { format: 1, id: 'rect', name: 'Rectangle', path: 'M0 0H100V100H0Z', aspect: null, text_area: { x: 0, y: 0, w: 100, h: 100 } }
+    const definition = { format: 1, id: 'c1', type: 'latex', source: 'x^2', params: {}, image: 'drawn', renderer: 'xelatex' }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+    const doc = textDocument(
+      text({
+        paragraphs: [{ id: 'b1', style: 'body', text: 'Hallo', runs: [] }],
+        objects: { o1: shape, o2: formula },
+        shapes: { rect: outline },
+        images: { drawn: asset('drawn', 'svg', btoa(svg)) },
+        containers: { c1: definition },
+      }),
+    )
+    expect(doc.objects).toEqual([shape, formula])
+    expect(doc.shapes).toEqual([outline])
+    expect(doc.images).toEqual([{ id: 'drawn', format: 'svg', svg }])
+    expect(doc.containers).toEqual([{ id: 'c1', image: 'drawn' }])
   })
   it('passes the tables the text shows with their totals, for the layout to set in the flow (E9.32)', () => {
     const table = {
@@ -40,23 +79,20 @@ describe('from a session to the layout library', () => {
       entries: [['r1', 'c1', { style: '', text: 'kg' }], ['r2', 'c1', { style: '', text: '4' }]] as [string, string, { style: string; text: string }][],
       merges: [], header_rows: 1, banded: false, look: 'rules', placement: 'flow' as const, width: null, next_row: 2, next_col: 1, used_by: ['o1'], totals: { c1: '4' },
     }
-    const object = { id: 'o1', kind: 'table' as const, w: 480, h: 48, style: 'plain-box', paragraph: null, shape: null, image: null, rotation: 0, ref: 't1', anchor: { kind: 'paragraph' as const, holder: 'b1', offset: 0 } }
-    const doc = textDocument([{ id: 'b1', style: 'body', text: 'Hallo', runs: [] }], [], DEFAULT_PAGE, { objects: [object], shapes: [], images: [], tables: [table] }, 'de')
+    const doc = textDocument(text({ paragraphs: [{ id: 'b1', style: 'body', text: 'Hallo', runs: [] }] }), [table])
     expect(doc.tables).toEqual([{ ...table, total_label: 'Total' }]) // the word the view shows in the total row
-    expect(doc.objects).toEqual([object])
-    expect(textDocument([], [], DEFAULT_PAGE, null).tables).toEqual([])
+    expect(textDocument(text()).tables).toEqual([])
   })
   it('passes the list items with the markers the server counted, and the lists and schemes they are drawn by (E9.21)', () => {
     const doc = textDocument(
-      [
-        { id: 'b1', style: 'body', text: 'eins', runs: [], item: { list: 'l1', level: 0 }, label: { marker: '1.', path: [1] } },
-        { id: 'b2', style: 'body', text: 'kein Punkt', runs: [] },
-      ],
-      [],
-      DEFAULT_PAGE,
-      null,
-      'de',
-      { lists: [{ id: 'l1', scheme: 'numbers', start: 1, name: null }], schemes: [{ id: 'numbers', name: 'Numbers', kind: 'number', indent: 2, gap: 0.5 }] },
+      text({
+        paragraphs: [
+          { id: 'b1', style: 'body', text: 'eins', runs: [], item: { list: 'l1', level: 0 }, label: { marker: '1.', path: [1] } },
+          { id: 'b2', style: 'body', text: 'kein Punkt', runs: [] },
+        ],
+        lists: [{ id: 'l1', scheme: 'numbers', start: 1, name: null }],
+        schemes: [{ id: 'numbers', name: 'Numbers', kind: 'number', indent: 2, gap: 0.5 }],
+      }),
     )
     expect(doc.paragraphs).toEqual([
       { id: 'b1', style: 'body', text: 'eins', item: { list: 'l1', level: 0 }, label: { marker: '1.' } },
@@ -69,13 +105,12 @@ describe('from a session to the layout library', () => {
     const toc = { kind: 'toc' as const, first: 1, last: 2, numbers: true, places: true, leader: 'dots' as const }
     const entry = (target: string, number: string | null, text: string, level: number) => ({ target, level, number, text, style: `contents-${level}`, place: null })
     const doc = textDocument(
-      [
-        { id: 'toc', style: 'body', text: '', runs: [], generated: toc, entries: [entry('h1', '1', 'Why', 1), entry('h2', '1.1', 'Schools', 2)] },
-        { id: 'empty', style: 'body', text: '', runs: [], generated: { ...toc, places: false, leader: 'none' as const } },
-      ],
-      [],
-      DEFAULT_PAGE,
-      null,
+      text({
+        paragraphs: [
+          { id: 'toc', style: 'body', text: '', runs: [], generated: toc, entries: [entry('h1', '1', 'Why', 1), entry('h2', '1.1', 'Schools', 2)] },
+          { id: 'empty', style: 'body', text: '', runs: [], generated: { ...toc, places: false, leader: 'none' as const } },
+        ],
+      }),
     )
     expect(doc.paragraphs).toEqual([
       { id: 'toc', style: 'body', text: '', contents: { entries: [{ target: 'h1', words: '1 Why', style: 'contents-1' }, { target: 'h2', words: '1.1 Schools', style: 'contents-2' }], places: true, leader: 'dots' } },
@@ -85,25 +120,24 @@ describe('from a session to the layout library', () => {
   it('prints a reference as what it reads as, and leaves a page reference for the layout to fill in (steps H, I)', () => {
     const F = '\ufffc'
     const doc = textDocument(
-      [
-        {
-          id: 'b1',
-          style: 'body',
-          text: `see ${F} on page ${F}.`,
-          runs: [],
-          fields: [{ kind: 'ref', target: 'h', show: 'number' }, { kind: 'ref', target: 'h', show: 'page' }],
-          shown: [{ text: '2.1', state: 'ok' }, { text: '', state: 'page' }],
-        },
-      ],
-      [],
-      DEFAULT_PAGE,
-      null,
+      text({
+        paragraphs: [
+          {
+            id: 'b1',
+            style: 'body',
+            text: `see ${F} on page ${F}.`,
+            runs: [],
+            fields: [{ kind: 'ref', target: 'h', show: 'number' }, { kind: 'ref', target: 'h', show: 'page' }],
+            shown: [{ text: '2.1', state: 'ok' }, { text: '', state: 'page' }],
+          },
+        ],
+      }),
     )
     expect(doc.paragraphs[0]).toMatchObject({ text: 'see 2.1 on page .', pageRefs: [{ at: 16, target: 'h' }] })
   })
   it('passes the heading level the server gave each style, so the layout keeps headings with their text (E9.22)', () => {
     const style = (id: string, heading?: number | null) => ({ id, name: id, purpose: '', based_on: null, css: {}, computed: {}, resolved: {}, to_name: false, kind: 'paragraph', heading })
-    const doc = textDocument([], [style('chapter', 1), style('body', null), style('old')], DEFAULT_PAGE, null)
+    const doc = textDocument(text({ styles: { chapter: style('chapter', 1), body: style('body', null), old: style('old') } }))
     expect(doc.styles.map((s) => s.heading)).toEqual([1, null, null])
   })
 })

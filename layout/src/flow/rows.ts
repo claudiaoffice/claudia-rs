@@ -66,6 +66,7 @@ export class Rows implements SlotSource {
 
   private nextRow(): void {
     const { lineHeight: h, pageHeight, column, minWidth } = this.init
+    let newPage = false
     for (;;) {
       const objects = this.init.exclusions(this.page)
       const top = firstRowAt(this.y, h, column, objects, minWidth)
@@ -73,6 +74,7 @@ export class Rows implements SlotSource {
       if (top + h > pageHeight && top > 0) {
         this.page++
         this.y = 0
+        newPage = true
         continue
       }
       const free = slotsAt(top, h, column, objects, minWidth)
@@ -81,7 +83,7 @@ export class Rows implements SlotSource {
       const at = { page: this.page, y: top }
       if (free.length === 0) free.push({ x: column.left, w: column.right - column.left }) // a column narrower than minWidth
       free.forEach((s, i) => {
-        this.slots.push({ x: s.x, w: s.w, row, lead: i === 0 ? lead : 0 })
+        this.slots.push({ x: s.x, w: s.w, row, lead: i === 0 ? lead : 0, ...(newPage && i === 0 ? { newPage } : {}) })
         this.places.push(at)
       })
       this.y = top + h
