@@ -508,3 +508,14 @@ describe('tags to floating objects', () => {
     expect(session.nameOf('o1')).toBe('Badge')
   })
 })
+
+describe('exporting to another office format', () => {
+  it('sends the words typed before the export first, so the file has them (CODE-150)', async () => {
+    const { session, link } = await opened('')
+    link.handlers.export_office = () => ({ format: 'docx', content_type: 'x', data: '', losses: [], revision: 'main:9' })
+    for (const c of 'last') session.type(c) // the word has not ended: it is still held back
+    await session.exportOffice('docx')
+    expect(link.methods().filter((m) => m === 'replace_text' || m === 'export_office')).toEqual(['replace_text', 'export_office'])
+    expect(link.sent('replace_text')[0]).toMatchObject({ text: 'last' })
+  })
+})

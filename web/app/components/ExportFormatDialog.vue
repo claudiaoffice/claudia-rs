@@ -36,6 +36,8 @@ const withHistory = ref(false)
 /** The question "Save without protection?", asked once before the unencrypted file is made. */
 const confirming = ref(false)
 const busy = ref(false)
+/** The server is making the file (E3.17): it takes as long as it takes, and is saved even if the dialog is closed. */
+const making = ref(false)
 const done = ref(false)
 /** Where a desktop window saved it (D501): the person chose it, and sees it again here. */
 const savedTo = ref('')
@@ -80,6 +82,7 @@ async function exportNow() {
     if (format.local) {
       finished(await downloadText(`${props.session.state.doc}.${format.value}`, format.local(), format.mimeType))
     } else {
+      making.value = true
       const result = await props.session.exportOffice(format.value, { descriptionComments: offerComments.value && comments.value })
       if (result === false) return
       finished(await downloadBase64(`${props.session.state.doc}.${format.value}`, result.content_type, result.data))
@@ -89,6 +92,7 @@ async function exportNow() {
     problem.value = t('The file could not be saved: {reason}', { reason: (e as Error).message })
   } finally {
     busy.value = false
+    making.value = false
   }
 }
 </script>
@@ -129,6 +133,7 @@ async function exportNow() {
     </div>
     <!-- always on the page, so that a screen reader says what comes into it (BITV 4.1.3) -->
     <div role="status" data-testid="export-result">
+      <p v-if="making" class="hint" data-testid="export-making">{{ t('The file is being made. It will be saved when it is ready, even if you close this window.') }}</p>
       <template v-if="done">
         <p v-if="savedTo" class="lead" data-testid="export-saved-to">{{ t('Saved as {path}.', { path: savedTo }) }}</p>
         <p v-else class="lead">{{ t('Exported.') }}</p>
