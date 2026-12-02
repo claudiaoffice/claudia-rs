@@ -97,7 +97,7 @@ def _background(world):
     world.people["Ann"] = ann
     world.me = world.actor = ann
     ann.create()
-    add_style(ann, "footer", "Footer", font="'Hausschrift Sans', sans-serif")
+    add_style(ann, "Footer", font="'Hausschrift Sans', sans-serif")
 
 
 @given(parsers.parse('I am an editor of "{name}"'))
@@ -333,7 +333,7 @@ def _ben_sees(world, status):
 @given('the document "report" asks for Calibri, which Studio server does not have')
 def _asks_for_calibri(world):
     assert CALIBRI not in families(world)
-    add_style(world.ann, "table-text", "Table text", font="Calibri, sans-serif")
+    add_style(world.ann, "Table text", font="Calibri, sans-serif")
 
 
 @when("I press Add font… on Calibri and choose calibri.ttf as Windows has it")
