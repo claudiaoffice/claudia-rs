@@ -3,17 +3,18 @@ D1803, D1804, D1805): the switch, the space got fonts take and its limit, a got 
 collection for real. ``test_fonts_get_settings.py`` binds them one scenario at a time.
 
 "Studio server" is a server of every app with only the fonts that ship with Claudia, so that Lato, Lora, Liberation
-Serif and Calibri are not on it (Calibri and Liberation Serif are drawn in Carlito and Tinos). Nothing reaches the
-internet: a font "got from Google Fonts" is made here and added the way a Get adds it, with
-``add_collection(..., got=True)`` in the server's folder of added collections. The server reads its fonts again after
-a change made through its settings, so the step then adds and removes a scratch collection there; the real Get (d2)
-reads them again itself.
+Serif and Calibri are not on it (Calibri and Liberation Serif are drawn in Carlito and Tinos). Its font sources are
+the test's (``studio_server_running``); nothing reaches the internet. For the settings page a font "got from Google
+Fonts" is made here and added the way a Get adds it, with ``add_collection(..., got=True)`` in the server's folder of
+added collections, which the server reads again after a scratch collection is added and removed through its settings.
+The Get itself is ``fonts_get_steps.py``'s.
 """
 
 from __future__ import annotations
 
 import contextlib
 import itertools
+import json
 import os
 import re
 import tempfile
@@ -28,7 +29,7 @@ from playwright.sync_api import expect
 from pytest_bdd import given, parsers, then, when
 
 from claudia_fonts import Catalogue, add_collection
-from claudia_fonts.testing import make_font
+from claudia_fonts.testing import make_font, write_font_sources
 
 FONTS_DIALOG = '.modal[aria-label="Fonts in this document"]'
 SWITCH = "Get open fonts when a document asks for them"
@@ -40,13 +41,24 @@ CHANGED_WITHIN = 30_000
 _documents = itertools.count(1)
 
 
+#: What makes a server's font sources the test's (``tests/e2e/font_sources/sitecustomize.py``).
+FONT_SOURCES = Path(__file__).resolve().parent.parent / "font_sources"
+
+
 @contextlib.contextmanager
 def studio_server_running() -> Iterator[FontsServer]:
-    """Studio server, with an administrator and only the fonts shipped with Claudia, while the ``with`` lasts."""
+    """Studio server, with an administrator and only the fonts shipped with Claudia, while the ``with`` lasts. Its font
+    sources are the test's: Google Fonts has Lato and Lora, the Liberation fonts Liberation Serif, and their files lie
+    in ``<folder>/font-sources``, from where the server's downloads are answered."""
     with tempfile.TemporaryDirectory(prefix="claudia-fonts-get-") as folder:
         root = Path(folder)
         put_administrators(root / "state")
-        with server(root, "--web", str(BUILT)) as running:
+        sources = root / "font-sources"
+        (sources / "sources.lock.json").parent.mkdir()
+        (sources / "sources.lock.json").write_text(json.dumps(write_font_sources(sources)), encoding="utf-8")
+        path = os.pathsep.join(p for p in (str(FONT_SOURCES), os.environ.get("PYTHONPATH", "")) if p)
+        env = {"PYTHONPATH": path, "CLAUDIA_E2E_FONT_SOURCES": str(sources)}
+        with server(root, "--web", str(BUILT), env=env) as running:
             yield FontsServer(root, running.url)
 
 
@@ -236,12 +248,17 @@ def _remove_it(world):
 # -------------------------------------------------------------------------------------------------------------- thens
 @then('an editor of "report" who opens Fonts… sees no Get and no "Get all"')
 def _no_get(world):
-    """The switch is off on the server, and Fonts… has no button that gets a font. The Get buttons themselves are
-    d2's: until they exist this holds trivially, after that it is what hides them (their names start with "Get")."""
+    """The switch is off on the server, and Fonts… has no button that gets a font (their names start with "Get"). Then,
+    as a control, the switch on again: the same look finds the three Get buttons and Get all."""
     assert studio(world).admin("GET", "/api/admin/fonts", b"")["getting"]["on"] is False
     dialog = open_fonts_dialog(world.ann)
     expect(dialog.locator(f'tr[data-font="{ASKED_FOR[0]}"]')).to_be_visible()
-    expect(dialog.get_by_role("button", name=re.compile(r"^Get\b"))).to_have_count(0)
+    gets = dialog.get_by_role("button", name=re.compile(r"^Get\b"))
+    expect(gets).to_have_count(0)
+    studio(world).admin("PATCH", "/api/admin/fonts/getting", {"on": True})
+    dialog.locator('.buttons .btn:text-is("Close")').click()
+    dialog = open_fonts_dialog(world.ann)
+    expect(dialog.get_by_role("button", name=re.compile(r"^Get\b"))).to_have_count(4)
 
 
 @then("it says how much fonts got from font sources take, of 2 GB")
@@ -303,10 +320,12 @@ def _lato_gone(world):
 
 @then('"report" shows Lato missing, with Get')
 def _report_missing(world):
-    """Missing again, in the document's own Fonts…; the Get on its row is d2's, which adds its check here."""
+    """Missing again, in the document's own Fonts…, and Get on its row again (D1804)."""
     dialog = open_fonts_dialog(world.ann)
-    status = dialog.locator('tr[data-font="Lato"] [data-testid=font-status]')
+    row = dialog.locator('tr[data-font="Lato"]')
+    status = row.locator("[data-testid=font-status]")
     eventually(lambda: _assert(status.inner_text().strip() == "✗ Missing"), page=world.ann.page)
+    expect(row.get_by_role("button", name="Get Lato from Google Fonts")).to_be_visible()
 
 
 def _assert(condition: bool) -> None:
