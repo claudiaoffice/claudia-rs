@@ -22,8 +22,8 @@ const page: FontsPage = {
   format: 1,
   counts: { families: 3, files: 6, collections: 2, not_usable: 2 },
   collections: [
-    { id: 'shipped', name: 'Shipped with Claudia', origin: 'shipped', editable: false, licence: 'OFL-1.1', may_go: 'anywhere', families: ['Arimo', 'Inter'], files: 4, problems: 0, added_by: '', added: '', source: '' },
-    { id: 'city', name: 'City house fonts', origin: 'added', editable: true, licence: 'Contract', may_go: 'this-server', families: ['Hausschrift Sans'], files: 2, problems: 1, added_by: 'anna', added: '2026-11-15', source: '' },
+    { id: 'shipped', name: 'Shipped with Claudia', origin: 'shipped', editable: false, licence: 'OFL-1.1', may_go: 'anywhere', families: ['Arimo', 'Inter'], files: 4, problems: 0, added_by: '', added: '', source: '', version: '', got: false },
+    { id: 'city', name: 'City house fonts', origin: 'added', editable: true, licence: 'Contract', may_go: 'this-server', families: ['Hausschrift Sans'], files: 2, problems: 1, added_by: 'anna', added: '2026-11-15', source: '', version: '', got: false },
   ],
   families: [
     { family: 'Arimo', styles: [{ style: 'Regular', weight: 400, italic: false, sha256: 'a', outlines: 'truetype', variable: false }], collection: 'Shipped with Claudia', collection_id: 'shipped', may_go: 'anywhere', stands_in_for: ['Arial', 'Helvetica'], problems: [] },
@@ -49,6 +49,7 @@ const page: FontsPage = {
   access_secret_set: true,
   can_add: true,
   limits: { files: 64, bytes: 128 * 1024 * 1024 },
+  getting: { on: true, limit: 2 * 1024 * 1024 * 1024, used: 0 },
 }
 
 describe('the families table', () => {
