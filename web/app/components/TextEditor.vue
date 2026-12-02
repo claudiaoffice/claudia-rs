@@ -701,6 +701,8 @@ const hung = computed<Hung[]>(() => {
 /** The paragraph each object's room is put in, as last measured (D1705); until then the one it hangs from. */
 const wrapHosts = shallowRef<Record<string, string>>({})
 const wrapSlots = (paragraph: string) => hung.value.filter((h) => (wrapHosts.value[h.id] ?? h.paragraph) === paragraph).map((h) => h.id)
+/** The paragraph an object hangs from, which its room need not be put in (D1705). */
+const hangsFrom = (id: string) => hung.value.find((h) => h.id === id)?.paragraph
 const wrapFloats = shallowRef<Record<string, WrapFloat>>({})
 /** Where each object the words go round hangs, from the top left of the text (the page scrolls; this does not). */
 const wrapSpots = new Map<string, { left: number; top: number }>()
@@ -1025,6 +1027,7 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
             data-skip
             data-wrap-float
             :data-for="id"
+            :data-hangs-from="hangsFrom(id)"
             contenteditable="false"
             aria-hidden="true"
             class="wrap-float"
@@ -1062,8 +1065,9 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
             <span v-else-if="seg.kind === 'reply'" data-skip contenteditable="false" class="reply" :data-proposal="seg.id" :class="{ hot: seg.id === active }" @click.stop="emit('proposal', seg.id!)">{{ seg.text }}</span>
             <span v-else data-skip contenteditable="false" class="peer-caret" :style="{ '--c': seg.color }"><i /><b>{{ seg.text }}</b></span>
           </template>
-          <!-- an empty paragraph's line cannot sit beside an object the words go above and below: it goes below it (D1783) -->
-          <span v-if="!paragraph.text && wrapSlots(paragraph.id).length" data-skip contenteditable="false" aria-hidden="true" class="line-holder" />
+          <!-- an empty paragraph's line cannot sit beside an object the words go above and below: it goes below it (D1783),
+               also where the room hangs in a paragraph above this one (D1705) -->
+          <span v-if="!paragraph.text && hung.length" data-skip contenteditable="false" aria-hidden="true" class="line-holder" />
           <br v-if="!paragraph.text && !hasOverlay(paragraph)" data-skip >
         </component>
         <!-- the tables that hang from this paragraph, in the flow after it (E9.32): a real table, boxes edited in place -->
@@ -1344,6 +1348,7 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
   display: inline-block;
   width: 1px; /* wider than the room beside a float as wide as the paragraph, so the line goes below it (D1783) */
   height: 1em;
+  vertical-align: top; /* it does not make the line taller */
   user-select: none;
 }
 .after-end {

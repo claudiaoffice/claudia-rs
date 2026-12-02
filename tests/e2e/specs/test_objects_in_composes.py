@@ -803,8 +803,9 @@ def last_is(person: Person, made: EndKind) -> bool:
     if made.in_flow:
         return bool(read) and read[-1] == made.in_flow
     return person.page.evaluate(
-        "() => !![...document.querySelectorAll('[data-testid=text] [data-paragraph]')]"
-        ".at(-1)?.querySelector('[data-wrap-float]')"
+        "() => { const last = [...document.querySelectorAll('[data-testid=text] [data-paragraph]')].at(-1)\n"
+        "  return [...document.querySelectorAll('[data-wrap-float]')]"
+        ".some((room) => room.dataset.hangsFrom === last?.dataset.paragraph) }"
     )
 
 
