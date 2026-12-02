@@ -120,11 +120,11 @@ def shape_of(person: Person, name: str):
 
 
 def front_first(person: Person) -> list[str]:
-    """The words of the slide's objects in the order a person sees them lie, the front one first."""
-    painted = person.page.eval_on_selector_all(
+    """The words of the slide's objects in the order the page lists them, which is the order a screen reader reads
+    them in: front first (D1740, UX-115). ``seen_on_top`` checks that they are painted so."""
+    return person.page.eval_on_selector_all(
         OBJECTS["creates"], "els => els.map(e => e.querySelector('.words')?.textContent.trim() ?? '')"
     )
-    return painted[::-1]
 
 
 def selected(person: Person) -> list[str]:
@@ -133,7 +133,7 @@ def selected(person: Person) -> list[str]:
         OBJECTS["creates"],
         "els => els.map(e => [e.querySelector('.words')?.textContent.trim() ?? '', e.classList.contains('selected')])",
     )
-    return [words for words, chosen in reversed(painted) if chosen]
+    return [words for words, chosen in painted if chosen]
 
 
 def seen_on_top(person: Person) -> str:

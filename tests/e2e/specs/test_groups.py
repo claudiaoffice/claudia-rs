@@ -613,12 +613,12 @@ def _out_again(world, scene, name):
 
 # ----------------------------------------------------------------------------------------- cut, copy and paste
 def _drawn(person: Person) -> list[tuple[str, str | None]]:
-    """The words of what is drawn on the slide and the group each is drawn in, front first."""
+    """The words of what is drawn on the slide and the group each is drawn in, front first, as the page lists them."""
     painted = person.page.eval_on_selector_all(
         "[data-testid=slide] .obj",
         "els => els.map(e => [e.querySelector('.words')?.textContent.trim() ?? '', e.getAttribute('data-group')])",
     )
-    return [(words, group) for words, group in reversed(painted)]
+    return [(words, group) for words, group in painted]
 
 
 @when(parsers.parse('I select "{name}", copy it and paste it'))

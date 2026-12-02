@@ -178,6 +178,9 @@ const objects = computed(() => {
   const order = tried ? { ...state.order, [tried.stack]: reordered(state.order[tried.stack] ?? [], tried.ids, heldIn(tried.ids)) } : state.order
   return drawnObjects<SlideAnchor>({ objects: state.objects, order } as never, state.activeSlide, trying === null ? {} : { [o!.id]: trying }) as SlideObject[]
 })
+/** What is drawn, front first as the page lists it, so that a screen reader reads the front one first (D1740, UX-115);
+ * ``z`` paints each at its place, the back one lowest. */
+const listed = computed(() => objects.value.map((o, back) => ({ o, z: back + 1 })).reverse())
 /** The objects of the slide itself, a group as one: what Select all and a drawn frame take. */
 const onSlide = computed(() => (state.order[state.activeSlide] ?? []).map((id) => slideObject(id)).filter((o): o is SlideObject => !!o))
 /** The outermost group an object drawn on the slide belongs to, or the object itself: what a press on it takes. */
@@ -1029,12 +1032,14 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       @pointerdown="onSlideDown"
       @contextmenu="onSlideContext"
     >
+      <!-- the objects front first, as a screen reader reads them; each is painted at its place in the stack (D1740) -->
+      <div class="objects">
       <div
-        v-for="o in objects"
+        v-for="{ o, z } in listed"
         :key="o.id"
         class="obj"
         :class="[o.kind, { selected: state.selection.includes(o.id), veiled: veiled(o.id), empty: wordsOf(o) === '' && !o.paragraph?.generated }, replayClass(o.id)]"
-        :style="boxStyle(o)"
+        :style="{ ...boxStyle(o), zIndex: z }"
         :data-id="o.id"
         :data-thing="o.id"
         :data-group="outerOf(o.id) === o.id ? undefined : outerOf(o.id)"
@@ -1083,6 +1088,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
             @cancel="cancelEdit"
           />
         </template>
+      </div>
       </div>
 
       <!-- what colleagues have selected: their colour and name -->
@@ -1185,9 +1191,16 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px), linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
   background-position: -1px -1px;
 }
+.objects {
+  position: absolute;
+  inset: 0;
+  isolation: isolate; /* the objects' places in the stack stay under what is drawn over them (frames, chips) */
+  pointer-events: none;
+}
 .obj {
   position: absolute;
   cursor: default;
+  pointer-events: auto;
 }
 .obj.selected {
   cursor: move;
