@@ -245,7 +245,7 @@ describe('renaming a slide (D550)', () => {
     link.handlers.fonts_in_document = () => ({ checked: true, fonts: [{ family: 'Calibri', status: 'stand-in', stand_in: 'Carlito' }], keep_server: keep })
     expect((await session.fontsInDocument()).fonts.map((f) => f.family)).toEqual(['Calibri'])
     delete link.handlers.fonts_in_document
-    expect(await session.fontsInDocument()).toEqual({ checked: false, fonts: [], keep_server: { on: false, cost: 0, kept: 0 }, imported_from: null, limits: { font: 0, document: 0 }, getting: { on: false, limit: 0 } })
+    expect(await session.fontsInDocument()).toEqual({ checked: false, fonts: [], keep_server: { on: false, cost: 0, kept: 0 }, imported_from: null, limits: { font: 0, document: 0 }, getting: { on: false, limit: 0, at_once: 0 } })
   })
   it('replaces a font, uses the version here and keeps the fonts of the server, each as a change of the document', async () => {
     const { link, session } = await opened()

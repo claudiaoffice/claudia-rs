@@ -17,6 +17,7 @@ import {
   limitFromMegabytes,
   loadPreview,
   previewStyle,
+  changedRemoval,
   problemText,
   spaceLine,
   spaceShare,
@@ -40,7 +41,8 @@ const filter = ref<FamilyFilter>('all')
 const query = ref('')
 const adding = ref(false)
 const renaming = ref<FontCollectionView | null>(null)
-const removing = ref<{ collection: FontCollectionView; preview: RemovalPreview } | null>(null)
+// `changed`: why the dialog asks again (what removing deletes changed while the server waited, edge case 22)
+const removing = ref<{ collection: FontCollectionView; preview: RemovalPreview; changed?: string } | null>(null)
 const changingLimit = ref(false)
 const menuFor = ref<string | null>(null)
 const faces = ref<Record<string, string>>({})
@@ -115,10 +117,26 @@ async function askRemoval(collection: FontCollectionView) {
   }
 }
 
+/** Remove it; when what it deletes changed while the server waited for a Get of its fonts, nothing is removed and the
+ *  dialog stays, with the new counts and why, to be confirmed again (edge case 22). */
 async function remove() {
-  const target = removing.value?.collection
-  removing.value = null
-  if (target) await run(() => adminApi.removeFontCollection(props.token, target.id), t('Collection removed.'))
+  const current = removing.value
+  if (!current) return
+  error.value = ''
+  notice.value = ''
+  try {
+    show(await adminApi.removeFontCollection(props.token, current.collection.id, current.preview))
+    removing.value = null
+    notice.value = t('Collection removed.')
+  } catch (e) {
+    const again = e instanceof AdminApiError ? changedRemoval(e.answer) : null
+    if (again && e instanceof AdminApiError) {
+      removing.value = { ...current, preview: again, changed: e.message }
+      return
+    }
+    removing.value = null
+    error.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
+  }
 }
 
 async function switchGetting(on: boolean) {
@@ -263,7 +281,7 @@ function menuKey(event: KeyboardEvent) {
       @ok="changeLimit"
       @close="changingLimit = false"
     />
-    <RemoveCollectionDialog v-if="removing" :collection="removing.collection" :preview="removing.preview" :getting-on="page.getting.on" @remove="remove" @close="removing = null" />
+    <RemoveCollectionDialog v-if="removing" :collection="removing.collection" :preview="removing.preview" :getting-on="page.getting.on" :changed="removing.changed" @remove="remove" @close="removing = null" />
   </div>
   <p v-else-if="error" class="error" role="alert">{{ error }}</p>
 </template>

@@ -17,9 +17,9 @@ import {
   alwaysKept,
   getAll,
   getName,
+  gettingAnnouncement,
   gettingWords,
   keptNote,
-  megabytes,
   NOTHING_CHECKED,
   printNote,
   rowActions,
@@ -36,6 +36,7 @@ import {
   type FontsInDocument,
 } from '~/lib/fonts-in-document'
 import { useI18n } from '~/lib/i18n'
+import { sizeWords } from '~/lib/sizes'
 
 const { t } = useI18n()
 const props = defineProps<{ session: BaseSession }>()
@@ -68,9 +69,9 @@ function toggle(family: string) {
 async function keepServerFonts(on: boolean) {
   if (!(await props.session.keepServerFonts(on))) await load()
 }
-const offered = computed(() => (mayChange.value ? getAll(rows.value) : null))
-const microsofts = computed(() => (mayChange.value && answer.value?.getting.on ? windowsNote(rows.value) : null))
-const limit = computed(() => answer.value?.getting.limit ?? 0)
+const offer = computed(() => (answer.value ?? NOTHING_CHECKED).getting)
+const offered = computed(() => (mayChange.value ? getAll(rows.value, offer.value.at_once) : null))
+const microsofts = computed(() => (mayChange.value && offer.value.on ? windowsNote(rows.value) : null))
 const gettingOf = (row: FontRow): FontGetting | undefined => state.fontsGetting[row.family]
 /** Get and Add font… are inactive on a row while it is being got (board panel B). */
 const busy = (row: FontRow) => ['getting', 'waiting'].includes(gettingOf(row)?.state ?? '')
@@ -84,7 +85,20 @@ async function get(families: string[]) {
   if (await props.session.getFonts(families)) return
   for (const family of families) if (state.fontsGetting[family]?.state === 'getting') delete state.fontsGetting[family]
 }
-/** Get all: the first 20; each row a font source has beyond them says it is left for the next Get all. */
+/** The dialog's one polite live region (status, not alert): what changed last of a Get, said with its family. */
+const announced = ref('')
+let heard: Record<string, string> = {}
+watch(
+  () => Object.values(state.fontsGetting).map((g) => [g.family, gettingWords(g, offer.value)] as const),
+  (now) => {
+    const changed = now.filter(([family, words]) => heard[family] !== words)
+    heard = Object.fromEntries(now)
+    const last = changed.at(-1)
+    if (last) announced.value = gettingAnnouncement(state.fontsGetting[last[0]]!, offer.value)
+  },
+  { immediate: true },
+)
+/** Get all: as many as the server takes at once; each row a font source has beyond them says it is left for the next Get all. */
 function getAllNow() {
   const all = offered.value
   if (!all) return
@@ -118,7 +132,7 @@ function setters(row: FontRow) {
         </tr>
       </thead>
       <tbody>
-        <template v-for="row in rows" :key="row.family">
+        <template v-for="(row, index) in rows" :key="row.family">
           <tr :data-font="row.family">
             <td class="status" :class="row.status" data-testid="font-status"><span aria-hidden="true">{{ statusOf(row.status).sign }}</span> {{ statusOf(row.status).words }}</td>
             <th scope="row" class="family"><span :style="{ fontFamily: `'${row.family}'` }">{{ row.family }}</span></th>
@@ -136,11 +150,9 @@ function setters(row: FontRow) {
             </td>
             <td class="shown">
               <span data-testid="font-shown">{{ shownWith(row, limits) }}</span>
-              <span :id="`getting-${row.family}`" role="status" class="getting" :class="gettingOf(row)?.state" data-testid="font-getting">
-                <template v-if="gettingOf(row)">
-                  {{ gettingWords(gettingOf(row)!, limit) }}
-                  <span v-if="gettingOf(row)!.state === 'getting'" class="bar" aria-hidden="true"><span :style="{ width: `${gettingOf(row)!.total ? (100 * gettingOf(row)!.done) / gettingOf(row)!.total : 0}%` }" /></span>
-                </template>
+              <span v-if="gettingOf(row)" :id="`getting-${index}`" class="getting" :class="gettingOf(row)!.state" data-testid="font-getting">
+                {{ gettingWords(gettingOf(row)!, offer) }}
+                <span v-if="gettingOf(row)!.state === 'getting'" class="bar" aria-hidden="true"><span :style="{ width: `${gettingOf(row)!.total ? (100 * gettingOf(row)!.done) / gettingOf(row)!.total : 0}%` }" /></span>
               </span>
               <span v-if="!gettingOf(row) && sourceNote(row)" class="lacks" data-testid="font-source">{{ sourceNote(row) }}</span>
               <span v-if="keptNote(row)" class="lacks" data-testid="font-kept-note">{{ keptNote(row) }}</span>
@@ -155,7 +167,7 @@ function setters(row: FontRow) {
                     class="btn primary get"
                     :aria-label="getName(row)"
                     :disabled="busy(row)"
-                    :aria-describedby="busy(row) ? `getting-${row.family}` : undefined"
+                    :aria-describedby="busy(row) ? `getting-${index}` : undefined"
                     data-testid="get-font"
                     @click="get([row.family])"
                   >{{ t('Get') }}</button>
@@ -165,7 +177,7 @@ function setters(row: FontRow) {
                     type="button"
                     class="btn"
                     :disabled="busy(row)"
-                    :aria-describedby="busy(row) ? `getting-${row.family}` : undefined"
+                    :aria-describedby="busy(row) ? `getting-${index}` : undefined"
                     data-testid="add-font"
                     @click="adding = row"
                   >{{ t('Add font…') }}</button>
@@ -192,12 +204,13 @@ function setters(row: FontRow) {
         </template>
       </tbody>
     </table>
+    <p class="sr-only" role="status" data-testid="fonts-getting-said">{{ announced }}</p>
     <p v-if="microsofts" class="note" data-testid="windows-note">{{ microsofts }}</p>
     <section v-if="mayChange && answer?.checked" class="keep">
       <label>
         <input type="checkbox" :checked="answer.keep_server.on" data-testid="keep-server-fonts" @change="keepServerFonts(($event.target as HTMLInputElement).checked)" >
         {{ t('Also keep the fonts this server has') }}
-        <span v-if="!answer.keep_server.on && answer.keep_server.cost" class="cost">{{ t('(+{size})', { size: megabytes(answer.keep_server.cost) }) }}</span>
+        <span v-if="!answer.keep_server.on && answer.keep_server.cost" class="cost">{{ t('(+{size})', { size: sizeWords(answer.keep_server.cost) }) }}</span>
       </label>
       <p class="note">
         {{ alwaysKept(rows, answer.keep_server.kept) }}

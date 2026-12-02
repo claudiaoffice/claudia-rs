@@ -6,7 +6,6 @@ import {
   dismissNotice,
   keptNote,
   printNote,
-  megabytes,
   noticeDismissed,
   noticeSentence,
   replaceChoices,
@@ -39,6 +38,7 @@ function row(family: string, status: FontStatus, more: Partial<FontRow> = {}): F
     came_with: null,
     source: null,
     source_size: null,
+    too_large: null,
     windows_family: false,
     ...more,
   }
@@ -184,13 +184,6 @@ describe('Replace… lists the fonts of the document’s server', () => {
   it('lists nothing when that server does not answer', async () => {
     expect(await serverFamilies('https://other.example', (async () => new Response('no', { status: 404 })) as typeof fetch)).toEqual([])
     expect(await serverFamilies('https://other.example', (async () => Promise.reject(new TypeError('offline'))) as typeof fetch)).toEqual([])
-  })
-})
-
-describe('the checkbox', () => {
-  it('says the cost in megabytes', () => {
-    expect(megabytes(2_621_440)).toBe('2.5 MB')
-    expect(megabytes(40_000)).toBe('0.1 MB')
   })
 })
 

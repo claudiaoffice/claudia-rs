@@ -15,7 +15,7 @@ import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
 import type { Thing } from './chat-references'
 import type { FontFileCheck } from './add-font'
-import { NOTHING_CHECKED, type FontGetting, type FontsInDocument } from './fonts-in-document'
+import { fontGettingOf, NOTHING_CHECKED, type FontGetting, type FontsInDocument } from './fonts-in-document'
 import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
 import { browserFaces } from './font-faces'
 import type { ThingDetails } from './name-and-describe'
@@ -602,10 +602,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   private onEvent(name: string, data: WireData) {
     const s = this.state
     // a style may ask for another font, and a step may have pinned one: the editors draw with what it is shown with now
-    if (name === 'styles' || name === 'font_pins') {
-      this.state.fontsChanged++
-      void this.fonts?.update()
-    }
+    if (name === 'styles' || name === 'font_pins') this.heardFontsChange()
     // while looking at the past or at a preview, the present does not disturb the views
     if (!s.replay && !s.preview && (this.onObjectLayerEvent(name, data) || this.onAppEvent(name, data))) return
     switch (name) {
@@ -621,9 +618,11 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       case 'thing_renamed':
         s.renamed[data.id] = data.name
         break
-      case 'fonts_getting':
-        s.fontsGetting[data.family] = data as unknown as FontGetting
+      case 'fonts_getting': {
+        const getting = fontGettingOf(data)
+        if (getting) s.fontsGetting[getting.family] = getting
         break
+      }
       case 'container':
         this.onContainer(data.id, data.definition)
         break
@@ -703,6 +702,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       s.typing = message.data.on ? [...others, who] : others
     } else if (message.kind === 'audit_recorded') {
       s.audit = [...s.audit, message.data as AuditRow]
+    } else if (message.kind === 'server_fonts_changed') {
+      this.heardFontsChange() // a collection added, got or removed, or getting switched: Fonts… and the notice ask again
     } else if (message.kind === 'ai_consent_changed') {
       this.track(this.readConsent()) // who answers now changes with it: ask, rather than work it out here
     } else if (message.kind === 'role_changed') {
@@ -1042,6 +1043,13 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     } catch {
       return NOTHING_CHECKED
     }
+  }
+
+  /** What Fonts… says may have changed (the styles, the pins, the server's fonts): it and the notice ask for their rows
+   *  again, and the editors draw with what each font is shown with now. */
+  private heardFontsChange(): void {
+    this.state.fontsChanged++
+    void this.fonts?.update()
   }
 
   /** Get and Get all in Fonts… (D1800, D1802): the server gets `families` from their font sources and pins them in one

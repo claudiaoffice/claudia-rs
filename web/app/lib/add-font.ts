@@ -3,7 +3,8 @@
 // asked, and the licence note a font gets on the server. Pure: AddFontDialog.vue and MoveFontDialog.vue only draw it.
 // Nothing here decides who may add to the server: the server does, by the sign-in it is sent (D151, D153).
 import type { Axis } from '@claudia/layout'
-import { atStart, comesWithWindowsWords, listed, megabytes, problemWords, screenOnlyWords, type KeepLimits, type KeepProblem, type ServerProblem } from './fonts-in-document'
+import { atStart, comesWithWindowsWords, listed, problemWords, screenOnlyWords, type KeepLimits, type KeepProblem, type ServerProblem } from './fonts-in-document'
+import { sizeWords } from './sizes'
 import { translate as t } from './i18n'
 
 /** Why a file cannot be kept for the font of the line: the document's reasons, or a font of another family. */
@@ -41,7 +42,7 @@ export function localCheck(name: string, size: number, limits: KeepLimits): Font
 /** "Segoe UI · Regular · TrueType · 0.9 MB": what the file is, as far as it could be read. */
 export function fileDescription(line: FontFileCheck): string {
   const outlines = line.outlines === 'cff' ? t('OpenType (CFF)') : line.outlines === 'truetype' ? t('TrueType') : ''
-  return [line.family, line.style, outlines, megabytes(line.size)].filter(Boolean).join(' · ')
+  return [line.family, line.style, outlines, sizeWords(line.size)].filter(Boolean).join(' · ')
 }
 
 /** What the check says of a file: whether it may be kept, in words with a sign; for one it refuses, why and the way
@@ -127,7 +128,7 @@ export function addable(lines: FontFileCheck[], destination: Destination): strin
 
 /** What the document would keep of the checked files, for "kept inside it (1.8 MB)". */
 export function keptSize(lines: FontFileCheck[]): string {
-  return megabytes(lines.filter((line) => line.may_go_to.includes('document')).reduce((sum, line) => sum + line.size, 0))
+  return sizeWords(lines.filter((line) => line.may_go_to.includes('document')).reduce((sum, line) => sum + line.size, 0))
 }
 
 /** Where the files go when nobody chose: to the server only for a tab that is signed in to its settings (D153). */

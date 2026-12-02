@@ -9,7 +9,8 @@ import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ collection: FontCollectionView; preview: RemovalPreview; gettingOn: boolean }>()
+// `changed`: why the dialog asks again, when what removing deletes changed while the server waited (edge case 22)
+const props = defineProps<{ collection: FontCollectionView; preview: RemovalPreview; gettingOn: boolean; changed?: string }>()
 const emit = defineEmits<{ remove: []; close: [] }>()
 
 const cancel = ref<HTMLButtonElement | null>(null)
@@ -19,6 +20,7 @@ onMounted(() => cancel.value?.focus())
 
 <template>
   <Modal :title="removalTitle(props.collection, t)" @close="emit('close')">
+    <p class="changed" role="status" data-testid="removal-changed">{{ props.changed ?? '' }}</p>
     <div class="words" data-testid="removal-words">
       <p>{{ removalWords(props.collection, props.preview, props.gettingOn, t).join(' ') }}</p>
       <p class="deleted" data-testid="removal-deleted">{{ removalDeleted(props.preview, t) }}</p>
@@ -33,6 +35,13 @@ onMounted(() => cancel.value?.focus())
 <style scoped>
 .words p {
   margin: 0 0 10px;
+}
+.changed:empty {
+  margin: 0; /* there, empty, before it has anything to say (a live region, BITV 4.1.3) */
+}
+.changed {
+  margin: 0 0 10px;
+  font-weight: 600;
 }
 .deleted {
   font-weight: 600;

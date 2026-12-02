@@ -2,6 +2,7 @@
 // got collection's card, and the words of Remove collection…, as the pure functions of `admin-fonts.ts` make them.
 import { describe, expect, it } from 'vitest'
 import {
+  changedRemoval,
   collectionMeta,
   collectionSource,
   collectionSummary,
@@ -11,7 +12,6 @@ import {
   removalWords,
   spaceLine,
   spaceShare,
-  spaceSize,
   type FontCollectionView,
 } from '~/lib/admin-fonts'
 import { createAdminApi } from '~/lib/admin-api'
@@ -45,19 +45,6 @@ describe('the space fonts got from font sources take (D1803)', () => {
     expect(spaceLine({ on: true, used: 0, limit: 500 * MB }, t)).toBe('Fonts got from font sources: 0 MB of 500 MB')
   })
 
-  it('says a size in MB below a GB, with one decimal below 10 MB, and in GB above', () => {
-    expect([0, 5000, 1.2 * MB, 9.94 * MB, 140.4 * MB, 1023 * MB, GB, 1.5 * GB, 2 * GB].map((n) => spaceSize(n, t))).toEqual([
-      '0 MB',
-      '0.1 MB',
-      '1.2 MB',
-      '9.9 MB',
-      '140 MB',
-      '1023 MB',
-      '1 GB',
-      '1.5 GB',
-      '2 GB',
-    ])
-  })
 
   it('fills the bar by the share used, never past full', () => {
     expect(spaceShare({ on: true, used: 512 * MB, limit: 2 * GB })).toBe(0.25)
@@ -117,8 +104,8 @@ describe('Remove collection… (D1805)', () => {
   it('offers no Get again for a collection not got, or while getting is off', () => {
     const preview = { files: 4, bytes: 3 * MB, open_documents: 3 }
     expect(removalWords(house, preview, true, t)).toEqual([
-      'Hausschrift Sans, Hausschrift Serif will no longer be on this server.',
-      '3 documents open now ask for Hausschrift Sans, Hausschrift Serif: they will show a stand-in instead.',
+      'Hausschrift Sans and Hausschrift Serif will no longer be on this server.',
+      '3 documents open now ask for Hausschrift Sans and Hausschrift Serif: they will show a stand-in instead.',
       'Their text is not changed.',
     ])
     expect(removalWords(lato, preview, false, t)[1]).toBe('3 documents open now ask for Lato: they will show a stand-in instead.')
@@ -147,5 +134,14 @@ describe('the admin API for getting fonts', () => {
       `PATCH /api/admin/fonts/getting {"limit":${500 * MB}}`,
       'GET /api/admin/fonts/collections/lato%2Fx/removal ',
     ])
+  })
+})
+
+describe('a removal whose counts changed while the server waited (edge case 22)', () => {
+  it('takes the new counts from the refusal, and nothing from another one', () => {
+    expect(changedRemoval({ detail: 'look again', removal: { files: 2, bytes: 10, open_documents: 1 } })).toEqual({ files: 2, bytes: 10, open_documents: 1 })
+    expect(changedRemoval({ detail: 'no such collection' })).toBeNull()
+    expect(changedRemoval(null)).toBeNull()
+    expect(changedRemoval({ removal: { files: '2', bytes: 10, open_documents: 1 } })).toBeNull()
   })
 })

@@ -17,6 +17,8 @@ export class AdminApiError extends Error {
     public retryAfter?: number,
     /** For a provider that refused what the administrator applied (E7.11): the cause, like `key_refused`. */
     public reason?: string,
+    /** The whole answer, for a refusal that carries more than its sentence (a removal whose counts changed). */
+    public answer?: unknown,
   ) {
     super(message)
   }
@@ -180,6 +182,7 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => 
         typeof detail === 'string' ? detail : t('The server answered with an error ({status}).', { status: response.status }),
         typeof wait === 'number' ? wait : undefined,
         typeof (parsed as { reason?: unknown })?.reason === 'string' ? (parsed as { reason: string }).reason : undefined,
+        parsed,
       )
     }
     return parsed as T
@@ -227,7 +230,10 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => 
     addFontCollection: (token: string, collection: NewFontCollection): Promise<FontsPage> => call('POST', '/fonts/collections', collection, token),
     renameFontCollection: (token: string, id: string, name: string): Promise<FontsPage> =>
       call('PATCH', `/fonts/collections/${encodeURIComponent(id)}`, { name }, token),
-    removeFontCollection: (token: string, id: string): Promise<FontsPage> => call('DELETE', `/fonts/collections/${encodeURIComponent(id)}`, undefined, token),
+    /** Remove a collection, saying what the page showed would be deleted (`removal`): when that changed meanwhile the
+     *  server removes nothing and refuses with the new counts (edge case 22; `changedRemoval`). */
+    removeFontCollection: (token: string, id: string, removal: RemovalPreview): Promise<FontsPage> =>
+      call('DELETE', `/fonts/collections/${encodeURIComponent(id)}`, { removal }, token),
     /** What removing a collection deletes, and how many documents open now ask for its fonts (D1805). */
     fontCollectionRemoval: (token: string, id: string): Promise<RemovalPreview> =>
       call('GET', `/fonts/collections/${encodeURIComponent(id)}/removal`, undefined, token),

@@ -4,7 +4,8 @@
 // The server says *what* (codes, counts, names); the words are made here, through the catalog, so the page speaks the
 // App Language. Who may receive a collection's fonts is always a sign and a word (BITV: never colour alone).
 
-import { atStart, comesWithWindowsWords, screenOnlyWords } from './fonts-in-document'
+import { atStart, comesWithWindowsWords, listed, screenOnlyWords } from './fonts-in-document'
+import { sizeWords } from './sizes'
 
 type T = (msgid: string, vars?: Record<string, string | number>) => string
 
@@ -212,19 +213,10 @@ export function collectionSource(collection: FontCollectionView, t: T): string {
 }
 
 const MB = 1024 * 1024
-const GB = 1024 * MB
-
-/** A size as the space line says it: MB below a GB (one decimal below 10 MB, and never "0.0 MB" for some bytes), GB
- *  from there ("140 MB", "1.5 GB"). */
-export function spaceSize(bytes: number, t: T): string {
-  if (bytes >= GB) return t('{n} GB', { n: String(Math.round((bytes / GB) * 10) / 10) })
-  const mb = bytes / MB
-  return t('{n} MB', { n: mb < 10 && mb > 0 ? Math.max(0.1, Math.round(mb * 10) / 10).toFixed(1) : String(Math.round(mb)) })
-}
 
 /** "Fonts got from font sources: 140 MB of 2 GB" */
 export function spaceLine(getting: Getting, t: T): string {
-  return t('Fonts got from font sources: {used} of {limit}', { used: spaceSize(getting.used, t), limit: spaceSize(getting.limit, t) })
+  return t('Fonts got from font sources: {used} of {limit}', { used: sizeWords(getting.used, t), limit: sizeWords(getting.limit, t) })
 }
 
 /** How full the bar under the space line is, from 0 to 1. */
@@ -240,6 +232,15 @@ export function limitFromMegabytes(text: string): number | null {
   return Math.round(Number(trimmed) * MB)
 }
 
+/** The new counts a refused removal carries (they changed while a Get of one of its families ran, edge case 22), or
+ *  `null` for any other refusal. */
+export function changedRemoval(answer: unknown): RemovalPreview | null {
+  const removal = (answer as { removal?: unknown } | null)?.removal as Record<string, unknown> | undefined
+  const counts = ['files', 'bytes', 'open_documents'] as const
+  if (!removal || !counts.every((key) => typeof removal[key] === 'number')) return null
+  return { files: removal.files as number, bytes: removal.bytes as number, open_documents: removal.open_documents as number }
+}
+
 /** "Remove Lato · Google Fonts?" */
 export function removalTitle(collection: FontCollectionView, t: T): string {
   return t('Remove {name}?', { name: collection.name })
@@ -248,7 +249,7 @@ export function removalTitle(collection: FontCollectionView, t: T): string {
 /** What removing a collection does to the documents open now, in sentences (board fonts-11, panel E). A got
  *  collection's families offer Get again while getting is on. */
 export function removalWords(collection: FontCollectionView, preview: RemovalPreview, gettingOn: boolean, t: T): string[] {
-  const families = collection.families.join(', ')
+  const families = listed(collection.families)
   const lines = families ? [t('{families} will no longer be on this server.', { families })] : []
   const n = preview.open_documents
   const getAgain = collection.got && gettingOn
@@ -271,7 +272,7 @@ export function removalWords(collection: FontCollectionView, preview: RemovalPre
 
 /** "Deleted from the server's disk: 2 font files (1.2 MB) and their copies for browsers." */
 export function removalDeleted(preview: RemovalPreview, t: T): string {
-  const size = spaceSize(preview.bytes, t)
+  const size = sizeWords(preview.bytes, t)
   const files = preview.files === 1 ? t('1 font file ({size})', { size }) : t('{n} font files ({size})', { n: preview.files, size })
   return t("Deleted from the server's disk: {files} and their copies for browsers.", { files })
 }
