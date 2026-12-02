@@ -37,6 +37,9 @@ function row(family: string, status: FontStatus, more: Partial<FontRow> = {}): F
     stays_on_server: false,
     server_problem: null,
     came_with: null,
+    source: null,
+    source_size: null,
+    windows_family: false,
     ...more,
   }
 }

@@ -15,7 +15,7 @@ import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
 import type { Thing } from './chat-references'
 import type { FontFileCheck } from './add-font'
-import { NOTHING_CHECKED, type FontsInDocument } from './fonts-in-document'
+import { NOTHING_CHECKED, type FontGetting, type FontsInDocument } from './fonts-in-document'
 import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
 import { browserFaces } from './font-faces'
 import type { ThingDetails } from './name-and-describe'
@@ -261,6 +261,9 @@ export interface BaseState extends ObjectLayerState {
   fontsDrawn: number
   /** Counts the changes of the styles and of the font pins heard: what Fonts… says may have changed (E3.13 slice i). */
   fontsChanged: number
+  /** How each Get of a font goes, by family, as the server tells every window (`fonts_getting`, D1802): heard while
+   *  Fonts… is closed too, so that it shows the Get when it opens again. */
+  fontsGetting: Record<string, FontGetting>
 }
 
 export interface SessionOptions {
@@ -281,6 +284,7 @@ function initialState(): BaseState {
     aiMode: DEFAULT_AI_MODE,
     fontsDrawn: 0,
     fontsChanged: 0,
+    fontsGetting: {},
     status: 'idle',
     error: '',
     me: { user: '', role: '', color: '' },
@@ -542,6 +546,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     await this.stopReplay() // the present is what a reload is for
     this.dropPreview()
     this.state.renamed = {}
+    this.state.fontsGetting = {} // a server that started again lost its Gets (D1802); one that runs tells again
     const link = this.need()
     const s = this.state
     // A viewer holds the content key only, and the server keeps the history and the chat from her (D1261).
@@ -615,6 +620,9 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
         break
       case 'thing_renamed':
         s.renamed[data.id] = data.name
+        break
+      case 'fonts_getting':
+        s.fontsGetting[data.family] = data as unknown as FontGetting
         break
       case 'container':
         this.onContainer(data.id, data.definition)
@@ -1033,6 +1041,21 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       return await this.need().request<FontsInDocument>('fonts_in_document')
     } catch {
       return NOTHING_CHECKED
+    }
+  }
+
+  /** Get and Get all in Fonts… (D1800, D1802): the server gets `families` from their font sources and pins them in one
+   *  step. Not queued behind the person's typing as a change is: it answers late (D1823), when every download is done
+   *  or has failed, and her other changes go on meanwhile. How each goes comes as `fonts_getting` (`fontsGetting`).
+   *  `false` after telling her why it was refused. */
+  async getFonts(families: string[]): Promise<boolean> {
+    if (this.refused()) return false
+    try {
+      await this.need().request('get_fonts', { families, base: this.state.revision })
+      return true
+    } catch (error) {
+      this.explain(error)
+      return false
     }
   }
 
