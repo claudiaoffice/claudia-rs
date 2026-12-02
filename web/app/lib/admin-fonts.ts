@@ -4,7 +4,7 @@
 // The server says *what* (codes, counts, names); the words are made here, through the catalog, so the page speaks the
 // App Language. Who may receive a collection's fonts is always a sign and a word (BITV: never colour alone).
 
-import { atStart, screenOnlyWords } from './fonts-in-document'
+import { atStart, comesWithWindowsWords, screenOnlyWords } from './fonts-in-document'
 
 type T = (msgid: string, vars?: Record<string, string | number>) => string
 
@@ -208,6 +208,7 @@ export function checkLine(check: FileCheckView, t: T): CheckLine {
       'not-a-zip': t('This .zip cannot be opened.'),
       'no-family': t('The font has no family name.'),
       wildcard: t('A file name with * or ? cannot be used; rename the file.'),
+      'comes-with-windows': comesWithWindowsWords(check.family ?? check.name, t),
     }
     return { badge: t('Left out'), tone: 'bad', note: notes[check.code] ?? t('Not a font that can be read.') }
   }
