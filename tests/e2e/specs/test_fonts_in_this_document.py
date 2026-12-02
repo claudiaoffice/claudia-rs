@@ -94,8 +94,7 @@ def _studio_server(world):
 
 @given(
     parsers.parse(
-        'the document "{name}" was imported from report.docx, whose styles ask for Fraunces, Inter, Calibri and '
-        "Aptos"
+        'the document "{name}" was imported from report.docx, whose styles ask for Fraunces, Inter, Calibri and Aptos'
     )
 )
 def _imported(world, name, tmp_path):

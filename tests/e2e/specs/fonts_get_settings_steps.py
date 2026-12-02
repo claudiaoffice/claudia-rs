@@ -205,6 +205,9 @@ def _got_lato_pinned(world):
 # -------------------------------------------------------------------------------------------------------------- whens
 @when(f'I switch off "{SWITCH}"')
 def _switch_off(world):
+    """An editor of "report" has Fonts… open already, with its Get buttons (edge case 21: they go at once)."""
+    gets = open_fonts_dialog(world.ann).get_by_role("button", name=re.compile(r"^Get\b"))
+    expect(gets).to_have_count(4)
     page = settings_page(world).fonts()
     switch = page.get_by_role("switch", name=SWITCH)
     expect(switch).to_be_checked()
@@ -248,17 +251,19 @@ def _remove_it(world):
 # -------------------------------------------------------------------------------------------------------------- thens
 @then('an editor of "report" who opens Fonts… sees no Get and no "Get all"')
 def _no_get(world):
-    """The switch is off on the server, and Fonts… has no button that gets a font (their names start with "Get"). Then,
-    as a control, the switch on again: the same look finds the three Get buttons and Get all."""
+    """The switch is off on the server: the Fonts… that was open has no button that gets a font any more (their names
+    start with "Get"), without being opened again, and neither has one opened now. Then, as a control, the switch on
+    again: the open dialog has its three Get buttons and Get all back."""
     assert studio(world).admin("GET", "/api/admin/fonts", b"")["getting"]["on"] is False
-    dialog = open_fonts_dialog(world.ann)
-    expect(dialog.locator(f'tr[data-font="{ASKED_FOR[0]}"]')).to_be_visible()
+    dialog = world.ann.page.locator(FONTS_DIALOG)
     gets = dialog.get_by_role("button", name=re.compile(r"^Get\b"))
     expect(gets).to_have_count(0)
-    studio(world).admin("PATCH", "/api/admin/fonts/getting", {"on": True})
     dialog.locator('.buttons .btn:text-is("Close")').click()
     dialog = open_fonts_dialog(world.ann)
-    expect(dialog.get_by_role("button", name=re.compile(r"^Get\b"))).to_have_count(4)
+    expect(dialog.locator(f'tr[data-font="{ASKED_FOR[0]}"]')).to_be_visible()
+    expect(gets).to_have_count(0)
+    studio(world).admin("PATCH", "/api/admin/fonts/getting", {"on": True})
+    expect(gets).to_have_count(4)
 
 
 @then("it says how much fonts got from font sources take, of 2 GB")

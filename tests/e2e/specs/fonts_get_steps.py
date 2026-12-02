@@ -246,7 +246,7 @@ def _offers(world, label):
     dialog = dialog_of(me(world))
     expect(dialog.locator("[data-testid=get-all]")).to_have_text(label)
     expect(dialog.locator("[data-testid=get-all-line]")).to_have_text(
-        re.compile(r"^Lato, Lora from Google Fonts · Liberation Serif from the Liberation fonts · about \d+\.\d MB$")
+        re.compile(r"^Lato and Lora from Google Fonts · Liberation Serif from the Liberation fonts · about \d+\.\d MB$")
     )
 
 
@@ -263,6 +263,8 @@ def _get_all_line(world):
     )
     lines = history_lines(me(world), summary)
     assert [line["author"] for line in lines] == [me(world).name.lower()], history(me(world))[-3:]
+    # nothing may break differently any more, so the notice on opening, which said Lato and Lora were missing, goes
+    expect(me(world).page.locator("[data-testid=font-notice]")).to_have_count(0)
 
 
 @then('Lato says "✓ As written"')
