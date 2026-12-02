@@ -1022,5 +1022,5 @@ def _shift_down_group(world):
 def _made_and_said(world, scene, name, a, b, words):
     ann = world.ann
     eventually(lambda: equal(_group_of(ann, a) is not None and _group_of(ann, a) == _group_of(ann, b), True))
-    eventually(lambda: equal(words in ann.page.locator(f"{LIST} [role=status]").first.inner_text(), True))
+    eventually(lambda: equal(words in ann.page.locator(f"{LIST} [role=status]").inner_text(), True))
     assert sorted(_members(_tree(ann, scene), name)) == sorted([a, b])

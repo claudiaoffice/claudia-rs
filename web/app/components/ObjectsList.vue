@@ -372,8 +372,7 @@ function onRowMenu(event: MouseEvent, row: ObjectsListRow) {
       </ul>
       <p class="end">{{ t('back') }}</p>
       <label class="whole"><input type="checkbox" role="switch" :checked="whole" @change="emit('whole')" >{{ t('Show the whole slide ({count})', { count: wholeCount }) }}</label>
-      <p class="sr" role="status" aria-live="polite">{{ said }}</p>
-      <p class="sr" role="status" aria-live="polite">{{ formingOn && drag ? t('{label}: {a} and {b}', { label: formingLabel, a: rowOf(formingOn)?.name ?? '', b: drag.row.name }) : '' }}</p>
+      <p class="sr" role="status" aria-live="polite">{{ formingOn && drag ? t('{label}: {a} and {b}', { label: formingLabel, a: rowOf(formingOn)?.name ?? '', b: drag.row.name }) : said }}</p>
     </div>
   </Popover>
 </template>

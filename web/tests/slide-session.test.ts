@@ -109,6 +109,9 @@ function server(link: FakeServer, objects: any[] = []) {
     move_objects: () => ({ revision: 'main:2' }),
     group_objects: () => ({ group: 'g1', revision: 'main:2' }),
     ungroup_object: () => ({ revision: 'main:3' }),
+    drop_object: (p: any) => (p.on === 'g1' ? { group: null, joined: 'g1', revision: 'main:2' } : { group: 'g2', joined: null, revision: 'main:2' }),
+    take_out_object: (p: any) => ({ gone: p.id === 'last' ? 'g1' : null, revision: 'main:2' }),
+    reorder_objects: () => ({ revision: 'main:2' }),
     add_slide: () => ({ slide: 's2', revision: 'main:2' }),
     lock: () => ({}),
     unlock: () => ({}),
@@ -492,6 +495,35 @@ describe('groups (E10.34, D1747)', () => {
     expect(await session.ungroup('g1')).toBe(true)
     expect(link.last('ungroup_object')).toEqual({ id: 'g1', base: 'main:0' })
     expect(state.selection).toEqual(['a', 'b'])
+  })
+})
+
+describe('the Objects here list (E10.33, E10.34, D1742, D1750)', () => {
+  it('puts rows in order, makes or joins a group by a drop, and takes a member out', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    expect(await session.reorderObjects(['b', 'a'])).toBe(true)
+    expect(link.last('reorder_objects')).toEqual({ ids: ['b', 'a'], base: 'main:0' })
+    expect(await session.dropObject('a', 'b')).toEqual({ group: 'g2', joined: null })
+    expect(await session.dropObject('a', 'g1')).toEqual({ group: null, joined: 'g1' })
+    expect(link.last('drop_object')).toEqual({ id: 'a', on: 'g1', base: 'main:0' })
+    expect(await session.takeOutObject('a')).toEqual({ gone: null })
+    expect(await session.takeOutObject('last')).toEqual({ gone: 'g1' })
+    session.notice('Group 1 made', 'info', [{ label: 'Undo', run: () => undefined }])
+    expect(state.notice?.actions?.map((a) => a.label)).toEqual(['Undo'])
+    session.notice('plain')
+    expect(state.notice && 'actions' in state.notice).toBe(false)
+  })
+  it('says nothing was made where the server refused the drop', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    link.handlers.drop_object = () => {
+      throw new ProtocolError('command_error', 'These objects cannot be dropped on each other.')
+    }
+    link.handlers.take_out_object = () => {
+      throw new ProtocolError('command_error', 'Only a member of a group can be taken out of it.')
+    }
+    expect(await session.dropObject('a', 'b')).toBeNull()
+    expect(await session.takeOutObject('a')).toBeNull()
+    expect(session.state.notice?.text).toBe('Only a member of a group can be taken out of it.')
   })
 })
 
