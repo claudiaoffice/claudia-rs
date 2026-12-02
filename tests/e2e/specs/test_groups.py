@@ -814,12 +814,13 @@ def _drag_row(person: Person, row: str, target: str, *, rest: bool, edge: str = 
     start = _row(person, row).bounding_box()
     end = _row(person, target).bounding_box()
     assert start and end
-    person.page.mouse.move(start["x"] + 60, start["y"] + start["height"] / 2)
+    grip = start["x"] + 12  # by its grip: a press on the name opens the name's field (D1752)
+    person.page.mouse.move(grip, start["y"] + start["height"] / 2)
     person.page.mouse.down()
     y = end["y"] + (end["height"] / 2 if edge == "middle" else 2)
     for step in range(1, 9):
         sy = start["y"] + start["height"] / 2
-        person.page.mouse.move(start["x"] + 60, sy + (y - sy) * step / 8)
+        person.page.mouse.move(grip, sy + (y - sy) * step / 8)
     if rest:
         person.page.wait_for_timeout(700)
     if let_go:
@@ -946,7 +947,7 @@ def _three_group_open(world, scene, a, b, c, name):
 def _take_out(person: Person, row: str) -> None:
     box = _row(person, row).bounding_box()
     assert box
-    x, y = box["x"] + 80, box["y"] + box["height"] / 2
+    x, y = box["x"] + 28, box["y"] + box["height"] / 2  # the grip of a member's row, one level in
     person.page.mouse.move(x, y)
     person.page.mouse.down()
     for step in range(1, 9):  # to the left and a little down, below the group's rows

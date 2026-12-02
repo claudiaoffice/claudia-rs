@@ -58,6 +58,7 @@ export interface SlideHost
     | 'tellLookOnly'
     | 'notice'
     | 'nameOf'
+    | 'renameThing'
     | 'readOnly'
     | 'rotateObject'
     | 'restackObject'

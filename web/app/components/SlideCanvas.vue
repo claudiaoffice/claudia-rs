@@ -426,6 +426,12 @@ const turnable = computed(() => {
   return !!o && turnsNow(o) && !readonly.value && !editing.value && !containerEditing.value
 })
 const selectedTurn = computed(() => (selected.value ? rotationOf(selected.value) : 0))
+/** Where the name chip sits: the top-left corner of the selected object's outline (D1752). */
+const nameChipAt = computed(() => (selectedFrame.value ? outlineBox(selectedFrame.value, selectedTurn.value) : null))
+/** A name field left empty: the name stays, and the page says so. */
+function nameKept(id: string) {
+  session.notice(t('A name cannot be empty: {name} keeps its name.', { name: nameOf(id) }), 'warning')
+}
 /** Where the handle would be is off the slide (an object at the top edge, say): it goes to the other side of the object
  * instead, so it can always be reached. The stem and the chip go with it. */
 const handleBelow = computed(() => {
@@ -633,7 +639,8 @@ const listRowsNow = computed<ObjectsListRow[]>(() => {
   const at = objectsHere.value
   if (!at) return []
   const stack = state.order[at.stack] ?? []
-  const ids = at.whole ? stack : stack.filter((id) => at.spot.includes(id))
+  // what lay at the spot, as its stack has it now: a group made of rows there is a row there (D1750)
+  const ids = at.whole ? stack : rowsHere(state as never, at.stack, at.spot)
   return listRows(state as never, at.stack, ids, at.opened).map((row) => {
     const o = state.objects[row.id]!
     return { ...row, open: at.opened.has(row.id), name: nameOf(row.id), kind: o.kind, kindLabel: kindLabels[o.kind] ?? o.kind, heldBy: heldBy(row.id) }
@@ -761,6 +768,9 @@ async function takeOutFromList(id: string) {
   const group = nameOf(state.objects[id]?.anchor.holder ?? '')
   const done = await session.takeOutObject(id)
   if (!done) return
+  // it lay where its group lay: it stays a row of the list, now of the group's stack
+  const at = objectsHere.value
+  if (at && !at.spot.includes(id)) objectsHere.value = { ...at, spot: [...at.spot, id] }
   const text = done.gone ? t('{group} had one object left and is gone.', { group }) : t('{object} taken out of {group}', { object: nameOf(id), group })
   listSaid.value = text
   session.notice(text, 'info', [{ label: t('Undo'), run: () => void session.undo() }])
@@ -1084,6 +1094,10 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       <div v-if="selected && selectedFrame" class="mine" data-testid="selected-frame" :data-id="selected.id" :aria-label="label(selected)" :style="{ left: px(selectedFrame.x), top: px(selectedFrame.y), width: px(selectedFrame.w), height: px(selectedFrame.h), ...turnCss(selectedTurn) }">
         <ObjectFrame :handles="handles" :turnable="turnable" :turn="selectedTurn" :turning="interaction.turningNow(selected.id)" :below="handleBelow" @handle="onHandleDown" @turn-down="onTurnDown" @turn-key="onTurnKey" />
       </div>
+      <!-- its name, on a chip above the top-left corner of its outline; a click changes it (E10.35, D1752) -->
+      <div v-if="selected && nameChipAt && !several.length" class="name-chip" data-testid="name-chip" :data-id="selected.id" :style="{ left: px(nameChipAt.x), top: px(nameChipAt.y) }" @pointerdown.stop>
+        <NameField :name="nameOf(selected.id)" :editable="!readonly" :rename="(name) => session.renameThing(selected!.id, name)" @empty="nameKept(selected!.id)" />
+      </div>
       <!-- several selected: each its frame, without handles to scale or turn (D1745) -->
       <div v-for="o in several" :key="`several:${o.id}`" class="mine several" data-testid="selected-frame" :style="boxStyle(o)">
         <ObjectFrame :handles="[]" :turnable="false" :turn="rotationOf(o)" :turning="false" :below="false" />
@@ -1123,6 +1137,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       :read-only="readonly"
       :said="listSaid"
       :forming-label="formingLabel"
+      :rename="(id, name) => session.renameThing(id, name)"
       @close="closeObjectsHere"
       @select="selectFromList"
       @menu="menuFromList"
@@ -1136,6 +1151,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       @take-out="takeOutFromList"
       @group="groupFromList"
       @ungroup="(id) => void session.ungroup(id)"
+      @empty="listSaid = t('A name cannot be empty.')"
     />
     <ContextMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y" :items="contextItems" :label="contextMenu.id ? t('Object menu') : t('Slide menu')" @close="closeContextMenu" />
     <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" :properties="pictureProperties" @close="styleMenu = null" @styles="((styleMenu = null), emit('styles'))" />
@@ -1254,6 +1270,18 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   z-index: 4;
   border: 2px dashed var(--iris); /* 5.9:1 on white (1.4.11) */
   pointer-events: none;
+}
+.name-chip {
+  position: absolute;
+  z-index: 5;
+  transform: translateY(calc(-100% - 6px));
+  max-width: 240px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--iris);
+  color: var(--paper); /* on --iris, 5.9:1 (1.4.3) */
+  font: 600 12px var(--font-ui);
+  white-space: nowrap;
 }
 .listed.forming {
   border: 2px dotted var(--iris);

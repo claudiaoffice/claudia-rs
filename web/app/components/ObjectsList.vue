@@ -7,6 +7,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { movedRow } from '~/lib/objects-list'
 import { chordOf, matches } from '~/lib/shortcuts'
 import { useI18n } from '~/lib/i18n'
+import NameField from './NameField.vue'
 
 const { t } = useI18n()
 
@@ -39,6 +40,8 @@ const props = defineProps<{
   said: string
   /** What a drop on the row the dragged row rests on would make: "Group 1", or "Add to Group 1" (D1750). */
   formingLabel: string
+  /** Give an object another name, from its row (D1752); false where the server refused it. */
+  rename: (id: string, name: string) => Promise<boolean>
 }>()
 const emit = defineEmits<{
   close: []
@@ -55,9 +58,21 @@ const emit = defineEmits<{
   takeOut: [id: string]
   group: [ids: string[]]
   ungroup: [id: string]
+  /** A name field was left empty: the old name stays. */
+  empty: []
 }>()
 
 const list = ref<HTMLElement | null>(null)
+/** The name field of each row, to open it by F2 or from the row before (Tab, D1752). */
+const names: Record<string, InstanceType<typeof NameField> | null> = {}
+const nameable = (row: ObjectsListRow) => !props.readOnly && !row.heldBy
+/** Tab in a row's name field saved it: the next row whose name may change opens its field. */
+function nameNext(row: ObjectsListRow) {
+  const later = props.rows.slice(props.rows.indexOf(row) + 1).find(nameable)
+  if (!later) return focusRow(row.id)
+  focused.value = later.id
+  names[later.id]?.open()
+}
 const focused = ref<string | null>(props.rows.some((r) => r.id === props.focus) ? props.focus : (props.rows[0]?.id ?? null))
 const chosen = ref<string[]>([])
 
@@ -312,6 +327,9 @@ function onKey(event: KeyboardEvent) {
     case 'Enter':
       handled()
       return emit('select', row.id)
+    case 'F2': // in a list F2 renames; on the slide it stays Edit text (D561, D1752)
+      handled()
+      return names[row.id]?.open()
     case ' ':
       handled()
       return choose(row.id)
@@ -358,7 +376,17 @@ function onRowMenu(event: MouseEvent, row: ObjectsListRow) {
             <span class="grip" aria-hidden="true">{{ movable(row) ? '⠿' : '' }}</span>
             <button v-if="row.group" type="button" class="twist" tabindex="-1" :aria-label="row.open ? t('Close the group') : t('Open the group')" @pointerdown.stop @click="emit('open', row.id)">{{ row.open ? '▾' : '▸' }}</button>
             <span class="glyph" :class="`kind-${row.kind}`" aria-hidden="true" />
-            <span class="name">{{ row.name }}</span>
+            <NameField
+              :ref="(el) => (names[row.id] = el as InstanceType<typeof NameField> | null)"
+              class="name"
+              :name="row.name"
+              :editable="nameable(row)"
+              :held-by="row.heldBy?.user ?? null"
+              :rename="(name) => rename(row.id, name)"
+              @next="nameNext(row)"
+              @empty="emit('empty')"
+              @editing="(open) => !open && focusRow(row.id)"
+            />
             <span v-if="row.heldBy" class="holder"><span class="dot" :style="{ background: row.heldBy.color }" />{{ t('held by {user}', { user: row.heldBy.user }) }}</span>
             <span v-else class="kind">{{ row.kindLabel }}</span>
           </li>
