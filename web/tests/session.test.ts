@@ -1438,7 +1438,7 @@ describe('names, tables and queries (E6.5)', () => {
   it('asks again for the figure of a chart that reads a name when any cell changes', async () => {
     const { session, link } = await opened()
     link.handlers.chart_figure = () => ({ revision: 'main:3', figure: { data: [], layout: {} } })
-    link.push('chart', { id: 'c1', definition: { format: 1, id: 'c1', kind: 'bar', source: 'Sales', source_scope: null } })
+    link.push('chart', { id: 'c1', definition: { format: 2, id: 'c1', title: '', legend: true, subplots: [{ source: { name: 'Sales', scope: null, series_in: 'columns', header_row: true }, kind: 'bar', channels: {}, options: { gridlines: true }, axis_titles: { x: '', y: '' } }] } })
     await session.ensureFigure('c1')
     expect(session.figureOf('c1')).not.toBeNull()
     link.push('cells', { sheet: 's2', positions: [[40, 40]], cells: [] })
@@ -1992,13 +1992,17 @@ describe('slides among the sheets (E6.31, D1471, D1473)', () => {
 })
 
 describe('a chart becomes a slide (E6.31, D1475)', () => {
-  const DRAFT = { range: chartRange('s1', 0, 0, 3, 1), series_in: 'columns' as const, header_row: true, title: '', x_title: '', y_title: '', legend: true, gridlines: true }
+  const DRAFT = {
+    title: '',
+    legend: true,
+    subplots: [{ source: { range: chartRange('s1', 0, 0, 3, 1), series_in: 'columns' as const, header_row: true }, kind: 'bar', options: { gridlines: true }, axis_titles: { x: '', y: '' } }],
+  }
 
   it('makes a chart as a new slide after the tab shown, on the slide shown or on the sheet shown, in one call', async () => {
     const { session, link } = await opened()
     link.handlers.insert_chart = (p: any) => ({ revision: 'main:4', object: 'o9', slide: p.show_as === 'sheet' ? null : 'p1', chart: 'g1' })
     expect(await session.insertChart(DRAFT, 'slide', 'Sales')).toEqual({ object: 'o9', slide: 'p1' })
-    expect(link.last('insert_chart')).toMatchObject({ definition: { kind: 'bar', ...DRAFT }, show_as: 'slide', place: { after: 's1' }, name: 'Sales' })
+    expect(link.last('insert_chart')).toMatchObject({ definition: DRAFT, show_as: 'slide', place: { after: 's1' }, name: 'Sales' })
     session.state.activeSlide = 'p1'
     await session.insertChart(DRAFT, 'slide', '')
     expect(link.last('insert_chart')).toMatchObject({ place: { after: 'p1' } })
@@ -2007,6 +2011,37 @@ describe('a chart becomes a slide (E6.31, D1475)', () => {
     session.state.activeSlide = ''
     expect(await session.insertChart(DRAFT, 'sheet', 'Sales 3', { row: 5, col: 1, w: 480, h: 300 })).toEqual({ object: 'o9', slide: null })
     expect(link.last('insert_chart')).toMatchObject({ show_as: 'sheet', place: { sheet: 's1', row: 5, col: 1, w: 480, h: 300 } })
+  })
+
+  it('previews a draft, or says why it cannot be a chart (D1863)', async () => {
+    const { session, link } = await opened()
+    const figure = { data: [], layout: {} }
+    link.handlers.preview_figure = () => ({ revision: 'main:3', figure })
+    expect(await session.previewFigure(DRAFT)).toEqual({ figure })
+    expect(link.last('preview_figure')).toEqual({ draft: DRAFT })
+    link.handlers.preview_figure = () => {
+      throw new ProtocolError('command_error', "a chart's range must be inside the sheet")
+    }
+    expect(await session.previewFigure(DRAFT)).toEqual({ problem: "a chart's range must be inside the sheet" })
+  })
+
+  it('asks for the catalogue of chart kinds once, and again after it could not be had', async () => {
+    const { session, link } = await opened()
+    link.handlers.chart_kinds = () => {
+      throw new ProtocolError('unknown_method', 'chart_kinds')
+    }
+    expect(await session.chartKinds()).toEqual([])
+    link.handlers.chart_kinds = () => [{ id: 'bar' }]
+    expect(await session.chartKinds()).toEqual([{ id: 'bar' }])
+    link.handlers.chart_kinds = () => []
+    expect(await session.chartKinds()).toEqual([{ id: 'bar' }])
+  })
+
+  it('counts every change of cells, for a preview to ask again', async () => {
+    const { session, link } = await opened()
+    const before = session.state.contentChanges
+    link.push('cells', { sheet: 's2', positions: [[40, 40]], cells: [] })
+    expect(session.state.contentChanges).toBe(before + 1)
   })
 
   it('says why a chart was not made, and makes nothing', async () => {
