@@ -46,7 +46,9 @@ describe('the space fonts got from font sources take (D1803)', () => {
   })
 
   it('says a size in MB below a GB, with one decimal below 10 MB, and in GB above', () => {
-    expect([1.2 * MB, 9.94 * MB, 140.4 * MB, 1023 * MB, GB, 1.5 * GB, 2 * GB].map((n) => spaceSize(n, t))).toEqual([
+    expect([0, 5000, 1.2 * MB, 9.94 * MB, 140.4 * MB, 1023 * MB, GB, 1.5 * GB, 2 * GB].map((n) => spaceSize(n, t))).toEqual([
+      '0 MB',
+      '0.1 MB',
       '1.2 MB',
       '9.9 MB',
       '140 MB',

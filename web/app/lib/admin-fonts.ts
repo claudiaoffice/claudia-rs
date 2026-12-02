@@ -214,11 +214,12 @@ export function collectionSource(collection: FontCollectionView, t: T): string {
 const MB = 1024 * 1024
 const GB = 1024 * MB
 
-/** A size as the space line says it: MB below a GB (one decimal below 10 MB), GB from there ("140 MB", "1.5 GB"). */
+/** A size as the space line says it: MB below a GB (one decimal below 10 MB, and never "0.0 MB" for some bytes), GB
+ *  from there ("140 MB", "1.5 GB"). */
 export function spaceSize(bytes: number, t: T): string {
   if (bytes >= GB) return t('{n} GB', { n: String(Math.round((bytes / GB) * 10) / 10) })
   const mb = bytes / MB
-  return t('{n} MB', { n: mb < 10 && mb > 0 ? (Math.round(mb * 10) / 10).toFixed(1) : String(Math.round(mb)) })
+  return t('{n} MB', { n: mb < 10 && mb > 0 ? Math.max(0.1, Math.round(mb * 10) / 10).toFixed(1) : String(Math.round(mb)) })
 }
 
 /** "Fonts got from font sources: 140 MB of 2 GB" */
