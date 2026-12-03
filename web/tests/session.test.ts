@@ -2060,6 +2060,22 @@ describe('a chart becomes a slide (E6.31, D1475)', () => {
     expect(link.last('move_to_slide')).toMatchObject({ object: 'o9' })
   })
 
+  it('moves a chart of a slide to a sheet and gives the sheet', async () => {
+    const { session, link } = await opened()
+    link.handlers.move_to_sheet = () => ({ revision: 'main:4', sheet: 's1' })
+    expect(await session.moveToSheet('o9')).toBe('s1')
+    expect(link.last('move_to_sheet')).toMatchObject({ object: 'o9' })
+  })
+
+  it('says why a chart was not moved to a sheet', async () => {
+    const { session, link } = await opened()
+    link.handlers.move_to_sheet = () => {
+      throw new ProtocolError('locked', 'ben is working there right now. Try again when they are done.')
+    }
+    expect(await session.moveToSheet('o9')).toBeNull()
+    expect(session.state.notice?.text).toContain('ben is working there')
+  })
+
   it('asks the server for the next free name, and has none from an older one', async () => {
     const { session, link } = await opened()
     link.handlers.free_name = (p: any) => ({ name: p.kind === 'chart' ? 'Chart 2' : '?' })

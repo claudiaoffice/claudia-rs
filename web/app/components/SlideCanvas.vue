@@ -12,12 +12,12 @@ import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-cli
 import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, toSlide, NUDGE, NUDGE_FINE, type Frame, type Handle } from '~/lib/geometry'
 import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
-import { objectName } from '~/lib/descriptions'
+import { cycleObject, objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { canTurn, degreesText, moveTurned, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf } from '~/lib/objects'
-import type { ContextMenuOf } from '~/lib/menus/assemble'
+import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
 import { facetCss, scaleCss } from '~/lib/slide-style'
@@ -42,7 +42,7 @@ const props = defineProps<{
   menuOf: ContextMenuOf
 }>()
 /** `styles` asks the workspace to open the all-styles dialog, which owns the modal layer. */
-const emit = defineEmits<{ styles: []; agenda: [id: string] }>()
+const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string] }>()
 const session = props.session
 const state = session.state
 /** An object of the document as an object on a slide, or `undefined` (a workbook's objects hang at cells too). */
@@ -374,7 +374,7 @@ const contextItems = computed<MenuItem[]>(() => {
   if (!at.id) return props.menuOf('slide', { 'format.describe': { run: () => void nameDialog.open(state.activeSlide) } })
   const o = slideObject(at.id) ?? null
   if (!o) return []
-  return props.menuOf('object', {
+  const items = props.menuOf('object', {
     'format.describe': { run: () => openDescribe(o.id) },
     'edit.edit-text': { run: () => void beginEdit(o.id) },
     'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }) },
@@ -385,6 +385,10 @@ const contextItems = computed<MenuItem[]>(() => {
     'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
     'edit.release-from-grid': { run: () => void session.setSnap?.(o.id, false) },
   })
+  if (o.kind !== 'chart') return items
+  // a chart's own entry, last (Move to Sheet, D1869); creates has none
+  const chart = props.menuOf('chart-on-slide', { 'edit.move-to-sheet': { run: () => emit('move-to-sheet', o.id) } })
+  return joinedMenus(items, chart)
 })
 function pictureOnly(kind: string): string | null {
   return kind === 'image' ? null : t('Only a picture can be cut or copied.')
@@ -469,6 +473,22 @@ function onObjectContext(event: MouseEvent, o: SlideObject) {
   event.stopPropagation()
   session.select(o.id)
   contextMenu.value = { x: event.clientX, y: event.clientY, id: o.id }
+}
+/** The menu key, with the slide in focus: the menu of the object selected, with its first entry in focus. */
+async function onMenuKey(event: MouseEvent) {
+  const o = selected.value
+  if (event.button === 2 || !o || editing.value || containerEditing.value) return
+  const rect = area.value?.querySelector(`[data-id="${CSS.escape(o.id)}"]`)?.getBoundingClientRect()
+  if (!rect) return
+  event.preventDefault()
+  contextMenu.value = { x: rect.left + 24, y: rect.top + 12, id: o.id }
+  await nextTick()
+  area.value?.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus()
+}
+/** Step the selection through the objects of the slide from the keyboard, as on a sheet. */
+function stepObject(step: 1 | -1) {
+  area.value?.focus({ preventScroll: true })
+  void session.select(cycleObject(objects.value.map((o) => o.id), state.selected, step))
 }
 /** A right press on the slide away from any object: the slide's own menu, as its tab's (D1619). */
 function onSlideContext(event: MouseEvent) {
@@ -572,7 +592,7 @@ async function onKey(event: KeyboardEvent) {
   }
 }
 
-defineExpose({ describeSlide: () => void nameDialog.open(state.activeSlide), paste: () => clip.paste(), focus: () => area.value?.focus(), beginEdit, openStyleMenu, openDescribe, quarter, openRotateBy, referencePlace })
+defineExpose({ describeSlide: () => void nameDialog.open(state.activeSlide), paste: () => clip.paste(), focus: () => area.value?.focus(), beginEdit, openStyleMenu, openDescribe, quarter, openRotateBy, referencePlace, stepObject })
 
 </script>
 
@@ -584,6 +604,7 @@ defineExpose({ describeSlide: () => void nameDialog.open(state.activeSlide), pas
     :aria-label="t('slide')"
     @pointerdown.capture="session.clearBack()"
     @keydown="onKey"
+    @contextmenu.self="onMenuKey"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"

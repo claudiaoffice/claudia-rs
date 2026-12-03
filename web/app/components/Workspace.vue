@@ -89,10 +89,11 @@ const EXPORT_FORMATS = [
 /** A sheet is shown, not a slide (E6.31): only then do the grid, the formula bar and what acts on cells work. */
 const sheetShown = computed(() => state.activeSlide === '')
 /** The slide view, while a slide is shown (D1473): creates' canvas. */
-const canvas = ref<{ focus: () => void } | null>(null)
+const canvas = ref<{ focus: () => void; stepObject: (step: 1 | -1) => void } | null>(null)
 const grid = ref<{
   focus: () => void
   selectObject: (id: string) => void
+  showObject: (id: string) => void
   openStyleMenu: (at?: { x: number; y: number }, mode?: 'edit' | 'apply') => void
   selectedObject: () => string | null
   stepObject: (step: 1 | -1) => void
@@ -775,8 +776,13 @@ function openDescribe() {
   nameDialog.openRange({ sheet: state.activeSheet, row0: r0, col0: c0, row1: r1, col1: c1 })
 }
 /** Ctrl+Alt+PageDown / PageUp: the keyboard's way to a floating object, which only the mouse reached before. */
-const NEXT_OBJECT: ShortcutDef = { id: 'view.nextObject', get label() { return t('Next Object') }, chord: { key: 'PageDown', ctrl: true, alt: true }, run: () => grid.value?.stepObject(1) }
-const PREVIOUS_OBJECT: ShortcutDef = { id: 'view.previousObject', get label() { return t('Previous Object') }, chord: { key: 'PageUp', ctrl: true, alt: true }, run: () => grid.value?.stepObject(-1) }
+/** The next or previous object of the sheet or the slide shown. */
+function stepObject(step: 1 | -1) {
+  if (state.activeSlide) canvas.value?.stepObject(step)
+  else grid.value?.stepObject(step)
+}
+const NEXT_OBJECT: ShortcutDef = { id: 'view.nextObject', get label() { return t('Next Object') }, chord: { key: 'PageDown', ctrl: true, alt: true }, run: () => stepObject(1) }
+const PREVIOUS_OBJECT: ShortcutDef = { id: 'view.previousObject', get label() { return t('Previous Object') }, chord: { key: 'PageUp', ctrl: true, alt: true }, run: () => stepObject(-1) }
 
 // File ▸ Print… (E6.19): the preview takes the place of the sheet. What is printed is the sheet or slide shown, the
 // selection of it, or the whole workbook (D1001–D1004); the bar's choices live in `lib/print/source.ts`.
@@ -959,6 +965,17 @@ async function moveToSlide(object: string) {
   if (slide) await pickTab(slide, 'slide')
 }
 
+/** The object menu's "Move to Sheet" (UX-119, D1869): the sheet is shown with the chart selected and in view. */
+async function moveToSheet(object: string) {
+  const sheet = await session.moveToSheet(object)
+  if (!sheet) return
+  await session.select(null) // (it is let go of as an object of the slide, which may be gone already)
+  await pickTab(sheet, 'sheet')
+  await nextTick() // (the grid takes the place of the slide)
+  grid.value?.showObject(object)
+  grid.value?.focus()
+}
+
 // ------------------------------------------------------------------------------ menus (D1644)
 // The menus and context menus are the definition's (`menus.generated.ts`); what is true now says what fits (`fits/`),
 // and these handlers say what each entry does here.
@@ -1041,6 +1058,10 @@ const handlers = computed<Handlers>(() => ({
   'tools.pivot-sql': { run: () => openPivotSql() },
   'tools.pivot-delete': { run: () => openPivotDelete() },
   'edit.move-to-slide': { run: () => void moveSelectedToSlide() },
+  'edit.move-to-sheet': {
+    run: () => void moveSelectedToSheet(),
+    notNow: () => (state.sheets.length ? null : t('This workbook has no sheet.')),
+  },
   'edit.clear': { run: () => void clearSelection() },
 }))
 
@@ -1055,6 +1076,10 @@ async function removeObject() {
 async function moveSelectedToSlide() {
   const id = grid.value?.selectedObject()
   if (id) await moveToSlide(id)
+}
+
+async function moveSelectedToSheet() {
+  if (state.activeSlide && state.selected) await moveToSheet(state.selected)
 }
 
 const menus = useMenus('computes', {
@@ -1185,7 +1210,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
     <div v-else-if="state.activeSlide" class="stage">
-      <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="false" :marks="slideMarks" @styles="dialog = 'styles'" />
+      <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="false" :marks="slideMarks" @styles="dialog = 'styles'" @move-to-sheet="moveToSheet" />
     </div>
     <SheetGrid
       v-else-if="state.activeSheet"

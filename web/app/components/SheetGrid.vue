@@ -10,7 +10,7 @@ import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf
 import { imageDataUrl } from '~/lib/images'
 import { besideRect, centredScroll, CORNERS, HANDLES, type Handle } from '~/lib/geometry'
 import { useObjectInteraction } from '~/lib/object-interaction'
-import type { ContextMenuOf } from '~/lib/menus/assemble'
+import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
 import { nearestLine, stepFor } from '~/lib/sheet-object-host'
 import { canTurn, degreesText, quarterTurn, SHIFT_STEP, stepTurn } from '~/lib/turning'
@@ -483,6 +483,15 @@ function stepObject(step: 1 | -1) {
   selectedObject.value = id
   if (id !== null) void nextTick(() => viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
 }
+/** Select an object and bring it into view, as much of it as the grid has room for, its top left corner first. */
+function showObject(id: string) {
+  const o = props.session.sheetObject(id)
+  if (o) {
+    const { x, y, w, h } = frameOf(o)
+    revealBox(x, y, w, h)
+  }
+  selectedObject.value = id
+}
 /** What a container shows (D560), and the one whose text is being written, which has an editor of its own. */
 const faceOf = (o: SheetObject) => containerView(state, o, imageDataUrl)
 const containerEditing = ref<string | null>(null)
@@ -677,7 +686,7 @@ const objectItems = computed<MenuItem[]>(() => {
   })
   if (o.kind !== 'chart') return items
   const chart = props.menuOf('chart', { 'edit.move-to-slide': { run: () => emit('move-to-slide', o.id) } })
-  return [...items, ...(items.length && chart.length ? [{ label: '', separator: true }] : []), ...chart]
+  return joinedMenus(items, chart)
 })
 function pictureOnly(kind: string): string | null {
   return kind === 'image' ? null : t('Only a picture can be cut or copied.')
@@ -774,6 +783,12 @@ onBeforeUnmount(() => {
 watch(() => [state.generation, props.sheet], load)
 
 // ------------------------------------------------------------------------------ keeping the focus cell in view
+function revealBox(x: number, y: number, w: number, h: number) {
+  const el = viewport.value
+  if (!el) return
+  el.scrollLeft = Math.min(x, Math.max(el.scrollLeft, x + w - (el.clientWidth - HW)))
+  el.scrollTop = Math.min(y, Math.max(el.scrollTop, y + h - (el.clientHeight - HH)))
+}
 function reveal(row: number, col: number, vertically: boolean, horizontally: boolean) {
   const el = viewport.value
   if (!el) return
@@ -1227,6 +1242,7 @@ defineExpose({
   centre,
   focus: () => viewport.value?.focus(),
   selectObject: (id: string) => (selectedObject.value = id),
+  showObject,
   openRotateBy,
   quarter,
   /** Paste a picture that was cut or copied (false: there is none, the cells are pasted instead). */

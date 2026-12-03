@@ -877,6 +877,13 @@ export class Session extends BaseSession<State> implements SlideHost {
     return done === false ? null : (done.slide as string)
   }
 
+  /** "Move to Sheet" (UX-119, D1867): the chart `object` of a slide beside the cells it reads, in one step; the id of the
+   * sheet it is on now, or `null` after telling the person why not. */
+  async moveToSheet(object: string): Promise<string | null> {
+    const done = await this.write('move_to_sheet', { object })
+    return done === false ? null : (done.sheet as string)
+  }
+
   /** Redefine a chart in place: what a chart already showing `id` updates to. */
   async updateChart(id: string, draft: ChartDraft): Promise<boolean> {
     return this.changed('update_chart', { id, definition: draft })

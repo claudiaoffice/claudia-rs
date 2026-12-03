@@ -23,6 +23,8 @@ export interface MenuItem {
   /** `target` is `'on'`/`'off'` when the shell asked for a checkable item by name; a click never passes one. */
   action?: (target?: 'on' | 'off') => void
   disabled?: boolean
+  /** Of a greyed entry: the workspace's sentence that says why it cannot be chosen now (`Handler.notNow`). */
+  why?: string
   separator?: boolean
   /** A choice that is on or off: shown with a tick. */
   checked?: boolean

@@ -511,6 +511,11 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'edit.move-to-slide', label: 'Move to Slide', fits: 'role: editor or owner', kind: 'page' },
         ],
       ] },
+      { id: 'chart-on-slide', label: 'Chart on a Slide', sections: [
+        [
+          { id: 'edit.move-to-sheet', label: 'Move to Sheet', fits: 'role: editor or owner', kind: 'page' },
+        ],
+      ] },
       { id: 'pivot', label: 'Pivot Table', sections: [
         [
           { id: 'tools.pivot-value', label: 'Value Field Settings…', fits: 'role: editor or owner', kind: 'page' },
