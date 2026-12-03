@@ -3208,6 +3208,7 @@
   "{name} is here. {count} things it holds are not shown, and stay in the kept file.": "{name} ist da. {count} Dinge darin werden nicht gezeigt und bleiben in der aufbewahrten Datei.",
   "{name} is larger than {mb} MB.": "{name} ist größer als {mb} MB.",
   "{name} is not one of the methods this account may call": "{name} gehört nicht zu den Methoden, die dieses Konto aufrufen darf",
+  "{name} needs more memory to read than one file may take on this server": "{name} braucht zum Lesen mehr Arbeitsspeicher, als eine Datei auf diesem Server belegen darf",
   "{name} needs the editor role": "{name} braucht die Rolle „editor“",
   "{name} reads the chat, which is for the document's owners and editors": "{name} liest den Chat, der den Eigentümern und Bearbeitenden des Dokuments vorbehalten ist",
   "{name} reads the history, which is for the document's owners and editors": "{name} liest den Verlauf, der den Eigentümern und Bearbeitenden des Dokuments vorbehalten ist",

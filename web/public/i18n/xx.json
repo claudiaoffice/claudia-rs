@@ -3208,6 +3208,7 @@
   "{name} is here. {count} things it holds are not shown, and stay in the kept file.": "[{name} îs héré. {count} thîngs ît hôlds àré nôt shôwn, ànd stày în thé képt fîlé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
   "{name} is larger than {mb} MB.": "[{name} îs làrgér thàn {mb} MB.~~~~~~~~~~~~]",
   "{name} is not one of the methods this account may call": "[{name} îs nôt ôné ôf thé méthôds thîs àccôûnt mày càll~~~~~~~~~~~~~~~~~~~~~~]",
+  "{name} needs more memory to read than one file may take on this server": "[{name} nééds môré mémôry tô réàd thàn ôné fîlé mày tàké ôn thîs sérvér~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
   "{name} needs the editor role": "[{name} nééds thé édîtôr rôlé~~~~~~~~~~~]",
   "{name} reads the chat, which is for the document's owners and editors": "[{name} réàds thé chàt, whîch îs fôr thé dôcûmént's ôwnérs ànd édîtôrs~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
   "{name} reads the history, which is for the document's owners and editors": "[{name} réàds thé hîstôry, whîch îs fôr thé dôcûmént's ôwnérs ànd édîtôrs~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
