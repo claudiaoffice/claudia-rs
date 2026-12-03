@@ -949,6 +949,82 @@ def _there_and_back(world, scene):
     ann.page.keyboard.press("Control+End")
 
 
+#: A request to make a paragraph leaves the page a while after it was made, as over a slow connection.
+SLOW = 1500
+SLOW_PARAGRAPHS = """ms => { const send = WebSocket.prototype.send
+    WebSocket.prototype.send = function (data) {
+      if (!String(data).includes('"add_paragraph_after"')) return send.call(this, data)
+      setTimeout(() => send.call(this, data), ms) } }"""
+
+
+@given("the server takes a while to make a paragraph")
+def _slow_paragraphs(world):
+    world.ann.page.evaluate(SLOW_PARAGRAPHS, SLOW)
+
+
+def click_at_end_of(person: Person, words: str) -> None:
+    person.page.locator(PARAGRAPHS).filter(has_text=re.compile(f"^{words}$")).click()
+    person.page.keyboard.press("End")
+
+
+@when('I press Esc, then Ctrl+End, click at the end of "Before" at once, and the paragraph has been made')
+def _click_meanwhile(world, scene):
+    made = len(paragraphs(world.ann))
+    leave_object(world.ann)
+    world.ann.page.keyboard.press("Control+End")
+    click_at_end_of(world.ann, "Before")
+    eventually(lambda: _equal(len(paragraphs(world.ann)), made + 1))
+    world.ann.page.wait_for_timeout(300)  # whatever the answer does to the caret, it has done it by now
+
+
+@when('I press Esc, then Ctrl+End, click at the end of "Before" at once, press Ctrl+End, and type "Next"')
+def _end_twice(world):
+    leave_object(world.ann)
+    world.ann.page.keyboard.press("Control+End")
+    click_at_end_of(world.ann, "Before")
+    world.ann.page.keyboard.press("Control+End")
+    world.ann.page.keyboard.type("Next")
+    world.ann.page.wait_for_timeout(2 * SLOW + 500)  # a second paragraph would have come by now
+
+
+@when('I click in the empty space below it and type "Next" at once')
+def _click_below_at_once(world):
+    page = world.ann.page
+    leave_object(world.ann)
+    left = page.locator(TEXT).bounding_box()["x"]
+    page.mouse.click(left + 40, page.evaluate(LOWEST) + 16)
+    page.keyboard.type("Next")
+
+
+@when('I press the down arrow in its last box and type "Next" at once')
+def _down_out_of_table(world):
+    page = world.ann.page
+    page.locator("[data-testid=table] [data-box]").last.click()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.type("Next")
+
+
+@when('I press Esc, then Ctrl+End and type "Next" at once')
+def _end_at_once(world):
+    leave_object(world.ann)
+    world.ann.page.keyboard.press("Control+End")
+    world.ann.page.keyboard.type("Next")
+
+
+@then(parsers.parse('my caret is at the end of "{words}"'))
+def _my_caret_at_end_of(world, words):
+    assert world.ann.caret() == (words, len(words))
+
+
+@then(parsers.re(rf"when I press Ctrl\+End twice more, exactly one empty paragraph comes after the {END}$"))
+def _exactly_one(world, kind):
+    for _ in range(2):
+        world.ann.page.keyboard.press("Control+End")
+    world.ann.page.wait_for_timeout(SLOW + 300)
+    read = text_reads(world.ann)
+    assert read[read.index(END_KINDS[kind].in_flow) + 1 :] == ['""']
+
+
 @when(parsers.parse('I press Enter and type "{words}"'))
 def _enter_type(world, scene, words):
     scene.made = made_paragraphs(world.ann)
@@ -1032,6 +1108,37 @@ def _where_it_was(world, scene, kind):
     made = END_KINDS[kind]
     now = steady(world.ann, lambda: made.box(world.ann))
     _equal((round(now["x"]), round(now["y"])), (round(scene.where["x"]), round(scene.where["y"])))
+
+
+@then(parsers.re(rf"after undo and redo the {END} is still where it was on the page$"))
+def _where_it_was_after_redo(world, scene, kind):
+    words = text_reads(world.ann)
+    world.ann.menu("Edit", "Undo")
+    eventually(lambda: _differs(text_reads(world.ann), words))
+    _where_it_was(world, scene, kind)
+    world.ann.menu("Edit", "Redo")
+    eventually(lambda: _equal(text_reads(world.ann), words))
+    _where_it_was(world, scene, kind)
+
+
+def _differs(now, before):
+    assert now != before
+
+
+@given('my caret is in the middle of "Before"')
+def _middle_of_before(world):
+    world.ann.page.locator(PARAGRAPHS).filter(has_text=re.compile("^Before$")).click()
+    world.ann.page.keyboard.press("Home")
+    for _ in "Bef":
+        world.ann.page.keyboard.press("ArrowRight")
+    eventually(lambda: _equal(world.ann.caret(), ("Before", 3)))
+
+
+@when('I press Esc and type "xyz" at its place')
+def _type_at_its_place(world):
+    leave_object(world.ann)
+    eventually(lambda: _equal(world.ann.caret(), ("Before", 3)))
+    world.ann.page.keyboard.type("xyz")
 
 
 @then("the history has one entry for the new paragraph")

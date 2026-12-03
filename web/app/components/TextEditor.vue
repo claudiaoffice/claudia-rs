@@ -273,7 +273,16 @@ async function land(to: Landing | null) {
   if (to.kind === 'text') {
     props.session.setSelection({ paragraph: to.paragraph, offset: to.offset })
     placeSelection() // the page's caret follows now, so that a redraw before the next frame does not take it back
-  } else if (!(await props.session.addParagraphAfter(to.after))) return
+  } else {
+    // The keyboard is the words' at once, and the caret at the end of the last of them, so that what is typed before it
+    // is there goes into it, not into a table's box or where the caret was. Once it is there the caret follows it,
+    // unless the person has gone elsewhere meanwhile (UX-109).
+    const last = state.paragraphs.findLast((b) => !b.generated) // the page has no caret in a table of contents
+    if (last) props.session.setSelection({ paragraph: last.id, offset: last.text.length })
+    focus()
+    await props.session.addParagraphAfter(to.after)
+    return
+  }
   await nextTick()
   focus()
 }

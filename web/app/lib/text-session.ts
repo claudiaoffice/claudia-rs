@@ -322,16 +322,24 @@ export class TextSession extends BaseSession<TextState> {
   /** An empty paragraph after `paragraph` and after what hangs from its end, such as a table at the end of the text
    *  (D1331); the caret goes to it. Its id, or `null` when the server refused (the person is told why). */
   async addParagraphAfter(paragraph: string): Promise<string | null> {
-    return this.refused() ? null : this.run(() => this.paragraphAfter(paragraph))
+    if (this.refused()) return null
+    const asked = this.moved
+    return this.run(async () => {
+      const following = this.state.paragraphs[indexOf(this.state.paragraphs, paragraph) + 1]
+      if (!following) return this.paragraphAfter(paragraph, asked)
+      if (asked === this.moved) this.setSelection({ paragraph: following.id, offset: 0 }) // made meanwhile: no second one
+      return following.id
+    })
   }
 
-  /** `addParagraphAfter`, as a job that is already running (`run`). */
-  private async paragraphAfter(paragraph: string): Promise<string | null> {
+  /** `addParagraphAfter`, as a job that is already running (`run`). The caret goes into the new paragraph unless the
+   *  person has moved it since they asked for it (UX-109). */
+  private async paragraphAfter(paragraph: string, asked = this.moved): Promise<string | null> {
     const done = await this.attempt('add_paragraph_after', { paragraph, base: this.state.revision })
     if (done === false) return null
     const made = done.paragraph as string
     if (!this.state.paragraphs.some((b) => b.id === made)) await this.reload() // the event did not come before the answer
-    this.setSelection({ paragraph: made, offset: 0 })
+    if (asked === this.moved) this.setSelection({ paragraph: made, offset: 0 })
     return made
   }
 
@@ -732,7 +740,7 @@ export class TextSession extends BaseSession<TextState> {
 
   /** Type: the characters appear at once, and are sent when the word ends. */
   type(text: string) {
-    if (!text || this.refused() || this.onContents()) return
+    if (!text || this.refused() || (this.jobs === 0 && this.onContents())) return
     const caret = this.state.selection?.focus
     const pending = this.state.pending
     if (this.jobs > 0 || !this.isCollapsed() || (pending && caret && !same(pending.at, caret))) {
@@ -744,6 +752,7 @@ export class TextSession extends BaseSession<TextState> {
 
   /** Typing that had to wait for a job: the caret is where the jobs before it left it. */
   private async typeNow(text: string) {
+    if (this.onContents()) return
     const caret = this.state.selection?.focus
     if (this.state.pending && caret && !same(this.state.pending.at, caret)) await this.sendPending()
     if (!this.isCollapsed()) {
