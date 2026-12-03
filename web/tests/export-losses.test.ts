@@ -65,6 +65,7 @@ describe('what the Export dialog says a file does not hold', () => {
   const EXPORT_CODES = [
     'authorship', 'style', 'style-property', 'remark', 'proposal', 'proposal-anchor', 'decorative', 'toc-pages',
     'agenda', 'reference', 'list-look', 'rendering-pending', 'image-missing', 'svg-fallback', 'svg-picture', 'chart',
+    'group-turn',
     'look', 'formula', 'alternatives', 'layout', 'name', 'object', 'pivot-table', 'planned-time', 'stale-reference',
     'not-patched', 'not-written', 'notes-link', 'notes-image', 'notes-code', 'notes-quote', 'removed-link',
     'removed-formatting', 'removed-footnote', 'removed-endnote', 'removed-note', 'removed-field', 'removed-frame',

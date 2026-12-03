@@ -25,6 +25,7 @@ import type { Deleted, DeleteHow, StyleDeletion } from './style-deletion'
 import { lookOnly, nearest, PastLink, PlannedLink, step as stepRow, timeline, type Filter, type Item } from './replay'
 import { requestOf, type Picked, type RedactionPlan } from './redaction'
 import type { ImageAsset } from './images'
+import { outermost } from './groups'
 import { describeParams } from './descriptions'
 import type { ColourRole, ObjectBody, ObjectsEvent, PaletteEvent, VisualObject } from './objects'
 import type { CssCheck, CssEdit } from './style-css'
@@ -106,6 +107,12 @@ export interface Notice {
   id: number
   kind: 'info' | 'warning' | 'error'
   text: string
+  /** What the notice offers to do, as buttons ("Undo", D1750); the keyboard has its own ways to each. */
+  actions?: readonly NoticeAction[]
+}
+export interface NoticeAction {
+  label: string
+  run: () => void
 }
 /** A `help_search` result: everything but the body (E13.1, E13.3). */
 export interface HelpTopicSummary {
@@ -732,8 +739,21 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   // ------------------------------------------------------------------------------ doing things
-  notice(text: string, kind: Notice['kind'] = 'info') {
-    this.state.notice = { id: ++this.noticeCount, kind, text }
+  notice(text: string, kind: Notice['kind'] = 'info', actions?: readonly NoticeAction[]) {
+    this.state.notice = { id: ++this.noticeCount, kind, text, ...(actions?.length ? { actions } : {}) }
+  }
+
+  /** Make a group by dropping one row of the Objects here list on another (D1750): `group` the one made, `joined` the
+   * group the other joined; null where the server said no (it says why). */
+  async dropObject(id: string, on: string): Promise<{ group: string | null; joined: string | null } | null> {
+    const done = await this.write('drop_object', { id, on })
+    return done === false ? null : { group: (done.group as string | null) ?? null, joined: (done.joined as string | null) ?? null }
+  }
+
+  /** Take a member out of its group (D1750): `gone` the group, where it had one object left and went. */
+  async takeOutObject(id: string): Promise<{ gone: string | null } | null> {
+    const done = await this.write('take_out_object', { id })
+    return done === false ? null : { gone: (done.gone as string | null) ?? null }
   }
 
   // ------------------------------------------------------------------------------ where I am, and holding what I work on
@@ -781,17 +801,29 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    * the slide, sheet or paragraph the object is on, for an object this session has not been told of yet.
    */
   async lockObject(id: string | null, holder?: string): Promise<boolean> {
-    if (id === null) {
+    return this.lockObjects(id === null ? [] : [id], holder)
+  }
+
+  /** Lock several objects as one hold (D1745): one region for the objects of each holder. `[]` lets go, as
+   * `lockObject(null)` does. False when a colleague holds one of them (the person was told why), and then none is
+   * held. */
+  async lockObjects(ids: readonly string[], holder?: string): Promise<boolean> {
+    if (ids.length === 0) {
       await this.releaseRegions()
       const resting = this.restingRegions()
       await this.showRegions(JSON.stringify(resting), resting)
       return true
     }
-    const on = holder ?? this.state.objects[id]?.anchor.holder
-    if (on === undefined) return false
-    const regions: Region[] = [{ kind: 'objects', holder: on, ids: [id] }]
+    const byHolder = new Map<string, string[]>()
+    // a member is held with its outermost group, which is held whole (D1749)
+    for (const id of new Set(ids.map((x) => outermost(this.state.objects, x)))) {
+      const on = holder ?? this.state.objects[id]?.anchor.holder
+      if (on === undefined) return false
+      byHolder.set(on, [...(byHolder.get(on) ?? []), id])
+    }
+    const regions: Region[] = [...byHolder].map(([on, held]) => ({ kind: 'objects', holder: on, ids: held }))
     if (!this.readOnly) return this.holdRegions(regions)
-    await this.showRegions(`select ${id}`, regions)
+    await this.showRegions(`select ${ids.join(' ')}`, regions)
     return true
   }
 
@@ -1251,7 +1283,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
         const e = data as ObjectsEvent // typed, so a renamed field is a compile error and not a silent undefined
         for (const o of e.changed) s.objects[o.id] = o
         for (const id of e.removed) delete s.objects[id]
-        s.order[e.holder] = e.order
+        s.order[e.layer] = e.order
         this.objectsChanged(e)
         return true
       }
@@ -1324,6 +1356,16 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.changed('rotate_object', { id, rotation })
   }
 
+  /** Where an object lies in its stack: its `place` (0 is the front, D1740) among `of` objects; `null` for one this view
+   *  holds in no stack. */
+  stackPlace(id: string): { place: number; of: number } | null {
+    for (const stack of Object.values(this.state.order)) {
+      const place = stack.indexOf(id)
+      if (place >= 0) return { place, of: stack.length }
+    }
+    return null
+  }
+
   /** Say what an object is to someone who cannot see it, or that it is only decoration (BITV 1.1.1); its own step in the
    *  history. A picture needs one or the other, which the server insists on. */
   async describeObject(id: string, description: string, decorative: boolean): Promise<boolean> {
@@ -1332,6 +1374,23 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
 
   async removeObject(id: string): Promise<boolean> {
     return this.changed('remove_object', { id })
+  }
+
+  /** Take several objects away as one step in the history (D1745); undo brings each back in its place. */
+  async removeObjects(ids: readonly string[]): Promise<boolean> {
+    return this.changed('remove_objects', { ids: [...ids] })
+  }
+
+  /** Bring objects to the front of their stack or send them to the back (E10.33, D1741), several in the order they
+   * lie in among themselves (D1745): one step, none when they lie there already. */
+  async restackObjects(ids: readonly string[], to: 'front' | 'back'): Promise<boolean> {
+    return this.changed('restack_objects', { ids: [...ids], to })
+  }
+
+  /** Put objects of one stack in this order, front first (the Objects here list, D1742): they take the places they have
+   * among themselves, and one a colleague holds keeps its own. One step, none when they lie so already. */
+  async reorderObjects(ids: readonly string[]): Promise<boolean> {
+    return this.changed('reorder_objects', { ids: [...ids] })
   }
 
   /** Change a style for everything that has it — and for the styles based on it, where they say nothing (D73). */

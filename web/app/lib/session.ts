@@ -9,7 +9,7 @@ import { MAX_COLS, MAX_ROWS, type Content } from './cells'
 import type { CellRange } from './cell-styles'
 import type { NumberFormatDef } from './number-format'
 import type { ImageAsset } from './images'
-import { othersOn, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
+import { othersOn, paintingOrder, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import type { Frame } from './geometry'
 import type { Shown } from './references'
 import { isOnSlide, SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
@@ -87,7 +87,9 @@ export interface State extends BaseState {
   tabs: TabInfo[]
   /** The slide on show, or `''` while a sheet is. */
   activeSlide: string
-  /** The object selected on the slide on show (an object on a sheet is selected in the grid). */
+  /** The objects selected on the slide on show (an object on a sheet is selected in the grid), and the one of them
+   * when there is exactly one (D1745). */
+  selection: string[]
   selected: string | null
   /** The outlines the server offers for a slide's shapes, and the ones the document has taken in. */
   library: ShapeDef[]
@@ -189,7 +191,7 @@ export class Session extends BaseSession<State> implements SlideHost {
   private readonly slide = new SlideActions({
     state: this.state,
     write: (method, params) => this.write(method, params),
-    lockObject: (id, holder) => this.lockObject(id, holder),
+    lockObjects: (ids, holder) => this.lockObjects(ids, holder),
     changed: (method, params) => this.changed(method, params),
   })
   /** A range like `A1:B5` (or one cell) on the sheet on show, as the part of an imported workbook to blank (D723). */
@@ -214,6 +216,7 @@ export class Session extends BaseSession<State> implements SlideHost {
       activeSheet: '',
       tabs: [],
       activeSlide: '',
+      selection: [],
       selected: null,
       library: [],
       referenced: {},
@@ -302,7 +305,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     s.tabs = tabs
     if (!sheets.some((x) => x.id === s.activeSheet)) s.activeSheet = sheets[0]?.id ?? ''
     if (s.activeSlide && !tabs.some((tab) => tab.id === s.activeSlide)) this.showHolder(tabNear(before, tabs, s.activeSlide) ?? '')
-    if (s.selected && !s.objects[s.selected]) s.selected = null
+    this.slide.forgetGone()
   }
 
   // -- styles and the palette (E9.7, D200, D203): the same methods creates' session has, so that one style menu
@@ -375,7 +378,7 @@ export class Session extends BaseSession<State> implements SlideHost {
   }
 
   private onHolder(holder: string): WorkbookObject[] {
-    return (this.state.order[holder] ?? []).map((id) => this.state.objects[id]).filter((o): o is WorkbookObject => o !== undefined)
+    return paintingOrder(this.state.order[holder], this.state.objects)
   }
 
   // -- a slide among the sheets (E6.31, D1473): shown with the slide view of creates, its objects placed the same way
@@ -395,8 +398,32 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.slide.select(id)
   }
 
+  selectMany(ids: readonly string[]): Promise<void> {
+    return this.slide.selectMany(ids)
+  }
+
+  toggle(id: string): Promise<void> {
+    return this.slide.toggle(id)
+  }
+
   move(id: string, x: number, y: number): Promise<boolean> {
     return this.slide.move(id, x, y)
+  }
+
+  moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
+    return this.slide.moveMany(moves)
+  }
+
+  group(ids: readonly string[]): Promise<string | null> {
+    return this.slide.group(ids)
+  }
+
+  ungroup(id: string): Promise<boolean> {
+    return this.slide.ungroup(id)
+  }
+
+  paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null> {
+    return this.slide.paste(objects)
   }
 
   resize(id: string, frame: Frame): Promise<boolean> {

@@ -6,8 +6,9 @@ import { placePopover } from '~/lib/popover-placement'
 
 /** `anchor`: the button that opened it; pressing it is not "outside", so that the button can close the panel itself.
  * `bare`: skip the default card chrome (padding, surface background, border, shadow) for a panel that draws its
- * own, such as the connection indicator's dark tooltip — only the positioning and the close behavior are shared. */
-const props = defineProps<{ x: number; y: number; label: string; width?: number; anchor?: HTMLElement | null; bare?: boolean }>()
+ * own, such as the connection indicator's dark tooltip — only the positioning and the close behavior are shared.
+ * `keepOnEscape`: asked first on Escape; true when the panel used the key itself (a drag it puts back) and stays. */
+const props = defineProps<{ x: number; y: number; label: string; width?: number; anchor?: HTMLElement | null; bare?: boolean; keepOnEscape?: () => boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
 const box = ref<HTMLElement | null>(null)
@@ -36,7 +37,7 @@ function outside(event: PointerEvent) {
 function key(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.stopPropagation()
-    emit('close')
+    if (!props.keepOnEscape?.()) emit('close')
   }
 }
 let watcher: ResizeObserver | undefined

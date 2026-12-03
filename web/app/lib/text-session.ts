@@ -25,7 +25,7 @@ import {
   type TextEvent,
 } from './paragraphs'
 import { NEW_OBJECT_CAP, type ImageAsset } from './images'
-import { othersOn, type Other, type ParagraphAnchor, type PaletteEvent, type StyleModel, type StyleTarget, type VisualObject } from './objects'
+import { TEXT_LAYER, othersOn, stackOrder, type Other, type ParagraphAnchor, type PaletteEvent, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import { NEW_OBJECT_WRAP, nextWrap, wrapOf, wrapParams, type Wrap } from './wrap'
 import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/layout'
 import type { LinkLike, Region, WireData } from './protocol'
@@ -144,9 +144,9 @@ export class TextSession extends BaseSession<TextState> {
   }
 
   // ------------------------------------------------------------------------------ floating objects (D560)
-  /** The objects that hang from the paragraph `paragraph`, in the order the server sent them. */
+  /** The objects that hang from the paragraph `paragraph`, front first in the text's one stack (D1740, D1754). */
   objectsIn(paragraph: string): VisualObject<ParagraphAnchor>[] {
-    return Object.values(this.state.objects).filter((o) => o.anchor.holder === paragraph)
+    return stackOrder(this.state.order[TEXT_LAYER], this.state.objects).filter((o) => o.anchor.holder === paragraph)
   }
 
   /** The server counts a place in a paragraph in characters, the screen in UTF-16 units. */
@@ -430,6 +430,7 @@ export class TextSession extends BaseSession<TextState> {
     s.page = page
     s.language = language
     s.objects = Object.fromEntries(objects.map((o) => [o.id, o]))
+    s.order = { [TEXT_LAYER]: objects.map((o) => o.id).reverse() } // the server lists them back to front (D1754)
     s.images = Object.fromEntries(images.map((x) => [x.id, x]))
     s.shapes = Object.fromEntries(shapes.document.map((x) => [x.id, x]))
     s.library = shapes.library

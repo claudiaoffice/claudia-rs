@@ -121,6 +121,10 @@ const WORDS: Record<string, Words> = {
     title: counted(t('Vector pictures without a plain picture beside them'), count),
     hint: t('A program that cannot draw vector pictures shows nothing there.'),
   }),
+  'group-turn': (count, _, t) => ({
+    title: counted(t('Turned groups'), count),
+    hint: t('The objects in them are turned where they lie; the group itself comes back upright.'),
+  }),
   'svg-picture': (count, _, t) => ({
     title: counted(t('Vector pictures'), count),
     hint: t('Some programs cannot show them.'),

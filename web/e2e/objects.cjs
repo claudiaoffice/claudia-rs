@@ -118,6 +118,11 @@ const KINDS = {
   chart: { computes: (p) => insertChart(p), composes: 'a text has no charts', creates: 'a slide has no charts' },
   container: { computes: (p) => insertContainer(p), composes: (p) => insertContainer(p), creates: (p) => insertContainer(p) },
   table: { computes: 'a sheet is the table', composes: 'its own battery, below (tables are in the flow)', creates: 'a slide has no tables' },
+  group: {
+    computes: 'no groups in a workbook yet (E10.34: creates first)',
+    composes: 'no groups in a text yet (E10.34: creates first)',
+    creates: 'a group is made of other objects, and has scenarios of its own (specs/creates/groups.feature)',
+  },
 }
 // end of KINDS
 

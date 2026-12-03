@@ -5,6 +5,7 @@
 // connection, so every rule has a test.
 
 import type { ObjectKind } from '@claudia/layout'
+import { translate as t } from './i18n'
 
 /** What can be named, by what it is: an object's own kind, or the slide, sheet or named range it is. */
 export type ThingKind =
@@ -16,6 +17,26 @@ export type ThingKind =
   | 'heading'
   | 'item'
   | 'paragraph'
+
+/** What a thing of each kind is called where it is listed (the `#` of the chat, the Objects here list). */
+export function thingKindLabel(kind: ThingKind): string {
+  const labels: Record<ThingKind, string> = {
+    text: t('Text box'),
+    shape: t('Shape'),
+    image: t('Picture'),
+    chart: t('Chart'),
+    container: t('Container'),
+    table: t('Table'),
+    group: t('Group'),
+    slide: t('Slide'),
+    sheet: t('Sheet'),
+    range: t('Range'),
+    heading: t('Heading'),
+    item: t('List item'),
+    paragraph: t('Paragraph'),
+  }
+  return labels[kind]
+}
 
 /** A thing a reference in the chat can point at. */
 export interface Thing {

@@ -3,6 +3,9 @@
 // document window every app shares (DocumentFrame).
 import { computed, nextTick, ref, watch } from 'vue'
 import { countWords } from '~/lib/paragraphs'
+import { cycleObject } from '~/lib/descriptions'
+import { TEXT_LAYER } from '~/lib/objects'
+import { placeSaid } from '~/lib/objects-list'
 import { NEW_OBJECT_CAP, pictureSize, type PictureImport } from '~/lib/images'
 import { pictureOf, useObjectClipboard } from '~/lib/object-clipboard'
 import { NEW_OBJECT_WRAP, wrapAnnouncement, wrapLabel, wrapOf } from '~/lib/wrap'
@@ -438,6 +441,20 @@ function ask(text: string) {
 }
 
 /** What is selected, for what fits (D1601): the boxes of a table the caret is in, an object, or the text at the caret. */
+/** Edit ▸ Select Next / Previous Object (D1740, D1743): the text's one stack, front first; an object behind the text is
+ * reached too. Wraps round; the object is brought into view and takes the keys. */
+async function stepObject(step: 1 | -1) {
+  const id = cycleObject([...(state.order[TEXT_LAYER] ?? [])], state.selectedObject, step)
+  if (!id) return
+  await session.selectObject(id, state.objects[id]?.anchor.holder)
+  await nextTick()
+  const el = document.querySelector<HTMLElement>(`[data-object="${CSS.escape(id)}"]`)
+  el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  el?.focus({ preventScroll: true })
+}
+/** Where the one selected object lies in the text's stack, for the status line (D1740). */
+const objectPlace = computed(() => placeSaid(t, state.selectedObject ? session.stackPlace(state.selectedObject) : null))
+
 function selectionNow(): Thing[] {
   if (state.box) return [{ kind: 'table-cells', count: possible(tableHost, 'merge-cells') ? 2 : 1, merged: possible(tableHost, 'split-cell') }]
   const o = state.selectedObject ? state.objects[state.selectedObject] : undefined
@@ -484,6 +501,8 @@ const handlers = computed<Handlers>(() => ({
   'edit.go-to-target': { run: () => goToTarget(), notNow: () => (referenceAtCaret() ? null : t('There is no reference here.')) },
   ...referenceHandlers(t, null),
   'edit.edit-text': { run: () => void (state.selectedObject && (state.editingObject = state.selectedObject)) },
+  'edit.select-next-object': { run: () => void stepObject(1) },
+  'edit.select-previous-object': { run: () => void stepObject(-1) },
   'edit.delete': { run: () => void (state.selectedObject && session.removeObject(state.selectedObject)) },
   // where a word may never break (D912, as in Word and LibreOffice): a key without an entry ("Keys without entry")
   'edit.nonbreaking-hyphen': { run: () => session.type('‑'), notNow: () => (typing() ? atCaret() : t('Put the cursor into a text first.')) },
@@ -541,7 +560,7 @@ const handlers = computed<Handlers>(() => ({
 const menus = useMenus('composes', {
   handlers: () => handlers.value,
   // the picker asks the server what can be referred to: the page does not know before
-  facts: () => windowFacts(state, { selection: selectionNow(), references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
+  facts: () => windowFacts(state, { selection: selectionNow(), objectsHere: (state.order[TEXT_LAYER] ?? []).length, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */
@@ -593,6 +612,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         <div class="stats mono" aria-live="polite">
           <span><b data-testid="words">{{ words }}</b> {{ words === 1 ? t('word') : t('words') }}</span>
           <span><b>{{ state.paragraphs.length }}</b> {{ state.paragraphs.length === 1 ? t('paragraph') : t('paragraphs') }}</span>
+          <span v-if="objectPlace" data-testid="object-place">{{ objectPlace }}</span>
           <button v-if="openProposals" type="button" class="proposals" data-testid="open-proposals" :title="t('Open the first proposal')" @click="pickNext()"><b>{{ openProposals }}</b> {{ openProposals === 1 ? t('proposal') : t('proposals') }}</button>
         </div>
         <span class="rev mono" :title="t('branch {branch}', { branch: state.branch })">{{ state.revision ?? t('empty') }}</span>

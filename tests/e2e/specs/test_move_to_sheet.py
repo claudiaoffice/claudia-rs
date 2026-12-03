@@ -481,9 +481,10 @@ def _between(world: World, scene: Scene) -> None:
 
 
 def stack(person: Person) -> list[str]:
-    """What lies on the slide shown, the bottom one first."""
+    """What lies on the slide shown, the bottom one first (the page lists the front one first, D1740)."""
     return person.page.eval_on_selector_all(
-        f"{SLIDE} .obj", "els => els.map(e => ['chart', 'text', 'shape', 'image'].find(k => e.classList.contains(k)))"
+        f"{SLIDE} .obj",
+        "els => els.map(e => ['chart', 'text', 'shape', 'image'].find(k => e.classList.contains(k))).reverse()",
     )
 
 
@@ -662,13 +663,16 @@ def _not_offered(world: World) -> None:
     page = world.ann.page
     for kind in ("text", "shape", "image"):
         page.keyboard.press("Escape")
+        thing = page.locator(f"{SLIDE} .obj.{kind}")
         box = box_of(world.ann, f"{SLIDE} .obj.{kind}")
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, button="right")
+        # the chart lies there too, so the list of what lies there opens, whose rows have the menus (D1742)
+        page.locator(f"[data-row={thing.get_attribute('data-id')}]").first.click(button="right")
         page.wait_for_selector(OBJECT_MENU)
-        assert page.locator(f"{SLIDE} .obj.selected").get_attribute("class").split()[1] == kind
         assert "Move to Sheet" not in menu_entries(world.ann)
         page.keyboard.press("Escape")
         page.wait_for_selector(OBJECT_MENU, state="detached")
+        page.keyboard.press("Escape")
 
 
 # ------------------------------------------------------------------------------------------------ what it shows

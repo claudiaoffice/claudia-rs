@@ -88,12 +88,14 @@ describe('the object layer of a text', () => {
   })
   it('follows the server when objects change, move to another paragraph or go', async () => {
     const { link, session } = await opened([object('o1')])
-    link.push('objects', { type: 'objects', holder: 'b1', changed: [object('o3', 'b1', 2)], removed: [], order: ['o1', 'o3'] })
-    expect(session.objectsIn('b1').map((o) => o.id)).toEqual(['o1', 'o3'])
-    link.push('objects', { type: 'objects', holder: 'b2', changed: [object('o1', 'b2', 0)], removed: [], order: ['o1'] })
+    // every event carries the order of the text's one stack, front first (D1740, D1754)
+    const layer = '*text'
+    link.push('objects', { type: 'objects', holder: 'b1', layer, changed: [object('o3', 'b1', 2)], removed: [], order: ['o3', 'o1'] })
+    expect(session.objectsIn('b1').map((o) => o.id)).toEqual(['o3', 'o1'])
+    link.push('objects', { type: 'objects', holder: 'b2', layer, changed: [object('o1', 'b2', 0)], removed: [], order: ['o3', 'o1'] })
     expect(session.objectsIn('b1').map((o) => o.id)).toEqual(['o3'])
     expect(session.objectsIn('b2').map((o) => o.id)).toEqual(['o1'])
-    link.push('objects', { type: 'objects', holder: 'b1', changed: [], removed: ['o3'], order: [] })
+    link.push('objects', { type: 'objects', holder: 'b1', layer, changed: [], removed: ['o3'], order: ['o1'] })
     expect(session.objectsIn('b1')).toEqual([])
   })
   it('takes in a picture when the server sends one', async () => {
@@ -194,7 +196,7 @@ describe('the object layer of a text', () => {
       const now = await session.cycleWrap('o1')
       seen.push(now!)
       // the server tells everyone (this window too) what the object is now
-      link.push('objects', { type: 'objects', holder: 'b1', changed: [object('o1', 'b1', 0, { anchor: { kind: 'paragraph', holder: 'b1', offset: 0, wrap: now } })], removed: [], order: ['o1'] })
+      link.push('objects', { type: 'objects', holder: 'b1', layer: '*text', changed: [object('o1', 'b1', 0, { anchor: { kind: 'paragraph', holder: 'b1', offset: 0, wrap: now } })], removed: [], order: ['o1'] })
     }
     expect(seen).toEqual(['around', 'above-below', 'behind', 'over', 'around'])
     expect(state.objects.o1!.anchor.wrap).toBe('around')
@@ -217,7 +219,7 @@ describe('the object layer of a text', () => {
     const { link, session, state } = await opened([object('o1')])
     session.selectObject('o1')
     expect(state.selectedObject).toBe('o1')
-    link.push('objects', { type: 'objects', holder: 'b1', changed: [], removed: ['o1'], order: [] })
+    link.push('objects', { type: 'objects', holder: 'b1', layer: '*text', changed: [], removed: ['o1'], order: [] })
     expect(state.selectedObject).toBeNull()
   })
   it('turns pasted text that is one fenced block into a container at the caret', async () => {

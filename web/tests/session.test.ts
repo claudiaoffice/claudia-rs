@@ -331,11 +331,12 @@ describe('floating objects (images, E6.17)', () => {
 
   it('follows the stacking order the server sends, and takes objects away', async () => {
     const { link, session } = await opened()
-    link.push('objects', { type: 'objects', holder: 's1', changed: [image('a'), image('b')], removed: [], order: ['a', 'b'] })
+    // the server sends the stack front first (D1740); the sheet paints it back to front, the one in front last
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [image('a'), image('b')], removed: [], order: ['b', 'a'] })
     expect(session.sheetObjects('s1').map((o) => o.id)).toEqual(['a', 'b'])
-    link.push('objects', { type: 'objects', holder: 's1', changed: [image('a', { anchor: { kind: 'cell', holder: 's1', row: 3, col: 2 } })], removed: [], order: ['a', 'b'] })
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [image('a', { anchor: { kind: 'cell', holder: 's1', row: 3, col: 2 } })], removed: [], order: ['b', 'a'] })
     expect(session.sheetObjects('s1')[0]?.anchor).toMatchObject({ row: 3, col: 2 })
-    link.push('objects', { type: 'objects', holder: 's1', changed: [], removed: ['a'], order: ['b'] })
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [], removed: ['a'], order: ['b'] })
     expect(session.sheetObjects('s1').map((o) => o.id)).toEqual(['b'])
     expect(session.state.objects.a).toBeUndefined()
   })
@@ -430,7 +431,7 @@ describe('selecting a floating object locks it, as in creates (D1223)', () => {
   const count = (link: FakeServer, method: string) => link.count(method)
   async function withPicture() {
     const opened_ = await opened()
-    opened_.link.push('objects', { type: 'objects', holder: 's1', changed: [image('i1')], removed: [], order: ['i1'] })
+    opened_.link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [image('i1')], removed: [], order: ['i1'] })
     return opened_
   }
   it('locks the selected object of a sheet, and unlocks it back to the cells', async () => {
