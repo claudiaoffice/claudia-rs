@@ -45,7 +45,7 @@ def _objects(page) -> dict[str, str]:
 
 def _on_top(page) -> str:
     """The kind of the object a person sees at the middle of where the picture and the text box overlap; if they do
-    not, where each is."""
+    not, where each is and where the paragraphs are."""
     return page.evaluate(
         """sel => {
             const all = [...document.querySelectorAll(sel)]
@@ -54,7 +54,10 @@ def _on_top(page) -> str:
             const left = Math.max(a.left, b.left), right = Math.min(a.right, b.right)
             const top = Math.max(a.top, b.top), bottom = Math.min(a.bottom, b.bottom)
             const at = r => [r.left, r.top, r.width, r.height].map(Math.round).join(',')
-            if (left >= right || top >= bottom) return `they do not overlap: picture ${at(a)}, text box ${at(b)}`
+            const lines = [...document.querySelectorAll('[data-testid=text] [data-paragraph]')]
+                .map(p => `${at(p.getBoundingClientRect())} "${p.textContent.trim()}"`).join('; ')
+            if (left >= right || top >= bottom)
+                return `they do not overlap: picture ${at(a)}, text box ${at(b)}; the paragraphs ${lines}`
             const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('[data-object]')
             return [...(hit?.classList ?? [])].find(c => c.startsWith('kind-'))?.slice(5) ?? 'nothing'
         }""",

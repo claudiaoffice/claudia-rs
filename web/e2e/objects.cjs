@@ -135,6 +135,7 @@ function menuFor(app, kind) {
   if (kind !== 'image' && kind !== 'chart' && a.editable(kind)) items.push('Edit Text')
   items.push('Style…')
   if (kind !== 'chart') items.push('Rotate By…')
+  if (app === 'creates') items.push('Arrange') // a slide's objects lie in an order of their own (E10.33, D1741)
   if (a.wrap) items.push(/^Wrap Text/)
   items.push('Cut', 'Copy', 'Delete')
   if (kind === 'chart' && app === 'computes') items.push('Move to Slide') // a chart on a sheet (E6.31, D1475)
