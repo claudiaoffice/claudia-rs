@@ -937,9 +937,21 @@ function anchorForChart() {
 
 // Insert ▸ Chart… opens a panel beside the sheet (D1865); another panel closes it unless the person changed something.
 const chartOpen = ref(false)
-const chartPanel = ref<{ isChanged: () => boolean; focus: () => void } | null>(null)
+const chartPanel = ref<{ isChanged: () => boolean; focus: () => void; stay: () => void } | null>(null)
+/** The chart the panel changes (D1876), `null` for a new one. There is one panel: it stays with what somebody changed. */
+const chartChanged = ref<{ object: string; chart: string } | null>(null)
 function openChartPanel() {
-  if (chartOpen.value) return chartPanel.value?.focus()
+  showChartPanel(null)
+}
+/** "Chart…" of a chart: the panel, filled in. */
+function changeChart(object: string) {
+  const chart = state.objects[object]?.ref
+  if (chart) showChartPanel({ object, chart })
+}
+function showChartPanel(change: { object: string; chart: string } | null) {
+  if (chartOpen.value && chartChanged.value?.object === change?.object) return chartPanel.value?.focus()
+  if (chartOpen.value && chartPanel.value?.isChanged()) return chartPanel.value.stay()
+  chartChanged.value = change
   chartOpen.value = true
 }
 function closeChartPanel() {
@@ -1061,6 +1073,7 @@ const handlers = computed<Handlers>(() => ({
   'tools.pivot-fields': { run: () => togglePivotFields(), checked: () => panelPivot.value !== null },
   'tools.pivot-sql': { run: () => openPivotSql() },
   'tools.pivot-delete': { run: () => openPivotDelete() },
+  'edit.change-chart': { run: changeSelectedChart },
   'edit.move-to-slide': { run: () => void moveSelectedToSlide() },
   'edit.move-to-sheet': {
     run: () => void moveSelectedToSheet(),
@@ -1079,6 +1092,10 @@ async function removeObject() {
 }
 /** How many objects lie on the sheet or the slide shown. */
 const objectsShown = () => (state.activeSlide ? session.slideObjects(state.activeSlide) : session.sheetObjects(state.activeSheet)).length
+function changeSelectedChart() {
+  const id = state.activeSlide ? state.selected : grid.value?.selectedObject()
+  if (id) changeChart(id)
+}
 async function moveSelectedToSlide() {
   const id = grid.value?.selectedObject()
   if (id) await moveToSlide(id)
@@ -1216,7 +1233,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
     <div v-else-if="state.activeSlide" class="stage">
-      <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="false" :marks="slideMarks" @styles="dialog = 'styles'" @move-to-sheet="moveToSheet" />
+      <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="false" :marks="slideMarks" @styles="dialog = 'styles'" @move-to-sheet="moveToSheet" @change-chart="changeChart" />
     </div>
     <SheetGrid
       v-else-if="state.activeSheet"
@@ -1235,6 +1252,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       @object="objectSelected = $event"
       @describe="openDescribe"
       @move-to-slide="moveToSlide"
+      @change-chart="changeChart"
       @styles="dialog = 'styles'"
       @select="select"
       @move="moveBy"
@@ -1269,7 +1287,9 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       />
       <ChartPanel
         v-if="chartOpen"
+        :key="chartChanged?.object ?? ''"
         ref="chartPanel"
+        :change="chartChanged"
         :session="session"
         :sheet="state.activeSheet"
         :slide="state.activeSlide"
@@ -1279,6 +1299,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         :anchor-for="anchorForChart"
         @close="closeChartPanel"
         @inserted="chartInserted"
+        @updated="closeChartPanel"
       />
       <RandomDialog
         v-if="dialog === 'random'"

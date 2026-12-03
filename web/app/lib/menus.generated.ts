@@ -524,11 +524,13 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
       ] },
       { id: 'chart', label: 'Chart on a Sheet', sections: [
         [
+          { id: 'edit.change-chart', label: 'Chart…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.move-to-slide', label: 'Move to Slide', fits: 'role: editor or owner', kind: 'page' },
         ],
       ] },
       { id: 'chart-on-slide', label: 'Chart on a Slide', sections: [
         [
+          { id: 'edit.change-chart', label: 'Chart…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.move-to-sheet', label: 'Move to Sheet', fits: 'role: editor or owner', kind: 'page' },
         ],
       ] },

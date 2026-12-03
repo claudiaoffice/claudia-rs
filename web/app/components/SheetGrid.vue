@@ -94,6 +94,8 @@ const emit = defineEmits<{
   describe: []
   /** "Move to Slide" was chosen for this chart (E6.31): the workspace moves it and shows the new slide. */
   'move-to-slide': [object: string]
+  /** "Chart…" was chosen for this chart (E6.33, D1876): the workspace opens the panel on it. */
+  'change-chart': [object: string]
   /** The purpose chip on a table's header was pressed (mock 2): open the purpose menu for that column at this point. */
   tableMenu: [table: NameInfo, offset: number, x: number, y: number]
   /** A cell was right-clicked (and selected, unless it is in the selection already): open its menu at this point. */
@@ -669,7 +671,7 @@ function openObjectMenu(event: MouseEvent, id: string) {
   objectMenu.value = { id, x: keyboard && rect ? rect.left + 24 : event.clientX, y: keyboard && rect ? rect.top + 12 : event.clientY }
 }
 /** The object's menu (D1225) by the definition, run on the object pressed and at the point pressed; a chart on the sheet
- * adds its own (Move to Slide, D1475). */
+ * adds its own (Chart…, D1876, and Move to Slide, D1475). */
 const objectItems = computed<MenuItem[]>(() => {
   const at = objectMenu.value
   const o = at ? props.session.sheetObject(at.id) : null
@@ -685,7 +687,10 @@ const objectItems = computed<MenuItem[]>(() => {
     'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
   })
   if (o.kind !== 'chart') return items
-  const chart = props.menuOf('chart', { 'edit.move-to-slide': { run: () => emit('move-to-slide', o.id) } })
+  const chart = props.menuOf('chart', {
+    'edit.change-chart': { run: () => emit('change-chart', o.id) },
+    'edit.move-to-slide': { run: () => emit('move-to-slide', o.id) },
+  })
   return joinedMenus(items, chart)
 })
 function pictureOnly(kind: string): string | null {

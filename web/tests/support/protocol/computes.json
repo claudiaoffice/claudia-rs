@@ -164,7 +164,7 @@
     "undo": {"write": true, "params": []},
     "ungroup_object": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "unlock": {"write": true, "params": []},
-    "update_chart": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "definition", "type": "dict", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "update_chart": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "definition", "type": "dict", "required": true}, {"name": "was", "type": "dict", "required": false}, {"name": "name", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "update_pivot": {"write": true, "params": [{"name": "name", "type": "str", "required": true}, {"name": "definition", "type": "dict", "required": true}, {"name": "labels", "type": "dict", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "use_this_version": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "users": {"write": false, "params": []},

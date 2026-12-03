@@ -48,7 +48,7 @@ const props = defineProps<{
   menuOf: ContextMenuOf
 }>()
 /** `styles` asks the workspace to open the all-styles dialog, which owns the modal layer. */
-const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string] }>()
+const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string]; 'change-chart': [object: string] }>()
 const session = props.session
 const state = session.state
 /** An object of the document as an object on a slide, or `undefined` (a workbook's objects hang at cells too). A member
@@ -618,8 +618,11 @@ const contextItems = computed<MenuItem[]>(() => {
     'edit.release-from-grid': { run: () => void session.setSnap?.(o.id, false) },
   })
   if (o.kind !== 'chart' || all || !isOnSlide(state.objects[o.id])) return items
-  // a chart's own entry, last (Move to Sheet, D1869): not for a member of a group nor several objects (D1756); creates has none
-  const chart = props.menuOf('chart-on-slide', { 'edit.move-to-sheet': { run: () => emit('move-to-sheet', o.id) } })
+  // a chart's own entries, last (Chart…, D1876, and Move to Sheet, D1869): not for a member of a group nor several objects (D1756); creates has none
+  const chart = props.menuOf('chart-on-slide', {
+    'edit.change-chart': { run: () => emit('change-chart', o.id) },
+    'edit.move-to-sheet': { run: () => emit('move-to-sheet', o.id) },
+  })
   return joinedMenus(items, chart)
 })
 
