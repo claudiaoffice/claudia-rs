@@ -4,7 +4,8 @@
 // The server says *what* (codes, counts, names); the words are made here, through the catalog, so the page speaks the
 // App Language. Who may receive a collection's fonts is always a sign and a word (BITV: never colour alone).
 
-import { atStart, comesWithWindowsWords, screenOnlyWords } from './fonts-in-document'
+import { atStart, comesWithWindowsWords, listed, screenOnlyWords } from './fonts-in-document'
+import { sizeWords } from './sizes'
 
 type T = (msgid: string, vars?: Record<string, string | number>) => string
 
@@ -53,6 +54,10 @@ export interface FontCollectionView {
   added_by: string
   added: string
   source: string
+  /** the pinned version of a got collection's font source ("google/fonts@3be84ec"), or of an operator's collection */
+  version: string
+  /** got on request from a font source (D1804): it names no person */
+  got: boolean
 }
 
 export interface FontsPage {
@@ -66,6 +71,22 @@ export interface FontsPage {
   can_add: boolean
   /** how much one administrator may have waiting to be added at once */
   limits: FontLimits
+  /** getting open fonts from font sources (D1803): the switch, the limit and what is used, in bytes */
+  getting: Getting
+}
+
+export interface Getting {
+  on: boolean
+  limit: number
+  used: number
+}
+
+/** What Remove collection… deletes, said before (D1805): font files and their bytes, and how many documents open now
+ *  ask for its fonts (a count, never which, D1804). */
+export interface RemovalPreview {
+  files: number
+  bytes: number
+  open_documents: number
 }
 
 export interface FontLimits {
@@ -179,10 +200,81 @@ export function collectionMeta(collection: FontCollectionView, t: T): string {
   const parts: string[] = []
   if (collection.origin === 'shipped') parts.push(t('Always here. A font of the same family and style in another collection is used instead.'))
   else if (collection.origin === 'operator') parts.push(t('Set up by whoever runs the server; changed on its disk only.'))
+  else if (collection.got) parts.push(t('Got on request, {date}.', { date: collection.added }))
   else parts.push(collection.added_by ? t('Added by {by}, {date}.', { by: collection.added_by, date: collection.added }) : t('Added in the server settings.'))
   if (collection.problems === 1) parts.push(t('1 file not used.'))
   else if (collection.problems > 1) parts.push(t('{n} files not used.', { n: collection.problems }))
   return parts.join(' ')
+}
+
+/** Where a got collection came from, at its pinned version ("from google/fonts@3be84ec"); `''` for any other. */
+export function collectionSource(collection: FontCollectionView, t: T): string {
+  return collection.got && collection.version ? t('from {version}', { version: collection.version }) : ''
+}
+
+const MB = 1024 * 1024
+
+/** "Fonts got from font sources: 140 MB of 2 GB" */
+export function spaceLine(getting: Getting, t: T): string {
+  return t('Fonts got from font sources: {used} of {limit}', { used: sizeWords(getting.used, t), limit: sizeWords(getting.limit, t) })
+}
+
+/** How full the bar under the space line is, from 0 to 1. */
+export function spaceShare(getting: Getting): number {
+  return Math.min(1, getting.used / getting.limit)
+}
+
+/** A limit typed in megabytes, in bytes; `null` for anything that is not a number. Whether it is enough is the
+ *  server's to say (D1803: at least 100 MB). */
+export function limitFromMegabytes(text: string): number | null {
+  const trimmed = text.trim()
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) return null
+  return Math.round(Number(trimmed) * MB)
+}
+
+/** The new counts a refused removal carries (they changed while a Get of one of its families ran, edge case 22), or
+ *  `null` for any other refusal. */
+export function changedRemoval(answer: unknown): RemovalPreview | null {
+  const removal = (answer as { removal?: unknown } | null)?.removal as Record<string, unknown> | undefined
+  const counts = ['files', 'bytes', 'open_documents'] as const
+  if (!removal || !counts.every((key) => typeof removal[key] === 'number')) return null
+  return { files: removal.files as number, bytes: removal.bytes as number, open_documents: removal.open_documents as number }
+}
+
+/** "Remove Lato · Google Fonts?" */
+export function removalTitle(collection: FontCollectionView, t: T): string {
+  return t('Remove {name}?', { name: collection.name })
+}
+
+/** What removing a collection does to the documents open now, in sentences (board fonts-11, panel E). A got
+ *  collection's families offer Get again while getting is on. */
+export function removalWords(collection: FontCollectionView, preview: RemovalPreview, gettingOn: boolean, t: T): string[] {
+  const families = listed(collection.families)
+  const lines = families ? [t('{families} will no longer be on this server.', { families })] : []
+  const n = preview.open_documents
+  const getAgain = collection.got && gettingOn
+  if (n === 0) return [...lines, t('No document open now asks for its fonts.')]
+  if (n === 1) {
+    lines.push(
+      getAgain
+        ? t('1 document open now asks for {families}: it will show a stand-in instead and offer Get again.', { families })
+        : t('1 document open now asks for {families}: it will show a stand-in instead.', { families }),
+    )
+    return [...lines, t('Its text is not changed.')]
+  }
+  lines.push(
+    getAgain
+      ? t('{n} documents open now ask for {families}: they will show a stand-in instead and offer Get again.', { n, families })
+      : t('{n} documents open now ask for {families}: they will show a stand-in instead.', { n, families }),
+  )
+  return [...lines, t('Their text is not changed.')]
+}
+
+/** "Deleted from the server's disk: 2 font files (1.2 MB) and their copies for browsers." */
+export function removalDeleted(preview: RemovalPreview, t: T): string {
+  const size = sizeWords(preview.bytes, t)
+  const files = preview.files === 1 ? t('1 font file ({size})', { size }) : t('{n} font files ({size})', { n: preview.files, size })
+  return t("Deleted from the server's disk: {files} and their copies for browsers.", { files })
 }
 
 /** "3 families · OFL-1.1" */

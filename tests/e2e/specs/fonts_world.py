@@ -90,7 +90,11 @@ def add_style(person: Person, name: str, *, font: str | None = None) -> None:
     """A style made by ``person`` through the document's own connection, the way the Style menu makes one: deviated from
     Body text, then named. Without a ``font`` of its own it differs by its slant, and inherits the font."""
     css = {"font-family": font} if font else {"font-style": "italic"}
-    made = connected(person, ("deviate_style", {"parent": "body", "paragraphs": [], "set": css}))[-1]
+    if person.app == "composes":
+        request = ("deviate_style", {"parent": "body", "paragraphs": [], "set": css})
+    else:
+        request = ("deviate_object_style", {"parent": "body-text", "objects": [], "set": css})
+    made = connected(person, request)[-1]
     connected(person, ("rename_style", {"style": made["style"], "name": name}))
 
 

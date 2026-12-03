@@ -45,4 +45,5 @@ export const SAME_WIDTHS: Readonly<Record<string, string>> = {
   "Calibri": "Carlito",
   "Cambria": "Caladea",
   "Georgia": "Gelasio",
+  "Segoe UI": "Selawik",
 }

@@ -2,22 +2,30 @@
 // Server settings ▸ Fonts (E3.13 f, D1041; board `notes/mockups/fonts-1-server-settings.svg`): the fonts every document
 // on this server is laid out, shown and printed with. Collections as cards (the starter set as one), the families with
 // what each stands in for, and every font the server does not use, with the reason in words. Add fonts… is a dialog
-// (`AddFontsDialog.vue`); renaming and removing a collection added here are its card's own menu. The page has no
-// Apply: each change is its own confirmed step, and the server answers with the whole page again.
+// (`AddFontsDialog.vue`); renaming and removing a collection added here are its card's own menu, and Remove collection…
+// says first what it deletes (`RemoveCollectionDialog.vue`, D1805). Getting open fonts from font sources has its switch
+// and the space got fonts take, with their limit (board fonts-11, panel E; D1803). The page has no Apply: each change
+// is its own confirmed step, and the server answers with the whole page again.
 import { computed, onMounted, ref } from 'vue'
 import { adminApi, AdminApiError } from '~/lib/admin-api'
 import {
   collectionMeta,
+  collectionSource,
   collectionSummary,
   familyRows,
   filterCounts,
+  limitFromMegabytes,
   loadPreview,
   previewStyle,
+  changedRemoval,
   problemText,
+  spaceLine,
+  spaceShare,
   stylesLabel,
   type FamilyFilter,
   type FontCollectionView,
   type FontsPage,
+  type RemovalPreview,
 } from '~/lib/admin-fonts'
 import { useI18n } from '~/lib/i18n'
 
@@ -33,7 +41,9 @@ const filter = ref<FamilyFilter>('all')
 const query = ref('')
 const adding = ref(false)
 const renaming = ref<FontCollectionView | null>(null)
-const removing = ref<FontCollectionView | null>(null)
+// `changed`: why the dialog asks again (what removing deletes changed while the server waited, edge case 22)
+const removing = ref<{ collection: FontCollectionView; preview: RemovalPreview; changed?: string } | null>(null)
+const changingLimit = ref(false)
 const menuFor = ref<string | null>(null)
 const faces = ref<Record<string, string>>({})
 
@@ -96,10 +106,51 @@ async function rename(name: string) {
   if (target) await run(() => adminApi.renameFontCollection(props.token, target.id, name), t('Collection renamed.'))
 }
 
+/** Remove collection…: what it deletes is asked for first, so the dialog can say it (D1805). */
+async function askRemoval(collection: FontCollectionView) {
+  menuFor.value = null
+  error.value = ''
+  try {
+    removing.value = { collection, preview: await adminApi.fontCollectionRemoval(props.token, collection.id) }
+  } catch (e) {
+    error.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
+  }
+}
+
+/** Remove it; when what it deletes changed while the server waited for a Get of its fonts, nothing is removed and the
+ *  dialog stays, with the new counts and why, to be confirmed again (edge case 22). */
 async function remove() {
-  const target = removing.value
-  removing.value = null
-  if (target) await run(() => adminApi.removeFontCollection(props.token, target.id), t('Collection removed.'))
+  const current = removing.value
+  if (!current) return
+  error.value = ''
+  notice.value = ''
+  try {
+    show(await adminApi.removeFontCollection(props.token, current.collection.id, current.preview))
+    removing.value = null
+    notice.value = t('Collection removed.')
+  } catch (e) {
+    const again = e instanceof AdminApiError ? changedRemoval(e.answer) : null
+    if (again && e instanceof AdminApiError) {
+      removing.value = { ...current, preview: again, changed: e.message }
+      return
+    }
+    removing.value = null
+    error.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
+  }
+}
+
+async function switchGetting(on: boolean) {
+  await run(() => adminApi.changeGetting(props.token, { on }), on ? t('Getting open fonts is on.') : t('Getting open fonts is off.'))
+}
+
+async function changeLimit(text: string) {
+  changingLimit.value = false
+  const limit = limitFromMegabytes(text)
+  if (limit === null) {
+    error.value = t('Give the limit as a number of megabytes, such as 2048.')
+    return
+  }
+  await run(() => adminApi.changeGetting(props.token, { limit }), t('Limit changed.'))
 }
 
 function toggleMenu(id: string) {
@@ -132,6 +183,21 @@ function menuKey(event: KeyboardEvent) {
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
+    <section class="getting" :aria-label="t('Getting open fonts')">
+      <div class="switch-row">
+        <ToggleSwitch :model-value="page.getting.on" :label="t('Get open fonts when a document asks for them')" @update:model-value="switchGetting" />
+        <div>
+          <p class="switch-label" aria-hidden="true">{{ t('Get open fonts when a document asks for them') }}</p>
+          <p class="switch-hint">{{ t('From the font sources Claudia knows: Google Fonts and the Liberation fonts. Any editor of a document may get a font it asks for.') }}</p>
+        </div>
+      </div>
+      <p class="space">
+        <span data-testid="got-space">{{ spaceLine(page.getting, t) }}</span>
+        <span class="bar" aria-hidden="true"><span :style="{ width: `${spaceShare(page.getting) * 100}%` }" /></span>
+        <button type="button" class="link" data-testid="change-limit" @click="changingLimit = true">{{ t('Change limit…') }}</button>
+      </p>
+    </section>
+
     <h2>{{ t('Collections') }}</h2>
     <ul class="cards">
       <li v-for="c in page.collections" :key="c.id" class="card">
@@ -141,13 +207,14 @@ function menuKey(event: KeyboardEvent) {
             <button type="button" class="more" :aria-label="t('More for {name}', { name: c.name })" aria-haspopup="menu" :aria-expanded="menuFor === c.id" @click="toggleMenu(c.id)">⋯</button>
             <ul v-if="menuFor === c.id" class="menu" role="menu">
               <li role="none"><button type="button" role="menuitem" @click="((menuFor = null), (renaming = c))">{{ t('Rename…') }}</button></li>
-              <li role="none"><button type="button" role="menuitem" class="danger" @click="((menuFor = null), (removing = c))">{{ t('Remove collection…') }}</button></li>
+              <li role="none"><button type="button" role="menuitem" class="danger" @click="askRemoval(c)">{{ t('Remove collection…') }}</button></li>
             </ul>
           </div>
         </div>
         <p class="card-sub">{{ collectionSummary(c, t) }}</p>
         <MayGoBadge :may-go="c.may_go" />
         <p class="card-meta">{{ collectionMeta(c, t) }}</p>
+        <p v-if="c.got" class="card-meta source">{{ collectionSource(c, t) }}</p>
       </li>
     </ul>
 
@@ -204,15 +271,17 @@ function menuKey(event: KeyboardEvent) {
 
     <AddFontsDialog v-if="adding" :token="token" :server="server" :access-secret-set="page.access_secret_set" :limits="page.limits" @close="adding = false" @added="added" />
     <PromptDialog v-if="renaming" :title="t('Rename collection')" :label="t('Name')" :ok="t('Rename')" :initial="renaming.name" required @ok="rename" @close="renaming = null" />
-    <Modal v-if="removing" :title="t('Remove collection')" @close="removing = null">
-      <p class="warning">
-        {{ t('This removes {collection} from {server}, with its families: {families}. Documents that ask for them are shown with a stand-in from now on. The files are deleted from the server; there is no undo.', { collection: removing.name, server, families: removing.families.join(', ') }) }}
-      </p>
-      <div class="buttons">
-        <button class="btn danger" type="button" @click="remove">{{ t('Remove collection') }}</button>
-        <button class="btn" type="button" @click="removing = null">{{ t('Cancel') }}</button>
-      </div>
-    </Modal>
+    <PromptDialog
+      v-if="changingLimit"
+      :title="t('Change limit')"
+      :label="t('Fonts got from font sources may take at most this many megabytes (at least 100):')"
+      :ok="t('Change')"
+      :initial="String(Math.round(page.getting.limit / (1024 * 1024)))"
+      required
+      @ok="changeLimit"
+      @close="changingLimit = false"
+    />
+    <RemoveCollectionDialog v-if="removing" :collection="removing.collection" :preview="removing.preview" :getting-on="page.getting.on" :changed="removing.changed" @remove="remove" @close="removing = null" />
   </div>
   <p v-else-if="error" class="error" role="alert">{{ error }}</p>
 </template>
@@ -447,16 +516,52 @@ tr.troubled > * {
   font-size: 12.5px;
   color: var(--muted);
 }
-.warning {
-  margin: 0;
+.getting {
+  margin: 4px 0 6px;
 }
-.buttons {
+.switch-row {
   display: flex;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 12px;
 }
-.btn.danger {
-  background: var(--rose);
-  color: #fff;
-  border-color: var(--rose);
+.switch-label {
+  margin: 1px 0 2px;
+  font-size: 13.5px;
+}
+.switch-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.space {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 14px 0 0;
+  font-size: 13.5px;
+}
+.bar {
+  width: 96px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  border-radius: 999px;
+  background: var(--iris);
+}
+.link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: 13.5px var(--font-ui);
+  color: color-mix(in srgb, var(--iris) 80%, var(--text));
+  text-decoration: underline;
+  cursor: pointer;
 }
 </style>

@@ -5,6 +5,7 @@
 import type { ModeStorage } from './ai-mode'
 import type { ListedFile, ShownRow } from './document-fonts'
 import { languageNow, translate as t } from './i18n'
+import { megabytesNumber, sizeWords } from './sizes'
 
 /** The five words of the glossary, as the server sends them (D1042). */
 export type FontStatus = 'as-written' | 'kept' | 'other-version' | 'stand-in' | 'missing'
@@ -39,6 +40,15 @@ export interface FontRow extends ShownRow {
   server_problem: ServerProblem | null
   /** For a kept font the file the document was imported from carried: that file's name (Add to server…'s note). */
   came_with: string | null
+  /** The font source a *Stand-in* or *Missing* row's family would be got from, while the server gets open fonts
+   *  ("Google Fonts"); `null` on every other row (D1800). */
+  source: string | null
+  /** How many bytes getting it downloads, with `source`. */
+  source_size: number | null
+  /** A font source has the family, but a Get may not download it (over 64 MB, or a file over 16 MB): its size. */
+  too_large: number | null
+  /** A family Windows or Office supplies, which no font source has (D1806). */
+  windows_family: boolean
 }
 
 /** Why a font a document may keep may not go to the server (D1806). */
@@ -60,14 +70,31 @@ export interface FontsInDocument {
   /** The file the document was imported from, or `null`. */
   imported_from: string | null
   limits: KeepLimits
+  /** Whether the server gets open fonts from font sources now, its limit for them in bytes, and how many one Get all
+   *  may get (D1803). */
+  getting: GettingOffer
 }
 
 /** The answer when the server says nothing (an older one, or a failure): no rows, so no limit is ever said. */
-export const NOTHING_CHECKED: FontsInDocument = { checked: false, fonts: [], keep_server: { on: false, cost: 0, kept: 0 }, imported_from: null, limits: { font: 0, document: 0 } }
+export const NOTHING_CHECKED: FontsInDocument = {
+  checked: false,
+  fonts: [],
+  keep_server: { on: false, cost: 0, kept: 0 },
+  imported_from: null,
+  limits: { font: 0, document: 0 },
+  getting: { on: false, limit: 0, at_once: 0 },
+}
 
-/** What a person can do on a row: Replace… a missing font, Use this version of another one, Add font… for a font that is
- *  not here, Add to server… for one the document keeps (slice k). */
-export type RowAction = 'replace' | 'use-this-version' | 'add-font' | 'add-to-server'
+/** What the server says of getting fonts (`fonts_in_document`'s `getting`). */
+export interface GettingOffer {
+  on: boolean
+  limit: number
+  at_once: number
+}
+
+/** What a person can do on a row: Get a font a font source has (slice d), Replace… a missing font, Use this version of
+ *  another one, Add font… for a font that is not here, Add to server… for one the document keeps (slice k). */
+export type RowAction = 'get' | 'replace' | 'use-this-version' | 'add-font' | 'add-to-server'
 
 /** Everything the dialog says of one status: its sign and word, what a font of it is shown with, and the buttons of its
  *  row for an editor or owner (Add font… and Add to server… are there for every one of them: the server decides who
@@ -107,11 +134,6 @@ export function statusOf(status: FontStatus): { sign: string; words: string } {
   return { sign: STATUS[status].sign, words: STATUS[status].words() }
 }
 
-/** A size the server limits a document to, in whole megabytes ("24 MB"). */
-export function limitWords(bytes: number): string {
-  return t('{n} MB', { n: String(Math.round(bytes / (1024 * 1024))) })
-}
-
 /** Why a font was not kept, in words; `limits` are the server's. */
 export function problemWords(problem: KeepProblem, limits: KeepLimits): string {
   switch (problem) {
@@ -124,7 +146,7 @@ export function problemWords(problem: KeepProblem, limits: KeepLimits): string {
     case 'too-large':
       return t('too large to keep')
     case 'document-full':
-      return t('the document keeps {size} of fonts already', { size: limitWords(limits.document) })
+      return t('the document keeps {size} of fonts already', { size: sizeWords(limits.document) })
     case 'subsetted':
       return t('the file carried only the letters it used, not the whole font')
   }
@@ -193,10 +215,12 @@ export function sentence(rows: FontRow[]): string {
   return off.length === 1 ? t('1 of {total} fonts is not as written: {said}.', vars) : t('{n} of {total} fonts are not as written: {said}.', vars)
 }
 
-/** The buttons of a row: none for somebody who may only look (no button rather than a greyed one). */
+/** The buttons of a row: none for somebody who may only look (no button rather than a greyed one); Get first on a row a
+ *  font source has (the server says which, D1800). */
 export function rowActions(row: FontRow, mayChange: boolean): RowAction[] {
   if (!mayChange) return []
-  return STATUS[row.status].actions.filter((action) => action !== 'add-to-server' || !row.server_problem)
+  const actions = STATUS[row.status].actions.filter((action) => action !== 'add-to-server' || !row.server_problem)
+  return row.source ? ['get', ...actions] : actions
 }
 
 /** How many style names Used by shows before "+ n" (▾ opens the full list in place). */
@@ -249,11 +273,6 @@ export async function serverFamilies(origin: string, get: typeof fetch = fetch):
   }
 }
 
-/** A number of bytes as the checkbox says its cost. */
-export function megabytes(bytes: number): string {
-  return t('{n} MB', { n: Math.max(0.1, Math.round(bytes / 104857.6) / 10).toFixed(1) })
-}
-
 /** The dialog's second line: the document, the file it was imported from, and whose fonts lay it out ("report ·
  *  imported from report.docx · laid out with the fonts of Studio server"). */
 export function subtitle(document: string, importedFrom: string | null, server: string): string {
@@ -266,7 +285,7 @@ export function subtitle(document: string, importedFrom: string | null, server: 
 export function alwaysKept(rows: FontRow[], bytes: number): string {
   const kept = rows.filter((r) => r.status === 'kept').map((r) => r.family)
   if (!kept.length) return t('Fonts this server lacks are always kept.')
-  return t('Fonts this server lacks are always kept: {fonts} ({size}, sealed with the document).', { fonts: kept.join(', '), size: megabytes(bytes) })
+  return t('Fonts this server lacks are always kept: {fonts} ({size}, sealed with the document).', { fonts: kept.join(', '), size: sizeWords(bytes) })
 }
 
 /** The notice on opening (it replaces the banner of D1306): only when a page may break differently, a font missing
@@ -289,4 +308,104 @@ export function noticeDismissed(host: string, doc: string, user: string, storage
 /** Keep the notice of this document away for this person. */
 export function dismissNotice(host: string, doc: string, user: string, storage: ModeStorage): void {
   storage.setItem(noticeKey(host, doc, user), 'dismissed')
+}
+
+// ------------------------------------------------------------------------------------------ Get (E3.13 slice d)
+const STATES = ['getting', 'waiting', 'done', 'failed'] as const
+
+/** How a Get of a family goes, as the server tells every window of the document (`fonts_getting`, D1802), or
+ *  `left-out`: Get all got as many as it may and left this one for the next (D1803). `code` says why one failed:
+ *  `unreachable`, `not-expected`, `too-large`, `space-full`, `server-error`, or a code this page does not know. */
+export interface FontGetting {
+  family: string
+  source: string
+  state: (typeof STATES)[number] | 'left-out'
+  done: number
+  total: number
+  code?: string
+}
+
+/** The payload of `fonts_getting` as this page takes it, checked where it comes in; `null` for anything else. */
+export function fontGettingOf(data: unknown): FontGetting | null {
+  if (typeof data !== 'object' || data === null) return null
+  const d = data as Record<string, unknown>
+  const text = (key: string) => typeof d[key] === 'string'
+  const count = (key: string) => typeof d[key] === 'number' && Number.isFinite(d[key]) && (d[key] as number) >= 0
+  if (!text('family') || !text('source') || !count('done') || !count('total')) return null
+  if (!(STATES as readonly unknown[]).includes(d.state) || (d.code !== undefined && !text('code'))) return null
+  const { family, source, state, done, total, code } = d as unknown as FontGetting
+  return code === undefined ? { family, source, state, done, total } : { family, source, state, done, total, code }
+}
+
+/** The accessible name of a row's Get: what it gets and from where. */
+export function getName(row: FontRow): string {
+  return t('Get {font} from {source}', { font: row.family, source: row.source ?? '' })
+}
+
+/** The line under what a row is shown with: where Get gets it ("on Google Fonts"), or that a font source has it but it
+ *  is too large to get (edge case 19). */
+export function sourceNote(row: FontRow): string | null {
+  if (row.source) return t('on {source}', { source: row.source })
+  return row.too_large ? t('too large to get from a font source ({size})', { size: sizeWords(row.too_large) }) : null
+}
+
+/** Get all, under the sentence (board panel A): the families it gets (at most what the server takes at once), its
+ *  label, and the line that says what from where and about how much ("Lato and Lora from Google Fonts · Liberation
+ *  Serif from the Liberation fonts · about 2.9 MB"). `null` when fewer than two rows can be got. */
+export function getAll(rows: FontRow[], atOnce: number): { families: string[]; label: string; line: string } | null {
+  const gettable = rows.filter((r) => r.source).slice(0, atOnce)
+  if (gettable.length < 2) return null
+  const bySource = new Map<string, string[]>()
+  for (const r of gettable) bySource.set(r.source!, [...(bySource.get(r.source!) ?? []), r.family])
+  const parts = [...bySource].map(([source, families]) => t('{fonts} from {source}', { fonts: listed(families), source }))
+  const size = gettable.reduce((sum, r) => sum + (r.source_size ?? 0), 0)
+  parts.push(t('about {size}', { size: sizeWords(size) }))
+  return { families: gettable.map((r) => r.family), label: t('Get all {n} from font sources', { n: gettable.length }), line: parts.join(' · ') }
+}
+
+/** What a row says while it is got, and after (board panels B and C): progress, waiting for another document, where it
+ *  came from, or why it could not be got and that nothing changed; `offer` is what the server says of getting. */
+export function gettingWords(getting: FontGetting, offer: GettingOffer): string {
+  switch (getting.state) {
+    case 'getting':
+      return t('Getting… {done} of {total} MB', { done: megabytesNumber(getting.done), total: megabytesNumber(getting.total) })
+    case 'waiting':
+      return t('Waiting: {font} is being got for another document on this server', { font: getting.family })
+    case 'done':
+      return t('got from {source} just now', { source: getting.source })
+    case 'left-out':
+      return t('This document has asked for {n} fonts at once. Get the others in a moment.', { n: offer.at_once })
+    case 'failed':
+      return failedWords(getting, offer.limit)
+  }
+}
+
+function failedWords(getting: FontGetting, limit: number): string {
+  switch (getting.code) {
+    case 'unreachable':
+      return t('{source} could not be reached from this server. Nothing changed. Try again later.', { source: getting.source })
+    case 'not-expected':
+      return t('A file was not the one expected, so it was not used. Nothing changed. Tell an administrator.')
+    case 'space-full':
+      return t("The server's space for fonts is full ({limit}). Ask an administrator to make room.", { limit: sizeWords(limit) })
+    case 'too-large':
+      return t('{font} is too large to get from a font source. Nothing changed.', { font: getting.family })
+    default:
+      return t('{font} could not be got: something went wrong on the server. Nothing changed. Tell an administrator.', { font: getting.family })
+  }
+}
+
+/** What the dialog's one polite live region says of a Get: the family, then what its row says. */
+export function gettingAnnouncement(getting: FontGetting, offer: GettingOffer): string {
+  return t('{font}: {said}', { font: getting.family, said: gettingWords(getting, offer) })
+}
+
+/** The note under the list (board panel A): the fonts Windows or Office supplies that are not here, which no font source
+ *  has; `null` when there are none. */
+export function windowsNote(rows: FontRow[]): string | null {
+  const fonts = rows.filter((r) => r.windows_family && (r.status === 'stand-in' || r.status === 'missing')).map((r) => r.family)
+  if (!fonts.length) return null
+  return fonts.length === 1
+    ? t("{font} is Microsoft's font: no font source has it, so no Get. Add font… keeps it in this document where its maker allows it.", { font: fonts[0]! })
+    : t("{fonts} are Microsoft's fonts: no font source has them, so no Get. Add font… keeps one in this document where its maker allows it.", { fonts: listed(fonts) })
 }
