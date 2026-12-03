@@ -44,7 +44,8 @@ def _objects(page) -> dict[str, str]:
 
 
 def _on_top(page) -> str:
-    """The kind of the object a person sees at the middle of where the picture and the text box overlap."""
+    """The kind of the object a person sees at the middle of where the picture and the text box overlap; if they do
+    not, where each is."""
     return page.evaluate(
         """sel => {
             const all = [...document.querySelectorAll(sel)]
@@ -52,7 +53,8 @@ def _on_top(page) -> str:
             const a = of('image'), b = of('text')
             const left = Math.max(a.left, b.left), right = Math.min(a.right, b.right)
             const top = Math.max(a.top, b.top), bottom = Math.min(a.bottom, b.bottom)
-            if (left >= right || top >= bottom) return 'they do not overlap'
+            const at = r => [r.left, r.top, r.width, r.height].map(Math.round).join(',')
+            if (left >= right || top >= bottom) return `they do not overlap: picture ${at(a)}, text box ${at(b)}`
             const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('[data-object]')
             return [...(hit?.classList ?? [])].find(c => c.startsWith('kind-'))?.slice(5) ?? 'nothing'
         }""",
@@ -139,9 +141,7 @@ def _both(world):
 @then("the text box is drawn over the picture")
 @then("the text box is still drawn over the picture")
 def _box_on_top(world):
-    page = world.ann.page
-    _both_shown(page)
-    assert _on_top(page) == "text"
+    _drawn_over(world.ann.page)
 
 
 @when("I reload the page")
@@ -160,9 +160,14 @@ def _ben_opens(world, name):  # noqa: ARG001 - Ben joins the scenario's own docu
 
 @then("Ben sees the text box drawn over the picture")
 def _ben_sees(world):
-    page = world.people["Ben"].page
+    _drawn_over(world.people["Ben"].page)
+
+
+def _drawn_over(page) -> None:
+    """The text box is drawn over the picture once the page has laid the words out: after a reload the objects are
+    there before the paragraphs have closed up under them (Firefox)."""
     _both_shown(page)
-    assert _on_top(page) == "text"
+    eventually(lambda: _equal(_on_top(page), "text"))
 
 
 # ------------------------------------------------------------------------------------- Select next object (D1740)
