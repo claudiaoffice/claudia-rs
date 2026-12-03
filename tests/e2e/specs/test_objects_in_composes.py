@@ -1004,6 +1004,20 @@ def _down_out_of_table(world):
     page.keyboard.type("Next")
 
 
+@when("I press the down arrow in its last box and the up arrow at once")
+def _down_and_up(world):
+    page = world.ann.page
+    page.locator("[data-testid=table] [data-box]").last.click()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowUp")
+
+
+@then("my caret is in the last row of the table")
+def _in_last_row(world):
+    last = world.ann.page.locator("[data-testid=table] [data-box]").last.get_attribute("data-box")
+    eventually(lambda: _equal((world.ann.focused_box() or "").split("/")[0], last.split("/")[0]))
+
+
 @when('I press Esc, then Ctrl+End and type "Next" at once')
 def _end_at_once(world):
     leave_object(world.ann)

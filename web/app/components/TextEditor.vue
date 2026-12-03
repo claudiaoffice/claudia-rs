@@ -20,7 +20,7 @@ import { wrapOf } from '~/lib/wrap'
 import { floatStyle, measureFloats, takesRoom, type Hung, type WrapFloat, type WrapPage } from '~/lib/wrap-flow'
 import { pointer } from '~/lib/objects'
 import TableView from './TableView.vue'
-import { backPastContents, endOfText, pastContents, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
+import { backPastContents, beforeLast, endOfText, pastContents, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
 
 const { t } = useI18n()
 
@@ -266,6 +266,20 @@ const tableRef = (id: string) => (el: unknown) => (el ? tableViews.set(id, el as
 const path = (): PathParagraph[] =>
   state.paragraphs.map((b) => ({ id: b.id, length: b.text.length, tables: tablesAfter(b.id).map((t) => t.object.id), contents: !!b.generated }))
 
+/** The paragraph being made for the caret, and where the caret waits for it. */
+let arriving: { making: Promise<unknown>; paragraph: string; offset: number } | null = null
+
+/** An arrow key pressed while the caret waits for its paragraph acts once the caret is in it (UX-109): up and left go
+ *  back to what comes before it, right and down have nowhere to go. `false`: the caret waits for nothing. */
+function waitsToArrive(event: KeyboardEvent): boolean {
+  const at = state.selection?.focus
+  if (!arriving || !at || at.paragraph !== arriving.paragraph || at.offset !== arriving.offset) return false
+  if (!event.key.startsWith('Arrow')) return false
+  event.preventDefault()
+  if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') void arriving.making.then((made) => (made ? land(beforeLast(path())) : undefined))
+  return true
+}
+
 /** Put the caret where `to` says: into a table, at a place in the words, or into a paragraph made for it first. */
 async function land(to: Landing | null) {
   if (!to) return
@@ -284,7 +298,10 @@ async function land(to: Landing | null) {
     const last = state.paragraphs.findLast((b) => !b.generated) // the page has no caret in a table of contents
     if (last) props.session.setSelection({ paragraph: last.id, offset: last.text.length })
     focus()
-    await props.session.addParagraphAfter(to.after)
+    const making = props.session.addParagraphAfter(to.after)
+    arriving = last ? { making, paragraph: last.id, offset: last.text.length } : null
+    await making
+    arriving = null
     return
   }
   await nextTick()
@@ -348,6 +365,10 @@ function leadsPastObjects(event: KeyboardEvent): boolean {
     return true
   }
   const paragraphs = path()
+  if (event.key.startsWith('Arrow')) {
+    adoptSelection()
+    if (waitsToArrive(event)) return true
+  }
   if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace'].includes(event.key)) return false
   adoptSelection()
   const sel = state.selection

@@ -73,3 +73,12 @@ export function backPastContents(paragraphs: readonly PathParagraph[], paragraph
   const before = paragraphs.slice(0, i - 1).findLast((b) => !b.contents)
   return before ? { kind: 'text', paragraph: before.id, offset: before.length } : { kind: 'text', paragraph, offset: 0 }
 }
+
+/** Where the caret goes back to from the last paragraph, one made after what ended the text (D1331): into the table
+ *  before it, or to the end of the words before a table of contents. */
+export function beforeLast(paragraphs: readonly PathParagraph[]): Landing | null {
+  const last = paragraphs.at(-1)
+  const table = last && tableAbove(paragraphs, last.id)
+  if (table) return { kind: 'table', object: table, where: 'lastRow' }
+  return last ? backPastContents(paragraphs, last.id) : null
+}
