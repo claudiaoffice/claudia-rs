@@ -74,7 +74,7 @@ const edit = ref<EditState | null>(null)
 const pointed = ref(false) // the selection is the last cell range picked with the mouse in a formula
 let original = ''
 /** computes' own dialogs; the window's (save, share, export, …) are DocumentFrame's. */
-const dialog = ref<null | 'sheet' | 'rename' | 'image' | 'chart' | 'names' | 'pivot-new' | 'row-size' | 'col-size' | 'styles' | 'colours' | 'random'>(null)
+const dialog = ref<null | 'sheet' | 'rename' | 'image' | 'names' | 'pivot-new' | 'row-size' | 'col-size' | 'styles' | 'colours' | 'random'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
 const styleToEdit = ref<string | undefined>()
 function editStyle(style: string) {
@@ -719,6 +719,7 @@ async function goToCell(sheet: string, row: number, col: number) {
   sel.value = single(row, col)
 }
 function openSearch(replace = false) {
+  if (!chartPanel.value?.isChanged()) chartOpen.value = false
   searchOpen.value = true
   searchReplace.value = replace && !readonly.value
   void nextTick(() => (replace && !readonly.value ? searchPanel.value?.openReplace() : searchPanel.value?.focus()))
@@ -933,10 +934,23 @@ function anchorForChart() {
   return { row: b.value.r0, col: b.value.c0, w: CHART_WIDTH, h: CHART_HEIGHT }
 }
 
-/** Edit ▸ Chart… made a chart (E6.31, D1475): a new slide is shown with nothing selected on it, a chart on the slide
+// Insert ▸ Chart… opens a panel beside the sheet (D1865); another panel closes it unless the person changed something.
+const chartOpen = ref(false)
+const chartPanel = ref<{ isChanged: () => boolean; focus: () => void } | null>(null)
+function openChartPanel() {
+  if (chartOpen.value) return chartPanel.value?.focus()
+  chartOpen.value = true
+}
+function closeChartPanel() {
+  chartOpen.value = false
+  if (state.activeSlide) return canvas.value?.focus()
+  grid.value?.focus()
+}
+
+/** Insert ▸ Chart… made a chart (E6.31, D1475): a new slide is shown with nothing selected on it, a chart on the slide
  * shown or on the sheet is selected. */
 async function chartInserted(made: { object: string; slide: string | null }, showAs: ChartShownAs) {
-  dialog.value = null
+  chartOpen.value = false
   if (showAs === 'slide' && made.slide) return pickTab(made.slide, 'slide')
   if (showAs === 'on_slide') {
     await session.select(made.object)
@@ -1006,7 +1020,7 @@ const handlers = computed<Handlers>(() => ({
   'edit.edit-text': { run: () => grid.value?.editText() },
   'edit.delete': { run: () => void removeObject() },
   ...Object.fromEntries(['latex', 'mermaid', 'typst'].map((type) => [`insert.container.${type}`, { run: () => void addContainer(type) }])),
-  'edit.chart': { run: () => (dialog.value = 'chart') },
+  'edit.chart': { run: openChartPanel },
   'edit.new-sheet': { run: () => (dialog.value = 'sheet') },
   'edit.row-insert-above': { run: () => void structure('row', true) },
   'edit.row-insert-below': { run: () => void structure('row', true, true) },
@@ -1233,6 +1247,19 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="searchView = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
+      <ChartPanel
+        v-if="chartOpen"
+        ref="chartPanel"
+        :session="session"
+        :sheet="state.activeSheet"
+        :slide="state.activeSlide"
+        :range="b"
+        :readonly="readonly"
+        :beside="searchOpen"
+        :anchor-for="anchorForChart"
+        @close="closeChartPanel"
+        @inserted="chartInserted"
+      />
       <RandomDialog
         v-if="dialog === 'random'"
         :session="session"
@@ -1248,16 +1275,6 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <PromptDialog v-if="dialog === 'sheet'" :title="t('New sheet')" :label="t('Name')" :ok="t('Add Sheet')" required :initial="session.freeSheetName()" :placeholder="t('Forecast')" @ok="addSheet" @close="dialog = null" />
       <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="imageInserted" />
-      <SheetChartInsertDialog
-        v-if="dialog === 'chart'"
-        :session="session"
-        :sheet="state.activeSheet"
-        :slide="state.activeSlide"
-        :range="b"
-        :anchor-for="anchorForChart"
-        @close="dialog = null"
-        @inserted="chartInserted"
-      />
       <NamesDialog
         v-if="dialog === 'names'"
         :session="session"

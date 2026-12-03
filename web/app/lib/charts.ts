@@ -22,28 +22,29 @@ export function chartRange(sheet: string, r0: number, c0: number, r1: number, c1
   return { first: ref(Math.min(r0, r1), Math.min(c0, c1)), last: ref(Math.max(r0, r1), Math.max(c0, c1)) }
 }
 
-/** The fields a person edits in the insert/properties dialog; `insertChart`/`updateChart` add `kind` (bar
- * only so far, E6.6) and send this straight on — the id and format are the server's to assign (`computes.py`). */
+/** Where a subplot's cells come from: cells, or the name of a named range, table or `SQL()` result the chart reads live
+ * (E6.5), with the sheet it is scoped to (`null` for a workbook-wide name). */
+export type ChartWhere = { range: ChartRange } | { name: string; scope: string | null }
+
+/** A subplot's source: where, and how the cells are read. `header_row` says whether the first row is a header (the
+ * series' names, or the category labels when `series_in` is "rows") rather than a row of data like every other (D208);
+ * the first column goes by the source's own shape. */
+export type ChartSource = ChartWhere & { series_in: 'columns' | 'rows'; header_row: boolean }
+
+/** One picture a chart is made of (D1861). `options` and `axis_titles` are those of the kind (`ChartKind`); the channels
+ * are inferred, so far (D1862). */
+export interface Subplot {
+  source: ChartSource
+  kind: string
+  options: Record<string, boolean>
+  axis_titles: Record<string, string>
+}
+
+/** What `insertChart` and `preview_figure` take: the id and format are the server's to assign (`computes.py`). */
 export interface ChartDraft {
-  /** The cells to draw — or, instead, `source` names a table or query result to follow (E6.5): one of the two. */
-  range?: ChartRange
-  /** The name of a named range, table or `SQL()` result the chart reads live, and `source_scope` the sheet it is
-   * scoped to (`null` for a workbook-wide name). */
-  source?: string
-  source_scope?: string | null
-  series_in: 'columns' | 'rows'
-  /** Whether the range's first row is a header (the series' names, or the category labels when `series_in` is
-   * "rows") rather than a row of data like every other — on by default, matching the usual "select your data
-   * including its headers", but turned off reads every row as data (the header-row bug reported after the
-   * first round: a 2-column, 3-row range of plain category/value pairs with no header line of its own used to
-   * silently lose its first row). Has no column equivalent yet — only the row convention needed one in
-   * practice; the first column still goes by the range's own shape, same as it always has. */
-  header_row: boolean
   title: string
-  x_title: string
-  y_title: string
   legend: boolean
-  gridlines: boolean
+  subplots: Subplot[]
 }
 
 /** A chart definition as the server stores and sends it (`charts`, the `chart` event) — a `ChartDraft` plus
@@ -51,7 +52,17 @@ export interface ChartDraft {
 export interface ChartSpec extends ChartDraft {
   format: number
   id: string
-  kind: 'bar'
+}
+
+/** An entry of the catalogue of chart kinds (`chart_kinds`, D1860), in the person's language. */
+export interface ChartKind {
+  id: string
+  purpose: string
+  name: string
+  channels: { id: string; name: string; required: boolean; many: boolean }[]
+  options: { id: string; name: string; default: boolean }[]
+  axes: { id: string; name: string }[]
+  sample: ChartFigure
 }
 
 /** A chart's Plotly figure (`chart_figure`'s answer): `data` is one trace per series, `layout` the titles,
@@ -79,4 +90,15 @@ export function rangeTouchedBy(range: ChartRange, sheet: string, positions: [num
   if (range.first.sheet !== sheet) return false
   const { first, last } = range
   return positions.some(([r, c]) => r >= first.row && r <= last.row && c >= first.col && c <= last.col)
+}
+
+/** Whether a change of cells could change what a chart draws. A source that reads a name follows whatever the name is
+ * on, which may be a query result that moves: any change of cells may touch it. */
+export function chartTouchedBy(spec: ChartSpec, sheet: string, positions: [number, number][]): boolean {
+  return spec.subplots.some(({ source }) => !('range' in source) || rangeTouchedBy(source.range, sheet, positions))
+}
+
+/** Whether a chart reads a name. */
+export function readsAName(spec: ChartSpec): boolean {
+  return spec.subplots.some(({ source }) => !('range' in source))
 }
