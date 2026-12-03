@@ -220,11 +220,15 @@ function textBefore(el: HTMLElement, node: Node, offset: number): number {
 function posFromDom(node: Node, offset: number): Pos | null {
   const container = root.value
   if (!container || !container.contains(node)) return null
-  if (node === container) {
-    const paragraphs = state.paragraphs
-    if (!paragraphs.length) return null
-    const paragraph = paragraphs[Math.min(offset, paragraphs.length - 1)]!
-    return { paragraph: paragraph.id, offset: offset >= paragraphs.length ? paragraph.text.length : 0 }
+  // a place between the paragraphs: the editor's own, or an empty text between them, where Firefox puts the caret for
+  // Ctrl+Home (UX-91). It is the start of what comes next, or the end of the text.
+  if (node === container || node.parentNode === container && node.nodeType === Node.TEXT_NODE) {
+    const children = [...container.childNodes]
+    const next = children.slice(node === container ? offset : children.indexOf(node as ChildNode))
+      .flatMap((n) => (n instanceof HTMLElement && n.dataset.paragraph !== undefined ? [n.dataset.paragraph] : []))[0]
+    const last = state.paragraphs.at(-1)
+    if (next !== undefined) return { paragraph: next, offset: 0 }
+    return last ? { paragraph: last.id, offset: last.text.length } : null
   }
   const el = (node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement)?.closest<HTMLElement>('[data-paragraph]')
   if (!el?.dataset.paragraph) return null
@@ -321,14 +325,23 @@ function onEdgeLine(paragraph: string, which: 'first' | 'last', offset: number, 
   return which === 'last' ? box.bottom - caret.bottom < line * 0.75 : caret.top - box.top < line * 0.75
 }
 
-/** The keys that lead from the words into a table, past a table of contents, or to the end of the text whatever ends
- *  it (D1780); `true` when one did. */
+/** The keys that lead from the words into a table, past a table of contents, to the start of the text (UX-91), or to its
+ *  end whatever ends it (D1780); `true` when one did. */
 function leadsPastObjects(event: KeyboardEvent): boolean {
   // someone who may only look has no caret in the words, and nothing is made for her (D1780)
   if (event.altKey || event.metaKey || event.shiftKey || props.session.readOnly) return false
   if (event.ctrlKey) {
-    if (event.key !== 'End') return false
+    if (event.key !== 'End' && event.key !== 'Home') return false
     event.preventDefault()
+    if (event.key === 'Home') {
+      // Firefox would put the caret before the first paragraph, where the next key acts on nothing (UX-91)
+      const first = state.paragraphs.find((b) => !b.generated)
+      const unsent = first && state.pending?.at.paragraph === first.id ? paragraphEl(first.id)?.querySelector('[data-overlay]') : null
+      const words = unsent && state.pending!.at.offset === 0 ? unsent.firstChild : null
+      if (words) document.getSelection()?.collapse(words, 0) // before what was typed and not sent yet (UX-100)
+      else if (first) void land({ kind: 'text', paragraph: first.id, offset: 0 })
+      return true
+    }
     // at once, so that the next key is typed there: words typed just now and not sent yet are drawn at the end of their
     // paragraph, and the caret goes behind them (UX-100); a paragraph to be made sends them first (`run`)
     void land(endOfText(path()))
