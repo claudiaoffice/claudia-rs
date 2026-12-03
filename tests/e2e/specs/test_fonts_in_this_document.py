@@ -108,7 +108,7 @@ def _imported(world, name, tmp_path):
     ann.page.locator("input[name=import-name]").wait_for(timeout=20000)
     ann.finish_import()
     ann.wait_until_open(timeout=30000)
-    add_style(ann, "footer", "Footer", font="'Aptos', sans-serif")
+    add_style(ann, "Footer", font="'Aptos', sans-serif")
     world.fonts_server.newer_liberation_serif()  # the document was written with the file before
 
 
@@ -146,14 +146,14 @@ def _plain_document(world):
 @given("a document whose only font that is not as written is Calibri, shown in Carlito")
 def _calibri_only(world):
     world.actor = owner_of_new(world, "composes")
-    add_style(world.actor, "table-text", "Table text", font="Calibri, sans-serif")
+    add_style(world.actor, "Table text", font="Calibri, sans-serif")
 
 
 @given('"Body text" sets Inter and "List" and "Caption" are based on "Body text"')
 def _list_and_caption(world):
     world.actor = world.ann
-    add_style(world.ann, "list", "List")
-    add_style(world.ann, "caption", "Caption")
+    add_style(world.ann, "List")
+    add_style(world.ann, "Caption")
 
 
 @when("I open Format, then Style")
