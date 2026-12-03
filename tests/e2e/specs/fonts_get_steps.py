@@ -25,8 +25,6 @@ from fonts_world import add_style, connected, history, joining
 from playwright.sync_api import expect
 from pytest_bdd import given, parsers, then, when
 
-from claudia_core import CreateStyle, StyleDef, encode
-
 #: How long a Get may take here: a slow font source answers each of a family's three files a second late.
 GOT_WITHIN = 30_000
 _documents = itertools.count(1)
@@ -101,8 +99,7 @@ def _talk(world):
     world.people["Talk"] = talk
     world.me = talk
     talk.create()
-    style = StyleDef("asks-for-lato", "Asks for Lato", "", "body-text", {"font-family": "'Lato', sans-serif"})
-    connected(talk, ("apply", {"command": encode(CreateStyle(style))}))
+    add_style(talk, "Asks for Lato", font="'Lato', sans-serif")
     assert fonts_row(talk, "Lato")["status"] == "missing"
 
 
@@ -119,7 +116,7 @@ def _letter_getting(world):
     letter = Person(world.browser, world.url, f"letter-{next(_documents)}-{os.getpid()}", "Lea", "composes")
     world.people["Lea"] = letter
     letter.create()
-    add_style(letter, "asks-for-lora", "Asks for Lora", font="'Lora', serif")
+    add_style(letter, "Asks for Lora", font="'Lora', serif")
     orders(world, "slow 3")
     press_get(letter, "Lora")
     expect(row_of(letter, "Lora").locator("[data-testid=font-getting]")).to_contain_text("Getting…")

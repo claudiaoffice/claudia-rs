@@ -16,7 +16,6 @@ from conftest import BUILT, Person, World
 from live import server
 from websockets.sync.client import connect
 
-from claudia_core import CreateStyle, StyleDef, encode
 from claudia_fonts.testing import make_font
 
 ADMIN, ADMIN_PASSWORD = "root", "Root has a password 1"
@@ -87,10 +86,16 @@ def fonts_server_running() -> Iterator[FontsServer]:
             yield FontsServer(root, running.url)
 
 
-def add_style(person: Person, style_id: str, name: str, *, font: str | None = None) -> None:
-    """A style made by ``person`` through the document's own connection, based on Body text."""
-    css = {"font-family": font} if font else {}
-    connected(person, ("apply", {"command": encode(CreateStyle(StyleDef(style_id, name, "", "body", css)))}))
+def add_style(person: Person, name: str, *, font: str | None = None) -> None:
+    """A style made by ``person`` through the document's own connection, the way the Style menu makes one: deviated from
+    Body text, then named. Without a ``font`` of its own it differs by its slant, and inherits the font."""
+    css = {"font-family": font} if font else {"font-style": "italic"}
+    if person.app == "composes":
+        request = ("deviate_style", {"parent": "body", "paragraphs": [], "set": css})
+    else:
+        request = ("deviate_object_style", {"parent": "body-text", "objects": [], "set": css})
+    made = connected(person, request)[-1]
+    connected(person, ("rename_style", {"style": made["style"], "name": name}))
 
 
 def history(person: Person) -> list[dict]:

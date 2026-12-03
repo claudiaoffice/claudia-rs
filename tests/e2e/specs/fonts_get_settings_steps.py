@@ -172,8 +172,8 @@ def _report_asks(world):
     world.people["Ann"] = ann
     world.me = ann
     ann.create()
-    for n, family in enumerate(ASKED_FOR, start=1):
-        add_style(ann, f"asks-{n}", f"Asks for {family}", font=f"'{family}', serif")
+    for family in ASKED_FOR:
+        add_style(ann, f"Asks for {family}", font=f"'{family}', serif")
     assert not served_families(world) & set(ASKED_FOR)
 
 
@@ -192,7 +192,7 @@ def _got_lato_and_lora(world):
 @given('Studio server got Lato, and "report" pins it and is open')
 def _got_lato_pinned(world):
     got(world, "Lato")
-    add_style(world.ann, "pull-quote", "Pull quote", font="Lato")  # a step after the Get pins Lato (D1043)
+    add_style(world.ann, "Pull quote", font="Lato")  # a step after the Get pins Lato (D1043)
     assert fonts_row(world.ann, "Lato")["status"] == "as-written"
     lato = [f["sha256"] for f in studio(world).call("GET", "/api/fonts")["fonts"] if f["family"] == "Lato"]
     for sha256 in lato:  # a browser asked for it, so the server made its copy for browsers
