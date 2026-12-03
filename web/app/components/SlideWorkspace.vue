@@ -1,17 +1,19 @@
 <script setup lang="ts">
+import { oneObjectOnly } from '~/lib/fits/conditions'
 import { lookOnly } from '~/lib/replay'
 // A presentation: the slide, the tool bar to put things on it, the slides along the bottom and the panel.
 import { computed, nextTick, ref } from 'vue'
+import { placeSaid } from '~/lib/objects-list'
 import { insertFrame } from '~/lib/geometry'
 import type { PictureImport } from '~/lib/images'
 import type { SlideSession } from '~/lib/slide-session'
 import { pasteAsPlainText } from '~/lib/clipboard'
-import type { Thing } from '~/lib/fits/facts'
+import type { Reason, Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
 import { notYet, windowHandlers } from '~/lib/menus/window-handlers'
-import { canTurn } from '~/lib/turning'
+import { turns } from '~/lib/groups'
 import { useI18n } from '~/lib/i18n'
 import { objectStyleHost, type ObjectStyling } from '~/lib/object-style-host'
 import { hintOf, searchShortcuts } from '~/lib/shortcuts'
@@ -252,7 +254,8 @@ function imageInserted() {
   canvas.value?.focus()
 }
 async function remove() {
-  if (state.selected) await session.removeObject(state.selected)
+  if (state.selection.length > 1) await session.removeObjects(state.selection)
+  else if (state.selected) await session.removeObject(state.selected)
   canvas.value?.focus()
 }
 
@@ -271,10 +274,38 @@ async function pasteFromClipboard() {
 // and these handlers say what each entry does here.
 /** What is selected, for what fits (D1601): the object on the slide, with whether its words are a list's item. */
 function selectionNow(): Thing[] {
+  const chosen = state.selection.map((id) => state.objects[id]).filter((o) => !!o)
+  // Arrange takes the selection as a block (D1745): it is at the front when nothing else lies in front of any of it
+  const places = chosen.map((o) => session.stackPlace(o.id))
+  const at = places.every((p) => p) ? (places as { place: number; of: number }[]) : null
+  const front = !at || at.every((p) => p.place < chosen.length)
+  const back = !at || at.every((p) => p.place >= p.of - chosen.length)
+  return chosen.map((o) => {
+    const holdsText = o.kind !== 'image' && o.kind !== 'chart'
+    const group = o.kind === 'group'
+    return { kind: 'object', holdsText: holdsText && !group, canTurn: turns(state, o.id), onGrid: !!o.snap, listItem: holdsText && !group && !!session.selectedItem(), front, back, group }
+  })
+}
+/** Arrange (E10.33, D1741): the selected objects in front of all the others, or behind them, keeping their order
+ * among themselves (D1745). */
+function restack(to: 'front' | 'back') {
+  if (state.selection.length) void session.restackObjects(state.selection, to)
+}
+/** Where the one selected object lies in its stack, for the status line: "2 of 4 from the front" (D1740). */
+const objectPlace = computed(() => placeSaid(t, state.selected ? session.stackPlace(state.selected) : null))
+const oneOnly = () => oneObjectOnly(state.selection.length > 1, t)
+const styleNotNow = () => oneOnly() ?? (state.selected && state.objects[state.selected]?.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null)
+/** What the key of an Arrange entry that is not shown says (D1604): a viewer may not arrange; the selected object lies
+ * there already. Nothing selected: the condition's own sentence. */
+function alreadyThere(to: 'front' | 'back'): Partial<Record<Reason, string>> {
+  const role = t('Only editors and owners can group or arrange objects.')
+  if (state.selection.length > 1) {
+    return { role, selection: to === 'front' ? t('The selected objects are already in front') : t('The selected objects are already at the back') }
+  }
   const o = state.selected ? state.objects[state.selected] : undefined
-  if (!o) return []
-  const holdsText = o.kind !== 'image' && o.kind !== 'chart'
-  return [{ kind: 'object', holdsText, canTurn: canTurn(o.kind), onGrid: !!o.snap, listItem: holdsText && !!session.selectedItem() }]
+  if (!o) return { role }
+  const name = o.name || t('This object')
+  return { role, selection: to === 'front' ? t('{name} is already in front', { name }) : t('{name} is already at the back', { name }) }
 }
 const onSlide = () => (state.activeSlide ? null : t('Show a slide first.'))
 const shape = (id: string): Handler => ({
@@ -298,12 +329,15 @@ const handlers = computed<Handlers>(() => ({
     help: (mode) => frame.value?.openHelp(mode),
     language: { current: () => locale.value, choose },
   }),
-  'format.describe': { run: () => canvas.value?.openDescribe() },
-  'edit.reference': { run: () => void frame.value?.referenceThing(state.selected ?? state.activeSlide) },
+  'format.describe': { run: () => canvas.value?.openDescribe(), notNow: oneOnly },
+  'edit.select-all-objects': { run: () => void canvas.value?.selectAll() },
+  'edit.select-next-object': { run: () => void canvas.value?.stepObject(1) },
+  'edit.select-previous-object': { run: () => void canvas.value?.stepObject(-1) },
+  'edit.reference': { run: () => void frame.value?.referenceThing(state.selected ?? state.activeSlide), notNow: oneOnly },
   'edit.go-to-target': { run: () => void goToTarget(), notNow: () => (state.selected && session.referenceIn(state.selected) ? null : t('There is no reference here.')) },
   ...referenceHandlers(t, null),
   'edit.rename-slide': { run: () => askRename(), notNow: onSlide },
-  'edit.edit-text': { run: () => void canvas.value?.beginEdit() },
+  'edit.edit-text': { run: () => void canvas.value?.beginEdit(), notNow: oneOnly },
   'edit.delete': { run: () => void remove() },
   'edit.release-from-grid': { run: () => void (state.selected && session.setSnap?.(state.selected, false)) },
   'insert.cross-reference': { run: () => void openPicker() },
@@ -315,10 +349,26 @@ const handlers = computed<Handlers>(() => ({
   'insert.shape.triangle': shape('triangle'),
   ...Object.fromEntries(['latex', 'mermaid', 'typst'].map((type) => [`insert.container.${type}`, { run: () => void addContainer(type) }])),
   'edit.new-slide': { run: () => void session.addSlide() },
-  'format.apply-style': { run: () => canvas.value?.openStyleMenu(undefined, 'apply') },
-  'format.look': { run: () => canvas.value?.openStyleMenu() },
+  'format.apply-style': { run: () => canvas.value?.openStyleMenu(undefined, 'apply'), notNow: styleNotNow },
+  'format.look': { run: () => canvas.value?.openStyleMenu(), notNow: styleNotNow },
   'format.all-styles': { run: () => (dialog.value = 'styles') },
   'format.rotate-by': { run: () => canvas.value?.openRotateBy() },
+  'format.group': { run: () => void session.group(state.selection), why: { role: t('Only editors and owners can group or arrange objects.') } },
+  'format.ungroup': { run: () => void (state.selected && session.ungroup(state.selected)), why: { role: t('Only editors and owners can group or arrange objects.') } },
+  'format.bring-to-front': {
+    run: () => restack('front'),
+    get why() {
+      return alreadyThere('front')
+    },
+  },
+  'format.send-to-back': {
+    run: () => restack('back'),
+    get why() {
+      return alreadyThere('back')
+    },
+  },
+  // offered to editors, as the rest of Arrange; a viewer opens the list by a right press or Shift+F10 (no grips)
+  'format.objects-here': { run: () => void canvas.value?.objectsHere(), notNow: oneOnly },
   'format.bulleted-list': { run: () => void session.makeList('bullets'), checked: () => session.selectedScheme() === 'bullets' },
   'format.numbered-list': { run: () => void session.makeList('numbers'), checked: () => session.selectedScheme() === 'numbers' },
   'format.list-continue': { run: () => void session.continueList(), notNow: () => (session.canContinue() ? null : t('There is no list before this one to go on from.')) },
@@ -342,7 +392,7 @@ const handlers = computed<Handlers>(() => ({
 
 const menus = useMenus('creates', {
   handlers: () => handlers.value,
-  facts: () => windowFacts(state, { selection: selectionNow(), slides: state.slides.length, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
+  facts: () => windowFacts(state, { selection: selectionNow(), slides: state.slides.length, objectsHere: count.value, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */
@@ -465,6 +515,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         </div>
         <div class="stats mono">
           <span v-if="here >= 0">{{ here + 1 }} / {{ state.slides.length }}</span>
+          <span v-if="objectPlace" data-testid="object-place">{{ objectPlace }}</span>
           <span v-if="plan.planned" class="plan" data-testid="plan-total" :title="t('The planned times of the slides, added up')">
             {{ t('Planned {time}', { time: formatTime(plan.seconds) }) }}<template v-if="plan.unplanned"> · {{ t('{n} without a time', { n: plan.unplanned }) }}</template>
           </span>

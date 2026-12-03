@@ -113,3 +113,34 @@ describe('textIsSelected', () => {
     expect(textIsSelected({ activeElement: { tagName: 'DIV' }, getSelection: () => ({ isCollapsed: true }) } as unknown as Document)).toBe(false)
   })
 })
+
+describe('any objects, where the app copies them (D1751)', () => {
+  const objects = { objects: [{ object: { id: 'g1', kind: 'group' }, members: [{ id: 'a' }, { id: 'b' }] }], marker: 'Group 1' }
+  function withObjects() {
+    const log: string[] = []
+    const h: ClipboardHost = {
+      selected: () => null,
+      readonly: () => false,
+      remove: async (id) => void log.push(`remove ${id}`),
+      add: async () => void log.push('add picture'),
+      objects: () => objects,
+      removeObjects: async () => void log.push('remove objects'),
+      addObjects: async (clip) => void log.push(`paste ${clip.objects.length}`),
+    }
+    return { h, log }
+  }
+  it('copies them, pastes them while the clipboard still says them, and a cut takes them away', async () => {
+    const { h, log } = withObjects()
+    const clipboard = objectClipboard(h)
+    expect(clipboard.copy()).toBe(true)
+    expect(holding()).toBe(true)
+    expect(await clipboard.paste('Group 1')).toBe(true)
+    expect(await clipboard.paste('something else')).toBe(false)
+    expect(await clipboard.cut()).toBe(true)
+    expect(log).toEqual(['paste 1', 'remove objects'])
+  })
+  it('copies nothing where the app copies pictures only', () => {
+    const { h } = host(null)
+    expect(objectClipboard(h).copy()).toBe(false)
+  })
+})

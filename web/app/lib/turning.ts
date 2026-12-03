@@ -31,6 +31,29 @@ export function nudgeInto(x: number, y: number, w: number, h: number, rotation: 
   return { x: Math.min(Math.max(x, lowX), highX), y: Math.min(Math.max(y, lowY), highY) }
 }
 
+/** The upright box around the outline of a frame turned `rotation` degrees about its centre: the frame itself when it
+ * is upright. Rounded outwards, so the outline never reaches further. */
+export function outlineBox(frame: Frame, rotation: number): Frame {
+  const out = turnedExtent(frame.w, frame.h, rotation)
+  const x = frame.x + Math.floor((frame.w - out.w) / 2)
+  const y = frame.y + Math.floor((frame.h - out.h) / 2)
+  return { x, y, w: out.w, h: out.h }
+}
+
+/** The smallest upright box around these boxes (several selected objects moved as one, D1745). */
+export function boxAround(boxes: readonly Frame[]): Frame {
+  const left = Math.min(...boxes.map((b) => b.x))
+  const top = Math.min(...boxes.map((b) => b.y))
+  const right = Math.max(...boxes.map((b) => b.x + b.w))
+  const bottom = Math.max(...boxes.map((b) => b.y + b.h))
+  return { x: left, y: top, w: right - left, h: bottom - top }
+}
+
+/** Does `box` lie wholly inside `outer` (a frame drawn on the slide takes only that, D1745)? */
+export function liesWithin(box: Frame, outer: Frame): boolean {
+  return box.x >= outer.x && box.y >= outer.y && box.x + box.w <= outer.x + outer.w && box.y + box.h <= outer.y + outer.h
+}
+
 /** Does the turned outline of this frame lie on the slide, wherever the frame itself is? */
 export function fitsOnSlide(x: number, y: number, w: number, h: number, rotation: number, bounds: Bounds = SLIDE_BOUNDS): boolean {
   const place = nudgeInto(x, y, w, h, rotation, bounds)

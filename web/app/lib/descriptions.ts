@@ -38,7 +38,7 @@ export function isDescribed(o: Describable): boolean {
 export function objectName(o: Describable, parts: { shape?: string; words?: string } = {}): string {
   // A container (D390) is shown as the picture its renderer drew: its source text is no name for it.
   const picture = o.kind === 'image' || o.kind === 'container'
-  const kind = picture ? t('Picture') : o.kind === 'chart' ? t('Chart') : o.kind === 'text' ? t('Text box') : (parts.shape ?? t('Shape'))
+  const kind = picture ? t('Picture') : o.kind === 'chart' ? t('Chart') : o.kind === 'text' ? t('Text box') : o.kind === 'group' ? t('Group') : (parts.shape ?? t('Shape'))
   if (o.decorative) return t('{kind} (decorative)', { kind })
   const said = pictureAlt(o).trim() || (picture || o.kind === 'chart' ? '' : (parts.words ?? '').trim())
   if (said) return t('{kind}: {words}', { kind, words: said })

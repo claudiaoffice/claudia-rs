@@ -135,7 +135,7 @@ describe('selecting an object locks it, as in creates (D1223)', () => {
   it('unlocks the selected object when a colleague removes it', async () => {
     const { link, session, state } = await withLocks()
     await session.selectObject('o1')
-    link.push('objects', { type: 'objects', holder: 'b1', changed: [], removed: ['o1'], order: [] })
+    link.push('objects', { type: 'objects', holder: 'b1', layer: '*text', changed: [], removed: ['o1'], order: [] })
     await session.settled()
     expect(state.selectedObject).toBeNull()
     expect(count(link, 'unlock')).toBe(1)

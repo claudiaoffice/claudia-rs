@@ -1,5 +1,5 @@
-// The object clipboard, the same in all three apps (D1229): Cut and Copy of a selected picture, and Paste of it. A
-// picture is the only kind that has one (the menus workbook: "Cut / Copy: images only").
+// The object clipboard, the same in all three apps (D1229): Cut and Copy of a selected picture, and Paste of it; and
+// where an app says how (creates, D1751), of any objects selected, a group with what it holds.
 //
 // What is held is a copy of the picture and how it was shown (its bytes, its description and its size); a paste puts it
 // where the app puts any new picture (a cell, a place in the text, the slide) as an object of its own, through the app's
@@ -12,6 +12,7 @@
 import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
 import type { ImageAsset, PictureImport } from './images'
 import type { ObjectBody } from './objects'
+import type { WireData } from './protocol'
 import { translate as t } from './i18n'
 
 /** A picture as it was when it was cut or copied. */
@@ -49,15 +50,34 @@ export function pictureOf(clip: ClippedPicture): PictureImport {
   return { data: clip.data, alt: clip.decorative ? '' : clip.description, sourceName: clip.sourceName, sourcePath: null, decorative: clip.decorative }
 }
 
-const held = shallowRef<ClippedPicture | null>(null)
-
-/** The picture held, if the system clipboard still holds what it was given with it (`text`: what the clipboard says). */
-export function heldFor(text: string | null | undefined): ClippedPicture | null {
-  return held.value && text === held.value.marker ? held.value : null
+/** Objects as they were when they were cut or copied (D1751): each as the server sent it, a group with what it holds,
+ * front first; pasted, they are new objects with names of their own. */
+export interface ClippedObjects {
+  objects: { object: WireData; members: WireData[] }[]
+  /** The text the system clipboard was given with them. */
+  marker: string
 }
-export const hold = (clip: ClippedPicture) => void (held.value = clip)
+
+/** What is held: a picture, or objects (D1751); never both. */
+type Held = { kind: 'picture'; clip: ClippedPicture } | { kind: 'objects'; clip: ClippedObjects }
+const held = shallowRef<Held | null>(null)
+
+/** What is held, if the system clipboard still holds what it was given with it (`text`: what the clipboard says). */
+const heldNow = (text: string | null | undefined) => (held.value && text === held.value.clip.marker ? held.value : null)
+/** The picture held, if the system clipboard still holds what it was given with it. */
+export function heldFor(text: string | null | undefined): ClippedPicture | null {
+  const now = heldNow(text)
+  return now?.kind === 'picture' ? now.clip : null
+}
+/** The objects held, if the system clipboard still holds what it was given with them. */
+export function heldObjectsFor(text: string | null | undefined): ClippedObjects | null {
+  const now = heldNow(text)
+  return now?.kind === 'objects' ? now.clip : null
+}
+export const hold = (clip: ClippedPicture) => void (held.value = { kind: 'picture', clip })
+export const holdObjects = (clip: ClippedObjects) => void (held.value = { kind: 'objects', clip })
 export const drop = () => void (held.value = null)
-/** Whether a picture is held at all (a menu may offer Paste). */
+/** Whether a picture or objects are held at all (a menu may offer Paste). */
 export const holding = () => held.value !== null
 
 /** What an app says to the clipboard: the one picture selected, how it is put somewhere new, and how it is taken away. */
@@ -67,6 +87,12 @@ export interface ClipboardHost {
   remove(id: string): Promise<unknown>
   /** Put the picture where the app puts a new one; it is selected there. */
   add(clip: ClippedPicture): Promise<unknown>
+  /** Any objects selected, as a paste needs them (D1751); absent where the app copies pictures only. */
+  objects?(): ClippedObjects | null
+  /** Take the selected objects away (a cut). */
+  removeObjects?(): Promise<unknown>
+  /** Put copied objects in front of everything; they are selected there. */
+  addObjects?(clip: ClippedObjects): Promise<unknown>
 }
 
 /** Whether the person has text selected, in a field or on the page: then Cut and Copy are about that text. */
@@ -85,7 +111,7 @@ export function objectClipboard(host: ClipboardHost) {
     const clip = chosen && clipOf(chosen.body, chosen.asset)
     return chosen && clip ? { id: chosen.id, clip } : null
   }
-  async function toSystem(clip: ClippedPicture) {
+  async function toSystem(clip: { marker: string }) {
     try {
       await navigator.clipboard.writeText(clip.marker)
     } catch {
@@ -93,19 +119,25 @@ export function objectClipboard(host: ClipboardHost) {
     }
   }
 
-  /** Copy the selected picture; `false` if none is selected. */
+  /** Copy the selected picture, else the objects selected where the app copies any; `false` if there is nothing. */
   function copy(): boolean {
     const chosen = chosenPicture()
-    if (!chosen) return false
-    hold(chosen.clip)
-    void toSystem(chosen.clip)
+    if (chosen) {
+      hold(chosen.clip)
+      void toSystem(chosen.clip)
+      return true
+    }
+    const objects = host.objects?.()
+    if (!objects) return false
+    holdObjects(objects)
+    void toSystem(objects)
     return true
   }
-  /** Cut it: copy, then take it away (one step in the history). */
+  /** Cut: copy, then take it away (one step in the history). */
   async function cut(): Promise<boolean> {
     const chosen = chosenPicture()
-    if (!chosen || host.readonly() || !copy()) return false
-    await host.remove(chosen.id)
+    if (host.readonly() || !copy()) return false
+    await (chosen ? host.remove(chosen.id) : host.removeObjects?.())
     return true
   }
   /** Paste the held picture if it is still what was copied last (`text`: what the system clipboard says, or read now). */
@@ -116,32 +148,43 @@ export function objectClipboard(host: ClipboardHost) {
       try {
         said = await navigator.clipboard.readText()
       } catch {
-        said = held.value?.marker // no permission to read: this window's own last copy stands
+        said = held.value?.clip.marker // no permission to read: this window's own last copy stands
       }
     }
     const clip = heldFor(said)
-    if (!clip) return false
-    await host.add(clip)
+    if (clip) {
+      await host.add(clip)
+      return true
+    }
+    const objects = heldObjectsFor(said)
+    if (!objects || !host.addObjects) return false
+    await host.addObjects(objects)
     return true
   }
 
   /** The browser's own copy or cut event (Ctrl+C, Ctrl+X): a picture selected and no text selected is this clipboard's. */
   function onCopyEvent(event: ClipboardEvent, cutting: boolean, textSelected: boolean) {
+    if (textSelected) return drop() // text was copied: no object is what was copied last
     const chosen = chosenPicture()
-    if (!chosen || textSelected) return drop() // text was copied: the picture is no longer what was copied last
+    const objects = chosen ? null : (host.objects?.() ?? null)
+    if (!chosen && !objects) return drop()
     event.preventDefault()
     event.stopPropagation()
-    hold(chosen.clip)
-    event.clipboardData?.setData('text/plain', chosen.clip.marker)
-    if (cutting && !host.readonly()) void host.remove(chosen.id)
+    if (chosen) hold(chosen.clip)
+    else holdObjects(objects!)
+    event.clipboardData?.setData('text/plain', chosen ? chosen.clip.marker : objects!.marker)
+    if (!cutting || host.readonly()) return
+    void (chosen ? host.remove(chosen.id) : host.removeObjects?.())
   }
-  /** The browser's own paste event: the held picture if the clipboard still says it, else the text paste goes on. */
+  /** The browser's own paste event: what is held if the clipboard still says it, else the text paste goes on. */
   function onPasteEvent(event: ClipboardEvent) {
-    const clip = heldFor(event.clipboardData?.getData('text/plain'))
-    if (!clip || host.readonly()) return
+    const said = event.clipboardData?.getData('text/plain')
+    const clip = heldFor(said)
+    const objects = clip ? null : heldObjectsFor(said)
+    if ((!clip && !(objects && host.addObjects)) || host.readonly()) return
     event.preventDefault()
     event.stopPropagation() // the text paste of the page must not run as well
-    void host.add(clip)
+    void (clip ? host.add(clip) : host.addObjects!(objects!))
   }
   return { copy, cut, paste, onCopyEvent, onPasteEvent }
 }

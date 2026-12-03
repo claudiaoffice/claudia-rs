@@ -43,7 +43,8 @@ import { sheetArea } from '~/lib/cell-styles'
 import { objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { selectionAnnouncement } from '~/lib/grid-a11y'
-import { hintOf, searchShortcuts, type ShortcutDef } from '~/lib/shortcuts'
+import { hintOf, searchShortcuts } from '~/lib/shortcuts'
+import { placeSaid } from '~/lib/objects-list'
 import type { PreviewAnswer, SearchMatch } from '~/lib/search'
 import { marksFor, NO_MARKS, sheetSearchHost } from '~/lib/sheet-search-host'
 import { marksFor as slideMarksFor } from '~/lib/slide-search-host'
@@ -89,7 +90,7 @@ const EXPORT_FORMATS = [
 /** A sheet is shown, not a slide (E6.31): only then do the grid, the formula bar and what acts on cells work. */
 const sheetShown = computed(() => state.activeSlide === '')
 /** The slide view, while a slide is shown (D1473): creates' canvas. */
-const canvas = ref<{ focus: () => void } | null>(null)
+const canvas = ref<{ focus: () => void; stepObject: (step: 1 | -1) => boolean } | null>(null)
 const grid = ref<{
   focus: () => void
   selectObject: (id: string) => void
@@ -774,9 +775,17 @@ function openDescribe() {
   if (named) return void nameDialog.open(named.id)
   nameDialog.openRange({ sheet: state.activeSheet, row0: r0, col0: c0, row1: r1, col1: c1 })
 }
-/** Ctrl+Alt+PageDown / PageUp: the keyboard's way to a floating object, which only the mouse reached before. */
-const NEXT_OBJECT: ShortcutDef = { id: 'view.nextObject', get label() { return t('Next Object') }, chord: { key: 'PageDown', ctrl: true, alt: true }, run: () => grid.value?.stepObject(1) }
-const PREVIOUS_OBJECT: ShortcutDef = { id: 'view.previousObject', get label() { return t('Previous Object') }, chord: { key: 'PageUp', ctrl: true, alt: true }, run: () => grid.value?.stepObject(-1) }
+/** Edit ▸ Select Next / Previous Object (Ctrl+Alt+PageDown / PageUp, D1740): the keyboard's way to a floating object,
+ * front first, on the sheet or the slide shown. */
+function stepObject(step: 1 | -1) {
+  if (state.activeSlide) canvas.value?.stepObject(step)
+  else grid.value?.stepObject(step)
+}
+/** Where the one selected object lies in its stack, for the status line (D1740). */
+const objectPlace = computed(() => {
+  const id = state.activeSlide ? state.selected : (grid.value?.selectedObject() ?? null)
+  return placeSaid(t, id ? session.stackPlace(id) : null)
+})
 
 // File ▸ Print… (E6.19): the preview takes the place of the sheet. What is printed is the sheet or slide shown, the
 // selection of it, or the whole workbook (D1001–D1004); the bar's choices live in `lib/print/source.ts`.
@@ -791,8 +800,6 @@ const printSource = sheetSource(session, {
 
 // The keys with rules of their own; every menu entry's key comes from the definition (`DocumentFrame`, D1604).
 const extraShortcuts = [
-  NEXT_OBJECT,
-  PREVIOUS_OBJECT,
   ...searchShortcuts({ find: () => openSearch(), replace: () => openSearch(true), canReplace: () => !readonly.value }),
 ]
 
@@ -1004,6 +1011,8 @@ const handlers = computed<Handlers>(() => ({
   // references come to sheets with their text boxes
   'edit.go-to-target': { run: () => {}, notNow: () => t('There is no reference here.') },
   ...referenceHandlers(t, null),
+  'edit.select-next-object': { run: () => stepObject(1) },
+  'edit.select-previous-object': { run: () => stepObject(-1) },
   'edit.rename-sheet': { run: () => askRename(), notNow: () => (shownTab.value ? null : t('Show a sheet first.')) },
   'edit.row-delete': { run: () => void structure('row', false) },
   'edit.column-delete': { run: () => void structure('col', false) },
@@ -1052,6 +1061,8 @@ async function removeObject() {
   const id = grid.value?.selectedObject()
   if (id) await session.removeObject(id)
 }
+/** How many objects lie on the sheet or the slide shown. */
+const objectsShown = () => (state.activeSlide ? session.slideObjects(state.activeSlide) : session.sheetObjects(state.activeSheet)).length
 async function moveSelectedToSlide() {
   const id = grid.value?.selectedObject()
   if (id) await moveToSlide(id)
@@ -1059,7 +1070,7 @@ async function moveSelectedToSlide() {
 
 const menus = useMenus('computes', {
   handlers: () => handlers.value,
-  facts: () => windowFacts(state, { selection: selectionNow(), randomNumbers: randomNumbers.value, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
+  facts: () => windowFacts(state, { selection: selectionNow(), objectsHere: objectsShown(), randomNumbers: randomNumbers.value, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */
@@ -1224,7 +1235,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     <div v-else class="nosheet">{{ t('This document has no sheet yet.') }}</div>
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ announcement }}</div>
     <template #footer>
-      <FooterBar v-if="!printing" data-region="footer" :state="state" :summary="summary" :can-add="!readonly" :marks="marks" @pick="pickTab" @add="dialog = 'sheet'" @rename="askRename" @menu="openTabMenu" />
+      <FooterBar v-if="!printing" data-region="footer" :state="state" :summary="summary" :object-place="objectPlace" :can-add="!readonly" :marks="marks" @pick="pickTab" @add="dialog = 'sheet'" @rename="askRename" @menu="openTabMenu" />
     </template>
     <template #overlay>
       <SearchPanel

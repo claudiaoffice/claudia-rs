@@ -11,7 +11,7 @@ import { tintsOf } from '~/lib/replay-tint'
 import { ChatPick, POINTER_EVENTS, type PointerKind } from '~/lib/chat-pick'
 import { auditSentence, type AuditRow } from '~/lib/audit'
 import { answeredBy, badge, consentLine, noteOf, type ConsentDecision } from '~/lib/ai-provider'
-import { hashAt, insertChatReference, matches, splitChatReferences, withChatReference, withCurrentNames, type Thing, type ThingKind } from '~/lib/chat-references'
+import { hashAt, insertChatReference, matches, splitChatReferences, thingKindLabel, withChatReference, withCurrentNames, type Thing } from '~/lib/chat-references'
 import {
   REDACTION_KIND,
   mayRedact,
@@ -279,20 +279,6 @@ const matching = computed(() => (hash.value && dismissed.value !== hash.value.st
 const offerNaming = computed(() => hash.value !== null && dismissed.value !== hash.value.start && unnamed.value > 0)
 const optionCount = computed(() => matching.value.length + (offerNaming.value ? 1 : 0))
 const listOpen = computed(() => optionCount.value > 0)
-const kindLabels: Record<ThingKind, string> = {
-  text: t('Text box'),
-  shape: t('Shape'),
-  image: t('Picture'),
-  chart: t('Chart'),
-  container: t('Container'),
-  table: t('Table'),
-  slide: t('Slide'),
-  sheet: t('Sheet'),
-  range: t('Range'),
-  heading: t('Heading'),
-  item: t('List item'),
-  paragraph: t('Paragraph'),
-}
 const optionId = (i: number) => `chat-reference-option-${i}`
 
 async function readThings() {
@@ -685,7 +671,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
             :aria-selected="i === active"
             :class="{ on: i === active }"
             @mousedown.prevent="pickOption(i)"
-          ><span class="kind">{{ kindLabels[thing.kind] }}</span><span class="nm">{{ thing.name }}</span></li>
+          ><span class="kind">{{ thingKindLabel(thing.kind) }}</span><span class="nm">{{ thing.name }}</span></li>
           <li
             v-if="offerNaming"
             :id="optionId(matching.length)"

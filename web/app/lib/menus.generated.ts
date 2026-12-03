@@ -42,6 +42,9 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'edit.row-insert-above': { chord: { key: 'ArrowUp', shift: true, alt: true }, owner: 'page' },
   'edit.row-insert-below': { chord: { key: 'ArrowDown', shift: true, alt: true }, owner: 'page' },
   'edit.search-replace': { chord: { key: 'f', code: 'KeyF', ctrl: true }, owner: 'page' },
+  'edit.select-all-objects': { chord: { key: 'a', code: 'KeyA', ctrl: true }, owner: 'page' },
+  'edit.select-next-object': { chord: { key: 'PageDown', ctrl: true, alt: true }, owner: 'page' },
+  'edit.select-previous-object': { chord: { key: 'PageUp', ctrl: true, alt: true }, owner: 'page' },
   'edit.slide-time': { chord: { key: 't', code: 'KeyT', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'edit.text-box': { chord: { key: 'b', code: 'KeyB', ctrl: true, alt: true }, owner: 'page' },
   'edit.undo': { chord: { key: 'z', code: 'KeyZ', ctrl: true }, owner: 'page' },
@@ -61,11 +64,13 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.all-numbering': { chord: { key: 'j', code: 'KeyJ', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.all-styles': { chord: { key: 'a', code: 'KeyA', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.apply-style': { chord: { key: 'a', code: 'KeyA', ctrl: true, alt: true }, owner: 'page' },
+  'format.bring-to-front': { chord: { key: 'Home', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.bulleted-list': { chord: { key: '8', code: 'Digit8', ctrl: true, shift: true }, owner: 'page' },
   'format.clear-cell-style': { chord: { key: 'k', code: 'KeyK', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.colours': { chord: { key: 'k', code: 'KeyK', ctrl: true, alt: true }, owner: 'page' },
   'format.describe': { chord: { key: 'd', code: 'KeyD', ctrl: true, alt: true }, owner: 'page', mac: { key: 'n', code: 'KeyN', ctrl: true, control: true } },
   'format.fonts': { chord: { key: 'f', code: 'KeyF', ctrl: true, shift: true }, owner: 'page' },
+  'format.group': { chord: { key: '2', code: 'Digit2', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.list-continue': { chord: { key: 'p', code: 'KeyP', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.list-indent': { chord: { key: 'Tab' }, owner: 'view' },
   'format.list-outdent': { chord: { key: 'Tab', shift: true }, owner: 'view' },
@@ -73,7 +78,10 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.look': { chord: { key: 'h', code: 'KeyH', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.number-headings': { chord: { key: 'b', code: 'KeyB', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.numbered-list': { chord: { key: '7', code: 'Digit7', ctrl: true, shift: true }, owner: 'page' },
+  'format.objects-here': { chord: { key: '4', code: 'Digit4', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.rotate-by': { chord: { key: 'z', code: 'KeyZ', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.send-to-back': { chord: { key: 'End', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.ungroup': { chord: { key: '3', code: 'Digit3', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.wrap-text': { chord: { key: 'r', code: 'KeyR', ctrl: true, alt: true }, owner: 'page' },
   'help.about': { chord: { key: 'F1', ctrl: true, shift: true }, owner: 'shell' },
   'help.docs': { chord: { key: 'F1', shift: true }, owner: 'page' },
@@ -189,6 +197,10 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         ],
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
+        ],
+        [
+          { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
+          { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
       ] },
       { id: 'insert', label: 'Insert', sections: [
@@ -364,6 +376,10 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
           { id: 'edit.rename-sheet', label: 'Rename Sheet…', fits: 'role: editor or owner', kind: 'page' },
           { label: 'Remove', items: [{ id: 'edit.row-delete', label: 'Row', fits: 'role: editor or owner · selection: a cell or range', kind: 'page' }, { id: 'edit.column-delete', label: 'Column', fits: 'role: editor or owner · selection: a cell or range', kind: 'page' }] },
+        ],
+        [
+          { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
+          { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
       ] },
       { id: 'insert', label: 'Insert', sections: [
@@ -569,6 +585,11 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
           { id: 'edit.rename-slide', label: 'Rename Slide…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.select-all-objects', label: 'Select All Objects', fits: 'role: anyone · document: has objects here', kind: 'page' },
+        ],
+        [
+          { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
+          { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
       ] },
       { id: 'insert', label: 'Insert', sections: [
@@ -591,6 +612,9 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { label: 'Style', items: [{ id: 'format.apply-style', label: 'Apply…', fits: 'role: editor or owner · selection: something, or the cursor in a text', kind: 'page' }, { id: 'format.look', label: 'Edit…', fits: 'role: editor or owner · selection: something, or the cursor in a text', kind: 'page' }, { id: 'format.all-styles', label: 'All Styles…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.fonts', label: 'Fonts…', fits: 'role: anyone', kind: 'page' }] },
           { label: 'List', items: [{ id: 'format.bulleted-list', label: 'Bulleted List', fits: 'role: editor or owner · selection: text', kind: 'page', checkable: true }, { id: 'format.numbered-list', label: 'Numbered List', fits: 'role: editor or owner · selection: text', kind: 'page', checkable: true }, { id: 'format.list-continue', label: 'Continue Previous List', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-start', label: 'Start At…', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-indent', label: 'Indent', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-outdent', label: 'Outdent', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.number-headings', label: 'Number All Slide Titles', fits: 'role: editor or owner · document: has more than one slide', kind: 'page', checkable: true }, { id: 'format.all-numbering', label: 'All Numbering…', fits: 'role: editor or owner', kind: 'page' }] },
           { id: 'format.colours', label: 'Palette…', fits: 'role: editor or owner', kind: 'page' },
+          { label: 'Arrange', items: [{ id: 'format.bring-to-front', label: 'Bring to Front', fits: 'role: editor or owner · selection: an object with something in front of it', kind: 'page' }, { id: 'format.send-to-back', label: 'Send to Back', fits: 'role: editor or owner · selection: an object with something behind it', kind: 'page' }, { id: 'format.objects-here', label: 'Objects Here…', fits: 'role: editor or owner · selection: an object', kind: 'page' }] },
+          { id: 'format.group', label: 'Group', fits: 'role: editor or owner · selection: two or more objects', kind: 'page' },
+          { id: 'format.ungroup', label: 'Ungroup', fits: 'role: editor or owner · selection: an object group', kind: 'page' },
         ],
       ] },
       { id: 'view', label: 'View', sections: [
@@ -638,6 +662,9 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'edit.edit-text', label: 'Edit Text', fits: 'role: editor or owner · selection: an object that holds text', kind: 'page' },
           { id: 'format.apply-style', label: 'Style…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'format.rotate-by', label: 'Rotate By…', fits: 'role: editor or owner · selection: an object that can turn', kind: 'page' },
+          { label: 'Arrange', items: [{ id: 'format.bring-to-front', label: 'Bring to Front', fits: 'role: editor or owner · selection: an object with something in front of it', kind: 'page' }, { id: 'format.send-to-back', label: 'Send to Back', fits: 'role: editor or owner · selection: an object with something behind it', kind: 'page' }, { id: 'format.objects-here', label: 'Objects Here…', fits: 'role: editor or owner · selection: an object', kind: 'page' }] },
+          { id: 'format.group', label: 'Group', fits: 'role: editor or owner · selection: two or more objects', kind: 'page' },
+          { id: 'format.ungroup', label: 'Ungroup', fits: 'role: editor or owner · selection: an object group', kind: 'page' },
         ],
         [
           { id: 'edit.cut', label: 'Cut', fits: 'role: editor or owner', kind: 'page' },

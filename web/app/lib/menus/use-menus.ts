@@ -43,6 +43,8 @@ export interface AppFacts {
   references?: boolean
   randomNumbers?: boolean
   slides?: number
+  /** How many objects lie where I am: on the slide shown (D1745). */
+  objectsHere?: number
   /** In one of the desktop apps (the shell is there), not a browser tab. */
   desktop?: boolean
   /** The workspace's print preview is open (D1760). */
@@ -66,6 +68,7 @@ export function windowFacts(state: BaseState, own: AppFacts): Facts {
       randomNumbers: own.randomNumbers ?? false,
       backPlace: !!state.wayBack,
       slides: own.slides ?? 0,
+      objectsHere: own.objectsHere ?? 0,
     },
     selection: own.selection,
     previewing: own.previewing ?? false,
