@@ -1,12 +1,12 @@
 """ "Move to Sheet": the steps of ``claudiaoffice-log/specs/computes/move-to-sheet.feature`` (UX-119, D1867 to D1869).
 
 What a person does is done on the page: the object menu, undo, the tabs, the keyboard. What a scenario only starts from
-(numbers in cells, a query, a name that is gone, a workbook without a sheet) is put there through the document's own
-connection, since several of these have no way on the page (a sheet cannot be removed yet, UX-68). Where a chart is, is
-read off the page: its corner is the corner of a cell by the headers of its column and row."""
+(numbers in cells, a query, a name that is gone) is put there through the document's own connection.
+Where a chart is, is read off the page: its corner is the corner of a cell by the headers of its column and row."""
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 
@@ -35,10 +35,8 @@ from test_computes_slides import (
 from test_names import REFERENCES, leave_chat, reference_in_chat
 from things import insert_picture
 
-from claudia_computes import RemoveSheet, SheetId
 from claudia_computes.refs import column_index
 from claudia_computes.testing import chart_definition
-from claudia_core import encode
 
 scenarios("../../../claudiaoffice-log/specs/computes/move-to-sheet.feature")
 
@@ -298,27 +296,40 @@ def _grow(world: World) -> None:
     type_cells(world.ann, {"A5": "South", "B5": "90"})
 
 
-@given('the tabs read "Slide 1", "Sheet1", and the name that the chart on "Slide 1" reads is gone')
-def _slide_first(world: World, scene: Scene) -> None:
-    insert_as_slide(world.ann, "Sales", '"Regions"', None)
-    ask(world.ann, "remove_name", name="Regions")
-    remove_sheet(world.ann, "Sheet1")
-    ask(world.ann, "rename_thing", id=sheet_id(world.ann, "Costs"), name="Sheet1")
-    eventually(lambda: _equal(tab_names(world.ann), ["Slide 1", "Sheet1"]))
-
-
 @given("the only tab is a slide with a chart whose source is gone")
 def _only_a_slide(world: World) -> None:
-    insert_as_slide(world.ann, "Sales", '"Regions"', None)
-    ask(world.ann, "remove_name", name="Regions")
-    for sheet in ("Sheet1", "Costs"):
-        remove_sheet(world.ann, sheet)
-    eventually(lambda: _equal(tab_names(world.ann), ["Slide 1"]))
+    ann = world.ann
+    insert_as_slide(ann, "Sales", '"Regions"', None)
+    ask(ann, "remove_name", name="Regions")
+    ann.page.route_web_socket(re.compile("/ws$"), without_sheets)
+    ann.page.reload()
+    ann.open()
+    pick_tab(ann, "Slide 1")
+    ann.page.wait_for_selector(CHART_ON_SLIDE)
+    eventually(lambda: _equal(tab_names(ann), ["Slide 1"]))
 
 
-def remove_sheet(person: Person, name: str) -> None:
-    """(No way on the page: UX-68.)"""
-    ask(person, "apply", command=encode(RemoveSheet(SheetId(sheet_id(person, name)))))
+def without_sheets(socket) -> None:
+    """The page is told that the workbook has no sheet. No client can take a workbook's first sheet away (UX-68), so
+    this is the one way to see the page in such a workbook; that the server refuses is the unit test's."""
+    server = socket.connect_to_server()
+    asked: dict[int, str] = {}
+
+    def sent(frame) -> None:
+        request = json.loads(frame)
+        asked[request["id"]] = request["method"]
+        server.send(frame)
+
+    def received(frame) -> None:
+        answer = json.loads(frame)
+        if answer.get("ok") and asked.get(answer.get("id")) == "sheets":
+            answer["result"] = []
+        if answer.get("ok") and asked.get(answer.get("id")) == "tabs":
+            answer["result"] = [tab for tab in answer["result"] if tab["kind"] != "sheet"]
+        socket.send(json.dumps(answer))
+
+    socket.on_message(sent)
+    server.on_message(received)
 
 
 # ------------------------------------------------------------------------------------------------ charts
