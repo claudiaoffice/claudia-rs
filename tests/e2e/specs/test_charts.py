@@ -175,10 +175,10 @@ def _one_bar(world: World) -> None:
     preview_is(world.ann, SALES[:1])
 
 
-def define_table(person: Person) -> None:
+def define_table(person: Person, name: str = "Sales") -> None:
     go_to(person, "A1:B4")
     box = person.page.locator(".formulaRow input.name")
-    box.fill("Sales")
+    box.fill(name)
     box.press("Enter")
     form = person.page.locator("[data-testid=name-define]")
     form.get_by_role("checkbox", name="First row is a header").check()
