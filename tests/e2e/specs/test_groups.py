@@ -69,11 +69,13 @@ def _group_of(person: Person, name: str) -> str | None:
 
 
 def _name_of_selected(person: Person) -> str:
-    """The name Name & describe… shows for what is selected; the dialog is closed again."""
+    """The name Name & describe… shows for what is selected; the dialog is closed again, and gone before the next
+    press, which would otherwise land on it."""
     person.page.keyboard.press("Control+Alt+d")
     person.page.wait_for_selector(".modal input[type=text]")
     name = person.page.input_value(".modal input[type=text]")
     person.page.keyboard.press("Escape")
+    person.page.wait_for_selector(".modal", state="detached")
     return name
 
 
