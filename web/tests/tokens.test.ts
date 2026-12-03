@@ -96,7 +96,7 @@ describe('the borders of controls', () => {
 // of a tint, is not counted). The components below had literals when the rule came; each count may only go down, and
 // a file leaves the list when it reaches none.
 const LITERALS_ALLOWED: Record<string, number> = {
-  'AdminFonts.vue': 2,
+  'AdminFonts.vue': 1,
   'BackChip.vue': 3,
   'ChatInput.vue': 7,
   'ConnectionIndicator.vue': 1,

@@ -9,7 +9,7 @@ file of it through Server settings ▸ Fonts (the HTTP routes the page uses), as
 
 ``report.docx`` is made here: its built-in styles ask for Inter (Normal), Fraunces (Title), Calibri (Heading 1) and
 Liberation Serif (Heading 2). The Word importer takes only the styles Claudia has (the file's own "Footer" would be
-lost, CODE-138), so the step gives the document the Footer style the file has, set in Segoe UI,
+lost, CODE-138), so the step gives the document the Footer style the file has, set in Aptos,
 the way a person does it: one style command through the document's own connection.
 """
 
@@ -85,17 +85,16 @@ def line(world: World, family: str):
 
 
 # ---------------------------------------------------------------------------------------------------------- background
-@given('"Studio server" has Inter and Fraunces, and has neither Calibri nor Segoe UI')
+@given('"Studio server" has Inter and Fraunces, and has neither Calibri nor Aptos')
 def _studio_server(world):
     families = {font["family"] for font in world.fonts_server.call("GET", "/api/fonts")["fonts"]}
     assert {"Inter", "Fraunces"} <= families
-    assert not {"Calibri", "Segoe UI"} & families
+    assert not {"Calibri", "Aptos"} & families
 
 
 @given(
     parsers.parse(
-        'the document "{name}" was imported from report.docx, whose styles ask for Fraunces, Inter, Calibri and '
-        "Segoe UI"
+        'the document "{name}" was imported from report.docx, whose styles ask for Fraunces, Inter, Calibri and Aptos'
     )
 )
 def _imported(world, name, tmp_path):
@@ -109,7 +108,7 @@ def _imported(world, name, tmp_path):
     ann.page.locator("input[name=import-name]").wait_for(timeout=20000)
     ann.finish_import()
     ann.wait_until_open(timeout=30000)
-    add_style(ann, "footer", "Footer", font="'Segoe UI', sans-serif")
+    add_style(ann, "footer", "Footer", font="'Aptos', sans-serif")
     world.fonts_server.newer_liberation_serif()  # the document was written with the file before
 
 
@@ -129,7 +128,7 @@ def _owner_of_report(world, name):
     world.actor = world.ann
 
 
-@given(parsers.parse('I am an editor of "{name}" and "Footer" sets Segoe UI'))
+@given(parsers.parse('I am an editor of "{name}" and "Footer" sets Aptos'))
 def _editor_of_report(world, name):
     world.actor = joining(world, world.ann, "Ben", "editor")
 
@@ -216,7 +215,7 @@ def _first_sentence(world):
 
 @then("it names the styles' purposes (the footer) and not cells or pages")
 def _names_purposes(world):
-    assert "Footer (Segoe UI, missing)" in world.said
+    assert "Footer (Aptos, missing)" in world.said
     assert "cell" not in world.said.lower() and "page" not in world.said.lower()
 
 
@@ -273,21 +272,21 @@ def _all_as_written(world):
 
 
 # ------------------------------------------------------------------------------------------------------------- Replace…
-@when("I open Fonts…, choose Replace… on Segoe UI and pick Inter")
+@when("I open Fonts…, choose Replace… on Aptos and pick Inter")
 def _replace(world):
     _open_fonts(world)
-    line(world, "Segoe UI").locator("[data-testid=replace-font]").click()
-    chooser = world.actor.page.locator('.modal[aria-label="Replace Segoe UI with…"]')
+    line(world, "Aptos").locator("[data-testid=replace-font]").click()
+    chooser = world.actor.page.locator('.modal[aria-label="Replace Aptos with…"]')
     chooser.locator('label[data-font="Inter"]').click()
     chooser.locator("[data-testid=replace-confirm]").click()
     chooser.wait_for(state="detached")
 
 
-@when(parsers.parse('I choose Replace… on Segoe UI and type "{name}"'))
+@when(parsers.parse('I choose Replace… on Aptos and type "{name}"'))
 def _replace_typed(world, name):
     _open_fonts(world)
-    line(world, "Segoe UI").locator("[data-testid=replace-font]").click()
-    chooser = world.actor.page.locator('.modal[aria-label="Replace Segoe UI with…"]')
+    line(world, "Aptos").locator("[data-testid=replace-font]").click()
+    chooser = world.actor.page.locator('.modal[aria-label="Replace Aptos with…"]')
     chooser.locator("[data-testid=replace-name]").fill(name)
     chooser.locator("[data-testid=replace-confirm]").click()
     chooser.wait_for(state="detached")
@@ -300,9 +299,9 @@ def _asks_for(world, name):
     assert status.inner_text().strip() == "✗ Missing"
 
 
-@then("the line of Segoe UI is gone and Inter is used by Footer as well")
-def _segoe_gone(world):
-    eventually(lambda: _assert(line(world, "Segoe UI").count() == 0), page=world.actor.page)
+@then("the line of Aptos is gone and Inter is used by Footer as well")
+def _aptos_gone(world):
+    eventually(lambda: _assert(line(world, "Aptos").count() == 0), page=world.actor.page)
     line(world, "Inter").locator("[data-testid=used-by-toggle]").click()
     assert dialog(world).locator("[data-testid=used-by] li", has_text="Footer").count() == 1
 
@@ -326,10 +325,10 @@ def _undo(world):
     world.actor.menu("Edit", "Undo")
 
 
-@then("the line of Segoe UI is back, as missing")
-def _segoe_back(world):
+@then("the line of Aptos is back, as missing")
+def _aptos_back(world):
     _open_fonts(world)
-    row = line(world, "Segoe UI")
+    row = line(world, "Aptos")
     eventually(lambda: _assert(row.count() == 1), page=world.actor.page)
     assert row.locator("[data-testid=font-status]").inner_text().strip() == "✗ Missing"
 
@@ -340,12 +339,12 @@ def _open_report(world, name):
     world.ann.reopen()
 
 
-@then("under the header bar a notice says Segoe UI is missing")
+@then("under the header bar a notice says Aptos is missing")
 def _notice(world):
     notice = world.ann.page.locator("header.top [data-testid=font-notice]")
     notice.wait_for(timeout=10000)
     said = notice.inner_text()
-    assert "Segoe UI is missing" in said, said
+    assert "Aptos is missing" in said, said
 
 
 @when("I open it")
