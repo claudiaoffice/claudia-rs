@@ -1121,7 +1121,9 @@ def _type_then_below(world, word, kind):
 def _where_it_was(world, scene, kind):
     made = END_KINDS[kind]
     now = steady(world.ann, lambda: made.box(world.ann))
-    _equal((round(now["x"]), round(now["y"])), (round(scene.where["x"]), round(scene.where["y"])))
+    # Firefox shapes the words as one run once they are written, which shifts their ends by a fraction of a pixel.
+    moved = max(abs(now[side] - scene.where[side]) for side in ("x", "y"))
+    assert moved < 1, f"expected {scene.where}, the page shows {now}"
 
 
 @then(parsers.re(rf"after undo and redo the {END} is still where it was on the page$"))

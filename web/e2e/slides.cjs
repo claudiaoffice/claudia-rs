@@ -108,10 +108,14 @@ const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
     await waitFor(ann, () => document.querySelectorAll('.obj svg path').length === 3, null, 'three shapes')
     const shapes = (await objects(ann)).filter((o) => o.cls.includes('shape'))
     assert.equal(shapes.length, 3)
-    assert.deepEqual(shapes.map((s) => s.label), ['Rectangle', 'Circle', 'Triangle'])
+    // listed front first (D1740): the shape put in last lies in front
+    assert.deepEqual(shapes.map((s) => s.label), ['Triangle', 'Circle', 'Rectangle'])
+    const [triangle, circle, rectangle] = shapes
 
-    // ---- the circle keeps its proportions when resized from a corner
-    const circle = shapes[1]
+    // ---- the circle keeps its proportions when resized from a corner; the triangle, held since it was put in, is let
+    // go first: its name chip lies over the circle's top
+    await ann.keyboard.press('Escape')
+    await ann.waitForFunction(() => !document.querySelector('[data-testid=name-chip]'))
     await ann.click(`.obj[data-id="${circle.id}"]`, { position: TOP_OF_CIRCLE })
     await ann.waitForSelector('.mine .handle[data-handle=se]')
     assert.equal(await ann.locator('.mine .handle').count(), 4, 'a circle can only be resized from its corners')
@@ -125,7 +129,7 @@ const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
     log('circle resized', c0, '->', c1)
 
     // ---- a rectangle has all eight handles
-    await ann.click(`.obj[data-id="${shapes[0].id}"]`, { position: CORNER })
+    await ann.click(`.obj[data-id="${rectangle.id}"]`, { position: CORNER })
     await ann.waitForFunction(() => document.querySelectorAll('.mine .handle').length === 8)
 
     await ann.screenshot({ path: `${SHOTS}/slides-ann.png` })
@@ -147,14 +151,13 @@ const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
 
     // ---- ann holds the rectangle: ben sees her mark, and cannot take it
     await waitFor(ben, () => document.querySelector('.other .tag')?.textContent === 'ann', null, "ann's selection")
-    const held = shapes[0].id
+    const held = rectangle.id
     await ben.click(`.obj[data-id="${held}"]`, { position: CORNER })
     await waitFor(ben, () => document.querySelector('.toast.warning'), null, 'the refusal to select')
     log('ben was told:', await ben.locator('.toast').textContent())
     assert.equal(await ben.locator('.mine').count(), 0, 'ben holds nothing')
 
     // ---- ben takes the triangle and moves it; ann sees it move
-    const triangle = shapes[2]
     const tb = await box(ben, triangle.id)
     const seen0 = await frame(ann, triangle.id)
     const left0 = parseFloat(await ann.locator(`.obj[data-id="${triangle.id}"]`).evaluate((e) => e.style.left))
@@ -177,7 +180,7 @@ const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
     await waitFor(ann, (id) => document.querySelector(`.obj[data-id="${id}"]`), held, 'the rectangle to come back')
     await waitFor(ben, (id) => document.querySelector(`.obj[data-id="${id}"]`), held, 'the rectangle to come back for ben')
     const ids = (await objects(ann)).map((o) => o.id)
-    assert.equal(ids.indexOf(held), 1, 'it is back at its place in the stack')
+    assert.equal(ids.indexOf(held), 2, 'it is back at its place in the stack') // front first: triangle, circle, rectangle
     log('undo restored it')
 
     // ---- the history lists what was done

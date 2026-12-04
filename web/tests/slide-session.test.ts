@@ -102,7 +102,16 @@ function server(link: FakeServer, objects: any[] = []) {
     set_snap: () => ({ revision: 'main:2' }),
     describe_object: () => ({ revision: 'main:2' }),
     rotate_object: () => ({ revision: 'main:2' }),
+    restack_object: () => ({ revision: 'main:2' }),
+    restack_objects: () => ({ revision: 'main:2' }),
     remove_object: () => ({ revision: 'main:2' }),
+    remove_objects: () => ({ revision: 'main:2' }),
+    move_objects: () => ({ revision: 'main:2' }),
+    group_objects: () => ({ group: 'g1', revision: 'main:2' }),
+    ungroup_object: () => ({ revision: 'main:3' }),
+    drop_object: (p: any) => (p.on === 'g1' ? { group: null, joined: 'g1', revision: 'main:2' } : { group: 'g2', joined: null, revision: 'main:2' }),
+    take_out_object: (p: any) => ({ gone: p.id === 'last' ? 'g1' : null, revision: 'main:2' }),
+    reorder_objects: () => ({ revision: 'main:2' }),
     add_slide: () => ({ slide: 's2', revision: 'main:2' }),
     lock: () => ({}),
     unlock: () => ({}),
@@ -155,16 +164,17 @@ describe('opening a presentation', () => {
 
 describe('what the server tells', () => {
   it('adds and changes objects, in the stacking order it sends', async () => {
-    const { link, session, state } = await opened([text('a'), text('b')])
-    link.push('objects', { type: 'objects', holder: 's1', changed: [text('c')], removed: [], order: ['a', 'b', 'c'] })
+    // the server sends a slide's objects and its stack front first (D1740); the slide paints them back to front
+    const { link, session, state } = await opened([text('b'), text('a')])
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [text('c')], removed: [], order: ['c', 'b', 'a'] })
     expect(session.slideObjects('s1').map((o) => o.id)).toEqual(['a', 'b', 'c'])
-    link.push('objects', { type: 'objects', holder: 's1', changed: [text('a', { anchor: { kind: 'slide', holder: 's1', x: 7, y: 100 } })], removed: [], order: ['a', 'b', 'c'] })
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [text('a', { anchor: { kind: 'slide', holder: 's1', x: 7, y: 100 } })], removed: [], order: ['c', 'b', 'a'] })
     expect(session.slideObjects('s1')[0]!.anchor.x).toBe(7)
     expect(state.slides[0]!.objects).toBe(3)
   })
   it('takes objects away', async () => {
     const { link, session, state } = await opened([text('a'), text('b')])
-    link.push('objects', { type: 'objects', holder: 's1', changed: [], removed: ['a'], order: ['b'] })
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [], removed: ['a'], order: ['b'] })
     expect(session.slideObjects('s1').map((o) => o.id)).toEqual(['b'])
     expect(state.objects.a).toBeUndefined()
     expect(state.slides[0]!.objects).toBe(1)
@@ -214,7 +224,7 @@ describe('what the server tells', () => {
   it('drops the selection of an object that somebody else removed', async () => {
     const { link, session, state } = await opened([text('a')])
     await session.select('a')
-    link.push('objects', { type: 'objects', holder: 's1', changed: [], removed: ['a'], order: [] })
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [], removed: ['a'], order: [] })
     expect(state.selected).toBeNull()
     await session.settled()
     expect(link.count('unlock')).toBe(1)
@@ -302,7 +312,7 @@ describe('making changes', () => {
   it('adds a text box where it is told to and selects it', async () => {
     const { link, session, state } = await opened()
     link.handlers.add_object = () => {
-      link.push('objects', { type: 'objects', holder: 's1', changed: [text('o1')], removed: [], order: ['o1'] })
+      link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [text('o1')], removed: [], order: ['o1'] })
       return { object: 'o1', revision: 'main:1' }
     }
     expect(await session.addText({ x: 160, y: 120, w: 640, h: 140 })).toBe('o1')
@@ -318,7 +328,7 @@ describe('making changes', () => {
   it('imports a picture from disk and selects it (E10.8)', async () => {
     const { link, session, state } = await opened()
     link.handlers.add_image = () => {
-      link.push('objects', { type: 'objects', holder: 's1', changed: [image('i1')], removed: [], order: ['i1'] })
+      link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [image('i1')], removed: [], order: ['i1'] })
       return { object: 'i1', revision: 'main:1' }
     }
     const id = await session.addImage(
@@ -409,6 +419,14 @@ describe('making changes', () => {
     expect(await session.rotateObject('a', 45)).toBe(false)
     expect(state.notice).toMatchObject({ kind: 'error', text: 'this object is too large to turn that way' })
   })
+  it('says where an object lies in its stack, and brings it to the front or sends it to the back (E10.33)', async () => {
+    const { link, session } = await opened([text('c'), text('b'), text('a')]) // front first, as the server sends them
+    expect(session.stackPlace('c')).toEqual({ place: 0, of: 3 })
+    expect(session.stackPlace('a')).toEqual({ place: 2, of: 3 })
+    expect(session.stackPlace('nothing')).toBeNull()
+    expect(await session.restackObjects(['a'], 'front')).toBe(true)
+    expect(link.last('restack_objects')).toEqual({ ids: ['a'], to: 'front', base: 'main:0' })
+  })
   it('a colleague holding the object refuses the change and the person is told', async () => {
     const { link, session, state } = await opened([text('a')])
     link.handlers.move_object = () => {
@@ -421,6 +439,91 @@ describe('making changes', () => {
     const { session, state } = await opened()
     expect(await session.addSlide()).toBe('s2')
     expect(state.activeSlide).toBe('s2')
+  })
+})
+
+describe('several objects at once (E10.34, D1745)', () => {
+  it('holds every object chosen, as one hold, and only one of them is "the" selected object', async () => {
+    const { link, session, state } = await opened([text('a'), text('b'), text('c')])
+    await session.select('a')
+    expect(state.selected).toBe('a')
+    await session.toggle('c')
+    expect(state.selection).toEqual(['a', 'c'])
+    expect(state.selected).toBeNull()
+    expect(link.last('lock').regions).toEqual([{ kind: 'objects', holder: 's1', ids: ['a', 'c'] }])
+    await session.toggle('a')
+    expect(state.selection).toEqual(['c'])
+    expect(state.selected).toBe('c')
+  })
+  it('chooses several at once, and nothing when a colleague holds one of them', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    await session.selectMany(['a', 'b'])
+    expect(state.selection).toEqual(['a', 'b'])
+    link.handlers.lock = () => {
+      throw new ProtocolError('locked', 'ben is working on that')
+    }
+    await session.selectMany(['b'])
+    expect(state.selection).toEqual([])
+    expect(state.notice?.text).toBe('ben is working on that')
+  })
+  it('lets go of an object of the selection that somebody removed, and keeps the rest', async () => {
+    const { link, session, state } = await opened([text('a'), text('b'), text('c')])
+    await session.selectMany(['a', 'b'])
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [], removed: ['a'], order: ['b', 'c'] })
+    await vi.waitFor(() => expect(state.selection).toEqual(['b']))
+    expect(state.selected).toBe('b')
+  })
+  it('moves, removes and arranges the selection, each as one request', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    expect(await session.moveMany([{ id: 'a', x: 10, y: 20 }, { id: 'b', x: 30, y: 40 }])).toBe(true)
+    expect(link.last('move_objects')).toEqual({ moves: [{ id: 'a', x: 10, y: 20 }, { id: 'b', x: 30, y: 40 }], base: 'main:0' })
+    expect(await session.removeObjects(['a', 'b'])).toBe(true)
+    expect(link.last('remove_objects')).toEqual({ ids: ['a', 'b'], base: 'main:0' })
+    expect(await session.restackObjects(['a', 'b'], 'back')).toBe(true)
+    expect(link.last('restack_objects')).toEqual({ ids: ['a', 'b'], to: 'back', base: 'main:0' })
+  })
+})
+
+describe('groups (E10.34, D1747)', () => {
+  it('makes a group of the selection and selects it; ungroup selects its members again', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    await session.selectMany(['a', 'b'])
+    expect(await session.group(['a', 'b'])).toBe('g1')
+    expect(link.last('group_objects')).toEqual({ ids: ['a', 'b'], base: 'main:0' })
+    expect(state.selection).toEqual(['g1'])
+    state.order.g1 = ['a', 'b']
+    expect(await session.ungroup('g1')).toBe(true)
+    expect(link.last('ungroup_object')).toEqual({ id: 'g1', base: 'main:0' })
+    expect(state.selection).toEqual(['a', 'b'])
+  })
+})
+
+describe('the Objects here list (E10.33, E10.34, D1742, D1750)', () => {
+  it('puts rows in order, makes or joins a group by a drop, and takes a member out', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    expect(await session.reorderObjects(['b', 'a'])).toBe(true)
+    expect(link.last('reorder_objects')).toEqual({ ids: ['b', 'a'], base: 'main:0' })
+    expect(await session.dropObject('a', 'b')).toEqual({ group: 'g2', joined: null })
+    expect(await session.dropObject('a', 'g1')).toEqual({ group: null, joined: 'g1' })
+    expect(link.last('drop_object')).toEqual({ id: 'a', on: 'g1', base: 'main:0' })
+    expect(await session.takeOutObject('a')).toEqual({ gone: null })
+    expect(await session.takeOutObject('last')).toEqual({ gone: 'g1' })
+    session.notice('Group 1 made', 'info', [{ label: 'Undo', run: () => undefined }])
+    expect(state.notice?.actions?.map((a) => a.label)).toEqual(['Undo'])
+    session.notice('plain')
+    expect(state.notice && 'actions' in state.notice).toBe(false)
+  })
+  it('says nothing was made where the server refused the drop', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    link.handlers.drop_object = () => {
+      throw new ProtocolError('command_error', 'These objects cannot be dropped on each other.')
+    }
+    link.handlers.take_out_object = () => {
+      throw new ProtocolError('command_error', 'Only a member of a group can be taken out of it.')
+    }
+    expect(await session.dropObject('a', 'b')).toBeNull()
+    expect(await session.takeOutObject('a')).toBeNull()
+    expect(session.state.notice?.text).toBe('Only a member of a group can be taken out of it.')
   })
 })
 
@@ -462,7 +565,7 @@ describe('selecting', () => {
     expect(session.state.selected).toBe('a')
     expect(link.count('lock')).toBe(0)
     expect(link.last('presence').regions).toEqual([{ kind: 'objects', holder: 's1', ids: ['a'] }])
-    expect(session.state.notice).toBeNull()
+    expect(session.state.notice?.text ?? null).toBeNull()
   })
   it('tells which objects colleagues have selected', async () => {
     const { link, session } = await opened([text('a'), text('b')])

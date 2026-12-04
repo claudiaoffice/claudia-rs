@@ -13,6 +13,8 @@ const props = defineProps<{
   canAdd: boolean
   /** How many cells of the computation being followed each sheet has (E6.23): a marker on the tab of the others. */
   marks?: Record<string, number>
+  /** Where the one selected object lies in its stack: "2 of 4 from the front" (D1740); empty for none. */
+  objectPlace?: string
 }>()
 defineEmits<{ pick: [id: string, kind: 'sheet' | 'slide']; add: []; rename: [id: string]; menu: [id: string, kind: 'sheet' | 'slide', at: { x: number; y: number }] }>()
 
@@ -55,6 +57,7 @@ const shownAverage = computed(() => (props.summary.average === null ? '' : show(
         <TransText :text="t('Average {value}')"><template #value><b>{{ shownAverage }}</b></template></TransText>
       </template>
       <TransText v-if="summary.count > 1" :text="t('Count {value}')"><template #value><b>{{ summary.count }}</b></template></TransText>
+      <span v-if="objectPlace" data-testid="object-place">{{ objectPlace }}</span>
       <span class="rev" :title="t('branch {branch}', { branch: state.branch })">{{ state.revision ?? t('empty') }}</span>
     </div>
   </footer>

@@ -9,6 +9,9 @@ import {
   fitsOnSlide,
   moveTurned,
   nudgeInto,
+  outlineBox,
+  boxAround,
+  liesWithin,
   quarterTurn,
   resizeTurned,
   snapTurn,
@@ -180,5 +183,20 @@ describe('Rotate By…', () => {
     expect(at('half', 33)).toBe(180)
     expect(at('threeQuarters', 33)).toBe(270)
     expect(at('upright', 33)).toBe(0)
+  })
+})
+
+describe('the box around several objects (D1745)', () => {
+  it('is the frame of an upright object, and the turned outline of a turned one', () => {
+    expect(outlineBox({ x: 100, y: 50, w: 200, h: 100 }, 0)).toEqual({ x: 100, y: 50, w: 200, h: 100 })
+    expect(outlineBox({ x: 100, y: 50, w: 200, h: 100 }, 90)).toEqual({ x: 150, y: 0, w: 100, h: 200 })
+  })
+  it('holds every object, and nothing more', () => {
+    expect(boxAround([{ x: 100, y: 50, w: 200, h: 100 }, { x: 500, y: 300, w: 100, h: 100 }])).toEqual({ x: 100, y: 50, w: 500, h: 350 })
+  })
+  it('says what lies wholly inside a frame drawn on the slide', () => {
+    const drawn = { x: 0, y: 0, w: 400, h: 400 }
+    expect(liesWithin({ x: 10, y: 10, w: 100, h: 100 }, drawn)).toBe(true)
+    expect(liesWithin({ x: 350, y: 10, w: 100, h: 100 }, drawn)).toBe(false)
   })
 })
