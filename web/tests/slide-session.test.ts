@@ -888,3 +888,59 @@ describe('references in the words of text boxes (step H)', () => {
     expect(link.last('insert_reference')).toMatchObject({ paragraph: 'a', offset: 5, target: 't2', show: 'text' })
   })
 })
+
+describe('what lies under a slide: the objects of its layout (E10.27, D1546)', () => {
+  const onLayout = (id: string, extra: object = {}) => text(id, { anchor: { kind: 'slide', holder: 'l1', x: 0, y: 780 }, ...extra })
+  async function layered() {
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    link.handlers.slides = () => [{ id: 's1', objects: 1 }, { id: 's2', objects: 0 }]
+    // `under` is back to front, as the server paints it; s2 follows the basic layout, which has nothing on it
+    link.handlers.slide = ({ slide }) =>
+      slide === 's1'
+        ? { revision: 'main:0', slide, layout: 'l1', under: [onLayout('footer'), onLayout('logo')], objects: [text('t1')] }
+        : { revision: 'main:0', slide, layout: 'basic', under: [], objects: [] }
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    return { link, session, state: session.state }
+  }
+
+  it('loads the layout of each slide and what lies under it, back to front, apart from the slide\'s own objects', async () => {
+    const { session, state } = await layered()
+    expect(state.layoutOf).toEqual({ s1: 'l1', s2: 'basic' })
+    expect(session.underOf('s1').map((o) => o.id)).toEqual(['footer', 'logo'])
+    expect(session.underOf('s2')).toEqual([])
+    expect(session.slideObjects('s1').map((o) => o.id)).toEqual(['t1'])
+  })
+
+  it('follows the edits of the layout, and leaves its placeholders out: they are only places to fill', async () => {
+    const { link, session } = await layered()
+    const title = onLayout('title', { anchor: { kind: 'slide', holder: 'l1', x: 80, y: 40, purpose: 'Title' } })
+    link.push('objects', { type: 'objects', holder: 'l1', layer: 'l1', changed: [title, onLayout('footer', { anchor: { kind: 'slide', holder: 'l1', x: 9, y: 780 } })], removed: ['logo'], order: ['title', 'footer'] })
+    expect(session.underOf('s1').map((o) => o.id)).toEqual(['footer'])
+    expect(session.underOf('s1')[0]!.anchor.x).toBe(9)
+  })
+
+  it('draws another layout under a slide that comes to follow it, asking for what it does not know yet', async () => {
+    const { link, session, state } = await layered()
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:1', slide, layout: 'l2', under: [text('band', { anchor: { kind: 'slide', holder: 'l2', x: 0, y: 0 } })], objects: [] })
+    link.push('slide_layout', { type: 'slide_layout', slide: 's2', layout: 'l2' })
+    await vi.waitFor(() => expect(session.underOf('s2').map((o) => o.id)).toEqual(['band']))
+    expect(state.layoutOf.s2).toBe('l2')
+    const asked = link.count('slide')
+    link.push('slide_layout', { type: 'slide_layout', slide: 's1', layout: 'l2' })
+    expect(session.underOf('s1').map((o) => o.id)).toEqual(['band'])
+    expect(link.count('slide')).toBe(asked) // known already: not asked again
+  })
+
+  it('does not offer the objects of a layout as things of the presentation to refer to', async () => {
+    const { link, session } = await layered()
+    link.push('objects', { type: 'objects', holder: 'l1', layer: 'l1', changed: [onLayout('footer', { name: 'Footer' })], removed: [], order: ['logo', 'footer'] })
+    expect((await session.thingsToReference()).map((x) => x.id)).not.toContain('footer')
+  })
+
+  it('paints a slide over what lies under it: the show and print draw both', async () => {
+    const { session } = await layered()
+    expect(session.paintedObjects('s1').map((o) => o.id)).toEqual(['footer', 'logo', 't1'])
+  })
+})

@@ -4,7 +4,8 @@
 // helpers as the editor (`SlideCanvas.vue`), so a slide looks in the show as it did on the page; it takes no
 // pointer, holds no selection and has no hint text for an empty box. The page of a slide is white whatever the theme
 // of the app is, so the default ink is not swapped for the theme's (`withDisplayInk`): that is for the editor's
-// surround, not the slide.
+// surround, not the slide. The canvas draws what lies under a slide with it too (D1546): at its own `scale`, `bare`
+// of the white page, so that the grid shows through.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { FrozenDeck } from '~/lib/frozen'
 import { SLIDE_H, SLIDE_W, fitScale } from '~/lib/geometry'
@@ -13,11 +14,11 @@ import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf } from '
 import { facetCss, scaleCss } from '~/lib/slide-style'
 import type { SlideObject } from '~/lib/slide-session'
 
-const props = withDefaults(defineProps<{ deck: FrozenDeck; slide: string; margin?: number }>(), { margin: 0 })
+const props = withDefaults(defineProps<{ deck: FrozenDeck; slide: string; margin?: number; scale?: number; bare?: boolean }>(), { margin: 0, scale: undefined, bare: false })
 
 const box = ref<HTMLElement | null>(null)
 const size = ref({ w: SLIDE_W, h: SLIDE_H })
-const scale = computed(() => fitScale(size.value, props.margin))
+const scale = computed(() => props.scale ?? fitScale(size.value, props.margin))
 let watcher: ResizeObserver | null = null
 onMounted(() => {
   if (!box.value) return
@@ -64,7 +65,7 @@ function pictureSrc(o: SlideObject): string {
 
 <template>
   <div ref="box" class="fit">
-    <div class="page" data-testid="show-slide" :data-slide="slide" :style="{ width: px(SLIDE_W), height: px(SLIDE_H) }">
+    <div class="page" :class="{ bare }" data-testid="show-slide" :data-slide="slide" :style="{ width: px(SLIDE_W), height: px(SLIDE_H) }">
       <div v-for="o in objects" :key="o.id" class="obj" :class="o.kind" :style="boxStyle(o)">
         <img v-if="o.kind === 'image'" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
         <template v-else>
@@ -96,6 +97,9 @@ function pictureSrc(o: SlideObject): string {
   overflow: hidden;
   user-select: none;
   pointer-events: none;
+}
+.page.bare {
+  background: transparent;
 }
 .obj {
   position: absolute;

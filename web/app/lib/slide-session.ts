@@ -62,6 +62,19 @@ export interface SlideState extends BaseState {
   agendas: Record<string, ContentsEntry[]>
   /** What the references in the words of each object read as, by object id (step H). */
   referenced: Record<string, Shown[]>
+  /** The layout each slide follows, by slide (E10.4); its objects are in `objects` and `order` under the layout's id,
+   *  as the objects of a slide are under the slide's, and are drawn beneath the slide (D1546). */
+  layoutOf: Record<string, string>
+}
+
+/** One slide as the server's `slide` read gives it; an older server sends neither `layout` nor `under`. */
+interface SlideRead {
+  objects: SlideObject[]
+  notes?: string
+  seconds?: number | null
+  layout?: string
+  /** What the layout of the slide shows beneath it, back to front, without its placeholders (D1546). */
+  under?: SlideObject[]
 }
 
 export class SlideSession extends BaseSession<SlideState> implements SlideHost {
@@ -89,6 +102,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       labels: {},
       agendas: {},
       referenced: {},
+      layoutOf: {},
     })
   }
 
@@ -105,7 +119,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       link.request<StyleModel>('style_model'),
     ])
     const loaded = await Promise.all(
-      slides.map((slide) => link.request<{ objects: SlideObject[]; notes?: string; seconds?: number | null }>('slide', { slide: slide.id })),
+      slides.map((slide) => link.request<SlideRead>('slide', { slide: slide.id })),
     )
     // an older server knows neither: the preview then starts from slide-sized pages and offers no language; nor lists
     const [printSetup, language, numbering, contents, fields] = await Promise.all([
@@ -129,12 +143,14 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     s.order = {}
     s.notes = {}
     s.times = {}
+    s.layoutOf = {}
     slides.forEach((slide, i) => {
       // an older server sends neither: no notes and no times, as for a slide that has none
       if (loaded[i]!.notes) s.notes[slide.id] = loaded[i]!.notes!
       if (typeof loaded[i]!.seconds === 'number') s.times[slide.id] = loaded[i]!.seconds!
       s.order[slide.id] = loaded[i]!.objects.map((o) => o.id)
       for (const o of loaded[i]!.objects) s.objects[o.id] = o
+      this.takeUnder(slide.id, loaded[i]!)
     })
     s.slides = slides
     s.library = shapes.library
@@ -152,7 +168,8 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     const s = this.state
     const out: Thing[] = []
     for (const slide of s.slides) if (slide.name) out.push({ id: slide.id, name: s.renamed[slide.id] ?? slide.name, kind: 'slide' })
-    for (const o of Object.values(s.objects)) if (o.name) out.push({ id: o.id, name: s.renamed[o.id] ?? o.name, kind: o.kind })
+    const onSlide = new Set(s.slides.map((x) => x.id)) // the objects of a layout are not things of the presentation
+    for (const o of Object.values(s.objects)) if (o.name && onSlide.has(o.anchor.holder)) out.push({ id: o.id, name: s.renamed[o.id] ?? o.name, kind: o.kind })
     return out
   }
   protected override async inView(): Promise<Thing[]> {
@@ -188,6 +205,30 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   /** The objects of a slide, the one in front last: the order they are painted in. */
   slideObjects(slide: string): SlideObject[] {
     return drawnObjects<SlideAnchor>(this.state as never, slide) as SlideObject[] // a group as its members (D1746)
+  }
+
+  /** What the layout of a slide shows beneath it, back to front: everything on the layout but its placeholders, which
+   *  are only places to fill (D1546). */
+  underOf(slide: string): SlideObject[] {
+    const layout = this.state.layoutOf[slide]
+    return layout ? this.slideObjects(layout).filter((o) => !o.anchor.purpose) : []
+  }
+
+  /** Everything drawn for a slide, back to front: what lies under it, then its own objects. The show and print draw
+   *  this; the canvas draws the two apart, since only the slide's own objects are touched there. */
+  paintedObjects(slide: string): SlideObject[] {
+    return [...this.underOf(slide), ...this.slideObjects(slide)]
+  }
+
+  /** Take in the layout a slide read names and what lies under the slide. `under` is back to front; `order` is front
+   *  first (D1740). A layout already known is kept: the events keep it, and they know its placeholders too. */
+  private takeUnder(slide: string, read: SlideRead): void {
+    const s = this.state
+    if (!read.layout) return
+    s.layoutOf[slide] = read.layout
+    if (s.order[read.layout]) return
+    for (const o of read.under ?? []) s.objects[o.id] = o
+    s.order[read.layout] = (read.under ?? []).map((o) => o.id).reverse()
   }
 
   /** The objects of a slide that colleagues have selected, and whether they hold them. */
@@ -234,6 +275,12 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       case 'schemes':
         s.schemes = data.schemes as SchemeInfo[]
         return true
+      case 'slide_layout': {
+        const { slide, layout } = data as { slide: string; layout: string }
+        s.layoutOf[slide] = layout
+        if (!s.order[layout]) this.track(this.need().request<SlideRead>('slide', { slide }).then((read) => this.takeUnder(slide, read)))
+        return true
+      }
       case 'slide_notes':
         if (data.notes) s.notes[data.slide as string] = data.notes as string
         else delete s.notes[data.slide as string]

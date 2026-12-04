@@ -193,6 +193,18 @@ describe('printing a presentation: its print source', () => {
     expect(doc).toMatchObject({ print: DEFAULT_PRINT, language: 'de' })
     session.close()
   })
+  it('prints what the layout of a slide shows beneath it, behind the slide\'s own objects (E10.27, D1546)', async () => {
+    const onLayout = (id: string) => ({ ...box(id, 'l1'), anchor: { kind: 'slide', holder: 'l1', x: 0, y: 780 } })
+    const { session } = await opened({
+      ...PRINTING,
+      slide: ({ slide }) => ({ revision: 'main:0', slide, layout: slide === 's1' ? 'l1' : 'basic', under: slide === 's1' ? [onLayout('footer')] : [], objects: [box(`${slide}-box`, slide)] }),
+    })
+    expect(slideDocument(session).slides.map((s) => [s.id, s.objects.map((o) => o.id)])).toEqual([
+      ['s1', ['footer', 's1-box']],
+      ['s2', ['s2-box']],
+    ])
+    session.close()
+  })
   it('hands a container to the layout as it is, with the definitions: the layout prints the picture it shows (D390, D1701)', async () => {
     const container = (id: string, definition: string) => ({ ...box(id, 's1'), kind: 'container', paragraph: null, ref: definition })
     const { session, state } = await opened({

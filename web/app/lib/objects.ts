@@ -20,6 +20,10 @@ export interface SlideAnchor {
   holder: string
   x: number
   y: number
+  /** On a layout: what the placeholder is for ("Title"); absent on an object that is not one (E10.4, D1532). */
+  purpose?: string
+  /** On a slide: the placeholder of its layout the box fills, by id; absent on a free box (D1531). */
+  bound_to_placeholder?: string
 }
 export interface CellAnchor {
   kind: 'cell'
