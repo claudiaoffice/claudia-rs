@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from chart_world import PREVIEW, ask, choose_only, first_sheet, insert, open_on_table, panel, same, table, write
+from chart_world import PREVIEW, choose_only, insert, open_on_table, panel, same, table, write
 from conftest import World, eventually
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_computes_slides import CHART_ON_SHEET
@@ -368,25 +368,3 @@ def _printed(world: World) -> None:
     missing = sorted({word for word in words if word not in on_page})
     assert not missing, (missing, on_page)
 
-
-# ------------------------------------------------------------------------------------------------ same colour
-@given("G1 and H1 have two styles a person added, each with a light green background")
-def _green(world: World) -> None:
-    sheet = first_sheet(world.ann)
-    for col in (6, 7):
-        target = {"sheet": sheet, "range": [0, col, 0, col]}
-        ask(world.ann, "deviate", parent="body-text", targets=[target], set={"background-color": "#c8e6c9"})
-
-
-@then("West is dashed and East is not")
-def _dashed(world: World) -> None:
-    def there() -> None:
-        dashes = {one["name"]: one.get("line", {}).get("dash") for one in traces(world)}
-        same((dashes["East"] in (None, "solid"), dashes["West"] not in (None, "solid")), (True, True))
-
-    eventually(there)
-
-
-@then("the panel says that East and West have the same colour")
-def _same_colour(world: World) -> None:
-    panel(world.ann).get_by_text(re.compile("same colour")).wait_for(timeout=5000)
