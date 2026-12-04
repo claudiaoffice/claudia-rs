@@ -27,7 +27,7 @@ from conftest import Person, World, eventually, steady
 from playwright.sync_api import expect
 from pytest_bdd import given, parsers, then, when
 from test_names import choose
-from things import AREA
+from things import AREA, OBJECTS, insert_text_box
 
 HISTORY = "ol.log > li.entry .what"
 CHAT = ".write [role=combobox]"
@@ -199,12 +199,17 @@ class Cable:
 class Kind(Protocol):
     """What is particular to one kind of object; the steps around it are the same for every kind."""
 
-    SELECTOR: str  # the object on the page
     ADDED: str  # how the history speaks of adding one
     KIND: str  # how the # list says what a thing is
     CHANGES: dict[str, tuple[str, ...]]  # the menu bar's entries that change one, by menu
 
+    def locator(self, person: Person):
+        """Every object of this kind on the page."""
+
     def count(self, person: Person) -> int: ...
+    def own_name(self, person: Person) -> str:
+        """The name it shows or is given, as a person finds it out."""
+
     def insert(self, person: Person) -> None: ...
     def contents(self, person: Person) -> list[str]:
         """What it shows, as a person would compare it before and after."""
@@ -225,6 +230,134 @@ class Kind(Protocol):
         """It as a screen reader finds it."""
 
     def times_on_paper(self, drawn: list[tuple[float, float, float, float]]) -> int: ...
+
+
+#: How an object's kind shows on the page of each app (the model's word for the kind goes into ``{kind}``).
+KIND_MARK = {"composes": ".kind-{kind}", "creates": ".{kind}", "computes": ""}
+
+
+class Floating:
+    """A kind of object the object layer draws, the same in every app: it is found with ``OBJECTS`` of the person's
+    app. A subclass says how it is made and what working in it is (review note A4)."""
+
+    MODEL = ""  # the model's word for the kind: text, shape, image, container
+    ADDED = ""
+    KIND = ""
+    CHANGES: dict[str, tuple[str, ...]] = {"Edit": ("Name & Describe…",)}
+
+    def make(self, person: Person) -> None:
+        raise NotImplementedError
+
+    def kept(self, person: Person, words: tuple[str, ...]) -> None:
+        raise NotImplementedError
+
+    def locator(self, person: Person):
+        return person.page.locator(OBJECTS[person.app] + KIND_MARK[person.app].format(kind=self.MODEL))
+
+    def count(self, person: Person) -> int:
+        return self.locator(person).count()
+
+    def insert(self, person: Person) -> None:
+        before = self.count(person)
+        self.make(person)
+        eventually(lambda: equal(self.count(person), before + 1), seconds=20)
+        person.page.keyboard.press("Escape")  # a new object may be open for writing: leave it as it is
+
+    def select(self, person: Person) -> None:
+        self.locator(person).first.click()
+
+    def own_name(self, person: Person) -> str:
+        self.select(person)
+        name = name_in_dialog(person)
+        person.page.keyboard.press("Escape")
+        return name
+
+    def remove(self, person: Person) -> None:
+        self.select(person)
+        person.page.keyboard.press("Delete")
+
+    def accessible(self, person: Person):
+        return self.locator(person).first
+
+    def times_on_paper(self, drawn: list[tuple[float, float, float, float]]) -> int | None:
+        """How many of it the print preview draws, by its own lines; ``None``: it draws none (only its words)."""
+        return None
+
+    def change_target(self, person: Person):
+        return self.locator(person).first
+
+
+class Written(Floating):
+    """A kind a person writes words in (a text box, a shape): working in it is writing them (A4). A double click or
+    Enter opens it for writing, Enter takes the words, Esc lets go of it."""
+
+    def words(self, person: Person):
+        return self.locator(person).first.locator(".words")
+
+    def contents(self, person: Person) -> list[str]:
+        """Its words, one by one."""
+        shown = self.words(person)
+        return shown.inner_text().split() if shown.count() else []
+
+    WRITTEN = "Edit text"  # how the history speaks of words written in it
+
+    def kept(self, person: Person, words: tuple[str, ...]) -> None:
+        """``write`` waits for the server itself."""
+
+    def write(self, person: Person, words: tuple[str, ...]) -> None:
+        """From where the caret is in its words (at their end), take them, and wait until the history has them."""
+        person.page.keyboard.press("End")
+        person.page.keyboard.type((" " if self.contents(person) else "") + " ".join(words))
+        person.page.keyboard.press("Enter")
+        # a second writing may add to the entry of the first, so the entry is waited for, not counted
+        eventually(lambda: equal((set(words) <= set(self.contents(person)), history(person)[-1]), (True, self.WRITTEN)))
+
+    def work_in(self, person: Person) -> list[str]:
+        self.locator(person).first.dblclick()
+        self.write(person, WORDS)
+        person.page.keyboard.press("Escape")
+        return steady(person, lambda: self.contents(person))
+
+    def work_with_mouse(self, person: Person) -> tuple[str, ...]:
+        self.locator(person).first.dblclick()
+        self.write(person, MORE_WORDS)
+        return MORE_WORDS
+
+    def inside(self, person: Person) -> bool:
+        """The keyboard is on it or in its words."""
+        return person.page.evaluate("s => !!document.activeElement?.closest(s)", OBJECTS[person.app])
+
+    def enter_with_keyboard(self, person: Person) -> None:
+        """Tab, from the words of the document to the object after them."""
+        person.page.keyboard.press("Tab")
+        eventually(lambda: equal(self.inside(person), True))
+
+    def type_into(self, person: Person, words: tuple[str, ...]) -> None:
+        person.page.keyboard.press("Enter")
+        self.write(person, words)
+
+    def leave_with_keyboard(self, person: Person) -> None:
+        person.page.keyboard.press("Escape")
+
+    def try_to_change(self, person: Person) -> None:
+        """What someone would try: write in it, move it with the arrow keys, delete it."""
+        self.locator(person).first.dblclick()
+        person.page.keyboard.type("changed")
+        person.page.keyboard.press("Enter")
+        self.select(person)
+        person.page.keyboard.press("ArrowRight")
+        person.page.keyboard.press("Delete")
+
+
+class TextBox(Written):
+    """A text box, made with Insert ▸ Text Box."""
+
+    MODEL = "text"
+    ADDED = "Added a text box"
+    KIND = "Text box"
+
+    def make(self, person: Person) -> None:
+        insert_text_box(person)
 
 
 def kind_named(kinds: dict[str, Kind], name: str) -> Kind:
@@ -273,7 +406,7 @@ def _insert_and_work(world, scene, kinds, kind):
 
 def worked_with_mouse(person: Person, made: Kind) -> tuple[str, ...]:
     typed = made.work_with_mouse(person)
-    wait_for_entries(person, typed)
+    made.kept(person, typed)
     for word in typed:
         assert word in made.contents(person), f"{word!r} is not in it: {made.contents(person)!r}"
     return typed
@@ -293,7 +426,7 @@ def _still_work(world, kinds, kind):
 def shown_once(person: Person, made: Kind) -> None:
     eventually(lambda: equal(made.count(person), 1))
     equal(steady(person, lambda: made.count(person)), 1)
-    assert_visible(person, person.page.locator(made.SELECTOR))
+    assert_visible(person, made.locator(person).first)
 
 
 @then(parsers.re(rf"the {KIND} is shown once$"))
@@ -306,6 +439,13 @@ def _back_as_left(world, scene, kinds, kind):
     ann, made = world.ann, kind_named(kinds, kind)
     shown_once(ann, made)
     eventually(lambda: equal(made.contents(ann), scene.left))
+
+
+@then(parsers.re(rf'the {KIND} is in the list of things I can refer to with "#" in the chat, once$'))
+def _in_hash_list(world, kinds, kind):
+    ann, made = world.ann, kind_named(kinds, kind)
+    name = made.own_name(ann)
+    equal([thing for thing in hash_list(ann) if thing[0] == made.KIND], [(made.KIND, name)])
 
 
 # ================================================================================================= reload, connection

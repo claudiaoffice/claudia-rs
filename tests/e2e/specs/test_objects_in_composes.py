@@ -24,7 +24,9 @@ from objects_shared import (
     MORE_WORDS,
     WORDS,
     Cable,
+    Floating,
     Scene,
+    TextBox,
     assert_visible,
     close_print_preview,
     download_and_open,
@@ -36,7 +38,7 @@ from objects_shared import (
     wait_for_entries,
 )
 from pytest_bdd import given, parsers, scenarios, then, when
-from things import insert_picture, insert_text_box
+from things import OBJECTS, insert_picture, insert_text_box
 
 scenarios("../../../claudiaoffice-log/specs/invariants/objects-in-composes.feature")
 
@@ -89,8 +91,15 @@ class Table:
         "Edit": ("Name & Describe…",),
     }
 
+    def locator(self, person: Person):
+        return person.page.locator(self.SELECTOR)
+
     def count(self, person: Person) -> int:
-        return person.page.locator(self.SELECTOR).count()
+        return self.locator(person).count()
+
+    def own_name(self, person: Person) -> str:
+        """The name on its tab."""
+        return self.tab(person).inner_text().strip()
 
     def insert(self, person: Person) -> None:
         before = self.count(person)
@@ -128,6 +137,12 @@ class Table:
             person.page.keyboard.type(word)
         self.box(person, 2, 1).click()
         return MORE_WORDS
+
+    def kept(self, person: Person, words: tuple[str, ...]) -> None:
+        wait_for_entries(person, words)
+
+    def inside(self, person: Person) -> bool:
+        return person.focused_box() is not None
 
     def enter_with_keyboard(self, person: Person) -> None:
         """To the end of the first paragraph, the one above it, and the down arrow (D1330)."""
@@ -177,7 +192,7 @@ class Table:
         return len({round(item[1], 1) for item in lines if item[3] == heaviest})
 
 
-KINDS = {"table": Table()}
+KINDS = {"table": Table(), "text box": TextBox()}
 #: the kinds of this file only: a composes step with this group does not match another pilot kind, which then skips
 KIND = "(?P<kind>" + "|".join(KINDS) + ")"
 TOP, BOTTOM = '(?P<top>[^"]+)', '(?P<bottom>[^"]+)'
@@ -239,12 +254,12 @@ def _caret_at_end(world, words):
 def _work_with_keyboard(world, scene, kind):
     ann, made = world.ann, kind_of(kind)
     made.leave_with_keyboard(ann)
-    eventually(lambda: equal((ann.focused_box(), ann.caret() is not None), (None, True)))
+    eventually(lambda: equal((made.inside(ann), ann.caret() is not None), (False, True)))
     made.enter_with_keyboard(ann)
     made.type_into(ann, WORDS)
     made.leave_with_keyboard(ann)
-    eventually(lambda: equal((ann.focused_box(), ann.caret() is not None), (None, True)))
-    wait_for_entries(ann, WORDS)
+    eventually(lambda: equal((made.inside(ann), ann.caret() is not None), (False, True)))
+    made.kept(ann, WORDS)
     scene.worked += WORDS
     for word in WORDS:
         assert word in made.contents(ann), f"{word!r} is not in it: {made.contents(ann)!r}"
@@ -257,7 +272,10 @@ def _only_there(world, scene, kind):
     for word in scene.worked:
         assert shown.count(word) == 1, f"{word!r} is in it {shown.count(word)} times: {shown!r}"
     equal(paragraphs(ann), ["Before", "After"])
-    equal(ann.page.locator(f"{TEXT} [data-object], {TEXT} {made.SELECTOR}").count(), 1)
+    if isinstance(made, Floating):  # the one object of the page, in the layer of the objects
+        equal(ann.page.locator(f"{OBJECTS['composes']}, {Table.SELECTOR}").count(), 1)
+    else:
+        equal(ann.page.locator(f"{TEXT} [data-object], {TEXT} {made.SELECTOR}").count(), 1)
     outside = ann.page.inner_text(TEXT)  # the words of the text area; what a box holds is not among them
     for word in scene.worked:
         assert word not in outside, f"{word!r} is shown outside it, in the text: {outside!r}"
@@ -282,25 +300,47 @@ def _type_at_start(world, words, paragraph):
 
 
 # ================================================================================================= it is there once
+#: The id of the paragraph whose words are the argument, without what is drawn into it for others.
+PARAGRAPH_ID = """words => [...document.querySelectorAll('[data-testid=text] [data-paragraph]')].find(e => {
+    const own = e.cloneNode(true); own.querySelectorAll('[data-skip]').forEach(s => s.remove())
+    return own.textContent.trim() === words })?.getAttribute('data-paragraph')"""
+
+
+def paragraph_id(person: Person, words: str) -> str:
+    return person.page.evaluate(PARAGRAPH_ID, words)
+
+
+def floats_between(person: Person, made: Floating, top: str, bottom: str) -> None:
+    """An object that floats is between ``top`` and ``bottom`` when it hangs from ``top`` (its anchor mark, shown when
+    it is selected), it is drawn once, its top is not above the top of ``top``, and the paragraphs read ``top``,
+    ``bottom`` (H6 of the review note)."""
+    eventually(lambda: equal(paragraphs(person), [top, bottom]))
+    eventually(lambda: equal(made.count(person), 1))
+    equal(steady(person, lambda: made.count(person)), 1)
+    made.select(person)
+    mark = person.page.locator("[data-testid=anchor-mark]")
+    eventually(lambda: equal(mark.get_attribute("data-paragraph"), paragraph_id(person, top)))
+    person.page.keyboard.press("Escape")
+    above = person.page.locator(f'[data-paragraph="{paragraph_id(person, top)}"]').bounding_box()
+    box = made.locator(person).first.bounding_box()
+    assert box["y"] >= above["y"] - 1, f"it is drawn above {top!r}: {box} and {above}"
+    assert_visible(person, made.locator(person).first)
+
+
 def shown_once_between(person: Person, made, top: str, bottom: str) -> None:
     """The text reads ``top``, the object, ``bottom``, and still does once the page has settled."""
+    if isinstance(made, Floating):
+        floats_between(person, made, top, bottom)
+        return
     want = [top, "OBJECT", bottom]
     eventually(lambda: equal(text_and_objects(person, made.SELECTOR), want))
     equal(steady(person, lambda: text_and_objects(person, made.SELECTOR)), want)
-    assert_visible(person, person.page.locator(made.SELECTOR))
+    assert_visible(person, made.locator(person))
 
 
 @then(parsers.re(rf'the {KIND} is shown once, between "{TOP}" and "{BOTTOM}"$'))
 def _shown_between(world, kind, top, bottom):
     shown_once_between(world.ann, kind_of(kind), top, bottom)
-
-
-@then(parsers.re(rf'the {KIND} is in the list of things I can refer to with "#" in the chat, once$'))
-def _in_hash_list(world, kind):
-    ann, made = world.ann, kind_of(kind)
-    name = made.tab(ann).inner_text().strip()
-    offered = hash_list(ann)
-    equal([thing for thing in offered if thing[0] == made.KIND], [(made.KIND, name)])
 
 
 @then('the paragraphs "Before" and "After" are as they were')
@@ -331,6 +371,13 @@ def _flow_view(world):
 def _once_on_paper(scene, kind):
     printed, made = scene.printed, kind_of(kind)
     equal((len(printed.where("Before")), len(printed.where("After"))), (1, 1))
+    if isinstance(made, Floating):
+        # It is drawn where it floats (its paragraph's start, D1068), not in the flow: its words once, its lines once.
+        assert len(printed.drawn) == len(set(printed.drawn)), "something is drawn twice, in the same place"
+        equal({word: len(printed.where(word)) for word in scene.worked}, dict.fromkeys(scene.worked, 1))
+        if made.times_on_paper(printed.drawn) is not None:
+            equal(made.times_on_paper(printed.drawn), 1)
+        return
     between = printed.between("Before", "After")
     equal(made.times_on_paper(between), 1)
     assert len(printed.drawn) == len(set(printed.drawn)), "something is drawn twice, in the same place"
@@ -346,7 +393,7 @@ def _gone_everywhere(world, scene, kind):
     equal([thing for thing in hash_list(ann) if thing[0] == made.KIND], [])
     printed = print_preview(ann)
     close_print_preview(ann)
-    equal(made.times_on_paper(printed.drawn), 0)
+    equal(made.times_on_paper(printed.drawn) or 0, 0)
     equal([word for word in scene.worked if printed.where(word)], [])
 
 
