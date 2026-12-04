@@ -807,16 +807,15 @@ const extraShortcuts = [
 ]
 
 /** Where the cell menu is open (right click on a cell), and the outcomes popover (which cell, at which point). */
-const cellMenu = ref<{ x: number; y: number; row?: number; col?: number } | null>(null)
+const cellMenu = ref<{ x: number; y: number } | null>(null)
 /** The cell last pressed for its menu: what "Apply style" acts on, whatever else is selected (D1887). */
 const pressed = ref<{ sheet: string; row: number; col: number } | null>(null)
 /** The style the text of the cell pressed for its menu names, which the menu offers first (E6.33 slice C, D1887). */
 const namedStyle = computed(() => {
-  const at = cellMenu.value
-  const sheet = state.activeSheet
-  if (!at || at.row === undefined || at.col === undefined || !sheet || readonly.value) return null
-  const has = styleAt(state.cellStyles[sheet] ?? [], at.row, at.col, 'box').style
-  return styleNamedBy(session.cell(sheet, at.row, at.col), state.styles as Record<string, StyleView>, has)
+  const at = pressed.value
+  if (!at || readonly.value) return null
+  const has = styleAt(state.cellStyles[at.sheet] ?? [], at.row, at.col, 'box').style
+  return styleNamedBy(session.cell(at.sheet, at.row, at.col), state.styles as Record<string, StyleView>, has)
 })
 const outcomes = ref<{ row: number; col: number; x: number; y: number } | null>(null)
 /** Following a computation: the cell under the cursor is the one followed, so selecting another one moves the lights. */
@@ -1286,7 +1285,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       @select-all="sel = { row: 0, col: 0, row2: VIEW_ROWS - 1, col2: VIEW_COLS - 1 }"
       @header-menu="openHeaderMenu"
       @table-menu="openTableMenu"
-      @cell-menu="(x, y, row, col) => ((cellMenu = { x, y, row, col }), (pressed = { sheet: state.activeSheet, row, col }))"
+      @cell-menu="(x, y, row, col) => ((cellMenu = { x, y }), (pressed = { sheet: state.activeSheet, row, col }))"
       @view="seen"
     />
     <div v-else class="nosheet">{{ t('This document has no sheet yet.') }}</div>
