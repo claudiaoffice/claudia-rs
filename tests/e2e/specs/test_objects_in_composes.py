@@ -696,6 +696,22 @@ def _download_and_open(world, scene, format, tmp_path):  # noqa: A002 - the word
     scene.copy = copy
 
 
+@when(parsers.parse("I export the document as {format}"))
+def _export(world, format):  # noqa: A002 - the word of the step
+    ann = world.ann
+    ann.menu("File", "Manage", "Export…")
+    ann.page.select_option("[data-testid=export-format]", FORMATS[format])
+    with ann.page.expect_download(timeout=30000):
+        ann.page.click(f'{DIALOG} button:text-is("Export")')
+
+
+@then("the export says a container that is not drawn yet is left out of the file")
+def _left_out(world):
+    line = world.ann.page.locator("[data-testid=export-losses] [data-loss=rendering-pending]")
+    expect(line).to_contain_text("Containers that are not drawn yet")
+    expect(line).to_contain_text("They are left out of the file.")
+
+
 @then(parsers.re(rf'the new document has the {KIND} once, between "{TOP}" and "{BOTTOM}", with what I put in it$'))
 def _copy_has_it(scene, kind, top, bottom):
     made = kind_of(kind)
