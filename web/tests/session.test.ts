@@ -781,6 +781,68 @@ describe('losing the connection', () => {
     expect(second.count('sheets')).toBe(1)
   })
 
+  it('says that the document was restarted, and connects again, when its process on the server died (D1886)', async () => {
+    const first = new FakeServer('computes', { welcome: WELCOME })
+    const second = new FakeServer('computes', { welcome: WELCOME })
+    server(first)
+    server(second)
+    const links = [first, second]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    first.drop(4512)
+    expect(session.state.status).toBe('reconnecting')
+    expect(session.state.notice).toMatchObject({ kind: 'warning', text: 'The document was restarted on the server. Everything that was saved is there; your last change may not have been.' })
+    await session.settled()
+    expect(session.state.status).toBe('open')
+    expect(second.count('sheets')).toBe(1)
+  })
+
+  it('keeps trying while the document is being started again', async () => {
+    const first = new FakeServer('computes', { welcome: WELCOME })
+    const restarting = new FakeServer('computes', { welcome: WELCOME })
+    const second = new FakeServer('computes', { welcome: WELCOME })
+    server(first)
+    server(second)
+    restarting.failConnect = new ProtocolError('restarted', 'plan had to be started again: connect again')
+    const links = [first, restarting, second]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    first.drop(4512)
+    await session.settled()
+    expect(session.state.status).toBe('open')
+  })
+
+  it('tries again when the document had to be started again while it opened', async () => {
+    const restarting = new FakeServer('computes', { welcome: WELCOME })
+    const ready = new FakeServer('computes', { welcome: WELCOME })
+    server(ready)
+    restarting.failConnect = new ProtocolError('restarted', 'plan had to be started again: connect again')
+    const links = [restarting, ready]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    await session.settled()
+    expect(session.state.status).toBe('open')
+    expect(ready.count('sheets')).toBe(1)
+  })
+
+  it('stops, and says why, when the server holds the document closed (D1886)', async () => {
+    const first = new FakeServer('computes', { welcome: WELCOME })
+    const held = new FakeServer('computes', { welcome: WELCOME })
+    server(first)
+    held.failConnect = new ProtocolError('held', 'this document cannot be opened right now; the administrator has been told')
+    const links = [first, held]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    first.drop(4512)
+    await session.settled()
+    expect(session.state.status).toBe('closed')
+    expect(session.state.error).toBe('this document cannot be opened right now; the administrator has been told')
+    const { session: other, link } = await opened()
+    link.drop(4513)
+    expect(other.state.status).toBe('closed')
+    expect(other.state.error).toBe('This document cannot be opened right now; the administrator has been told.')
+  })
+
   it('does not retry when the server refused us', async () => {
     const { session, link } = await opened()
     link.drop(4401)
