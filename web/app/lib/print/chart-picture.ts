@@ -2,6 +2,7 @@
 // image, and the chart library (Plotly, D33) is the one that can make it — in the browser, the same figure the screen
 // shows, with no interface around it. Only this module loads Plotly for printing; where it cannot be had (or a figure
 // cannot be drawn) the chart is left out and the preview says so.
+import { marginOf } from '../charts'
 import type { Session } from '../session'
 import type { ChartPictures } from './sheet-document'
 
@@ -28,7 +29,7 @@ export function plotlyPictures(session: Session): ChartPictures {
       if (!figure) return null
       const plotly = await import('plotly.js-dist-min')
       // Plotly's `toImage` takes a figure as well as a drawn chart; the layout is the one the screen draws (`ChartView.vue`)
-      const layout = { ...figure.layout, width: w, height: h, margin: { t: 32, r: 16, b: 36, l: 48 }, autosize: false }
+      const layout = { ...figure.layout, width: w, height: h, margin: marginOf(figure), autosize: false }
       const drawn = { data: figure.data, layout } as unknown as Parameters<typeof plotly.default.toImage>[0]
       return svgOfDataUrl(await plotly.default.toImage(drawn, { format: 'svg', width: w, height: h }))
     } catch {

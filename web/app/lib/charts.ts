@@ -34,14 +34,15 @@ export type Pointer = string | number
  * the first column goes by the source's own shape. */
 export type ChartSource = ChartWhere & { series_in: 'columns' | 'rows'; header_row: boolean }
 
-/** One picture a chart is made of (D1861). `options` and `axis_titles` are those of the kind (`ChartKind`): an axis title
+/** One picture a chart is made of (D1861). `options` and `axis_titles` are those of the kind (`ChartKind`): an option is
+ * `null` while it is automatic (D1885); an axis title
  * is words, `''` for none or `null` for the automatic one (D1875). A channel that is not there is automatic; `null` in
  * one is a column that was deleted. */
 export interface Subplot {
   source: ChartSource
   kind: string
   channels: Record<string, (Pointer | null)[]>
-  options: Record<string, boolean>
+  options: Record<string, boolean | null>
   axis_titles: Record<string, string | null>
 }
 
@@ -69,6 +70,8 @@ export interface ChannelInfo {
   required: boolean
   many: boolean
   accepts: ColumnType[]
+  /** the channel of other kinds whose columns this one takes over when the kind is changed; `''` for none */
+  same_as: string
 }
 
 /** What a chart read (`preview_figure`): the columns of its source (`pointer` `null` for one that cannot be chosen),
@@ -79,6 +82,8 @@ export interface ChartReading {
   channels: Record<string, number[]>
   left_out: number[]
   axis_titles: Record<string, string>
+  /** what each option of the kind is for this chart, an automatic one by its rule */
+  options: Record<string, boolean>
   problems: { text: string; hint: string; blocks: boolean }[]
 }
 
@@ -88,7 +93,8 @@ export interface ChartKind {
   purpose: string
   name: string
   channels: ChannelInfo[]
-  options: { id: string; name: string; default: boolean }[]
+  /** `default` `null`: automatic, by a rule of the kind (D1885) */
+  options: { id: string; name: string; default: boolean | null }[]
   axes: { id: string; name: string }[]
   sample: ChartFigure
 }
@@ -100,6 +106,12 @@ export interface ChartKind {
 export interface ChartFigure {
   data: Record<string, unknown>[]
   layout: Record<string, unknown>
+}
+
+/** The room around a chart's plot, in pixels: the same on the screen and on paper, with more where the figure asks
+ * for it (the names at the ends of lines, D1885). */
+export function marginOf(figure: ChartFigure): { t: number; r: number; b: number; l: number } {
+  return { t: 32, r: 16, b: 36, l: 48, ...(figure.layout.margin as object | undefined) }
 }
 
 /** Where a chart view gets its figure (computes' session): the one at hand, and asking for it. */

@@ -2017,7 +2017,7 @@ describe('a chart becomes a slide (E6.31, D1475)', () => {
   it('previews a draft, or says why it cannot be a chart (D1863)', async () => {
     const { session, link } = await opened()
     const figure = { data: [], layout: {} }
-    const READING = { columns: [], channels: {}, left_out: [], axis_titles: {}, problems: [] }
+    const READING = { columns: [], channels: {}, left_out: [], axis_titles: {}, options: {}, problems: [] }
     link.handlers.preview_figure = () => ({ revision: 'main:3', figure, reading: READING })
     expect(await session.previewFigure(DRAFT)).toEqual({ figure, reading: READING })
     expect(link.last('preview_figure')).toEqual({ draft: DRAFT })

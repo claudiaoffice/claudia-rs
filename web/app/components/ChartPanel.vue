@@ -82,9 +82,12 @@ const kinds = ref<ChartKind[]>([])
 const kind = computed(() => kinds.value.find((k) => k.id === form.chartKind) ?? null)
 const purposes = computed(() => byPurpose(kinds.value))
 function chooseKind(id: string) {
+  const before = kind.value
   form.chartKind = id
-  if (kind.value) Object.assign(form, fitToKind(form, kind.value))
+  if (kind.value) Object.assign(form, fitToKind(form, kind.value, before))
 }
+/** An option as the chart has it: an automatic one as its rule says for what is drawn (D1885). */
+const optionOn = (id: string) => form.options[id] ?? reading.value?.options[id] ?? false
 
 // --------------------------------------------------------------------------------------------------------- the source
 const cells = ref<Extract<PanelSource, { kind: 'cells' }> | null>(form.source?.kind === 'cells' ? form.source : null)
@@ -457,7 +460,7 @@ defineExpose({
         <p v-if="leftOut" class="hint" data-testid="chart-left-out">{{ t('Not in the chart: {columns}', { columns: leftOut }) }}</p>
         <p v-if="sameNamed" class="hint" data-testid="chart-same-named">{{ t('Two columns of the result have the same name. Write AS in the query to tell them apart.') }}</p>
         <div v-if="kind" class="two">
-          <label v-for="option in kind.options" :key="option.id" class="check"><input v-model="form.options[option.id]" type="checkbox" >{{ option.name }}</label>
+          <label v-for="option in kind.options" :key="option.id" class="check"><input type="checkbox" :checked="optionOn(option.id)" :data-testid="`chart-option-${option.id}`" @change="form.options[option.id] = ($event.target as HTMLInputElement).checked" >{{ option.name }}</label>
           <label class="check"><input v-model="form.legend" type="checkbox" >{{ t('Legend') }}</label>
         </div>
 

@@ -21,7 +21,8 @@ export interface PanelForm {
   legend: boolean
   /** the channels that are not automatic */
   channels: Record<string, (Pointer | null)[]>
-  options: Record<string, boolean>
+  /** `null`: automatic (D1885) */
+  options: Record<string, boolean | null>
   /** the typed axis titles; an empty one is automatic */
   axisTitles: Record<string, string>
   /** the axes without a title */
@@ -30,11 +31,15 @@ export interface PanelForm {
 
 type OfKind = Pick<PanelForm, 'channels' | 'options' | 'axisTitles' | 'untitled'>
 
-/** The channels, options and axis titles a kind starts with; what was set for another kind stays where this one has it
- * too. */
-export function fitToKind(form: OfKind, kind: ChartKind): OfKind {
+/** The channels, options and axis titles a kind starts with; what was set for another kind (`before`) stays where this one
+ * has it too, a channel also where one of the two says it is the other's (`same_as`: a bar's Value is a scatter's Y). */
+export function fitToKind(form: OfKind, kind: ChartKind, before: ChartKind | null = null): OfKind {
+  const carried = (id: string, sameAs: string) => {
+    const other = before?.channels.find((c) => c.same_as === id)?.id
+    return [id, sameAs, other].map((key) => (key ? form.channels[key] : undefined)).find(Boolean)
+  }
   return {
-    channels: Object.fromEntries(kind.channels.filter((c) => form.channels[c.id]).map((c) => [c.id, form.channels[c.id]!])),
+    channels: Object.fromEntries(kind.channels.flatMap((c) => (carried(c.id, c.same_as) ? [[c.id, carried(c.id, c.same_as)!]] : []))),
     options: Object.fromEntries(kind.options.map((o) => [o.id, form.options[o.id] ?? o.default])),
     axisTitles: Object.fromEntries(kind.axes.map((a) => [a.id, form.axisTitles[a.id] ?? ''])),
     untitled: Object.fromEntries(kind.axes.map((a) => [a.id, form.untitled[a.id] ?? false])),

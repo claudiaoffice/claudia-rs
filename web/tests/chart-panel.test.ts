@@ -5,14 +5,14 @@ import type { ChartDraft, ChartKind, ChartReading, ChartSpec } from '~/lib/chart
 import type { NameInfo } from '~/lib/names'
 
 const FIGURE = { data: [], layout: {} }
-const READING: ChartReading = { columns: [], channels: {}, left_out: [], axis_titles: {}, problems: [] }
+const READING: ChartReading = { columns: [], channels: {}, left_out: [], axis_titles: {}, options: {}, problems: [] }
 const kind = (extra: Partial<ChartKind> = {}): ChartKind => ({
   id: 'bar',
   purpose: 'Compare categories',
   name: 'Bar',
   channels: [
-    { id: 'category', name: 'Category', required: true, many: false, accepts: ['category'] },
-    { id: 'value', name: 'Value', required: true, many: true, accepts: ['number'] },
+    { id: 'category', name: 'Category', required: true, many: false, accepts: ['category'], same_as: '' },
+    { id: 'value', name: 'Value', required: true, many: true, accepts: ['number'], same_as: '' },
   ],
   options: [{ id: 'gridlines', name: 'Gridlines', default: true }],
   axes: [
@@ -70,6 +70,26 @@ describe('the draft a form says', () => {
   it('is none without a source or a kind', () => {
     expect(draftOf(form({ source: null }), kind())).toBeNull()
     expect(draftOf(form(), null)).toBeNull()
+  })
+
+  it("takes over a channel that says it is another kind's, both ways (Q8: a bar's Value is a scatter's Y)", () => {
+    const scatter = kind({
+      id: 'scatter',
+      channels: [
+        { id: 'x', name: 'X', required: true, many: false, accepts: ['number', 'date'], same_as: '' },
+        { id: 'y', name: 'Y', required: true, many: true, accepts: ['number'], same_as: 'value' },
+      ],
+    })
+    const said = { channels: { value: [2], category: [0] }, options: {}, axisTitles: {}, untitled: {} }
+    const there = fitToKind(said, scatter, kind())
+    expect(there.channels).toEqual({ y: [2] })
+    expect(fitToKind({ ...there, channels: { y: [3], x: [1] } }, kind(), scatter).channels).toEqual({ value: [3] })
+  })
+
+  it('keeps an automatic option automatic', () => {
+    const line = kind({ options: [{ id: 'end_names', name: 'Names at the ends of lines', default: null }] })
+    expect(fitToKind({ channels: {}, options: {}, axisTitles: {}, untitled: {} }, line).options).toEqual({ end_names: null })
+    expect(fitToKind({ channels: {}, options: { end_names: false }, axisTitles: {}, untitled: {} }, line).options).toEqual({ end_names: false })
   })
 
   it('keeps what another kind has too, and drops the rest', () => {
