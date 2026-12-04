@@ -519,11 +519,17 @@ def _ben_titles_and_legend(world: World) -> None:
     redefine(ben_of(world), title="Theirs", legend=False)
 
 
+#: Whether one sees an element, however far down its panel is scrolled.
+IN_SIGHT = """el => { const at = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2)) }"""
+
+
 def asked(world: World, words: str) -> None:
-    """The panel says who changed the chart, and offers the two ways."""
+    """The panel says who changed the chart, and offers the two ways, where one sees them."""
     said = panel(world.ann).locator("[data-testid=chart-conflict]")
     said.get_by_text(words).wait_for()
     same([b.strip() for b in said.locator("button").all_inner_texts()], ["Load theirs", "Keep mine"])
+    same(said.evaluate(IN_SIGHT), True)
 
 
 @then('the panel says that Ben changed this chart, and offers "Load theirs" and "Keep mine"')

@@ -379,7 +379,7 @@ defineExpose({
     </header>
 
     <form class="form" @submit.prevent="submit" @input="touched = true">
-      <div class="body">
+      <div v-if="stays || deleted || conflict" class="notices">
         <div v-if="stays" class="said" role="alert">{{ change ? t('Update or cancel this change first.') : t('Insert or cancel this chart first.') }}</div>
         <div v-if="deleted" class="said" role="alert" data-testid="chart-deleted">{{ t('This chart was deleted.') }}</div>
         <div v-else-if="conflict" class="said" role="alert" data-testid="chart-conflict">
@@ -389,6 +389,8 @@ defineExpose({
             <button type="button" class="btn" @click="keepMine">{{ t('Keep mine') }}</button>
           </span>
         </div>
+      </div>
+      <div class="body">
         <div ref="frame" class="preview" role="img" :aria-label="previewLabel" data-testid="chart-preview" :data-shows="shown.what">
           <ChartView v-if="'figure' in shown" :session="figures" chart-id="draft" :width="previewWidth" :height="previewHeight" />
           <span v-if="shown.what === 'sample'" class="badge">{{ t('Sample data') }}</span>
@@ -548,6 +550,11 @@ header h2 {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+.notices {
+  display: grid;
+  gap: 10px;
+  padding: 12px 17px 0;
 }
 .body {
   flex: 1;
