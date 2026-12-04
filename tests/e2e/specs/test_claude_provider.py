@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import BROWSER, SHOTS, shot_name
+from conftest import SHOTS, shot_name
 from live import server
 from playwright.sync_api import expect
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -67,8 +67,6 @@ class Admin:
 def admin(browser, request) -> Iterator[Admin]:
     if NOT_BUILT:
         pytest.skip(NOT_BUILT)
-    if BROWSER == "firefox":
-        pytest.skip("these scenarios are not tagged @firefox")
     with (
         FakeAnthropic("sk-ant-test-a7Q2", answer=lambda messages: "ok") as fake,
         tempfile.TemporaryDirectory(prefix="claudia-provider-") as folder,

@@ -11,7 +11,8 @@ How a scenario becomes a test, and what is on purpose:
   the run fails and the tag has to be taken off.
 * After every scenario, whatever it did: no error in the browser's console, and a screenshot of the end state in
   ``$CLAUDIA_E2E_SHOTS`` for a person to look at (the "obvious to a human" check that a table drawn twice would fail).
-* ``$CLAUDIA_E2E_BROWSER`` is ``chromium`` (default) or ``firefox``; with ``firefox`` only ``@firefox`` scenarios run.
+* ``$CLAUDIA_E2E_BROWSER`` is ``chromium`` (default) or ``firefox``; with ``firefox`` the ``@core`` scenarios and
+  the ``@extended`` ones tagged ``@firefox`` run (D2020).
   ``$CLAUDIA_CHROMIUM`` points at a Chromium that is already there; ``$CLAUDIA_E2E_HEADED`` shows the window.
 """
 
@@ -101,7 +102,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     keep = []
     for item in items:
         tags = _tags(item)
-        if BROWSER == "firefox" and "firefox" not in tags:
+        if BROWSER == "firefox" and not {"core", "firefox"} & set(tags):  # every @core journey, in Firefox too (D2020)
             continue
         elsewhere = [t for t in tags if t.startswith(("unit:", "io:", "e2e:"))]
         if elsewhere:  # a scenario that no browser is needed for: its test is the file the tag names
