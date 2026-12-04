@@ -244,7 +244,7 @@ def _dark(world: World) -> None:
     page = world.ann.page
     page.click('.menus .title:text-is("View")')
     page.locator(".menus .drop [role^=menuitem]", has_text="Dark Mode").first.click()
-    world.ann.page.wait_for_function("document.documentElement.dataset.theme === 'dark'")
+    world.ann.page.wait_for_selector("html[data-theme=dark]", state="attached")
 
 
 @then("the chart is drawn as in light mode, on white")
