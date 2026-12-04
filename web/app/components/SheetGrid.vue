@@ -661,14 +661,18 @@ function cancelRotateBy() {
 /** A right press on an object, or the menu key with one selected: the object is selected and its own menu opens, where
  * the cell menu (or the browser's) would have. Called from `onHeaderContext`, which sees the event first. */
 const objectMenu = ref<{ x: number; y: number; id: string } | null>(null)
+/** Whether the menu key asked for a menu: Firefox says it at the corner of the window, Chromium in the middle of the grid
+ * with no button. */
+const byKey = (event: MouseEvent) => event.button === -1 || (event.clientX === 0 && event.clientY === 0)
 function openObjectMenu(event: MouseEvent, id: string) {
   event.preventDefault()
   event.stopPropagation()
   if (props.edit) emit('commit', 'down')
   selectedObject.value = id
-  const keyboard = event.clientX === 0 && event.clientY === 0
+  const keyboard = byKey(event)
   const rect = viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect()
   objectMenu.value = { id, x: keyboard && rect ? rect.left + 24 : event.clientX, y: keyboard && rect ? rect.top + 12 : event.clientY }
+  if (keyboard) void nextTick(() => document.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus()) // (so that the keyboard goes on in the menu, as on a slide)
 }
 /** The object's menu (D1225) by the definition, run on the object pressed and at the point pressed; a chart on the sheet
  * adds its own (Chart…, D1876, and Move to Slide, D1475). */
@@ -1034,7 +1038,7 @@ function onHeaderContext(event: MouseEvent) {
   // An object is above the cells: a right press on it is its own, and never reaches the cell menu (D1222).
   const hitObject = (event.target as HTMLElement).closest<HTMLElement>('[data-object]')
   if (hitObject && viewport.value?.contains(hitObject)) return openObjectMenu(event, hitObject.dataset.object!)
-  if (selectedObject.value && event.clientX === 0 && event.clientY === 0) return openObjectMenu(event, selectedObject.value) // the menu key
+  if (selectedObject.value && byKey(event)) return openObjectMenu(event, selectedObject.value)
   const hit = cellAt(event)
   if (hit && !hit.rowHead && !hit.colHead) {
     // A cell (E6.21–E6.23, mock computes-random-alternatives-follow-menus): outcomes, follow, resample, the clipboard.

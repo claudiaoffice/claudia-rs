@@ -232,6 +232,11 @@ function manyLabel(channel: ChannelInfo): string {
   return bound(channel.id).join(', ') || t('No column')
 }
 const open = ref('') // the channel of many columns whose list is open
+/** Close the list, with the focus back at the field it is of (it may have been in the list). */
+function closeList() {
+  root.value?.querySelector<HTMLElement>(`[data-testid=chart-channel-${open.value}]`)?.focus()
+  open.value = ''
+}
 const many = computed(() => kind.value?.channels.find((c) => c.many) ?? null)
 /** Why "Split by" cannot be chosen: it needs exactly one column of values. */
 const noSplit = computed(() => {
@@ -324,7 +329,7 @@ function onKey(event: KeyboardEvent) {
   moveKey(event)
   if (event.key === 'Escape') {
     event.preventDefault()
-    if (open.value) open.value = ''
+    if (open.value) closeList()
     else emit('close')
   }
   event.stopPropagation() // the sheet's keys are the sheet's
@@ -425,7 +430,7 @@ defineExpose({
             <div v-if="channel.many" class="field">
               <span :id="`chart-${channel.id}`">{{ channel.name }}</span>
               <button type="button" class="list" :aria-labelledby="`chart-${channel.id} chart-${channel.id}-now`" :aria-expanded="open === channel.id" :data-testid="`chart-channel-${channel.id}`" :disabled="!reading" @click="open = open === channel.id ? '' : channel.id">
-                <span :id="`chart-${channel.id}-now`">{{ manyLabel(channel) }}</span>
+                <span :id="`chart-${channel.id}-now`">{{ manyLabel(channel) }}</span><svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
               </button>
             </div>
             <label v-else class="field">
@@ -597,11 +602,29 @@ header h2 {
 }
 .list {
   width: 100%;
+  padding: 8px 10px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-field);
+  border-radius: 8px;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   text-align: start;
+}
+.list span {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.list svg {
+  flex: none;
+}
+.field .check input {
+  width: auto;
 }
 .columns {
   grid-column: 1 / -1;

@@ -52,7 +52,7 @@ export function formOf(definition: ChartDraft, names: NameInfo[]): PanelForm {
     headerRow: source.header_row,
     title: definition.title,
     legend: definition.legend,
-    channels: structuredClone(channels),
+    channels: copied(channels),
     options: { ...options },
     axisTitles: Object.fromEntries(titles.map(([axis, text]) => [axis, text ?? ''])),
     untitled: Object.fromEntries(titles.map(([axis, text]) => [axis, text === ''])),
@@ -99,12 +99,17 @@ export function draftOf(form: PanelForm, kind: ChartKind | null): ChartDraft | n
       {
         source: { ...whereOf(s), series_in: form.seriesIn, header_row: s.kind === 'name' || form.headerRow },
         kind: kind.id,
-        channels: structuredClone(channels),
+        channels: copied(channels),
         options,
         axis_titles: titles,
       },
     ],
   }
+}
+
+/** The channels, copied (a form is a reactive object, which nothing may keep a part of). */
+function copied(channels: PanelForm['channels']): PanelForm['channels'] {
+  return Object.fromEntries(Object.entries(channels).map(([channel, pointers]) => [channel, [...pointers]]))
 }
 
 function whereOf(s: PanelSource) {
