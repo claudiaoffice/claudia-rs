@@ -27,7 +27,7 @@ from conftest import Person, World, eventually, steady
 from playwright.sync_api import expect
 from pytest_bdd import given, parsers, then, when
 from test_names import choose
-from things import AREA, OBJECTS, insert_text_box
+from things import AREA, OBJECTS, drag_by, insert_container, insert_picture, insert_shape, insert_text_box
 
 HISTORY = "ol.log > li.entry .what"
 CHAT = ".write [role=combobox]"
@@ -113,6 +113,7 @@ class Printed:
 
     words: list[tuple[str, float]]  # the words and the height of their line on the page, page after page
     drawn: list[tuple[float, float, float, float]]  # x, y, width and height of each, page after page
+    images: list[tuple[float, float, float, float]] = field(default_factory=list)  # each picture drawn, its box
 
     def where(self, word: str) -> list[float]:
         return [y for words, y in self.words if words == word]
@@ -135,10 +136,16 @@ def print_preview(person: Person) -> Printed:
             """svgs => svgs.map(svg => ({
                  words: [...svg.querySelectorAll('text')].map(t => [t.textContent, t.getBBox().y + t.getBBox().height]),
                  drawn: [...svg.querySelectorAll('path')].map(p => { const b = p.getBBox()
+                          return [b.x, b.y, b.width, b.height] }),
+                 images: [...svg.querySelectorAll('image')].map(p => { const b = p.getBBox()
                           return [b.x, b.y, b.width, b.height] }) }))""",
         ),
     )
-    return Printed([tuple(w) for one in pages for w in one["words"]], [tuple(d) for one in pages for d in one["drawn"]])
+    return Printed(
+        [tuple(w) for one in pages for w in one["words"]],
+        [tuple(d) for one in pages for d in one["drawn"]],
+        [tuple(d) for one in pages for d in one["images"]],
+    )
 
 
 def close_print_preview(person: Person) -> None:
@@ -229,6 +236,8 @@ class Kind(Protocol):
     def accessible(self, person: Person):
         """It as a screen reader finds it."""
 
+    WRITES: bool  # whether working in it writes words that are shown
+
     def times_on_paper(self, drawn: list[tuple[float, float, float, float]]) -> int: ...
 
 
@@ -243,6 +252,7 @@ class Floating:
     MODEL = ""  # the model's word for the kind: text, shape, image, container
     ADDED = ""
     KIND = ""
+    WRITES = False  # whether working in it writes words that are shown
     CHANGES: dict[str, tuple[str, ...]] = {"Edit": ("Name & Describe…",)}
 
     def make(self, person: Person) -> None:
@@ -279,9 +289,33 @@ class Floating:
     def accessible(self, person: Person):
         return self.locator(person).first
 
-    def times_on_paper(self, drawn: list[tuple[float, float, float, float]]) -> int | None:
-        """How many of it the print preview draws, by its own lines; ``None``: it draws none (only its words)."""
+    def on_paper(self, printed: Printed) -> int | None:
+        """How many of it the print preview draws, by its own lines or picture; ``None``: none (only its words)."""
         return None
+
+    def inside(self, person: Person) -> bool:
+        """The keyboard is on it or in it."""
+        return person.page.evaluate("s => !!document.activeElement?.closest(s)", OBJECTS[person.app])
+
+    def enter_with_keyboard(self, person: Person) -> None:
+        """Tab, from the words of the document to the object after them."""
+        person.page.keyboard.press("Tab")
+        eventually(lambda: equal(self.inside(person), True))
+
+    def leave_with_keyboard(self, person: Person) -> None:
+        person.page.keyboard.press("Escape")
+
+    def changes(self, person: Person, act, entries: int = 1) -> None:
+        """Do ``act`` and wait until the history has ``entries`` more."""
+        before = len(history(person))
+        act()
+        eventually(lambda: equal(len(history(person)) >= before + entries, True))
+
+    def try_to_change(self, person: Person) -> None:
+        """What someone would try: move it with the arrow keys, delete it."""
+        self.select(person)
+        person.page.keyboard.press("ArrowRight")
+        person.page.keyboard.press("Delete")
 
     def change_target(self, person: Person):
         return self.locator(person).first
@@ -290,6 +324,8 @@ class Floating:
 class Written(Floating):
     """A kind a person writes words in (a text box, a shape): working in it is writing them (A4). A double click or
     Enter opens it for writing, Enter takes the words, Esc lets go of it."""
+
+    WRITES = True
 
     def words(self, person: Person):
         return self.locator(person).first.locator(".words")
@@ -323,21 +359,11 @@ class Written(Floating):
         self.write(person, MORE_WORDS)
         return MORE_WORDS
 
-    def inside(self, person: Person) -> bool:
-        """The keyboard is on it or in its words."""
-        return person.page.evaluate("s => !!document.activeElement?.closest(s)", OBJECTS[person.app])
-
-    def enter_with_keyboard(self, person: Person) -> None:
-        """Tab, from the words of the document to the object after them."""
-        person.page.keyboard.press("Tab")
-        eventually(lambda: equal(self.inside(person), True))
-
-    def type_into(self, person: Person, words: tuple[str, ...]) -> None:
+    def keyboard_work(self, person: Person) -> tuple[str, ...]:
+        """Enter opens it for writing; the words are taken with Enter."""
         person.page.keyboard.press("Enter")
-        self.write(person, words)
-
-    def leave_with_keyboard(self, person: Person) -> None:
-        person.page.keyboard.press("Escape")
+        self.write(person, WORDS)
+        return WORDS
 
     def try_to_change(self, person: Person) -> None:
         """What someone would try: write in it, move it with the arrow keys, delete it."""
@@ -358,6 +384,105 @@ class TextBox(Written):
 
     def make(self, person: Person) -> None:
         insert_text_box(person)
+
+
+class Shape(Written):
+    """A rectangle, made with Insert ▸ Shape ▸ Rectangle: its outline is drawn, and words are written in it."""
+
+    MODEL = "shape"
+    ADDED = "Add shape"
+    KIND = "Shape"
+
+    def make(self, person: Person) -> None:
+        insert_shape(person)
+
+    def on_paper(self, printed: Printed) -> int:
+        """How many outlines the drawing has: boxes larger than a line, each counted once where fill and line meet."""
+        return len({tuple(round(v) for v in item) for item in printed.drawn if item[2] > 20 and item[3] > 20})
+
+
+class Placed(Floating):
+    """A kind whose look a person does not write (a picture, a container): what it shows is its place and size."""
+
+    def kept(self, person: Person, words: tuple[str, ...]) -> None:
+        """Its changes wait for the server themselves."""
+
+    def place(self, person: Person) -> tuple[int, int, int, int]:
+        """Where it is in the document's area and how large, in screen pixels."""
+        area = person.page.locator(AREA[person.app]).bounding_box()
+        box = self.locator(person).first.bounding_box()
+        return (round(box["x"] - area["x"]), round(box["y"] - area["y"]), round(box["width"]), round(box["height"]))
+
+    def contents(self, person: Person) -> list[str]:
+        x, y, w, h = self.place(person)
+        return [f"at {x},{y}", f"{w} by {h}"]
+
+    def work_with_mouse(self, person: Person) -> tuple[str, ...]:
+        """Moved to the right (so that it still hangs from its paragraph) and made larger by its corner."""
+        x, y, w, h = self.place(person)
+        self.select(person)
+        self.changes(person, lambda: drag_by(person, self.locator(person).first, 40, 0))
+        corner = self.locator(person).first.locator("[data-handle=se]")
+        self.changes(person, lambda: drag_by(person, corner, 30, 15))
+        moved = self.place(person)
+        assert moved[0] > x and moved[2] > w, f"it was not moved and made larger: {(x, y, w, h)} then {moved}"
+        return ()
+
+    def work_in(self, person: Person) -> list[str]:
+        self.work_with_mouse(person)
+        person.page.keyboard.press("Escape")
+        return steady(person, lambda: self.contents(person))
+
+    def keyboard_work(self, person: Person) -> tuple[str, ...]:
+        """The arrows move it; there is no key that makes it larger (in any app)."""
+        x = self.place(person)[0]
+        self.changes(person, lambda: person.page.keyboard.press("ArrowRight"))
+        eventually(lambda: equal(self.place(person)[0] > x, True))
+        return ()
+
+    def on_paper(self, printed: Printed) -> int:
+        return len(printed.images)
+
+
+class Picture(Placed):
+    """A picture, made with Insert ▸ Image…: a gradient with its description."""
+
+    MODEL = "image"
+    ADDED = "Add image"
+    KIND = "Picture"
+
+    def make(self, person: Person) -> None:
+        insert_picture(person)
+
+
+class Container(Placed):
+    """A LaTeX container (its scenarios skip where the server has no LaTeX); working in it is changing its source."""
+
+    MODEL = "container"
+    ADDED = "Add container"
+    KIND = "Container"
+    SOURCE = r"x^2 + 1"
+
+    def make(self, person: Person) -> None:
+        insert_container(person)
+
+    def write(self, person: Person, source: str) -> None:
+        """In its open editor: the source replaced, and Ctrl+Enter draws it."""
+        editor = person.page.locator(f"{OBJECTS[person.app]} textarea")
+        editor.wait_for()
+        person.page.keyboard.press("Control+a")
+        self.changes(person, lambda: (person.page.keyboard.type(source), person.page.keyboard.press("Control+Enter")))
+
+    def work_in(self, person: Person) -> list[str]:
+        self.locator(person).first.dblclick()
+        self.write(person, self.SOURCE)
+        person.page.keyboard.press("Escape")
+        return steady(person, lambda: self.contents(person))
+
+    def contents(self, person: Person) -> list[str]:
+        """Its place and size, and the picture its source was drawn as."""
+        face = self.locator(person).first.locator("img")
+        return [*super().contents(person), face.get_attribute("src") if face.count() else ""]
 
 
 def kind_named(kinds: dict[str, Kind], name: str) -> Kind:
@@ -401,7 +526,7 @@ def _insert_and_work(world, scene, kinds, kind):
     scene.kind = kind_named(kinds, kind)
     scene.kind.insert(world.ann)
     scene.left = scene.kind.work_in(world.ann)
-    scene.worked = list(WORDS)
+    scene.worked = list(WORDS) if scene.kind.WRITES else []
 
 
 def worked_with_mouse(person: Person, made: Kind) -> tuple[str, ...]:
@@ -482,7 +607,9 @@ def _redo(world):
 
 @then("the history shows one entry for adding it")
 def _one_entry(world, scene):
-    equal(steady(world.ann, lambda: history(world.ann)).count(scene.kind.ADDED), 1)
+    entries = steady(world.ann, lambda: history(world.ann))
+    added = [entry for entry in entries if entry == scene.kind.ADDED or entry.startswith(scene.kind.ADDED + ":")]
+    assert len(added) == 1, f"{scene.kind.ADDED!r} is not in the history once: {entries!r}"
 
 
 @when(parsers.re(rf"I remove the {KIND}$"))

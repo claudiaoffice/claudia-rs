@@ -24,8 +24,11 @@ from objects_shared import (
     MORE_WORDS,
     WORDS,
     Cable,
+    Container,
     Floating,
+    Picture,
     Scene,
+    Shape,
     TextBox,
     assert_visible,
     close_print_preview,
@@ -138,8 +141,14 @@ class Table:
         self.box(person, 2, 1).click()
         return MORE_WORDS
 
+    WRITES = True
+
     def kept(self, person: Person, words: tuple[str, ...]) -> None:
         wait_for_entries(person, words)
+
+    def keyboard_work(self, person: Person) -> tuple[str, ...]:
+        self.type_into(person, WORDS)
+        return WORDS
 
     def inside(self, person: Person) -> bool:
         return person.focused_box() is not None
@@ -192,7 +201,7 @@ class Table:
         return len({round(item[1], 1) for item in lines if item[3] == heaviest})
 
 
-KINDS = {"table": Table(), "text box": TextBox()}
+KINDS = {"table": Table(), "text box": TextBox(), "shape": Shape(), "picture": Picture(), "container": Container()}
 #: the kinds of this file only: a composes step with this group does not match another pilot kind, which then skips
 KIND = "(?P<kind>" + "|".join(KINDS) + ")"
 TOP, BOTTOM = '(?P<top>[^"]+)', '(?P<bottom>[^"]+)'
@@ -256,12 +265,12 @@ def _work_with_keyboard(world, scene, kind):
     made.leave_with_keyboard(ann)
     eventually(lambda: equal((made.inside(ann), ann.caret() is not None), (False, True)))
     made.enter_with_keyboard(ann)
-    made.type_into(ann, WORDS)
+    typed = made.keyboard_work(ann)
     made.leave_with_keyboard(ann)
     eventually(lambda: equal((made.inside(ann), ann.caret() is not None), (False, True)))
-    made.kept(ann, WORDS)
-    scene.worked += WORDS
-    for word in WORDS:
+    made.kept(ann, typed)
+    scene.worked += typed
+    for word in typed:
         assert word in made.contents(ann), f"{word!r} is not in it: {made.contents(ann)!r}"
 
 
@@ -375,8 +384,8 @@ def _once_on_paper(scene, kind):
         # It is drawn where it floats (its paragraph's start, D1068), not in the flow: its words once, its lines once.
         assert len(printed.drawn) == len(set(printed.drawn)), "something is drawn twice, in the same place"
         equal({word: len(printed.where(word)) for word in scene.worked}, dict.fromkeys(scene.worked, 1))
-        if made.times_on_paper(printed.drawn) is not None:
-            equal(made.times_on_paper(printed.drawn), 1)
+        if made.on_paper(printed) is not None:
+            equal(made.on_paper(printed), 1)
         return
     between = printed.between("Before", "After")
     equal(made.times_on_paper(between), 1)
@@ -393,7 +402,7 @@ def _gone_everywhere(world, scene, kind):
     equal([thing for thing in hash_list(ann) if thing[0] == made.KIND], [])
     printed = print_preview(ann)
     close_print_preview(ann)
-    equal(made.times_on_paper(printed.drawn) or 0, 0)
+    equal((made.on_paper(printed) if isinstance(made, Floating) else made.times_on_paper(printed.drawn)) or 0, 0)
     equal([word for word in scene.worked if printed.where(word)], [])
 
 
