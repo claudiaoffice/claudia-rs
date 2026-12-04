@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { Link, socketUrl } from '~/lib/protocol'
-import { appOfFileName, appOfServer, fetchDocsListing, filterByTag, filterListed, openSession, openableFor, placeUpload, saveDetails, sendFile, tagCounts, type AnySession, type Listed, type Upload, type Uploaded } from '~/lib/open'
+import { appOfAddress, appOfFileName, appOfServer, fetchDocsListing, filterByTag, filterListed, openSession, openableFor, placeUpload, saveDetails, deleteFromServer, sendFile, startPageAction, tagCounts, type AnySession, type Listed, type Upload, type Uploaded } from '~/lib/open'
 import type { ImportPhase } from '~/lib/import-progress'
 import { createCollection, deleteCollection, entriesOf, forgetMine, keyOf, listCollections, listMine, nextShown, parseKey, rememberOpened, setInCollection, stillShown, type MineEntry } from '~/lib/mine'
 import { holdPresence } from '~/lib/presence'
@@ -14,6 +14,8 @@ import { createShellBridge, detectHandler, detectParentSink, isApp, type ShellBr
 import { LANGUAGES, useI18n } from '~/lib/i18n'
 import { useLoginWait } from '~/lib/login-wait'
 import { useTheme } from '~/lib/theme'
+import type { AdminStatus } from '~/lib/admin-api'
+import { remember, rememberedText } from '~/lib/storage'
 import Modal from './Modal.vue'
 
 const { t, locale, choose: chooseLanguage } = useI18n()
@@ -40,7 +42,7 @@ const emit = defineEmits<{ opened: [session: AnySession]; close: [] }>()
 const server = ref(new URLSearchParams(location.search).get('server') ?? location.host)
 const origin = computed(() => `${location.protocol}//${server.value}`)
 // Where the servers come from. In a plain browser they are this browser's own bookmarks (`localStorage`, per origin).
-// In a Claudia desktop shell the shell keeps them — one list per app, across servers, with "This computer" first when
+// In a Claudia desktop shell the shell keeps them — one list per app, across servers, with her private place first when
 // the shell started a server — and connecting to one is the shell's job: it checks the server, then shows it in this
 // same window. (A page that navigated there itself would be handed to the person's browser: the shell never lets its
 // view leave the server it showed.)
@@ -78,10 +80,10 @@ const apps = ref<string[]>([])
 const isSuite = computed(() => apps.value.length > 1)
 /** The app of the document chosen from a list (its address names the app, D431); '' for a name typed by hand. */
 const docApp = ref('')
-/** The kind of a new document: asked every time on a server of several apps (sheet 10). */
-const newApp = ref('')
+/** The kind of a new document: asked every time on a server of several apps (sheet 10), unless the address names an app (D1681). */
+const newApp = ref(appOfAddress(location.search))
 const query = ref('')
-const appFilter = ref(new URLSearchParams(location.search).get('app') ?? '')
+const appFilter = ref(appOfAddress(location.search))
 const searchField = ref<HTMLInputElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 /** The first control of "Or start a new one", for File ▸ New in the native menu. */
@@ -121,7 +123,7 @@ const placeLabel = computed(() => bookmarks.value.find((b) => b.origin === origi
 const tagFilter = ref('')
 const placeDocs = computed(() => filterByTag(filterListed(documents.value, query.value, shownApp.value), tagFilter.value))
 const placeCount = computed(() => filterListed(documents.value, '', shownApp.value).length)
-/** The tags used on this place, for the filter and for suggestions (of the app shown, if one is). */
+/** The tags used on this place, for the filter and to offer while typing (of the app shown, if one is). */
 const placeTags = computed(() => tagCounts(filterListed(documents.value, '', shownApp.value)))
 watch(placeTags, (tags) => {
   if (tagFilter.value && !tags.some((c) => c.tag === tagFilter.value)) tagFilter.value = ''
@@ -146,6 +148,16 @@ const searchWords = computed(() => query.value.split(/\s+/).filter(Boolean))
 const editing = ref<{ id: string; app: string; description: string; tags: string[] } | null>(null)
 const detailsError = ref('')
 const detailsBusy = ref(false)
+/** A connection to a document of the list that is not open, as the person who confirms something about it. */
+function linkTo(target: { id: string; app: string }, as: { user: string; password: string }): () => Link {
+  return () =>
+    new Link({
+      url: socketUrl(target.id, { protocol: location.protocol, host: server.value }, target.app || undefined),
+      user: as.user,
+      password: as.password,
+      locale: currentLocale(),
+    })
+}
 function editDetails(id: string, app: string) {
   const listed = documents.value.find((d) => d.id === id && d.app === app)
   detailsError.value = ''
@@ -156,14 +168,7 @@ async function saveEditing(values: { user: string; password: string; description
   if (!target) return
   detailsBusy.value = true
   detailsError.value = ''
-  const makeLink = () =>
-    new Link({
-      url: socketUrl(target.id, { protocol: location.protocol, host: server.value }, target.app || undefined),
-      user: values.user,
-      password: values.password,
-      locale: currentLocale(),
-    })
-  const saved = await saveDetails(makeLink, values.password, values.description, values.tags)
+  const saved = await saveDetails(linkTo(target, values), values.password, values.description, values.tags)
   detailsBusy.value = false
   if ('error' in saved) {
     detailsError.value = saved.error
@@ -173,6 +178,32 @@ async function saveEditing(values: { user: string; password: string; description
   documents.value = documents.value.map((d) => (d.id === target.id && d.app === target.app ? { ...d, ...saved } : d))
   editing.value = null
   notice.value = t('The description and tags of {id} are saved.', { id: target.id })
+}
+/** The document whose Delete was pressed in the list on this server (D1608), and how deleting it goes. */
+const deleting = ref<{ id: string; app: string } | null>(null)
+const deleteError = ref('')
+const deleteBusy = ref(false)
+function askDelete(d: Listed) {
+  deleteError.value = ''
+  deleting.value = { id: d.id, app: d.app }
+}
+async function deleteListed(values: { user: string; password: string }) {
+  const target = deleting.value
+  if (!target) return
+  deleteBusy.value = true
+  deleteError.value = ''
+  const done = await deleteFromServer(linkTo(target, values), values.password)
+  deleteBusy.value = false
+  if ('error' in done) {
+    deleteError.value = done.error
+    return
+  }
+  user.value = values.user
+  documents.value = documents.value.filter((d) => !(d.id === target.id && d.app === target.app))
+  mine.value = forgetMine(keyOf({ origin: origin.value, app: target.app, id: target.id }))
+  collections.value = listCollections()
+  deleting.value = null
+  notice.value = t('{id} is deleted from the server.', { id: target.id })
 }
 /** How many documents of a collection this page shows (a desktop window: only its app's). */
 function shownIn(entries: string[]): number {
@@ -202,7 +233,7 @@ const words = computed(
     ({
       composes: {
         headline: t('Write together.'),
-        sub: t('Open a text, or start a new one. Everybody you invite writes in the same text, and so does the assistant: it suggests, you decide.'),
+        sub: t('Open a text, or start a new one. Everybody you invite writes in the same text, and so does the ai: it proposes, you decide.'),
       },
       creates: {
         headline: t('Say it on a slide.'),
@@ -210,27 +241,12 @@ const words = computed(
       },
     })[app.value] ?? {
       headline: t('Think with your data.'),
-      sub: t('Open a table, or start a new one. Everybody you invite works in the same table, and so does the assistant.'),
+      sub: t('Open a table, or start a new one. Everybody you invite works in the same table, and so does the ai.'),
     },
 )
 watchEffect(() => {
   document.documentElement.dataset.app = app.value
 })
-
-function remembered(key: string): string {
-  try {
-    return localStorage.getItem(key) ?? ''
-  } catch {
-    return ''
-  }
-}
-function remember(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    /* private window: nothing to remember */
-  }
-}
 
 /**
  * What a server says about itself, on landing here or on a fresh mount at a different one (E3.11): its document
@@ -249,18 +265,22 @@ async function loadServer() {
     documents.value = listing.documents
     apps.value = listing.apps
     if (apps.value.length === 1) newApp.value = apps.value[0] ?? ''
+    else if (!apps.value.includes(newApp.value) && !windowApp.value) newApp.value = '' // the address names an app this server does not host
     // The server says which app it serves, and has done all along; this page used to read only the documents and
     // guess the app from the first of them, so a server with none looked like computes whatever it was serving.
     serverApp.value = listing.app
   }
-  let administrator: string | null = null
+  let server: Pick<AdminStatus, 'administrator' | 'name'> = { administrator: null, name: null }
   try {
     const answer = await fetch(`${origin.value}/api/admin/status`)
-    if (answer.ok) administrator = (await answer.json()).administrator ?? null
+    if (answer.ok) {
+      const status = await answer.json()
+      server = { administrator: status.administrator ?? null, name: status.name ?? null }
+    }
   } catch {
     /* no hint this time — the bare host still makes a fine default label, and it's refreshed on the next visit */
   }
-  pendingLabel = defaultLabel(origin.value, administrator)
+  pendingLabel = defaultLabel(origin.value, server)
 }
 
 /** Remember this server under `pendingLabel`: in this browser's bookmarks, or — in a shell that keeps the list — by
@@ -275,7 +295,7 @@ function settle() {
   } else {
     if (bridge.servers === null) return
     const entry = bridge.servers.find((b) => b.origin === origin.value)
-    if (entry && !entry.custom && !entry.local && entry.label !== pendingLabel) {
+    if (entry && !entry.custom && !entry.local && !entry.shared && entry.label !== pendingLabel) {
       bridge.sendServers(withBookmark(bridge.servers, origin.value, pendingLabel))
     }
   }
@@ -285,17 +305,24 @@ function settle() {
 /** Say hello to the shell, if there is one (not before this page knows which app its server runs, when it can). */
 const shellRemovers: Array<() => void> = []
 
-/** The native menu's entries on the front page (sheet 11): File ▸ New, Open…, Open a File…, View ▸ Dark Mode and
- * Preferences ▸ App Language. The shell shows no others here. Each does something the person sees (D503): before, Open…
- * and New only moved the focus, which a window whose page did not have the focus did not show at all. */
+/** The native menu's entries on the front page (sheet 11): File ▸ New, Open…, Open a File…, View ▸ Dark Mode,
+ * Preferences ▸ App Language and Help ▸ About. The shell shows no others here. Each does something the person sees
+ * (D503): before, Open… and New only moved the focus, which a window whose page did not have the focus did not show at
+ * all. */
 function onShellAction(action: string, target?: string) {
-  if (action === 'file.open-file') chooseFile()
-  else if (action === 'file.open') findDocument()
-  else if (action === 'file.new') startNew()
-  else if (action === 'view.dark') {
-    if (target === undefined || (target === 'on') !== dark()) toggleDark()
-  } else if (action.startsWith('config.language.')) void chooseLanguage(action.slice('config.language.'.length))
+  const todo = startPageAction(action, target)
+  if (todo === null) return
+  if (todo.kind === 'choose-file') chooseFile()
+  else if (todo.kind === 'find-document') findDocument()
+  else if (todo.kind === 'new-document') startNew()
+  else if (todo.kind === 'dark') {
+    if (todo.on === undefined || todo.on !== dark()) toggleDark()
+  } else if (todo.kind === 'language') void chooseLanguage(todo.tag)
+  else aboutOpen.value = true
 }
+
+/** Help ▸ About, asked for by the native menu: the Windows and macOS clients have no About dialog of their own (CODE-94). */
+const aboutOpen = ref(false)
 
 /** The ticks of Dark Mode and the language, for the shell's menu (only while this page owns the bridge). */
 watchEffect(() => {
@@ -374,8 +401,8 @@ onBeforeUnmount(() => releasePresence?.())
 
 onMounted(async () => {
   if (props.pickFile) chooseFile()
-  user.value = remembered('claudia.user')
-  if (!doc.value && !props.startFresh) doc.value = remembered('claudia.doc')
+  user.value = rememberedText('claudia.user')
+  if (!doc.value && !props.startFresh) doc.value = rememberedText('claudia.doc')
   if (props.startFresh) docField.value?.focus()
   listed = loadServer()
   await listed
@@ -891,7 +918,9 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
             <button type="button" class="btn small" @click="connecting = false">{{ t('Cancel') }}</button>
           </div>
         </form>
-        <p v-if="connectPending" class="hint" role="status">{{ t('Connecting…') }}</p>
+        <div role="status">
+          <p v-if="connectPending" class="hint">{{ t('Connecting…') }}</p>
+        </div>
         <p v-if="connectError" class="error" role="alert">{{ connectError }}</p>
         <div class="servers-title collections-title">{{ t('Collections') }}</div>
         <ul class="collections">
@@ -943,7 +972,9 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
         </div>
         <p class="hint drop">{{ takes }}</p>
         <p v-if="refusal" class="error refusal" role="alert">{{ refusal }}</p>
-        <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+        <div role="status">
+          <p v-if="notice" class="notice">{{ notice }}</p>
+        </div>
 
         <div class="cols">
           <div>
@@ -1008,9 +1039,9 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
                 </li>
               </ul>
             </div>
-            <div v-if="shownCollection === null" class="list">
+            <div v-if="shownCollection === null" class="list" data-testid="server-documents">
               <div class="list-head">
-                <h2>{{ isSuite ? t('On {place} · {count}', { place: placeLabel, count: placeCount }) : t('On this server') }}</h2>
+                <h2>{{ isSuite ? t('{place} · {count}', { place: placeLabel, count: placeCount }) : t('On this server') }}</h2>
                 <div class="filters">
                 <select v-if="placeTags.length" v-model="tagFilter" class="filter" data-testid="tag-filter" :aria-label="t('Which tags')">
                   <option value="">{{ t('all tags') }}</option>
@@ -1050,6 +1081,15 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
                     >
                       <svg width="12" height="15" viewBox="0 0 12 15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 1h10v13l-5-4-5 4z" /></svg>
                     </button>
+                    <button
+                      type="button"
+                      class="server-action"
+                      :title="t('Delete {id} from the server…', { id: d.id })"
+                      :aria-label="t('Delete {id} from the server…', { id: d.id })"
+                      @click="askDelete(d)"
+                    >
+                      <svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 3h10M4.5 3V1.5h3V3M2.5 3l.7 9.5h5.6L9.5 3" /></svg>
+                    </button>
                   </div>
                   <DocDetails :description="d.description" :tags="d.tags" :active="tagFilter" :words="searchWords" @tag="toggleTag" />
                   <div v-if="menuFor === 'place ' + placeKey(d)" class="collection-menu" role="menu" @click.stop @keydown.escape="menuFor = null">
@@ -1076,9 +1116,11 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
             <PasswordInput v-model="password" name="password" :autocomplete="recovering ? 'new-password' : 'current-password'" />
           </label>
           <p v-if="error" class="error" role="alert">{{ error }}</p>
-          <p v-if="wait.said.value" class="error wait" role="status" aria-live="polite" data-testid="login-wait">
-            {{ wait.said.value }} <span v-if="wait.waiting.value" aria-hidden="true">({{ wait.left.value }} s)</span>
-          </p>
+          <div role="status">
+            <p v-if="wait.said.value" class="error wait" data-testid="login-wait">
+              {{ wait.said.value }} <span v-if="wait.waiting.value" aria-hidden="true">({{ wait.left.value }} s)</span>
+            </p>
+          </div>
           <div class="buttons">
             <template v-if="recovering">
               <button class="btn primary" type="submit" :disabled="busy || wait.waiting.value">{{ t('Get back in') }}</button>
@@ -1131,6 +1173,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
       @close="templateChoice = null"
     />
     <RecoveryKeyDialog v-if="fresh" :recovery-key="fresh.key" :doc="doc.trim()" @done="proceed" />
+    <DeleteFromListDialog v-if="deleting" :id="deleting.id" :user="user" :busy="deleteBusy" :error="deleteError" @close="deleting = null" @delete="deleteListed" />
     <DetailsDialog
       v-if="editing"
       :id="editing.id"
@@ -1159,6 +1202,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
       @place="placeFile"
       @existing="openExisting"
     />
+  <AboutDialog v-if="aboutOpen && windowApp" :app="windowApp" @close="aboutOpen = false" />
   </component>
 </template>
 

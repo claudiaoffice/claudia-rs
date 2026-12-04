@@ -171,7 +171,7 @@ class Lab:
         self.page.check(".modal input[type=checkbox]")
         self.page.click('.modal button:text-is("Continue")')
         self.page.wait_for_selector("[data-testid=slide]")
-        self.page.wait_for_function("document.querySelector('.health.open')")
+        self.page.locator(".health.open").wait_for(state="attached")
 
     def shot(self, what: str) -> None:
         """A picture of the page as it is, for a person to look at later (the end of a scenario is only the end)."""

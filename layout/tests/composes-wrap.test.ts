@@ -6,6 +6,7 @@ import { walk, type DisplayItem, type GlyphRun, type Rect } from '../src/display
 import type { FontSet } from '../src/fonts/fontset'
 import type { FontResolver } from '../src/fonts/resolve'
 import { canonicalJson } from '../src/canonical'
+import { turnedBounds } from '../src/display/turning'
 import { hyphenatorFor } from './fonts'
 import { here } from './helpers'
 import { world } from './world'
@@ -23,7 +24,7 @@ const para = (n: number) => SENTENCE.repeat(n).trim()
 type Wrap = 'over' | 'around' | 'above-below' | 'behind'
 function picture(wrap: Wrap | undefined, extra: object = {}): TextObject {
   return {
-    id: 'o1', kind: 'text', w: 200, h: 150, style: 'plain-box', paragraph: { style: 'body', text: 'Bild' }, shape: null, image: null, rotation: 0,
+    id: 'o1', kind: 'text', w: 200, h: 150, style: 'plain-box', paragraph: { style: 'body', text: 'Bild' }, ref: null, rotation: 0,
     anchor: { kind: 'paragraph', holder: 'b1', offset: 0, dx: 200, dy: 0, ...(wrap ? { wrap, gap: 8 } : {}), ...extra },
   } as TextObject
 }
@@ -133,6 +134,84 @@ describe('text flowing around a floating object (D1061)', () => {
       }
     }
   })
+  it('places each object where the text with the objects before it puts its character, as the editor does (CODE-116, D1703)', () => {
+    // a box taller than a paragraph in each of the paragraphs 2 to 5, at their start, the words going above and below:
+    // each paragraph goes on below the box before, so each box stands below the one before it, never in one heap after
+    // the first paragraph
+    const boxes = [2, 3, 4, 5].map((n) => ({ ...picture('above-below'), id: `o${n}`, w: 180, h: 120, anchor: { kind: 'paragraph', holder: `b${n}`, offset: 0, dx: 0, dy: 0, wrap: 'above-below', gap: 8 } }) as TextObject)
+    const out = layoutText({ ...doc(boxes, 6), paragraphs: Array.from({ length: 6 }, (_, i) => ({ id: `b${i + 1}`, style: 'body', text: para(1) })) }, fonts, resolver, GERMAN)
+    expect(out.notes).toEqual([])
+    const rects = out.list.pages[0]!.items.flatMap((i) => (i.kind === 'group' && i.clip ? [i.clip] : []))
+    expect(rects).toHaveLength(4)
+    for (let k = 1; k < rects.length; k++) expect(rects[k]!.y).toBeGreaterThanOrEqual(rects[k - 1]!.y + rects[k - 1]!.h + MPT8)
+    // and no word between two of them: the words of paragraph n are below box n
+    const text = split(out.list.pages[0]!.items).text
+    for (const o of rects) expect(text.filter((r) => r.y > o.y - MPT8 && r.y - 1 < o.y + o.h + MPT8)).toEqual([])
+  })
+
+  describe('a turned object (UX-51, D1226, D1704)', () => {
+    /** A picture 200 by 100 in the second paragraph, turned, the words going `wrap`; the box that holds it on the page. */
+    const turned = (wrap: Wrap, rotation: number, anchor: object = {}, w = 200, h = 100) => {
+      const o = { ...picture(wrap), id: 'p', kind: 'image', paragraph: null, ref: null, w, h, rotation, anchor: { kind: 'paragraph', holder: 'b2', offset: 0, dx: 150, dy: 0, wrap, gap: 8, ...anchor } } as TextObject
+      const out = layoutText(doc([o], 4), fonts, resolver, GERMAN)
+      const group = out.list.pages[0]!.items.find((i) => i.kind === 'group')
+      if (!group || group.kind !== 'group') throw new Error('the picture is not drawn')
+      return { out, frame: group.clip!, box: turnedBounds(group.clip!, rotation), text: runsOf(out.list.pages[0]!.items.filter((i) => i.kind !== 'group')) }
+    }
+    for (const rotation of [45, 90]) {
+      it(`keeps every word of "around" text clear of the box that holds it at ${rotation}°`, () => {
+        const { box, text } = turned('around', rotation)
+        const beside = text.filter((r) => r.y > box.y - MPT8 && r.y - 1 < box.y + box.h + MPT8)
+        expect(beside.length).toBeGreaterThan(2)
+        for (const r of beside) expect(r.x >= box.x + box.w + MPT8 - 1 || right(r) <= box.x - MPT8 + 1).toBe(true)
+      })
+      it(`lets no line of "above and below" text into the box that holds it at ${rotation}°`, () => {
+        const { box, text } = turned('above-below', rotation)
+        expect(text.filter((r) => r.y > box.y - MPT8 && r.y - 1 < box.y + box.h + MPT8)).toEqual([])
+      })
+    }
+    it('draws it from its frame, turned about the frame’s centre', () => {
+      const { out, frame } = turned('around', 90)
+      const group = out.list.pages[0]!.items.find((i) => i.kind === 'group')!
+      expect(group.kind === 'group' && [group.rotation, group.origin]).toEqual([90, { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 }])
+      expect([frame.w, frame.h]).toEqual([150000, 75000])
+    })
+    it('reaches above the paragraph it hangs from, and the words there give way too (D1228)', () => {
+      // 300 × 100 turned a quarter in the third paragraph: its box starts 100 px above the paragraph's first line
+      const o = { ...picture('above-below'), id: 'p', kind: 'image', paragraph: null, ref: null, w: 300, h: 100, rotation: 90, anchor: { kind: 'paragraph', holder: 'b3', offset: 0, dx: 150, dy: 0, wrap: 'above-below', gap: 8 } } as TextObject
+      const out = layoutText({ ...doc([o], 4), paragraphs: Array.from({ length: 4 }, (_, i) => ({ id: `b${i + 1}`, style: 'body', text: para(2) })) }, fonts, resolver, GERMAN)
+      const group = out.list.pages[0]!.items.find((i) => i.kind === 'group')
+      if (!group || group.kind !== 'group') throw new Error('the picture is not drawn')
+      const box = turnedBounds(group.clip!, 90)
+      const plain = layoutText({ ...doc([], 4), paragraphs: Array.from({ length: 4 }, (_, i) => ({ id: `b${i + 1}`, style: 'body', text: para(2) })) }, fonts, resolver, GERMAN)
+      const third = Math.min(...runsOf(plain.list.pages[0]!.items).filter((r) => r.text.length > 0).map((r) => r.y).filter((y) => y > box.y + 100 * 750))
+      expect(box.y).toBeLessThan(third - 75000) // above the third paragraph's first line
+      const text = runsOf(out.list.pages[0]!.items.filter((i) => i.kind !== 'group'))
+      expect(text.filter((r) => r.y > box.y - MPT8 && r.y - 1 < box.y + box.h + MPT8)).toEqual([])
+      expect(text.some((r) => r.y <= box.y - MPT8)).toBe(true) // the second paragraph's first lines stay above it
+    })
+    it('keeps the box that holds it inside the margins across', () => {
+      const { box } = turned('around', 45, { dx: 2000 })
+      expect(box.x + box.w).toBe(A4.width - A4.margins[1])
+    })
+  })
+
+  it('puts a paragraph on the next page when an object leaves it no room on this one, and settles', () => {
+    // the box above the third paragraph pushes it down, and the turned picture of the fourth reaches up over it: the
+    // third paragraph has no room left on the first page, so it starts on the second, below nothing
+    const at = (id: string, holder: string, w: number, h: number, rotation: number) =>
+      ({ ...picture('above-below'), id, w, h, rotation, anchor: { kind: 'paragraph', holder, offset: 0, dx: 0, dy: 0, wrap: 'above-below', gap: 8 } }) as TextObject
+    const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot']
+    const text = { ...doc([at('t', 'b1', 240, 120, 30), at('r', 'b3', 160, 160, 0), at('p', 'b4', 300, 100, 90)], 6), paragraphs: names.map((n, i) => ({ id: `b${i + 1}`, style: 'body', text: Array(30).fill(n).join(' ') })) }
+    const out = layoutText(text, fonts, resolver, GERMAN)
+    expect(out.notes).toEqual([])
+    for (const page of out.list.pages) {
+      const boxes = page.items.flatMap((i) => (i.kind === 'group' && i.clip ? [turnedBounds(i.clip, i.rotation)] : []))
+      for (const r of runsOf(page.items.filter((i) => i.kind !== 'group'))) for (const o of boxes) expect(r.y > o.y && r.y - 1 < o.y + o.h + MPT8).toBe(false)
+    }
+    expect(out.pageOf.get('b3')).toBe(2)
+  })
+
   it('settles with several objects of every kind over many pages, and puts no word inside any of them', () => {
     const at = (id: string, paragraph: string, wrap: Wrap, dx: number, dy: number, w = 180, h = 120): TextObject =>
       ({ ...picture(wrap), id, w, h, anchor: { kind: 'paragraph', holder: paragraph, offset: 0, dx, dy, wrap, gap: 8 } }) as TextObject

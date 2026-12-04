@@ -1,6 +1,6 @@
 /**
  * A computes workbook, as the client holds it, laid out on pages (D1009): every sheet cut into pages by rows and
- * columns, a chart tab on a page of its own. Pure, like the composes and creates adapters: the caller fetches the
+ * columns, a slide on a page of its own. Pure, like the composes and creates adapters: the caller fetches the
  * fonts {@link sheetFontsNeeded} names first.
  *
  * What is printed is already decided when it gets here. The caller says which sheets, and for each sheet which cells
@@ -26,6 +26,7 @@
  */
 import { type DisplayItem, type DisplayList, type DisplayPage, type GroupItem, type PathOp, type Rect, rectPath, walk } from '../display/list'
 import { decorationItems, lineItems } from '../display/text'
+import { turnedBounds } from '../display/turning'
 import { contentBox, type Orientation, type PageGeometry, pageGeometry } from '../flow/paper'
 import type { FontSet } from '../fonts/fontset'
 import type { FontResolver } from '../fonts/resolve'
@@ -36,6 +37,8 @@ import { paragraphStyle, type ParagraphStyle, type Rgba } from '../text/style'
 import { LAYOUT_VERSION } from '../version'
 import { drawSlide, placedSlide, slideFrame, type SlideObject } from './slides'
 import {
+  assetsOf,
+  type ContainerInfo,
   cssOf,
   drawObject,
   type ImageInfo,
@@ -82,7 +85,7 @@ export interface SheetCell {
 }
 
 /** A picture or a chart on a sheet: the shared object body, pinned to a cell. A chart is printed as the SVG picture the
- *  client made of it, named by `image` (D1008). */
+ *  client made of it, among the images as {@link chartPicture} names it (D1008). */
 export interface SheetPicture extends VisualObject {
   anchor: { kind: 'cell'; row: number; col: number }
 }
@@ -141,18 +144,6 @@ export interface PrintedSheet {
   print: SheetPrint
 }
 
-/** A chart tab: one page, the picture (`w` × `h` CSS pixels, only their shape matters) as large as the page takes it. */
-export interface PrintedChart {
-  kind: 'chart'
-  id: string
-  name: string
-  /** the SVG picture of the chart, by image id; `null` when the client has none */
-  image: string | null
-  w: number
-  h: number
-  orientation: Orientation
-}
-
 /** A slide among the sheets (E6.31, D1473): one landscape page, the slide as large as the page takes it, drawn as
  * creates draws its slides. */
 export interface PrintedSlide {
@@ -164,20 +155,22 @@ export interface PrintedSlide {
 
 export interface SheetDocument {
   /** what is printed, in order */
-  sheets: readonly (PrintedSheet | PrintedChart | PrintedSlide)[]
+  sheets: readonly (PrintedSheet | PrintedSlide)[]
   styles: readonly TextStyle[]
   shapes?: readonly ShapeOutline[]
   images?: readonly ImageInfo[]
+  /** the containers the objects point at, with the picture last drawn of each (D390, D1701) */
+  containers?: readonly ContainerInfo[]
   /** the workbook's paper, margins and page numbers; each sheet says how it lies */
   page: PageSetupData
   /** BCP 47 language of the workbook, for shaping */
   language?: string | null
 }
 
-/** Where on the sheet a page's cells come from: for the preview's page map. `rows` and `cols` are `null` for a chart tab. */
+/** Where on the sheet a page's cells come from: for the preview's page map. `rows` and `cols` are `null` for a slide. */
 export interface SheetPageInfo {
   sheet: string
-  kind: 'sheet' | 'chart' | 'slide'
+  kind: 'sheet' | 'slide'
   rows: [number, number] | null
   cols: [number, number] | null
   /** the scale in millionths */
@@ -320,8 +313,10 @@ interface Prepared {
   rows: Axis
   cols: Axis
   area: CellArea | null
-  /** objects to print, each drawn once in the sheet's own coordinates (mpt from A1) */
-  objects: { rect: Rect; item: GroupItem }[]
+  /** objects to print, each drawn once in the sheet's own coordinates (mpt from A1): `rect` is its frame, `bounds` the
+   *  box that holds it turned (D1700), which decides the used range, the pages with ink and the pages it is drawn on
+   *  (D1706); a box that reaches above row 1 or left of column A is cut at the sheet's edge */
+  objects: { rect: Rect; bounds: Rect; item: GroupItem }[]
 }
 
 interface Chunk {
@@ -374,12 +369,10 @@ interface SheetPlan {
 
 // ---- fonts ----------------------------------------------------------------------------------------------------
 
-/** What a client's chart or picture is, for the shared object code: a chart with a picture is drawn as that picture. */
-const asDrawn = (o: SheetPicture): SheetPicture => (o.kind === 'diagram' && o.image ? { ...o, kind: 'image' } : o)
-
 /** The SHA-256 of every font file laying out `doc` needs, as `resolver` picks them. */
 export function sheetFontsNeeded(doc: SheetDocument, resolver: FontResolver): string[] {
   const styles = new Map(doc.styles.map((s) => [s.id, s]))
+  const assets = assetsOf(doc)
   const out = new Set<string>()
   const add = (id: string) => {
     const face = styleFont(cssOf(styles, id, DEFAULT_STYLE), resolver)
@@ -390,16 +383,13 @@ export function sheetFontsNeeded(doc: SheetDocument, resolver: FontResolver): st
   for (const s of doc.sheets) {
     if (s.kind !== 'sheet') continue
     for (const c of s.cells) if (c.style) add(c.style)
-    if (s.print.objects) for (const h of objectFonts(s.objects.map(asDrawn), styles, doc.images ?? [], resolver, DEFAULT_STYLE)) out.add(h)
+    if (s.print.objects) for (const h of objectFonts(s.objects, styles, assets, resolver, DEFAULT_STYLE)) out.add(h)
   }
-  for (const s of doc.sheets) if (s.kind === 'chart') for (const h of objectFonts([chartObject(s)], styles, doc.images ?? [], resolver, DEFAULT_STYLE)) out.add(h)
-  for (const s of doc.sheets) if (s.kind === 'slide') for (const h of objectFonts(s.objects, styles, doc.images ?? [], resolver, DEFAULT_STYLE)) out.add(h)
+  for (const s of doc.sheets) if (s.kind === 'slide') for (const h of objectFonts(s.objects, styles, assets, resolver, DEFAULT_STYLE)) out.add(h)
   return [...out].sort()
 }
 
 // ---- layout -----------------------------------------------------------------------------------------------------
-
-const chartObject = (t: PrintedChart): VisualObject => ({ id: t.id, kind: 'image', w: t.w, h: t.h, style: '', paragraph: null, shape: null, image: t.image, rotation: 0 })
 
 /** Lay out `doc` as its sheets say. Every font {@link sheetFontsNeeded} names must be in `fonts`. */
 export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontResolver): SheetPages {
@@ -410,19 +400,18 @@ export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontRe
     fonts,
     resolver,
     styles,
-    shapes: new Map((doc.shapes ?? []).map((s) => [s.id, s])),
-    images: new Map((doc.images ?? []).map((i) => [i.id, i])),
+    ...assetsOf(doc),
     notes,
     embedded,
     paragraphOptions: {},
-    diagramNote: 'the chart has no picture to print',
+    chartNote: 'the chart has no picture to print',
   }
   const base = styles.paragraph(DEFAULT_STYLE)
   const page = doc.page
   const margins = { top: page.margins[0], right: page.margins[1], bottom: page.margins[2], left: page.margins[3] }
 
   // ---- plan every sheet first: the footer's "n / N" needs the count
-  const plans: (SheetPlan | { chart: PrintedChart; geometry: PageGeometry; box: Rect; footer: boolean } | { slide: PrintedSlide; geometry: PageGeometry; box: Rect })[] = []
+  const plans: (SheetPlan | { slide: PrintedSlide; geometry: PageGeometry; box: Rect })[] = []
   const geometries = new Map<Orientation, PageGeometry>()
   const geometryFor = (o: Orientation): PageGeometry => {
     let g = geometries.get(o)
@@ -440,12 +429,6 @@ export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontRe
   }
   let total = 0
   for (const s of doc.sheets) {
-    if (s.kind === 'chart') {
-      const geometry = geometryFor(s.orientation)
-      plans.push({ chart: s, geometry, box: boxOf(geometry, true), footer: true })
-      total++
-      continue
-    }
     if (s.kind === 'slide') {
       const geometry = geometryFor('landscape')
       plans.push({ slide: s, geometry, box: boxOf(geometry, true) })
@@ -474,22 +457,6 @@ export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontRe
       pageMap.push({ sheet: plan.slide.id, kind: 'slide', rows: null, cols: null, scale: ONE })
       continue
     }
-    if ('chart' in plan) {
-      const t = plan.chart
-      const items: DisplayItem[] = []
-      if (!t.image) {
-        notes.push({ kind: 'object', object: t.id, reason: context.diagramNote })
-      } else {
-        const rect = fitted(plan.box, t.w, t.h)
-        const drawn = drawObject(chartObject(t), rect, context)
-        if (drawn) items.push(drawn)
-      }
-      const p: DisplayPage = { width: plan.geometry.width, height: plan.geometry.height, items }
-      footerItems(draw, p, plan.geometry, plan.geometry.margin.bottom, t.name, page.page_numbers, pages.length + 1, total)
-      pages.push(p)
-      pageMap.push({ sheet: t.id, kind: 'chart', rows: null, cols: null, scale: ONE })
-      continue
-    }
     for (const planned of plan.pages) {
       const p = drawSheetPage(plan, planned, draw)
       footerItems(draw, p, plan.geometry, plan.geometry.margin.bottom, plan.prepared.sheet.print.footerName ? plan.prepared.sheet.name : null, page.page_numbers, pages.length + 1, total)
@@ -501,7 +468,7 @@ export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontRe
   // nothing to print at all: one blank page, and a note, so there is something to show and to write
   if (pages.length === 0) {
     const first = doc.sheets[0]
-    const g = geometryFor(!first ? page.orientation : first.kind === 'sheet' ? first.print.orientation : first.kind === 'chart' ? first.orientation : 'landscape')
+    const g = geometryFor(!first ? page.orientation : first.kind === 'sheet' ? first.print.orientation : 'landscape')
     pages.push({ width: g.width, height: g.height, items: [] })
     pageMap.push({ sheet: doc.sheets[0]?.id ?? '', kind: 'sheet', rows: [0, 0], cols: [0, 0], scale: ONE })
     if (!notes.some((n) => n.kind === 'sheet')) notes.push({ kind: 'sheet', reason: 'there is nothing to print' })
@@ -517,19 +484,6 @@ export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontRe
     embedded,
     pageMap,
   }
-}
-
-/** A picture of `w` × `h` (any unit) as large as `box` takes it, centred. */
-function fitted(box: Rect, w: number, h: number): Rect {
-  const ratioW = Math.max(1, w)
-  const ratioH = Math.max(1, h)
-  let fw = box.w
-  let fh = Math.round((fw * ratioH) / ratioW)
-  if (fh > box.h) {
-    fh = box.h
-    fw = Math.round((fh * ratioW) / ratioH)
-  }
-  return { x: box.x + Math.floor((box.w - fw) / 2), y: box.y + Math.floor((box.h - fh) / 2), w: fw, h: fh }
 }
 
 // ---- preparing a sheet -------------------------------------------------------------------------------------------
@@ -549,8 +503,8 @@ function prepare(sheet: PrintedSheet, fonts: FontSet, styles: Styles, context: O
       if (!Number.isInteger(o.anchor.row) || !Number.isInteger(o.anchor.col) || o.anchor.row < 0 || o.anchor.col < 0) continue
       const rect: Rect = { x: cols.offset(Math.min(o.anchor.col, MAX_COLS - 1)), y: rows.offset(Math.min(o.anchor.row, MAX_ROWS - 1)), w: px(o.w), h: px(o.h) }
       if (rect.w <= 0 || rect.h <= 0) continue
-      const item = drawObject(asDrawn(o), rect, context)
-      if (item) objects.push({ rect, item })
+      const item = drawObject(o, rect, context)
+      if (item) objects.push({ rect, bounds: turnedBounds(rect, o.rotation), item })
     }
   }
 
@@ -583,9 +537,9 @@ function usedRange(p: Prepared, fonts: FontSet, styles: Styles): CellArea | null
     if (c.row > maxRow) maxRow = c.row
     if (c.col > maxCol) maxCol = c.col
   }
-  for (const o of p.objects) {
-    maxRow = Math.max(maxRow, p.rows.indexAt(o.rect.y + o.rect.h - 1))
-    maxCol = Math.max(maxCol, p.cols.indexAt(o.rect.x + o.rect.w - 1))
+  for (const { bounds: b } of p.objects) {
+    maxRow = Math.max(maxRow, p.rows.indexAt(b.y + b.h - 1))
+    maxCol = Math.max(maxCol, p.cols.indexAt(b.x + b.w - 1))
   }
   if (maxRow < 0 || maxCol < 0) return null
   // text that runs on beyond the last column: only the last cell with text of a row can
@@ -615,7 +569,7 @@ function planSheet(p: Prepared, geometry: PageGeometry, box: Rect, footer: boole
   const print = p.sheet.print
   const area = p.area
   if (!area) {
-    notes.push({ kind: 'sheet', reason: `“${p.sheet.name}” has nothing to print` })
+    notes.push({ kind: 'sheet', reason: '“{sheet}” has nothing to print', values: { sheet: p.sheet.name } })
     return { prepared: p, geometry, box, scale: ONE, pages: [], footer }
   }
   const hx = print.headings ? ROW_HEADING_W : 0
@@ -639,7 +593,7 @@ function planSheet(p: Prepared, geometry: PageGeometry, box: Rect, footer: boole
   let truncated_ = truncated
   if (print.order === 'down-then-across') for (const cols of colChunks) for (const rows of rowChunks) add(rows, cols)
   else for (const rows of rowChunks) for (const cols of colChunks) add(rows, cols)
-  if (truncated_) notes.push({ kind: 'sheet', reason: `“${p.sheet.name}” makes more than ${MAX_PAGES} pages; the rest is not printed` })
+  if (truncated_) notes.push({ kind: 'sheet', reason: '“{sheet}” makes more than {pages} pages; the rest is not printed', values: { sheet: p.sheet.name, pages: MAX_PAGES } })
 
   const pages = print.skipEmpty ? pairs.filter((q) => hasInk(p, q)) : pairs
   return { prepared: p, geometry, box, scale, pages, footer }
@@ -651,7 +605,7 @@ function scaleOf(sheet: PrintedSheet, scale: SheetScale, box: Rect, totalW: numb
   if (totalW > 0) s = Math.min(s, Math.floor((box.w * ONE) / totalW))
   if (scale.kind === 'fit-page' && totalH > 0) s = Math.min(s, Math.floor((box.h * ONE) / totalH))
   if (s < MIN_SCALE) {
-    notes.push({ kind: 'sheet', reason: `“${sheet.name}” would need less than 10 % to fit the page, so it is printed at 10 % and cut into pages` })
+    notes.push({ kind: 'sheet', reason: '“{sheet}” would need less than 10 % to fit the page, so it is printed at 10 % and cut into pages', values: { sheet: sheet.name } })
     return MIN_SCALE
   }
   return s
@@ -669,7 +623,7 @@ function hasInk(p: Prepared, page: PlannedPage): boolean {
   const x1 = p.cols.offset(page.cols.to + 1)
   const y0 = p.rows.offset(page.rows.from)
   const y1 = p.rows.offset(page.rows.to + 1)
-  return p.objects.some((o) => o.rect.x < x1 && o.rect.x + o.rect.w > x0 && o.rect.y < y1 && o.rect.y + o.rect.h > y0)
+  return p.objects.some(({ bounds: b }) => b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0)
 }
 
 // ---- drawing -----------------------------------------------------------------------------------------------------
@@ -748,7 +702,8 @@ function drawSheetPage(plan: SheetPlan, page: PlannedPage, draw: Drawing): Displ
   const main = { rows: rowBands.main, cols: colBands.main }
   const mainAbs: Rect = { x: p.cols.offset(main.cols.from), y: p.rows.offset(main.rows.from), w: p.cols.span(main.cols.from, main.cols.to), h: p.rows.span(main.rows.from, main.rows.to) }
   for (const o of p.objects) {
-    if (o.rect.x >= mainAbs.x + mainAbs.w || o.rect.x + o.rect.w <= mainAbs.x || o.rect.y >= mainAbs.y + mainAbs.h || o.rect.y + o.rect.h <= mainAbs.y) continue
+    const b = o.bounds
+    if (b.x >= mainAbs.x + mainAbs.w || b.x + b.w <= mainAbs.x || b.y >= mainAbs.y + mainAbs.h || b.y + b.h <= mainAbs.y) continue
     items.push({
       kind: 'group',
       clip: null,

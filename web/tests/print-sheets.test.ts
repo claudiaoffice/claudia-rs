@@ -2,7 +2,7 @@
 // the layout library reads it, and the print source that lets the one preview print a sheet like a text or a deck.
 import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import { ProtocolError, type Welcome } from '~/lib/protocol'
 import { Session } from '~/lib/session'
 import { STYLE_MODEL } from './style-model.fixture'
 import { DEFAULT_PAGE } from '~/lib/print/setup'
@@ -21,6 +21,7 @@ import { chartSizes, loadForPrint, printedIds, sheetDocument, type SheetRequest 
 import { svgOfDataUrl } from '~/lib/print/chart-picture'
 import { sheetSource, type PrintPages } from '~/lib/print/source'
 import type { PrintAssets } from '~/lib/print/assets'
+import { FakeServer } from './support/fake-server'
 
 const layoutCalls = vi.hoisted(() => ({ sheets: [] as unknown[] }))
 vi.mock('@claudia/layout', async (original) => {
@@ -53,33 +54,6 @@ const WELCOME: Welcome = {
   returned: null,
 }
 
-class FakeLink implements LinkLike {
-  calls: { method: string; params: any }[] = []
-  handlers: Record<string, (params: any) => any> = {}
-  events: EventHandler[] = []
-  welcome = WELCOME
-  async connect() {
-    return this.welcome
-  }
-  async request(method: string, params: any = {}) {
-    this.calls.push({ method, params })
-    const handler = this.handlers[method]
-    if (!handler) throw new ProtocolError('unknown_method', method)
-    return handler(params)
-  }
-  onEvent(h: EventHandler) {
-    this.events.push(h)
-  }
-  onClose(_h: CloseHandler) {}
-  close() {}
-  push(name: string, data: any) {
-    for (const h of this.events) h(name, data)
-  }
-  last(method: string) {
-    return this.calls.filter((c) => c.method === method).at(-1)?.params
-  }
-}
-
 const PAGE = { paper: 'a4', width: 595276, height: 841890, orientation: 'portrait', margins: [70866, 70866, 70866, 70866], page_numbers: false }
 const LANDSCAPE: SheetPrintData = { ...DEFAULT_SHEET_PRINT_DATA, orientation: 'landscape' }
 const style = (id: string, css: Record<string, string>, extra: object = {}) => ({ id, name: id, purpose: '', based_on: null, css, computed: css, resolved: css, to_name: false, kind: 'paragraph', ...extra })
@@ -100,7 +74,7 @@ const RANGES = [
   { slot: 'box', layer: 'row', area: [0, 0, 0, 16383], style: 'head-box' },
 ]
 
-function server(link: FakeLink, extra: Record<string, (p: any) => any> = {}) {
+function server(link: FakeServer, extra: Record<string, (p: any) => any> = {}) {
   link.handlers = {
     sheets: () => [{ id: 's1', name: 'Budget', rows: 2, cols: 3 }, { id: 's2', name: 'Plan', rows: 0, cols: 0 }],
     images: () => [{ id: 'pic', format: 'gif', width: 20, height: 10, animated: false, data: 'AA==', first_frame: null }],
@@ -111,9 +85,8 @@ function server(link: FakeLink, extra: Record<string, (p: any) => any> = {}) {
     ],
     style_model: () => ({ ...STYLE_MODEL, facets: { box: ['background', 'border', 'padding'], text: ['font-family', 'font-size', 'font-weight', 'color'] } }),
     palette: () => ({ type: 'palette', roles: [], readings: [] }),
-    objects: (p: any) => ({ revision: 'main:3', sheet: p.sheet, objects: p.sheet === 's1' ? [OBJECT('o1'), OBJECT('o2', { kind: 'diagram', ref: 'd1', w: 300, h: 200 })] : [] }),
-    diagrams: () => [{ id: 'd1', format: 1, kind: 'bar' }],
-    charts: () => [{ id: 'c1', name: 'Rent chart', spec_id: 'd1' }],
+    objects: (p: any) => ({ revision: 'main:3', sheet: p.sheet, objects: p.sheet === 's1' ? [OBJECT('o2', { kind: 'chart', ref: 'd1', w: 300, h: 200 }), OBJECT('o1')] : [] }), // front first (D1740)
+    charts: () => [{ id: 'd1', format: 2, title: '', legend: true, subplots: [] }],
     names: () => ({ revision: 'main:3', names: [{ name: 'Rents', scope: null, kind: 'range', purpose: 'input', column_purposes: [], sheet: 's1', sheet_name: 'Budget', region: { sheet: 's1', row0: 1, col0: 1, row1: 1, col1: 1 } }] }),
     random_state: () => ({ seed: 0, draw: 0 }),
     number_formats: () => FORMATS,
@@ -123,7 +96,7 @@ function server(link: FakeLink, extra: Record<string, (p: any) => any> = {}) {
     cells: (p: any) => ({ revision: 'main:3', cells: p.sheet === 's1' ? Object.values(CELLS).filter(([r, c]) => r >= p.row0 && r <= p.row1 && c >= p.col0 && c <= p.col1) : [] }),
     sizes: () => ({ revision: 'main:3', rows: [[0, 40]], cols: [[0, 150]] }),
     cell_styles: () => ({ revision: 'main:3', ranges: RANGES }),
-    print_setup: () => ({ revision: 'main:3', page: PAGE, sheets: { s1: LANDSCAPE, s2: DEFAULT_SHEET_PRINT_DATA, c1: { ...DEFAULT_SHEET_PRINT_DATA, orientation: 'landscape' } } }),
+    print_setup: () => ({ revision: 'main:3', page: PAGE, sheets: { s1: LANDSCAPE, s2: DEFAULT_SHEET_PRINT_DATA } }),
     language: () => ({ language: 'de' }),
     set_print_page: () => ({ revision: 'main:4' }),
     set_sheet_print: () => ({ revision: 'main:4' }),
@@ -133,14 +106,14 @@ function server(link: FakeLink, extra: Record<string, (p: any) => any> = {}) {
 }
 
 async function opened(extra: Record<string, (p: any) => any> = {}) {
-  const link = new FakeLink()
+  const link = new FakeServer('computes', { welcome: WELCOME })
   server(link, extra)
   const session = new Session(() => link, { retryDelays: [0], storage: { getItem: () => null, setItem: () => {} } })
   await session.open()
   return { link, session }
 }
 
-const shown = (id = 's1', kind: 'sheet' | 'slide' | 'chart' = 'sheet') => ({ kind, id })
+const shown = (id = 's1', kind: 'sheet' | 'slide' = 'sheet') => ({ kind, id })
 const ask = (contents: SheetRequest['contents'], at = shown(), selection: SheetRequest['selection'] = null): SheetRequest => ({ contents, shown: at, selection })
 
 // ------------------------------------------------------------------------------ the session
@@ -218,12 +191,34 @@ describe('the choices of the bar', () => {
 
 // ------------------------------------------------------------------------------ the workbook for the layout library
 describe('the workbook as the layout library reads it', () => {
-  it('prints the sheet that is shown, or the selection of it, or every sheet and chart tab in tab order', async () => {
+  it('prints the sheet that is shown, or the selection of it, or every sheet in tab order', async () => {
     const { session } = await opened()
     expect(printedIds(session, ask('sheet'))).toEqual([shown()])
-    expect(printedIds(session, ask('sheet', shown('c1', 'chart')))).toEqual([shown('c1', 'chart')])
+    expect(printedIds(session, ask('sheet', shown('s2')))).toEqual([shown('s2')])
     expect(printedIds(session, ask('sheet', shown('gone')))).toEqual([])
-    expect(printedIds(session, ask('workbook'))).toEqual([shown('s1'), shown('s2'), shown('c1', 'chart')])
+    expect(printedIds(session, ask('workbook'))).toEqual([shown('s1'), shown('s2')])
+  })
+
+  it('[must not break: CODE-144] prints what was typed since the sheet was loaded, also outside what the sheet held then', async () => {
+    // The key risk of CODE-144: cells typed into a new sheet (which held nothing when it was loaded) do not print.
+    const { session, link } = await opened()
+    link.push('cells', { sheet: 's2', positions: [[2, 1]], cells: [[2, 1, { t: 'text', v: 'Typed' }]] })
+    const doc = sheetDocument(session, ask('sheet', shown('s2')))
+    expect(JSON.stringify(doc.sheets[0])).toContain('Typed')
+    // a cell taken away does not make the sheet smaller here: the next load of the sheets says how big it is
+    link.push('cells', { sheet: 's2', positions: [[2, 1]], cells: [[2, 1, null]] })
+    expect(session.state.sheets.find((x) => x.id === 's2')).toMatchObject({ rows: 3, cols: 2 })
+  })
+
+  it('prints a sheet to its new size when rows or columns are put into what it holds (CODE-144)', async () => {
+    const { session, link } = await opened()
+    const size = () => session.state.sheets.find((x) => x.id === 's1')
+    link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 0, count: 2 })
+    link.push('structure', { sheet: 's1', axis: 'col', insert: true, at: 1, count: 1 })
+    expect(size()).toMatchObject({ rows: 4, cols: 4 })
+    // put after the last row or column, nothing moves out: the size stays
+    link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 4, count: 3 })
+    expect(size()).toMatchObject({ rows: 4, cols: 4 })
   })
 
   it('shows cells the way the grid does: through their number formats, aligned, in the colour the format asks for', async () => {
@@ -271,9 +266,10 @@ describe('the workbook as the layout library reads it', () => {
     expect(sheet.rowHeights).toEqual([[0, 40]])
     expect(sheet.print.orientation).toBe('landscape')
     expect(sheet.area).toBeNull()
-    expect(sheet.objects.map((o) => [o.id, o.kind, o.image, o.anchor])).toEqual([
+    // as the server sent them, pinned to their cell: the layout reads what each points at (D1701)
+    expect(sheet.objects.map((o) => [o.id, o.kind, o.ref, o.anchor])).toEqual([
       ['o1', 'image', 'pic', { kind: 'cell', row: 2, col: 1 }],
-      ['o2', 'diagram', 'chart:d1', { kind: 'cell', row: 2, col: 1 }],
+      ['o2', 'chart', 'd1', { kind: 'cell', row: 2, col: 1 }],
     ])
     expect(doc.images.find((i) => i.id === 'chart:d1')).toEqual({ id: 'chart:d1', format: 'svg', svg: '<svg/>' })
     expect(doc.images.find((i) => i.id === 'pic')).toEqual({ id: 'pic', format: 'gif' })
@@ -281,25 +277,21 @@ describe('the workbook as the layout library reads it', () => {
     expect(doc.language).toBe('de')
   })
 
-  it('leaves a chart that has no picture without an image, so the layout library can say so', async () => {
+  it('gives no picture for a chart none was made of, so the layout library can say so', async () => {
     const { session } = await opened()
     const doc = sheetDocument(session, ask('workbook'))
-    const sheet = doc.sheets[0]!
-    if (sheet.kind !== 'sheet') throw new Error('a sheet')
-    expect(sheet.objects.find((o) => o.id === 'o2')!.image).toBeNull()
-    expect(doc.sheets[2]).toMatchObject({ kind: 'chart', id: 'c1', name: 'Rent chart', image: null, orientation: 'landscape' })
+    expect(doc.images.map((i) => i.id)).not.toContain('chart:d1')
   })
 
-  it('prints a chart tab as one page of its own, and the picture of it when there is one', async () => {
+  it('gives the containers with the picture last drawn of each, so a container prints (CODE-117, D1701)', async () => {
     const { session } = await opened()
-    const doc = sheetDocument(session, ask('sheet', shown('c1', 'chart')), new Map([['d1', '<svg/>']]))
-    expect(doc.sheets).toEqual([{ kind: 'chart', id: 'c1', name: 'Rent chart', image: 'chart:d1', w: 640, h: 400, orientation: 'landscape' }])
+    session.state.containers = { c1: { format: 1, id: 'c1', type: 'latex', source: 'x^2', params: {}, image: 'pic', renderer: 'xelatex' } }
+    expect(sheetDocument(session, ask('sheet')).containers).toEqual([{ id: 'c1', image: 'pic' }])
   })
 
   it('knows which charts it needs and how big to draw them', async () => {
     const { session } = await opened()
     expect(chartSizes(session, ask('sheet'))).toEqual(new Map([['d1', [300, 200]]]))
-    expect(chartSizes(session, ask('sheet', shown('c1', 'chart')))).toEqual(new Map([['d1', [640, 400]]]))
     expect(chartSizes(session, ask('sheet', shown('s2')))).toEqual(new Map())
   })
 
@@ -312,7 +304,7 @@ describe('the workbook as the layout library reads it', () => {
     expect(sheet.area).toEqual({ row0: 0, col0: 0, row1: 1, col1: 2 })
     // …but a workbook is printed whole even if a selection is held
     const whole = sheetDocument(session, ask('workbook', shown(), [1, 2, 0, 0]))
-    expect(whole.sheets.map((s) => (s.kind === 'sheet' ? s.area : 'chart'))).toEqual([null, null, 'chart'])
+    expect(whole.sheets.map((s) => (s.kind === 'sheet' ? s.area : 'slide'))).toEqual([null, null])
   })
 
   it('tints cells by purpose only where the sheet asks for it (D1005)', async () => {
@@ -349,7 +341,15 @@ describe('the print source of a workbook', () => {
     const source = sheetSource(session, { shown: () => at.shown, selection: () => at.selection, charts })
     return { session, link, source, charts }
   }
-  const assets = { ensure: vi.fn(async () => {}), fonts: {}, resolver: {}, hyphenator: vi.fn() } as unknown as PrintAssets
+  const assets = {
+    ensure: vi.fn(async () => {}),
+    fonts: {},
+    resolver: {},
+    hyphenator: vi.fn(),
+    withDocument() {
+      return this // a session outside a browser draws with no fonts of its own
+    },
+  } as unknown as PrintAssets
 
   it('prints on the workbook\'s page and says "the sheets" when the person goes back', async () => {
     const { source } = await make()
@@ -383,9 +383,9 @@ describe('the print source of a workbook', () => {
     expect(source.scale!.value()).toBe('fit-width')
     source.scale!.set('percent-80')
     expect(link.last('set_sheet_print')).toMatchObject({ sheet: 's1', setup: { scale: { kind: 'percent', percent: 80 }, orientation: 'landscape' } })
-    at.shown = shown('c1', 'chart')
+    at.shown = shown('s2')
     source.orientation!.set('portrait')
-    expect(link.last('set_sheet_print').sheet).toBe('c1')
+    expect(link.last('set_sheet_print').sheet).toBe('s2')
   })
 
   it('offers the selection only when more than a cell is selected, and a scale only for what has one', async () => {
@@ -399,9 +399,9 @@ describe('the print source of a workbook', () => {
     at.selection = [1, 1, 1, 1]
     expect(contents.enabled!('selection')).toBe(false)
     expect(contents.enabled!('workbook')).toBe(true)
-    at.shown = shown('c1', 'chart')
+    at.shown = shown('p1', 'slide')
     at.selection = [0, 0, 3, 3]
-    expect(contents.enabled!('selection')).toBe(false) // a chart tab has no cells to select
+    expect(contents.enabled!('selection')).toBe(false) // a slide has no cells to select
     expect(source.scale!.enabled!('fit-width')).toBe(false) // …and no scale: it fills the page (D1008)
     contents.set('workbook')
     expect(source.scale!.enabled!('fit-width')).toBe(true)
@@ -413,12 +413,12 @@ describe('the print source of a workbook', () => {
     source.contents!.set('workbook')
     const pages: PrintPages = await source.layOut(assets)
     const [doc] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
-    expect(doc.sheets.map((s) => s.id)).toEqual(['s1', 's2', 'c1'])
-    expect(charts).toHaveBeenCalledTimes(1) // one definition, the floating chart and the tab share its picture
+    expect(doc.sheets.map((s) => s.id)).toEqual(['s1', 's2'])
+    expect(charts).toHaveBeenCalledTimes(1)
     expect(charts).toHaveBeenCalledWith('d1', 300, 200)
     expect(doc.images.some((i) => i.id === 'chart:d1')).toBe(true)
-    expect(pages.printed).toEqual({ sheets: 3, slides: 0, name: 'Budget', orientation: null })
-    expect(source.status(pages, PAGE as any)).toBe('1 page · 3 sheets · A4')
+    expect(pages.printed).toEqual({ sheets: 2, slides: 0, name: 'Budget', orientation: null })
+    expect(source.status(pages, PAGE as any)).toBe('1 page · 2 sheets · A4')
     source.contents!.set('sheet')
     const one = await source.layOut(assets)
     expect(one.printed).toEqual({ sheets: 1, slides: 0, name: 'Budget', orientation: 'landscape' })
@@ -441,6 +441,28 @@ describe('the print source of a workbook', () => {
     expect(doc.images.some((i) => i.id === 'chart:d1')).toBe(false)
   })
 
+  it('[must not break: UX-103] frozen when the preview opens: the cells as they were, her own orientation, no new chart picture (D1761)', async () => {
+    const { source, session, charts } = await make()
+    source.freeze()
+    layoutCalls.sheets.length = 0
+    await source.layOut(assets)
+    const [opened] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
+    session.state.sheets[0]!.name = 'Renamed by Ben'
+    session.state.revision = 'main:9'
+    session.state.entries.push({ revision: 'main:9', author: 'ben' } as never)
+    expect(source.moved()).toBe(true)
+    source.orientation!.set('portrait')
+    expect(source.orientation!.value()).toBe('portrait')
+    layoutCalls.sheets.length = 0
+    await source.layOut(assets)
+    const [doc] = layoutCalls.sheets[0] as [import('@claudia/layout').SheetDocument]
+    const sheet = doc.sheets[0] as { name: string; print: { orientation: string } }
+    expect(sheet.name).toBe('Budget')
+    expect((doc.sheets[0] as { cells: unknown }).cells).toEqual((opened.sheets[0] as { cells: unknown }).cells)
+    expect(sheet.print.orientation).toBe('portrait')
+    expect(charts).toHaveBeenCalledTimes(1)
+  })
+
   it('tells the preview what to watch: the choices and the revision, never every cell', async () => {
     const { source, session } = await make()
     const before = JSON.stringify(source.watched())
@@ -460,13 +482,13 @@ describe('a slide among the sheets', () => {
       { kind: 'slide', id: 'p1', name: 'Sales chart' },
       { kind: 'sheet', id: 's2', name: 'Plan' },
     ],
-    slide: () => ({ revision: 'main:3', slide: 'p1', objects: [ON_SLIDE('o9'), ON_SLIDE('o8', { kind: 'diagram', ref: 'd1', w: 800, h: 450 })] }),
+    slide: () => ({ revision: 'main:3', slide: 'p1', objects: [ON_SLIDE('o8', { kind: 'chart', ref: 'd1', w: 800, h: 450 }), ON_SLIDE('o9')] }), // front first (D1740)
   }
 
   it('prints the slide that is shown, and in the whole workbook between the sheets as the tabs have it', async () => {
     const { session } = await opened(withSlide)
     expect(printedIds(session, ask('sheet', shown('p1', 'slide')))).toEqual([shown('p1', 'slide')])
-    expect(printedIds(session, ask('workbook'))).toEqual([shown('s1'), shown('p1', 'slide'), shown('s2'), shown('c1', 'chart')])
+    expect(printedIds(session, ask('workbook'))).toEqual([shown('s1'), shown('p1', 'slide'), shown('s2')])
   })
 
   it('gives the layout library the slide with its objects, its chart as the picture made of it', async () => {
@@ -478,7 +500,8 @@ describe('a slide among the sheets', () => {
     const slide = doc.sheets[0]!
     expect(slide).toMatchObject({ kind: 'slide', id: 'p1', name: 'Sales chart' })
     if (slide.kind !== 'slide') return
-    expect(slide.objects.map((o) => [o.id, o.image])).toEqual([['o9', 'pic'], ['o8', 'chart:d1']])
+    expect(slide.objects.map((o) => [o.id, o.ref])).toEqual([['o9', 'pic'], ['o8', 'd1']])
+    expect(doc.images.map((i) => i.id)).toContain('chart:d1')
   })
 
   it('offers "This slide" while a slide is shown, and no selection (UX-73)', async () => {

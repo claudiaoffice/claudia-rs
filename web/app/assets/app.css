@@ -55,7 +55,7 @@ button {
   border-color: var(--iris);
 }
 /* Reserved for the server settings pages' one or two expensive-to-get-wrong actions (canvas note s4) — never for an
- * ordinary document-level destructive action, which keeps its own `--rose` styling (DeleteDocumentDialog.vue). */
+ * ordinary document-level destructive action, which keeps its own `--rose` styling (DeleteFromListDialog.vue). */
 .btn.danger {
   background: var(--danger);
   border-color: var(--danger);
@@ -111,14 +111,20 @@ button {
   border: 0;
 }
 
-/* The thing a tag in the chat just took the view to (E5.20): an outline and a tint, so it is not only a colour. */
+/* A status region that says nothing yet (UX-90): it stays on the page, so a screen reader hears what comes into it, but
+   takes no room, not even a gap in a flex or grid layout. Not display: none, which would take it off the page. */
+[role="status"]:empty {
+  position: absolute;
+}
+
+/* The thing a reference in the chat just took the view to (E5.20): an outline and a tint, so it is not only a colour. */
 .pointed {
   outline: 3px solid var(--apricot);
   outline-offset: 3px;
   background-color: color-mix(in srgb, var(--apricot) 18%, transparent);
 }
 
-/* While the chat box has the caret, a click on a thing writes a tag for it (E5.20): the things say so under the pointer,
+/* While the chat box has the caret, a click on a thing writes a reference to it (E5.20): the things say so under the pointer,
  * with a dashed outline and another cursor, so it is not only a colour. */
 .picking [data-thing]:hover {
   outline: 2px dashed var(--iris);

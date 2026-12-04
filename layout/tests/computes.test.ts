@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
-  type PrintedChart,
   type PrintedSlide,
   type PrintedSheet,
   type SheetCell,
@@ -18,6 +17,7 @@ import { type DisplayItem, type DisplayPage, type GlyphRun, type GroupItem, type
 import type { FontSet } from '../src/fonts/fontset'
 import type { FontResolver } from '../src/fonts/resolve'
 import { writePdf } from '../src/pdf/writer'
+import { turnedBounds } from '../src/display/turning'
 import { sha256 } from './helpers'
 import { readPdf } from './pdf'
 import { world } from './world'
@@ -49,7 +49,7 @@ const sheet = (cells: SheetCell[], print: Partial<SheetPrint> = {}, extra: Parti
   print: { ...DEFAULT_SHEET_PRINT, ...print },
   ...extra,
 })
-const book = (sheets: (PrintedSheet | PrintedChart | PrintedSlide)[], page: Partial<PageSetupData> = {}, extra: Partial<SheetDocument> = {}): SheetDocument => ({
+const book = (sheets: (PrintedSheet | PrintedSlide)[], page: Partial<PageSetupData> = {}, extra: Partial<SheetDocument> = {}): SheetDocument => ({
   sheets,
   styles: STYLES,
   page: { ...A4, ...page },
@@ -345,7 +345,7 @@ describe('a sheet on pages', () => {
     it('stops cutting a sheet at 5 000 pages and says so', () => {
       const out = layoutSheet(book([sheet([cell(0, 0, 'x')], at100, { area: { row0: 0, col0: 0, row1: 1_000_000, col1: 0 } })]), fonts, resolver)
       expect(out.list.pages).toHaveLength(1)
-      expect(out.notes.some((n) => n.kind === 'sheet' && /5000/.test(n.reason ?? ''))).toBe(true)
+      expect(out.notes.some((n) => n.kind === 'sheet' && n.values?.pages === 5000)).toBe(true)
     })
   })
 
@@ -361,7 +361,7 @@ describe('a sheet on pages', () => {
       expect(runs(out.list.pages[0]!.items).find((r) => r.text === 'r3c4')!.x).toBe(3000)
     })
     it('covers pictures and charts when it takes the used range', () => {
-      const picture = { id: 'p1', kind: 'image' as const, w: 96 * 5, h: 52, style: 'cell-text', paragraph: null, shape: null, image: 'i1', rotation: 0, anchor: { kind: 'cell' as const, row: 4, col: 3 } }
+      const picture = { id: 'p1', kind: 'image' as const, w: 96 * 5, h: 52, style: 'cell-text', paragraph: null, ref: 'i1', rotation: 0, anchor: { kind: 'cell' as const, row: 4, col: 3 } }
       const out = layoutSheet(book([sheet([cell(0, 0, 'x')], {}, { objects: [picture] })], {}, { images: [{ id: 'i1', format: 'svg', svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#3d5a80"/></svg>' }] }), fonts, resolver)
       // 5 columns wide from D, 2 rows tall from row 5
       expect(m(out)[0]).toMatchObject({ rows: [0, 5], cols: [0, 7] })
@@ -370,9 +370,47 @@ describe('a sheet on pages', () => {
 
   describe('pictures and charts on a sheet', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#3d5a80"/></svg>'
-    const picture = (row: number, col: number, w = 192, h = 130) => ({ id: 'p1', kind: 'image' as const, w, h, style: 'cell-text', paragraph: null, shape: null, image: 'i1', rotation: 0, anchor: { kind: 'cell' as const, row, col } })
+    const picture = (row: number, col: number, w = 192, h = 130) => ({ id: 'p1', kind: 'image' as const, w, h, style: 'cell-text', paragraph: null, ref: 'i1', rotation: 0, anchor: { kind: 'cell' as const, row, col } })
     const circles = (page: DisplayPage) => paths(page.items).filter((p) => p.fill && !('kind' in p.fill) && p.fill.b === 0x80)
     const at100 = { scale: { kind: 'percent', percent: 100 } } as const
+
+    describe('turned (CODE-118, D1706)', () => {
+      const turned = (row: number, col: number, w: number, h: number, rotation: number) => ({ ...picture(row, col, w, h), rotation })
+      /** The part of the sheet a page shows the picture in (the clip of the group round it), and the box that holds it. */
+      const shown = (page: DisplayPage) => {
+        const outer = page.items.flatMap((i) => (i.kind === 'group' ? i.items : [])).find((i): i is GroupItem => i.kind === 'group' && !!i.clipPath && i.items.some((o) => o.kind === 'group' && o.rotation !== 0))
+        if (!outer) return null
+        const xs = outer.clipPath!.ops.flatMap((o) => (o[0] === 'Z' ? [] : [o[1]]))
+        const ys = outer.clipPath!.ops.flatMap((o) => (o[0] === 'Z' ? [] : [o[2]]))
+        const object = outer.items[0] as GroupItem
+        return { part: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }, box: turnedBounds(object.clip!, object.rotation) }
+      }
+      for (const rotation of [30, 90]) {
+        it(`prints a picture turned by ${rotation}° whole, none of its corners cut off`, () => {
+          const out = layoutSheet(book([sheet([cell(0, 0, 'x')], {}, { objects: [turned(4, 1, 200, 100, rotation)] })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
+          const { part, box } = shown(out.list.pages[0]!)!
+          expect(box.y + box.h).toBeLessThanOrEqual(part.y + part.h)
+          expect(box.x + box.w).toBeLessThanOrEqual(part.x + part.w)
+          // the printed part reaches the row the box ends in: 200 × 100 from B5 (104 px down) turned holds 154 px ± its half height
+          const lastRow = Math.floor((154 + (rotation === 90 ? 100 : 94)) / 26)
+          expect(m(out)[0]!.rows).toEqual([0, lastRow])
+        })
+      }
+      it('shows on each page its part of a turned picture a page ends in', () => {
+        // 39 rows of 26 px to a page at 100 %; a picture on row 40 (the second page) turned upright from 192 × 60
+        // reaches 66 px above its frame, up to row 37 (the first page)
+        const both = layoutSheet(book([sheet(table(40, 2), at100, { objects: [turned(39, 0, 192, 60, 90)] })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
+        expect(both.list.pages.filter((p) => circles(p).length > 0)).toHaveLength(2)
+        const upright = layoutSheet(book([sheet(table(40, 2), at100, { objects: [turned(39, 0, 192, 60, 0)] })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
+        expect(upright.list.pages.filter((p) => circles(p).length > 0)).toHaveLength(1)
+      })
+      it('cuts a box that reaches above row 1 at the sheet’s edge, without a note (owner, 2026-11-30)', () => {
+        const out = layoutSheet(book([sheet([cell(0, 0, 'x')], {}, { objects: [turned(0, 0, 192, 60, 90)] })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
+        expect(out.notes).toEqual([])
+        expect(m(out)[0]!.rows![0]).toBe(0)
+        expect(circles(out.list.pages[0]!)).toHaveLength(1)
+      })
+    })
 
     it('draws a picture where it sits, over the cells', () => {
       const out = layoutSheet(book([sheet(table(3, 3), {}, { objects: [picture(1, 1)] })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
@@ -390,47 +428,17 @@ describe('a sheet on pages', () => {
       expect(circles(out.list.pages[0]!)).toHaveLength(0)
     })
     it('draws a chart from the picture the client made of it, and says when it has none', () => {
-      const chart = { ...picture(1, 1), kind: 'diagram' as const }
-      const drawn = layoutSheet(book([sheet(table(3, 3), {}, { objects: [chart] })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
+      const chart = { ...picture(1, 1), kind: 'chart' as const, ref: 'spec1' }
+      const drawn = layoutSheet(book([sheet(table(3, 3), {}, { objects: [chart] })], {}, { images: [{ id: 'chart:spec1', format: 'svg', svg }] }), fonts, resolver)
       expect(circles(drawn.list.pages[0]!)).toHaveLength(1)
-      const missing = layoutSheet(book([sheet(table(3, 3), {}, { objects: [{ ...chart, image: null }] })]), fonts, resolver)
+      const missing = layoutSheet(book([sheet(table(3, 3), {}, { objects: [chart] })]), fonts, resolver)
       expect(missing.notes).toEqual([{ kind: 'object', object: 'p1', reason: 'the chart has no picture to print' }])
-    })
-  })
-
-  describe('a chart tab', () => {
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="400" height="200" fill="#3d5a80"/></svg>'
-    const tab = (extra: Partial<PrintedChart> = {}): PrintedChart => ({ kind: 'chart', id: 'c1', name: 'Plan', image: 'i1', w: 800, h: 400, orientation: 'landscape', ...extra })
-    it('prints as one page, the picture as large as the content box takes, centred, its shape kept', () => {
-      const out = layoutSheet(book([tab()], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
-      expect(out.list.pages).toHaveLength(1)
-      expect(m(out)).toEqual([{ sheet: 'c1', kind: 'chart', rows: null, cols: null, scale: 1_000_000 }])
-      const page = out.list.pages[0]!
-      const rect = paths(page.items).find((p) => p.fill && !('kind' in p.fill) && p.fill.b === 0x80)!
-      const xs = rect.ops.flatMap((o) => (o[0] === 'Z' ? [] : [o[1]]))
-      const ys = rect.ops.flatMap((o) => (o[0] === 'Z' ? [] : [o[2]]))
-      const w = Math.max(...xs) - Math.min(...xs)
-      const h = Math.max(...ys) - Math.min(...ys)
-      expect(Math.abs(w - 2 * h)).toBeLessThan(10)
-      expect(Math.min(...xs)).toBeGreaterThanOrEqual(36000)
-      // 841890 − 72000 wide, so it is the width that limits it
-      expect(w).toBeGreaterThan(769890 - 100)
-      expect(Math.abs(Math.min(...xs) + w / 2 - page.width / 2)).toBeLessThan(10)
-    })
-    it('carries the name and number in its footer like any sheet', () => {
-      const out = layoutSheet(book([tab()], { page_numbers: true }, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
-      expect(said(out.list.pages[0]!)).toBe('Plan 1 / 1')
-    })
-    it('says so when it has no picture', () => {
-      const out = layoutSheet(book([tab({ image: null })]), fonts, resolver)
-      expect(out.notes).toEqual([{ kind: 'object', object: 'c1', reason: 'the chart has no picture to print' }])
-      expect(out.list.pages).toHaveLength(1)
     })
   })
 
   describe('a slide among the sheets (E6.31, D1473)', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="400" height="200" fill="#3d5a80"/></svg>'
-    const onSlide = (x: number, y: number, w: number, h: number) => ({ id: 'p1', kind: 'image' as const, w, h, style: '', paragraph: null, shape: null, image: 'i1', rotation: 0, anchor: { kind: 'slide' as const, holder: 'd1', x, y } })
+    const onSlide = (x: number, y: number, w: number, h: number) => ({ id: 'p1', kind: 'image' as const, w, h, style: '', paragraph: null, ref: 'i1', rotation: 0, anchor: { kind: 'slide' as const, holder: 'd1', x, y } })
     const slide = (extra: Partial<PrintedSlide> = {}): PrintedSlide => ({ kind: 'slide', id: 'd1', name: 'Sales chart', objects: [onSlide(0, 0, 800, 450)], ...extra })
     it('prints as one landscape page between the sheets, its 16:9 frame as large as the page takes', () => {
       const out = layoutSheet(book([sheet(table(3, 3)), slide(), sheet(table(3, 3), {}, { id: 's2', name: 'Costs' })], {}, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
@@ -447,6 +455,15 @@ describe('a sheet on pages', () => {
     it('carries its name and number in the footer like any sheet', () => {
       const out = layoutSheet(book([sheet(table(3, 3)), slide()], { page_numbers: true }, { images: [{ id: 'i1', format: 'svg', svg }] }), fonts, resolver)
       expect(said(out.list.pages[1]!)).toBe('Sales chart 2 / 2')
+    })
+    it('draws a chart on it as its picture, and says so when it has none (E6.31 step 3)', () => {
+      const chart = { ...onSlide(0, 0, 1600, 900), kind: 'chart' as const, ref: 'spec1' }
+      const drawn = layoutSheet(book([slide({ objects: [chart] })], {}, { images: [{ id: 'chart:spec1', format: 'svg', svg }] }), fonts, resolver)
+      expect(drawn.notes).toEqual([])
+      const group = drawn.list.pages[0]!.items.find((i): i is GroupItem => i.kind === 'group')!
+      expect(paths(group.items).some((p) => p.fill && !('kind' in p.fill) && p.fill.b === 0x80)).toBe(true)
+      const missing = layoutSheet(book([slide({ objects: [chart] })]), fonts, resolver)
+      expect(missing.notes).toEqual([{ kind: 'object', object: 'p1', reason: 'the chart has no picture to print' }])
     })
     it('is a page, even with nothing on it', () => {
       const out = layoutSheet(book([slide({ objects: [] })]), fonts, resolver)

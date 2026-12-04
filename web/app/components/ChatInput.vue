@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// The chat box (E5.20, D551). It holds words and chips: a tag is a chip you cannot enter, delete as a whole and that shows
+// The chat box (E5.20, D551). It holds words and chips: a reference is a chip you cannot enter, delete as a whole and that shows
 // the thing's name as it is now. The message it gives is still the text `[#name](thing:id)`, so everything else (the
-// history, the AI, exports) reads it as before. One line: Enter sends. The rules for the message and the places in it are
+// history, the ai, exports) reads it as before. One line: Enter sends. The rules for the message and the places in it are
 // in `lib/chip-text.ts`; this file only does the DOM.
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MAX_MESSAGE, messageOf, offsetOf, placeOf, type Piece, type Place } from '~/lib/chip-text'
-import { splitTags } from '~/lib/tags'
+import { splitChatReferences } from '~/lib/chat-references'
 
 defineOptions({ inheritAttrs: false })
 const props = defineProps<{
@@ -50,20 +50,20 @@ function render(text: string) {
   const el = root.value
   if (!el) return
   const nodes: Node[] = []
-  for (const segment of splitTags(text)) {
-    if (segment.type === 'tag') nodes.push(chipNode(segment.id, segment.name))
+  for (const segment of splitChatReferences(text)) {
+    if (segment.type === 'reference') nodes.push(chipNode(segment.id, segment.name))
     else if (segment.text) nodes.push(document.createTextNode(segment.text))
   }
   if (nodes.length && nodes[nodes.length - 1] instanceof HTMLElement) nodes.push(document.createTextNode(''))
   el.replaceChildren(...nodes)
-  chips.value = read().flatMap((p) => (p.type === 'tag' ? [{ id: p.id, written: p.name }] : []))
+  chips.value = read().flatMap((p) => (p.type === 'reference' ? [{ id: p.id, written: p.name }] : []))
 }
 
 function read(): Piece[] {
   const out: Piece[] = []
   for (const node of root.value?.childNodes ?? []) {
     if (node.nodeType === Node.TEXT_NODE) out.push({ type: 'text', text: node.nodeValue ?? '' })
-    else if (node instanceof HTMLElement && node.dataset.chip) out.push({ type: 'tag', id: node.dataset.chip, name: node.dataset.written ?? '' })
+    else if (node instanceof HTMLElement && node.dataset.chip) out.push({ type: 'reference', id: node.dataset.chip, name: node.dataset.written ?? '' })
     else out.push({ type: 'text', text: (node.textContent ?? '').replace(/\s+/g, ' ') }) // (a browser's leftovers: <br>, <div>)
   }
   return out
@@ -113,7 +113,7 @@ function onInput() {
     return
   }
   current = text
-  chips.value = read().flatMap((p) => (p.type === 'tag' ? [{ id: p.id, written: p.name }] : []))
+  chips.value = read().flatMap((p) => (p.type === 'reference' ? [{ id: p.id, written: p.name }] : []))
   emit('update:modelValue', text)
   noteCaret()
 }

@@ -2,10 +2,11 @@
 // follows the events that say what the server did, and how typing, Backspace and Delete treat a table: never as text.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STYLE_MODEL } from './style-model.fixture'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import type { Welcome } from '~/lib/protocol'
 import type { Paragraph } from '~/lib/paragraphs'
 import type { ContentsEntry, Toc } from '~/lib/contents'
 import { TextSession } from '~/lib/text-session'
+import { FakeServer } from './support/fake-server'
 
 const WELCOME: Welcome = {
   user: 'ann',
@@ -25,39 +26,13 @@ const WELCOME: Welcome = {
   returned: null,
 }
 
-class FakeLink implements LinkLike {
-  calls: { method: string; params: any }[] = []
-  handlers: Record<string, (params: any) => any> = {}
-  events: EventHandler[] = []
-  async connect() {
-    return WELCOME
-  }
-  async request(method: string, params: any = {}) {
-    this.calls.push({ method, params })
-    const handler = this.handlers[method]
-    if (!handler) throw new ProtocolError('unknown_method', method)
-    return handler(params)
-  }
-  onEvent(h: EventHandler) {
-    this.events.push(h)
-  }
-  onClose(_h: CloseHandler) {}
-  close() {}
-  push(name: string, data: any) {
-    for (const h of this.events) h(name, data)
-  }
-  sent(method: string) {
-    return this.calls.filter((c) => c.method === method).map((c) => c.params)
-  }
-}
-
 const DEFAULT_TOC: Toc = { kind: 'toc', first: 1, last: 3, numbers: true, places: true, leader: 'dots' }
 const plain = (id: string, text: string): Paragraph => ({ id, style: 'body', text, runs: text ? [[text.length, 'ann', null]] : [] })
 const entry = (target: string, text: string, number: string | null = null): ContentsEntry => ({ target, level: 1, number, text, style: 'contents-1', place: null })
 const table = (id: string, entries: ContentsEntry[] = []): Paragraph => ({ ...plain(id, ''), generated: { ...DEFAULT_TOC }, entries })
 
 async function opened(paragraphs: Paragraph[]) {
-  const link = new FakeLink()
+  const link = new FakeServer('composes', { welcome: WELCOME })
   const answer = { revision: 'main:9' }
   link.handlers = {
     paragraphs: () => ({
@@ -67,7 +42,7 @@ async function opened(paragraphs: Paragraph[]) {
       schemes: [],
       paragraphs,
     }),
-    suggestions: () => [],
+    proposals: () => [],
     style_model: () => STYLE_MODEL,
     palette: () => ({ type: 'palette', roles: [], readings: [] }),
     log: () => [],
@@ -203,5 +178,50 @@ describe('references (step H)', () => {
     await vi.runAllTimersAsync()
     expect(session.state.selection).toEqual({ anchor: at(4, 'b2'), focus: at(5, 'b2') })
     expect(link.sent('replace_text')).toEqual([])
+  })
+})
+
+describe('typing while the paragraph after a table of contents is being made (UX-109)', () => {
+  it('writes what was typed from the table in the new paragraph, the first key too', async () => {
+    const { session, link } = await opened([plain('b1', 'Why'), table('toc')])
+    link.handlers.add_paragraph_after = () => ({ revision: 'main:3', paragraph: 'new' })
+    link.handlers.paragraphs = () => ({ revision: 'main:3', styles: [], lists: [], schemes: [], paragraphs: [plain('b1', 'Why'), table('toc'), plain('new', '')] })
+    session.setSelection(at(0, 'toc'))
+    const made = session.addParagraphAfter('toc')
+    session.type('N') // the answer has not come yet
+    await vi.runAllTimersAsync()
+    await made
+    await session.flush()
+    expect(link.sent('replace_text').map((r: any) => [r.paragraph, r.text])).toEqual([['new', 'N']])
+  })
+
+  it('still refuses, in words, typing that ends up in a table', async () => {
+    const { session, link } = await opened([plain('b1', 'Why'), table('toc')])
+    session.setSelection(at(0, 'toc'))
+    session.type('N')
+    await vi.runAllTimersAsync()
+    expect(session.state.notice?.text).toContain('takes no typing')
+    link.handlers.add_paragraph_after = () => { throw new Error('no') }
+    const made = session.addParagraphAfter('toc') // refused: the caret stays in the table
+    session.type('N')
+    await vi.runAllTimersAsync()
+    await made
+    expect(link.sent('replace_text')).toEqual([])
+  })
+
+  it('leaves the caret where it was moved meanwhile, and makes no second paragraph', async () => {
+    const { session, link } = await opened([plain('b1', 'Why'), table('toc')])
+    link.handlers.add_paragraph_after = () => ({ revision: 'main:3', paragraph: 'new' })
+    link.handlers.paragraphs = () => ({ revision: 'main:3', styles: [], lists: [], schemes: [], paragraphs: [plain('b1', 'Why'), table('toc'), plain('new', '')] })
+    session.setSelection(at(0, 'toc'))
+    const first = session.addParagraphAfter('toc')
+    session.setSelection(at(1))
+    await vi.runAllTimersAsync()
+    await first
+    expect(session.state.selection?.focus).toEqual(at(1))
+    void session.addParagraphAfter('toc') // asked for before the page had the first one
+    await vi.runAllTimersAsync()
+    expect(link.sent('add_paragraph_after')).toHaveLength(1)
+    expect(session.state.selection?.focus).toEqual(at(0, 'new'))
   })
 })

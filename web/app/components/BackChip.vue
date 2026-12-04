@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// "Back where I was" (D1312): after a tag in the chat took the view somewhere else, this chip floats over the view and
+// "Back where I was" (D1312): after a reference in the chat took the view somewhere else, this chip floats over the view and
 // takes the person back. It is not part of the chat panel, so it is there with History & Chat folded away. It stays
-// until it is used, the person types or clicks into the text, or the next tag takes its place; Esc lets go of it.
+// until it is used, the person types or clicks into the text, or the next reference takes its place; Esc lets go of it.
 // For a screen reader it is a status region (BITV 4.1.3): it appears without taking the focus, and View ▸ Back where
 // I was (Ctrl+Shift+B) is the keyboard's way to the same.
 import { onBeforeUnmount, onMounted } from 'vue'

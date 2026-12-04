@@ -20,7 +20,7 @@ import { wrapOf } from '~/lib/wrap'
 import { floatStyle, measureFloats, takesRoom, type Hung, type WrapFloat, type WrapPage } from '~/lib/wrap-flow'
 import { pointer } from '~/lib/objects'
 import TableView from './TableView.vue'
-import { endsWithTable, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/table-path'
+import { backPastContents, beforeLast, endOfText, pastContents, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
 
 const { t } = useI18n()
 
@@ -35,7 +35,7 @@ const props = defineProps<{
   turning?: { id: string; turn: number } | null
 }>()
 const emit = defineEmits<{
-  suggestion: [id: string]
+  proposal: [id: string]
   'style-menu': [at: { x: number; y: number }]
   contents: [paragraph: string]
   'reference-menu': [at: { paragraph: string; index: number; x: number; y: number }]
@@ -73,7 +73,7 @@ interface TextSeg {
   text: string
   author: string | null
   via: string | null
-  sug: string | null
+  proposal: string | null
   remark: boolean
   zone: string | null
   zoneOwner: string | null
@@ -109,7 +109,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
     let at = 0
     for (const run of paragraph.runs) cuts.add((at += run[0]))
   }
-  const marks = state.suggestions.filter((s) => s.paragraph === paragraph.id)
+  const marks = state.proposals.filter((s) => s.paragraph === paragraph.id)
   for (const s of marks) {
     cuts.add(clamp(s.start, len))
     cuts.add(clamp(s.end, len))
@@ -162,7 +162,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
     if (to === undefined || to <= from) return
     while (run < paragraph.runs.length && runEnd <= from) runEnd += paragraph.runs[++run]?.[0] ?? Infinity
     const origin = paragraph.runs[run]
-    const sug = marks.find((s) => s.start <= from && s.end >= to && s.end > s.start)
+    const proposal = marks.find((s) => s.start <= from && s.end >= to && s.end > s.start)
     const zone = zones.find((z) => z.start <= from && z.end >= to)
     const hit = hits.find((h) => h.start <= from && h.end >= to && h.end > h.start)
     if (paragraph.text[from] === FIELD_CHAR && to === from + 1) {
@@ -178,8 +178,8 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
       text: paragraph.text.slice(from, to),
       author: origin?.[1] ?? null,
       via: origin?.[2] ?? null,
-      sug: sug?.id ?? null,
-      remark: sug ? sug.replacement === null : false,
+      proposal: proposal?.id ?? null,
+      remark: proposal ? proposal.replacement === null : false,
       zone: zone ? colorOf(state, zone.user) : null,
       zoneOwner: zone?.user ?? null,
       found: hit ? (hit.current ? 'current' : 'match') : null,
@@ -191,7 +191,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
 const hasOverlay = (paragraph: Paragraph) => [state.sending, state.pending].some((u) => u && u.at.paragraph === paragraph.id)
 
 function title(seg: TextSeg): string | undefined {
-  if (seg.via) return t('{author}, from a suggestion of {via}', { author: seg.author ?? t('someone'), via: seg.via })
+  if (seg.via) return t('{author}, from a proposal by {via}', { author: seg.author ?? t('someone'), via: seg.via })
   if (props.authors && seg.author) return t('written by {author}', { author: seg.author })
   return seg.zoneOwner ? t('{author} is writing here', { author: seg.zoneOwner }) : undefined
 }
@@ -220,11 +220,15 @@ function textBefore(el: HTMLElement, node: Node, offset: number): number {
 function posFromDom(node: Node, offset: number): Pos | null {
   const container = root.value
   if (!container || !container.contains(node)) return null
-  if (node === container) {
-    const paragraphs = state.paragraphs
-    if (!paragraphs.length) return null
-    const paragraph = paragraphs[Math.min(offset, paragraphs.length - 1)]!
-    return { paragraph: paragraph.id, offset: offset >= paragraphs.length ? paragraph.text.length : 0 }
+  // a place between the paragraphs: the editor's own, or an empty text between them, where Firefox puts the caret for
+  // Ctrl+Home (UX-91). It is the start of what comes next, or the end of the text.
+  if (node === container || node.parentNode === container && node.nodeType === Node.TEXT_NODE) {
+    const children = [...container.childNodes]
+    const next = children.slice(node === container ? offset : children.indexOf(node as ChildNode))
+      .flatMap((n) => (n instanceof HTMLElement && n.dataset.paragraph !== undefined ? [n.dataset.paragraph] : []))[0]
+    const last = state.paragraphs.at(-1)
+    if (next !== undefined) return { paragraph: next, offset: 0 }
+    return last ? { paragraph: last.id, offset: last.text.length } : null
   }
   const el = (node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement)?.closest<HTMLElement>('[data-paragraph]')
   if (!el?.dataset.paragraph) return null
@@ -244,19 +248,37 @@ function domPoint(pos: Pos, afterOverlay: boolean): [Node, number] | null {
   const atom = el.querySelector<HTMLElement>(`[data-atom][data-off="${pos.offset - 1}"]`)
   if (atom?.parentNode) return [atom.parentNode, [...atom.parentNode.childNodes].indexOf(atom) + 1] // right after a reference
   const segs = [...el.querySelectorAll<HTMLElement>('[data-seg]')]
-  if (!segs.length) return [el, 0]
+  if (!segs.length) {
+    // an empty paragraph: its line is the one of its `<br>`, after the floats of its objects (D1783)
+    const br = el.querySelector(':scope > br')
+    return [el, br ? [...el.childNodes].indexOf(br) : 0]
+  }
   const found = segs.find((s) => pos.offset < Number(s.dataset.off) + (s.textContent?.length ?? 0)) ?? segs.at(-1)!
   return [found.firstChild!, Math.max(0, Math.min(pos.offset - Number(found.dataset.off), (found.textContent ?? '').length))]
 }
 
-// ------------------------------------------------------------------------------ the path through tables (D1330, D1331)
+// ------------------------------------------------------------------------------ the path of the caret (D1330, D1331, D1780)
 /** The tables drawn on the page, by object id: the text hands the caret to them, and they hand it back (`exit`). */
 const tableViews = new Map<string, InstanceType<typeof TableView>>()
 const tableRef = (id: string) => (el: unknown) => (el ? tableViews.set(id, el as InstanceType<typeof TableView>) : tableViews.delete(id))
 
-/** The paragraphs and the tables after each, as the arrow keys go through them. */
-const path = (): PathParagraph[] => state.paragraphs.map((b) => ({ id: b.id, length: b.text.length, tables: tablesAfter(b.id).map((t) => t.object.id) }))
-const tailIsTable = computed(() => endsWithTable(path()))
+/** The paragraphs and the tables after each, as the arrow keys go through them, and which are tables of contents. */
+const path = (): PathParagraph[] =>
+  state.paragraphs.map((b) => ({ id: b.id, length: b.text.length, tables: tablesAfter(b.id).map((t) => t.object.id), contents: !!b.generated }))
+
+/** The paragraph being made for the caret, and where the caret waits for it. */
+let arriving: { making: Promise<unknown>; paragraph: string; offset: number } | null = null
+
+/** An arrow key pressed while the caret waits for its paragraph acts once the caret is in it (UX-109): up and left go
+ *  back to what comes before it, right and down have nowhere to go. `false`: the caret waits for nothing. */
+function waitsToArrive(event: KeyboardEvent): boolean {
+  const at = state.selection?.focus
+  if (!arriving || !at || at.paragraph !== arriving.paragraph || at.offset !== arriving.offset) return false
+  if (!event.key.startsWith('Arrow')) return false
+  event.preventDefault()
+  if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') void arriving.making.then((made) => (made ? land(beforeLast(path())) : undefined))
+  return true
+}
 
 /** Put the caret where `to` says: into a table, at a place in the words, or into a paragraph made for it first. */
 async function land(to: Landing | null) {
@@ -266,8 +288,22 @@ async function land(to: Landing | null) {
     tableViews.get(to.object)?.enter(to.where)
     return
   }
-  if (to.kind === 'text') props.session.setSelection({ paragraph: to.paragraph, offset: to.offset })
-  else if (!(await props.session.addParagraphAfter(to.after))) return
+  if (to.kind === 'text') {
+    props.session.setSelection({ paragraph: to.paragraph, offset: to.offset })
+    placeSelection() // the page's caret follows now, so that a redraw before the next frame does not take it back
+  } else {
+    // The keyboard is the words' at once, and the caret at the end of the last of them, so that what is typed before it
+    // is there goes into it, not into a table's box or where the caret was. Once it is there the caret follows it,
+    // unless the person has gone elsewhere meanwhile (UX-109).
+    const last = state.paragraphs.findLast((b) => !b.generated) // the page has no caret in a table of contents
+    if (last) props.session.setSelection({ paragraph: last.id, offset: last.text.length })
+    focus()
+    const making = props.session.addParagraphAfter(to.after)
+    arriving = last ? { making, paragraph: last.id, offset: last.text.length } : null
+    await making
+    arriving = null
+    return
+  }
   await nextTick()
   focus()
 }
@@ -277,10 +313,22 @@ function onTableExit(object: string, side: 'before' | 'after') {
   void land(pastTable(path(), object, side))
 }
 
-/** The space below a table that ends the text: a click there writes after it. */
-function writeAfterTables() {
-  const last = state.paragraphs.at(-1)
-  if (last && !props.session.readOnly) void land({ kind: 'new', after: last.id })
+/** The space below the end of the text: a click there writes at the end (D1782). */
+function writeAtEnd() {
+  if (!props.session.readOnly) void land(endOfText(path()))
+}
+
+/** How far the space below the end of the text is pushed down, so that it begins below the lowest object (D1782):
+ *  an object hangs out of the paragraph it hangs from, below the last line of the text. */
+const endRoom = ref(0)
+const endStrip = ref<HTMLElement | null>(null)
+function measureEnd() {
+  const strip = endStrip.value
+  const layer = root.value?.parentElement
+  if (!strip || !layer) return
+  const top = strip.getBoundingClientRect().top - endRoom.value // where it would begin without the room
+  const lowest = Math.max(top, ...[...layer.querySelectorAll<HTMLElement>('[data-object]')].map((o) => o.getBoundingClientRect().bottom))
+  endRoom.value = Math.ceil(lowest - top)
 }
 
 /** Whether the caret is on the first or the last line of the paragraph `paragraph` (where an arrow leaves it). */
@@ -294,35 +342,62 @@ function onEdgeLine(paragraph: string, which: 'first' | 'last', offset: number, 
   return which === 'last' ? box.bottom - caret.bottom < line * 0.75 : caret.top - box.top < line * 0.75
 }
 
-/** The keys that lead from the words into a table, or past a table that ends the text; `true` when one did. */
-function leadsThroughTable(event: KeyboardEvent): boolean {
+/** The keys that lead from the words into a table, past a table of contents, to the start of the text (UX-91), or to its
+ *  end whatever ends it (D1780); `true` when one did. */
+function leadsPastObjects(event: KeyboardEvent): boolean {
+  // someone who may only look has no caret in the words, and nothing is made for her (D1780)
   if (event.altKey || event.metaKey || event.shiftKey || props.session.readOnly) return false
-  const paragraphs = path()
   if (event.ctrlKey) {
-    if (event.key !== 'End' || !endsWithTable(paragraphs)) return false
+    if (event.key !== 'End' && event.key !== 'Home') return false
     event.preventDefault()
-    void land({ kind: 'new', after: paragraphs.at(-1)!.id })
+    if (event.key === 'Home') {
+      // Firefox would put the caret before the first paragraph, where the next key acts on nothing (UX-91)
+      const first = state.paragraphs.find((b) => !b.generated)
+      const unsent = first && state.pending?.at.paragraph === first.id ? paragraphEl(first.id)?.querySelector('[data-overlay]') : null
+      const words = unsent && state.pending!.at.offset === 0 ? unsent.firstChild : null
+      if (words) document.getSelection()?.collapse(words, 0) // before what was typed and not sent yet (UX-100)
+      else if (first) void land({ kind: 'text', paragraph: first.id, offset: 0 })
+      return true
+    }
+    // at once, so that the next key is typed there: words typed just now and not sent yet are drawn at the end of their
+    // paragraph, and the caret goes behind them (UX-100); a paragraph to be made sends them first (`run`)
+    void land(endOfText(path()))
     return true
   }
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Backspace') return false
+  const paragraphs = path()
+  if (event.key.startsWith('Arrow')) {
+    adoptSelection()
+    if (waitsToArrive(event)) return true
+  }
+  if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace'].includes(event.key)) return false
   adoptSelection()
   const sel = state.selection
   if (!sel || sel.anchor.paragraph !== sel.focus.paragraph || sel.anchor.offset !== sel.focus.offset) return false
-  const at = sel.focus
-  const length = state.paragraphs.find((b) => b.id === at.paragraph)?.text.length ?? 0
-  let to: Landing | null = null
-  if (event.key === 'ArrowDown') {
-    const table = tableBelow(paragraphs, at.paragraph)
-    if (table && onEdgeLine(at.paragraph, 'last', at.offset, length)) to = { kind: 'table', object: table, where: 'first' }
-  } else {
-    const table = tableAbove(paragraphs, at.paragraph)
-    const edge = event.key === 'Backspace' ? at.offset === 0 && !props.session.state.pending : onEdgeLine(at.paragraph, 'first', at.offset, length)
-    if (table && edge) to = { kind: 'table', object: table, where: event.key === 'Backspace' ? 'lastBox' : 'lastRow' }
-  }
+  const length = state.paragraphs.find((b) => b.id === sel.focus.paragraph)?.text.length ?? 0
+  const to = landingFor(event.key, sel.focus, length, paragraphs)
   if (!to) return false
   event.preventDefault()
   void land(to)
   return true
+}
+
+/** Where `key` leads from the caret `at` (no selection), into or past a table or a table of contents (D1330, D1784);
+ *  `null`: the key is the editor's own. */
+function landingFor(key: string, at: Pos, length: number, paragraphs: PathParagraph[]): Landing | null {
+  const unsent = !!props.session.state.pending // words typed just now: the caret is not at the place it seems
+  if (key === 'Backspace') {
+    if (at.offset !== 0 || unsent) return null
+    const table = tableAbove(paragraphs, at.paragraph)
+    return table ? { kind: 'table', object: table, where: 'lastBox' } : backPastContents(paragraphs, at.paragraph)
+  }
+  if (key === 'ArrowRight') return at.offset === length && !unsent ? pastContents(paragraphs, at.paragraph) : null
+  if (key === 'ArrowDown') {
+    if (!onEdgeLine(at.paragraph, 'last', at.offset, length)) return null
+    const table = tableBelow(paragraphs, at.paragraph)
+    return table ? { kind: 'table', object: table, where: 'first' } : pastContents(paragraphs, at.paragraph)
+  }
+  const table = tableAbove(paragraphs, at.paragraph) // the up arrow
+  return table && onEdgeLine(at.paragraph, 'first', at.offset, length) ? { kind: 'table', object: table, where: 'lastRow' } : null
 }
 
 /** The tables that hang from a paragraph, in the order of their anchors (E9.32). */
@@ -346,7 +421,7 @@ function placeSelection() {
   if (document.activeElement?.closest('[data-table]')) return // the caret is in a box of a table, not in the words
   if (document.activeElement !== container && !(sel.anchorNode && container.contains(sel.anchorNode))) return
   const same = mine.anchor.paragraph === mine.focus.paragraph && mine.anchor.offset === mine.focus.offset
-  const a = domPoint(mine.anchor, false)
+  const a = domPoint(mine.anchor, same) // a caret goes behind the words not sent yet, at both ends (UX-100)
   const f = domPoint(mine.focus, same)
   if (!a || !f) return
   const there = sel.anchorNode === a[0] && sel.anchorOffset === a[1] && sel.focusNode === f[0] && sel.focusOffset === f[1]
@@ -375,22 +450,43 @@ const key = (a: Pos, f: Pos): string => `${a.paragraph}:${a.offset}-${f.paragrap
 
 /** Take the selection of the page as the person's. `always`: a click or key was seen; otherwise only if the page
  *  shows something other than what we put there (the model is ahead of the page for a moment after each change). */
-/** How far into the words that are typed but not sent yet the caret is, if it is in them and not behind them (Home
- *  right after typing, D1350); `null` otherwise. Only the page knows this place: the paragraph has no such words yet. */
-function caretInUnsent(): number | null {
+/** A point of the page's selection as a place in its paragraph once the words typed but not sent yet are in it
+ *  (they are drawn over the paragraph, which does not have them yet), and whether it is in those words and whether
+ *  behind them; `null` if the point is not in the text. Only the page knows these places (D1350, UX-100). */
+function placeOnceSent(node: Node, offset: number): { pos: Pos; inUnsent: boolean; behind: boolean } | null {
+  const pos = posFromDom(node, offset)
+  const el = pos && paragraphEl(pos.paragraph)
+  if (!pos || !el) return null
+  const point = document.createRange()
+  point.setStart(node, offset)
+  let extra = 0
+  let inUnsent = false
+  let behind = false
+  for (const overlay of el.querySelectorAll<HTMLElement>('[data-overlay]')) {
+    const length = overlay.textContent?.length ?? 0
+    if (overlay.contains(node)) {
+      const index = node.nodeType === Node.TEXT_NODE ? offset : 0
+      ;[extra, inUnsent, behind] = [extra + index, true, index >= length]
+    } else if (point.comparePoint(overlay.parentNode!, [...overlay.parentNode!.childNodes].indexOf(overlay) + 1) <= 0) {
+      extra += length // the words are before the point
+    }
+  }
+  return { pos: { paragraph: pos.paragraph, offset: pos.offset + extra }, inUnsent, behind }
+}
+
+/** A caret or selection of the page that reaches into the words not sent yet goes to the session, which selects it
+ *  once they are sent. A caret behind them is where the session puts it anyway. */
+function selectOnceSent() {
   const sel = document.getSelection()
-  if (!sel?.isCollapsed || !sel.focusNode) return null
-  const node = sel.focusNode.nodeType === Node.TEXT_NODE ? sel.focusNode.parentElement : (sel.focusNode as HTMLElement)
-  const overlay = node?.closest<HTMLElement>('[data-overlay]')
-  if (!overlay || !root.value?.contains(overlay)) return null
-  const length = overlay.textContent?.length ?? 0
-  const index = sel.focusNode.nodeType === Node.TEXT_NODE ? sel.focusOffset : 0
-  return index < length ? index : null
+  if (!props.session.state.pending || !sel?.anchorNode || !sel.focusNode) return
+  const anchor = placeOnceSent(sel.anchorNode, sel.anchorOffset)
+  const focus = placeOnceSent(sel.focusNode, sel.focusOffset)
+  if (!anchor || !focus || !(anchor.inUnsent || focus.inUnsent) || (sel.isCollapsed && focus.behind)) return
+  props.session.selectOnceSent(anchor.pos, focus.pos)
 }
 
 function adoptSelection(always = false) {
-  const inUnsent = caretInUnsent()
-  if (inUnsent !== null) props.session.caretInUnsent(inUnsent)
+  selectOnceSent()
   const now = domSelection()
   if (!now || (!always && key(...now) === placed)) return
   placed = key(...now)
@@ -457,7 +553,7 @@ watch(renderKey, () => nextTick(() => {
 const fromTable = (event: Event): boolean => !!(event.target as Element | null)?.closest?.('[data-table]')
 
 function onBeforeInput(event: InputEvent) {
-  props.session.clearBack() // the person went on from where a tag took them (D1312)
+  props.session.clearBack() // the person went on from where a reference took them (D1312)
   if (fromTable(event)) return
   if (composing || event.isComposing) return // the input method is at work: compositionend tells us what came of it
   event.preventDefault()
@@ -526,7 +622,7 @@ function keepsCaretInText(event: KeyboardEvent): boolean {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (fromTable(event) || composing || leadsThroughTable(event) || keepsCaretInText(event)) return
+  if (fromTable(event) || composing || leadsPastObjects(event) || keepsCaretInText(event)) return
   if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return
   adoptSelection()
   if (props.session.tab(event.shiftKey)) event.preventDefault()
@@ -581,8 +677,8 @@ function onCopy(event: ClipboardEvent) {
 
 function onClick(event: MouseEvent) {
   props.session.clearBack() // a click in the text is a person going on from here (D1312)
-  const mark = (event.target as HTMLElement).closest<HTMLElement>('[data-sug]')
-  if (mark?.dataset.sug) emit('suggestion', mark.dataset.sug)
+  const mark = (event.target as HTMLElement).closest<HTMLElement>('[data-proposal]')
+  if (mark?.dataset.proposal) emit('proposal', mark.dataset.proposal)
 }
 
 /** A press anywhere but on an object, and the caret coming into the text, let go of the selected object: it was
@@ -617,12 +713,23 @@ function spotOf(place: Pos): { left: number; top: number } | null {
   return { left: at.left + kept.left, top: at.top + kept.top }
 }
 
+/** Page view shows the text on its page: as wide as the paper lies, with the document's margins (D904), so that its
+ * lines break as the printed page's do and an object stands where it is printed. */
+const pageCss = computed((): Record<string, string> => {
+  const page = state.page
+  if (props.view !== 'page' || !page) return {}
+  const px = (mpt: number) => `${mpt / 750}px`
+  const [top, right, bottom, left] = page.margins
+  const [wide, tall] = page.orientation === 'landscape' ? [page.height, page.width] : [page.width, page.height]
+  return { width: px(wide), minHeight: px(tall), padding: `${px(top)} ${px(right)} ${px(bottom)} ${px(left)}` }
+})
+
 // ------------------------------------------------------------------------------ the words go round an object
 // The browser makes the lines, so an object that takes room from them (*around*, *above and below*, D1061) is told to it
-// by a box that floats in the paragraph the object hangs from, as large as the room it takes (CODE-64, D1068; the
-// printed pages are laid out by the engine instead, D1062). The boxes are measured one after the other, in the order of
-// the text, each with those before it in place and itself out of it, so that nothing is measured against its own box
-// and the same text always gives the same boxes.
+// by a box that floats in the paragraph where the band print keeps free round it starts (CODE-64, D1068, D1705; the
+// printed pages are laid out by the engine instead, D1062), round the box that holds the object turned (D1704). The
+// boxes are measured one after the other, in the order of the text, each with those before it in place and itself out
+// of it, so that nothing is measured against its own box and the same text always gives the same boxes.
 /** The objects the words go round, in the order of the text. */
 const hung = computed<Hung[]>(() => {
   const order = new Map(state.paragraphs.map((b, at) => [b.id, at]))
@@ -630,11 +737,15 @@ const hung = computed<Hung[]>(() => {
   for (const o of Object.values(state.objects)) {
     if (!('holder' in o.anchor) || !takesRoom(wrapOf(o.anchor).wrap)) continue
     const place = props.session.placeOf(o)
-    if (place) out.push({ id: o.id, paragraph: place.paragraph, offset: place.offset, ...wrapOf(o.anchor), dx: o.anchor.dx, dy: o.anchor.dy, w: o.w, h: o.h })
+    if (place) out.push({ id: o.id, paragraph: place.paragraph, offset: place.offset, ...wrapOf(o.anchor), dx: o.anchor.dx, dy: o.anchor.dy, w: o.w, h: o.h, rotation: o.rotation })
   }
   return out.sort((a, b) => (order.get(a.paragraph) ?? 0) - (order.get(b.paragraph) ?? 0) || a.offset - b.offset || a.id.localeCompare(b.id))
 })
-const wrapSlots = (paragraph: string) => hung.value.filter((h) => h.paragraph === paragraph).map((h) => h.id)
+/** The paragraph each object's room is put in, as last measured (D1705); until then the one it hangs from. */
+const wrapHosts = shallowRef<Record<string, string>>({})
+const wrapSlots = (paragraph: string) => hung.value.filter((h) => (wrapHosts.value[h.id] ?? h.paragraph) === paragraph).map((h) => h.id)
+/** The paragraph an object hangs from, which its room need not be put in (D1705). */
+const hangsFrom = (id: string) => hung.value.find((h) => h.id === id)?.paragraph
 const wrapFloats = shallowRef<Record<string, WrapFloat>>({})
 /** Where each object the words go round hangs, from the top left of the text (the page scrolls; this does not). */
 const wrapSpots = new Map<string, { left: number; top: number }>()
@@ -651,6 +762,17 @@ function pageOfWords(host: HTMLElement): WrapPage {
   }
   const boxes = new Map([...host.querySelectorAll<HTMLElement>('[data-wrap-float]')].map((el) => [el.dataset.for ?? '', el]))
   const length = (css: CSSStyleDeclaration, ...names: string[]) => names.reduce((sum, name) => sum + (parseFloat(css.getPropertyValue(name)) || 0), 0)
+  const paragraphOf = (paragraph: string) => {
+    const el = paragraphEl(paragraph)
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const css = getComputedStyle(el)
+    return {
+      left: r.left + length(css, 'padding-left', 'border-left-width'),
+      top: r.top + length(css, 'padding-top', 'border-top-width'),
+      width: r.width - length(css, 'padding-left', 'padding-right', 'border-left-width', 'border-right-width'),
+    }
+  }
   return {
     clear: () => boxes.forEach((el) => (el.style.display = 'none')),
     origin,
@@ -660,39 +782,63 @@ function pageOfWords(host: HTMLElement): WrapPage {
       return columnOf({ left: r.left, top: r.top, width: r.width, height: r.height }, parseFloat(css.paddingLeft) || 0, parseFloat(css.paddingRight) || 0)
     },
     spotOf: (paragraph, offset) => liveSpot({ paragraph, offset }),
-    paragraphOf: (paragraph) => {
-      const el = paragraphEl(paragraph)
-      if (!el) return null
-      const r = el.getBoundingClientRect()
-      const css = getComputedStyle(el)
-      return {
-        left: r.left + length(css, 'padding-left', 'border-left-width'),
-        top: r.top + length(css, 'padding-top', 'border-top-width'),
-        width: r.width - length(css, 'padding-left', 'padding-right', 'border-left-width', 'border-right-width'),
-      }
+    paragraphOf,
+    hostOf: (top) => {
+      // the paragraphs that carry the boxes of the room (a table of contents does not)
+      const hosts = [...host.querySelectorAll<HTMLElement>('.para[data-paragraph]:not(.toc)')]
+      const at = hosts.findLast((el) => (paragraphOf(el.dataset.paragraph!)?.top ?? Infinity) <= top) ?? hosts[0]
+      return at?.dataset.paragraph ?? null
     },
-    put: (id, f) => {
+    put: (id, f, paragraph) => {
       const el = boxes.get(id)
-      if (!el) return
+      if (!el) return f
       el.style.display = ''
-      if (f) Object.assign(el.style, floatStyle(f))
+      if (!f) return null
+      Object.assign(el.style, floatStyle(f))
+      // a float that meets one put before in this paragraph is moved down by the browser: the band still starts where
+      // it did, so the box is shortened from the top by as much (D1705); in another paragraph (not moved there yet)
+      // the next measuring puts it right
+      const top = paragraphOf(paragraph)?.top
+      const pushed = el.closest('[data-paragraph]') === paragraphEl(paragraph) && top !== undefined ? el.getBoundingClientRect().top - top : 0
+      if (pushed <= 0) return f
+      const shortened = { ...f, top: Math.max(0, f.top - pushed), height: f.height - Math.max(0, pushed - f.top) }
+      if (shortened.height <= 0) {
+        el.style.display = 'none'
+        return null
+      }
+      Object.assign(el.style, floatStyle(shortened))
+      return shortened
     },
   }
 }
 
+/** How often in a row the boxes were measured in another paragraph than the one they were in: each time the boxes are
+ * put where they belong and measured again, and each measuring puts one more right, so this never needs more than one
+ * more than there are objects. */
+let rehosted = 0
 function measureWrap() {
   const host = root.value
   if (!host) return
-  const { floats, spots } = measureFloats(hung.value, pageOfWords(host))
+  const { floats, hosts, spots } = measureFloats(hung.value, pageOfWords(host))
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const moved = !same(hosts, wrapHosts.value) && rehosted <= hung.value.length
+  rehosted = moved ? rehosted + 1 : 0
+  if (moved) {
+    wrapHosts.value = hosts
+    void nextTick(() => layoutTick.value++)
+  }
   if (same(floats, wrapFloats.value) && same([...wrapSpots.entries()], [...spots.entries()])) return
   wrapSpots.clear()
   for (const [key, spot] of spots) wrapSpots.set(key, spot)
   wrapFloats.value = floats
   wrapVersion.value++
 }
-watch(wrapKey, () => nextTick(() => layoutTick.value++))
+watch(wrapKey, () => {
+  rehosted = 0
+  void nextTick(() => layoutTick.value++)
+})
 watch(layoutTick, measureWrap, { flush: 'post' })
+watch([layoutTick, wrapVersion], measureEnd, { flush: 'post' })
 
 function focus() {
   root.value?.focus()
@@ -815,7 +961,7 @@ watch(
   },
 )
 
-// A tag in the chat that points at a paragraph marks it (D554); one that points at something hanging from a paragraph
+// A reference in the chat that points at a paragraph marks it (D554); one that points at something hanging from a paragraph
 // brings the paragraph into view.
 usePointed(props.session.state, root, (id) => `[data-paragraph="${CSS.escape(id)}"]`)
 watch(
@@ -835,8 +981,8 @@ watch(
   },
 )
 
-function scrollToSuggestion(id: string) {
-  const mark = root.value?.querySelector<HTMLElement>(`[data-sug="${CSS.escape(id)}"]`)
+function scrollToProposal(id: string) {
+  const mark = root.value?.querySelector<HTMLElement>(`[data-proposal="${CSS.escape(id)}"]`)
   mark?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
 
@@ -846,12 +992,12 @@ function scrollToSuggestion(id: string) {
 function syncCaret() {
   adoptSelection(true)
 }
-defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, syncCaret })
+defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syncCaret })
 </script>
 
 <template>
   <div ref="scroller" class="scroller" :class="view" data-testid="text-scroller" @contextmenu.capture="onContextMenu" @pointerdown.capture="letGoOfObject" @focusin="letGoOfObject">
-    <div class="sheet">
+    <div class="sheet" :style="pageCss">
       <TextObjectLayer behind :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
       <div
         :key="renderKey"
@@ -924,6 +1070,7 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
             data-skip
             data-wrap-float
             :data-for="id"
+            :data-hangs-from="hangsFrom(id)"
             contenteditable="false"
             aria-hidden="true"
             class="wrap-float"
@@ -934,10 +1081,10 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
               v-if="seg.kind === 'text'"
               data-seg
               :data-off="seg.start"
-              :data-sug="seg.sug ?? undefined"
+              :data-proposal="seg.proposal ?? undefined"
               :data-found="seg.found ?? undefined"
               class="seg"
-              :class="{ by: authors && seg.author, via: authors && seg.via, sug: seg.sug, remark: seg.remark, hot: seg.sug && seg.sug === active, zone: seg.zone, found: seg.found, now: seg.found === 'current' }"
+              :class="{ by: authors && seg.author, via: authors && seg.via, proposal: seg.proposal, remark: seg.remark, hot: seg.proposal && seg.proposal === active, zone: seg.zone, found: seg.found, now: seg.found === 'current' }"
               :style="{ '--a': seg.author ? colorOf(state, seg.author) : undefined, '--c': seg.zone ?? undefined }"
               :title="title(seg)"
               >{{ seg.text }}</span
@@ -958,9 +1105,12 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
               ><template v-if="seg.state === 'broken'">⚠ {{ t('missing reference') }}</template><template v-else-if="seg.state === 'page'">{{ pages?.get(seg.target) ?? '#' }}</template><template v-else>{{ seg.text || '#' }}</template></span
             >
             <span v-else-if="seg.kind === 'overlay'" data-skip data-overlay :data-at="seg.at" class="overlay" :style="{ '--a': colorOf(state, state.me.user) }">{{ seg.text }}</span>
-            <span v-else-if="seg.kind === 'reply'" data-skip contenteditable="false" class="reply" :data-sug="seg.id" :class="{ hot: seg.id === active }" @click.stop="emit('suggestion', seg.id!)">{{ seg.text }}</span>
+            <span v-else-if="seg.kind === 'reply'" data-skip contenteditable="false" class="reply" :data-proposal="seg.id" :class="{ hot: seg.id === active }" @click.stop="emit('proposal', seg.id!)">{{ seg.text }}</span>
             <span v-else data-skip contenteditable="false" class="peer-caret" :style="{ '--c': seg.color }"><i /><b>{{ seg.text }}</b></span>
           </template>
+          <!-- an empty paragraph's line cannot sit beside an object the words go above and below: it goes below it (D1783),
+               also where the room hangs in a paragraph above this one (D1705) -->
+          <span v-if="!paragraph.text && hung.length" data-skip contenteditable="false" aria-hidden="true" class="line-holder" />
           <br v-if="!paragraph.text && !hasOverlay(paragraph)" data-skip >
         </component>
         <!-- the tables that hang from this paragraph, in the flow after it (E9.32): a real table, boxes edited in place -->
@@ -977,8 +1127,8 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
           @exit="onTableExit(shown.object.id, $event)"
         />
         </template>
-        <!-- the text ends with a table: a click below it writes after it (D1331); the keys get there too, so it is hidden from a screen reader -->
-        <div v-if="tailIsTable && !session.readOnly" class="after-tables" data-skip contenteditable="false" aria-hidden="true" data-testid="after-tables" @mousedown.prevent="writeAfterTables" />
+        <!-- below the end of the text, and below the lowest object: a click there writes at the end (D1782); the keys get there too, so it is hidden from a screen reader -->
+        <div v-if="!session.readOnly" ref="endStrip" class="after-end" :style="{ marginTop: `${endRoom}px` }" data-skip contenteditable="false" aria-hidden="true" data-testid="after-end" @mousedown.prevent="writeAtEnd" />
       </div>
       <TextObjectLayer :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
     </div>
@@ -1002,7 +1152,9 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
   padding: 28px 0;
 }
 .scroller.page .sheet {
-  width: min(816px, calc(100% - 32px));
+  /* a Letter page with an inch of margin until the document's page is known; then its own (`pageCss`) */
+  width: 816px;
+  max-width: calc(100% - 32px);
   min-height: 1056px;
   padding: 96px 96px 120px;
   background: var(--surface);
@@ -1206,22 +1358,22 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
   white-space: nowrap;
 }
 
-/* what the assistant suggests */
-.sug {
+/* what the ai proposes */
+.proposal {
   cursor: pointer;
   background: color-mix(in srgb, var(--iris) 9%, transparent);
   border-radius: 3px;
 }
-.sug:not(.remark) {
+.proposal:not(.remark) {
   text-decoration: line-through;
   text-decoration-color: var(--iris);
   text-decoration-thickness: 1.5px;
 }
-.sug.remark {
+.proposal.remark {
   text-decoration: underline wavy var(--iris);
   text-underline-offset: 3px;
 }
-.sug.hot,
+.proposal.hot,
 .reply.hot {
   outline: 2px solid color-mix(in srgb, var(--iris) 55%, transparent);
 }
@@ -1235,8 +1387,15 @@ defineExpose({ focus, scrollToSuggestion, scrollToParagraph, caretPoint, goTo, s
   cursor: pointer;
   user-select: none;
 }
-.after-tables {
-  min-height: 3em; /* room enough to aim at below a table that ends the text (D1331) */
+.line-holder {
+  display: inline-block;
+  width: 1px; /* wider than the room beside a float as wide as the paragraph, so the line goes below it (D1783) */
+  height: 1em;
+  vertical-align: top; /* it does not make the line taller */
+  user-select: none;
+}
+.after-end {
+  min-height: 3em; /* room enough to aim at below the end of the text (D1782) */
   cursor: text;
 }
 </style>

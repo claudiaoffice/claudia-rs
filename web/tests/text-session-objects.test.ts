@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { STYLE_MODEL } from './style-model.fixture'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import { ProtocolError, type Welcome } from '~/lib/protocol'
 import { TextSession } from '~/lib/text-session'
+import { FakeServer } from './support/fake-server'
 
 const WELCOME: Welcome = {
   user: 'ann',
@@ -21,32 +22,6 @@ const WELCOME: Welcome = {
   returned: null,
 }
 
-class FakeLink implements LinkLike {
-  calls: { method: string; params: any }[] = []
-  handlers: Record<string, (params: any) => any> = {}
-  events: EventHandler[] = []
-  async connect() {
-    return WELCOME
-  }
-  async request(method: string, params: any = {}) {
-    this.calls.push({ method, params })
-    const handler = this.handlers[method]
-    if (!handler) throw new ProtocolError('unknown_method', method)
-    return handler(params)
-  }
-  onEvent(h: EventHandler) {
-    this.events.push(h)
-  }
-  onClose(_h: CloseHandler) {}
-  close() {}
-  push(name: string, data: any) {
-    for (const h of this.events) h(name, data)
-  }
-  last(method: string) {
-    return this.calls.filter((c) => c.method === method).at(-1)?.params
-  }
-}
-
 const BODY = { id: 'body', name: 'Body text', purpose: '', based_on: null, css: {}, computed: {}, to_name: false }
 const object = (id: string, kind = 'image') => ({
   id, kind, w: 400, h: 200, style: 'plain-image', paragraph: null, ref: null, imported: null,
@@ -54,11 +29,11 @@ const object = (id: string, kind = 'image') => ({
 })
 
 async function opened() {
-  const link = new FakeLink()
+  const link = new FakeServer('composes', { welcome: WELCOME })
   const done = () => ({ revision: 'main:3' })
   link.handlers = {
     paragraphs: () => ({ revision: 'main:2', styles: [BODY], paragraphs: [{ id: 'b1', style: 'body', text: 'a😀b', runs: [] }, { id: 'b2', style: 'body', text: 'two', runs: [] }], lists: [], schemes: [] }),
-    suggestions: () => [],
+    proposals: () => [],
     style_model: () => STYLE_MODEL,
     palette: () => ({ type: 'palette', roles: [], readings: [] }),
     log: () => [],
@@ -120,5 +95,81 @@ describe('the floating objects of a text, as the object interaction asks for the
     const { state } = await opened()
     expect(state.editingObject).toBeNull()
     expect(state.selectedObject).toBeNull()
+  })
+})
+
+describe('selecting an object locks it, as in creates (D1223)', () => {
+  async function withLocks() {
+    const opened_ = await opened()
+    Object.assign(opened_.link.handlers, { lock: () => ({}), unlock: () => ({}), presence: () => ({}), hold: () => ({}) })
+    return opened_
+  }
+  const count = (link: FakeServer, method: string) => link.count(method)
+
+  it('locks the selected object so that nobody else changes it, and unlocks it', async () => {
+    const { link, session, state } = await withLocks()
+    await session.selectObject('o1')
+    expect(state.selectedObject).toBe('o1')
+    expect(link.last('lock').regions).toEqual([{ kind: 'objects', holder: 'b1', ids: ['o1'] }])
+    await session.selectObject(null)
+    expect(state.selectedObject).toBeNull()
+    expect(count(link, 'unlock')).toBe(1)
+    expect(link.last('presence').regions).toEqual([])
+  })
+  it('unlocks an object let go of before the server answered the lock', async () => {
+    const { link, session } = await withLocks()
+    let answer = () => {}
+    link.handlers.lock = () => new Promise((done) => (answer = () => done({})))
+    const selecting = session.selectObject('o1')
+    const lettingGo = session.selectObject(null)
+    answer()
+    await Promise.all([selecting, lettingGo])
+    expect(count(link, 'unlock')).toBe(1)
+  })
+  it('locks the object again where it hangs after it was moved to another paragraph', async () => {
+    const { link, session } = await withLocks()
+    await session.selectObject('o1')
+    await session.moveObject('o1', { paragraph: 'b2', offset: 0 })
+    expect(link.last('lock').regions).toEqual([{ kind: 'objects', holder: 'b2', ids: ['o1'] }])
+  })
+  it('unlocks the selected object when a colleague removes it', async () => {
+    const { link, session, state } = await withLocks()
+    await session.selectObject('o1')
+    link.push('objects', { type: 'objects', holder: 'b1', layer: '*text', changed: [], removed: ['o1'], order: [] })
+    await session.settled()
+    expect(state.selectedObject).toBeNull()
+    expect(count(link, 'unlock')).toBe(1)
+  })
+  it('does not keep a selection a colleague has locked, and says why', async () => {
+    const { link, session, state } = await withLocks()
+    link.handlers.lock = () => {
+      throw new ProtocolError('locked', 'ben is working on that')
+    }
+    await session.selectObject('o1')
+    expect(state.selectedObject).toBeNull()
+    expect(state.notice).toMatchObject({ kind: 'warning', text: 'ben is working on that' })
+  })
+  it('tells which objects colleagues have selected, whatever paragraph they hang from', async () => {
+    const { link, session } = await withLocks()
+    link.push('ephemeral', { kind: 'presence', sender: 'ben', data: { regions: [{ kind: 'objects', holder: 'b1', ids: ['t1'] }], locked: true } })
+    expect(session.selectedByOthers()).toEqual([{ id: 't1', user: 'ben', locked: true }])
+    link.push('ephemeral', { kind: 'presence', sender: 'ben', data: { regions: [], locked: false } })
+    expect(session.selectedByOthers()).toEqual([])
+  })
+  it('does not hold the words round the caret while an object is selected, which would unlock it', async () => {
+    const { link, session, state } = await withLocks()
+    state.selection = { anchor: { paragraph: 'b2', offset: 1 }, focus: { paragraph: 'b2', offset: 1 } } as never
+    await session.selectObject('o1')
+    await session.placeNow()
+    expect(count(link, 'hold')).toBe(0)
+  })
+  it('holds the words round the caret again after an object was unlocked', async () => {
+    const { link, session, state } = await withLocks()
+    state.selection = { anchor: { paragraph: 'b2', offset: 1 }, focus: { paragraph: 'b2', offset: 1 } } as never
+    await session.placeNow()
+    await session.selectObject('o1')
+    await session.selectObject(null)
+    await session.placeNow()
+    expect(count(link, 'hold')).toBe(2)
   })
 })

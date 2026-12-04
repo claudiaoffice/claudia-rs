@@ -1,4 +1,4 @@
-// What a tag took the view to (E5.20, D551): the thing is brought into the middle and marked for a moment. The mark is
+// What a reference took the view to (E5.20, D551): the thing is brought into the middle and marked for a moment. The mark is
 // an outline, not only a colour (BITV), and it needs no motion: with reduced motion the view jumps instead of gliding.
 import { nextTick, onBeforeUnmount, watch, type Ref } from 'vue'
 import { POINT_MS, type BaseState } from './base-session'
@@ -10,7 +10,7 @@ export function reducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-/** Mark the element `selector(id)` finds inside `root` whenever a tag points at a thing, and bring it into view. */
+/** Mark the element `selector(id)` finds inside `root` whenever a reference points at a thing, and bring it into view. */
 export function usePointed(state: Pick<BaseState, 'pointed'>, root: Ref<HTMLElement | null>, selector: (id: string) => string): void {
   let marked: HTMLElement | null = null
   let timer: ReturnType<typeof setTimeout> | undefined

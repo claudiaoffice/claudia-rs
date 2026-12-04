@@ -2,13 +2,13 @@
 // server's events. What every document has in common (connection, history, chat, people, undo) is in BaseSession.
 import type { LinkLike, Region, WireData } from './protocol'
 import { parseFence } from './containers'
-import { holderOf, firstFocus, lookOnly } from './replay'
-import type { Thing } from './tags'
+import { holderOf, firstFocus } from './replay'
+import type { Thing } from './chat-references'
 import { BaseSession, type BaseState, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
 import type { ImageAsset } from './images'
-import type { ObjectsEvent, PaletteEvent, StyleDef, StyleModel, StyleTarget } from './objects'
+import { othersOn, stackOrder, type ObjectsEvent, type SlideAnchor, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
 import type { CssEdit } from './style-css'
 import type { PrintSetupData } from '@claudia/layout'
 import { pointOf, type Label } from './paragraphs'
@@ -16,7 +16,8 @@ import type { ChangePreview, TemplateFile, TemplateNote } from './template-chang
 import type { ListInfo, SchemeInfo } from './numbering'
 import type { ContentsEntry } from './contents'
 import type { ReferenceTarget, RefField, Show, Shown } from './references'
-import { othersOn, SlideActions, type Other, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
+import { SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
+import { drawnObjects } from './groups'
 
 // `ImageAsset`/`ImageImport` moved to `./images` (shared with computes' `session.ts`, E6.17); re-exported here
 // so existing imports of them from this module keep working.
@@ -46,6 +47,8 @@ export interface SlideState extends BaseState {
   times: Record<string, number>
   /** What a style property means and where a style can go: the server's `style_model` (D303, D304). */
   styleModel: StyleModel | null
+  /** The objects selected, and the one of them when there is exactly one (D1745). */
+  selection: string[]
   selected: string | null
   /** How the presentation is printed (D917): layout and page; `null` for a server that does not know printing. */
   printSetup: PrintSetupData | null
@@ -66,10 +69,8 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   private readonly slide = new SlideActions({
     state: this.state,
     write: (method, params) => this.write(method, params),
-    show: (where, regions) => this.showRegions(where, regions),
-    hold: (regions) => this.holdRegions(regions),
-    release: () => this.releaseRegions(),
-    looking: () => lookOnly(this.state),
+    lockObjects: (ids, holder) => this.lockObjects(ids, holder),
+    changed: (method, params) => this.changed(method, params),
   })
 
   constructor(makeLink: () => LinkLike, options: SessionOptions = {}) {
@@ -80,6 +81,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       notes: {},
       times: {},
       styleModel: null,
+      selection: [],
       selected: null,
       printSetup: null,
       lists: [],
@@ -142,10 +144,10 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     s.palette = palette
     s.styleModel = styleModel
     if (!slides.some((x) => x.id === s.activeSlide)) s.activeSlide = slides[0]?.id ?? ''
-    if (s.selected && !s.objects[s.selected]) s.selected = null
+    this.slide.forgetGone()
   }
 
-  // -- tags (E5.20, D551)
+  // -- references in the chat (E5.20, D551)
   protected override things(): Thing[] {
     const s = this.state
     const out: Thing[] = []
@@ -183,14 +185,14 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     if (slide && this.state.slides.some((x) => x.id === slide)) this.state.activeSlide = slide
   }
 
-  /** The objects of a slide, the one in front last. */
+  /** The objects of a slide, the one in front last: the order they are painted in. */
   slideObjects(slide: string): SlideObject[] {
-    return (this.state.order[slide] ?? []).map((id) => this.state.objects[id]).filter((o): o is SlideObject => o !== undefined)
+    return drawnObjects<SlideAnchor>(this.state as never, slide) as SlideObject[] // a group as its members (D1746)
   }
 
   /** The objects of a slide that colleagues have selected, and whether they hold them. */
   selectedByOthers(slide: string): Other[] {
-    return othersOn(this.state, slide)
+    return othersOn(this.state, (holder) => holder === slide)
   }
 
   // ------------------------------------------------------------------------------ events
@@ -296,7 +298,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
 
   /** Print the presentation another way (D917): layout and page, one step for everybody. */
   async setPrintSetup(setup: PrintSetupData): Promise<boolean> {
-    return (await this.write('set_print_setup', { setup })) !== false
+    return this.changed('set_print_setup', { setup })
   }
 
   // -- templates (E10.4, E10.22, D1539, D1540): Format ▸ Template, and File ▸ Save as template…
@@ -318,7 +320,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   /** A template file of this presentation, without its slides: it is recorded as an export (D1271). `false` after
-   * saying why not (a note the server refuses, or an assistant). */
+   * saying why not (a note the server refuses, or the ai). */
   async saveAsTemplate(note: TemplateNote): Promise<TemplateFile | false> {
     return await this.recorded((await this.attempt('save_as_template', { ...note })) as TemplateFile | false)
   }
@@ -349,10 +351,15 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   // -- lists in text boxes (E9.21, E9.22). The server counts the items across every box of every slide, in reading order
-  // (slide by slide, bottom to top); what is asked for here is structure, and the markers arrive as `labels` events.
+  // (slide by slide, each front first, D1740); what is asked for here is structure, and the markers arrive as `labels`
+  // events.
   /** The words of every object, in the order they are read, by object id: the order lists are counted in. */
   readingOrder(): string[] {
-    return this.state.slides.flatMap((slide) => this.slideObjects(slide.id).filter((o) => o.paragraph).map((o) => o.id))
+    return this.state.slides.flatMap((slide) =>
+      stackOrder(this.state.order[slide.id], this.state.objects)
+        .filter((o) => o.paragraph)
+        .map((o) => o.id),
+    )
   }
 
   /** The list item the words of the selected object are, or `null`. */
@@ -390,7 +397,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   private async listRequest(method: string, params: Record<string, unknown>): Promise<boolean> {
-    return (await this.write(method, { ...params })) !== false
+    return this.changed(method, { ...params })
   }
 
   /** Bullets or numbers for the selected box, or (`null`) none; asking for what it is takes it out of its list. */
@@ -458,7 +465,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   async insertReference(id: string, offset: number, target: string, show: Show): Promise<boolean> {
     const words = this.state.objects[id]?.paragraph?.text ?? ''
     const params = { paragraph: id, offset: pointOf(words, Math.min(offset, words.length)), target, show }
-    return (await this.write('insert_reference', params)) !== false
+    return this.changed('insert_reference', params)
   }
 
   /** The first reference in the words of an object, as `{field, shown}`, or `null`. */
@@ -469,12 +476,12 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
 
   /** Write the notes of a slide (D342): one step in the history, for everybody. `""` clears them. */
   async setNotes(slide: string, notes: string): Promise<boolean> {
-    return (await this.write('set_slide_notes', { slide, notes })) !== false
+    return this.changed('set_slide_notes', { slide, notes })
   }
 
   /** Plan a time for a slide (D343), whole seconds; `null` takes the plan away. */
   async setTime(slide: string, seconds: number | null): Promise<boolean> {
-    return (await this.write('set_slide_time', { slide, seconds })) !== false
+    return this.changed('set_slide_time', { slide, seconds })
   }
 
   /** What the tab of slide `id` (the `index`th, from 0) says: its name, or its place while it has none. */
@@ -493,25 +500,41 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return this.slide.move(id, x, y)
   }
 
+  moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
+    return this.slide.moveMany(moves)
+  }
+
+  group(ids: readonly string[]): Promise<string | null> {
+    return this.slide.group(ids)
+  }
+
+  ungroup(id: string): Promise<boolean> {
+    return this.slide.ungroup(id)
+  }
+
+  paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null> {
+    return this.slide.paste(objects)
+  }
+
   resize(id: string, frame: Frame): Promise<boolean> {
     return this.slide.resize(id, frame)
   }
 
   /** Hold an object to the grid (`snap` true) or release it (false); its own step in the history (E10.15). */
   async setSnap(id: string, snap: boolean): Promise<boolean> {
-    return (await this.write('set_snap', { id, snap })) !== false
+    return this.changed('set_snap', { id, snap })
   }
 
   // -- styles and the palette (E9.7, D200, D203). The same eight methods computes' session has, because the style
   // menu is one component talking to one `StyleHost` and neither knows which app it is in.
   /** Put a style into one slot of these targets — the one style API every app has (`apply_style`, D304). */
   async applyStyle(targets: StyleTarget[], style: string, slot: string): Promise<boolean> {
-    return (await this.write('apply_style', { targets, style, slot })) !== false
+    return this.changed('apply_style', { targets, style, slot })
   }
 
   /** Change these targets only, in one slot: a new style from `parent`, named later (`deviate`, D75, D309). */
   async deviateStyle(parent: string, targets: StyleTarget[], slot: string, edit: CssEdit): Promise<boolean> {
-    return (await this.write('deviate', { parent, targets, slot, ...edit })) !== false
+    return this.changed('deviate', { parent, targets, slot, ...edit })
   }
 
   showSlide(slide: string): Promise<void> {
@@ -521,5 +544,13 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   /** Select an object (null: nothing). Selecting holds it; a colleague who holds it first keeps it. */
   select(id: string | null): Promise<void> {
     return this.slide.select(id)
+  }
+
+  selectMany(ids: readonly string[]): Promise<void> {
+    return this.slide.selectMany(ids)
+  }
+
+  toggle(id: string): Promise<void> {
+    return this.slide.toggle(id)
   }
 }

@@ -18,6 +18,7 @@ How a scenario becomes a test, and what is on purpose:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import itertools
 import json
 import os
@@ -29,12 +30,13 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from pytest_bdd import given
 from pytest_bdd.scenario import get_step_function
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # tests/e2e: live.py and test_greeting.py
 
 from live import ROOT, server  # noqa: E402
-from test_greeting import BUILT, SKIP, chromium_at  # noqa: E402
+from test_greeting import BUILT, NOT_BUILT, chromium_at  # noqa: E402
 
 BROWSER = os.environ.get("CLAUDIA_E2E_BROWSER", "chromium")
 SHOTS = Path(os.environ.get("CLAUDIA_E2E_SHOTS", ROOT / ".claudia" / "e2e" / "shots"))
@@ -133,8 +135,8 @@ def pytest_bdd_apply_tag(tag: str, function) -> bool | None:
 
 def _web_server(*options: str) -> Iterator[str]:
     """A real server with the built web app, for the whole run; its URL."""
-    if SKIP:
-        pytest.skip(SKIP)
+    if NOT_BUILT:
+        pytest.skip(NOT_BUILT)
     with (
         tempfile.TemporaryDirectory(prefix="claudia-specs-") as folder,
         server(Path(folder), *options, "--web", str(BUILT)) as running,
@@ -188,8 +190,9 @@ _counter = itertools.count(1)
 class Person:
     """One person with one page in one document: what the steps drive."""
 
-    def __init__(self, browser, url: str, document: str, name: str, app: str = "composes"):
+    def __init__(self, browser, url: str, document: str, name: str, app: str = "composes", query: str = ""):
         self.name = name
+        self.query = query  # the page's address after its path: the menus' trial setting (D1647), say
         self.app = app
         self.password = PASSWORDS.get(name, PASSWORD)
         self.document = document
@@ -228,13 +231,16 @@ class Person:
 
     def create(self) -> None:
         page = self.page
-        page.goto(self.url + "/", wait_until="domcontentloaded")
+        with page.expect_response(lambda answer: answer.url.endswith("/api/docs")) as listing:
+            page.goto(self.url + "/" + self.query, wait_until="domcontentloaded")
         page.fill("input[name=document]", self.document)
         page.fill("input[name=user]", self.name.lower())
         page.fill("input[name=password]", self.password)
-        kinds = page.locator(".kinds")  # a server of several apps asks which kind of document (D430)
-        if kinds.count():
-            kinds.get_by_role("radio", name=KIND_WORDS[self.app]).click()
+        # A server of several apps asks which kind of document (D430). Whether it does is in its list, not in what the
+        # page shows so far: the choice appears once the list has come, which on a busy machine was after the form had
+        # been filled, and Create then asked for a kind instead of making the document (PROC-55).
+        if len(listing.value.json().get("apps", [])) > 1:
+            page.locator(".kinds").get_by_role("radio", name=KIND_WORDS[self.app]).click()
         page.click("text=Create document")
         page.wait_for_selector("[data-testid=recovery-key]")
         page.check(".modal input[type=checkbox]")
@@ -244,7 +250,7 @@ class Person:
     def type_login(self, password: str | None = None) -> None:
         """The Open dialog of this person's document, filled in and not yet sent."""
         page = self.page
-        page.goto(self.url + "/", wait_until="domcontentloaded")
+        page.goto(self.url + "/" + self.query, wait_until="domcontentloaded")
         page.fill("input[name=document]", self.document)
         page.fill("input[name=user]", self.name.lower())
         page.fill("input[name=password]", self.password if password is None else password)
@@ -271,7 +277,7 @@ class Person:
 
     def wait_until_open(self, timeout: float = 15000) -> None:
         self.page.wait_for_selector(READY[self.app], timeout=timeout)
-        self.page.wait_for_function("document.querySelector('.health.open')", timeout=timeout)
+        self.page.locator(".health.open").wait_for(state="attached", timeout=timeout)
 
     def notices(self) -> list[str]:
         """Every notice this page has shown since it was loaded, in order."""
@@ -357,6 +363,7 @@ class World:
         self.people: dict[str, Person] = {}
         self.me: Person | None = None
         self.last_error: str | None = None
+        self.query = ""  # what every page of the scenario adds to its address (the menus' trial setting, D1647)
 
     def join(self, name: str, app: str | None = None) -> Person:
         """A person with a page of their own; the second person and later share the first one's document (and app)."""
@@ -364,7 +371,7 @@ class World:
             assert app in (None, self.me.app), f"{name} joins a {self.me.app} document, not a {app} one"
         document = self.me.document if self.me is not None else f"spec-{next(_counter)}-{os.getpid()}"
         app = self.me.app if self.me is not None else (app or "composes")
-        person = Person(self.browser, self.url, document, name, app)
+        person = Person(self.browser, self.url, document, name, app, self.query)
         self.people[name] = person
         self.me = self.me or person
         return person
@@ -387,11 +394,27 @@ def suite_world(browser, suite, request) -> Iterator[World]:
     yield from looked_after(World(browser, suite), request)
 
 
+def shot_name(test: str) -> str:
+    """The file name (without the person and extension) of a test's screenshots: the test's name, and for a long one
+    the start of the test's name, its example (``[...]``, which says the app) and a short digest of the whole, so that
+    no two tests share a file (PROC-56). Plain ASCII, so any file system takes it."""
+
+    def slug(text: str) -> str:
+        return re.sub(r"\W+", "-", text, flags=re.ASCII).strip("-")
+
+    if len(slug(test)) <= 80:
+        return slug(test)
+    name, _, example = test.partition("[")
+    example = slug(example)[:50]
+    digest = hashlib.sha256(test.encode()).hexdigest()[:8]
+    return "-".join(part for part in (slug(name)[: 70 - len(example)], example, digest) if part)
+
+
 def looked_after(made: World, request) -> Iterator[World]:
     """Hand the world to the scenario; afterwards a screenshot of every page, and no errors in any browser console."""
     yield made
     SHOTS.mkdir(parents=True, exist_ok=True)
-    slug = re.sub(r"\W+", "-", request.node.name)[:80]
+    slug = shot_name(request.node.name)
     for name, person in made.people.items():
         with contextlib.suppress(Exception):  # a page that is gone has no picture; the test result is what matters
             person.page.screenshot(path=str(SHOTS / f"{slug}-{name.lower()}.png"))
@@ -399,3 +422,22 @@ def looked_after(made: World, request) -> Iterator[World]:
     for person in made.people.values():
         person.close()
     assert not errors, "the browser reported errors:\n" + "\n".join(errors)
+
+
+# ------------------------------------------------------------------------------- steps shared by the spec files
+@given('the text has an empty paragraph after "After", the last of the text')
+def _empty_last_paragraph(world: World) -> None:
+    page = world.ann.page
+    page.click('[data-testid=text] [data-paragraph]:has-text("After")')
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    eventually(lambda: _same(world.ann.paragraphs(), ["Before", "After", ""]))
+
+
+@given("my caret is in that empty paragraph")
+def _caret_in_empty(world: World) -> None:
+    eventually(lambda: _same(world.ann.caret(), ("", 0)))
+
+
+def _same(got, want) -> None:
+    assert got == want, f"expected {want!r}, the page shows {got!r}"

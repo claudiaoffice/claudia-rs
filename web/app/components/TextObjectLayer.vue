@@ -13,7 +13,7 @@
 // text wrap is "behind the text". The words are drawn above that one, so a press there goes to the words; while Ctrl
 // is held, the layer comes up over the words and takes the press, and the pointer shows a hand (`grabbable`).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { pointer, type ParagraphAnchor } from '~/lib/objects'
+import { TEXT_LAYER, paintingOrder, pointer, type ParagraphAnchor } from '~/lib/objects'
 import { descriptionOf } from '~/lib/text-container-names'
 import { objectName } from '~/lib/descriptions'
 import { imageDataUrl } from '~/lib/images'
@@ -26,6 +26,7 @@ import { canTurn, degreesText, stepTurn } from '~/lib/turning'
 import { stepsFor, type Place, type Spot } from '~/lib/text-object-host'
 import { lookOf, type ObjectLook } from '~/lib/text-object-look'
 import { useI18n } from '~/lib/i18n'
+import { colorOf } from '~/lib/people'
 import { anchorMark, wordAt } from '~/lib/anchor-mark'
 import type { TextSession } from '~/lib/text-session'
 import { grabbable, wrapLabel, wrapOf } from '~/lib/wrap'
@@ -97,7 +98,7 @@ function geometryOf(o: (typeof state.objects)[string]): Geometry | null {
   const r = host.getBoundingClientRect()
   const css = getComputedStyle(host)
   const column = columnOf({ left: r.left, top: r.top, width: r.width, height: r.height }, parseFloat(css.paddingLeft) || 0, parseFloat(css.paddingRight) || 0)
-  const f = floatBox(layerBox, spot, o.anchor, o.w, o.h, column)
+  const f = floatBox(layerBox, spot, o.anchor, o.w, o.h, column, o.rotation)
   return { frame: { x: f.left, y: f.top, w: f.width, h: f.height }, place, spot, layer: layerBox }
 }
 
@@ -212,7 +213,8 @@ const placed = computed<Placed[]>(() => {
   void props.tick
   if (!layer.value || !props.host) return []
   const out: Placed[] = []
-  for (const o of Object.values(state.objects)) {
+  for (const o of paintingOrder(state.order[TEXT_LAYER], state.objects)) {
+    // back to front, so that what lies in front is drawn on top (CODE-136, D1754)
     if (o.kind === 'table' || !mine(o.id)) continue // a table is in the flow: `TableView.vue` draws it
     const g = geometryOf(o)
     if (!g) continue
@@ -223,6 +225,10 @@ const placed = computed<Placed[]>(() => {
   }
   return out
 })
+
+const placedById = computed(() => Object.fromEntries(placed.value.map((p) => [p.id, p])))
+/** What colleagues have selected in this text (D1223). */
+const others = computed(() => session.selectedByOthers())
 
 const faceOf = (id: string) => {
   const o = state.objects[id]
@@ -241,18 +247,36 @@ const label = (id: string) => {
   return wrap === 'over' ? name : `${name}, ${wrapLabel(wrap)}`
 }
 
+/** Give the keyboard to the object `id`, once it is drawn. */
+function focusObject(id: string) {
+  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+}
+
 function select(id: string, event?: Event) {
   event?.stopPropagation()
   session.selectObject(id)
-  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+  focusObject(id)
 }
+
+// An object the session selects by itself (one just inserted from a menu) takes the keyboard from the words, or when
+// nothing has it, so that its keys work at once: Esc lets go of it and goes back to the words (UX-104). A dialog, the
+// chat or a field keeps the keyboard.
+watch(
+  () => [state.selectedObject, state.selectedObject ? !!placedById.value[state.selectedObject] : false] as const,
+  ([id, shown]) => {
+    if (!id || !shown || editing.value) return
+    const active = document.activeElement
+    if (active && active !== document.body && !active.matches('[data-testid=text]')) return
+    focusObject(id)
+  },
+)
 
 /** The words of a text box or a shape are written in an editor like the one on a slide (D1232); a container has
  * its own, for its definition. A picture, a chart and a table have no words (a table is written in its boxes). */
 const WRITTEN_IN = ['container', 'text', 'shape']
 function beginEdit(id: string) {
   if (!WRITTEN_IN.includes(state.objects[id]?.kind ?? '')) return
-  if (readonly.value) return session.notice(t('You can only look at this document.'), 'warning')
+  if (readonly.value) return session.tellLookOnly()
   select(id)
   editing.value = id
 }
@@ -274,7 +298,7 @@ async function commitWords(id: string, text: string) {
 }
 function done() {
   editing.value = null
-  nextTick(() => (layer.value?.querySelector(`[data-object="${CSS.escape(state.selectedObject ?? '')}"]`) as HTMLElement | null)?.focus({ preventScroll: true }))
+  focusObject(state.selectedObject ?? '')
 }
 async function commit(id: string, text: string) {
   const object = state.objects[id]
@@ -405,6 +429,7 @@ const turnable = (id: string) => !!state.objects[id] && canTurn(state.objects[id
             v-if="editing === p.id"
             :text="faceOf(p.id)!.definition.source"
             :label="faceOf(p.id)!.label"
+            :turn="rotationOf(p.id)"
             @commit="commit(p.id, $event)"
             @cancel="done"
           />
@@ -441,6 +466,10 @@ const turnable = (id: string) => !!state.objects[id] && canTurn(state.objects[id
         @turn-key="(e) => onTurnKey(e, p.id)"
       />
     </div>
+    <!-- what colleagues have selected: their colour and name (D1223) -->
+    <template v-for="o in others" :key="`${o.user}:${o.id}`">
+      <OtherOnObject v-if="placedById[o.id]" :other="o" :color="colorOf(state, o.user)" :style="placedById[o.id]!.style" />
+    </template>
     <!-- where the selected object hangs (D1352): never printed, not read out (its description says it in words) -->
     <template v-if="mark">
       <svg class="anchor-line" aria-hidden="true">

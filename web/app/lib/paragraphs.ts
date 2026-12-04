@@ -1,11 +1,11 @@
 // The text replica: paragraphs with authorship runs, kept up to date by applying the server's state events, and the rules
-// by which positions (my caret, a colleague's zone, a suggestion) move through those events. Every rule mirrors the
+// by which positions (my caret, a colleague's zone, a proposal) move through those events. Every rule mirrors the
 // `follow` of the command in claudia_composes, so that what the screen shows is what the server holds.
 
 import type { ContentsEntry, Toc } from './contents'
 import { fieldIndex, type RefField, type Shown } from './references'
 
-/** `[length, author, via]`: who wrote this stretch, and whose suggestion it came through. */
+/** `[length, author, via]`: who wrote this stretch, and whose proposal it came through. */
 export type Run = [number, string | null, string | null]
 /** A paragraph's place in a list: which list (an id of the document's lists) and the level, 0 being the outermost. */
 export interface ListItem {
@@ -242,19 +242,28 @@ export function textBetween(paragraphs: Paragraph[], from: Pos, to: Pos): string
   return [paragraphs[i]!.text.slice(a.offset), ...paragraphs.slice(i + 1, j).map((x) => x.text), paragraphs[j]!.text.slice(0, b.offset)].join('\n')
 }
 
+/** A letter (with its combining marks), a digit or "_", in any script: `\w` knows ASCII only, even with the `u` flag. */
+const WORD = /[\p{L}\p{M}\p{N}_]/u
+
+/** The character that ends at `offset`, both halves of it when it is outside the basic plane. */
+const charBefore = (text: string, offset: number) => (text.codePointAt(offset - 2) ?? 0) > 0xffff ? text.slice(offset - 2, offset) : text.charAt(offset - 1)
+
+/** The character that starts at `offset`. */
+const charAfter = (text: string, offset: number) => String.fromCodePoint(text.codePointAt(offset)!)
+
 /** The start of the word before `offset` (or of the whitespace and punctuation in between), as Ctrl+Backspace goes. */
 export function wordStart(text: string, offset: number): number {
   let i = offset
-  while (i > 0 && !/\w/u.test(text[i - 1]!)) i--
-  while (i > 0 && /\w/u.test(text[i - 1]!)) i--
+  while (i > 0 && !WORD.test(charBefore(text, i))) i -= charBefore(text, i).length
+  while (i > 0 && WORD.test(charBefore(text, i))) i -= charBefore(text, i).length
   return i
 }
 
 /** The end of the word after `offset`, as Ctrl+Delete goes. */
 export function wordEnd(text: string, offset: number): number {
   let i = offset
-  while (i < text.length && !/\w/u.test(text[i]!)) i++
-  while (i < text.length && /\w/u.test(text[i]!)) i++
+  while (i < text.length && !WORD.test(charAfter(text, i))) i += charAfter(text, i).length
+  while (i < text.length && WORD.test(charAfter(text, i))) i += charAfter(text, i).length
   return i
 }
 

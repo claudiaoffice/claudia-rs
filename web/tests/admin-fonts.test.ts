@@ -22,8 +22,8 @@ const page: FontsPage = {
   format: 1,
   counts: { families: 3, files: 6, collections: 2, not_usable: 2 },
   collections: [
-    { id: 'shipped', name: 'Shipped with Claudia', origin: 'shipped', editable: false, licence: 'OFL-1.1', may_go: 'anywhere', families: ['Arimo', 'Inter'], files: 4, problems: 0, added_by: '', added: '', source: '' },
-    { id: 'city', name: 'City house fonts', origin: 'added', editable: true, licence: 'Contract', may_go: 'this-server', families: ['Hausschrift Sans'], files: 2, problems: 1, added_by: 'anna', added: '2026-11-15', source: '' },
+    { id: 'shipped', name: 'Shipped with Claudia', origin: 'shipped', editable: false, licence: 'OFL-1.1', may_go: 'anywhere', families: ['Arimo', 'Inter'], files: 4, problems: 0, added_by: '', added: '', source: '', version: '', got: false },
+    { id: 'city', name: 'City house fonts', origin: 'added', editable: true, licence: 'Contract', may_go: 'this-server', families: ['Hausschrift Sans'], files: 2, problems: 1, added_by: 'anna', added: '2026-11-15', source: '', version: '', got: false },
   ],
   families: [
     { family: 'Arimo', styles: [{ style: 'Regular', weight: 400, italic: false, sha256: 'a', outlines: 'truetype', variable: false }], collection: 'Shipped with Claudia', collection_id: 'shipped', may_go: 'anywhere', stands_in_for: ['Arial', 'Helvetica'], problems: [] },
@@ -49,6 +49,7 @@ const page: FontsPage = {
   access_secret_set: true,
   can_add: true,
   limits: { files: 64, bytes: 128 * 1024 * 1024 },
+  getting: { on: true, limit: 2 * 1024 * 1024 * 1024, used: 0 },
 }
 
 describe('the families table', () => {
@@ -114,7 +115,22 @@ describe('Add fonts…', () => {
       note: 'Replaces Hausschrift Sans Regular from Shipped with Claudia, for every document on this server.',
     })
     expect(checkLine({ ...added, verdict: 'left-out', code: 'forbids-embedding', detail: '2', style: 'Bold Italic' }, t).badge).toBe('Left out')
-    expect(checkLine({ ...added, outlines: 'cff' }, t).note).toBe('Shown on screen; print and PDF cannot use its outlines yet and use a stand-in.')
+    expect(checkLine({ ...added, verdict: 'left-out', code: 'comes-with-windows', family: 'Calibri' }, t)).toEqual({
+      badge: 'Left out',
+      tone: 'bad',
+      note: 'Calibri comes with Windows or Office; its licence lets it travel inside a document, not onto a server.',
+    }) // D1806, CODE-148
+    expect(checkLine({ ...added, outlines: 'cff' }, t).note).toBe('Shown on screen; printed in a stand-in until Claudia can print this kind of font') // as in Fonts… and Add font…, capitalised where it starts the note (owner, 2026-12-01)
+  })
+
+  it('capitalises the shared CFF words in German too, from the one translated string (D1056)', () => {
+    const german = createTranslator({
+      'shown on screen; printed in a stand-in until Claudia can print this kind of font':
+        'auf dem Bildschirm zu sehen; gedruckt mit einem Ersatz, bis Claudia diese Art Schrift drucken kann',
+    })
+    expect(checkLine({ ...added, outlines: 'cff' }, german).note).toBe(
+      'Auf dem Bildschirm zu sehen; gedruckt mit einem Ersatz, bis Claudia diese Art Schrift drucken kann',
+    )
   })
 
   it('states the scope before anything changes, with the server and who receives the fonts', () => {

@@ -1,19 +1,19 @@
-// The dock in a real browser (D550, D551, D553): things have names, a tag in the chat points at one, and the history can
+// The dock in a real browser (D550, D551, D553): things have names, a reference in the chat points at one, and the history can
 // be replayed. Two people in one presentation:
 //   - a new presentation's slides have names of their own, and the tabs show two different ones (before 2026-11-15 the
 //     first slide had none, its tab said "Slide 1" by its place, and the next slide was named "Slide 1" too);
 //   - ann renames a slide (Edit ▸ Rename Slide…), writes "#" in the chat, picks it from the list and
-//     sends the message; ben clicks the tag and is taken to that slide;
-//   - ann renames it again, and the tag in ben's chat shows the new name (a tag holds the id, not the words);
+//     sends the message; ben clicks the reference and is taken to that slide;
+//   - ann renames it again, and the reference in ben's chat shows the new name (a reference holds the id, not the words);
 //   - ann replays the history: the replay bar comes, the slide cannot be changed while it is shown, and "Back to now"
 //     ends it.
-// Start a presentation server first (as CI does): python -m claudia_server --model claudia_creates:SlideModel ...
-// Run: URL=http://127.0.0.1:8767/ npm run e2e:dock
+// Start the server first (as CI does): python -m claudia_server ... (all three apps; the URL names the app)
+// Run: URL='http://127.0.0.1:8765/?app=creates' npm run e2e:dock
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8767/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=creates'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `dock-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann has a password 1']
@@ -73,17 +73,17 @@ async function rename(page, slideIndex, name) {
     assert.equal(new Set(named).size, 2, `two slides, two names: ${named.join(' | ')}`)
     log('two slides with two names:', named.join(', '))
 
-    // ---- a name, and a tag to it in the chat
+    // ---- a name, and a reference to it in the chat
     await rename(ann, 1, 'Results')
     await ann.click(chatBox) // "#" offers the things in sight: the slide shown and what is on it (D551)
     await ann.keyboard.type('Look at #Res')
-    await ann.waitForSelector('#tag-list [role=option]:has-text("Results")')
+    await ann.waitForSelector('#chat-reference-list [role=option]:has-text("Results")')
     await ann.keyboard.press('Enter')
     await waitFor(ann, (sel) => document.querySelector(sel)?.querySelector('.chip'), chatBox, 'a chip in the chat box')
     await ann.keyboard.type(' please')
     await ann.keyboard.press('Enter')
-    await ann.waitForSelector('.msg button.tag:text-is("#Results")')
-    log('ann sent a message with a tag to the slide “Results”')
+    await ann.waitForSelector('.msg button.chatReference:text-is("#Results")')
+    log('ann sent a message with a reference to the slide “Results”')
 
     // ---- ben follows it
     await ann.click('.menus .title:text-is("File")')
@@ -96,14 +96,14 @@ async function rename(page, slideIndex, name) {
     await ann.keyboard.press('Escape')
     const ben = await open(browser, BEN, false)
     assert.equal(await activeTab(ben), (await tabs(ben))[0], 'ben starts on the first slide')
-    await ben.click('.msg button.tag:text-is("#Results")')
+    await ben.click('.msg button.chatReference:text-is("#Results")')
     await waitFor(ben, () => document.querySelector('[aria-label=slides] [role=tab][aria-selected=true]')?.textContent.includes('Results'), null, 'ben taken to “Results”')
-    log('ben clicked the tag and is on “Results”')
+    log('ben clicked the reference and is on “Results”')
 
-    // ---- a rename does not break the tag
+    // ---- a rename does not break the reference
     await rename(ann, 1, 'Findings')
-    await ben.waitForSelector('.msg button.tag:text-is("#Findings")')
-    log('after the rename ben’s tag says “#Findings”')
+    await ben.waitForSelector('.msg button.chatReference:text-is("#Findings")')
+    log('after the rename ben’s reference says “#Findings”')
 
     // ---- replay
     await ann.click('button.replayBtn')

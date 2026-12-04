@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  SINE_MILLIONTHS,
   canTurn,
   QUICK_TURNS,
   degreesText,
@@ -10,6 +9,9 @@ import {
   fitsOnSlide,
   moveTurned,
   nudgeInto,
+  outlineBox,
+  boxAround,
+  liesWithin,
   quarterTurn,
   resizeTurned,
   snapTurn,
@@ -19,19 +21,8 @@ import {
 } from '~/lib/turning'
 
 // The integer arithmetic is the server's (`claudia_core.turning`, D910): the same numbers, so that the browser and the
-// server agree about what lies on the slide. The cases below are the ones `test_turning.py` checks, worked by hand.
-describe('the table of sines', () => {
-  it('has a value for every whole degree from 0 to 90', () => {
-    expect(SINE_MILLIONTHS).toHaveLength(91)
-    expect(SINE_MILLIONTHS[0]).toBe(0)
-    expect(SINE_MILLIONTHS[30]).toBe(500_000)
-    expect(SINE_MILLIONTHS[90]).toBe(1_000_000)
-  })
-  it('is the true sine to a millionth', () => {
-    SINE_MILLIONTHS.forEach((value, degrees) => expect(value).toBe(Math.round(Math.sin((degrees * Math.PI) / 180) * 1e6)))
-  })
-})
-
+// server agree about what lies on the slide. The table of sines is the layout library's, pinned to the server's there
+// (`layout/tests/turning.test.ts`, D1700). The cases below are the ones `test_turning.py` checks, worked by hand.
 describe('turnedExtent', () => {
   it('is the frame itself when upright', () => expect(turnedExtent(300, 100, 0)).toEqual({ w: 300, h: 100 }))
   it('swaps width and height for a quarter turn', () => {
@@ -166,7 +157,7 @@ describe('resizeTurned', () => {
 describe('what turns', () => {
   it('turns everything but a chart and a table (D1021, D1224)', () => {
     expect(['text', 'shape', 'image', 'container'].every(canTurn)).toBe(true)
-    expect(canTurn('diagram')).toBe(false)
+    expect(canTurn('chart')).toBe(false)
     expect(canTurn('table')).toBe(false)
   })
   it('says a turn in degrees', () => {
@@ -192,5 +183,20 @@ describe('Rotate By…', () => {
     expect(at('half', 33)).toBe(180)
     expect(at('threeQuarters', 33)).toBe(270)
     expect(at('upright', 33)).toBe(0)
+  })
+})
+
+describe('the box around several objects (D1745)', () => {
+  it('is the frame of an upright object, and the turned outline of a turned one', () => {
+    expect(outlineBox({ x: 100, y: 50, w: 200, h: 100 }, 0)).toEqual({ x: 100, y: 50, w: 200, h: 100 })
+    expect(outlineBox({ x: 100, y: 50, w: 200, h: 100 }, 90)).toEqual({ x: 150, y: 0, w: 100, h: 200 })
+  })
+  it('holds every object, and nothing more', () => {
+    expect(boxAround([{ x: 100, y: 50, w: 200, h: 100 }, { x: 500, y: 300, w: 100, h: 100 }])).toEqual({ x: 100, y: 50, w: 500, h: 350 })
+  })
+  it('says what lies wholly inside a frame drawn on the slide', () => {
+    const drawn = { x: 0, y: 0, w: 400, h: 400 }
+    expect(liesWithin({ x: 10, y: 10, w: 100, h: 100 }, drawn)).toBe(true)
+    expect(liesWithin({ x: 350, y: 10, w: 100, h: 100 }, drawn)).toBe(false)
   })
 })

@@ -22,14 +22,19 @@ describe('around', () => {
     const f = floatFor('around', 8, { left: 380, top: 80, width: 100, height: 60 }, paragraph)
     expect(f).toEqual({ side: 'right', width: 500 - (380 - 8), height: 76, top: 22 })
   })
-  it('never starts above its paragraph, and never reaches past it', () => {
+  it('never starts above its paragraph, ends where the band ends, and never reaches past it', () => {
+    // the band is 12 to 58; the paragraph starts at 50: the float covers 50 to 58
     const f = floatFor('around', 8, { left: 90, top: 20, width: 700, height: 30 }, paragraph)
     expect(f?.top).toBe(0)
+    expect(f?.height).toBe(8)
     expect(f?.width).toBeLessThanOrEqual(paragraph.width)
     expect(f?.width).toBeGreaterThanOrEqual(0)
   })
+  it('takes no room in a paragraph the band has ended above', () => {
+    expect(floatFor('around', 8, { left: 120, top: 0, width: 50, height: 30 }, paragraph)).toBeNull()
+  })
   it('takes no room that is not there when the object is left of the paragraph', () => {
-    expect(floatFor('around', 0, { left: 0, top: 60, width: 50, height: 50 }, paragraph)?.width).toBe(0)
+    expect(floatFor('around', 0, { left: 0, top: 60, width: 50, height: 50 }, paragraph)).toBeNull()
   })
 })
 
@@ -58,14 +63,20 @@ describe('where the object is drawn', () => {
     expect(objectRect({ left: 450, top: 0 }, { dx: 90 }, 100, 50, column).left).toBe(400)
     expect(objectRect({ left: 120, top: 0 }, {}, 600, 50, column).left).toBe(100)
   })
+  it('keeps the box that holds a turned object inside the column, as print does (UX-51, D1704)', () => {
+    // 100 × 50 turned a quarter is 50 wide about the frame's centre: the frame may reach 25 past the column's edge
+    expect(objectRect({ left: 450, top: 0 }, { dx: 90 }, 100, 50, column, 90)).toEqual({ left: 425, top: 0, width: 100, height: 50 })
+    expect(objectRect({ left: 50, top: 0 }, {}, 100, 50, column, 90).left).toBe(75)
+  })
 })
 
 describe('the style of the float', () => {
   it('hides a box that has no float yet', () => {
     expect(floatStyle(undefined)).toEqual({ display: 'none' })
   })
-  it('floats it to its side with its room', () => {
-    expect(floatStyle({ side: 'right', width: 120, height: 76, top: 22 })).toEqual({ float: 'right', width: '120px', height: '76px', marginTop: '22px' })
+  it('floats it to its side from the top of its paragraph, shaped so that only the band takes room (D1705)', () => {
+    // the lines above the band, in the same paragraph, stay where they are: the float's area starts 22 down
+    expect(floatStyle({ side: 'right', width: 120, height: 76, top: 22 })).toEqual({ float: 'right', width: '120px', height: '98px', shapeOutside: 'inset(22px 0px 0px 0px)' })
   })
 })
 
@@ -96,21 +107,48 @@ describe('measuring the floats of a page', () => {
       column: () => column,
       spotOf: (paragraph: string) => ({ left: 100, top: top(paragraph) }),
       paragraphOf: (paragraph: string) => ({ left: 100, top: top(paragraph), width: 400 }),
-      put: (id: string, f: ReturnType<typeof floatFor>) => {
-        put.set(id, { paragraph: paragraphs.find((b) => id.startsWith(b)) ?? '', f })
-        calls.push(`put ${id}`)
+      hostOf: (y: number) => [...paragraphs].reverse().find((b) => top(b) <= y) ?? paragraphs[0] ?? null,
+      put: (id: string, f: ReturnType<typeof floatFor>, host: string) => {
+        put.set(id, { paragraph: host, f })
+        calls.push(`put ${id} in ${host}`)
+        return f
       },
     }
     return { host, calls }
   }
-  const hung = (id: string, paragraph: string, wrap: 'around' | 'above-below') => ({ id, paragraph, offset: 0, wrap, gap: 8, w: 80, h: 40 })
+  const hung = (id: string, paragraph: string, wrap: 'around' | 'above-below', rotation = 0) => ({ id, paragraph, offset: 0, wrap, gap: 8, w: 80, h: 40, rotation })
 
   it('measures the second object with the first one in the lines, and the first with nothing before it', () => {
     const { host } = page(['b1', 'b2'])
     const { floats, spots } = measureFloats([hung('b1-x', 'b1', 'above-below'), hung('b2-x', 'b2', 'above-below')], host)
     expect(spots.get('b1:0')?.top).toBe(0)
-    expect(spots.get('b2:0')?.top).toBe(60 + 56) // the second paragraph, pushed down by the room of the first (40 + 2 × 8)
+    // the second paragraph, pushed down by the room of the first: 40 and the gap below it (the gap above is above the text)
+    expect(spots.get('b2:0')?.top).toBe(60 + 48)
     expect(Object.keys(floats)).toEqual(['b1-x', 'b2-x'])
+  })
+
+  it('keeps the band print keeps: from a gap above the object to a gap below it (CODE-116, D1703)', () => {
+    const { host } = page(['b1', 'b2'])
+    const { floats, hosts } = measureFloats([hung('b2-x', 'b2', 'above-below')], host)
+    // the object at 60, 40 high: the band is 52 to 108, in the first paragraph from 52 on (its lines are 0 to 60)
+    expect(hosts).toEqual({ 'b2-x': 'b1' })
+    expect(floats['b2-x']).toEqual({ side: 'left', width: 400, top: 52, height: 56 })
+  })
+
+  it('hangs the room of a turned object in the paragraph where the box that holds it starts (UX-51, D1704, D1705)', () => {
+    // 80 × 40 turned a quarter in the third paragraph (at 120): 40 wide and 80 high about its centre, from 100 to 180
+    const { host, calls } = page(['b1', 'b2', 'b3'])
+    const { floats, hosts } = measureFloats([hung('b3-x', 'b3', 'above-below', 90)], host)
+    expect(hosts).toEqual({ 'b3-x': 'b2' })
+    expect(floats['b3-x']).toEqual({ side: 'left', width: 400, top: 100 - 8 - 60, height: 80 + 16 })
+    expect(calls).toContain('put b3-x in b2')
+  })
+
+  it('keeps what the page made of a float that met another one', () => {
+    const { host } = page(['b1'])
+    const shortened = { side: 'left' as const, width: 400, top: 0, height: 10 }
+    const { floats } = measureFloats([hung('b1-x', 'b1', 'above-below')], { ...host, put: () => shortened })
+    expect(floats['b1-x']).toEqual(shortened)
   })
 
   it('keeps each place from the top left of the text, so a view that moves while it measures does not move them', () => {
@@ -139,11 +177,11 @@ describe('measuring the floats of a page', () => {
     const { host, calls } = page(['b1'])
     const { floats } = measureFloats([{ ...hung('b1-x', 'b1', 'around'), wrap: 'over' }], host)
     expect(floats).toEqual({})
-    expect(calls).toContain('put b1-x')
+    expect(calls).toContain('put b1-x in b1')
   })
 
   it('leaves out an object whose paragraph is not on the page', () => {
-    const missing = { clear() {}, origin: () => ({ left: 0, top: 0 }), column: () => column, spotOf: () => null, paragraphOf: () => null, put() {} }
+    const missing = { clear() {}, origin: () => ({ left: 0, top: 0 }), column: () => column, spotOf: () => null, paragraphOf: () => null, hostOf: () => null, put: () => null }
     expect(measureFloats([hung('x', 'b9', 'around')], missing).floats).toEqual({})
   })
 })

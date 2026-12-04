@@ -8,9 +8,9 @@
 //    `postMessage` (`detectParentSink`): this page posts to its parent window and hears only the parent.
 // Neither exists in a plain browser tab, so `ShellBridge` works there too: it just never becomes `ready` and
 // `nativeMenu` stays `false`.
-import { rememberSetupCode } from './setup-code'
+import { rememberAskAdministrator, rememberSetupCode } from './setup-code'
 import type { WireData } from './protocol'
-import { isBookmark, type Bookmark } from './server-bookmarks'
+import { isBookmark, named, type Bookmark } from './server-bookmarks'
 
 
 export const SHELL_CONTRACT_VERSION = 1
@@ -43,6 +43,8 @@ export interface ActionState {
   enabled?: boolean
   checked?: boolean
   label?: string
+  /** False: left out of the shell's menu, not greyed (D1645). */
+  visible?: boolean
 }
 type ActionHandler = (id: string, target?: string) => void
 type ConnectFailedHandler = (code: string, message: string) => void
@@ -74,7 +76,8 @@ export function acceptedExtensions(accept: string): string[] {
   return found.slice(0, 32)
 }
 
-function toBase64(bytes: Uint8Array): string {
+/** Bytes as base64 text, in pieces so that a large file does not overflow the call stack. */
+export function toBase64(bytes: Uint8Array): string {
   let text = ''
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   return btoa(text)
@@ -87,13 +90,22 @@ function fromBase64(data: string): Uint8Array {
   return bytes
 }
 
+/** A file the person chose with the shell's Open dialog (D501), and its full path on this computer when the shell says
+ * it (SEC-27: Insert ▸ Image offers to save it with the picture); `null` from a shell that does not. */
+export interface PickedFile {
+  file: File
+  path: string | null
+}
+
 /** A file on its way from the shell to the page, or from the page to the shell. */
 interface Transfer {
-  /** `pick`: chunks arrive and the promise gets a `File`; `save`: the shell answers with where it went; `offer`: a
+  /** `pick`: chunks arrive and the promise gets a `PickedFile`; `save`: the shell answers with where it went; `offer`: a
    * file the person dropped on the window, which the shell sends unasked (D505). */
   kind: 'pick' | 'save' | 'offer'
   name: string
   size: number
+  /** Where a picked file is on this computer, if the shell said. */
+  path?: string
   chunks: Uint8Array[]
   resolve: (value: never) => void
   reject: (problem: Error) => void
@@ -175,6 +187,8 @@ export class ShellBridge {
   private offerHandlers = new Set<(file: File) => void>()
   private failureHandlers = new Set<ConnectFailedHandler>()
   private lastReported: Record<string, string> = {}
+  /** The menus with nothing left as last reported, as JSON; `undefined` before the first report. */
+  private lastEmpty: string | undefined = undefined
 
   /** `view` (sheet 11): the front page gets the shell's short menu, a document the whole one. */
   constructor(app: App | undefined, sink: MessageSink = NULL_SINK, view?: ShellView) {
@@ -212,9 +226,9 @@ export class ShellBridge {
 
   /** Ask the shell for a file of this computer, with its own Open dialog showing the `extensions` (D501). `null` when
    * the person cancelled; an `Error` with a message for the person when the shell could not read it. */
-  pickFile(extensions: readonly string[], title?: string): Promise<File | null> {
+  pickFile(extensions: readonly string[], title?: string): Promise<PickedFile | null> {
     const request = this.nextRequest()
-    return new Promise<File | null>((resolve, reject) => {
+    return new Promise<PickedFile | null>((resolve, reject) => {
       this.transfers.set(request, { kind: 'pick', name: '', size: 0, chunks: [], resolve: resolve as (value: never) => void, reject })
       this.sink.post({ type: 'pick_file', request, accept: [...extensions], ...(title ? { title } : {}) })
     })
@@ -287,6 +301,7 @@ export class ShellBridge {
       } else if (message.outcome === 'picked' && transfer.kind === 'pick') {
         transfer.name = typeof message.name === 'string' ? message.name : 'file'
         transfer.size = typeof message.size === 'number' ? message.size : 0
+        if (typeof message.path === 'string' && message.path) transfer.path = message.path
         if (transfer.size > MAX_FILE_BYTES) fail(`the file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`)
       }
     } else if (message.type === 'file_chunk' && transfer.kind !== 'save' && typeof message.data === 'string') {
@@ -300,7 +315,7 @@ export class ShellBridge {
       this.transfers.delete(request)
       const file = new File(transfer.chunks as BlobPart[], transfer.name)
       if (file.size !== transfer.size) return transfer.reject(new Error('the file did not arrive whole'))
-      transfer.resolve(file as never)
+      transfer.resolve((transfer.kind === 'pick' ? { file, path: transfer.path ?? null } : file) as never)
     }
   }
 
@@ -318,10 +333,12 @@ export class ShellBridge {
       this.windowApp = typeof message.app === 'string' && isApp(message.app) ? message.app : null
       // the setup code of the desktop app's own server, for its settings pages (D1373); never sent for another server
       if (typeof message.setup_code === 'string') rememberSetupCode(message.setup_code, 'app')
+      // the computer's shared service, which she may not set up herself: "ask an administrator" (E8.5, D1624)
+      rememberAskAdministrator(message.ask_administrator === true)
     } else if (message.type === 'action' && typeof message.action === 'string') {
       for (const handler of this.handlers) handler(message.action, message.target)
     } else if (message.type === 'servers' && Array.isArray(message.servers)) {
-      this.servers = message.servers.filter(isBookmark)
+      this.servers = message.servers.filter(isBookmark).map((bookmark: Bookmark) => named(bookmark))
     } else if (message.type === 'connect_failed' && typeof message.message === 'string') {
       for (const handler of this.failureHandlers) handler(String(message.code), message.message)
     } else if (['file_result', 'file_chunk', 'file_done', 'offer_file'].includes(String(message.type))) {
@@ -365,8 +382,9 @@ export class ShellBridge {
     this.sink.post({ type: 'servers', servers })
   }
 
-  /** Tells the shell which actions are enabled, ticked or relabelled right now. Only what changed is sent. */
-  reportStates(states: Record<string, ActionState>): void {
+  /** Tells the shell which actions are enabled, ticked, relabelled or left out right now, and which menus have nothing
+   *  left (`empty`, D1645). Only what changed is sent; `empty` whole, whenever it changed, with an action at least. */
+  reportStates(states: Record<string, ActionState>, empty?: Record<string, string>): void {
     if (!this.ready) return
     const changed: Record<string, ActionState> = {}
     for (const [id, state] of Object.entries(states)) {
@@ -376,7 +394,13 @@ export class ShellBridge {
         this.lastReported[id] = key
       }
     }
-    if (Object.keys(changed).length) this.sink.post({ type: 'action_state', states: changed })
+    const emptyNow = empty === undefined ? this.lastEmpty : JSON.stringify(empty)
+    const emptyChanged = emptyNow !== this.lastEmpty
+    this.lastEmpty = emptyNow
+    if (!Object.keys(changed).length && !emptyChanged) return
+    // a report names an action (contract v1, as every shell knows it): when only `empty` changed, every one again
+    const named = Object.keys(changed).length ? changed : states
+    this.sink.post({ type: 'action_state', states: named, ...(emptyChanged ? { empty } : {}) })
   }
 }
 

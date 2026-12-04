@@ -12,6 +12,7 @@ import type { ObjectKind } from '@claudia/layout'
 import type { ImageImport } from './images'
 import type { Toc } from './contents'
 import type { RefField } from './references'
+import type { Region } from './protocol'
 
 /** Where an object sits, in the terms of one app. `holder` is its slide, sheet or paragraph. */
 export interface SlideAnchor {
@@ -39,7 +40,14 @@ export interface ParagraphAnchor {
   wrap?: 'over' | 'around' | 'above-below' | 'behind'
   gap?: number
 }
-export type Anchor = SlideAnchor | CellAnchor | ParagraphAnchor
+/** A member of an object group (D1746): the top-left corner of its frame in the group's upright frame. */
+export interface GroupAnchor {
+  kind: 'group'
+  holder: string
+  x: number
+  y: number
+}
+export type Anchor = SlideAnchor | CellAnchor | ParagraphAnchor | GroupAnchor
 
 /** What an object is and how it looks: the same fields in all three apps. */
 export interface ObjectBody {
@@ -53,10 +61,10 @@ export interface ObjectBody {
    * (D178). What its *words* look like comes from the paragraph's own style instead. */
   style: string
   /** The words in it: a paragraph, the same entity composes uses (E10.17, D181), with its own style and the
-   * runs saying who wrote which part. `null` for an image or a diagram, neither of which carries text. */
+   * runs saying who wrote which part. `null` for an image or a chart, neither of which carries text. */
   paragraph: Paragraph | null
   /** The id of the definition the kind points at, in the document's own table for that kind: the outline of a
-   * `shape`, the asset of an `image`, the `ChartSpec` of a `diagram` (E6.6, `lib/charts.ts`), the
+   * `shape`, the asset of an `image`, the `ChartSpec` of a `chart` (E6.6, `lib/charts.ts`), the
    * definition of a `container` (D390, `containers` on the wire) or the table definition of a `table`
    * (D1201). `null` for a text box. A container's picture is its definition's own. Read it with
    * `pointer(object, kind)`, which is `null` unless the object is of that kind. */
@@ -79,7 +87,7 @@ export interface ObjectBody {
 export type VisualObject<A extends Anchor = Anchor> = ObjectBody & { anchor: A }
 
 /** Who wrote a stretch of a paragraph: `length` characters by `author` (null: unknown), through `via`'s
- * suggestion if any. */
+ * proposal if any. */
 export interface Run {
   length: number
   author: string | null
@@ -100,7 +108,7 @@ export interface Paragraph {
   fields?: RefField[]
 }
 
-/** The id of the definition `body` points at if it is of `kind` (an image's asset, a diagram's chart spec, a table's
+/** The id of the definition `body` points at if it is of `kind` (an image's asset, a chart's definition, a table's
  * definition …), else `null`: the one `ref` field serves every kind, and the kind says what it is. */
 export function pointer(body: Pick<ObjectBody, 'kind' | 'ref'>, kind: ObjectKind): string | null {
   return body.kind === kind ? body.ref : null
@@ -187,8 +195,26 @@ export interface ObjectsEvent {
   holder: string
   changed: VisualObject[]
   removed: string[]
-  /** The whole holder's stacking order afterwards, bottom first. */
+  /** The key of the object stack the holder's objects lie in: the slide or sheet itself, the whole text in composes
+   * (D1754). */
+  layer: string
+  /** That stack afterwards, front first (D1740). */
   order: string[]
+}
+
+/** The key of a text's one object stack (`claudia_composes.TEXT_LAYER`, D1754): every paragraph's objects lie in it. */
+export const TEXT_LAYER = '*text'
+
+/** The objects of a stack as it is: front first (D1740). What steps through or reads the stack uses this order: Select
+ * next object, the objects list, the reading order. An id the view does not hold (yet) is left out. */
+export function stackOrder<T>(frontFirst: readonly string[] | undefined, objects: Readonly<Record<string, T>>): T[] {
+  return (frontFirst ?? []).map((id) => objects[id]).filter((o): o is T => o !== undefined)
+}
+
+/** The objects of a stack in the order a page paints them: back to front, so that what lies in front is drawn last and
+ * lies on top. */
+export function paintingOrder<T>(frontFirst: readonly string[] | undefined, objects: Readonly<Record<string, T>>): T[] {
+  return stackOrder(frontFirst, objects).reverse()
 }
 
 /** A rectangle in the units of whatever space the object lives in. */
@@ -244,4 +270,30 @@ export type StyleTarget = { object: string } | { paragraph: string } | { sheet: 
  * object without words. */
 export function wordsCssOf(styles: Record<string, StyleDef>, body: ObjectBody): Record<string, string> {
   return body.paragraph ? (styles[body.paragraph.style]?.resolved ?? {}) : {}
+}
+
+/** A colleague's selection of an object, and whether it is locked (D1223): the same in all three apps. */
+export interface Other {
+  id: string
+  user: string
+  locked: boolean
+}
+
+/** Where everybody is (`BaseState`'s `presence` and `me`). */
+interface Whereabouts {
+  presence: Record<string, { regions: Region[]; locked: boolean }>
+  me: { user: string }
+}
+
+/** The objects that colleagues have selected, on the holders `on` accepts, and whether they are locked: what
+ * `selectedByOthers` says in all three apps. */
+export function othersOn(state: Whereabouts, on: (holder: string) => boolean): Other[] {
+  const found: Other[] = []
+  for (const [user, here] of Object.entries(state.presence)) {
+    if (user === state.me.user) continue
+    for (const region of here.regions) {
+      if (region.kind === 'objects' && on(region.holder)) for (const id of region.ids) found.push({ id, user, locked: here.locked })
+    }
+  }
+  return found
 }

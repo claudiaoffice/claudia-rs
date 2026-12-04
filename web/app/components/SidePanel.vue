@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ChatInput from './ChatInput.vue'
-import { clock, colorOf, inkOn } from '~/lib/people'
+import { clock, colorOf, dayAndClock, inkOn } from '~/lib/people'
 import { useI18n } from '~/lib/i18n'
 import type { BaseSession, ChatMessage, Step } from '~/lib/base-session'
 import type { AiMode } from '~/lib/ai-mode'
@@ -11,7 +11,7 @@ import { tintsOf } from '~/lib/replay-tint'
 import { ChatPick, POINTER_EVENTS, type PointerKind } from '~/lib/chat-pick'
 import { auditSentence, type AuditRow } from '~/lib/audit'
 import { answeredBy, badge, consentLine, noteOf, type ConsentDecision } from '~/lib/ai-provider'
-import { hashAt, insertTag, matches, splitTags, withCurrentNames, withTag, type Thing, type ThingKind } from '~/lib/tags'
+import { hashAt, insertChatReference, matches, splitChatReferences, thingKindLabel, withChatReference, withCurrentNames, type Thing } from '~/lib/chat-references'
 import {
   REDACTION_KIND,
   mayRedact,
@@ -41,10 +41,10 @@ const chatLog = ref<HTMLElement | null>(null)
 const input = ref<InstanceType<typeof ChatInput> | null>(null)
 const draft = ref('')
 
-/** The two ways the AI can treat a request (D262), in every app (D640). */
+/** The two ways the ai can treat a request (D262), in every app (D640). */
 const modes: { mode: AiMode; label: string }[] = [
   { mode: 'act', label: t('Act at once') },
-  { mode: 'suggest', label: t('Suggest first') },
+  { mode: 'propose', label: t('Propose first') },
 ]
 /** A radio group moves with the arrow keys and is one tab stop (WAI-ARIA radio group): the checked one. */
 function onModeKey(event: KeyboardEvent) {
@@ -266,7 +266,7 @@ function redactedLabel(entry: Step): string {
   return t('Redacted: {what}, by {who} at {time}', { what: spokenFiller(entry.summary, t), who: entry.author ?? '?', time: clock(entry.time) })
 }
 
-// ------------------------------------------------------------------------------ tags: `#` in the chat (E5.20, D551)
+// ------------------------------------------------------------------------------ references: `#` in the chat (E5.20, D551)
 const caret = ref(0)
 const hash = computed(() => hashAt(draft.value, caret.value))
 /** What `#` offers, read from the document when it opens. */
@@ -274,30 +274,15 @@ const offered = ref<Thing[]>([])
 const unnamed = ref(0)
 const dismissed = ref<number | null>(null)
 const active = ref(0)
-const suggestions = computed(() => (hash.value && dismissed.value !== hash.value.start ? matches(offered.value, hash.value.query) : []))
+const matching = computed(() => (hash.value && dismissed.value !== hash.value.start ? matches(offered.value, hash.value.query) : []))
 /** The last row of the list: name what has no name yet, so that it can be pointed at. */
 const offerNaming = computed(() => hash.value !== null && dismissed.value !== hash.value.start && unnamed.value > 0)
-const optionCount = computed(() => suggestions.value.length + (offerNaming.value ? 1 : 0))
+const optionCount = computed(() => matching.value.length + (offerNaming.value ? 1 : 0))
 const listOpen = computed(() => optionCount.value > 0)
-const kindLabels: Record<ThingKind, string> = {
-  text: t('Text box'),
-  shape: t('Shape'),
-  image: t('Picture'),
-  diagram: t('Chart'),
-  container: t('Container'),
-  table: t('Table'),
-  slide: t('Slide'),
-  sheet: t('Sheet'),
-  chart: t('Chart'),
-  range: t('Range'),
-  heading: t('Heading'),
-  item: t('List item'),
-  paragraph: t('Paragraph'),
-}
-const optionId = (i: number) => `tag-option-${i}`
+const optionId = (i: number) => `chat-reference-option-${i}`
 
 async function readThings() {
-  offered.value = await props.session.taggableThings()
+  offered.value = await props.session.thingsToReference()
   unnamed.value = await props.session.unnamedInView()
 }
 watch(
@@ -313,10 +298,10 @@ watch(() => hash.value?.query, () => (active.value = 0))
 async function pickThing(offeredThing: Thing) {
   const h = hash.value
   if (!h) return
-  // a paragraph without a name gets one first (D554): the tag must name what the document calls it
+  // a paragraph without a name gets one first (D554): the reference must name what the document calls it
   const thing = offeredThing.unnamed ? await props.session.thingToReference(offeredThing.id) : offeredThing
   if (!thing) return
-  const done = withTag(draft.value, h, caret.value, thing)
+  const done = withChatReference(draft.value, h, caret.value, thing)
   draft.value = done.text
   caret.value = done.caret
   void nextTick(() => {
@@ -329,7 +314,7 @@ async function nameThem() {
   await readThings()
 }
 function pickOption(i: number) {
-  const thing = suggestions.value[i]
+  const thing = matching.value[i]
   if (thing) void pickThing(thing)
   else if (offerNaming.value) void nameThem()
 }
@@ -346,22 +331,22 @@ function onChatKey(event: KeyboardEvent) {
   event.stopPropagation()
 }
 const announceList = computed(() =>
-  listOpen.value ? t('{n} things to point at. Use the arrow keys, then Enter.', { n: suggestions.value.length }) : '',
+  listOpen.value ? t('{n} things to point at. Use the arrow keys, then Enter.', { n: matching.value.length }) : '',
 )
 function segmentsOf(text: string) {
-  return splitTags(text)
+  return splitChatReferences(text)
 }
-function tagName(id: string, written: string): string {
+function chatReferenceName(id: string, written: string): string {
   return props.session.nameOf(id) ?? written
 }
 function goTo(id: string) {
   void props.session.goToThing(id)
 }
-/** Edit ▸ Reference in Chat, and a click on a thing while the box has the caret: a tag for the thing goes in at the caret. */
+/** Edit ▸ Reference in Chat, and a click on a thing while the box has the caret: a reference to the thing goes in at the caret. */
 function referenceThing(thing: Thing) {
   tab.value = 'history'
   const at = caret.value > draft.value.length || !chatFocused.value ? draft.value.length : caret.value
-  const done = insertTag(draft.value, at, thing)
+  const done = insertChatReference(draft.value, at, thing)
   draft.value = done.text
   caret.value = done.caret
   void nextTick(() => {
@@ -370,7 +355,7 @@ function referenceThing(thing: Thing) {
   })
 }
 
-// Click to tag: while the box has the caret, a click on a thing in the document writes its tag (`lib/chat-pick.ts`).
+// Click to reference: while the box has the caret, a click on a thing in the document writes a reference to it (`lib/chat-pick.ts`).
 const chatFocused = ref(false)
 const gate = new ChatPick(() => chatFocused.value)
 function onPointer(event: Event) {
@@ -403,7 +388,7 @@ const canWrite = computed(() => state.me.role === 'owner' || state.me.role === '
 const viewer = computed(() => state.me.role === 'viewer')  // holds the content key only: no history, no chat (D1261)
 const isOwner = computed(() => state.me.role === 'owner')
 const hiddenBranches = computed(() => state.branches.filter((b) => !b.active))
-const myProposal = computed(() => state.proposal)
+const myProposal = computed(() => state.restoreProposal)
 const canWithdraw = computed(() => myProposal.value && (myProposal.value.by === state.me.user || isOwner.value))
 const haveAgreed = computed(() => myProposal.value?.agreed.includes(state.me.user) ?? false)
 const stillWaitingOn = computed(() => myProposal.value ? myProposal.value.group.filter((u) => !myProposal.value!.agreed.includes(u)) : [])
@@ -420,10 +405,10 @@ async function togglePeek(branch: string) {
   if (result) peeked.value = { ...peeked.value, [branch]: result }
 }
 
-function suggestRestore(checkpoint: number) {
+function restoreHere(checkpoint: number) {
   void props.session.proposeRestore(checkpoint)
 }
-function suggestRestoreStep() {
+function restoreStepHere() {
   void props.session.proposeRestoreStep()
 }
 /** How many places differ from now, said in words (the tint itself is only for those who see it). */
@@ -434,7 +419,7 @@ const differenceNote = computed(() => {
   if (n === 0) return t('Nothing differs from now')
   return r.changedMore ? t('More than {n} places differ from now', { n }) : t('Places that differ from now: {n}', { n })
 })
-function suggestSwitch(branch: string) {
+function switchHere(branch: string) {
   void props.session.proposeSwitch(branch)
 }
 function agree() {
@@ -467,7 +452,7 @@ async function send() {
   if (await props.session.say(text)) draft.value = ''
 }
 
-/** Tools ▸ Ask AI: put the cursor in the chat box, ready to write to the assistant. */
+/** Tools ▸ Ask AI: put the cursor in the chat box, ready to write to the ai. */
 function ask(prefill = '@ai ') {
   tab.value = 'history'
   draft.value = prefill
@@ -484,10 +469,10 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
   <aside class="panel" :class="{ replaying: replay }" :aria-label="t('document panel')" @keydown="onKey($event), onPickKey($event)">
     <slot name="top" />
 
-    <!-- How the AI treats my requests here (D262): directly above the tabs, so it reads as a setting of the whole
+    <!-- How the ai treats my requests here (D262): directly above the tabs, so it reads as a setting of the whole
          panel rather than of one chat message (owner's request, 2026-11-12). -->
     <div class="aiMode" data-testid="ai-mode">
-      <span id="ai-mode-label">{{ t('When I ask the AI, in this document:') }}</span>
+      <span id="ai-mode-label">{{ t('When I ask the ai, in this document:') }}</span>
       <div class="segmented" role="radiogroup" aria-labelledby="ai-mode-label" @keydown="onModeKey">
         <button
           v-for="m in modes"
@@ -512,7 +497,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
     <template v-else>
     <div v-if="myProposal" class="proposal" role="alert">
       <p class="ask">
-        <TransText :text="t('{who} suggests going to {line}.', { line: myProposal.label })"><template #who><b>{{ myProposal.by }}</b></template></TransText>
+        <TransText :text="t('{who} proposes going to {line}.', { line: myProposal.label })"><template #who><b>{{ myProposal.by }}</b></template></TransText>
         <span v-if="stillWaitingOn.length" class="waiting">{{ t('Waiting on {names}.', { names: stillWaitingOn.join(', ') }) }}</span>
       </p>
       <div class="buttons">
@@ -540,8 +525,10 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
         </div>
         <label class="follow"><input type="checkbox" :checked="replay.follow" @change="session.setReplayFollow(($event.target as HTMLInputElement).checked)"> {{ t('Follow changes') }}</label>
         <label class="follow" :title="t('Mark where the document changed after this step: solid outlines are what this step changed, dashed ones what changed later')"><input type="checkbox" :checked="replay.differences" @change="session.setReplayDifferences(($event.target as HTMLInputElement).checked)"> {{ t('Show differences from now') }}</label>
-        <span v-if="replay.differences" class="differs" role="status">{{ differenceNote }}</span>
-        <button v-if="canWrite && !myProposal" type="button" class="suggest" :title="t('Suggest going back to the document as it was after this step')" @click="suggestRestoreStep">{{ t('↺ restore this step') }}</button>
+        <span role="status">
+          <span v-if="replay.differences" class="differs">{{ differenceNote }}</span>
+        </span>
+        <button v-if="canWrite && !myProposal" type="button" class="propose" :title="t('Propose going back to the document as it was after this step')" @click="restoreStepHere">{{ t('↺ restore this step') }}</button>
         <span class="where" aria-hidden="true">{{ position }}<template v-if="replay.loading"> …</template></span>
         <span v-if="replay.newer" class="newer">{{ t('{n} newer changes by others', { n: replay.newer }) }}</span>
         <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ announcement }}</p>
@@ -580,6 +567,17 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
               </span>
               <time>{{ clock(row.entry.time) }}</time>
             </component>
+            <details v-if="row.entry.original?.length" class="original" data-testid="original-history">
+              <summary>{{ t('History of the original') }}</summary>
+              <p class="originalHint">{{ t('The names are people of the original document: they have no access to this one.') }}</p>
+              <ol :aria-label="t('History of the original')">
+                <li v-for="(line, j) in row.entry.original" :key="j">
+                  <time>{{ dayAndClock(line.when) }}</time>
+                  <span class="who">{{ line.who ?? t('Unknown') }}</span>
+                  <span class="what">{{ line.said ? t('in the chat: {words}', { words: line.what || t('(words taken away)') }) : line.what }}</span>
+                </li>
+              </ol>
+            </details>
           </li>
           <li v-else-if="row.kind === 'left'" class="left" data-testid="audit-row">
             <span class="who">{{ row.row.who }}</span>
@@ -593,7 +591,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           </li>
           <li v-else class="mark">
             <span>{{ t('◆ saved: {label}', { label: row.label }) }}<template v-if="row.author"> · {{ row.author }}</template></span>
-            <button v-if="canWrite && !myProposal" type="button" class="suggest" :title="t('Suggest going back to this checkpoint')" @click="suggestRestore(row.number)">{{ t('↺ restore') }}</button>
+            <button v-if="canWrite && !myProposal" type="button" class="propose" :title="t('Propose going back to this checkpoint')" @click="restoreHere(row.number)">{{ t('↺ restore') }}</button>
           </li>
         </template>
       </ol>
@@ -602,7 +600,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
     <section v-if="state.branches.length > 1 || hiddenBranches.length" class="branches">
       <h2>
         {{ t('Branches') }} <span class="count">{{ state.branches.length }}</span>
-        <select v-if="isOwner" class="policy" :value="state.restorePolicy" :title="t('What silence at a suggestion\'s deadline means')" @change="setPolicy(($event.target as HTMLSelectElement).value as 'consensus' | 'veto')">
+        <select v-if="isOwner" class="policy" :value="state.restorePolicy" :title="t('What silence at a proposal\'s deadline means')" @change="setPolicy(($event.target as HTMLSelectElement).value as 'consensus' | 'veto')">
           <option value="consensus">{{ t('silence = decline') }}</option>
           <option value="veto">{{ t('silence = agree') }}</option>
         </select>
@@ -612,7 +610,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           <span class="name"><span v-if="branch.active" class="dot" />{{ branch.name }}</span>
           <span class="actions">
             <button type="button" @click="togglePeek(branch.name)">{{ peeked[branch.name] ? t('close') : t('peek') }}</button>
-            <button v-if="!branch.active && canWrite && !myProposal" type="button" @click="suggestSwitch(branch.name)">{{ t('suggest switching here') }}</button>
+            <button v-if="!branch.active && canWrite && !myProposal" type="button" @click="switchHere(branch.name)">{{ t('propose switching here') }}</button>
           </span>
           <pre v-if="peeked[branch.name]" class="peekBox mono">{{ JSON.stringify(peeked[branch.name]!.state, null, 1) }}</pre>
         </li>
@@ -626,7 +624,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
         <span v-if="state.consent?.answering" class="answering" data-testid="ai-badge" :title="t('Who answers @ai in this document now')">{{ badge(state.consent.answering) }}</span>
       </h2>
       <ol ref="chatLog" class="messages" aria-live="polite">
-        <li v-if="!state.chat.length" class="empty"><TransText :text="t('Write to everybody, or {ask} to ask the assistant. Say {help} to see what it can do.')"><template #ask><b>@ai</b></template><template #help><b>@ai help</b></template></TransText></li>
+        <li v-if="!state.chat.length" class="empty"><TransText :text="t('Write to everybody, or {ask} to ask the ai. Say {help} to see what it can do.')"><template #ask><b>@ai</b></template><template #help><b>@ai help</b></template></TransText></li>
         <li
           v-for="m in state.chat"
           :key="m.number"
@@ -654,7 +652,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
             <button v-if="replay" type="button" class="visit" :aria-current="isCurrent('m:' + m.number) ? 'step' : undefined" :aria-label="t('Show the document as it was at this message')" @click="visit('m:' + m.number)">{{ isCurrent('m:' + m.number) ? t('▶ here') : t('▷ go here') }}</button>
           </header>
           <p v-if="m.redacted" class="gone">{{ t('Message redacted') }}</p>
-          <p v-else><template v-for="(seg, k) in segmentsOf(m.text)" :key="k"><template v-if="seg.type === 'text'">{{ seg.text }}</template><button v-else type="button" class="tag" :class="{ gone: session.isGone(seg.id) }" :title="session.isGone(seg.id) ? t('Deleted. Show the last moment it was there.') : t('Go to this')" @click="goTo(seg.id)">#{{ tagName(seg.id, seg.name) }}</button></template></p>
+          <p v-else><template v-for="(seg, k) in segmentsOf(m.text)" :key="k"><template v-if="seg.type === 'text'">{{ seg.text }}</template><button v-else type="button" class="chatReference" :class="{ gone: session.isGone(seg.id) }" :title="session.isGone(seg.id) ? t('Deleted. Show the last moment it was there.') : t('Go to this')" @click="goTo(seg.id)">#{{ chatReferenceName(seg.id, seg.name) }}</button></template></p>
           <p v-if="m.via && !m.redacted" class="via" data-testid="answered-by">{{ answeredBy(m.via) }}</p>
           <p v-if="m.via && noteOf(m.via)" class="viaNote" data-testid="answer-note">{{ noteOf(m.via) }}</p>
         </li>
@@ -664,23 +662,23 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
         </li>
       </ol>
       <form class="write" @submit.prevent="send">
-        <ul v-if="listOpen" id="tag-list" class="tagList" role="listbox" :aria-label="t('Things to point at')">
+        <ul v-if="listOpen" id="chat-reference-list" class="chatReferenceList" role="listbox" :aria-label="t('Things to point at')">
           <li
-            v-for="(thing, i) in suggestions"
+            v-for="(thing, i) in matching"
             :id="optionId(i)"
             :key="thing.id"
             role="option"
             :aria-selected="i === active"
             :class="{ on: i === active }"
             @mousedown.prevent="pickOption(i)"
-          ><span class="kind">{{ kindLabels[thing.kind] }}</span><span class="nm">{{ thing.name }}</span></li>
+          ><span class="kind">{{ thingKindLabel(thing.kind) }}</span><span class="nm">{{ thing.name }}</span></li>
           <li
             v-if="offerNaming"
-            :id="optionId(suggestions.length)"
+            :id="optionId(matching.length)"
             role="option"
             class="naming"
-            :aria-selected="suggestions.length === active"
-            :class="{ on: suggestions.length === active }"
+            :aria-selected="matching.length === active"
+            :class="{ on: matching.length === active }"
             @mousedown.prevent="nameThem"
           >{{ t('Give names to {n} things without one', { n: unnamed }) }}</li>
         </ul>
@@ -694,7 +692,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           :aria-label="t('chat message')"
           aria-autocomplete="list"
           aria-haspopup="listbox"
-          aria-controls="tag-list"
+          aria-controls="chat-reference-list"
           aria-describedby="pick-hint"
           :aria-expanded="listOpen"
           :aria-activedescendant="listOpen ? optionId(active) : undefined"
@@ -708,8 +706,8 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           <svg viewBox="0 0 20 20" width="16" height="16"><path d="M4 10h11m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </button>
       </form>
-      <p v-if="chatFocused" id="pick-hint" class="pick-hint">{{ t('Click something in the document to write a tag for it.') }}</p>
-      <p v-else id="pick-hint" class="sr-only">{{ t('Click something in the document to write a tag for it.') }}</p>
+      <p v-if="chatFocused" id="pick-hint" class="pick-hint">{{ t('Click something in the document to write a reference to it.') }}</p>
+      <p v-else id="pick-hint" class="sr-only">{{ t('Click something in the document to write a reference to it.') }}</p>
     </section>
     </template>
     </div>
@@ -814,6 +812,31 @@ ol {
 .entry {
   padding: 3px 0;
 }
+/* The history of the original (D2005): text in the import's step, folded away until asked for. */
+.original {
+  margin: 4px 0 2px 17px;
+}
+.original summary {
+  cursor: pointer;
+}
+.originalHint {
+  margin: 4px 0;
+  opacity: 0.75;
+}
+.original ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+.original li {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  padding: 1px 0;
+}
 .entryRow {
   display: grid;
   grid-template-columns: 9px auto 1fr auto;
@@ -835,6 +858,7 @@ button.entryRow:hover .what {
   text-decoration: underline;
 }
 button.entryRow:focus-visible,
+.original summary:focus-visible,
 .visit:focus-visible,
 .replayBtn:focus-visible {
   outline: 2px solid #fff;
@@ -983,7 +1007,7 @@ time {
   border-top: 1px dashed rgb(242 160 87 / 40%);
   padding-top: 5px;
 }
-.mark .suggest {
+.mark .propose {
   flex: 0 0 auto;
   background: none;
   border: 1px solid rgb(242 160 87 / 45%);
@@ -993,7 +1017,7 @@ time {
   padding: 1px 8px;
   cursor: pointer;
 }
-.mark .suggest:hover {
+.mark .propose:hover {
   background: rgb(242 160 87 / 14%);
 }
 
@@ -1071,7 +1095,7 @@ time {
   padding: 4px 8px;
 }
 
-/* -------------------------------------------------------------- the open suggestion to restore or switch (E3.7) */
+/* -------------------------------------------------------------- the open proposal to restore or switch (E3.7) */
 .proposal {
   margin: 10px 14px 0;
   padding: 10px 12px;
@@ -1325,7 +1349,7 @@ time {
   gap: 6px;
   margin-top: 8px;
 }
-.tagList {
+.chatReferenceList {
   position: absolute;
   bottom: calc(100% + 4px);
   left: 0;
@@ -1341,7 +1365,7 @@ time {
   overflow: auto;
   font-size: 12.5px;
 }
-.tagList li {
+.chatReferenceList li {
   display: flex;
   gap: 8px;
   align-items: baseline;
@@ -1350,28 +1374,28 @@ time {
   color: #e6e0f5;
   cursor: pointer;
 }
-.tagList li.on {
+.chatReferenceList li.on {
   background: var(--iris);
   color: #fff;
   box-shadow: inset 3px 0 0 var(--apricot); /* not only a colour (BITV) */
 }
-.tagList .kind {
+.chatReferenceList .kind {
   flex: 0 0 4.5em;
   color: rgb(230 224 245 / 70%);
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-.tagList li.on .kind {
+.chatReferenceList li.on .kind {
   color: rgb(255 255 255 / 85%);
 }
-.tagList .naming {
+.chatReferenceList .naming {
   margin-top: 2px;
   border-top: 1px dashed rgb(231 225 244 / 25%);
   border-radius: 0 0 6px 6px;
   color: var(--apricot);
 }
-.tag {
+.chatReference {
   display: inline;
   margin: 0 1px;
   padding: 0 6px;
@@ -1382,14 +1406,14 @@ time {
   font: inherit;
   cursor: pointer;
 }
-.tag:hover {
+.chatReference:hover {
   background: rgb(255 255 255 / 18%);
 }
-.tag:focus-visible {
+.chatReference:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
-.tag.gone {
+.chatReference.gone {
   text-decoration: line-through;
   border-style: dashed;
 }

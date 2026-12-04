@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import type { PrintSetupData } from '@claudia/layout'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import type { Welcome } from '~/lib/protocol'
 import { SlideSession } from '~/lib/slide-session'
 import type { TextSession } from '~/lib/text-session'
 import {
@@ -22,6 +22,7 @@ import {
 import { pdfOfPages, slideDocument, slideSource, textSource, type PrintPages } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 import type { PrintAssets } from '~/lib/print/assets'
+import { FakeServer } from './support/fake-server'
 
 const layoutCalls = vi.hoisted(() => ({ slides: [] as unknown[], text: [] as unknown[], pdf: [] as unknown[] }))
 vi.mock('@claudia/layout', async (original) => {
@@ -55,42 +56,13 @@ const WELCOME: Welcome = {
   returned: null,
 }
 
-class FakeLink implements LinkLike {
-  calls: { method: string; params: any }[] = []
-  handlers: Record<string, (params: any) => any> = {}
-  events: EventHandler[] = []
-  closers: CloseHandler[] = []
-  async connect() {
-    return WELCOME
-  }
-  async request(method: string, params: any = {}) {
-    this.calls.push({ method, params })
-    const handler = this.handlers[method]
-    if (!handler) throw new ProtocolError('unknown_method', method)
-    return handler(params)
-  }
-  onEvent(h: EventHandler) {
-    this.events.push(h)
-  }
-  onClose(h: CloseHandler) {
-    this.closers.push(h)
-  }
-  close() {}
-  push(name: string, data: any) {
-    for (const h of this.events) h(name, data)
-  }
-  sent(method: string) {
-    return this.calls.filter((c) => c.method === method).map((c) => c.params)
-  }
-}
-
 const STYLE = { id: 'body-text', name: 'Body text', purpose: '', based_on: null, to_name: false, kind: 'paragraph', css: {}, computed: {}, resolved: { color: '#1f1a33' } }
 const SVG = { id: 'v'.repeat(64), format: 'svg', width: 10, height: 10, animated: false, data: btoa('<svg/>'), first_frame: null }
 const PNG = { id: 'p'.repeat(64), format: 'png', width: 10, height: 10, animated: false, data: 'iVBO', first_frame: null }
 const box = (id: string, slide: string) => ({ id, kind: 'text', w: 400, h: 100, style: 'plain-box', paragraph: { style: 'body-text', text: id, runs: [] }, ref: null, imported: null, rotation: 0, snap: true, anchor: { kind: 'slide', holder: slide, x: 0, y: 0 } })
 const HANDOUTS: PrintSetupData = { layout: 'handouts-6', page: { ...DEFAULT_PAGE, margins: [36000, 36000, 36000, 36000] } }
 
-function server(link: FakeLink, extra: Record<string, (params: any) => any> = {}) {
+function server(link: FakeServer, extra: Record<string, (params: any) => any> = {}) {
   link.handlers = {
     slides: () => [
       { id: 's1', objects: 1 },
@@ -114,7 +86,7 @@ function server(link: FakeLink, extra: Record<string, (params: any) => any> = {}
 }
 
 async function opened(extra: Record<string, (params: any) => any> = {}) {
-  const link = new FakeLink()
+  const link = new FakeServer('creates', { welcome: WELCOME })
   server(link, extra)
   const session = new SlideSession(() => link, { retryDelays: [1] })
   await session.open()
@@ -199,6 +171,9 @@ function fakeAssets() {
     ensure: vi.fn(async () => {}),
     fonts: { fonts: true },
     resolver: { resolver: true },
+    withDocument() {
+      return this // a session outside a browser draws with no fonts of its own
+    },
   } as unknown as PrintAssets & { hyphenator: ReturnType<typeof vi.fn>; ensure: ReturnType<typeof vi.fn> }
 }
 
@@ -218,19 +193,20 @@ describe('printing a presentation: its print source', () => {
     expect(doc).toMatchObject({ print: DEFAULT_PRINT, language: 'de' })
     session.close()
   })
-  it('hands a container to the layout as it is: the layout prints it as the picture it shows (D390)', async () => {
+  it('hands a container to the layout as it is, with the definitions: the layout prints the picture it shows (D390, D1701)', async () => {
     const container = (id: string, definition: string) => ({ ...box(id, 's1'), kind: 'container', paragraph: null, ref: definition })
     const { session, state } = await opened({
       ...PRINTING,
-      slide: ({ slide }) => ({ revision: 'main:0', slide, objects: slide === 's1' ? [container('drawn', 'r1'), container('pending', 'r2')] : [] }),
+      slide: ({ slide }) => ({ revision: 'main:0', slide, objects: slide === 's1' ? [container('pending', 'r2'), container('drawn', 'r1')] : [] }), // front first (D1740)
     })
     const definition = (id: string, image: string | null) => ({ format: 1, id, type: 'latex', source: 'x', params: {}, image, renderer: '' })
     state.containers = { r1: definition('r1', PNG.id), r2: definition('r2', null) } // the picture is the definition's: the object only points at it
     const [first] = slideDocument(session).slides
-    expect(first!.objects.map((o) => [o.id, o.kind, o.image])).toEqual([
-      ['drawn', 'container', PNG.id],
-      ['pending', 'container', null],
+    expect(first!.objects.map((o) => [o.id, o.kind, o.ref])).toEqual([
+      ['drawn', 'container', 'r1'],
+      ['pending', 'container', 'r2'],
     ])
+    expect(slideDocument(session).containers).toEqual([{ id: 'r1', image: PNG.id }, { id: 'r2', image: null }])
     session.close()
   })
   it('gives the words of a list item the marker the slide draws, so the pages draw it too (E9.21, E9.22)', async () => {
@@ -312,13 +288,13 @@ describe('printing a presentation: its print source', () => {
 
 describe('printing a text: its print source', () => {
   function textSession(over: Partial<Record<string, unknown>> = {}) {
-    const state = reactive({ doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'Hi', runs: [] }], styles: [], lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null | undefined, ...over })
+    const state = reactive({ revision: 'main:1', entries: [] as { revision: string; author: string }[], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'Hi', runs: [] }], styles: {}, lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null | undefined, objects: {}, shapes: {}, images: { [PNG.id]: PNG }, containers: {}, ...over })
     const session = {
       state,
       readOnly: false,
       setPage: vi.fn(),
       setLanguage: vi.fn(),
-      printExtras: vi.fn(async () => ({ objects: [], shapes: [], images: [PNG] })),
+      printTables: vi.fn(async () => []),
     }
     return session as unknown as TextSession & typeof session
   }
@@ -335,12 +311,12 @@ describe('printing a text: its print source', () => {
     expect(source.canSetLanguage()).toBe(true)
     expect(source.title()).toBe('essay')
   })
-  it('fetches the objects once, and lays the text out with them', async () => {
+  it('fetches the tables once, and lays the text out with the objects and pictures the session holds (D1701)', async () => {
     const session = textSession({ language: 'en-GB' })
     const source = textSource(session)
-    expect(source.images()).toEqual([])
-    await source.prepare()
     expect(source.images()).toEqual([PNG])
+    await source.prepare()
+    expect(session.printTables).toHaveBeenCalledTimes(1)
     const assets = fakeAssets()
     const pages = await source.layOut(assets)
     expect(assets.ensure).toHaveBeenCalledWith(['text-font'])
@@ -353,9 +329,9 @@ describe('printing a text: its print source', () => {
     pdfOfPages(assets, { ...pages, outline }, new Map(), source)
     expect(layoutCalls.pdf[1]![4]).toEqual({ outline })
   })
-  it('prints the text without its objects when they cannot be fetched', async () => {
-    const session = textSession({ page: null, language: undefined, doc: '' })
-    session.printExtras.mockRejectedValue(new Error('old server'))
+  it('prints the text without its tables when a server has none to give', async () => {
+    const session = textSession({ page: null, language: undefined, doc: '', images: {} })
+    session.printTables.mockRejectedValue(new Error('old server'))
     const source = textSource(session)
     await source.prepare()
     expect(source.images()).toEqual([])
@@ -375,19 +351,113 @@ describe('what every window that prints has (D906, D918)', () => {
   it('opens the preview, prints from it once open, and goes back', () => {
     vi.useFakeTimers()
     const focus = vi.fn()
-    const p = usePrint(focus)
-    expect(p.shortcut).toMatchObject({ id: 'file.print', chord: { key: 'p', ctrl: true } })
-    p.shortcut.run()
+    const session = { openPrintPreview: vi.fn(), closePrintPreview: vi.fn() }
+    const p = usePrint(session, focus)
+    p.open()
     expect(p.printing.value).toBe(true)
+    expect(session.openPrintPreview).toHaveBeenCalledOnce()
     const print = vi.fn(async () => {})
     p.preview.value = { print }
     p.open()
     expect(print).toHaveBeenCalledOnce()
     p.close()
     expect(p.printing.value).toBe(false)
+    expect(session.closePrintPreview).toHaveBeenCalledOnce()
     vi.runAllTimers()
     expect(focus).toHaveBeenCalledOnce()
-    usePrint().close() // nothing to focus
+    usePrint(session).close() // nothing to focus
     vi.useRealTimers()
+  })
+})
+
+// While A's preview is open it shows the document as it was when she opened it (UX-103, D1761): another person's change
+// does not reach her pages, what she prints is what she sees, and her own page setup still lays them out again.
+describe('the pages of a preview, frozen when it opens (UX-103, D1761)', () => {
+  const step = (revision: string, author: string) => ({ revision, author })
+
+  it('[must not break: UX-103] a text: lays out the words as they were, and says the document moved', async () => {
+    // The key risk of UX-103: Ben's change slips into Ann's open preview, or into what she prints from it.
+    const session = {
+      state: reactive({ revision: 'main:1', entries: [step('main:1', 'ann')], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'First', runs: [] }], styles: {}, lists: [], schemes: [], page: DEFAULT_PAGE, language: null, objects: {}, shapes: {}, images: {} as Record<string, typeof PNG>, containers: {} }),
+      readOnly: false,
+      setPage: vi.fn(),
+      setLanguage: vi.fn(),
+      printTables: vi.fn(async () => []),
+    } as unknown as TextSession
+    const source = textSource(session)
+    source.freeze()
+    session.state.paragraphs.push({ id: 'b2', style: 'body', text: 'Second', runs: [] } as never)
+    session.state.images = { [PNG.id]: PNG } as never // the objects' pictures are read from the session (D1701): frozen with the words
+    session.state.revision = 'main:2'
+    session.state.entries.push(step('main:2', 'ben') as never)
+    expect(source.moved()).toBe(true)
+    expect(source.images()).toEqual([])
+    layoutCalls.text.length = 0
+    await source.layOut(fakeAssets())
+    const [doc] = layoutCalls.text[0] as [unknown]
+    expect(JSON.stringify(doc)).toContain('First')
+    expect(JSON.stringify(doc)).not.toContain('Second')
+  })
+
+  it('a text: her own page setup lays the frozen words out again, and is not a move of the document', async () => {
+    const state = reactive({ revision: 'main:1', entries: [step('main:1', 'ann')], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [{ id: 'b1', style: 'body', text: 'First', runs: [] }], styles: {}, lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null, objects: {}, shapes: {}, images: {}, containers: {} })
+    const session = { state, readOnly: false, setPage: vi.fn(), setLanguage: vi.fn(), printTables: vi.fn(async () => []) } as unknown as TextSession & { setPage: ReturnType<typeof vi.fn> }
+    const source = textSource(session)
+    source.freeze()
+    const before = JSON.stringify(source.watched())
+    const landscape = { ...DEFAULT_PAGE, orientation: 'landscape' as const }
+    source.setPage(landscape)
+    expect(session.setPage).toHaveBeenCalledWith(landscape)
+    expect(source.page()).toEqual(landscape)
+    expect(JSON.stringify(source.watched())).not.toBe(before)
+    state.revision = 'main:2'
+    state.entries.push(step('main:2', 'ann'))
+    expect(source.moved()).toBe(false)
+    // Ben's paper, his step: her preview keeps hers, and says the document moved
+    state.page = { ...DEFAULT_PAGE, paper: 'letter' } as never
+    state.revision = 'main:3'
+    state.entries.push(step('main:3', 'ben'))
+    expect(source.page()).toEqual(landscape)
+    expect(source.moved()).toBe(true)
+  })
+
+  it('a text: once thawed (the preview closed), reads the document as it is again and has nothing to say', async () => {
+    const state = reactive({ revision: 'main:1', entries: [step('main:1', 'ann')], me: { user: 'ann', role: 'owner' }, doc: 'essay', paragraphs: [], styles: {}, lists: [], schemes: [], page: DEFAULT_PAGE, language: null as string | null, objects: {}, shapes: {}, images: {}, containers: {} })
+    const source = textSource({ state, readOnly: false, setPage: vi.fn(), setLanguage: vi.fn() } as unknown as TextSession)
+    source.freeze()
+    state.page = { ...DEFAULT_PAGE, paper: 'letter' } as never
+    state.revision = 'main:2'
+    state.entries.push(step('main:2', 'ben'))
+    source.thaw()
+    expect(source.page()).toMatchObject({ paper: 'letter' })
+    expect(source.moved()).toBe(false)
+  })
+
+  it('a text: a viewer, who is told no steps, is told the document moved as soon as its revision does', async () => {
+    const state = reactive({ revision: 'main:1', entries: [], me: { user: 'vic', role: 'viewer' }, doc: 'essay', paragraphs: [], styles: {}, lists: [], schemes: [], page: DEFAULT_PAGE, language: null, objects: {}, shapes: {}, images: {} as Record<string, typeof PNG>, containers: {} })
+    const source = textSource({ state, readOnly: true } as unknown as TextSession)
+    source.freeze()
+    expect(source.moved()).toBe(false)
+    state.revision = 'main:2'
+    expect(source.moved()).toBe(true)
+  })
+
+  it('a presentation: lays out the slides as they were, with her own layout', async () => {
+    const { session, state } = await opened(PRINTING)
+    const source = slideSource(session)
+    source.freeze()
+    const slides = state.slides.length
+    state.slides.splice(0, state.slides.length)
+    state.revision = 'main:7'
+    state.entries.push(step('main:7', 'ben') as never)
+    source.setLayout('handouts-2')
+    expect(source.layout()).toBe('handouts-2')
+    layoutCalls.slides.length = 0
+    await source.layOut(fakeAssets())
+    const [doc] = layoutCalls.slides[0] as [import('@claudia/layout').SlideDocument]
+    expect(doc.slides.length).toBe(slides)
+    expect(doc.print.layout).toBe('handouts-2')
+    expect(source.moved()).toBe(true)
+    session.close()
   })
 })

@@ -131,6 +131,13 @@ describe('reading the text', () => {
     expect(wordEnd('one  two', 3)).toBe(8)
   })
 
+  it('keeps a word whole whatever letters it is written with (UX-111)', () => {
+    for (const word of ['Grüße', 'Straße', 'Äpfel', 'café', 'cafe\u0301', 'слово', 'x\u{1d4d0}y', 'Ende_2']) {
+      expect(wordStart(`vor ${word}`, 4 + word.length), word).toBe(4)
+      expect(wordEnd(`${word} nach`, 0), word).toBe(word.length)
+    }
+  })
+
   it('counts words', () => {
     expect(countWords(paragraphs)).toBe(5)
     expect(countWords([paragraph('b1', "It's a well-known fact — 42.")])).toBe(5)

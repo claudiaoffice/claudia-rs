@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The Help tab (E13.5): one search box over two kinds of help — the function catalog ("Documentation", E13.6,
-// computes only) and the "how do I" topics (E13.1/E13.3, every app). A third kind, the AI assistant, already
+// computes only) and the "how do I" topics (E13.1/E13.3, every app). A third kind, the ai, already
 // exists as the chat on the other tab (Help ▸ "Ask ai" opens it directly) and is not duplicated here.
 import { computed, nextTick, ref, watch } from 'vue'
 import NotesText from './NotesText.vue'

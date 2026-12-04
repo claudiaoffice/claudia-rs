@@ -1,10 +1,10 @@
-// Deleting and hiding a style from All styles…, in a real browser (E1.10, D226, D780, D785; server:
-// --model claudia_composes:TextModel). Assign another style (the way that changes a look, said first), re-base (keeps
+// Deleting and hiding a style from All styles…, in a real browser (E1.10, D226, D780, D785; server: the one of
+// all three apps, URL names composes). Assign another style (the way that changes a look, said first), re-base (keeps
 // every look, and the new style waits for its name), Undo, Hide and Show of a built-in style and the Alt access keys.
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8766/'
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=composes'
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `style-delete-${Date.now() % 100000}`
 const log = (...a) => console.log(...a)
@@ -16,8 +16,9 @@ const look = (page, n) =>
   }, n)
 
 async function allStyles(page) {
-  await page.click('text=Format')
-  await page.click('text=All Styles…')
+  await page.click('.menus .title:text-is("Format")')
+  await page.hover('.menus .drop [role=menuitem]:has-text("Style")')
+  await page.click('.menus .drop.sub [role=menuitem]:has-text("All Styles…")')
   await page.waitForSelector('[data-testid=styles-list]')
 }
 
@@ -50,7 +51,7 @@ async function main() {
   // a style of the document's own: bold, this paragraph only, and named
   const second = page.locator('[data-testid=text] [data-paragraph]').nth(1)
   await second.click()
-  await second.click({ button: 'right' })
+  await page.keyboard.press('Control+Shift+Alt+h') // Format ▸ Style ▸ Edit…
   await page.waitForSelector('[data-testid=style-menu]')
   await page.click('[data-testid=bold]')
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=text] [data-paragraph]')[1].className.includes('changed'))

@@ -34,7 +34,7 @@ function submit() {
   <Modal :title="t('Name & describe')" :width="460" @close="emit('close')">
     <form class="form" @submit.prevent="submit">
       <label class="field">
-        {{ t('Name (what a tag in the chat points at)') }}
+        {{ t('Name (what a reference in the chat points at)') }}
         <input
           v-model="name"
           type="text"

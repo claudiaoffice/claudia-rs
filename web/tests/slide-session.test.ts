@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STYLE_MODEL } from './style-model.fixture'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import { ProtocolError, type Welcome } from '~/lib/protocol'
 import { SlideSession } from '~/lib/slide-session'
 import { POINT_MS } from '~/lib/base-session'
+import { FakeServer } from './support/fake-server'
 
 const WELCOME: Welcome = {
   user: 'ann',
@@ -77,40 +78,7 @@ const image = (id: string, extra: object = {}) => ({
   ...extra,
 })
 
-class FakeLink implements LinkLike {
-  calls: { method: string; params: any }[] = []
-  handlers: Record<string, (params: any) => any> = {}
-  events: EventHandler[] = []
-  closers: CloseHandler[] = []
-  welcome = WELCOME
-  async connect() {
-    return this.welcome
-  }
-  async request(method: string, params: any = {}) {
-    this.calls.push({ method, params })
-    const handler = this.handlers[method]
-    if (!handler) throw new ProtocolError('unknown_method', method)
-    return handler(params)
-  }
-  onEvent(h: EventHandler) {
-    this.events.push(h)
-  }
-  onClose(h: CloseHandler) {
-    this.closers.push(h)
-  }
-  close() {}
-  push(name: string, data: any) {
-    for (const h of this.events) h(name, data)
-  }
-  last(method: string) {
-    return this.calls.filter((c) => c.method === method).at(-1)?.params
-  }
-  count(method: string) {
-    return this.calls.filter((c) => c.method === method).length
-  }
-}
-
-function server(link: FakeLink, objects: any[] = []) {
+function server(link: FakeServer, objects: any[] = []) {
   link.handlers = {
     slides: () => [{ id: 's1', objects: objects.length }],
     slide: ({ slide }) => ({ revision: 'main:0', slide, objects: slide === 's1' ? objects : [] }),
@@ -134,7 +102,16 @@ function server(link: FakeLink, objects: any[] = []) {
     set_snap: () => ({ revision: 'main:2' }),
     describe_object: () => ({ revision: 'main:2' }),
     rotate_object: () => ({ revision: 'main:2' }),
+    restack_object: () => ({ revision: 'main:2' }),
+    restack_objects: () => ({ revision: 'main:2' }),
     remove_object: () => ({ revision: 'main:2' }),
+    remove_objects: () => ({ revision: 'main:2' }),
+    move_objects: () => ({ revision: 'main:2' }),
+    group_objects: () => ({ group: 'g1', revision: 'main:2' }),
+    ungroup_object: () => ({ revision: 'main:3' }),
+    drop_object: (p: any) => (p.on === 'g1' ? { group: null, joined: 'g1', revision: 'main:2' } : { group: 'g2', joined: null, revision: 'main:2' }),
+    take_out_object: (p: any) => ({ gone: p.id === 'last' ? 'g1' : null, revision: 'main:2' }),
+    reorder_objects: () => ({ revision: 'main:2' }),
     add_slide: () => ({ slide: 's2', revision: 'main:2' }),
     lock: () => ({}),
     unlock: () => ({}),
@@ -143,7 +120,7 @@ function server(link: FakeLink, objects: any[] = []) {
 }
 
 async function opened(objects: any[] = []) {
-  const link = new FakeLink()
+  const link = new FakeServer('creates', { welcome: WELCOME })
   server(link, objects)
   const session = new SlideSession(() => link, { retryDelays: [1] })
   await session.open()
@@ -164,7 +141,7 @@ describe('opening a presentation', () => {
     expect(state.selected).toBeNull()
   })
   it('knows the outlines of the document by id', async () => {
-    const link = new FakeLink()
+    const link = new FakeServer('creates', { welcome: WELCOME })
     server(link)
     link.handlers.shapes = () => ({ library: [CIRCLE], document: [RECT] })
     const session = new SlideSession(() => link)
@@ -173,7 +150,7 @@ describe('opening a presentation', () => {
     expect(session.state.shapes.circle).toBeUndefined()
   })
   it('knows the decoded pictures the document has taken in, by id (E10.8)', async () => {
-    const link = new FakeLink()
+    const link = new FakeServer('creates', { welcome: WELCOME })
     server(link, [image('i1')])
     link.handlers.images = () => [ASSET]
     const session = new SlideSession(() => link)
@@ -187,16 +164,17 @@ describe('opening a presentation', () => {
 
 describe('what the server tells', () => {
   it('adds and changes objects, in the stacking order it sends', async () => {
-    const { link, session, state } = await opened([text('a'), text('b')])
-    link.push('objects', { type: 'objects', holder: 's1', changed: [text('c')], removed: [], order: ['a', 'b', 'c'] })
+    // the server sends a slide's objects and its stack front first (D1740); the slide paints them back to front
+    const { link, session, state } = await opened([text('b'), text('a')])
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [text('c')], removed: [], order: ['c', 'b', 'a'] })
     expect(session.slideObjects('s1').map((o) => o.id)).toEqual(['a', 'b', 'c'])
-    link.push('objects', { type: 'objects', holder: 's1', changed: [text('a', { anchor: { kind: 'slide', holder: 's1', x: 7, y: 100 } })], removed: [], order: ['a', 'b', 'c'] })
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [text('a', { anchor: { kind: 'slide', holder: 's1', x: 7, y: 100 } })], removed: [], order: ['c', 'b', 'a'] })
     expect(session.slideObjects('s1')[0]!.anchor.x).toBe(7)
     expect(state.slides[0]!.objects).toBe(3)
   })
   it('takes objects away', async () => {
     const { link, session, state } = await opened([text('a'), text('b')])
-    link.push('objects', { type: 'objects', holder: 's1', changed: [], removed: ['a'], order: ['b'] })
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [], removed: ['a'], order: ['b'] })
     expect(session.slideObjects('s1').map((o) => o.id)).toEqual(['b'])
     expect(state.objects.a).toBeUndefined()
     expect(state.slides[0]!.objects).toBe(1)
@@ -246,7 +224,7 @@ describe('what the server tells', () => {
   it('drops the selection of an object that somebody else removed', async () => {
     const { link, session, state } = await opened([text('a')])
     await session.select('a')
-    link.push('objects', { type: 'objects', holder: 's1', changed: [], removed: ['a'], order: [] })
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [], removed: ['a'], order: [] })
     expect(state.selected).toBeNull()
     await session.settled()
     expect(link.count('unlock')).toBe(1)
@@ -271,12 +249,46 @@ describe('renaming a slide (D550)', () => {
     expect(await session.nameAndDescribe({ id: 't1', name: 'Headline', description: 'The title', decorative: false })).toBe(true)
     expect(link.last('name_and_describe')).toEqual({ id: 't1', name: 'Headline', description: 'The title', decorative: false, base: 'main:0' })
   })
-  it('asks which fonts the document lacks, and takes a server that cannot say as having nothing to report', async () => {
+  it('asks for the fonts of the document, and takes a server that cannot say as listing none', async () => {
     const { link, session } = await opened()
-    link.handlers.font_report = () => ({ checked: true, missing: [{ family: 'Calibri', stand_in: 'Carlito', closeness: 'same-widths' }] })
-    expect((await session.fontReport()).missing.map((m) => m.family)).toEqual(['Calibri'])
-    delete link.handlers.font_report
-    expect(await session.fontReport()).toEqual({ checked: false, missing: [] })
+    const keep = { on: false, cost: 0 }
+    link.handlers.fonts_in_document = () => ({ checked: true, fonts: [{ family: 'Calibri', status: 'stand-in', stand_in: 'Carlito' }], keep_server: keep })
+    expect((await session.fontsInDocument()).fonts.map((f) => f.family)).toEqual(['Calibri'])
+    delete link.handlers.fonts_in_document
+    expect(await session.fontsInDocument()).toEqual({ checked: false, fonts: [], keep_server: { on: false, cost: 0, kept: 0 }, imported_from: null, limits: { font: 0, document: 0 }, getting: { on: false, limit: 0, at_once: 0 } })
+  })
+  it('replaces a font, uses the version here and keeps the fonts of the server, each as a change of the document', async () => {
+    const { link, session } = await opened()
+    for (const name of ['replace_font', 'use_this_version', 'keep_server_fonts']) link.handlers[name] = () => ({ revision: 'main:1' })
+    expect(await session.replaceFont('Segoe UI', 'Inter')).toBe(true)
+    expect(link.last('replace_font')).toEqual({ family: 'Segoe UI', by: 'Inter', base: 'main:0' })
+    expect(await session.useThisVersion('Fraunces')).toBe(true)
+    expect(link.last('use_this_version')).toEqual({ family: 'Fraunces', base: 'main:0' })
+    expect(await session.keepServerFonts(true)).toBe(true)
+    expect(link.last('keep_server_fonts')).toEqual({ on: true, base: 'main:0' })
+  })
+  it('checks a font file, keeps it in the document, and gives it to the server with the sign-in (slice k)', async () => {
+    const { link, session } = await opened()
+    const line = { sha256: 'abc', name: 'SegoeUI.ttf', problem: null }
+    link.handlers.check_font_file = () => line
+    expect(await session.checkFontFile('Segoe UI', 'SegoeUI.ttf', 'AAAA')).toEqual(line)
+    expect(link.last('check_font_file')).toEqual({ family: 'Segoe UI', name: 'SegoeUI.ttf', data: 'AAAA' })
+    link.handlers.add_font = () => ({ revision: 'main:1' })
+    expect(await session.addFont('Segoe UI', ['abc'])).toBe(true)
+    expect(link.last('add_font')).toEqual({ family: 'Segoe UI', files: ['abc'], base: 'main:0' })
+    link.handlers.add_font_to_server = () => ({ revision: 'main:1' })
+    const asked = { family: 'Segoe UI', admin: 'token', licence: 'not stated', files: ['abc'] }
+    expect(await session.addFontToServer(asked)).toBeNull()
+    expect(link.last('add_font_to_server')).toEqual({ ...asked, base: 'main:0' })
+  })
+  it('gives the dialog the server\'s words when it does not take the sign-in, and tells nobody else', async () => {
+    const { link, session } = await opened()
+    link.handlers.add_font_to_server = () => {
+      throw new ProtocolError('unauthorized', 'sign in as an administrator first')
+    }
+    const refusal = await session.addFontToServer({ family: 'Segoe UI', admin: 'old', licence: 'x' })
+    expect(refusal).toEqual({ code: 'unauthorized', message: 'sign in as an administrator first' })
+    expect(session.state.notice).toBeNull()
   })
   it('says no, with the server\'s words, when it refuses a name', async () => {
     const { link, session } = await opened()
@@ -300,7 +312,7 @@ describe('making changes', () => {
   it('adds a text box where it is told to and selects it', async () => {
     const { link, session, state } = await opened()
     link.handlers.add_object = () => {
-      link.push('objects', { type: 'objects', holder: 's1', changed: [text('o1')], removed: [], order: ['o1'] })
+      link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [text('o1')], removed: [], order: ['o1'] })
       return { object: 'o1', revision: 'main:1' }
     }
     expect(await session.addText({ x: 160, y: 120, w: 640, h: 140 })).toBe('o1')
@@ -316,7 +328,7 @@ describe('making changes', () => {
   it('imports a picture from disk and selects it (E10.8)', async () => {
     const { link, session, state } = await opened()
     link.handlers.add_image = () => {
-      link.push('objects', { type: 'objects', holder: 's1', changed: [image('i1')], removed: [], order: ['i1'] })
+      link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [image('i1')], removed: [], order: ['i1'] })
       return { object: 'i1', revision: 'main:1' }
     }
     const id = await session.addImage(
@@ -407,6 +419,14 @@ describe('making changes', () => {
     expect(await session.rotateObject('a', 45)).toBe(false)
     expect(state.notice).toMatchObject({ kind: 'error', text: 'this object is too large to turn that way' })
   })
+  it('says where an object lies in its stack, and brings it to the front or sends it to the back (E10.33)', async () => {
+    const { link, session } = await opened([text('c'), text('b'), text('a')]) // front first, as the server sends them
+    expect(session.stackPlace('c')).toEqual({ place: 0, of: 3 })
+    expect(session.stackPlace('a')).toEqual({ place: 2, of: 3 })
+    expect(session.stackPlace('nothing')).toBeNull()
+    expect(await session.restackObjects(['a'], 'front')).toBe(true)
+    expect(link.last('restack_objects')).toEqual({ ids: ['a'], to: 'front', base: 'main:0' })
+  })
   it('a colleague holding the object refuses the change and the person is told', async () => {
     const { link, session, state } = await opened([text('a')])
     link.handlers.move_object = () => {
@@ -419,6 +439,91 @@ describe('making changes', () => {
     const { session, state } = await opened()
     expect(await session.addSlide()).toBe('s2')
     expect(state.activeSlide).toBe('s2')
+  })
+})
+
+describe('several objects at once (E10.34, D1745)', () => {
+  it('holds every object chosen, as one hold, and only one of them is "the" selected object', async () => {
+    const { link, session, state } = await opened([text('a'), text('b'), text('c')])
+    await session.select('a')
+    expect(state.selected).toBe('a')
+    await session.toggle('c')
+    expect(state.selection).toEqual(['a', 'c'])
+    expect(state.selected).toBeNull()
+    expect(link.last('lock').regions).toEqual([{ kind: 'objects', holder: 's1', ids: ['a', 'c'] }])
+    await session.toggle('a')
+    expect(state.selection).toEqual(['c'])
+    expect(state.selected).toBe('c')
+  })
+  it('chooses several at once, and nothing when a colleague holds one of them', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    await session.selectMany(['a', 'b'])
+    expect(state.selection).toEqual(['a', 'b'])
+    link.handlers.lock = () => {
+      throw new ProtocolError('locked', 'ben is working on that')
+    }
+    await session.selectMany(['b'])
+    expect(state.selection).toEqual([])
+    expect(state.notice?.text).toBe('ben is working on that')
+  })
+  it('lets go of an object of the selection that somebody removed, and keeps the rest', async () => {
+    const { link, session, state } = await opened([text('a'), text('b'), text('c')])
+    await session.selectMany(['a', 'b'])
+    link.push('objects', { type: 'objects', holder: 's1', layer: 's1', changed: [], removed: ['a'], order: ['b', 'c'] })
+    await vi.waitFor(() => expect(state.selection).toEqual(['b']))
+    expect(state.selected).toBe('b')
+  })
+  it('moves, removes and arranges the selection, each as one request', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    expect(await session.moveMany([{ id: 'a', x: 10, y: 20 }, { id: 'b', x: 30, y: 40 }])).toBe(true)
+    expect(link.last('move_objects')).toEqual({ moves: [{ id: 'a', x: 10, y: 20 }, { id: 'b', x: 30, y: 40 }], base: 'main:0' })
+    expect(await session.removeObjects(['a', 'b'])).toBe(true)
+    expect(link.last('remove_objects')).toEqual({ ids: ['a', 'b'], base: 'main:0' })
+    expect(await session.restackObjects(['a', 'b'], 'back')).toBe(true)
+    expect(link.last('restack_objects')).toEqual({ ids: ['a', 'b'], to: 'back', base: 'main:0' })
+  })
+})
+
+describe('groups (E10.34, D1747)', () => {
+  it('makes a group of the selection and selects it; ungroup selects its members again', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    await session.selectMany(['a', 'b'])
+    expect(await session.group(['a', 'b'])).toBe('g1')
+    expect(link.last('group_objects')).toEqual({ ids: ['a', 'b'], base: 'main:0' })
+    expect(state.selection).toEqual(['g1'])
+    state.order.g1 = ['a', 'b']
+    expect(await session.ungroup('g1')).toBe(true)
+    expect(link.last('ungroup_object')).toEqual({ id: 'g1', base: 'main:0' })
+    expect(state.selection).toEqual(['a', 'b'])
+  })
+})
+
+describe('the Objects here list (E10.33, E10.34, D1742, D1750)', () => {
+  it('puts rows in order, makes or joins a group by a drop, and takes a member out', async () => {
+    const { link, session, state } = await opened([text('a'), text('b')])
+    expect(await session.reorderObjects(['b', 'a'])).toBe(true)
+    expect(link.last('reorder_objects')).toEqual({ ids: ['b', 'a'], base: 'main:0' })
+    expect(await session.dropObject('a', 'b')).toEqual({ group: 'g2', joined: null })
+    expect(await session.dropObject('a', 'g1')).toEqual({ group: null, joined: 'g1' })
+    expect(link.last('drop_object')).toEqual({ id: 'a', on: 'g1', base: 'main:0' })
+    expect(await session.takeOutObject('a')).toEqual({ gone: null })
+    expect(await session.takeOutObject('last')).toEqual({ gone: 'g1' })
+    session.notice('Group 1 made', 'info', [{ label: 'Undo', run: () => undefined }])
+    expect(state.notice?.actions?.map((a) => a.label)).toEqual(['Undo'])
+    session.notice('plain')
+    expect(state.notice && 'actions' in state.notice).toBe(false)
+  })
+  it('says nothing was made where the server refused the drop', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    link.handlers.drop_object = () => {
+      throw new ProtocolError('command_error', 'These objects cannot be dropped on each other.')
+    }
+    link.handlers.take_out_object = () => {
+      throw new ProtocolError('command_error', 'Only a member of a group can be taken out of it.')
+    }
+    expect(await session.dropObject('a', 'b')).toBeNull()
+    expect(await session.takeOutObject('a')).toBeNull()
+    expect(session.state.notice?.text).toBe('Only a member of a group can be taken out of it.')
   })
 })
 
@@ -448,7 +553,7 @@ describe('selecting', () => {
     expect(state.notice?.text).toBe('ben is working on that')
   })
   it('only looks, for a viewer: the object is shown to the others without holding it', async () => {
-    const link = new FakeLink()
+    const link = new FakeServer('creates', { welcome: WELCOME })
     server(link, [text('a')])
     link.welcome = { ...WELCOME, role: 'viewer' }
     link.handlers.lock = () => {
@@ -460,7 +565,7 @@ describe('selecting', () => {
     expect(session.state.selected).toBe('a')
     expect(link.count('lock')).toBe(0)
     expect(link.last('presence').regions).toEqual([{ kind: 'objects', holder: 's1', ids: ['a'] }])
-    expect(session.state.notice).toBeNull()
+    expect(session.state.notice?.text ?? null).toBeNull()
   })
   it('tells which objects colleagues have selected', async () => {
     const { link, session } = await opened([text('a'), text('b')])
@@ -490,7 +595,7 @@ describe('selecting', () => {
 
 describe('speaker notes and planned times (D342, D343)', () => {
   async function planned() {
-    const link = new FakeLink()
+    const link = new FakeServer('creates', { welcome: WELCOME })
     server(link)
     link.handlers.slides = () => [
       { id: 's1', objects: 0, seconds: 120, has_notes: true },
@@ -561,22 +666,22 @@ describe('speaker notes and planned times (D342, D343)', () => {
   })
 })
 
-describe('tags to things on slides (E5.20, D551)', () => {
+describe('references to things on slides (E5.20, D551)', () => {
   const named = (id: string, name: string, slide = 's1') => text(id, { name, anchor: { kind: 'slide', holder: slide, x: 100, y: 100 } })
 
   it('offers the named things on the slide in sight, and the slide itself', async () => {
     const { link, session } = await opened([named('t1', 'Title'), text('t2')])
     link.handlers.slides = () => [{ id: 's1', objects: 2, name: 'Intro' }]
     await session.open()
-    const offered = await session.taggableThings()
+    const offered = await session.thingsToReference()
     expect(offered.map((t) => [t.name, t.kind])).toEqual([
       ['Intro', 'slide'],
       ['Title', 'text'],
     ])
     expect(await session.unnamedInView()).toBe(1)
   })
-  it('takes a tag to a thing on another slide by showing that slide, and back', async () => {
-    const link = new FakeLink()
+  it('takes a reference to a thing on another slide by showing that slide, and back', async () => {
+    const link = new FakeServer('creates', { welcome: WELCOME })
     server(link, [named('t1', 'Title'), named('t9', 'Chart on two', 's2')])
     link.handlers.slides = () => [
       { id: 's1', objects: 1, name: 'One' },
@@ -601,7 +706,7 @@ describe('tags to things on slides (E5.20, D551)', () => {
 
   describe('the way back (D1312)', () => {
     const two = async () => {
-      const link = new FakeLink()
+      const link = new FakeServer('creates', { welcome: WELCOME })
       server(link, [named('t1', 'Title'), named('t9', 'Chart on two', 's2')])
       link.handlers.slides = () => [
         { id: 's1', objects: 1, name: 'One' },
@@ -677,7 +782,7 @@ describe('lists in text boxes (E9.21, E9.22)', () => {
   const NUMBERS = { id: 'numbers', name: 'Numbers', kind: 'number', indent: 2, gap: 0.25, levels: [] }
   const item = (id: string, list: string, level = 0) => text(id, { paragraph: { ...paragraph(id, id), item: { list, level } } })
   async function listed(objects: any[]) {
-    const link = new FakeLink()
+    const link = new FakeServer('creates', { welcome: WELCOME })
     server(link, objects)
     link.handlers.lists = () => ({ lists: [{ id: 'l1', scheme: 'numbers', start: 1, name: null }, { id: 'l2', scheme: 'numbers', start: 1, name: null }], schemes: [NUMBERS], labels: { a: { marker: '1.', path: [1], number: '1' }, b: { marker: 'a.', path: [1, 1], number: '1.a' } } })
     for (const method of ['make_list', 'indent_item', 'continue_list', 'list_start', 'number_headings']) link.handlers[method] = () => ({ revision: 'main:3' })
@@ -720,7 +825,7 @@ describe('agendas (E9.31)', () => {
   const agenda = (id: string) => text(id, { paragraph: { ...paragraph(id), generated: TOC } })
   const line = (target: string, words: string, place: string) => ({ target, level: 1, number: null, text: words, style: 'slide-agenda', place })
   async function withAgenda(objects: any[]) {
-    const link = new FakeLink()
+    const link = new FakeServer('creates', { welcome: WELCOME })
     server(link, objects)
     link.handlers.contents = () => ({ revision: 'main:0', entries: { ag: [line('t1', 'Why', '1')] } })
     link.handlers.insert_agenda = () => ({ object: 'ag2', revision: 'main:1' })
@@ -756,7 +861,7 @@ describe('agendas (E9.31)', () => {
 
 describe('references in the words of text boxes (step H)', () => {
   async function referring() {
-    const link = new FakeLink()
+    const link = new FakeServer('creates', { welcome: WELCOME })
     const words = { ...paragraph('a', 'see ￼'), fields: [{ kind: 'ref', target: 't2', show: 'page' }] }
     server(link, [text('a', { paragraph: words }), text('t2')])
     link.handlers.fields = () => ({ revision: 'main:0', fields: { a: [{ text: '2', state: 'ok' }] } })

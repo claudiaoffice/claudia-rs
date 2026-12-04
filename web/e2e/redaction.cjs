@@ -4,15 +4,10 @@
 const { launch } = require('./browser.cjs')
 const assert = require('node:assert/strict')
 
-const URL = process.env.URL ?? 'http://127.0.0.1:8765/'
-// one server for every app (scripts/start.py all) or, as in CI, one per app: composes on TEXT_URL
-const TEXT_URL = process.env.TEXT_URL ?? URL
+const URL = process.env.URL ?? 'http://127.0.0.1:8765/?app=computes'
+// the one server of every app (scripts/start.py): composes on TEXT_URL
+const TEXT_URL = process.env.TEXT_URL ?? 'http://127.0.0.1:8765/?app=composes'
 
-/** A server that holds more than one app asks which; one that holds one does not. */
-async function chooseApp(page, name) {
-  const choice = page.locator('button, [role=radio]', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first()
-  if (await choice.count()) await choice.click()
-}
 const SHOTS = process.env.SHOTS ?? '/tmp/shots'
 const DOC = `redact-${Date.now() % 100000}`
 const ANN = ['ann', 'Ann-has-a-Password-1']
@@ -30,7 +25,6 @@ async function open(browser, [user, password], create) {
   await page.fill('input[name=document]', DOC)
   await page.fill('input[name=user]', user)
   await page.fill('input[name=password]', password)
-  if (create) await chooseApp(page, 'Table')
   await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
   if (create) {
     await page.waitForSelector('[data-testid=recovery-key]', { timeout: 8000 }).catch(async (e) => {
@@ -74,7 +68,6 @@ async function blockedEditorInText(browser) {
     await page.fill('input[name=document]', doc)
     await page.fill('input[name=user]', user)
     await page.fill('input[name=password]', password)
-    if (create) await chooseApp(page, 'Text')
     await page.click(create ? 'text=Create document' : 'button:text-is("Open")')
     if (create) {
       await page.waitForSelector('[data-testid=recovery-key]')
@@ -97,7 +90,7 @@ async function blockedEditorInText(browser) {
   await ben.keyboard.type('Minutes')
   await ben.keyboard.press('Enter') // ben's split
   await until(ann, () => document.querySelectorAll('[data-testid=text] [data-paragraph]').length >= 2, null, 'two paragraphs')
-  await ann.click('[data-testid=text] [data-paragraph]:last-child')
+  await ann.locator('[data-testid=text] [data-paragraph]').last().click() // the last paragraph: the space below the text comes after it (D1782)
   await ann.keyboard.type('Ann writes here.')
   await until(ben, () => [...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('Ann writes')) || [...document.querySelectorAll('.entry .who')].filter((w) => w.textContent === 'ann').length > 0, null, "ann's words")
   await ben.waitForTimeout(1500) // what ann typed is sent

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STYLE_MODEL } from './style-model.fixture'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import { ProtocolError, type Welcome } from '~/lib/protocol'
 import { IDLE_FLUSH_MS, PLACE_MS, TextSession } from '~/lib/text-session'
+import { FakeServer } from './support/fake-server'
 
 const WELCOME: Welcome = {
   user: 'ann',
@@ -21,42 +22,15 @@ const WELCOME: Welcome = {
   returned: null,
 }
 
-class FakeLink implements LinkLike {
-  calls: { method: string; params: any }[] = []
-  handlers: Record<string, (params: any) => any> = {}
-  events: EventHandler[] = []
-  welcome = WELCOME
-  async connect() {
-    return this.welcome
-  }
-  async request(method: string, params: any = {}) {
-    this.calls.push({ method, params })
-    const handler = this.handlers[method]
-    if (!handler) throw new ProtocolError('unknown_method', method)
-    return handler(params)
-  }
-  onEvent(h: EventHandler) {
-    this.events.push(h)
-  }
-  onClose(_h: CloseHandler) {}
-  close() {}
-  push(name: string, data: any) {
-    for (const h of this.events) h(name, data)
-  }
-  sent(method: string) {
-    return this.calls.filter((c) => c.method === method).map((c) => c.params)
-  }
-}
-
 const view = (id: string, name: string, css: Record<string, string>, based_on: string | null = null, to_name = false) => ({ id, name, purpose: '', based_on, css, computed: css, to_name })
 const STYLES = [view('body', 'Body text', { 'font-size': '11pt', color: '#1F1A33' }), view('title', 'Title', { 'font-size': '26pt' }, 'body')]
 
 /** A server that holds one paragraph and answers `replace_text` the way the real one does: events first, then the answer. */
-function server(link: FakeLink, text = 'hello world') {
+function server(link: FakeServer, text = 'hello world') {
   const doc = { text }
   link.handlers = {
     paragraphs: () => ({ revision: 'main:2', styles: STYLES, paragraphs: [{ id: 'b1', style: 'body', text: doc.text, runs: doc.text ? [[[...doc.text].length, 'ann', null]] : [] }] }),
-    suggestions: () => [],
+    proposals: () => [],
     // The palette reaches composes' paragraph styles from day one (D200): a style names `@text`, not a hex.
     style_model: () => STYLE_MODEL,
     palette: () => ({
@@ -80,8 +54,8 @@ function server(link: FakeLink, text = 'hello world') {
     rename_style: () => ({ revision: 'main:9' }),
     set_heading_level: () => ({ revision: 'main:9' }),
     check_css: (p: any) => ({ css: {}, text: p.text, problems: [] }),
-    accept_suggestion: () => ({ revision: 'main:9' }),
-    reject_suggestion: () => ({ revision: 'main:9' }),
+    accept_proposal: () => ({ revision: 'main:9' }),
+    reject_proposal: () => ({ revision: 'main:9' }),
     replace_text: (p: any) => {
       const chars = [...doc.text]
       if (p.removed_by_test) return {}
@@ -99,7 +73,7 @@ function server(link: FakeLink, text = 'hello world') {
 }
 
 async function opened(text = 'hello world') {
-  const link = new FakeLink()
+  const link = new FakeServer('composes', { welcome: WELCOME })
   const doc = server(link, text)
   const session = new TextSession(() => link, { retryDelays: [0] })
   await session.open()
@@ -142,7 +116,7 @@ describe('typing', () => {
   it('a caret put into the words that are not sent yet stays there once they are sent', async () => {
     const { session } = await opened('')
     for (const c of 'First') session.type(c)
-    session.caretInUnsent(0) // Home: in front of the "First" that is drawn over the text
+    session.selectOnceSent(at(0), at(0)) // Home: in front of the "First" that is drawn over the text
     await session.flush()
     expect(text(session)).toEqual(['First'])
     expect(session.state.selection?.focus).toEqual(at(0))
@@ -154,9 +128,19 @@ describe('typing', () => {
   it('a caret in the middle of the unsent words stays in the middle', async () => {
     const { session } = await opened('')
     for (const c of 'abcd') session.type(c)
-    session.caretInUnsent(2)
+    session.selectOnceSent(at(2), at(2))
     await session.flush()
     expect(session.state.selection?.focus).toEqual(at(2))
+  })
+
+  // UX-100 (2026-11-26): Shift+Home right after typing selected nothing, so Copy and Cut were not offered
+  it('a selection reaching into the words that are not sent yet is the selection once they are sent', async () => {
+    const { session } = await opened('')
+    for (const c of 'Spring') session.type(c)
+    session.selectOnceSent(at(6), at(0)) // Shift+Home: from behind the drawn "Spring" to the start of the line
+    await session.flush()
+    expect(session.state.selection).toEqual({ anchor: at(6), focus: at(0) })
+    expect(session.selectedText()).toBe('Spring')
   })
 
   it('sends after a pause, too', async () => {
@@ -319,23 +303,23 @@ describe('following the others', () => {
     expect(link.calls.filter((c) => c.method === 'paragraphs')).toHaveLength(2)
   })
 
-  it('knows the suggestions and drops them when they are over', async () => {
+  it('knows the proposals and drops them when they are over', async () => {
     const { session, link } = await opened('the quick fox')
     const item = { id: 's1', author: 'ai', paragraph: 'b1', start: 4, end: 9, original: 'quick', replacement: 'fast', reason: 'shorter', state: 'open', outdated: false }
-    link.push('suggestions', { type: 'suggestions', items: [item] })
-    expect(session.state.suggestions).toHaveLength(1)
-    link.push('suggestions', { type: 'suggestions', items: [{ ...item, start: 6, end: 11, outdated: true }] })
-    expect(session.state.suggestions[0]).toMatchObject({ start: 6, outdated: true })
-    link.push('suggestions', { type: 'suggestions', items: [{ ...item, state: 'accepted' }] })
-    expect(session.state.suggestions).toEqual([])
+    link.push('proposals', { type: 'proposals', items: [item] })
+    expect(session.state.proposals).toHaveLength(1)
+    link.push('proposals', { type: 'proposals', items: [{ ...item, start: 6, end: 11, outdated: true }] })
+    expect(session.state.proposals[0]).toMatchObject({ start: 6, outdated: true })
+    link.push('proposals', { type: 'proposals', items: [{ ...item, state: 'accepted' }] })
+    expect(session.state.proposals).toEqual([])
   })
 
   it('accepts and rejects through the server', async () => {
     const { session, link } = await opened()
     await session.accept('s1')
     await session.reject('s2')
-    expect(link.sent('accept_suggestion')).toEqual([{ id: 's1', base: 'main:2' }])
-    expect(link.sent('reject_suggestion')).toEqual([{ id: 's2', base: 'main:2' }])
+    expect(link.sent('accept_proposal')).toEqual([{ id: 's1', base: 'main:2' }])
+    expect(link.sent('reject_proposal')).toEqual([{ id: 's2', base: 'main:2' }])
   })
 })
 
@@ -512,7 +496,7 @@ describe('the language of the text (D915)', () => {
 
 describe('tags to floating objects', () => {
   it('show the name an object has now, which the chat message may no longer say', async () => {
-    const link = new FakeLink()
+    const link = new FakeServer('composes', { welcome: WELCOME })
     server(link)
     link.handlers.objects = () => ({ objects: [{ id: 'o1', name: 'Logo', kind: 'image', anchor: { holder: 'b1' } }] })
     const session = new TextSession(() => link, { retryDelays: [0] })
@@ -522,5 +506,16 @@ describe('tags to floating objects', () => {
     expect(session.nameOf('nothing')).toBeUndefined()
     link.push('thing_renamed', { id: 'o1', name: 'Badge' })
     expect(session.nameOf('o1')).toBe('Badge')
+  })
+})
+
+describe('exporting to another office format', () => {
+  it('sends the words typed before the export first, so the file has them (CODE-150)', async () => {
+    const { session, link } = await opened('')
+    link.handlers.export_office = () => ({ format: 'docx', content_type: 'x', data: '', losses: [], revision: 'main:9' })
+    for (const c of 'last') session.type(c) // the word has not ended: it is still held back
+    await session.exportOffice('docx')
+    expect(link.methods().filter((m) => m === 'replace_text' || m === 'export_office')).toEqual(['replace_text', 'export_office'])
+    expect(link.sent('replace_text')[0]).toMatchObject({ text: 'last' })
   })
 })

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { STYLE_MODEL } from './style-model.fixture'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import type { Welcome } from '~/lib/protocol'
 import { TextSession } from '~/lib/text-session'
+import { FakeServer } from './support/fake-server'
 
 const WELCOME: Welcome = {
   user: 'ann',
@@ -21,32 +22,6 @@ const WELCOME: Welcome = {
   returned: null,
 }
 
-class FakeLink implements LinkLike {
-  calls: { method: string; params: any }[] = []
-  handlers: Record<string, (params: any) => any> = {}
-  events: EventHandler[] = []
-  async connect() {
-    return WELCOME
-  }
-  async request(method: string, params: any = {}) {
-    this.calls.push({ method, params })
-    const handler = this.handlers[method]
-    if (!handler) throw new ProtocolError('unknown_method', method)
-    return handler(params)
-  }
-  onEvent(h: EventHandler) {
-    this.events.push(h)
-  }
-  onClose(_h: CloseHandler) {}
-  close() {}
-  push(name: string, data: any) {
-    for (const h of this.events) h(name, data)
-  }
-  last(method: string) {
-    return this.calls.filter((c) => c.method === method).at(-1)?.params
-  }
-}
-
 const BODY = { id: 'body', name: 'Body text', purpose: '', based_on: null, css: {}, computed: {}, to_name: false }
 const CIRCLE = { format: 1, id: 'circle', name: 'Circle', path: 'M0 0Z', aspect: 1, text_area: { x: 0, y: 0, w: 100, h: 100 } }
 const STAR = { ...CIRCLE, id: 'star', name: 'Star', aspect: null }
@@ -57,10 +32,10 @@ const object = (id: string, paragraph = 'b1', offset = 0, extra: object = {}) =>
 })
 
 async function opened(objects: object[] = [], text = 'a😀b') {
-  const link = new FakeLink()
+  const link = new FakeServer('composes', { welcome: WELCOME })
   link.handlers = {
     paragraphs: () => ({ revision: 'main:2', styles: [BODY], paragraphs: [{ id: 'b1', style: 'body', text, runs: [] }, { id: 'b2', style: 'body', text: 'two', runs: [] }], lists: [], schemes: [] }),
-    suggestions: () => [],
+    proposals: () => [],
     style_model: () => STYLE_MODEL,
     palette: () => ({ type: 'palette', roles: [], readings: [] }),
     log: () => [],
@@ -73,6 +48,9 @@ async function opened(objects: object[] = [], text = 'a😀b') {
     renderings: () => [{ format: 1, id: 'r1', type: 'latex', source: 'x', params: {}, image: null, renderer: '' }],
     objects: () => ({ revision: 'main:2', objects }),
     shapes: () => ({ library: [CIRCLE, STAR], document: [CIRCLE] }),
+    lock: () => ({}),
+    unlock: () => ({}),
+    presence: () => ({}),
     add_object: () => ({ object: 'o8', revision: 'main:3' }),
     set_wrap: () => ({ revision: 'main:3' }),
     add_image: () => ({ object: 'o7', revision: 'main:3' }),
@@ -96,7 +74,7 @@ describe('the object layer of a text', () => {
     expect(state.containerTypes.map((t) => t.type)).toEqual(['latex'])
   })
   it('opens as before with a server that has no objects', async () => {
-    const link = new FakeLink()
+    const link = new FakeServer('composes', { welcome: WELCOME })
     const { link: full } = await opened()
     link.handlers = { ...full.handlers }
     delete link.handlers.objects
@@ -110,12 +88,14 @@ describe('the object layer of a text', () => {
   })
   it('follows the server when objects change, move to another paragraph or go', async () => {
     const { link, session } = await opened([object('o1')])
-    link.push('objects', { type: 'objects', holder: 'b1', changed: [object('o3', 'b1', 2)], removed: [], order: ['o1', 'o3'] })
-    expect(session.objectsIn('b1').map((o) => o.id)).toEqual(['o1', 'o3'])
-    link.push('objects', { type: 'objects', holder: 'b2', changed: [object('o1', 'b2', 0)], removed: [], order: ['o1'] })
+    // every event carries the order of the text's one stack, front first (D1740, D1754)
+    const layer = '*text'
+    link.push('objects', { type: 'objects', holder: 'b1', layer, changed: [object('o3', 'b1', 2)], removed: [], order: ['o3', 'o1'] })
+    expect(session.objectsIn('b1').map((o) => o.id)).toEqual(['o3', 'o1'])
+    link.push('objects', { type: 'objects', holder: 'b2', layer, changed: [object('o1', 'b2', 0)], removed: [], order: ['o3', 'o1'] })
     expect(session.objectsIn('b1').map((o) => o.id)).toEqual(['o3'])
     expect(session.objectsIn('b2').map((o) => o.id)).toEqual(['o1'])
-    link.push('objects', { type: 'objects', holder: 'b1', changed: [], removed: ['o3'], order: [] })
+    link.push('objects', { type: 'objects', holder: 'b1', layer, changed: [], removed: ['o3'], order: ['o1'] })
     expect(session.objectsIn('b1')).toEqual([])
   })
   it('takes in a picture when the server sends one', async () => {
@@ -148,6 +128,8 @@ describe('the object layer of a text', () => {
     expect(await session.addImage(picture, { paragraph: 'b1', offset: 3 }, { w: 300, h: 200 })).toBe('o7')
     expect(link.last('add_image')).toEqual({ paragraph: 'b1', offset: 2, w: 300, h: 200, data: 'AAAA', alt: 'a cat', source_name: 'cat.png', source_path: null, base: 'main:2' })
     expect(state.selectedObject).toBe('o7')
+    // locked (D1223) at the paragraph it hangs from, though the server has not yet told of the object itself
+    expect(link.last('lock').regions).toEqual([{ kind: 'objects', holder: 'b1', ids: ['o7'] }])
   })
   it('asks the server to size a picture from a file, and only then (D1332)', async () => {
     const { link, session } = await opened()
@@ -176,7 +158,7 @@ describe('the object layer of a text', () => {
   })
   it('still opens with a server whose `shapes` is only the list of the outlines the document uses', async () => {
     const { link: full } = await opened()
-    const link = new FakeLink()
+    const link = new FakeServer('composes', { welcome: WELCOME })
     link.handlers = { ...full.handlers, shapes: () => [CIRCLE] }
     const session = new TextSession(() => link, { retryDelays: [0] })
     await session.open()
@@ -214,7 +196,7 @@ describe('the object layer of a text', () => {
       const now = await session.cycleWrap('o1')
       seen.push(now!)
       // the server tells everyone (this window too) what the object is now
-      link.push('objects', { type: 'objects', holder: 'b1', changed: [object('o1', 'b1', 0, { anchor: { kind: 'paragraph', holder: 'b1', offset: 0, wrap: now } })], removed: [], order: ['o1'] })
+      link.push('objects', { type: 'objects', holder: 'b1', layer: '*text', changed: [object('o1', 'b1', 0, { anchor: { kind: 'paragraph', holder: 'b1', offset: 0, wrap: now } })], removed: [], order: ['o1'] })
     }
     expect(seen).toEqual(['around', 'above-below', 'behind', 'over', 'around'])
     expect(state.objects.o1!.anchor.wrap).toBe('around')
@@ -237,7 +219,7 @@ describe('the object layer of a text', () => {
     const { link, session, state } = await opened([object('o1')])
     session.selectObject('o1')
     expect(state.selectedObject).toBe('o1')
-    link.push('objects', { type: 'objects', holder: 'b1', changed: [], removed: ['o1'], order: [] })
+    link.push('objects', { type: 'objects', holder: 'b1', layer: '*text', changed: [], removed: ['o1'], order: [] })
     expect(state.selectedObject).toBeNull()
   })
   it('turns pasted text that is one fenced block into a container at the caret', async () => {

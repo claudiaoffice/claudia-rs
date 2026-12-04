@@ -1,4 +1,4 @@
-"""Three servers of one app each, end to end: each greets a visitor with its own app (UX-10).
+"""What a visitor is greeted with, end to end: each app on the one server of all three, and a server of one app (UX-10).
 
 This is the one test that drives a real browser. Everything else about the web app is checked by vitest against
 ``web/app/lib``, which is why UX-10 went unnoticed: the server said which app it served, the page threw that away
@@ -6,15 +6,15 @@ and worked the app out from the first document it listed instead, and on a fresh
 Three servers then greeted everybody as computes. Nothing below that line could see it — the launcher was right,
 the servers were right, ``/api/docs`` was right, and only the rendered page was wrong.
 
-So the test starts servers as a person can, opens each port in Chromium, and reads what is on the screen. Since D430
-one server hosts every app and ``./start.sh`` starts that one; a server of one app is still started the old way
-(``--model``, D433), and that is what this test does until the web client chooses the app by address (its own patch,
-after D431). It is deliberately not in the main suite: it needs the web app built and a browser installed, and it
-starts three servers. ``scripts/check_debt.py`` runs it as its own step and skips it, saying why, when either is
-missing.
+So the test starts servers as a person can, opens them in Chromium, and reads what is on the screen. Since D430
+one server hosts every app and ``./start.sh`` starts that one; the app is named in the address (``?app=``, D433,
+which is how ``./start.sh <app>`` opens it). A server of one app is still started the old way (``--model``, D433) and
+greets with its own app with no ``?app=`` at all; that stays covered. It is deliberately not in the main suite: it needs
+the web app built and a browser installed, and it starts two servers. ``scripts/check_debt.py`` runs it as its own step
+and skips it, saying why, when either is missing.
 
 What it asserts, and what it does not: ``data-app`` on the document element, which is the page's own statement of
-which app it thinks it is, and that the three headlines differ from one another. It does **not** hardcode the
+which app it thinks it is, and that every front page has a headline. It does **not** hardcode the
 wording — that is copy, it will be translated, and a test that pins it would have to be edited every time somebody
 improves a sentence.
 """
@@ -35,13 +35,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 BUILT = ROOT / "web" / ".output" / "public"
 LAUNCHER = ROOT / "scripts" / "start.py"  # what test_computes_grid.py starts: ./start.sh, the server of every app
-#: The apps, the document model of a server of each, in the order they get consecutive ports.
-MODELS = {
-    "computes": "claudia_computes.model:WorkbookModel",
-    "composes": "claudia_composes:TextModel",
-    "creates": "claudia_creates:SlideModel",
-}
-APPS = tuple(MODELS)
+#: The apps of the suite, and the document model of the one that also runs alone (a server of one app, D433).
+APPS = ("computes", "composes", "creates")
+ALONE = ("creates", "claudia_creates:SlideModel")
 START_SECONDS = 90.0
 
 
@@ -60,10 +56,18 @@ def _launch(play):
     return play.chromium.launch(executable_path=where) if where else play.chromium.launch()
 
 
+#: Why nothing that serves the web app can run here (``""``: it can). The specs ask only this: they start the browser
+#: the run asked for themselves and skip with its name when it is missing (PROC-59: asking for Chromium here skipped
+#: every scenario of the Firefox job, which has no Chromium).
+NOT_BUILT = (
+    "" if (BUILT / "index.html").is_file() else "the web app is not built (run `npm install && npm run build` in web/)"
+)
+
+
 def _why_not() -> str:
     """Why this test cannot run here, or ``""`` if it can. The same words ``check_debt.py`` prints."""
-    if not (BUILT / "index.html").is_file():
-        return "the web app is not built (run `npm install && npm run build` in web/)"
+    if NOT_BUILT:
+        return NOT_BUILT
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -119,19 +123,19 @@ def _wait_for(ports: list[int], processes: list[subprocess.Popen]) -> None:
 
 @pytest.fixture(scope="module")
 def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, int]]:
-    """A server of each app with its own documents folder and its own port: app name to port."""
-    first = _free_port_block(len(APPS))
-    ports = [first + offset for offset in range(len(APPS))]
+    """A server of all three apps and a server of one app, each with its own documents folder: name to port."""
+    first = _free_port_block(2)
+    ports = {"suite": first, "alone": first + 1}
+    options = {"suite": [], "alone": ["--model", ALONE[1]]}
     processes = []
-    for app, port in zip(APPS, ports, strict=True):
-        folder = tmp_path_factory.mktemp(app)
+    for name, port in ports.items():
+        folder = tmp_path_factory.mktemp(name)
         command = [
             sys.executable,
             "-m",
             "claudia_server",
             "--no-tls",
-            "--model",
-            MODELS[app],
+            *options[name],
             "--port",
             str(port),
             "--web",
@@ -147,8 +151,8 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, int]
             )
         )
     try:
-        _wait_for(ports, processes)
-        yield dict(zip(APPS, ports, strict=True))
+        _wait_for(list(ports.values()), processes)
+        yield ports
     finally:
         for process in processes:
             process.kill()
@@ -157,18 +161,21 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, int]
 
 @pytest.fixture(scope="module")
 def greetings(servers: dict[str, int]) -> dict[str, dict[str, str]]:
-    """What each server's landing page says about itself, with no document anywhere: the state UX-10 was about."""
+    """What each address's landing page says about itself, with no document anywhere: the state UX-10 was about.
+    Keyed by the app the address stands for: the three apps of the suite, and ``"alone"``, a server of one app."""
     from playwright.sync_api import sync_playwright
 
+    addresses = {app: f"http://127.0.0.1:{servers['suite']}/?app={app}" for app in APPS}
+    addresses["alone"] = f"http://127.0.0.1:{servers['alone']}/"
     seen: dict[str, dict[str, str]] = {}
     with sync_playwright() as play:
         browser = _launch(play)
         try:
-            for app, port in servers.items():
+            for name, address in addresses.items():
                 page = browser.new_page()
-                page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+                page.goto(address, wait_until="networkidle")
                 page.wait_for_selector("h1")
-                seen[app] = {
+                seen[name] = {
                     "app": page.evaluate("document.documentElement.dataset.app || ''"),
                     "headline": page.locator("h1").first.inner_text().strip(),
                 }
@@ -178,17 +185,17 @@ def greetings(servers: dict[str, int]) -> dict[str, dict[str, str]]:
     return seen
 
 
-def test_every_server_says_which_app_it_serves(greetings: dict[str, dict[str, str]]) -> None:
-    said = {app: seen["app"] for app, seen in greetings.items()}
-    assert said == {app: app for app in APPS}, (
-        "a server greeted a visitor as another app. Before UX-10 the page worked this out from the first document "
+def test_every_address_says_which_app_it_serves(greetings: dict[str, dict[str, str]]) -> None:
+    said = {name: seen["app"] for name, seen in greetings.items()}
+    assert said == {**{app: app for app in APPS}, "alone": ALONE[0]}, (
+        "an address greeted a visitor as another app. Before UX-10 the page worked this out from the first document "
         f"it listed, so an empty server fell back to computes whatever it served. Saw: {said}"
     )
 
 
-def test_each_greeting_is_that_app_s_own(greetings: dict[str, dict[str, str]]) -> None:
-    headlines = {app: seen["headline"] for app, seen in greetings.items()}
+def test_every_front_page_greets_somebody(greetings: dict[str, dict[str, str]]) -> None:
+    """A landing page with no headline is the empty page UX-10 was about. (On the server of all three apps the front
+    page is headed by the place whichever ``?app=`` the address has, D444, so the headlines of the apps are not told
+    apart there; a server of one app greets with the words of its app.)"""
+    headlines = {name: seen["headline"] for name, seen in greetings.items()}
     assert all(headlines.values()), f"a landing page greeted nobody at all: {headlines}"
-    assert len(set(headlines.values())) == len(APPS), (
-        f"two apps greet a visitor with the same words, so one of them is wearing the other's face: {headlines}"
-    )

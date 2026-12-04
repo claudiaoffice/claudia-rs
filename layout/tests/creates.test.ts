@@ -31,8 +31,7 @@ const text = (id: string, slide: string, words: string, x = 100, y = 80, w = 140
   h,
   style: 'plain-box',
   paragraph: { style: 'body-text', text: words },
-  shape: null,
-  image: null,
+  ref: null,
   rotation: 0,
   anchor: { kind: 'slide', holder: slide, x, y },
 })
@@ -43,8 +42,7 @@ const shape = (id: string, slide: string, words: string): SlideObject => ({
   h: 300,
   style: 'plain-shape',
   paragraph: { style: 'shape-label', text: words },
-  shape: 'rectangle',
-  image: null,
+  ref: 'rectangle',
   rotation: 0,
   anchor: { kind: 'slide', holder: slide, x: 500, y: 400 },
 })
@@ -135,14 +133,14 @@ describe('a presentation on pages', () => {
   })
 
   it('says what it cannot print and what is not hyphenated', () => {
-    const chart: SlideObject = { ...text('d1', 's1', ''), kind: 'diagram', paragraph: null }
+    const chart: SlideObject = { ...text('d1', 's1', ''), kind: 'chart', paragraph: null }
     const hyphenating: TextStyle[] = STYLES.map((s) => (s.id === 'body-text' ? { ...s, resolved: { ...s.resolved, hyphens: 'auto' } } : s))
     const doc = deck(1, SLIDE_PAGE, { styles: hyphenating, language: null })
     ;(doc.slides[0]!.objects as SlideObject[]).push(chart)
     const out = layoutSlides(doc, fonts, resolver)
     expect(out.notes).toEqual([
       { kind: 'object', object: 'd1', reason: 'charts cannot be printed from a presentation yet' },
-      { kind: 'hyphenation', reason: 'the presentation has no language set, so words are not hyphenated' },
+      { kind: 'hyphenation', reason: 'the presentation has no language set' },
     ])
     const hyphenated = layoutSlides({ ...doc, language: 'de' }, fonts, resolver, { hyphenator: hyphenatorFor('de') })
     expect(hyphenated.notes.filter((n) => n.kind === 'hyphenation')).toEqual([])
@@ -151,7 +149,7 @@ describe('a presentation on pages', () => {
 
   it('prints an SVG picture on a slide as what it is made of', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#3d5a80"/></svg>'
-    const picture: SlideObject = { ...text('p1', 's1', ''), kind: 'image', paragraph: null, image: 'i1', style: 'plain-image', w: 300, h: 300 }
+    const picture: SlideObject = { ...text('p1', 's1', ''), kind: 'image', paragraph: null, ref: 'i1', style: 'plain-image', w: 300, h: 300 }
     const doc = deck(1, SLIDE_PAGE, { images: [{ id: 'i1', format: 'svg', svg }] })
     ;(doc.slides[0]!.objects as SlideObject[]).push(picture)
     const out = layoutSlides(doc, fonts, resolver)
@@ -159,15 +157,15 @@ describe('a presentation on pages', () => {
     expect(circle).toBeDefined()
   })
 
-  it('prints a container as the picture it shows and leaves out one nothing has drawn yet (D390)', () => {
+  it('prints a container as the picture it shows, and names one nothing has drawn yet (D390, D1702)', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#3d5a80"/></svg>'
-    const container = (id: string, image: string | null): SlideObject => ({ ...text(id, 's1', ''), kind: 'container', paragraph: null, image, style: 'plain-image', w: 300, h: 300 })
-    const doc = deck(1, SLIDE_PAGE, { images: [{ id: 'i1', format: 'svg', svg }] })
-    ;(doc.slides[0]!.objects as SlideObject[]).push(container('drawn', 'i1'), container('pending', null))
+    const container = (id: string, definition: string): SlideObject => ({ ...text(id, 's1', ''), kind: 'container', paragraph: null, ref: definition, style: 'plain-image', w: 300, h: 300 })
+    const doc = deck(1, SLIDE_PAGE, { images: [{ id: 'i1', format: 'svg', svg }], containers: [{ id: 'c1', image: 'i1' }, { id: 'c2', image: null }] })
+    ;(doc.slides[0]!.objects as SlideObject[]).push(container('drawn', 'c1'), container('pending', 'c2'))
     const out = layoutSlides(doc, fonts, resolver)
-    const circle = [...walk(out.list.pages[0]!.items)].find((i) => i.kind === 'path' && i.fill && !('kind' in i.fill) && i.fill.b === 0x80)
-    expect(circle).toBeDefined()
-    expect(out.notes.filter((n) => n.kind === 'object')).toEqual([]) // leaving out a picture nobody drew is not a problem to report
+    const circles = [...walk(out.list.pages[0]!.items)].filter((i) => i.kind === 'path' && i.fill && !('kind' in i.fill) && i.fill.b === 0x80)
+    expect(circles).toHaveLength(1)
+    expect(out.notes.filter((n) => n.kind === 'object')).toEqual([{ kind: 'object', object: 'pending', reason: 'its container has not been drawn yet' }])
   })
 
   it('writes a PDF of the very pages, the same bytes every time', async () => {

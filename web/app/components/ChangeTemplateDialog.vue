@@ -69,8 +69,8 @@ async function change() {
 
 <template>
   <Modal :title="scope === 'theme' ? t('Change theme') : t('Change template')" :width="640" @close="emit('close')">
-    <p v-if="loading" class="hint" role="status">{{ t('Loading…') }}</p>
-    <form v-else @submit.prevent="change">
+    <p class="hint" role="status">{{ loading ? t('Loading…') : '' }}</p>
+    <form v-if="!loading" @submit.prevent="change">
       <div class="scopes" role="radiogroup" :aria-label="t('What to change')">
         <button type="button" role="radio" class="scope" :class="{ on: scope === 'theme' }" :aria-checked="scope === 'theme'" :tabindex="scope === 'theme' ? 0 : -1" @click="scope = 'theme'" @keydown.arrow-right.arrow-left.arrow-down.arrow-up.prevent="moveScope">{{ t('Theme only') }}</button>
         <button type="button" role="radio" class="scope" :class="{ on: scope === 'layouts' }" :aria-checked="scope === 'layouts'" :tabindex="scope === 'layouts' ? 0 : -1" @click="scope = 'layouts'" @keydown.arrow-right.arrow-left.arrow-down.arrow-up.prevent="moveScope">{{ t('Theme and layouts') }}</button>

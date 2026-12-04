@@ -25,27 +25,26 @@ import {
   type TextEvent,
 } from './paragraphs'
 import { NEW_OBJECT_CAP, type ImageAsset } from './images'
-import type { ParagraphAnchor, PaletteEvent, StyleModel, StyleTarget, VisualObject } from './objects'
+import { TEXT_LAYER, othersOn, stackOrder, type Other, type ParagraphAnchor, type PaletteEvent, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import { NEW_OBJECT_WRAP, nextWrap, wrapOf, wrapParams, type Wrap } from './wrap'
-import { DEFAULT_STYLE, type PageSetupData, type ShapeOutline, type TextObject } from '@claudia/layout'
+import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/layout'
 import type { LinkLike, Region, WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
 import { FIELD_CHAR, fieldIndex, plain, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
-import { MAX_NAME, type Thing, type ThingKind } from './tags'
-import type { Deleted, DeleteHow } from './style-deletion'
+import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
 import { translate as t } from './i18n'
 
 
-export interface SuggestionInfo {
+export interface ProposalInfo {
   id: string
   author: string | null
   paragraph: string
   start: number
   end: number
   original: string
-  /** `null` for a remark, which suggests no change. */
+  /** `null` for a remark, which proposes no change. */
   replacement: string | null
   reason: string
   state: string
@@ -69,7 +68,7 @@ export interface TextState extends BaseState {
   paragraphs: Paragraph[]
   lists: ListInfo[]
   schemes: SchemeInfo[]
-  suggestions: SuggestionInfo[]
+  proposals: ProposalInfo[]
   selection: Selection | null
   /** Typed and kept back until the word ends. */
   pending: Unwritten | null
@@ -117,21 +116,6 @@ function shapesOf(answer: ShapeAnswer | TextShape[]): ShapeAnswer {
   return Array.isArray(answer) ? { library: [], document: answer } : answer
 }
 
-/** An image of the text as the server sends it (`images`): base64 data. */
-export interface TextImage {
-  id: string
-  format: string
-  data: string
-}
-/** What the print preview needs beyond the paragraphs: the floating objects and what they are drawn with (D907). */
-export interface PrintExtras {
-  objects: TextObject[]
-  shapes: ShapeOutline[]
-  images: TextImage[]
-  /** the tables, with their total rows (E9.32); none from a server that has no tables */
-  tables?: TableInfo[]
-}
-
 export const IDLE_FLUSH_MS = 700
 export const PLACE_MS = 150
 export const ZONE_WORDS = 3
@@ -149,19 +133,20 @@ export class TextSession extends BaseSession<TextState> {
   private moved = 0
   /** How often the caret had been moved by the person when the pending words were begun (see `sendPending`). */
   private typedAt = 0
-  /** Where in the words not sent yet the caret was put (Home right after typing, D1350): there it stays once they are. */
-  private unsentCaret: { at: Pos; index: number } | null = null
+  /** What the page selected in the words not sent yet (Home or Shift+Home right after typing, D1350, UX-100): selected
+   *  once they are sent. */
+  private unsentSelection: { at: Pos; anchor: Pos; focus: Pos } | null = null
   private ready = false
   private flushQueued = false
 
   constructor(makeLink: () => LinkLike, options: SessionOptions = {}) {
-    super(makeLink, options, { styleModel: null, paragraphs: [], lists: [], schemes: [], suggestions: [], selection: null, pending: null, sending: null, page: null, library: [], selectedObject: null, editingObject: null, tables: {}, box: null })
+    super(makeLink, options, { styleModel: null, paragraphs: [], lists: [], schemes: [], proposals: [], selection: null, pending: null, sending: null, page: null, library: [], selectedObject: null, editingObject: null, tables: {}, box: null })
   }
 
   // ------------------------------------------------------------------------------ floating objects (D560)
-  /** The objects that hang from the paragraph `paragraph`, in the order the server sent them. */
+  /** The objects that hang from the paragraph `paragraph`, front first in the text's one stack (D1740, D1754). */
   objectsIn(paragraph: string): VisualObject<ParagraphAnchor>[] {
-    return Object.values(this.state.objects).filter((o) => o.anchor.holder === paragraph)
+    return stackOrder(this.state.order[TEXT_LAYER], this.state.objects).filter((o) => o.anchor.holder === paragraph)
   }
 
   /** The server counts a place in a paragraph in characters, the screen in UTF-16 units. */
@@ -177,8 +162,23 @@ export class TextSession extends BaseSession<TextState> {
     return paragraph ? { paragraph: paragraph.id, offset: Math.min(unitOf(paragraph.text, o.anchor.offset), paragraph.text.length) } : null
   }
 
-  selectObject(id: string | null): void {
-    this.state.selectedObject = id
+  /** Select an object (`null`: none), which locks it as in the other apps (D1223); a colleague who has it locked keeps
+   * it, and the person is told. The lock replaces the words held round the caret, which are held again once no object
+   * is selected.
+   * `paragraph` is the one a new object hangs from, before the server has told of it. */
+  async selectObject(id: string | null, paragraph?: string): Promise<void> {
+    const s = this.state
+    if (id === s.selectedObject) return
+    s.selectedObject = id
+    this.placed = ''
+    if (!(await this.lockObject(id, paragraph)) && s.selectedObject === id) s.selectedObject = null
+    if (s.selectedObject === null) this.place()
+  }
+
+  /** The objects of this text that colleagues have selected, and whether they have them locked. */
+  selectedByOthers(): Other[] {
+    const paragraphs = this.state.paragraphs
+    return othersOn(this.state, (holder) => paragraphs.some((b) => b.id === holder))
   }
 
   /** Hang a container of `type` from `place` (a paragraph and a place in it, in screen units); its id, or `null` after
@@ -187,7 +187,7 @@ export class TextSession extends BaseSession<TextState> {
   async addContainer(type: string, place: { paragraph: string; offset: number }, size: { w: number; h: number }): Promise<string | null> {
     await this.flush()
     const id = await this.addContainerAt(type, this.newObjectAt(place), size, undefined, true)
-    if (id) this.state.selectedObject = id
+    if (id) await this.selectObject(id, place.paragraph)
     return id
   }
 
@@ -203,7 +203,7 @@ export class TextSession extends BaseSession<TextState> {
     if (!fenced) return null
     await this.flush()
     const id = await this.addContainerAt(fenced.type, this.newObjectAt(place), NEW_OBJECT_CAP, fenced.source, true)
-    if (id) this.state.selectedObject = id
+    if (id) await this.selectObject(id, place.paragraph)
     return id
   }
 
@@ -220,7 +220,7 @@ export class TextSession extends BaseSession<TextState> {
     wrap?: Wrap,
   ): Promise<string | null> {
     const id = await this.putPicture(picture, { ...this.placeOnWire(place), ...(wrap ? wrapParams(wrap) : {}), ...size })
-    if (id) this.state.selectedObject = id
+    if (id) await this.selectObject(id, place.paragraph)
     return id
   }
 
@@ -234,7 +234,7 @@ export class TextSession extends BaseSession<TextState> {
   ): Promise<string | null> {
     const done = await this.write('add_object', { ...this.placeOnWire(place), ...(wrap ? wrapParams(wrap) : {}), ...kind, ...size })
     if (done === false) return null
-    this.state.selectedObject = done.object as string
+    await this.selectObject(done.object as string, place.paragraph)
     return done.object as string
   }
 
@@ -250,7 +250,7 @@ export class TextSession extends BaseSession<TextState> {
 
   /** How the text flows round an object (D1061); `gap` is how far it keeps from it (left out: the object's own). */
   async setWrap(id: string, wrap: Wrap, gap?: number): Promise<boolean> {
-    return (await this.write('set_wrap', { id, ...wrapParams(wrap, gap) })) !== false
+    return this.changed('set_wrap', { id, ...wrapParams(wrap, gap) })
   }
 
   /** What the key of Format ▸ Wrap Text does (D1064): the object `id` goes on to the next mode; the mode it has now, or
@@ -265,11 +265,15 @@ export class TextSession extends BaseSession<TextState> {
   /** Hang an object from another place of the text. `away` is how far it floats from that character (D1023): left out,
    * the object keeps the offset it has. */
   async moveObject(id: string, place: { paragraph: string; offset: number }, away?: { dx: number; dy: number }): Promise<boolean> {
-    return (await this.write('move_object', { id, ...this.placeOnWire(place), ...(away ?? {}) })) !== false
+    const from = this.state.objects[id]?.anchor.holder
+    if (!(await this.changed('move_object', { id, ...this.placeOnWire(place), ...(away ?? {}) }))) return false
+    // the lock names the paragraph the object hangs from: a selected object moved to another one is locked there (D1223)
+    if (this.state.selectedObject === id && place.paragraph !== from) await this.lockObject(id, place.paragraph)
+    return true
   }
 
   async resizeObject(id: string, w: number, h: number): Promise<boolean> {
-    return (await this.write('resize_object', { id, w, h })) !== false
+    return this.changed('resize_object', { id, w, h })
   }
 
   // -- the style of an object: the one style API every app has (`apply_style`, `deviate`, D304); a paragraph's own
@@ -277,12 +281,12 @@ export class TextSession extends BaseSession<TextState> {
   // and `checkCss`.
   /** Put a style into one slot of these targets (`apply_style`). */
   async applyObjectStyle(targets: StyleTarget[], style: string, slot: string): Promise<boolean> {
-    return (await this.write('apply_style', { targets, style, slot })) !== false
+    return this.changed('apply_style', { targets, style, slot })
   }
 
   /** Change these targets only, in one slot: a new style from `parent`, named later (`deviate`, D75, D309). */
   async deviateObjectStyle(parent: string, targets: StyleTarget[], slot: string, edit: CssEdit): Promise<boolean> {
-    return (await this.write('deviate', { parent, targets, slot, ...edit })) !== false
+    return this.changed('deviate', { parent, targets, slot, ...edit })
   }
 
   // ------------------------------------------------------------------------------ tables (E9.32)
@@ -318,11 +322,24 @@ export class TextSession extends BaseSession<TextState> {
   /** An empty paragraph after `paragraph` and after what hangs from its end, such as a table at the end of the text
    *  (D1331); the caret goes to it. Its id, or `null` when the server refused (the person is told why). */
   async addParagraphAfter(paragraph: string): Promise<string | null> {
-    const done = await this.write('add_paragraph_after', { paragraph })
+    if (this.refused()) return null
+    const asked = this.moved
+    return this.run(async () => {
+      const following = this.state.paragraphs[indexOf(this.state.paragraphs, paragraph) + 1]
+      if (!following) return this.paragraphAfter(paragraph, asked)
+      if (asked === this.moved) this.setSelection({ paragraph: following.id, offset: 0 }) // made meanwhile: no second one
+      return following.id
+    })
+  }
+
+  /** `addParagraphAfter`, as a job that is already running (`run`). The caret goes into the new paragraph unless the
+   *  person has moved it since they asked for it (UX-109). */
+  private async paragraphAfter(paragraph: string, asked = this.moved): Promise<string | null> {
+    const done = await this.attempt('add_paragraph_after', { paragraph, base: this.state.revision })
     if (done === false) return null
     const made = done.paragraph as string
     if (!this.state.paragraphs.some((b) => b.id === made)) await this.reload() // the event did not come before the answer
-    this.setSelection({ paragraph: made, offset: 0 })
+    if (asked === this.moved) this.setSelection({ paragraph: made, offset: 0 })
     return made
   }
 
@@ -398,9 +415,9 @@ export class TextSession extends BaseSession<TextState> {
   // ------------------------------------------------------------------------------ loading
   protected async loadApp() {
     const link = this.need()
-    const [answer, suggestions, palette, styleModel, page, objects, images, shapes, tables] = await Promise.all([
+    const [answer, proposals, palette, styleModel, page, objects, images, shapes, tables] = await Promise.all([
       link.request<{ styles: StyleView[]; paragraphs: Paragraph[]; lists: ListInfo[]; schemes: SchemeInfo[] }>('paragraphs'),
-      link.request<SuggestionInfo[]>('suggestions'),
+      link.request<ProposalInfo[]>('proposals'),
       link.request<PaletteEvent>('palette'),
       link.request<StyleModel>('style_model'),
       // an older server has no pages: the preview then starts from A4 and cannot store a change
@@ -421,23 +438,24 @@ export class TextSession extends BaseSession<TextState> {
     s.page = page
     s.language = language
     s.objects = Object.fromEntries(objects.map((o) => [o.id, o]))
+    s.order = { [TEXT_LAYER]: objects.map((o) => o.id).reverse() } // the server lists them back to front (D1754)
     s.images = Object.fromEntries(images.map((x) => [x.id, x]))
     s.shapes = Object.fromEntries(shapes.document.map((x) => [x.id, x]))
     s.library = shapes.library
     s.tables = Object.fromEntries(tables.map((x) => [x.id, x]))
     if (s.box && !s.tables[s.box.table]) s.box = null
-    if (s.selectedObject && !s.objects[s.selectedObject]) s.selectedObject = null
+    if (s.selectedObject && !s.objects[s.selectedObject]) this.track(this.selectObject(null))
     s.styles = Object.fromEntries(answer.styles.map((x) => [x.id, x]))
     s.lists = answer.lists
     s.schemes = answer.schemes
     s.palette = palette
     s.styleModel = styleModel
     s.paragraphs = answer.paragraphs.map((b) => ({ ...b, runs: runsToUnits(b.text, b.runs) }))
-    s.suggestions = suggestions.map((x) => this.suggestionInUnits(x))
+    s.proposals = proposals.map((x) => this.proposalInUnits(x))
     s.pending = null
     s.sending = null
     s.selection = this.clamped(s.selection)
-    void this.floating() // the names a tag in the chat shows
+    void this.floating() // the names a reference in the chat shows
     if (!this.ready) {
       for (const hold of Object.values(s.presence)) hold.regions = hold.regions.map((r) => this.regionInUnits(r))
       this.ready = true
@@ -463,7 +481,7 @@ export class TextSession extends BaseSession<TextState> {
     return this.state.paragraphs.find((b) => b.id === paragraph)?.text ?? ''
   }
 
-  private suggestionInUnits(item: SuggestionInfo): SuggestionInfo {
+  private proposalInUnits(item: ProposalInfo): ProposalInfo {
     const text = this.textOf(item.paragraph)
     return { ...item, start: unitOf(text, item.start), end: unitOf(text, item.end) }
   }
@@ -479,10 +497,10 @@ export class TextSession extends BaseSession<TextState> {
   }
 
   // ------------------------------------------------------------------------------ events
-  /** A selected object that went is no longer selected. */
+  /** A selected object that went is no longer selected, and no longer locked. */
   protected override objectsChanged(): void {
     const s = this.state
-    if (s.selectedObject && !s.objects[s.selectedObject]) s.selectedObject = null
+    if (s.selectedObject && !s.objects[s.selectedObject]) this.track(this.selectObject(null))
   }
 
   protected onAppEvent(name: string, data: WireData): boolean {
@@ -525,14 +543,14 @@ export class TextSession extends BaseSession<TextState> {
       case 'schemes':
         s.schemes = data.schemes as SchemeInfo[]
         return true
-      case 'suggestions': {
-        for (const item of data.items as SuggestionInfo[]) {
-          const known = s.suggestions.findIndex((x) => x.id === item.id)
-          const mine = this.suggestionInUnits(item)
+      case 'proposals': {
+        for (const item of data.items as ProposalInfo[]) {
+          const known = s.proposals.findIndex((x) => x.id === item.id)
+          const mine = this.proposalInUnits(item)
           if (mine.state !== 'open') {
-            if (known >= 0) s.suggestions.splice(known, 1)
-          } else if (known >= 0) s.suggestions[known] = mine
-          else s.suggestions.push(mine)
+            if (known >= 0) s.proposals.splice(known, 1)
+          } else if (known >= 0) s.proposals[known] = mine
+          else s.proposals.push(mine)
         }
         return true
       }
@@ -599,7 +617,8 @@ export class TextSession extends BaseSession<TextState> {
   async placeNow(): Promise<void> {
     this.placing = null
     const sel = this.state.selection
-    if (!sel || this.state.status !== 'open') return
+    // a selected object is locked, and holding the words would let go of it (D1223)
+    if (!sel || this.state.status !== 'open' || this.state.selectedObject) return
     const text = this.textOf(sel.focus.paragraph)
     const params = { paragraph: sel.focus.paragraph, offset: pointOf(text, sel.focus.offset), words: ZONE_WORDS }
     const where = JSON.stringify(params)
@@ -645,19 +664,20 @@ export class TextSession extends BaseSession<TextState> {
     // the words went out (they wait for the word end, or for an earlier request) is where the person wants to be.
     await this.replaceText(unwritten.at, unwritten.at, unwritten.text, this.typedAt)
     s.sending = null
-    const put = this.unsentCaret
-    this.unsentCaret = null
-    if (put && same(put.at, unwritten.at)) s.selection = collapsed({ paragraph: put.at.paragraph, offset: put.at.offset + put.index })
+    const put = this.unsentSelection
+    this.unsentSelection = null
+    if (put && same(put.at, unwritten.at)) s.selection = { anchor: put.anchor, focus: put.focus }
   }
 
-  /** The caret was put `index` (UTF-16 units, as the page counts) into the words typed but not sent yet (Home right after typing):
-   *  they go out now, and the caret stays where it was put instead of going behind them (D1350). While they are not
+  /** The page's caret or selection reaches into the words typed but not sent yet (Home or Shift+Home right after
+   *  typing): they go out now, and then `anchor` and `focus` are selected, places in the paragraph as it will be with
+   *  them (UTF-16 units, as the page counts), instead of the caret going behind them (D1350, UX-100). While they are not
    *  sent the paragraph does not have them, so before and after them are one place in it, and only the page knows. */
-  caretInUnsent(index: number): void {
+  selectOnceSent(anchor: Pos, focus: Pos): void {
     const unwritten = this.state.pending
-    if (!unwritten || index >= unwritten.text.length) return
+    if (!unwritten) return
     this.moved++ // the caret was moved since they were typed: the answer does not put it behind them
-    this.unsentCaret = { at: { ...unwritten.at }, index }
+    this.unsentSelection = { at: { ...unwritten.at }, anchor: { ...anchor }, focus: { ...focus } }
     void this.flushNow()
   }
 
@@ -721,7 +741,7 @@ export class TextSession extends BaseSession<TextState> {
 
   /** Type: the characters appear at once, and are sent when the word ends. */
   type(text: string) {
-    if (!text || this.refused() || this.onContents()) return
+    if (!text || this.refused() || (this.jobs === 0 && this.onContents())) return
     const caret = this.state.selection?.focus
     const pending = this.state.pending
     if (this.jobs > 0 || !this.isCollapsed() || (pending && caret && !same(pending.at, caret))) {
@@ -733,6 +753,7 @@ export class TextSession extends BaseSession<TextState> {
 
   /** Typing that had to wait for a job: the caret is where the jobs before it left it. */
   private async typeNow(text: string) {
+    if (this.onContents()) return
     const caret = this.state.selection?.focus
     if (this.state.pending && caret && !same(this.state.pending.at, caret)) await this.sendPending()
     if (!this.isCollapsed()) {
@@ -764,6 +785,7 @@ export class TextSession extends BaseSession<TextState> {
   /**
    * Enter: ends the paragraph at the caret (a selection is replaced). In an item the server gives the new paragraph the
    * same item; an *empty* item is the way out instead: one level out, and at the first level out of the list (E9.21).
+   * At the end of a paragraph that something floats from, that stays where it is (D1781).
    */
   newline(): Promise<boolean> | undefined {
     if (this.refused()) return undefined
@@ -772,8 +794,17 @@ export class TextSession extends BaseSession<TextState> {
       if (!r) return false
       const paragraph = this.state.paragraphs.find((b) => b.id === r[0].paragraph)
       if (paragraph?.item && !paragraph.text && same(r[0], r[1])) return this.leaveList(paragraph)
+      if (paragraph && same(r[0], r[1]) && this.keepsWhatFloats(paragraph, r[0].offset)) return (await this.paragraphAfter(paragraph.id)) !== null
       return this.replaceText(r[0], r[1], '\n')
     })
+  }
+
+  /** Whether Enter at `offset` of `paragraph` keeps where they are the objects that hang there (D1781): at its end,
+   *  where something that floats hangs and no table does (a table goes along, below the new paragraph, D1331). */
+  private keepsWhatFloats(paragraph: Paragraph, offset: number): boolean {
+    if (offset !== paragraph.text.length) return false
+    const there = this.objectsIn(paragraph.id).filter((o) => this.placeOf(o)?.offset === offset)
+    return there.length > 0 && there.every((o) => o.kind !== 'table')
   }
 
   /** Put text in place of the selection (paste; Enter). */
@@ -871,8 +902,9 @@ export class TextSession extends BaseSession<TextState> {
     return this.write('set_page', { setup }).then((done) => done !== false)
   }
 
-  // -- tags (E5.20, D551). This replica keeps no objects: they are asked for when a tag needs them, and the names they
-  // had when last asked are remembered, so that a tag in the chat shows what the thing is called now.
+  // -- references in the chat (E5.20, D551). This replica keeps no objects: they are asked for when a reference needs
+  // them, and the names they had when last asked are remembered, so that a reference in the chat shows what the thing
+  // is called now.
   private readonly objectNames = new Map<string, string>()
   private async floating(): Promise<(TextObject & { name?: string })[]> {
     const found = await this.need()
@@ -938,16 +970,10 @@ export class TextSession extends BaseSession<TextState> {
     return found ? { holder: found.anchor.holder } : null
   }
 
-  /** The floating objects, their outlines and their images, for printing (D907). Read when the preview opens. */
-  async printExtras(): Promise<PrintExtras> {
-    const link = this.need()
-    const [objects, shapes, images, tables] = await Promise.all([
-      link.request<{ objects: TextObject[] }>('objects').then((a) => a.objects).catch(() => []),
-      link.request<ShapeAnswer | TextShape[]>('shapes').then((a) => shapesOf(a).document as ShapeOutline[]).catch(() => []),
-      link.request<TextImage[]>('images').catch(() => []),
-      link.request<TableInfo[]>('tables').catch(() => []),
-    ])
-    return { objects, shapes, images, tables }
+  /** The tables with their total rows (E9.32), for printing: read when the preview opens. The objects, their outlines,
+   * pictures and containers are the ones this window holds (D1701). An older server, which has no tables, refuses. */
+  printTables(): Promise<TableInfo[]> {
+    return this.need().request<TableInfo[]>('tables')
   }
 
   // -- lists (E9.21). The numbering is the server's: what is asked for is structure, and the markers arrive as events.
@@ -1024,7 +1050,7 @@ export class TextSession extends BaseSession<TextState> {
   }
 
   private async removeContentsNow(paragraph: string): Promise<boolean> {
-    return (await this.attempt('remove_contents', { paragraph, base: this.state.revision })) !== false
+    return this.asked('remove_contents', { paragraph, base: this.state.revision })
   }
 
   /** The scheme (`bullets`, `numbers`) of the list the caret's item belongs to, or `null`. */
@@ -1060,7 +1086,7 @@ export class TextSession extends BaseSession<TextState> {
     return this.run(async () => {
       const paragraphs = this.selectedParagraphs().map((b) => b.id)
       if (!paragraphs.length) return false
-      return (await this.attempt('make_list', { paragraphs, scheme, base: this.state.revision })) !== false
+      return this.asked('make_list', { paragraphs, scheme, base: this.state.revision })
     })
   }
 
@@ -1070,7 +1096,7 @@ export class TextSession extends BaseSession<TextState> {
     return this.run(async () => {
       const paragraphs = this.selectedParagraphs().filter((b) => b.item).map((b) => b.id)
       if (!paragraphs.length) return false
-      return (await this.attempt('indent_item', { paragraphs, by, base: this.state.revision })) !== false
+      return this.asked('indent_item', { paragraphs, by, base: this.state.revision })
     })
   }
 
@@ -1102,7 +1128,7 @@ export class TextSession extends BaseSession<TextState> {
   }
 
   private async attemptOk(method: string, params: Record<string, unknown>): Promise<boolean> {
-    return (await this.attempt(method, { ...params, base: this.state.revision })) !== false
+    return this.asked(method, { ...params, base: this.state.revision })
   }
 
   /** The style of the paragraph the caret is in. */
@@ -1142,24 +1168,18 @@ export class TextSession extends BaseSession<TextState> {
     })
   }
 
-  /** A deletion or a hiding goes after whatever was typed before it, like every change that is not typing. */
-  override deleteStyle(style: string, how: DeleteHow, target: string | null): Promise<Deleted | false> {
-    if (this.refused()) return Promise.resolve(false)
-    return this.run(() => super.deleteStyle(style, how, target))
-  }
-
   /** Make a style give its paragraphs a heading level (E9.22): a level, `'body'` for none, `null` as its parent. */
   setHeadingLevel(style: string, level: number | 'body' | null): Promise<boolean> {
     return this.write('set_heading_level', { style, level }).then((done) => done !== false)
   }
 
-  // -- suggestions
+  // -- proposals
   accept(id: string): Promise<boolean> | undefined {
-    return this.write('accept_suggestion', { id }).then((done) => done !== false)
+    return this.write('accept_proposal', { id }).then((done) => done !== false)
   }
 
   reject(id: string): Promise<boolean> | undefined {
-    return this.write('reject_suggestion', { id }).then((done) => done !== false)
+    return this.write('reject_proposal', { id }).then((done) => done !== false)
   }
 
   // -- undo and redo wait for what was typed

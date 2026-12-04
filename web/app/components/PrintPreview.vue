@@ -10,6 +10,7 @@ import { printAssets, type PrintAssets } from '~/lib/print/assets'
 import { facesOf, pageSvg, registerFaces } from '~/lib/print/paint'
 import { marginPreset, mm, withCustomSize, withPaper } from '~/lib/print/setup'
 import { fromBase64 } from '~/lib/print/document'
+import { reasonText } from '~/lib/print/note-reasons'
 import { pdfOfPages, type PrintPages, type PrintSource } from '~/lib/print/source'
 import { saveBlob } from '~/lib/download'
 import { currentShell } from '~/lib/shell-bridge'
@@ -20,6 +21,10 @@ const { t } = useI18n()
 const props = defineProps<{ source: PrintSource }>()
 const emit = defineEmits<{ close: [] }>()
 const source = props.source
+// The pages show the document as it is now, until the preview is closed (UX-103, D1761)
+source.freeze()
+/** Someone else changed the document since the preview opened: say so, once, where a screen reader hears it. */
+const moved = computed(() => source.moved())
 
 const page = computed<PageSetupData>(() => source.page())
 const canChange = computed(() => source.canChange())
@@ -109,6 +114,7 @@ onMounted(async () => {
   await current
 })
 onBeforeUnmount(() => {
+  source.thaw()
   window.removeEventListener('keydown', onKey, true)
   for (const url of imageUrls.values()) URL.revokeObjectURL(url)
   frame?.remove()
@@ -269,9 +275,10 @@ async function print() {
   document.body.appendChild(frame)
 }
 
-// Ctrl+P is the window's shortcut (the workspaces' `PRINT`): it opens this preview and, once open, prints.
+// Ctrl+P is File ▸ Print…'s key (the definition's): it opens this preview and, once open, prints.
 function onKey(event: KeyboardEvent) {
-  if (event.key === 'Escape' && !customOpen.value) {
+  // UX-110: an open menu (the bar's or a context menu) takes its Escape first; the next one closes the preview
+  if (event.key === 'Escape' && !customOpen.value && !document.querySelector('[role=menu]')) {
     event.preventDefault()
     emit('close')
   }
@@ -283,12 +290,12 @@ const noteText = computed(() => [
       n.kind === 'font'
         ? t('“{requested}” is not on this server; the preview and the PDF use {used} for it.', { requested: n.requested ?? '', used: n.used ?? '' })
         : n.kind === 'hyphenation'
-          ? t('Not hyphenated: {reason}.', { reason: n.reason?.replace(/, so words are not hyphenated$/, '') ?? '' })
+          ? t('Not hyphenated: {reason}.', { reason: reasonText(n, t) })
           : n.kind === 'sheet'
-            ? t('Sheet: {reason}.', { reason: n.reason ?? '' })
+            ? t('Sheet: {reason}.', { reason: reasonText(n, t) })
             : n.partial
-            ? t('A picture is printed without some of it: {reason}.', { reason: n.reason ?? '' })
-            : t('An object cannot be printed: {reason}.', { reason: n.reason ?? '' }),
+            ? t('A picture is printed without some of it: {reason}.', { reason: reasonText(n, t) })
+            : t('An object cannot be printed: {reason}.', { reason: reasonText(n, t) }),
     ),
   ),
 ])
@@ -356,9 +363,12 @@ defineExpose({ print, download, status })
     <div ref="canvas" class="canvas">
       <div class="over">
         <p v-for="(n, i) in noteText" :key="i" class="note" data-testid="print-note"><span aria-hidden="true">ⓘ</span> {{ n }}</p>
-        <p class="note" data-testid="print-recorded"><span aria-hidden="true">ⓘ</span> {{ t('Printing and saving a PDF are recorded in the document\'s history: who, when and how many pages. It is written when the file is saved or the page is sent, not when the preview opens.') }}</p>
+        <p class="note" data-testid="print-recorded"><span aria-hidden="true">ⓘ</span> {{ t('Printing and saving a PDF are recorded in the document\'s exit record: who, when and how many pages. It is written when the file is saved or the page is sent, not when the preview opens.') }}</p>
         <p v-if="problem" class="note bad" role="alert" data-testid="print-problem">{{ problem }}</p>
-        <p v-if="outcome" class="note" role="status" data-testid="print-outcome">{{ outcome }}</p>
+        <div role="status">
+          <p v-if="moved" class="note" data-testid="print-moved"><span aria-hidden="true">ⓘ</span> {{ t('The document has changed since you opened this preview. Close and reopen to see it.') }}</p>
+          <p v-if="outcome" class="note" data-testid="print-outcome">{{ outcome }}</p>
+        </div>
         <span class="grow" />
         <div class="zoom" role="group" :aria-label="t('Zoom')">
           <button type="button" :title="t('Smaller')" @click="zoomBy(0.8)">−</button>

@@ -1,11 +1,8 @@
-// What a window that prints has (D906, D918): File ▸ Print… and Ctrl+P open the preview in place of the document,
+// What a window that prints has (D906, D918): File ▸ Print… (and its key, Ctrl+P) opens the preview in place of the document,
 // and once it is open print; Esc or the arrow go back. And a new document starts in its maker's language (D915, D917).
 // The same in composes and creates, so printing reads and behaves the same in both.
 import { ref, type Ref } from 'vue'
-import { PRINT_CHORD } from '../document-menus'
-import type { ShortcutDef } from '../shortcuts'
 
-import { translate as t } from '../i18n'
 export interface Printing {
   /** whether the preview is shown in place of the document */
   printing: Ref<boolean>
@@ -15,20 +12,27 @@ export interface Printing {
   open(): void
   /** back to the document; `then` puts the focus where it was */
   close(): void
-  /** Ctrl+P, for the window's extra shortcuts */
-  shortcut: ShortcutDef
 }
 
-export function usePrint(then: () => void = () => {}): Printing {
+/** The session of the document: while the preview is open it refuses every change (D1762). */
+export interface PreviewedSession {
+  openPrintPreview(): void
+  closePrintPreview(): void
+}
+
+/** File ▸ Print… of a window: the preview in place of the document, and the session told while it is open. */
+export function usePrint(session: PreviewedSession, then: () => void = () => {}): Printing {
   const printing = ref(false)
   const preview = ref<{ print(): Promise<void> } | null>(null)
   function open() {
-    if (printing.value) void preview.value?.print()
-    else printing.value = true
+    if (printing.value) return void preview.value?.print()
+    session.openPrintPreview()
+    printing.value = true
   }
   function close() {
+    session.closePrintPreview()
     printing.value = false
     setTimeout(then)
   }
-  return { printing, preview, open, close, shortcut: { id: 'file.print', get label() { return t('Print…') }, chord: PRINT_CHORD, run: open } }
+  return { printing, preview, open, close }
 }

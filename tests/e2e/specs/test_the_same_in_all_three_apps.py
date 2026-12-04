@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 
 import pytest
 from conftest import Person, World, eventually, steady
+from playwright.sync_api import expect
 from pytest_bdd import given, parsers, scenarios, then, when
 from things import OBJECTS, drag_by, insert, looks, objects, wait_for_objects
 
@@ -46,6 +47,7 @@ class Scene:
     before: dict = field(default_factory=dict)  # the document as people saw it before the viewer tried
     seen: Callable[[Person], None] | None = None  # the check of "sees it", for anyone
     inserted: dict = field(default_factory=dict)  # the object inserted: its ref and how it looked
+    told_before: int = 0  # how many notices the colleague had had before she tried
 
 
 @pytest.fixture
@@ -61,8 +63,8 @@ def entries(person: Person) -> int:
 
 
 def style_names(person: Person) -> list[str]:
-    """The names in Format ▸ All Styles…, read from the dialog, which is closed again."""
-    person.menu("Format", "All Styles…")
+    """The names in Format ▸ Style ▸ All Styles…, read from the dialog, which is closed again."""
+    person.menu("Format", "Style", "All Styles…")
     names = person.page.eval_on_selector_all(
         "[data-testid=styles-list] [data-style] .sample", "els => els.map(e => e.textContent.trim())"
     )
@@ -71,8 +73,8 @@ def style_names(person: Person) -> list[str]:
 
 
 def accent(person: Person) -> str:
-    """The colour of the accent as Format ▸ Colours… shows it; the dialog is closed again."""
-    person.menu("Format", "Colours…")
+    """The colour of the accent as Format ▸ Palette… shows it; the dialog is closed again."""
+    person.menu("Format", "Palette…")
     colour = person.page.eval_on_selector(
         "[data-testid=role-list] [data-role=accent] i", "e => getComputedStyle(e).backgroundColor"
     )
@@ -93,8 +95,8 @@ def the_document(person: Person) -> dict:
 
 # ----------------------------------------------------------------------------------------------- what people do
 def rename_first_style(person: Person) -> None:
-    """Format ▸ All Styles…, Rename on the first style, a new name."""
-    person.menu("Format", "All Styles…")
+    """Format ▸ Style ▸ All Styles…, Rename on the first style, a new name."""
+    person.menu("Format", "Style", "All Styles…")
     person.page.locator("[data-rename]").first.click()
     name = person.page.locator(".modal form.rename input")
     name.fill(NEW_STYLE_NAME)
@@ -104,8 +106,8 @@ def rename_first_style(person: Person) -> None:
 
 
 def change_the_accent(person: Person) -> None:
-    """Format ▸ Colours…, the accent, a new colour, Change it."""
-    person.menu("Format", "Colours…")
+    """Format ▸ Palette…, the accent, a new colour, Change it."""
+    person.menu("Format", "Palette…")
     person.page.click("[data-testid=role-list] [data-role=accent] button")
     person.page.locator(".modal input.mono").fill(NEW_ACCENT)
     person.page.click("[data-testid=apply-role]")
@@ -156,17 +158,26 @@ def _close_menus_and_dialogs(person: Person) -> None:
 
 
 def _choose_even_if_off(person: Person, title: str, *path: str) -> None:
-    """What a person does with an entry that may be greyed out: she clicks it anyway (``Person.menu`` waits for it)."""
+    """What a person does with an entry that may be greyed out: she clicks it anyway (``Person.menu`` waits for it). An
+    entry the menu leaves out (D1600) cannot be clicked: she closes the menu again."""
     person.page.click(f'.menus .title:text-is("{title}")')
     *submenus, entry = path
     for submenu in submenus:
-        person.page.locator(f'.menus .drop [role=menuitem]:has-text("{submenu}")').first.hover()
-    person.page.locator(f'.menus .drop [role=menuitem]:has-text("{entry}")').first.click(force=True)
+        found = person.page.locator(f'.menus .drop [role=menuitem]:has-text("{submenu}")').first
+        if not found.count():
+            person.page.keyboard.press("Escape")
+            return
+        found.hover()
+    found = person.page.locator(f'.menus .drop [role=menuitem]:has-text("{entry}")').first
+    if found.count():
+        found.click(force=True)
+    else:
+        person.page.keyboard.press("Escape")
 
 
 def _try_to_rename_a_style(vera: Person) -> None:
-    """Format ▸ All Styles…, and Rename where the dialog offers it."""
-    vera.menu("Format", "All Styles…")
+    """Format ▸ Style ▸ All Styles…, and Rename where the dialog offers it."""
+    _choose_even_if_off(vera, "Format", "Style", "All Styles…")
     rename = vera.page.locator("[data-rename]")
     if rename.count():
         rename.first.click()
@@ -175,8 +186,10 @@ def _try_to_rename_a_style(vera: Person) -> None:
 
 
 def _try_to_change_a_colour(vera: Person) -> None:
-    """Format ▸ Colours…, the accent, a new colour where the field takes one, and Change it."""
-    vera.menu("Format", "Colours…")
+    """Format ▸ Palette…, the accent, a new colour where the field takes one, and Change it."""
+    _choose_even_if_off(vera, "Format", "Palette…")
+    if not vera.page.locator("[data-testid=role-list]").count():
+        return
     vera.page.click("[data-testid=role-list] [data-role=accent] button")
     colour = vera.page.locator(".modal input.mono").first
     if colour.is_enabled():
@@ -210,7 +223,7 @@ def _tries_on_an_object(vera: Person) -> dict[str, Callable[[], None]]:
 def _i_try_to(world, scene, change):
     vera = world.people["Vera"]
     tries = {
-        "insert a picture": {change: lambda: _choose_even_if_off(vera, "Edit", "Image…")},
+        "insert a picture": {change: lambda: _choose_even_if_off(vera, "Insert", "Image…")},
         "insert a container": {change: lambda: _choose_even_if_off(vera, "Insert", "Container", "LaTeX")},
         "rename a style": {change: lambda: _try_to_rename_a_style(vera)},
         "change a colour of the palette": {change: lambda: _try_to_change_a_colour(vera)},
@@ -326,6 +339,76 @@ def _after_a_reload(world, scene):
     for person in (world.ann, world.people["Ben"]):
         person.reopen()
         eventually(lambda person=person: scene.seen(person))
+
+
+# ------------------------------------------------------------------- what I have selected (UX-84, D1223)
+#: a colleague's selection, as another window draws it: her colour round the object, her name on it
+MARK = "[data-testid=other-on-object][data-user={user}]"
+
+
+def _mark(colleague: Person, me: Person):
+    return colleague.page.locator(MARK.format(user=me.name.lower()))
+
+
+@given("a picture in it")
+def _a_picture_in_it(world):
+    insert(world.ann, "a picture")
+    wait_for_objects(world.people["Ben"], 1)
+
+
+@when("I select the picture")
+def _i_select_it(world, scene):
+    ann = world.ann
+    ann.page.locator(OBJECTS[ann.app]).first.click()
+    ann.page.locator(f"{OBJECTS[ann.app]}.selected").wait_for()
+    scene.before = {"Ann": objects(ann), "Ben": objects(world.people["Ben"])}
+
+
+@then("my colleague sees my colour round it and my name")
+def _colleague_sees_my_selection(world):
+    ann, ben = world.ann, world.people["Ben"]
+    mark = _mark(ben, ann)
+    mark.wait_for()
+    expect(mark.locator(".tag")).to_be_visible()  # her name shows, not under the column letters (UX-86)
+    mine = ann.page.eval_on_selector("ul.people li", "e => getComputedStyle(e).backgroundColor")
+    seen = mark.evaluate("e => [getComputedStyle(e).borderTopColor, e.textContent.trim()]")
+    _same(seen, [mine, ann.name.lower()], "my colour round the picture and my name")
+
+
+@when("my colleague tries to move it")
+def _colleague_tries_to_move_it(world, scene):
+    ben = world.people["Ben"]
+    scene.told_before = len(ben.notices())
+    drag_by(ben, ben.page.locator(OBJECTS[ben.app]).first, 80, 40)
+
+
+@then("she is told that I am working on it")
+def _she_is_told(world, scene):
+    ben, me = world.people["Ben"], world.ann.name.lower()
+
+    def told() -> None:
+        notices = ben.notices()[scene.told_before :]
+        assert any(me in notice and "working" in notice for notice in notices), f"she was told {notices}"
+
+    eventually(told, page=ben.page)
+
+
+@then("it stays where it is for both of us")
+def _it_stays(world, scene):
+    for person in (world.ann, world.people["Ben"]):
+        eventually(lambda person=person: _same(objects(person), scene.before[person.name], "the picture"))
+
+
+@when("I let go of it")
+def _i_let_go(world):
+    ann = world.ann
+    ann.page.keyboard.press("Escape")
+    ann.page.locator(f"{OBJECTS[ann.app]}.selected").wait_for(state="detached")
+
+
+@then("my colleague no longer sees my name on it")
+def _my_name_goes(world):
+    _mark(world.people["Ben"], world.ann).wait_for(state="detached")
 
 
 # -------------------------------------------------------------------------------------- what an object shows

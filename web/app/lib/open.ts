@@ -3,11 +3,12 @@ import type { SessionOptions } from './base-session'
 import type { LinkLike } from './protocol'
 import { parseNotes, type Span } from './notes-markdown'
 import { ProtocolError } from './protocol'
+import { isApp } from './shell-bridge'
 import { Session } from './session'
 import { SlideSession } from './slide-session'
 import { TextSession } from './text-session'
 
-import { translate as t } from './i18n'
+import { languageNow, translate as t } from './i18n'
 export type AnySession = Session | TextSession | SlideSession
 
 /** What `/api/docs` answers: the app this server serves (`null` on a server of several, D430), the apps it hosts,
@@ -81,6 +82,13 @@ export async function fetchDocsListing(origin: string, fetchImpl: typeof fetch =
  */
 export function appOfServer(said: ServerListing | null | undefined): string {
   return said?.app || said?.documents?.[0]?.app || 'claudia'
+}
+
+/** The app that the address names (`?app=composes`, as `./start.sh composes` opens it, D433), or '' when it names none
+ * or one that does not exist. A server of several apps then starts a new document as that app (D1681). */
+export function appOfAddress(search: string): string {
+  const app = new URLSearchParams(search).get('app')
+  return isApp(app) ? app : ''
 }
 
 /** Connect, and give back the session of the document's app, loaded and open. A refused handshake is thrown.
@@ -189,16 +197,26 @@ export function summaryOf(description: string | undefined): Span[] {
 
 /** Change the description and tags of a document without opening it: connect as its owner (the link is made with the
  *  owner's name and password), ask, and let go. Gives what the server kept, or a sentence for the person. */
-export async function saveDetails(
+export function saveDetails(
   makeLink: () => LinkLike,
   password: string,
   description: string,
   tags: string[],
 ): Promise<{ description: string; tags: string[] } | { error: string }> {
+  return askOnce(makeLink, 'set_details', { password, description, tags })
+}
+
+/** Delete a document from the server for good, from the front page (D1608): an owner's own password confirms it. */
+export function deleteFromServer(makeLink: () => LinkLike, password: string): Promise<{ deleted: true } | { error: string }> {
+  return askOnce(makeLink, 'delete_document', { password })
+}
+
+/** One request to a document that is not open: connect as the person, ask, close. A refusal is the server's sentence. */
+async function askOnce<T>(makeLink: () => LinkLike, method: string, params: Record<string, unknown>): Promise<T | { error: string }> {
   const link = makeLink()
   try {
     await link.connect()
-    return await link.request<{ description: string; tags: string[] }>('set_details', { password, description, tags })
+    return await link.request<T>(method, params)
   } catch (error) {
     if (error instanceof ProtocolError) return { error: error.message }
     return { error: t('The server cannot be reached.') }
@@ -234,9 +252,11 @@ export interface Uploaded {
    *  start: the person may keep, change or clear it. */
   description?: string
   tags?: string[]
-  /** A Claudia export: who made it and when, as the file says (D1272). */
+  /** A Claudia export: who made it and when, as the file says (D1272), and whether it brings the history of the
+   *  original (D2005). */
   made_by?: string
   made_at?: string
+  with_history?: boolean
 }
 
 /** The file types the file picker offers: every one Claudia opens (sheet 10, B2). */
@@ -248,6 +268,27 @@ const FORMATS: Record<string, readonly string[]> = {
   composes: ['.docx', '.odt'],
   computes: ['.xlsx', '.ods'],
   creates: ['.pptx', '.odp'],
+}
+
+/** What the shell's native menu asks of the start page (sheet 11): the entries the manifest keeps there (`start`). */
+export type StartPageAction =
+  | { kind: 'choose-file' }
+  | { kind: 'find-document' }
+  | { kind: 'new-document' }
+  | { kind: 'dark'; on: boolean | undefined }
+  | { kind: 'language'; tag: string }
+  | { kind: 'about' }
+
+/** The start page's own action for a menu entry of the shell, or `null` for one it has nothing to do for. About is on
+ * the list because the Windows and macOS clients have no About dialog of their own (CODE-94). */
+export function startPageAction(action: string, target?: string): StartPageAction | null {
+  if (action === 'file.open-file') return { kind: 'choose-file' }
+  if (action === 'file.open') return { kind: 'find-document' }
+  if (action === 'file.new') return { kind: 'new-document' }
+  if (action === 'help.about') return { kind: 'about' }
+  if (action === 'view.dark') return { kind: 'dark', on: target === undefined ? undefined : target === 'on' }
+  if (action.startsWith('config.language.')) return { kind: 'language', tag: action.slice('config.language.'.length) }
+  return null
 }
 
 /** What the file picker offers: everything in a browser tab, only the window's own app in a desktop window (D444). */
@@ -288,6 +329,7 @@ export function sendFile(
     xhr.onabort = () => resolve({ cancelled: true })
   })
   xhr.open('POST', `${origin}/api/uploads`)
+  xhr.setRequestHeader('accept-language', languageNow()) // a refusal comes back in the page's language (D2003)
   xhr.setRequestHeader('content-type', 'application/octet-stream')
   xhr.setRequestHeader('x-claudia-name', encodeURIComponent(file.name))
   xhr.send(file)
@@ -312,7 +354,10 @@ function answerOf(status: number, text: string): Uploaded | { error: string } {
 export async function placeUpload(origin: string, token: string, fetchImpl: typeof fetch = fetch): Promise<{ app: string; id: string } | { error: string }> {
   let response: Response
   try {
-    response = await fetchImpl(`${origin}/api/uploads/${encodeURIComponent(token)}/place`, { method: 'POST' })
+    response = await fetchImpl(`${origin}/api/uploads/${encodeURIComponent(token)}/place`, {
+      method: 'POST',
+      headers: { 'accept-language': languageNow() },
+    })
   } catch {
     return { error: t('The server cannot be reached.') }
   }

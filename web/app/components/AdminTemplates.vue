@@ -107,7 +107,9 @@ async function remove() {
       <button class="btn primary" type="button" :disabled="busy" @click="picker?.click()">{{ t('Add template…') }}</button>
     </div>
     <p class="lead">{{ t('The templates anyone can start a presentation from on this server.') }}</p>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <div role="status">
+      <p v-if="notice" class="notice">{{ notice }}</p>
+    </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <table>
@@ -140,7 +142,7 @@ async function remove() {
         <input ref="picker" type="file" accept=".zip,application/zip" class="sr-only" @change="picked" >
       </label>
       <span class="hint">{{ t('Anyone can make one with Save as template…; only the administrator can add it here.') }}</span>
-      <span v-if="busy" class="hint" role="status">{{ t('Checking the file…') }}</span>
+      <span class="hint" role="status">{{ busy ? t('Checking the file…') : '' }}</span>
     </div>
     <p class="hint">{{ t('Presentations made from a template are not affected when it is removed.') }}</p>
 
@@ -269,10 +271,5 @@ tbody th {
 .buttons {
   display: flex;
   gap: 10px;
-}
-.btn.danger {
-  background: var(--rose);
-  color: #fff;
-  border-color: var(--rose);
 }
 </style>

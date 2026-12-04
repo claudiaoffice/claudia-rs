@@ -6,8 +6,9 @@
 // Field names are kept exactly as the wire sends them (snake_case), the same choice protocol.ts makes for the
 // document socket: one less mapping layer, and the tests can compare directly against what the server returns.
 
-import type { CheckAnswer, FontsPage, MayGo } from './admin-fonts'
+import type { CheckAnswer, FontsPage, MayGo, RemovalPreview } from './admin-fonts'
 import type { TemplateCheck, TemplatesPage } from './admin-templates'
+import { languageNow, translate as t } from './i18n'
 
 export class AdminApiError extends Error {
   constructor(
@@ -17,6 +18,8 @@ export class AdminApiError extends Error {
     public retryAfter?: number,
     /** For a provider that refused what the administrator applied (E7.11): the cause, like `key_refused`. */
     public reason?: string,
+    /** The whole answer, for a refusal that carries more than its sentence (a removal whose counts changed). */
+    public answer?: unknown,
   ) {
     super(message)
   }
@@ -28,6 +31,9 @@ export interface AdminStatus {
   /** The earliest-added administrator's name, or `null` if there is none yet. A hint for a default label
    *  (server-bookmarks.ts), never a credential and never required to be signed in. */
   administrator: string | null
+  /** The server's own name (D1060), `null` while nobody named it; missing from an older server. The pages' label
+   *  prefers it to the administrator's (server-bookmarks.ts, D168). */
+  name?: string | null
   /** Does `setup` ask for the setup code (SEC-12, D1371)? Never the code itself. Missing from an older server. */
   setup_code?: boolean
 }
@@ -128,6 +134,8 @@ export interface KdfView {
 
 export interface ServerSettingsView {
   max_documents: number
+  /** The server's own name (D1060); `null` while nobody named it, and a document's history says "this server". */
+  name: string | null
   access_secret_set: boolean
   ai: AiSettings & AiState
   typeset: TypesetSettings
@@ -149,10 +157,12 @@ export interface NewFontCollection {
 }
 
 /** Everything the settings pages call, bound to one `fetch` implementation — a real one in the browser, a fake one
- *  in a test (the same injection `i18n.ts`'s `loadCatalog` uses, just once here instead of on every function). */
-export function createAdminApi(fetchImpl: typeof fetch = fetch) {
+ *  in a test (the same injection `i18n.ts`'s `loadCatalog` uses, just once here instead of on every function), and to
+ *  the App Language the server is asked to answer in (the page's own, by default). */
+export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => string = languageNow) {
   async function call<T>(method: string, path: string, body?: unknown, token?: string, raw?: { data: Blob; name: string }): Promise<T> {
-    const headers: Record<string, string> = {}
+    // CODE-92: the server says its refusals in the App Language of this page, as a document's connection does (D31)
+    const headers: Record<string, string> = { 'accept-language': language() }
     if (body !== undefined) headers['content-type'] = 'application/json'
     if (raw) headers['x-claudia-name'] = encodeURIComponent(raw.name)
     if (token) headers.authorization = `Bearer ${token}`
@@ -170,9 +180,10 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch) {
       const wait = (parsed as { retry_after?: unknown })?.retry_after
       throw new AdminApiError(
         response.status,
-        typeof detail === 'string' ? detail : `request failed (${response.status})`,
+        typeof detail === 'string' ? detail : t('The server answered with an error ({status}).', { status: response.status }),
         typeof wait === 'number' ? wait : undefined,
         typeof (parsed as { reason?: unknown })?.reason === 'string' ? (parsed as { reason: string }).reason : undefined,
+        parsed,
       )
     }
     return parsed as T
@@ -197,6 +208,7 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch) {
       call('POST', `/admins/${encodeURIComponent(name)}/password`, { password }, token),
 
     getSettings: (token: string): Promise<ServerSettingsView> => call('GET', '/settings', undefined, token),
+    setServerName: (token: string, name: string): Promise<ServerSettingsView> => call('PUT', '/settings/name', { name }, token),
     setMaxDocuments: (token: string, maxDocuments: number): Promise<ServerSettingsView> =>
       call('PUT', '/settings/max-documents', { max_documents: maxDocuments }, token),
     revealAccessSecret: (token: string): Promise<{ access_secret: string | null }> => call('GET', '/settings/access-secret', undefined, token),
@@ -219,7 +231,15 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch) {
     addFontCollection: (token: string, collection: NewFontCollection): Promise<FontsPage> => call('POST', '/fonts/collections', collection, token),
     renameFontCollection: (token: string, id: string, name: string): Promise<FontsPage> =>
       call('PATCH', `/fonts/collections/${encodeURIComponent(id)}`, { name }, token),
-    removeFontCollection: (token: string, id: string): Promise<FontsPage> => call('DELETE', `/fonts/collections/${encodeURIComponent(id)}`, undefined, token),
+    /** Remove a collection, saying what the page showed would be deleted (`removal`): when that changed meanwhile the
+     *  server removes nothing and refuses with the new counts (edge case 22; `changedRemoval`). */
+    removeFontCollection: (token: string, id: string, removal: RemovalPreview): Promise<FontsPage> =>
+      call('DELETE', `/fonts/collections/${encodeURIComponent(id)}`, { removal }, token),
+    /** What removing a collection deletes, and how many documents open now ask for its fonts (D1805). */
+    fontCollectionRemoval: (token: string, id: string): Promise<RemovalPreview> =>
+      call('GET', `/fonts/collections/${encodeURIComponent(id)}/removal`, undefined, token),
+    /** The switch "Get open fonts when a document asks for them" and the limit for fonts got, in bytes (D1803). */
+    changeGetting: (token: string, change: { on?: boolean; limit?: number }): Promise<FontsPage> => call('PATCH', '/fonts/getting', change, token),
 
     // Server settings ▸ Templates (E10.22, D1537): the file is the body, sent to check it and sent again to add it.
     templatesPage: (token: string): Promise<TemplatesPage> => call('GET', '/templates', undefined, token),

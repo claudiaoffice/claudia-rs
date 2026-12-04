@@ -14,7 +14,8 @@ import { actionForKey, deletedLine, mnemonic, type DeleteHow, type RowAction } f
 
 const { t } = useI18n()
 
-const props = defineProps<{ host: StyleHost }>()
+/** `editFirst`: the style whose editor opens at once (Fonts… ▸ Used by, E3.13). */
+const props = defineProps<{ host: StyleHost; editFirst?: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const onlyUnnamed = ref(false)
@@ -48,6 +49,7 @@ function edit(id: string) {
   editing.value = id
   editor.pick(id)
 }
+if (props.editFirst) edit(props.editFirst)
 /** Only the document's own styles can be deleted; the others can only be hidden (D780). */
 const canDelete = (s: StyleView) => !s.origin && !!props.host.deletion
 const canHide = (s: StyleView) => !!s.origin && !!props.host.deletion
@@ -90,12 +92,14 @@ function count(id: string) {
   <Modal :title="t('Styles')" :width="editing && !narrow ? 780 : 520" @close="emit('close')">
     <div class="panes" :class="{ two: editing && !narrow }">
       <div v-if="!(editing && narrow)" class="list-pane">
-        <div v-if="announced" class="announce" role="status" data-testid="deleted">
-          <span>{{ announced.line }}</span>
-          <span class="links">
-            <button v-if="announced.standIn" type="button" class="link" data-testid="name-it" @click="nameIt(announced.standIn)">{{ t('Name it…') }}</button>
-            <button type="button" class="link" data-testid="undo-delete" @click="undo">{{ t('Undo') }}</button>
-          </span>
+        <div role="status">
+          <div v-if="announced" class="announce" data-testid="deleted">
+            <span>{{ announced.line }}</span>
+            <span class="links">
+              <button v-if="announced.standIn" type="button" class="link" data-testid="name-it" @click="nameIt(announced.standIn)">{{ t('Name it…') }}</button>
+              <button type="button" class="link" data-testid="undo-delete" @click="undo">{{ t('Undo') }}</button>
+            </span>
+          </div>
         </div>
         <label v-if="hiddenCount && !editing" class="filter"><input v-model="showHidden" type="checkbox" data-testid="show-hidden" > {{ t('Show hidden styles') }}</label>
         <label v-if="unnamed && !editing" class="filter"><input v-model="onlyUnnamed" type="checkbox" > {{ t('Only the {unnamed} waiting for a name', { unnamed }) }}</label>
@@ -230,7 +234,7 @@ function count(id: string) {
   padding: 1px 6px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--apricot) 28%, white);
-  color: #7a4710;
+  color: var(--apricot-dark);
 }
 .count {
   font-size: 11.5px;
@@ -285,7 +289,7 @@ function count(id: string) {
 }
 .hiddenflag {
   background: color-mix(in srgb, var(--mist) 60%, white);
-  color: var(--text);
+  color: var(--ink); /* the pill stays light in both schemes, so its words stay dark (UX-80) */
 }
 .list li.hidden .sample {
   opacity: 0.6;

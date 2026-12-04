@@ -11,18 +11,20 @@ tests opens a page.
 from __future__ import annotations
 
 import json
+import os
 import socket
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hashing import lower_hashing_cost
 from websockets.sync.client import ClientConnection, connect
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -107,9 +109,11 @@ def _http(url: str, body: bytes | None = None, headers: dict[str, str] | None = 
 
 
 @contextmanager
-def server(folder: Path, *extra: str) -> Iterator[Live]:
-    """A server of every app on a free port of this computer, with its documents sealed in ``folder/documents``."""
+def server(folder: Path, *extra: str, env: Mapping[str, str] | None = None) -> Iterator[Live]:
+    """A server of every app on a free port of this computer, with its documents sealed in ``folder/documents``, that
+    hashes passwords at the lowest cost (``hashing.lower_hashing_cost``). ``env`` is added to its environment."""
     port = free_port()
+    lower_hashing_cost(folder / "state")
     documents = folder / "documents"
     command = [
         sys.executable,
@@ -130,7 +134,14 @@ def server(folder: Path, *extra: str) -> Iterator[Live]:
     # and with it the whole event loop (PROC-39).
     log = folder / "server.log"
     with log.open("wb") as output:
-        process = subprocess.Popen(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen(
+            command,
+            cwd=ROOT,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env={**os.environ, **(env or {})},
+        )
     url = f"http://127.0.0.1:{port}"
     try:
         deadline = time.monotonic() + START_SECONDS

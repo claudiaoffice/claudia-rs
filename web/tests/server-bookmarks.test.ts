@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { adminUrl, defaultLabel, isBookmark, list, normalizeServerInput, rename, upsert, withBookmark, withRenamed } from '~/lib/server-bookmarks'
+import { createTranslator } from '~/lib/i18n'
+import { adminUrl, defaultLabel, isBookmark, list, named, normalizeServerInput, rename, upsert, withBookmark, withRenamed } from '~/lib/server-bookmarks'
+
+const german = createTranslator(JSON.parse(readFileSync(new URL('../public/i18n/de.json', import.meta.url), 'utf8')))
+
+const NONE = { administrator: null, name: null }
 
 function memoryStorage() {
   const map = new Map<string, string>()
@@ -7,18 +13,54 @@ function memoryStorage() {
 }
 
 describe('defaultLabel', () => {
-  it("is \"<administrator>'s server\" once the server has one", () => {
-    expect(defaultLabel('https://demo.claudiaoffice.de', 'tobi')).toBe("tobi's server")
+  it('is the server\'s own name once an administrator gave it one (D1060), also on this computer', () => {
+    expect(defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: 'Studio server' })).toBe('Studio server')
+    expect(defaultLabel('http://127.0.0.1:8420', { administrator: null, name: 'Studio server' })).toBe('Studio server')
+  })
+  it("is \"<administrator>'s server\" once the server has one and no name (D168)", () => {
+    expect(defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: null })).toBe("tobi's server")
+    expect(defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi' })).toBe("tobi's server") // an older server says no name
   })
   it('falls back to the host when there is no administrator yet', () => {
-    expect(defaultLabel('https://docs.example.org:8420', null)).toBe('docs.example.org:8420')
+    expect(defaultLabel('https://docs.example.org:8420', NONE)).toBe('docs.example.org:8420')
   })
-  it('calls a server on this computer "This computer" (D243, sheet 10)', () => {
-    expect(defaultLabel('http://127.0.0.1:8420', null)).toBe('This computer')
-    expect(defaultLabel('http://localhost:8765', null)).toBe('This computer')
+  it('calls a server on this computer, seen from a plain browser tab, "Shared on this computer" (E8.5, D1623)', () => {
+    expect(defaultLabel('http://127.0.0.1:8420', NONE)).toBe('Shared on this computer')
+    expect(defaultLabel('http://localhost:8765', NONE)).toBe('Shared on this computer')
+    expect(defaultLabel('http://127.0.0.1:8765', NONE, german)).toBe('Geteilt auf diesem Computer')
   })
   it('falls back to the origin itself if it cannot be parsed as a URL', () => {
-    expect(defaultLabel('not a url', null)).toBe('not a url')
+    expect(defaultLabel('not a url', NONE)).toBe('not a url')
+  })
+})
+
+describe('named: the name the page gives a place (E8.5, D1623)', () => {
+  const sent = { origin: 'http://127.0.0.1:20501', label: 'This computer', custom: true, local: true }
+  it('calls her own server "Private on this computer", whatever the shell called it', () => {
+    expect(named(sent)).toEqual({ ...sent, label: 'Private on this computer' })
+  })
+  it('says it in her language', () => {
+    expect(named(sent, german).label).toBe('Privat auf diesem Computer')
+  })
+  it('leaves every other place as it is', () => {
+    const demo = { origin: 'https://demo.example.org', label: 'Demo', custom: true }
+    expect(named(demo)).toEqual(demo)
+  })
+
+  const service = { origin: 'http://127.0.0.1:8765', label: "tobi's server", custom: false, shared: true }
+  it('calls the computer\'s shared service "Shared on this computer", in her language, even once it has an administrator', () => {
+    expect(named(service).label).toBe('Shared on this computer')
+    expect(named(service, german).label).toBe('Geteilt auf diesem Computer')
+  })
+  it('keeps the name a person gave the shared service', () => {
+    expect(named({ ...service, label: 'Family', custom: true })).toEqual({ ...service, label: 'Family', custom: true })
+  })
+})
+
+describe('isBookmark', () => {
+  it('takes the shared service, whose flag is true or false', () => {
+    expect(isBookmark({ origin: 'http://127.0.0.1:8765', label: 'S', custom: false, shared: true })).toBe(true)
+    expect(isBookmark({ origin: 'http://127.0.0.1:8765', label: 'S', custom: false, shared: 'yes' })).toBe(false)
   })
 })
 
@@ -43,6 +85,15 @@ describe('list / upsert', () => {
     rename('https://demo.claudiaoffice.de', 'The demo box', storage)
     upsert('https://demo.claudiaoffice.de', "anna's server", storage) // the first administrator changed; irrelevant now
     expect(list(storage)[0]).toEqual({ origin: 'https://demo.claudiaoffice.de', label: 'The demo box', custom: true })
+  })
+  it("takes the server's own name once it has one, but a person's own label stays theirs (D168, D1060)", () => {
+    const storage = memoryStorage()
+    upsert('https://demo.claudiaoffice.de', defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: null }), storage)
+    upsert('https://demo.claudiaoffice.de', defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: 'Studio server' }), storage)
+    expect(list(storage)[0]?.label).toBe('Studio server')
+    rename('https://demo.claudiaoffice.de', 'The demo box', storage)
+    upsert('https://demo.claudiaoffice.de', defaultLabel('https://demo.claudiaoffice.de', { administrator: 'tobi', name: 'Studio server' }), storage)
+    expect(list(storage)[0]?.label).toBe('The demo box')
   })
   it('keeps several servers apart', () => {
     const storage = memoryStorage()
@@ -111,6 +162,10 @@ describe('withBookmark / withRenamed (the same rules on a list that is not in th
     const after = withRenamed([demo, local], local.origin, 'mine')
     expect(after[1]).toEqual(local)
     expect(withRenamed([demo, local], demo.origin, ' Demo ')[0]).toEqual({ ...demo, label: 'Demo', custom: true })
+  })
+  it('renames nothing when the name is left as it was: the shared place keeps its name in her language (D1623)', () => {
+    const shared = { origin: 'http://127.0.0.1:8765', label: 'Geteilt auf diesem Computer', custom: false, shared: true }
+    expect(withRenamed([shared], shared.origin, ' Geteilt auf diesem Computer ')).toEqual([shared])
   })
 })
 

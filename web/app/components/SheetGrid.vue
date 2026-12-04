@@ -10,7 +10,7 @@ import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf
 import { imageDataUrl } from '~/lib/images'
 import { besideRect, centredScroll, CORNERS, HANDLES, type Handle } from '~/lib/geometry'
 import { useObjectInteraction } from '~/lib/object-interaction'
-import { contextMenuItems } from '~/lib/object-menu'
+import type { ContextMenuOf } from '~/lib/menus/assemble'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
 import { nearestLine, stepFor } from '~/lib/sheet-object-host'
 import { canTurn, degreesText, quarterTurn, SHIFT_STEP, stepTurn } from '~/lib/turning'
@@ -39,6 +39,7 @@ import { currentLocale } from '~/lib/locale'
 import { formatCodeOf, inkOf, symbolsFor } from '~/lib/number-format'
 import { chipsOf, dotFractions, outcomeCaption, type Alt, type Summary } from '~/lib/outcomes'
 import { colorOf, inkOn } from '~/lib/people'
+import { nameTagInside } from '~/lib/name-tag'
 import { ROLE_SHAPE, roleAt, type Role } from '~/lib/follow'
 import { REFERENCE_COLORS, referencesIn } from '~/lib/pointing'
 import { viewTints } from '~/lib/replay-tint'
@@ -68,6 +69,8 @@ const props = defineProps<{
   cellHost?: StyleHost
   /** What a search found on this sheet, and what a replacement would show (`lib/search.ts`, E5.15). */
   marks?: SearchMarks
+  /** The window's context menus, by the definition (D1644): an object's here. */
+  menuOf: ContextMenuOf
 }>()
 const emit = defineEmits<{
   /** Asks the workspace to open the all-styles dialog, which owns the modal layer. */
@@ -89,6 +92,8 @@ const emit = defineEmits<{
   object: [selected: boolean]
   /** Name & describe… was chosen for the selected object: the workspace owns the dialog. */
   describe: []
+  /** "Move to Slide" was chosen for this chart (E6.31): the workspace moves it and shows the new slide. */
+  'move-to-slide': [object: string]
   /** The purpose chip on a table's header was pressed (mock 2): open the purpose menu for that column at this point. */
   tableMenu: [table: NameInfo, offset: number, x: number, y: number]
   /** A cell was right-clicked (and selected, unless it is in the selection already): open its menu at this point. */
@@ -394,19 +399,21 @@ const selectionStyle = computed(() => {
 const activeStyle = computed(() => box(props.sel.row, props.sel.col, props.sel.row, props.sel.col))
 
 const outlines = computed(() => {
-  const out: { id: string; style: Record<string, string>; name: string; locked: boolean; ai: boolean }[] = []
+  const out: { id: string; style: Record<string, string>; name: string; locked: boolean; ai: boolean; tagInside: boolean }[] = []
   for (const [user, hold] of Object.entries(state.presence)) {
     if (user === state.me.user) continue
     const color = colorOf(state, user)
     hold.regions.forEach((region, i) => {
       if (region.kind !== 'cells' || region.range.first.sheet !== props.sheet) return
       const { first, last } = region.range
+      const inside = nameTagInside(y(first.row) - HH)
       out.push({
         id: `${user}:${i}`,
         name: user,
         locked: hold.locked,
         ai: user.toLowerCase() === 'ai',
-        style: { ...box(first.row, first.col, last.row, last.col), '--who': color, '--who-ink': inkOn(color) },
+        tagInside: inside !== null,
+        style: { ...box(first.row, first.col, last.row, last.col), '--who': color, '--who-ink': inkOn(color), '--tag-down': `${inside ?? 0}px` },
       })
     })
   }
@@ -424,11 +431,31 @@ const replayClass = (id: string) => {
 }
 
 // ------------------------------------------------------------------------------ floating objects (images)
-/** Selecting an image is local to this view (not shared with colleagues, unlike cell presence): E6.17 only
- * asked that an image never resizes on a structural edit and takes click priority over the cells beneath it. */
+/** The object selected on this sheet. Selecting it locks it, as in the other apps (D1223): a colleague who has it
+ * locked keeps it, and the person is told; letting go shows the others my cells again. */
 const selectedObject = ref<string | null>(null)
+watch(selectedObject, async (id) => {
+  if (!(await props.session.lockObject(id, props.sheet)) && selectedObject.value === id) selectedObject.value = null
+})
+/** Another sheet shown, or the grid gone: the object of this one is let go of. */
+watch(() => props.sheet, () => (selectedObject.value = null))
+onBeforeUnmount(() => {
+  if (selectedObject.value !== null) void props.session.lockObject(null)
+})
 
 const objects = computed(() => props.session.sheetObjects(props.sheet))
+/** A selected object that somebody removed is no longer selected, nor locked. */
+watch(objects, (list, before) => {
+  const id = selectedObject.value
+  if (id !== null && before.some((o) => o.id === id) && !list.some((o) => o.id === id)) selectedObject.value = null
+})
+/** What colleagues have selected on this sheet (D1223), and the object each is on. */
+const others = computed(() =>
+  props.session.selectedByOthers(props.sheet).flatMap((other) => {
+    const object = props.session.sheetObject(other.id)
+    return object ? [{ other, object }] : []
+  }),
+)
 
 /** The frame an object is drawn in: the preview of the gesture under way, else its own (sheet pixels from the first cell,
  * without the headers or the scroll), and the angle it is drawn at. */
@@ -436,15 +463,23 @@ function frameOf(o: SheetObject) {
   return interaction.frameOf(o.id) ?? { x: lineStart(colTable.value, W, o.anchor.col), y: lineStart(rowTable.value, H, o.anchor.row), w: o.w, h: o.h }
 }
 const turnCss = (degrees: number) => (degrees ? { transform: `rotate(${degrees}deg)` } : {})
+/** The angle an object is drawn at: the turn being tried by the handle, else its own. */
+const turnOf = (o: SheetObject) => interaction.rotationOf(o.id) ?? o.rotation
 function objectStyle(o: SheetObject) {
   const f = frameOf(o)
-  return { left: `${HW + f.x - scroll.value.left}px`, top: `${HH + f.y - scroll.value.top}px`, width: `${f.w}px`, height: `${f.h}px`, ...turnCss(interaction.rotationOf(o.id) ?? o.rotation) }
+  return { left: `${HW + f.x - scroll.value.left}px`, top: `${HH + f.y - scroll.value.top}px`, width: `${f.w}px`, height: `${f.h}px`, ...turnCss(turnOf(o)) }
+}
+/** A colleague's selection of an object: the object's box, with her name inside its top edge where above it would be
+ * under the column letters (UX-86). */
+function otherStyle(o: SheetObject) {
+  const inside = nameTagInside(frameOf(o).y - scroll.value.top)
+  return inside === null ? objectStyle(o) : { ...objectStyle(o), '--tag-top': `${inside}px` }
 }
 /** What a screen reader says for an object on the sheet: its kind and description, or that it is decoration. */
 const nameOf = (o: SheetObject) => objectName(o)
 /** Step the selection through the floating objects from the keyboard (Ctrl+Alt+PageDown / PageUp), keeping it in view. */
 function stepObject(step: 1 | -1) {
-  const id = cycleObject(objects.value.map((o) => o.id), selectedObject.value, step)
+  const id = cycleObject(objects.value.map((o) => o.id).reverse(), selectedObject.value, step) // front first (D1740)
   selectedObject.value = id
   if (id !== null) void nextTick(() => viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
 }
@@ -453,7 +488,7 @@ const faceOf = (o: SheetObject) => containerView(state, o, imageDataUrl)
 const containerEditing = ref<string | null>(null)
 function beginContainerEdit(o: SheetObject | undefined) {
   if (!o || o.kind !== 'container' || containerEditing.value) return
-  if (state.me.role === 'viewer') return props.session.notice(t('You can only look at this document.'), 'warning')
+  if (state.me.role === 'viewer') return props.session.tellLookOnly()
   selectedObject.value = o.id
   containerEditing.value = o.id
 }
@@ -518,7 +553,7 @@ const interaction = useObjectInteraction({
 const { rotatePreview } = interaction
 const selected = computed(() => (props.session.sheetObject(selectedObject.value) ?? null))
 const selectedBox = computed(() => (selected.value ? frameOf(selected.value) : null))
-const selectedTurn = computed(() => (selected.value ? (interaction.rotationOf(selected.value.id) ?? selected.value.rotation) : 0))
+const selectedTurn = computed(() => (selected.value ? turnOf(selected.value) : 0))
 const turnSaid = ref('')
 const turnable = computed(() => !!selected.value && canTurn(selected.value.kind) && !readonlyHere() && !containerEditing.value)
 const handles = computed<Handle[]>(() => (!selected.value || readonlyHere() || containerEditing.value ? [] : aspectOf(selected.value) !== null ? CORNERS : HANDLES))
@@ -582,7 +617,7 @@ async function onPointerUp() {
 async function quarter(direction: 1 | -1, id: string | null = selectedObject.value) {
   const o = props.session.sheetObject(id) ?? null
   if (!o || !canTurn(o.kind)) return
-  if (readonlyHere()) return props.session.notice(t('You can only look at this document.'), 'warning')
+  if (readonlyHere()) return props.session.tellLookOnly()
   const to = quarterTurn(o.rotation, direction)
   if (await props.session.rotateObject(o.id, to)) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(props.session.sheetObject(o.id)?.rotation ?? to) })
 }
@@ -592,7 +627,7 @@ const rotating = ref<{ id: string; x: number; y: number } | null>(null)
 function openRotateBy(id: string | null = selectedObject.value, at?: { x: number; y: number }) {
   const o = props.session.sheetObject(id) ?? null
   if (!o || !canTurn(o.kind)) return
-  if (readonlyHere()) return props.session.notice(t('You can only look at this document.'), 'warning')
+  if (readonlyHere()) return props.session.tellLookOnly()
   const el = viewport.value?.querySelector(`[data-object="${CSS.escape(o.id)}"]`)
   const where = at ?? (el ? besideRect(el.getBoundingClientRect(), 264, window.innerWidth) : { x: 160, y: 180 })
   selectedObject.value = o.id
@@ -624,27 +659,29 @@ function openObjectMenu(event: MouseEvent, id: string) {
   const rect = viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect()
   objectMenu.value = { id, x: keyboard && rect ? rect.left + 24 : event.clientX, y: keyboard && rect ? rect.top + 12 : event.clientY }
 }
+/** The object's menu (D1225) by the definition, run on the object pressed and at the point pressed; a chart on the sheet
+ * adds its own (Move to Slide, D1475). */
 const objectItems = computed<MenuItem[]>(() => {
   const at = objectMenu.value
   const o = at ? props.session.sheetObject(at.id) : null
   if (!at || !o) return []
-  const close = () => (objectMenu.value = null)
-  return contextMenuItems(
-    o,
-    readonlyHere(),
-    {
-      describe: () => (close(), emit('describe')),
-      edit: () => (close(), beginContainerEdit(o)),
-      style: () => (close(), openStyleMenu({ x: at.x, y: at.y })),
-      rotateBy: () => (close(), openRotateBy(o.id, { x: at.x, y: at.y })),
-      remove: () => void removeSelected(),
-      cut: () => void clip.cut(),
-      copy: () => void clip.copy(),
-      setSnap: () => undefined, // computes has no grid for objects
-    },
-    { edit: o.kind === 'container' }, // a picture and a chart have no words; a container is written in
-  )
+  const items = props.menuOf('object', {
+    'format.describe': { run: () => emit('describe') },
+    'edit.edit-text': { run: () => beginContainerEdit(o) },
+    'format.apply-style': { run: () => openStyleMenu({ x: at.x, y: at.y }) },
+    'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
+    'edit.delete': { run: () => void removeSelected() },
+    // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the grid does
+    'edit.cut': { run: () => void clip.cut(), notNow: () => pictureOnly(o.kind) },
+    'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
+  })
+  if (o.kind !== 'chart') return items
+  const chart = props.menuOf('chart', { 'edit.move-to-slide': { run: () => emit('move-to-slide', o.id) } })
+  return [...items, ...(items.length && chart.length ? [{ label: '', separator: true }] : []), ...chart]
 })
+function pictureOnly(kind: string): string | null {
+  return kind === 'image' ? null : t('Only a picture can be cut or copied.')
+}
 async function removeSelected() {
   const id = selectedObject.value
   selectedObject.value = null
@@ -1194,7 +1231,8 @@ defineExpose({
   quarter,
   /** Paste a picture that was cut or copied (false: there is none, the cells are pasted instead). */
   paste: () => clip.paste(),
-  beginContainerEdit: () => beginContainerEdit(props.session.sheetObject(selectedObject.value)),
+  /** Edit Text: write in the object selected, where it holds words (a container). */
+  editText: () => beginContainerEdit(props.session.sheetObject(selectedObject.value)),
   stepObject,
   openStyleMenu,
   /** What the Format menu ticks and disables itself by. */
@@ -1339,14 +1377,18 @@ defineExpose({
               v-if="containerEditing === o.id"
               :text="faceOf(o)!.definition.source"
               :label="faceOf(o)!.label"
+              :turn="turnOf(o)"
               @commit="commitContainer(o, $event)"
               @cancel="cancelContainer"
             />
             <ContainerFace v-else :src="faceOf(o)!.src" :status="faceOf(o)!.status" :label="faceOf(o)!.label" />
           </template>
-          <ChartView v-else-if="o.kind === 'diagram' && o.ref" :session="session" :diagram-id="o.ref" :width="o.w" :height="o.h" />
+          <ChartView v-else-if="o.kind === 'chart' && o.ref" :session="session" :chart-id="o.ref" :width="o.w" :height="o.h" />
           <img v-else-if="pictureSrc(o)" :src="pictureSrc(o)!" :alt="''" draggable="false" >
         </div>
+
+        <!-- what colleagues have selected: their colour and name (D1223) -->
+        <OtherOnObject v-for="{ other, object } in others" :key="`${other.user}:${other.id}`" :other="other" :color="colorOf(state, other.user)" :style="otherStyle(object)" />
 
         <!-- my selection: the handles, drawn once for the three apps (the outline is the object's own) -->
         <!-- the handles are the object's: their mousedown, which follows the pointerdown, is no cell selection either -->
@@ -1355,7 +1397,7 @@ defineExpose({
         </div>
 
         <div v-for="b in replayBoxes" :key="b.id" class="replay-box" :class="b.tint" :style="b.style" data-testid="replay-tint" />
-        <div v-for="o in outlines" :key="o.id" class="outline" :class="{ locked: o.locked, ai: o.ai }" :style="o.style">
+        <div v-for="o in outlines" :key="o.id" class="outline" :class="{ locked: o.locked, ai: o.ai, 'tag-inside': o.tagInside }" :style="o.style">
           <span class="tag">{{ o.name }}<template v-if="o.locked"> {{ t('· editing') }}</template></span>
         </div>
 
@@ -1737,6 +1779,11 @@ defineExpose({
   padding: 3px 6px;
   border-radius: 6px 6px 6px 0;
   white-space: nowrap;
+}
+.outline.tag-inside .tag {
+  top: var(--tag-down);
+  bottom: auto;
+  border-radius: 0 6px 6px 6px;
 }
 .active-border {
   position: absolute;

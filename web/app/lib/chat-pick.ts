@@ -1,5 +1,5 @@
-// Click to tag (E5.20, D551): while the chat box has the caret, a click on a thing in the document writes a tag for it
-// into the message instead of selecting it. The gate decides, for each mouse event the document is about to get, whether
+// Click to reference (E5.20, D551): while the chat box has the caret, a click on a thing in the document writes a
+// reference to it into the message instead of selecting it. The gate decides, for each mouse event the document is about to get, whether
 // it is the beginning, the middle or the end of such a click. It holds no DOM: it is given what is under the pointer and
 // whether the box has the caret, so every rule has a test.
 

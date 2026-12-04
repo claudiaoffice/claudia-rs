@@ -27,10 +27,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import BROWSER, SHOTS, eventually
+from conftest import BROWSER, SHOTS, eventually, shot_name
 from live import server
 from pytest_bdd import given, parsers, scenarios, then, when
-from test_greeting import BUILT, SKIP
+from test_greeting import BUILT, NOT_BUILT
 
 scenarios("../../../claudiaoffice-log/specs/server/administrators.feature")
 
@@ -132,14 +132,16 @@ class Visit:
             lambda m: m.type == "error" and not EXPECTED_REFUSALS.search(m.text) and self.errors.append(m.text),
         )
 
-    def as_desktop_app(self, code: str) -> None:
-        """Answer the page's hello as the GTK app does, with ``code`` in the welcome (D1373)."""
+    def as_desktop_app(self, code: str | None = None, *, ask_administrator: bool = False) -> None:
+        """Answer the page's hello as a desktop app does: with ``code`` in the welcome (D1373), or, for the computer's
+        shared service that this person may not set up, with ``ask_administrator`` (D1624)."""
         welcome = {
             "type": "welcome",
             "contract": 1,
             "shell": {"name": "gtk", "platform": "linux", "version": "test"},
             "capabilities": ["native-menu", "actions"],
-            "setup_code": code,
+            **({"setup_code": code} if code is not None else {}),
+            **({"ask_administrator": True} if ask_administrator else {}),
         }
         self.page.add_init_script(
             "window.webkit = { messageHandlers: { claudia: { postMessage(raw) {"
@@ -167,8 +169,8 @@ class Visit:
 
 @pytest.fixture
 def site(request) -> Iterator[Site]:
-    if SKIP:
-        pytest.skip(SKIP)
+    if NOT_BUILT:
+        pytest.skip(NOT_BUILT)
     if BROWSER == "firefox":
         pytest.skip("these scenarios are not tagged @firefox")
     with tempfile.TemporaryDirectory(prefix="claudia-admins-") as folder:
@@ -184,7 +186,7 @@ def visit(browser, site, request) -> Iterator[Visit]:
     made = Visit(browser, site)
     yield made
     SHOTS.mkdir(parents=True, exist_ok=True)
-    slug = re.sub(r"\W+", "-", request.node.name)[:80]
+    slug = shot_name(request.node.name)
     with contextlib.suppress(Exception):
         made.page.screenshot(path=str(SHOTS / f"{slug}.png"))
     errors = list(made.errors)
@@ -476,7 +478,7 @@ def says_exposed(visit):
 @then("I see no setup code field")
 def no_field(visit):
     visit.page.wait_for_selector("text=Create administrator")
-    time.sleep(0.5)  # the welcome and the check of its code have come by now
+    time.sleep(0.5)  # must not happen: the field would have come with the welcome; late, it only goes unseen
     assert visit.page.locator("[data-testid=setup-code]").count() == 0
 
 

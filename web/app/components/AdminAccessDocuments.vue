@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Server settings — Access & documents. Who may configure this server, who may create or list documents, and how
-// many it holds. Administrators, the access secret and the document cap are three independent backend calls
+// Server settings — Access & documents. The server's name, who may configure this server, who may create or list
+// documents, and how many it holds. The name, administrators, the access secret and the document cap are independent
+// backend calls
 // (admin_api.py has a separate route for each), so each acts the moment its own button is pressed — only the
 // document cap behaves like a draft, which is what the shared Cancel/Apply footer governs.
 import { computed, onMounted, ref } from 'vue'
@@ -13,6 +14,8 @@ import { useI18n } from '~/lib/i18n'
 const { t } = useI18n()
 
 const props = defineProps<{ token: string }>()
+/** The server's own name changed (D1060): `null` when it was taken away. */
+const emit = defineEmits<{ named: [name: string | null] }>()
 
 const settings = ref<ServerSettingsView | null>(null)
 const admins = ref<AdminAccount[]>([])
@@ -38,6 +41,7 @@ async function loadAll() {
     admins.value = a
     resetNote.value = r
     maxDocuments.value = s.max_documents
+    serverName.value = s.name ?? ''
   } catch (e) {
     loadError.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
   } finally {
@@ -52,6 +56,24 @@ async function dismissReset() {
     resetNote.value = null
   } catch (e) {
     loadError.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
+  }
+}
+
+// ---- the server's name (D1060): what a document's history calls this server
+const serverName = ref('')
+const nameBusy = ref(false)
+const nameError = ref('')
+async function saveName() {
+  nameBusy.value = true
+  nameError.value = ''
+  try {
+    settings.value = await adminApi.setServerName(props.token, serverName.value)
+    serverName.value = settings.value.name ?? ''
+    emit('named', settings.value.name)
+  } catch (e) {
+    nameError.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
+  } finally {
+    nameBusy.value = false
   }
 }
 
@@ -207,11 +229,21 @@ async function applyDocs() {
     <p class="lead">{{ t('Who may change these settings, who may create or list documents, and how many this server holds.') }}</p>
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
 
+    <h2>{{ t('Name of this server') }}</h2>
+    <form class="inline-form" @submit.prevent="saveName">
+      <input v-model="serverName" :aria-label="t('Name of this server')" :placeholder="t('e.g. Studio server')" maxlength="80" autocomplete="off" data-testid="server-name" >
+      <button class="btn primary small" type="submit" :disabled="nameBusy" data-testid="server-name-save">{{ t('Save') }}</button>
+    </form>
+    <p v-if="nameError" class="error" role="alert">{{ nameError }}</p>
+    <p class="hint">{{ t('A document’s history names this server by it, for example “Segoe UI was added to Studio server”; without a name it says “this server”.') }}</p>
+
     <h2>{{ t('Administrators') }}</h2>
-    <div v-if="resetWords" class="reset-note" role="status" data-testid="reset-note">
-      <span class="mark" aria-hidden="true">!</span>
-      <p>{{ t("Administrators were reset from the server's console on {date} (previously {names}). If they should no longer know the access secret, rotate it below.", resetWords) }}</p>
-      <button class="link" type="button" @click="dismissReset">{{ t('Dismiss') }}</button>
+    <div role="status">
+      <div v-if="resetWords" class="reset-note" data-testid="reset-note">
+        <span class="mark" aria-hidden="true">!</span>
+        <p>{{ t("Administrators were reset from the server's console on {date} (previously {names}). If they should no longer know the access secret, rotate it below.", resetWords) }}</p>
+        <button class="link" type="button" @click="dismissReset">{{ t('Dismiss') }}</button>
+      </div>
     </div>
     <div class="card">
       <div v-for="(a, i) in admins" :key="a.name" class="admin-row">

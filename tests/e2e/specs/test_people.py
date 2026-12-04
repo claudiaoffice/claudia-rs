@@ -26,7 +26,7 @@ def _paragraph(world, words):
     page = world.ann.page
     page.click("[data-testid=text]")
     page.keyboard.type(words)
-    page.wait_for_function("document.querySelector('.health.open')")
+    page.locator(".health.open").wait_for(state="attached")
 
 
 @given("Ben is an editor of the document")
@@ -143,7 +143,10 @@ def _ben_has_no_share(world):
     ben = world.people["Ben"]
     ben.page.click('.menus .title:text-is("File")')
     ben.page.click('.menus .drop [role=menuitem]:has-text("Manage")')
-    expect(ben.page.locator('.menus [role=menuitem]:has-text("Share…")')).to_be_disabled()
+    # not offered at all: what does not fit is left out (D1600), or greyed where the trial says so (D1606)
+    share = ben.page.locator('.menus [role=menuitem]:has-text("Share…")')
+    if share.count():
+        expect(share).to_be_disabled()
 
 
 # -- Ben's window ------------------------------------------------------------------------------------------------------
@@ -180,7 +183,7 @@ def _ann_types(world):
     page.keyboard.press("Control+End")
     page.keyboard.press("Enter")
     page.keyboard.type("After the renewal")
-    page.wait_for_function("document.querySelector('.health.open')", timeout=20000)
+    page.locator(".health.open").wait_for(state="attached", timeout=20000)
     page.wait_for_timeout(2000)  # typing is sent in small batches; give the last one the time to reach the server
     world.ann.leave()
     world.ann.open()

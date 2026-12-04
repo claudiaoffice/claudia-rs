@@ -7,7 +7,8 @@ const { t } = useI18n()
 // the server, not in your Preferences — reached the same way whether it's your own box or someone else's." Same
 // components as the client; the dark sidebar and the server's name are the only things that say so.
 type Page = 'ai' | 'typeset' | 'fonts' | 'templates' | 'security' | 'access'
-defineProps<{ label: string; host: string; signedInAs: string; active: Page }>()
+/** `nameNotice`: what to say while the server has no name of its own (`lib/server-name.ts`, D1060), else `null`. */
+defineProps<{ label: string; host: string; signedInAs: string; active: Page; nameNotice: string | null }>()
 const emit = defineEmits<{ navigate: [page: Page]; signOut: []; close: [] }>()
 
 const pages: { id: Page; name: string }[] = [
@@ -56,7 +57,16 @@ const pages: { id: Page; name: string }[] = [
         <div class="spacer" />
         <button type="button" class="signout" @click="emit('signOut')">{{ t('Sign out') }}</button>
       </nav>
-      <div class="content"><slot /></div>
+      <div class="content">
+        <div role="status">
+          <div v-if="nameNotice" class="name-notice" data-testid="server-name-notice">
+            <span class="mark" aria-hidden="true">!</span>
+            <p>{{ nameNotice }}</p>
+            <button v-if="active !== 'access'" class="link" type="button" @click="emit('navigate', 'access')">{{ t('Name this server…') }}</button>
+          </div>
+        </div>
+        <slot />
+      </div>
     </div>
   </div>
 </template>
@@ -191,6 +201,41 @@ ul {
 .signout:hover {
   background: color-mix(in srgb, var(--paper) 10%, transparent);
   color: var(--paper);
+}
+.name-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--apricot);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--apricot) 10%, var(--surface));
+}
+.name-notice p {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.name-notice .mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--apricot);
+  color: var(--ink);
+  font: 700 12px/18px var(--font-ui);
+  text-align: center;
+}
+.name-notice .link {
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--iris);
+  font: 500 13px var(--font-ui);
+  cursor: pointer;
 }
 .content {
   flex: 1 1 auto;
