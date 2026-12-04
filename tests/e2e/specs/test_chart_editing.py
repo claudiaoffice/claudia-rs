@@ -253,7 +253,9 @@ def _by_keyboard(world: World) -> None:
     ann.page.keyboard.press("Control+Alt+PageDown")
     ann.page.wait_for_selector(f"{CHART_ON_SHEET}.selected")
     if BROWSER == "firefox":  # (Playwright presses the key there, and Firefox does not make the event of it)
-        ann.page.locator("[role=grid]").dispatch_event("contextmenu", {"clientX": 0, "clientY": 0})
+        ann.page.locator("[role=grid]").evaluate(
+            "el => el.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))"
+        )
     else:
         ann.page.keyboard.press("ContextMenu")
     ann.page.wait_for_selector(OBJECT_MENU)
