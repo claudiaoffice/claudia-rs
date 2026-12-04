@@ -318,6 +318,11 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.changed('apply_style', { targets, style, slot })
   }
 
+  /** "Apply style “Revenue”" (E6.33 slice C, D1887): give one cell the style its text names, in one step. */
+  async applyNamedStyle(sheet: string, row: number, col: number): Promise<boolean> {
+    return this.changed('apply_named_style', { sheet, row, col })
+  }
+
   /** Change these targets only, in one slot or (without) in every slot that held `parent`: a new style from
    * `parent`, named later (`deviate`, D75, D309). */
   async deviateStyle(parent: string, targets: StyleTarget[], slot: string | undefined, edit: CssEdit): Promise<boolean> {

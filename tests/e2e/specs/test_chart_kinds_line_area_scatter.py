@@ -367,4 +367,3 @@ def _printed(world: World) -> None:
     assert words, world.seen
     missing = sorted({word for word in words if word not in on_page})
     assert not missing, (missing, on_page)
-

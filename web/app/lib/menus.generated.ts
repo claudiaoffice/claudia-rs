@@ -465,6 +465,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
       ] },
       { id: 'cell', label: 'Cell', sections: [
         [
+          { id: 'format.apply-named-style', label: 'Apply Style “…”', fits: 'role: editor or owner · selection: a cell whose text names a style', kind: 'page' },
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'format.apply-style', label: 'Style…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.reference', label: 'Reference in Chat', fits: 'role: editor or owner', kind: 'page' },

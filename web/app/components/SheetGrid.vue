@@ -98,8 +98,9 @@ const emit = defineEmits<{
   'change-chart': [object: string]
   /** The purpose chip on a table's header was pressed (mock 2): open the purpose menu for that column at this point. */
   tableMenu: [table: NameInfo, offset: number, x: number, y: number]
-  /** A cell was right-clicked (and selected, unless it is in the selection already): open its menu at this point. */
-  cellMenu: [x: number, y: number]
+  /** A cell was right-clicked (and selected, unless it is in the selection already): open its menu at this point; `row`
+   * and `col` are the cell pressed. */
+  cellMenu: [x: number, y: number, row: number, col: number]
   /** The cells in view changed (scrolling, resizing): what a followed computation has to cover (E6.23). */
   view: [view: { r0: number; r1: number; c0: number; c1: number }]
 }>()
@@ -1046,7 +1047,7 @@ function onHeaderContext(event: MouseEvent) {
     const at = bounds(props.sel)
     const inside = hit.row >= at.r0 && hit.row <= at.r1 && hit.col >= at.c0 && hit.col <= at.c1
     if (!inside) emit('select', { row: hit.row, col: hit.col, row2: hit.row, col2: hit.col }, false)
-    emit('cellMenu', event.clientX, event.clientY)
+    emit('cellMenu', event.clientX, event.clientY, hit.row, hit.col)
     return
   }
   if (!hit || hit.rowHead === hit.colHead) return // the corner has no menu

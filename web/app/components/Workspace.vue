@@ -39,7 +39,9 @@ import { currentFunctionAt } from '~/lib/formula-help'
 import { useI18n } from '~/lib/i18n'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { cellStyleHost } from '~/lib/cell-style-host'
-import { sheetArea } from '~/lib/cell-styles'
+import { sheetArea, styleAt } from '~/lib/cell-styles'
+import { styleNamedBy } from '~/lib/named-style'
+import type { StyleView } from '~/lib/style-css'
 import { objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { selectionAnnouncement } from '~/lib/grid-a11y'
@@ -805,7 +807,17 @@ const extraShortcuts = [
 ]
 
 /** Where the cell menu is open (right click on a cell), and the outcomes popover (which cell, at which point). */
-const cellMenu = ref<{ x: number; y: number } | null>(null)
+const cellMenu = ref<{ x: number; y: number; row?: number; col?: number } | null>(null)
+/** The cell last pressed for its menu: what "Apply style" acts on, whatever else is selected (D1887). */
+const pressed = ref<{ sheet: string; row: number; col: number } | null>(null)
+/** The style the text of the cell pressed for its menu names, which the menu offers first (E6.33 slice C, D1887). */
+const namedStyle = computed(() => {
+  const at = cellMenu.value
+  const sheet = state.activeSheet
+  if (!at || at.row === undefined || at.col === undefined || !sheet || readonly.value) return null
+  const has = styleAt(state.cellStyles[sheet] ?? [], at.row, at.col, 'box').style
+  return styleNamedBy(session.cell(sheet, at.row, at.col), state.styles as Record<string, StyleView>, has)
+})
 const outcomes = ref<{ row: number; col: number; x: number; y: number } | null>(null)
 /** Following a computation: the cell under the cursor is the one followed, so selecting another one moves the lights. */
 const following = ref(false)
@@ -1009,7 +1021,7 @@ function selectionNow(): Thing[] {
   const id = state.activeSlide ? state.selected : objectSelected.value ? grid.value?.selectedObject() : null
   const kind = id ? state.objects[id]?.kind : undefined
   if (kind) return [{ kind: 'object', holdsText: kind === 'container', canTurn: canTurn(kind), onGrid: false }]
-  return state.activeSlide ? [] : [{ kind: 'cells' }]
+  return state.activeSlide ? [] : [{ kind: 'cells', namesStyle: namedStyle.value !== null }]
 }
 
 const lists = (): Handler => ({ run: () => {}, notNow: () => t('Cells hold no lists') })
@@ -1031,6 +1043,13 @@ const handlers = computed<Handlers>(() => ({
     language: { current: () => locale.value, choose },
   }),
   'format.describe': { run: () => openDescribe() },
+  'format.apply-named-style': {
+    label: () => t('Apply style “{name}”', { name: namedStyle.value?.name ?? '' }),
+    run: () => {
+      const at = pressed.value
+      if (at) void session.applyNamedStyle(at.sheet, at.row, at.col)
+    },
+  },
   'edit.reference': { run: () => void frame.value?.referenceThing(thingInFocus() ?? '') },
   // references come to sheets with their text boxes
   'edit.go-to-target': { run: () => {}, notNow: () => t('There is no reference here.') },
@@ -1267,7 +1286,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       @select-all="sel = { row: 0, col: 0, row2: VIEW_ROWS - 1, col2: VIEW_COLS - 1 }"
       @header-menu="openHeaderMenu"
       @table-menu="openTableMenu"
-      @cell-menu="(x, y) => (cellMenu = { x, y })"
+      @cell-menu="(x, y, row, col) => ((cellMenu = { x, y, row, col }), (pressed = { sheet: state.activeSheet, row, col }))"
       @view="seen"
     />
     <div v-else class="nosheet">{{ t('This document has no sheet yet.') }}</div>
