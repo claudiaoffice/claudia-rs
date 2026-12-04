@@ -340,7 +340,8 @@ def insert_as_slide(person: Person, name: str, source: str, after: str | None) -
     open_chart_panel(person, "A1:B4" if by_name else source)
     panel = person.page.locator(".chart-panel")
     if by_name:
-        panel.get_by_label("Source").select_option(f"name::{by_name[0]}")
+        (chosen,) = [one for one in ask(person, "names")["names"] if one["name"] == by_name[0]]
+        panel.get_by_label("Source").select_option(f"name:{chosen['id']}")
     if after:
         pick_tab(person, after)
         eventually(lambda: _equal(shown_tab(person)[1], after))

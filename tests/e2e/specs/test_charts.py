@@ -195,7 +195,8 @@ def _table(world: World) -> None:
 @given('the panel is open on "Sales"')
 def _open_on_table(world: World) -> None:
     _open_on_cells(world)
-    assert panel(world.ann).get_by_label("Source").input_value() == "name::Sales"
+    shown = panel(world.ann).get_by_label("Source").evaluate("el => el.selectedOptions[0].textContent.trim()")
+    assert shown.startswith("Sales (")
 
 
 @given('A1:B4 is the table "Sales" and the panel is open on it')
@@ -299,10 +300,9 @@ def _kinds(world: World, kind: str, purpose: str) -> None:
 
 @then('the channels Category and Value are "Automatic"')
 def _channels(world: World) -> None:
-    for channel in ("Category", "Value"):
-        field = panel(world.ann).locator("label.field", has_text=re.compile(rf"^\s*{channel}"))
-        shown = field.locator("option").text_content() or ""
-        assert shown.startswith("Automatic")
+    for channel in ("category", "value"):
+        field = panel(world.ann).locator(f"[data-testid=chart-channel-{channel}]")
+        assert (field.locator("option").first if channel == "category" else field).inner_text().startswith("Automatic")
 
 
 @then("the options include Gridlines")
