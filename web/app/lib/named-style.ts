@@ -17,12 +17,15 @@ function folded(name: string): string {
   return name.split(/\s+/).filter(Boolean).join(' ').toLowerCase()
 }
 
+/** The kinds of style a slot of a cell takes: a paragraph style both, a box style the box (D305, D316); never an outline. */
+const CELL_KINDS = new Set(['paragraph', 'box'])
+
 /** The style the text of `cell` names, when the menu offers to apply it: not a built-in or hidden style, nor one of a
- * kind a cell cannot take, nor `has`, the style the cell's box has already. `null` for any other cell. */
+ * kind no slot of a cell takes, nor `has`, the style the cell's box has already. `null` for any other cell. */
 export function styleNamedBy<S extends NamedStyle>(cell: Content, styles: Record<string, S>, has: string): S | null {
   if (cell?.t !== 'text' || typeof cell.v !== 'string' || !cell.v.trim()) return null
   const wanted = folded(cell.v)
   const found = Object.values(styles).find((style) => folded(style.name) === wanted)
-  if (!found || found.origin === 'builtin' || found.hidden || found.kind !== 'paragraph' || found.id === has) return null
+  if (!found || found.origin === 'builtin' || found.hidden || !CELL_KINDS.has(found.kind) || found.id === has) return null
   return found
 }
