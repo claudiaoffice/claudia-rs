@@ -208,8 +208,11 @@ function onKey(event: KeyboardEvent) {
 function writerLabel(user: string) {
   return t('{name} is writing here', { name: user })
 }
+/** What a screen reader says of a row: its words and its heading level, which the tree's own level (the nesting) does
+ * not always tell, and how many headings a folded one hides. */
 function rowLabel(row: OutlineRow) {
-  return row.folded ? t('{heading}, {count} headings inside', { heading: row.text, count: row.inside }) : row.text
+  const said = { heading: row.text, level: row.level, count: row.inside }
+  return row.folded ? t('{heading}, level {level}, {count} headings inside', said) : t('{heading}, level {level}', said)
 }
 
 defineExpose({ focus: () => focusRow(here.value ?? focusable.value) })
@@ -246,8 +249,8 @@ onBeforeUnmount(() => {
         :key="row.heading"
         role="treeitem"
         class="row"
-        :class="{ here: row.heading === here, lifted: drag?.started && drag.heading === row.heading, top: row.depth === 0 }"
-        :style="{ '--depth': row.depth }"
+        :class="{ here: row.heading === here, lifted: drag?.started && drag.heading === row.heading, top: row.level === 1 }"
+        :style="{ '--indent': row.indent }"
         :aria-level="row.depth + 1"
         :aria-expanded="row.inside > 0 ? !row.folded : undefined"
         :aria-current="row.heading === here ? 'location' : undefined"
@@ -384,7 +387,7 @@ header h2 {
   align-items: center;
   gap: 4px;
   min-height: 26px;
-  padding: 0 8px 0 calc(4px + var(--depth) * 16px);
+  padding: 0 8px 0 calc(4px + var(--indent) * 16px);
   border-radius: 6px;
   cursor: pointer;
   touch-action: none;

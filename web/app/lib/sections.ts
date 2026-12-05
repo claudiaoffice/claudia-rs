@@ -21,10 +21,12 @@ export interface Section {
   text: string
 }
 
-/** One row of the outline panel: a section, how many sections deep it is, how many headings it holds (all levels) and
- * whether those are folded away. */
+/** One row of the outline panel: a section, how many sections deep it is (the tree), how far it is indented (its
+ * heading level: a level change shows even where the nesting stays the same), how many headings it holds (all levels)
+ * and whether those are folded away. */
 export interface OutlineRow extends Section {
   depth: number
+  indent: number
   inside: number
   folded: boolean
 }
@@ -87,7 +89,8 @@ export function outlineRows(sections: readonly Section[], folded: ReadonlySet<st
     const ancestors = chain(outer, i)
     if (wanted ? !shown.has(section.heading) : ancestors.some((a) => folded.has(sections[a]!.heading))) continue
     const inside = insideCount[i]!
-    rows.push({ ...section, depth: ancestors.length, inside, folded: !wanted && inside > 0 && folded.has(section.heading) })
+    const shut = !wanted && inside > 0 && folded.has(section.heading)
+    rows.push({ ...section, depth: ancestors.length, indent: section.level - 1, inside, folded: shut })
   }
   return rows
 }

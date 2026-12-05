@@ -69,15 +69,15 @@ describe('the rows of the outline panel', () => {
     expect(outlineRows(sections, new Set(), 'nothing like it')).toEqual([])
   })
 
-  it('a lower level directly under a higher one is indented by one step, not by the gap', () => {
-    const odd = sectionsOf(
-      [
-        { id: 'a', style: 'heading-1', text: 'A' },
-        { id: 'b', style: 'heading-3', text: 'B' },
-      ],
-      (style) => ({ 'heading-1': 1, 'heading-3': 3 })[style] ?? null,
-    )
-    expect(outlineRows(odd, new Set(), '').map((r) => r.depth)).toEqual([0, 1])
+  it('a row is indented by its heading level, so a level change shows even where the nesting stays the same', () => {
+    const levels: Record<string, number> = { 'heading-1': 1, 'heading-2': 2, 'heading-3': 3 }
+    const text = (style: string) => [
+      { id: 'a', style: 'heading-1', text: 'A' },
+      { id: 'b', style, text: 'B' },
+    ]
+    const rows = (style: string) => outlineRows(sectionsOf(text(style), (s) => levels[s] ?? null), new Set(), '')
+    expect(rows('heading-2').map((r) => [r.depth, r.indent])).toEqual([[0, 0], [1, 1]])
+    expect(rows('heading-3').map((r) => [r.depth, r.indent])).toEqual([[0, 0], [1, 2]]) // still inside A, one level deeper
   })
 })
 
