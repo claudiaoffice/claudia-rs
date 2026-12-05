@@ -1262,7 +1262,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   outline: 1.5px dashed var(--apricot-dark);
 }
 .obj.placeholder .words {
-  opacity: 0.55; /* a placeholder's words are its hint (D1542) */
+  opacity: 0.65; /* a placeholder's words are its hint (D1542); 5.3:1 on white, over the 4.5:1 of BITV 1.4.3 */
 }
 /* "Left list · Body text": what a placeholder is for, in words, not only by dashes or colour; above the frame, so
  * that the hint stays readable, and inside it at the top right only where the slide's edge would cut it */
@@ -1291,7 +1291,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   inset: 0;
   display: grid;
   place-items: center;
-  outline: 1px dashed var(--line);
+  outline: 1px dashed var(--line-field); /* 3.1:1 on white: the frame shows where a picture goes (BITV 1.4.11) */
 }
 .hint {
   color: var(--muted);

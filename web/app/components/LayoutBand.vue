@@ -39,7 +39,7 @@ function undo(event: KeyboardEvent) {
   <div v-if="layout" class="band-wrap">
     <div class="band" role="region" :aria-label="t('Layout editor')" data-testid="layout-band">
       <strong>{{ editingSaid(layout) }}</strong>
-      <span class="said" data-testid="layout-followers">{{ followersSaid(layout, session.othersOnLayout()) }}</span>
+      <span class="said" data-testid="layout-followers" aria-live="polite">{{ followersSaid(layout, session.othersOnLayout()) }}</span>
       <button type="button" class="btn primary" data-testid="layout-done" @click="emit('done')">{{ t('Done') }}</button>
     </div>
     <label class="purpose">
