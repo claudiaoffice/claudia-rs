@@ -240,6 +240,13 @@ const LIST: readonly Condition[] = [
     plain: (t) => t('when two or more objects are selected'),
   },
   {
+    words: 'selection: a free text box or picture of a layout',
+    reason: 'selection',
+    holds: (f) => one(f, (x) => x.kind === 'object' && !!x.free),
+    why: (t) => t('Edit a layout and select a text box or picture on it that is not a placeholder yet.'),
+    plain: (t) => t('when a text box or picture of a layout is selected'),
+  },
+  {
     words: 'selection: an object group',
     reason: 'selection',
     holds: (f) => one(f, (x) => x.kind === 'object' && !!x.group),

@@ -12,11 +12,13 @@ import { othersOn, stackOrder, type ObjectsEvent, type SlideAnchor, type Other, 
 import type { CssEdit } from './style-css'
 import type { PrintSetupData } from '@claudia/layout'
 import { pointOf, type Label } from './paragraphs'
+import type { ChangePreview, TemplateFile, TemplateNote } from './template-change'
 import type { ListInfo, SchemeInfo } from './numbering'
 import type { ContentsEntry } from './contents'
 import type { ReferenceTarget, RefField, Show, Shown } from './references'
 import { SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
 import { drawnObjects } from './groups'
+import { canBePlaceholder, freePurpose, isBuiltIn, nameRefused, purposeOf, purposeRefused, type LayoutInfo, type PlaceholderKind } from './layout-editor'
 
 // `ImageAsset`/`ImageImport` moved to `./images` (shared with computes' `session.ts`, E6.17); re-exported here
 // so existing imports of them from this module keep working.
@@ -61,6 +63,24 @@ export interface SlideState extends BaseState {
   agendas: Record<string, ContentsEntry[]>
   /** What the references in the words of each object read as, by object id (step H). */
   referenced: Record<string, Shown[]>
+  /** The layout each slide follows, by slide (E10.4); its objects are in `objects` and `order` under the layout's id,
+   *  as the objects of a slide are under the slide's, and are drawn beneath the slide (D1546). */
+  layoutOf: Record<string, string>
+  /** The layouts of the presentation in the order a person sees them (E10.27); `[]` from a server without them. */
+  layouts: LayoutInfo[]
+  /** The layout open in the editor in place of a slide, and the slide it was opened from (E10.27): the canvas shows the
+   *  layout (`activeSlide` is its id while it is open, D1545); `null` when a slide is shown. */
+  editing: { layout: string; from: string } | null
+}
+
+/** One slide as the server's `slide` read gives it; an older server sends neither `layout` nor `under`. */
+interface SlideRead {
+  objects: SlideObject[]
+  notes?: string
+  seconds?: number | null
+  layout?: string
+  /** What the layout of the slide shows beneath it, back to front, without its placeholders (D1546). */
+  under?: SlideObject[]
 }
 
 export class SlideSession extends BaseSession<SlideState> implements SlideHost {
@@ -88,6 +108,9 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       labels: {},
       agendas: {},
       referenced: {},
+      layoutOf: {},
+      layouts: [],
+      editing: null,
     })
   }
 
@@ -104,10 +127,10 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       link.request<StyleModel>('style_model'),
     ])
     const loaded = await Promise.all(
-      slides.map((slide) => link.request<{ objects: SlideObject[]; notes?: string; seconds?: number | null }>('slide', { slide: slide.id })),
+      slides.map((slide) => link.request<SlideRead>('slide', { slide: slide.id })),
     )
     // an older server knows neither: the preview then starts from slide-sized pages and offers no language; nor lists
-    const [printSetup, language, numbering, contents, fields] = await Promise.all([
+    const [printSetup, language, numbering, contents, fields, layouts] = await Promise.all([
       link.request<PrintSetupData>('print_setup').catch(() => null),
       link
         .request<{ language: string | null }>('language')
@@ -116,6 +139,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       link.request<{ lists: ListInfo[]; schemes: SchemeInfo[]; labels: Record<string, Label> }>('lists').catch(() => null),
       link.request<{ entries: Record<string, ContentsEntry[]> }>('contents').catch(() => null),
       link.request<{ fields: Record<string, Shown[]> }>('fields').catch(() => null),
+      link.request<LayoutInfo[]>('layouts').catch(() => [] as LayoutInfo[]),
     ])
     s.printSetup = printSetup
     s.language = language
@@ -128,21 +152,30 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     s.order = {}
     s.notes = {}
     s.times = {}
+    s.layoutOf = {}
     slides.forEach((slide, i) => {
       // an older server sends neither: no notes and no times, as for a slide that has none
       if (loaded[i]!.notes) s.notes[slide.id] = loaded[i]!.notes!
       if (typeof loaded[i]!.seconds === 'number') s.times[slide.id] = loaded[i]!.seconds!
       s.order[slide.id] = loaded[i]!.objects.map((o) => o.id)
       for (const o of loaded[i]!.objects) s.objects[o.id] = o
+      this.takeUnder(slide.id, loaded[i]!)
     })
     s.slides = slides
+    s.layouts = layouts
+    // every layout a slide follows, with its placeholders (an empty box shows its placeholder's words as the hint), and
+    // the one open in the editor; a layout that went closes the editor
+    if (s.editing && !layouts.some((l) => l.id === s.editing!.layout)) s.editing = null
+    const wanted = new Set([...Object.values(s.layoutOf), ...(s.editing ? [s.editing.layout] : [])])
+    await Promise.all([...wanted].map((layout) => this.loadLayout(layout)))
     s.library = shapes.library
     s.shapes = Object.fromEntries(shapes.document.map((d) => [d.id, d]))
     s.images = Object.fromEntries(images.map((x) => [x.id, x]))
     s.styles = Object.fromEntries(styles.map((x) => [x.id, x]))
     s.palette = palette
     s.styleModel = styleModel
-    if (!slides.some((x) => x.id === s.activeSlide)) s.activeSlide = slides[0]?.id ?? ''
+    if (s.editing) s.activeSlide = s.editing.layout
+    else if (!slides.some((x) => x.id === s.activeSlide)) s.activeSlide = slides[0]?.id ?? ''
     this.slide.forgetGone()
   }
 
@@ -151,7 +184,8 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     const s = this.state
     const out: Thing[] = []
     for (const slide of s.slides) if (slide.name) out.push({ id: slide.id, name: s.renamed[slide.id] ?? slide.name, kind: 'slide' })
-    for (const o of Object.values(s.objects)) if (o.name) out.push({ id: o.id, name: s.renamed[o.id] ?? o.name, kind: o.kind })
+    const onSlide = new Set(s.slides.map((x) => x.id)) // the objects of a layout are not things of the presentation
+    for (const o of Object.values(s.objects)) if (o.name && onSlide.has(o.anchor.holder)) out.push({ id: o.id, name: s.renamed[o.id] ?? o.name, kind: o.kind })
     return out
   }
   protected override async inView(): Promise<Thing[]> {
@@ -187,6 +221,161 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   /** The objects of a slide, the one in front last: the order they are painted in. */
   slideObjects(slide: string): SlideObject[] {
     return drawnObjects<SlideAnchor>(this.state as never, slide) as SlideObject[] // a group as its members (D1746)
+  }
+
+  /** What the layout of a slide shows beneath it, back to front: everything on the layout but its placeholders, which
+   *  are only places to fill (D1546). */
+  underOf(slide: string): SlideObject[] {
+    const layout = this.state.layoutOf[slide]
+    return layout ? this.slideObjects(layout).filter((o) => !o.anchor.purpose) : []
+  }
+
+  /** Everything drawn for a slide, back to front: what lies under it, then its own objects. The show and print draw
+   *  this; the canvas draws the two apart, since only the slide's own objects are touched there. */
+  paintedObjects(slide: string): SlideObject[] {
+    return [...this.underOf(slide), ...this.slideObjects(slide)]
+  }
+
+  /** The placeholder of its layout an object of a slide fills (D1531), or `undefined` for a free one. */
+  placeholderOf(id: string): SlideObject | undefined {
+    const bound = this.state.objects[id]?.anchor.bound_to_placeholder
+    return bound ? this.state.objects[bound] : undefined
+  }
+
+  /** Read one layout whole, with its placeholders, into `objects` and `order` (front first, D1740). A server that does
+   *  not know the read keeps what the `slide` read gave (false). */
+  private async loadLayout(layout: string): Promise<boolean> {
+    const read = await this.need()
+      .request<{ objects: SlideObject[] }>('layout', { layout })
+      .catch(() => null)
+    if (!read) return false
+    for (const o of read.objects) this.state.objects[o.id] = o
+    this.state.order[layout] = read.objects.map((o) => o.id).reverse()
+    return true
+  }
+
+  // ------------------------------------------------------------------------------ the layout editor (E10.27)
+  /** The layout being edited, as the `layouts` read says it. */
+  editedLayout(): LayoutInfo | undefined {
+    const editing = this.state.editing
+    return editing ? this.state.layouts.find((l) => l.id === editing.layout) : undefined
+  }
+
+  /** Open a layout in the editor in place of the slide shown: by default the layout of that slide. A built-in one is
+   *  not opened (`builtin`: the page says why and offers New layout…). */
+  async editLayout(layout?: string): Promise<'editing' | 'builtin' | 'none'> {
+    const s = this.state
+    const from = s.editing?.from ?? s.activeSlide
+    const id = layout ?? s.layoutOf[from]
+    const info = s.layouts.find((l) => l.id === id)
+    if (!id || !info) return 'none'
+    if (isBuiltIn(info)) return 'builtin'
+    if (!s.order[id]) await this.loadLayout(id)
+    await this.slide.select(null)
+    s.editing = { layout: id, from }
+    s.activeSlide = id
+    await this.lockObjects([]) // the others see me on the layout (D1547)
+    return 'editing'
+  }
+
+  /** The layout New layout… copies: `chosen` (a built-in one chosen in the strip), else the one being edited, else the
+   *  one the slide shown follows. */
+  layoutToCopy(chosen?: string): LayoutInfo | undefined {
+    const s = this.state
+    const id = chosen ?? s.editing?.layout ?? s.layoutOf[s.activeSlide]
+    return s.layouts.find((l) => l.id === id)
+  }
+
+  /** New layout…: a copy of `layoutToCopy` named `name`, for `purpose`, opened in the editor; no slide follows it (the
+   *  slide shown keeps its own). A name another layout has is refused here, unasked (the dialog says why). */
+  async newLayout(name: string, purpose: string, chosen?: string): Promise<boolean> {
+    const s = this.state
+    const from = this.layoutToCopy(chosen)
+    if (!from || nameRefused(name, s.layouts)) return false
+    const done = await this.write('new_layout', { copy_of: from.id, name: name.trim(), purpose: purpose.trim() })
+    if (done === false) return false
+    s.layouts = await this.need().request<LayoutInfo[]>('layouts')
+    return (await this.editLayout(done.layout as string)) === 'editing'
+  }
+
+  /** Done: back to the slide the editor was opened from (or the first, if it went). */
+  async leaveLayout(): Promise<void> {
+    const s = this.state
+    if (!s.editing) return
+    const from = s.editing.from
+    await this.slide.select(null)
+    s.editing = null
+    s.activeSlide = s.slides.some((x) => x.id === from) ? from : (s.slides[0]?.id ?? '')
+    await this.lockObjects([])
+  }
+
+  /** While a layout is open, the others see me on it even with nothing selected (D1547). */
+  protected override restingRegions(): Region[] {
+    const editing = this.state.editing
+    return editing ? [{ kind: 'objects', holder: editing.layout, ids: [] }] : []
+  }
+
+  /** How many others are on the layout being edited: their regions are on it (D1547). */
+  othersOnLayout(): number {
+    const s = this.state
+    const layout = s.editing?.layout
+    if (!layout) return 0
+    return Object.entries(s.presence).filter(([who, p]) => who !== s.me.user && p.regions.some((r) => 'holder' in r && r.holder === layout)).length
+  }
+
+  /** The purposes the placeholders of the layout being edited have, but the one of `except`. */
+  private purposesTaken(except = ''): string[] {
+    const layout = this.state.editing?.layout
+    return layout ? this.slideObjects(layout).filter((o) => o.id !== except).map(purposeOf).filter(Boolean) : []
+  }
+
+  /** Say what the layout being edited is for ("Compare two things"). */
+  async describeLayout(purpose: string): Promise<boolean> {
+    const layout = this.state.editing?.layout
+    return !!layout && this.changed('describe_layout', { layout, purpose })
+  }
+
+  /** Add a placeholder of `kind` to the layout being edited, in `frame`; every slide that follows it gets an empty box
+   *  there (D1544). A List is a text placeholder for now: there is no list style for its words yet. Its id, or null. */
+  async addPlaceholder(kind: PlaceholderKind, frame: Frame): Promise<string | null> {
+    const layout = this.state.editing?.layout
+    if (!layout) return null
+    const purpose = freePurpose(kind, this.purposesTaken())
+    const done = await this.write('add_placeholder', { layout, kind: kind === 'picture' ? 'picture' : 'text', purpose, x: frame.x, y: frame.y, w: frame.w, h: frame.h })
+    if (done === false) return null
+    await this.select(done.object as string)
+    return done.object as string
+  }
+
+  /** Make placeholder: a free text box or picture of the layout becomes a placeholder with a purpose of its own (its
+   *  words the hint, a picture dropped, D1542, D1543); every slide that follows gets an empty box there. */
+  async makePlaceholder(id: string): Promise<boolean> {
+    const o = this.state.objects[id]
+    if (!canBePlaceholder(o)) return false
+    return this.changed('mark_placeholder', { id, purpose: freePurpose(o!.kind === 'image' ? 'picture' : 'text', this.purposesTaken(id)) })
+  }
+
+  /** Give a placeholder another purpose label; one another placeholder of the layout has is refused here, unasked (the
+   *  panel says why in its field). */
+  async setPurpose(id: string, purpose: string): Promise<boolean> {
+    if (purposeRefused(purpose, this.purposesTaken(id))) return false
+    return this.changed('mark_placeholder', { id, purpose: purpose.trim() })
+  }
+
+  /** Make a text placeholder a free object again: what slides hold there stays as free boxes, empty boxes go (D1544). */
+  unmarkPlaceholder(id: string): Promise<boolean> {
+    return this.changed('unmark_placeholder', { id })
+  }
+
+  /** Take in the layout a slide read names and what lies under the slide. `under` is back to front; `order` is front
+   *  first (D1740). A layout already known is kept: the events keep it, and they know its placeholders too. */
+  private takeUnder(slide: string, read: SlideRead): void {
+    const s = this.state
+    if (!read.layout) return
+    s.layoutOf[slide] = read.layout
+    if (s.order[read.layout]) return
+    for (const o of read.under ?? []) s.objects[o.id] = o
+    s.order[read.layout] = (read.under ?? []).map((o) => o.id).reverse()
   }
 
   /** The objects of a slide that colleagues have selected, and whether they hold them. */
@@ -233,6 +422,27 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       case 'schemes':
         s.schemes = data.schemes as SchemeInfo[]
         return true
+      case 'layouts':
+        this.track(
+          this.need()
+            .request<LayoutInfo[]>('layouts')
+            .then((layouts) => {
+              s.layouts = layouts
+              if (s.editing && !layouts.some((l) => l.id === s.editing!.layout)) void this.leaveLayout()
+            }),
+        )
+        return true
+      case 'slide_layout': {
+        const { slide, layout } = data as { slide: string; layout: string }
+        const was = s.layoutOf[slide]
+        s.layoutOf[slide] = layout
+        // the band counts the slides that follow a layout: one moved from the old to the new
+        for (const l of s.layouts) l.slides += l.id === layout && was !== layout ? 1 : l.id === was && was !== layout ? -1 : 0
+        // an older server has no `layout` read: what lies under the slide comes with its `slide` read
+        const read = async () => (await this.loadLayout(layout)) || this.takeUnder(slide, await this.need().request<SlideRead>('slide', { slide }))
+        if (!s.order[layout]) this.track(read())
+        return true
+      }
       case 'slide_notes':
         if (data.notes) s.notes[data.slide as string] = data.notes as string
         else delete s.notes[data.slide as string]
@@ -298,6 +508,36 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   /** Print the presentation another way (D917): layout and page, one step for everybody. */
   async setPrintSetup(setup: PrintSetupData): Promise<boolean> {
     return this.changed('set_print_setup', { setup })
+  }
+
+  // -- templates (E10.4, E10.22, D1539, D1540): Format ▸ Template, and File ▸ Save as template…
+  /** Give the presentation the styles and colours of a template of the server (an id of `GET /api/templates`); its
+   * layouts and slides stay. One step, one Undo. `changed` is false when it looked like that already; `false` after
+   * saying why not. */
+  async changeTheme(template: string): Promise<{ changed: boolean } | false> {
+    return await this.changing('change_theme', template)
+  }
+
+  /** Give it the theme and the layouts of the template, matched by name (D1539). One step, one Undo. */
+  async changeTemplate(template: string): Promise<{ changed: boolean } | false> {
+    return await this.changing('change_template', template)
+  }
+
+  /** What `changeTemplate` would do, counted and not done (D1540); `false` after saying why not. */
+  async templateChangePreview(template: string): Promise<ChangePreview | false> {
+    return (await this.attempt('template_change_preview', { template })) as ChangePreview | false
+  }
+
+  /** A template file of this presentation, without its slides: it is recorded as an export (D1271). `false` after
+   * saying why not (a note the server refuses, or the ai). */
+  async saveAsTemplate(note: TemplateNote): Promise<TemplateFile | false> {
+    return await this.recorded((await this.attempt('save_as_template', { ...note })) as TemplateFile | false)
+  }
+
+  /** One of the two changes, sent as any change is (D1432); whether it changed anything, or `false`. */
+  private async changing(method: 'change_theme' | 'change_template', template: string): Promise<{ changed: boolean } | false> {
+    const answer = await this.write(method, { template })
+    return answer === false ? false : { changed: (answer as { changed: boolean }).changed }
   }
 
   // -- what a talk is prepared with: speaker notes and planned times (D342, D343)
