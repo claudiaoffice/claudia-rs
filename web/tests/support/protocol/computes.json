@@ -54,7 +54,7 @@
     "drop_object": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "on", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "export_claudia": {"write": false, "params": [{"name": "include_history", "type": "bool", "required": false}]},
     "export_content": {"write": false, "params": []},
-    "export_office": {"write": false, "params": [{"name": "format", "type": "str", "required": true}]},
+    "export_office": {"write": false, "params": [{"name": "format", "type": "str", "required": true}, {"name": "chart_pictures", "type": "dict", "required": false}]},
     "font_file": {"write": false, "params": [{"name": "sha256", "type": "str", "required": true}]},
     "fonts_in_document": {"write": false, "params": []},
     "forget_chart": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},

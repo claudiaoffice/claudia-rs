@@ -1,6 +1,6 @@
 // One person's view of one workbook: the replica the screen draws, kept up to date from the server's events.
 // The connection, history, chat and the rest that every app has live in BaseSession.
-import { BaseSession, type BaseState, type SessionOptions } from './base-session'
+import { BaseSession, type BaseState, type ExportedFile, type ExportOptions, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
 import { ProtocolError, type LinkLike, type Region, type WireData } from './protocol'
 import { holderOf, firstFocus } from './replay'
@@ -9,7 +9,7 @@ import { MAX_COLS, MAX_ROWS, type Content } from './cells'
 import type { CellRange } from './cell-styles'
 import type { NumberFormatDef } from './number-format'
 import type { ImageAsset } from './images'
-import { othersOn, paintingOrder, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
+import { othersOn, paintingOrder, pointer, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import type { Frame } from './geometry'
 import type { Shown } from './references'
 import { isOnSlide, SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
@@ -24,6 +24,7 @@ import type { PivotDefinition, PivotInfo, PivotLabels } from './pivots'
 import type { OutcomeTable } from './outcomes'
 import type { Reach, Trace, Window } from './follow'
 import type { PageSetupData } from '@claudia/layout'
+import { chartPng } from './print/chart-picture'
 import type { SheetPrintData } from './print/sheet'
 
 export { DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT } from './line-sizes'
@@ -196,6 +197,28 @@ export class Session extends BaseSession<State> implements SlideHost {
     lockObjects: (ids, holder) => this.lockObjects(ids, holder),
     changed: (method, params) => this.changed(method, params),
   })
+  /** An export of the workbook, with the pictures of the charts the format has no chart for, or Excel's newer charts
+   * want for a program that cannot draw them (E6.33 #607, D1942): the server draws no chart, so the window does, also
+   * those on tabs nobody has shown (R14). */
+  override async exportOffice(format: string, options: ExportOptions = {}): Promise<ExportedFile | false> {
+    return await super.exportOffice(format, { ...options, chartPictures: await this.chartPicturesFor(format) })
+  }
+
+  /** The pictures of the charts whose kind wants one for `format`, by their object's id. */
+  async chartPicturesFor(format: string): Promise<Record<string, string>> {
+    const kinds = await this.chartKinds()
+    const wanted = new Set(kinds.filter((kind) => kind.pictures?.includes(format)).map((kind) => kind.id))
+    const found: Record<string, string> = {}
+    for (const object of Object.values(this.state.objects)) {
+      const spec = pointer(object, 'chart')
+      const kind = spec ? this.state.charts[spec]?.subplots[0]?.kind : undefined
+      if (!spec || !kind || !wanted.has(kind)) continue
+      const picture = await chartPng(this, spec, object.w, object.h)
+      if (picture) found[object.id] = picture
+    }
+    return found
+  }
+
   /** A range like `A1:B5` (or one cell) on the sheet on show, as the part of an imported workbook to blank (D723). */
   override redactionRangePart(range: string): string | null {
     const text = range.trim().toUpperCase().replace(/\$/g, '')

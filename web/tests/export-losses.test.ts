@@ -107,4 +107,13 @@ describe('what the Export dialog says a file does not hold', () => {
     expect(hint('cells', 'source', 'titles')).toMatch(/not in the file.*follows a name.*no longer follow/)
     expect(hint('rotation')).toMatch(/how they are turned/)
   })
+
+  it('says which charts are pictures, which were not drawn, and what a histogram keeps (E6.33 #607)', () => {
+    const hint = (...details: string[]) => lossLines(details.map((detail) => ({ kind: 'chart', detail, count: 1 })), t)[0]!.hint
+    expect(hint('picture')).toMatch(/is a picture in the file, and comes back as a picture/)
+    expect(hint('unseen')).toMatch(/could not be drawn for the file/)
+    expect(hint('bins')).toMatch(/holds its own numbers/)
+    expect(hint('shown-as')).toMatch(/written as counts/)
+    expect(hint('newer')).toMatch(/LibreOffice draws them as lines/)
+  })
 })

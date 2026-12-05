@@ -1,7 +1,7 @@
 // What the chart panel knows (E6.33, D1865), apart from how it looks: the draft a person makes, what is wrong with its
 // source, and the preview that follows it. Nothing here knows a single chart kind: the kind's entry of the catalogue says
 // which options and axes there are (D1860).
-import { chartRange, type ChartDraft, type ChartFigure, type ChartKind, type ChartReading, type ChartSpec, type Pointer } from './charts'
+import { chartRange, type ChartDraft, type ChartFigure, type ChartKind, type ChartReading, type ChartSpec, type OptionValue, type Pointer } from './charts'
 import { latest } from './search'
 import type { NameInfo } from './names'
 
@@ -21,8 +21,8 @@ export interface PanelForm {
   legend: boolean
   /** the channels that are not automatic */
   channels: Record<string, (Pointer | null)[]>
-  /** `null`: automatic (D1925) */
-  options: Record<string, boolean | null>
+  /** `null`: automatic (D1925), or a number the kind works out (D1940) */
+  options: Record<string, OptionValue>
   /** the typed axis titles; an empty one is automatic */
   axisTitles: Record<string, string>
   /** the axes without a title */
