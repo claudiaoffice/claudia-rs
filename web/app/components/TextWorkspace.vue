@@ -28,6 +28,7 @@ import { possible, tableShortcuts, type TableAction, type TableMenuHost } from '
 import { columnPlace, mergeRect, rowPlace } from '~/lib/tables'
 import { marksFor, textSearchHost } from '~/lib/text-search-host'
 import { useSearch } from '~/lib/use-search'
+import { stepTarget } from '~/lib/sections'
 import { useI18n } from '~/lib/i18n'
 import { useTheme } from '~/lib/theme'
 import { remember, remembered } from '~/lib/storage'
@@ -231,6 +232,36 @@ function closeOutline() {
   outlineOpen.value = false
   editor.value?.focus()
 }
+/** What the Heading menu does to the section of `heading` (E9.12, D1920, D1924), in the text and in the outline. */
+function sectionHandlers(heading: string): Handlers {
+  const move = (by: 1 | -1): Handler => ({
+    run: () => {
+      const before = stepTarget(session.sections(), heading, by)
+      if (before !== undefined) void session.moveSection(heading, before)
+    },
+    notNow: () =>
+      stepTarget(session.sections(), heading, by) !== undefined
+        ? null
+        : by < 0
+          ? t('No section of its level comes before it.')
+          : t('No section of its level comes after it.'),
+  })
+  const level = (by: 1 | -1): Handler => ({
+    run: () => void session.changeHeadingLevel(heading, by),
+    notNow: () => (session.levelStyleOf(heading, by) ? null : by < 0 ? t('This heading is at the top level already.') : t('There is no heading style a level deeper.')),
+  })
+  return { 'edit.move-section-up': move(-1), 'edit.move-section-down': move(1), 'format.promote-heading': level(-1), 'format.demote-heading': level(1) }
+}
+/** The section entries for the heading the caret is in; with the caret elsewhere they say why not. */
+function caretSectionHandlers(): Handlers {
+  const at = state.selection?.focus.paragraph
+  if (at && session.sections().some((s) => s.heading === at)) return sectionHandlers(at)
+  const off: Handler = { run: () => undefined, notNow: () => t('Put the cursor into a heading first.') }
+  return { 'edit.move-section-up': off, 'edit.move-section-down': off, 'format.promote-heading': off, 'format.demote-heading': off }
+}
+/** The Heading menu of a row of the outline. */
+const outlineMenu = ref<{ heading: string; x: number; y: number } | null>(null)
+const outlineMenuItems = computed<MenuItem[]>(() => (outlineMenu.value ? menuOf('heading', sectionHandlers(outlineMenu.value.heading)) : []))
 /** While replaying, a view that follows goes to the paragraph the step touched (E5.19, D551). */
 watch(
   () => state.replay?.focus,
@@ -547,6 +578,7 @@ const handlers = computed<Handlers>(() => ({
   'format.colours': { run: () => (dialog.value = 'colours') },
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
   // one switch (D1611): ticked is pages, not ticked flowing text
+  ...caretSectionHandlers(),
   'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
   'view.page': { run: () => (view.value = view.value === 'page' ? 'flow' : 'page'), checked: () => view.value === 'page' },
   // a table's own (its context menu, D1224): on the box the caret is in
@@ -636,7 +668,8 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
-      <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @go="editor?.goTo($event)" />
+      <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @go="editor?.goTo($event)" @menu="outlineMenu = $event" />
+      <ContextMenu v-if="outlineMenu" :x="outlineMenu.x" :y="outlineMenu.y" :items="outlineMenuItems" :label="t('Heading menu')" @close="outlineMenu = null" />
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
       <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="closeStyleMenu" @styles="(styleMenu = null), (dialog = 'styles')" />
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="pictureInserted" />

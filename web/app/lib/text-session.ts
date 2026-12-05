@@ -35,7 +35,7 @@ import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
 import { translate as t } from './i18n'
-import { sectionsOf, type Section } from './sections'
+import { levelStyle, sectionsOf, type Section } from './sections'
 
 
 export interface ProposalInfo {
@@ -921,6 +921,24 @@ export class TextSession extends BaseSession<TextState> {
       return false
     }
     return (await this.write('move_section', before === null ? { heading } : { heading, before }, told)) !== false
+  }
+
+  /** Promote (`-1`) or demote (`1`) the heading `heading` one level, by the built-in heading style of the new level
+   * (D1924): one step, the headings under it keep theirs. `false` when there is no level that way. */
+  async changeHeadingLevel(heading: string, by: 1 | -1): Promise<boolean> {
+    const style = this.levelStyleOf(heading, by)
+    return style !== null && (await this.write('set_style', { paragraph: heading, style })) !== false
+  }
+
+  /** The style `changeHeadingLevel` would give the heading, `null` when there is no level that way. */
+  levelStyleOf(heading: string, by: 1 | -1): string | null {
+    return levelStyle(this.sections(), heading, by, (level) => this.builtInHeading(level))
+  }
+
+  /** The built-in heading style of `level` (`heading-1` …), if the text has it with that level. */
+  private builtInHeading(level: number): string | null {
+    const id = `heading-${level}`
+    return this.styleViews().some((s) => s.id === id && s.heading === level) ? id : null
   }
 
   /** Who holds the place a section dropped before `before` would land at: the start of that heading, or the end of the

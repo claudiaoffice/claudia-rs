@@ -13,7 +13,7 @@ import { remember, rememberedText } from '~/lib/storage'
 import { translate as t } from '~/lib/i18n'
 
 const props = defineProps<{ session: TextSession }>()
-const emit = defineEmits<{ close: []; go: [heading: string] }>()
+const emit = defineEmits<{ close: []; go: [heading: string]; menu: [at: { heading: string; x: number; y: number }] }>()
 const state = props.session.state
 
 const root = ref<HTMLElement | null>(null)
@@ -138,6 +138,17 @@ async function move(heading: string, before: string | null) {
   focusRow(heading)
 }
 
+/** Promote (`-1`) or demote (`1`) the heading (D1924), keeping it chosen. */
+async function relevel(heading: string, by: 1 | -1) {
+  await props.session.changeHeadingLevel(heading, by)
+  await nextTick()
+  focusRow(heading)
+}
+function openMenu(event: MouseEvent, row: OutlineRow) {
+  chosen.value = row.heading
+  emit('menu', { heading: row.heading, x: event.clientX, y: event.clientY })
+}
+
 // ------------------------------------------------------------------------------ the keyboard
 function focusRow(heading: string | null) {
   if (!heading || !list.value) return
@@ -152,6 +163,17 @@ function onRowKey(event: KeyboardEvent, row: OutlineRow) {
     const before = canMove.value ? stepTarget(sections.value, row.heading, event.key === 'ArrowDown' ? 1 : -1) : undefined
     if (before !== undefined) void move(row.heading, before)
     return
+  }
+  if (event.altKey && event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (canMove.value) void relevel(row.heading, event.key === 'ArrowLeft' ? -1 : 1)
+    return
+  }
+  if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
+    event.preventDefault()
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    return emit('menu', { heading: row.heading, x: box.left + 24, y: box.bottom })
   }
   if (event.altKey || event.ctrlKey || event.metaKey) return
   const step: Record<string, () => void> = {
@@ -194,6 +216,7 @@ defineExpose({ focus: () => focusRow(here.value ?? focusable.value) })
 
 onMounted(() => {
   window.addEventListener('resize', refit)
+  refit() // a place kept in a larger window may lie outside this one
   focusRow(here.value ?? focusable.value)
 })
 onBeforeUnmount(() => {
@@ -232,6 +255,7 @@ onBeforeUnmount(() => {
         :tabindex="row.heading === focusable ? 0 : -1"
         :data-heading="row.heading"
         @pointerdown="press($event, row)"
+        @contextmenu.prevent="openMenu($event, row)"
         @keydown="onRowKey($event, row)"
         @focus="chosen = row.heading"
       >
@@ -254,7 +278,7 @@ onBeforeUnmount(() => {
       <li v-if="drag?.started && drag.place !== undefined" class="drop" role="none" :style="{ top: `${drag.line}px` }" aria-hidden="true" />
     </ul>
     <footer>
-      <p id="outline-hint" class="hint">{{ canMove ? t('Drag a heading to move its section · Alt+Shift+↑↓ moves the chosen one') : t('You can look at the outline, not move sections.') }}</p>
+      <p id="outline-hint" class="hint">{{ canMove ? t('Drag a heading to move its section · Alt+Shift+↑↓ moves the chosen one, Alt+Shift+←→ changes its level') : t('You can look at the outline, not move sections.') }}</p>
     </footer>
   </aside>
 </template>

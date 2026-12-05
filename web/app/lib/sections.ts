@@ -114,6 +114,20 @@ export function stepTarget(sections: readonly Section[], heading: string, by: 1 
   return next === undefined ? undefined : next
 }
 
+/** The style the heading of `heading` gets when it is promoted (`-1`) or demoted (`1`) one level (D1924): what
+ * `styleFor` names for the new level (the built-in heading style of that level), `null` above level 1, where there is
+ * no such style, or for a paragraph that starts no section. Only the heading changes; the ones under it keep theirs. */
+export function levelStyle(
+  sections: readonly Section[],
+  heading: string,
+  by: 1 | -1,
+  styleFor: (level: number) => string | null,
+): string | null {
+  const section = sections.find((s) => s.heading === heading)
+  if (!section || section.level + by < 1) return null
+  return styleFor(section.level + by)
+}
+
 function placesOf(paragraphs: readonly SectionParagraph[]): Map<string, number> {
   return new Map(paragraphs.map((p, i) => [p.id, i]))
 }

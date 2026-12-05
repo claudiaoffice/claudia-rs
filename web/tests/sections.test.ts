@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dropTargets, outlineRows, sectionOf, sectionsOf, stepTarget, type Section } from '~/lib/sections'
+import { dropTargets, levelStyle, outlineRows, sectionOf, sectionsOf, stepTarget, type Section } from '~/lib/sections'
 
 // The text of every test, as outline.feature has it (E9.12): b2 stands before the first heading.
 const TEXT: [string, string, string][] = [
@@ -98,6 +98,22 @@ describe('where a dragged section may land (D1922)', () => {
     expect(stepTarget(sections, 'b3', -1)).toBeUndefined()
     expect(stepTarget(sections, 'b10', 1)).toBeUndefined()
     expect(stepTarget(sections, 'b8', -1)).toBe('b6')
+  })
+})
+
+describe('promoting and demoting a heading (D1924)', () => {
+  const builtIn = (level: number) => (level >= 1 && level <= 6 ? `heading-${level}` : null)
+
+  it('gives the heading the built-in style one level up or down', () => {
+    expect(levelStyle(sections, 'b6', -1, builtIn)).toBe('heading-1')
+    expect(levelStyle(sections, 'b5', 1, builtIn)).toBe('heading-2')
+  })
+
+  it('cannot go above level 1, below the deepest built-in heading, or for a paragraph that is no heading', () => {
+    expect(levelStyle(sections, 'b3', -1, builtIn)).toBeNull()
+    const deep: Section[] = [{ heading: 'h', level: 6, last: 'h', text: 'Deep' }]
+    expect(levelStyle(deep, 'h', 1, builtIn)).toBeNull()
+    expect(levelStyle(sections, 'b4', 1, builtIn)).toBeNull()
   })
 })
 

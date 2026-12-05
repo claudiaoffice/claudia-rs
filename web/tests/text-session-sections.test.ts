@@ -54,6 +54,7 @@ async function opened(move: () => unknown = () => ({ revision: 'main:3' })) {
     look: () => ({}),
     unlock: () => ({}),
     move_section: move,
+    set_style: () => ({ revision: 'main:3' }),
   }
   const session = new TextSession(() => link, { retryDelays: [0] })
   await session.open()
@@ -95,5 +96,16 @@ describe('the sections of the text in the session', () => {
     expect(session.state.notice).toMatchObject({ kind: 'warning', text: 'ben is writing right here. Drop elsewhere, or wait a moment.' })
     expect(await session.moveSection('b10', 'b5')).toBe(false)
     expect(session.state.notice?.text).toBe('Somebody is writing right here. Drop elsewhere, or wait a moment.')
+  })
+
+  it('promotes and demotes a heading by the built-in style one level up or down, and not past level 1', async () => {
+    const { session, link } = await opened()
+    expect(await session.changeHeadingLevel('b6', -1)).toBe(true)
+    expect(await session.changeHeadingLevel('b5', 1)).toBe(true)
+    expect(await session.changeHeadingLevel('b3', -1)).toBe(false)
+    expect(link.sent('set_style')).toEqual([
+      { paragraph: 'b6', style: 'heading-1', base: 'main:2' },
+      { paragraph: 'b5', style: 'heading-2', base: 'main:2' },
+    ])
   })
 })

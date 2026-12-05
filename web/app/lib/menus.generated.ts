@@ -310,6 +310,14 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.reference', label: 'Reference in Chat', fits: 'role: editor or owner', kind: 'page' },
         ],
+        [
+          { id: 'edit.move-section-up', label: 'Move Section Up', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.move-section-down', label: 'Move Section Down', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
+          { id: 'format.promote-heading', label: 'Promote', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'format.demote-heading', label: 'Demote', fits: 'role: editor or owner', kind: 'page' },
+        ],
       ] },
       { id: 'row-header', label: 'Row Header', sections: [
         [
