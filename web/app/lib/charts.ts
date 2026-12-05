@@ -22,22 +22,28 @@ export function chartRange(sheet: string, r0: number, c0: number, r1: number, c1
   return { first: ref(Math.min(r0, r1), Math.min(c0, c1)), last: ref(Math.max(r0, r1), Math.max(c0, c1)) }
 }
 
-/** Where a subplot's cells come from: cells, or the name of a named range, table or `SQL()` result the chart reads live
- * (E6.5), with the sheet it is scoped to (`null` for a workbook-wide name). */
-export type ChartWhere = { range: ChartRange } | { name: string; scope: string | null }
+/** Where a subplot's cells come from: cells, or the id of the name of a named range, table or `SQL()` result the chart
+ * reads live (E6.5), or cells that were all deleted. */
+export type ChartWhere = { range: ChartRange } | { named: string } | { gone: true }
+
+/** What a channel points to a column by (D1873): the id of a table's column, the name of a result's, else a position. */
+export type Pointer = string | number
 
 /** A subplot's source: where, and how the cells are read. `header_row` says whether the first row is a header (the
  * series' names, or the category labels when `series_in` is "rows") rather than a row of data like every other (D208);
  * the first column goes by the source's own shape. */
 export type ChartSource = ChartWhere & { series_in: 'columns' | 'rows'; header_row: boolean }
 
-/** One picture a chart is made of (D1861). `options` and `axis_titles` are those of the kind (`ChartKind`); the channels
- * are inferred, so far (D1862). */
+/** One picture a chart is made of (D1861). `options` and `axis_titles` are those of the kind (`ChartKind`): an option is
+ * `null` while it is automatic (D1925); an axis title
+ * is words, `''` for none or `null` for the automatic one (D1875). A channel that is not there is automatic; `null` in
+ * one is a column that was deleted. */
 export interface Subplot {
   source: ChartSource
   kind: string
-  options: Record<string, boolean>
-  axis_titles: Record<string, string>
+  channels: Record<string, (Pointer | null)[]>
+  options: Record<string, boolean | null>
+  axis_titles: Record<string, string | null>
 }
 
 /** What `insertChart` and `preview_figure` take: the id and format are the server's to assign (`computes.py`). */
@@ -54,13 +60,41 @@ export interface ChartSpec extends ChartDraft {
   id: string
 }
 
+export type ColumnType = 'number' | 'date' | 'category'
+
+/** A channel of a kind: `accepts` are the types of column it takes. The last one of every kind, `split`, is unset unless
+ * somebody chooses a column for it (D1871). */
+export interface ChannelInfo {
+  id: string
+  name: string
+  required: boolean
+  many: boolean
+  accepts: ColumnType[]
+  /** the channel of other kinds whose columns this one takes over when the kind is changed; `''` for none */
+  same_as: string
+}
+
+/** What a chart read (`preview_figure`): the columns of its source (`pointer` `null` for one that cannot be chosen),
+ * which of them, by number, fill each channel and which are left out, the automatic axis titles, and what there is to
+ * say of it (`blocks`: there is nothing to draw). */
+export interface ChartReading {
+  columns: { pointer: Pointer | null; name: string; type: ColumnType }[]
+  channels: Record<string, number[]>
+  left_out: number[]
+  axis_titles: Record<string, string>
+  /** what each option of the kind is for this chart, an automatic one by its rule */
+  options: Record<string, boolean>
+  problems: { text: string; hint: string; blocks: boolean }[]
+}
+
 /** An entry of the catalogue of chart kinds (`chart_kinds`, D1860), in the person's language. */
 export interface ChartKind {
   id: string
   purpose: string
   name: string
-  channels: { id: string; name: string; required: boolean; many: boolean }[]
-  options: { id: string; name: string; default: boolean }[]
+  channels: ChannelInfo[]
+  /** `default` `null`: automatic, by a rule of the kind (D1925) */
+  options: { id: string; name: string; default: boolean | null }[]
   axes: { id: string; name: string }[]
   sample: ChartFigure
 }
@@ -72,6 +106,12 @@ export interface ChartKind {
 export interface ChartFigure {
   data: Record<string, unknown>[]
   layout: Record<string, unknown>
+}
+
+/** The room around a chart's plot, in pixels: the same on the screen and on paper, with more where the figure asks
+ * for it (the names at the ends of lines, D1925). */
+export function marginOf(figure: ChartFigure): { t: number; r: number; b: number; l: number } {
+  return { t: 32, r: 16, b: 36, l: 48, ...(figure.layout.margin as object | undefined) }
 }
 
 /** Where a chart view gets its figure (computes' session): the one at hand, and asking for it. */
@@ -95,10 +135,10 @@ export function rangeTouchedBy(range: ChartRange, sheet: string, positions: [num
 /** Whether a change of cells could change what a chart draws. A source that reads a name follows whatever the name is
  * on, which may be a query result that moves: any change of cells may touch it. */
 export function chartTouchedBy(spec: ChartSpec, sheet: string, positions: [number, number][]): boolean {
-  return spec.subplots.some(({ source }) => !('range' in source) || rangeTouchedBy(source.range, sheet, positions))
+  return spec.subplots.some(({ source }) => 'named' in source || ('range' in source && rangeTouchedBy(source.range, sheet, positions)))
 }
 
 /** Whether a chart reads a name. */
 export function readsAName(spec: ChartSpec): boolean {
-  return spec.subplots.some(({ source }) => !('range' in source))
+  return spec.subplots.some(({ source }) => 'named' in source)
 }

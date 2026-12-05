@@ -99,4 +99,12 @@ describe('what the Export dialog says a file does not hold', () => {
   it('says nothing when nothing was lost', () => {
     expect(lossLines([], t)).toEqual([])
   })
+
+  it('says of charts everything that is not kept', () => {
+    const hint = (...details: string[]) => lossLines(details.map((detail) => ({ kind: 'chart', detail, count: 1 })), t)[0]!.hint
+    expect(hint('cells')).toMatch(/is not in the file/)
+    expect(hint('titles')).toMatch(/no longer follow the headers/)
+    expect(hint('cells', 'source', 'titles')).toMatch(/not in the file.*follows a name.*no longer follow/)
+    expect(hint('rotation')).toMatch(/how they are turned/)
+  })
 })

@@ -138,7 +138,7 @@ function menuFor(app, kind) {
   if (app === 'creates') items.push('Arrange') // a slide's objects lie in an order of their own (E10.33, D1741)
   if (a.wrap) items.push(/^Wrap Text/)
   items.push('Cut', 'Copy', 'Delete')
-  if (kind === 'chart' && app === 'computes') items.push('Move to Slide') // a chart on a sheet (E6.31, D1475)
+  if (kind === 'chart' && app === 'computes') items.push('Chart…', 'Move to Slide') // a chart on a sheet (D1876, D1475)
   return items
 }
 

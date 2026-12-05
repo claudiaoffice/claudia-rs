@@ -21,7 +21,7 @@ import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type SlideAnchor } from '~/lib/objects'
-import type { ContextMenuOf } from '~/lib/menus/assemble'
+import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
 import { thingKindLabel } from '~/lib/chat-references'
@@ -48,7 +48,7 @@ const props = defineProps<{
   menuOf: ContextMenuOf
 }>()
 /** `styles` asks the workspace to open the all-styles dialog, which owns the modal layer. */
-const emit = defineEmits<{ styles: []; agenda: [id: string] }>()
+const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string]; 'change-chart': [object: string] }>()
 const session = props.session
 const state = session.state
 /** An object of the document as an object on a slide, or `undefined` (a workbook's objects hang at cells too). A member
@@ -601,7 +601,7 @@ const contextItems = computed<MenuItem[]>(() => {
   // the menu of an object of a selection of several acts on all of them, where it acts at all (D1745)
   const all = at.ids ?? (several.value.length && state.selection.includes(o.id) ? [...state.selection] : null)
   const oneOnly = () => oneObjectOnly(!!all, t)
-  return props.menuOf('object', {
+  const items = props.menuOf('object', {
     'format.describe': { run: () => openDescribe(o.id), notNow: oneOnly },
     'edit.edit-text': { run: () => void beginEdit(o.id), notNow: oneOnly },
     'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }), notNow: () => oneOnly() ?? (o.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null) },
@@ -617,6 +617,13 @@ const contextItems = computed<MenuItem[]>(() => {
     'edit.copy': { run: () => void clip.copy() },
     'edit.release-from-grid': { run: () => void session.setSnap?.(o.id, false) },
   })
+  if (o.kind !== 'chart' || all || !isOnSlide(state.objects[o.id])) return items
+  // a chart's own entries, last (Chart…, D1876, and Move to Sheet, D1869): not for a member of a group nor several objects (D1756); creates has none
+  const chart = props.menuOf('chart-on-slide', {
+    'edit.change-chart': { run: () => emit('change-chart', o.id) },
+    'edit.move-to-sheet': { run: () => emit('move-to-sheet', o.id) },
+  })
+  return joinedMenus(items, chart)
 })
 
 // ------------------------------------------------------------------------------ the Objects here list (D1742, D1744)
@@ -959,6 +966,8 @@ async function onKey(event: KeyboardEvent) {
     if (!at) return
     if (hereAt(at.x, at.y).length > 1) return openObjectsHere(at.x, at.y, o.id)
     contextMenu.value = { x: at.x, y: at.y, id: o.id }
+    await nextTick()
+    area.value?.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus() // (so that the keyboard goes on in the menu)
     return
   }
   if (event.key === 'Enter' || event.key === 'F2') {

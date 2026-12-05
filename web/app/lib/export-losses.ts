@@ -64,6 +64,15 @@ function lookWords(detail: string, t: Translate): string {
 }
 
 /** The words of every kind of loss a converter reports, by its code. */
+/** What a file does not keep of charts, each thing in a sentence. */
+function chartHint(details: string[], t: Translate): string {
+  const said: string[] = []
+  if (details.includes('cells')) said.push(t('A chart that is split, or whose columns do not lie together, is not in the file.'))
+  if (details.includes('source')) said.push(t('A chart that follows a name is written with the cells it reads now.'))
+  if (details.includes('titles')) said.push(t('The titles of the axes in the file no longer follow the headers.'))
+  return said.join(' ') || t('The format cannot hold all of what these charts show or how they are turned.')
+}
+
 const WORDS: Record<string, Words> = {
   authorship: (count, _, t) => ({
     title: counted(t('Who typed which words'), count),
@@ -131,9 +140,7 @@ const WORDS: Record<string, Words> = {
   }),
   chart: (count, details, t) => ({
     title: counted(t('Parts of charts'), count),
-    hint: details.includes('source')
-      ? t('A chart that follows a name is written with the cells it reads now.')
-      : t('The format cannot hold all of what these charts show or how they are turned.'),
+    hint: chartHint(details, t),
   }),
   look: (count, details, t) =>
     details.includes('too-many-cells')

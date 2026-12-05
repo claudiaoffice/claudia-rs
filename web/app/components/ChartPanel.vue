@@ -1,15 +1,22 @@
 <script setup lang="ts">
-// Insert ▸ Chart… (E6.33, D1865): a floating panel beside the sheet, which stays editable. The preview at its top is the
-// figure the server gives of the draft (`preview_figure`, D1863), so the inserted chart is the one that was seen. The
-// kinds, channels, options and axes come from the catalogue (`chart_kinds`, D1860): there is no code for a single kind.
+// The chart panel (E6.33, D1865): a floating panel beside the sheet, which stays editable. Insert ▸ Chart… opens it on a
+// new chart, "Chart…" in a chart's context menu on that chart (D1876). The preview at its top is the figure the server
+// gives of the draft (`preview_figure`, D1863), so the chart is the one that was seen. The kinds, channels, options and
+// axes come from the catalogue (`chart_kinds`, D1860), and what the source's columns are, how the channels were filled
+// and what there is to say of it come with the preview: there is no code for a single kind here.
 //
-// "Show as" (E6.31, D1475) is one choice: a slide of its own right after the tab shown (the default), or, on a sheet,
-// a floating object on it, and on a slide, on that slide. A slide has no cells to select, so there the chart reads a
-// table or a query result. The name is the chart's, whatever it is shown as; it starts as the next free "Chart n".
+// A new chart is shown as one choice (E6.31, D1475): a slide of its own right after the tab shown (the default), or, on
+// a sheet, a floating object on it, and on a slide, on that slide. A slide has no cells to select, so there the chart
+// reads a table or a query result.
+//
+// A chart that is changed stays as it is until Update. Somebody else's change of it is never overwritten unasked: the
+// panel compares the definition it knows (`known`) with the one in the document, and Update says which one it knows.
+// Inserted and deleted rows and columns are no such change: the draft and `known` follow them (`lib/chart-moves.ts`).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { rangeLabel, show } from '~/lib/cells'
-import { byPurpose, chartPreview, draftOf, fitToKind, shapeOf, sourceGone, type PanelForm, type PanelSource, type PreviewShown } from '~/lib/chart-panel'
-import type { ChartFigures, ChartKind } from '~/lib/charts'
+import { movedDraft, type CellsOfName, type StructuralEdit } from '~/lib/chart-moves'
+import { rangeLabel } from '~/lib/cells'
+import { byPurpose, chartPreview, draftFrom, draftOf, fitToKind, formOf, sameDraft, shapeOf, sourceGone, sourceOf, type PanelForm, type PanelSource, type PreviewShown } from '~/lib/chart-panel'
+import type { ChannelInfo, ChartDraft, ChartFigures, ChartKind, ChartReading, Pointer } from '~/lib/charts'
 import { nameAt, referLabel, visibleNames, type NameInfo } from '~/lib/names'
 import type { ChartShownAs, Session } from '~/lib/session'
 import { useDraggable } from '~/lib/use-draggable'
@@ -28,11 +35,13 @@ const props = defineProps<{
   readonly: boolean
   /** beside another panel, which has the place at the right */
   beside: boolean
+  /** the chart that is changed, as the object that shows it and its definition; `null` for a new one */
+  change: { object: string; chart: string } | null
   /** Where the floating object lands — the current selection's top-left cell, at a fixed default size (there is
    * no aspect to keep, unlike an image's `anchorFor`). */
   anchorFor: () => { row: number; col: number; w: number; h: number }
 }>()
-const emit = defineEmits<{ close: []; inserted: [made: { object: string; slide: string | null }, showAs: ChartShownAs] }>()
+const emit = defineEmits<{ close: []; inserted: [made: { object: string; slide: string | null }, showAs: ChartShownAs]; updated: [] }>()
 
 const root = ref<HTMLElement | null>(null)
 const firstField = ref<HTMLSelectElement | null>(null)
@@ -41,9 +50,16 @@ const { offset, moving, start: startMove, key: moveKey, refit } = useDraggable(r
 // ---------------------------------------------------------------------------------------------------------- the draft
 const onSlide = computed(() => props.slide !== '')
 const state = props.session.state
-const tables = computed(() => (onSlide.value ? state.names : visibleNames(state.names, props.sheet)).filter((n) => n.header && n.region !== null))
+const tables = computed(() => (onSlide.value || props.change ? state.names : visibleNames(state.names, props.sheet)).filter((n) => n.header && n.region !== null))
 const selected = (): PanelSource => ({ kind: 'cells', sheet: props.sheet, ...props.range })
-const named = (n: NameInfo): PanelSource => ({ kind: 'name', name: n.name, scope: n.scope })
+const named = (n: NameInfo): PanelSource => ({ kind: 'name', id: n.id, name: n.name })
+
+/** The definition of the chart that is changed as it is in the document now; `null` for a new one, or one that is gone. */
+const inDocument = computed<ChartDraft | null>(() => {
+  const spec = props.change && state.objects[props.change.object] ? state.charts[props.change.chart] : null
+  return spec ? draftFrom(spec) : null
+})
+const nameInDocument = () => (props.change ? (state.objects[props.change.object]?.name ?? '') : '')
 
 /** What the panel opens on: the selection, as the table it is if it is exactly one; on a slide the first table. */
 function firstSource(): PanelSource | null {
@@ -51,36 +67,31 @@ function firstSource(): PanelSource | null {
   const at = nameAt(state.names, props.sheet, props.range.r0, props.range.c0, props.range.r1, props.range.c1)
   return at?.header ? named(at) : selected()
 }
-const form = reactive<PanelForm>({
-  source: firstSource(),
-  chartKind: '',
-  seriesIn: 'columns',
-  headerRow: true,
-  title: '',
-  legend: true,
-  options: {},
-  axisTitles: {},
-})
-const name = ref('')
+const form = reactive<PanelForm>(
+  inDocument.value
+    ? formOf(inDocument.value, state.names)
+    : { source: firstSource(), chartKind: '', seriesIn: 'columns', headerRow: true, title: '', legend: true, channels: {}, options: {}, axisTitles: {}, untitled: {} },
+)
+const name = ref(nameInDocument())
 const placement = ref<ChartShownAs>('slide')
 watch(onSlide, (slide) => {
   if (placement.value === (slide ? 'sheet' : 'on_slide')) placement.value = 'slide'
 })
 
-// Only what a person does counts as a change: the titles a header row fills in do not (`changed`).
-const changed = ref(false)
-
 const kinds = ref<ChartKind[]>([])
 const kind = computed(() => kinds.value.find((k) => k.id === form.chartKind) ?? null)
 const purposes = computed(() => byPurpose(kinds.value))
 function chooseKind(id: string) {
+  const before = kind.value
   form.chartKind = id
-  if (kind.value) Object.assign(form, fitToKind(form, kind.value))
+  if (kind.value) Object.assign(form, fitToKind(form, kind.value, before))
 }
+/** An option as the chart has it: an automatic one as its rule says for what is drawn (D1925). */
+const optionOn = (id: string) => form.options[id] ?? reading.value?.options[id] ?? false
 
 // --------------------------------------------------------------------------------------------------------- the source
 const cells = ref<Extract<PanelSource, { kind: 'cells' }> | null>(form.source?.kind === 'cells' ? form.source : null)
-const keyOf = (s: PanelSource) => (s.kind === 'cells' ? 'cells' : `name:${s.scope ?? ''}:${s.name}`)
+const keyOf = (s: PanelSource) => (s.kind === 'name' ? `name:${s.id}` : s.kind)
 const gone = computed(() => sourceGone(form.source, state.sheets, state.names))
 const sheetName = (id: string) => state.sheets.find((s) => s.id === id)?.name ?? ''
 const cellsLabel = computed(() => (cells.value ? t('Cells {range}', { range: `${sheetName(cells.value.sheet)}!${rangeLabel(cells.value.r0, cells.value.c0, cells.value.r1, cells.value.c1)}` }) : ''))
@@ -88,78 +99,76 @@ const cellsLabel = computed(() => (cells.value ? t('Cells {range}', { range: `${
 const choices = computed(() => {
   const list = tables.value.map((n) => ({ key: keyOf(named(n)), label: `${n.name} (${referLabel(n)})`, source: named(n) }))
   const s = form.source
-  if (s?.kind === 'name' && !list.some((c) => c.key === keyOf(s))) list.unshift({ key: keyOf(s), label: s.name, source: s })
+  if (s?.kind === 'name' && s.name && !list.some((c) => c.key === keyOf(s))) list.unshift({ key: keyOf(s), label: s.name, source: s })
   return list
 })
 const chosen = computed({
-  get: () => (form.source ? keyOf(form.source) : ''),
-  set: (key: string) => {
-    form.source = key === 'cells' ? cells.value : (choices.value.find((c) => c.key === key)?.source ?? null)
-    void autofillTitles(true)
-  },
+  get: () => (form.source && (form.source.kind !== 'name' || form.source.name) && form.source.kind !== 'gone' ? keyOf(form.source) : ''),
+  set: (key: string) => choose(key === 'cells' ? cells.value : (choices.value.find((c) => c.key === key)?.source ?? null)),
 })
+/** Another source: the channels pointed into the one before. */
+function choose(source: PanelSource | null) {
+  form.source = source
+  form.channels = {}
+}
 function useSelection() {
-  changed.value = true
+  touched.value = true
   cells.value = selected() as Extract<PanelSource, { kind: 'cells' }>
-  form.source = cells.value
-  void autofillTitles(true)
+  choose(cells.value)
 }
 const shape = computed(() => shapeOf(form.source, state.names))
 const isName = computed(() => form.source?.kind === 'name')
 const manyRows = computed(() => isName.value || shape.value.rows > 1)
 const manyCols = computed(() => shape.value.cols > 1)
-
-/** "First row is a header" is meant to save typing: the two cells over the first column and the first data column read
- * like the axis titles a person would otherwise type, so they fill the first two axes — only where a field is blank, or
- * still says what was filled in for another source (`again`). */
-let filled: Record<string, string> = {}
-async function headings(): Promise<string[]> {
-  const s = form.source
-  if (!s) return []
-  if (s.kind === 'name') return (tables.value.find((n) => keyOf(named(n)) === keyOf(s))?.columns ?? []).slice(0, 2).map((c) => c.name)
-  if (!form.headerRow || s.r1 === s.r0) return []
-  await props.session.ensure(s.sheet, s.r0, s.r0, s.c0, s.c1)
-  return [s.c0, Math.min(s.c0 + 1, s.c1)].map((c) => show(props.session.cell(s.sheet, s.r0, c)))
+function chooseDirection(way: 'columns' | 'rows') {
+  form.seriesIn = way
+  form.channels = {}
 }
-async function autofillTitles(again = false) {
-  const asked = form.source
-  const words = await headings()
-  if (asked !== form.source || !kind.value) return
-  kind.value.axes.slice(0, 2).forEach(({ id }, i) => {
-    if (again && form.axisTitles[id] === filled[id]) form.axisTitles[id] = ''
-    if (!form.axisTitles[id]?.trim() && words[i]) form.axisTitles[id] = words[i]!
-  })
-  filled = { ...form.axisTitles }
-}
-watch(
-  () => form.headerRow,
-  (now) => {
-    if (now) void autofillTitles()
-  },
-)
 
-/** What "Automatic" means for a channel: the categories are the first column's, the values the others'. */
-function automatic(index: number): string {
-  const word = (index === 0 ? filled : {})[kind.value?.axes[index]?.id ?? '']
-  return word ? t('Automatic ({column})', { column: word }) : t('Automatic')
+/** Rows and columns were inserted or deleted: what the draft reads follows, and what is known of the chart. */
+function follow(edit: StructuralEdit) {
+  const region: CellsOfName = (id) => state.names.find((n) => n.id === id)?.region ?? null
+  if (known.value) known.value = movedDraft(known.value, edit, region)
+  const now = draftOf(form, kind.value)
+  if (now && kind.value) {
+    const { source, channels } = movedDraft(now, edit, region).subplots[0]!
+    form.source = sourceOf(source, state.names)
+    form.channels = channels
+  }
+  const kept = cells.value
+  if (form.source?.kind === 'cells') cells.value = form.source
+  else if (kept?.sheet === edit.sheet) cells.value = null
 }
 
 // -------------------------------------------------------------------------------------------------------- the preview
 const shown = ref<PreviewShown>({ what: 'nothing' })
-const preview = chartPreview((draft) => props.session.previewFigure(draft), (what) => (shown.value = what))
+const reading = ref<ChartReading | null>(null)
+const preview = chartPreview(
+  (draft) => props.session.previewFigure(draft),
+  (what) => {
+    shown.value = what
+    if (what.what === 'figure') reading.value = what.reading
+  },
+)
 const draft = computed(() => (gone.value ? null : draftOf(form, kind.value)))
 const figures: ChartFigures = {
   figureOf: () => ('figure' in shown.value ? shown.value.figure : null),
   ensureFigure: async () => {},
 }
-const goneText = computed(() =>
-  form.source?.kind === 'name' ? t('“{name}” is gone. Choose another source.', { name: form.source.name }) : t('The sheet of these cells is gone. Choose another source.'),
-)
+const goneText = computed(() => {
+  const s = form.source
+  if (s?.kind === 'gone') return t('The cells of this chart were deleted. Choose another source.')
+  if (s?.kind !== 'name') return t('The sheet of these cells is gone. Choose another source.')
+  return s.name ? t('“{name}” is gone. Choose another source.', { name: s.name }) : t('The table or query result of this chart is gone. Choose another source.')
+})
 let asked = false
 watch(
   [() => JSON.stringify(draft.value), gone, kind, () => state.contentChanges, () => state.names],
   () => {
-    if (gone.value) return preview.say({ what: 'problem', text: goneText.value })
+    if (gone.value) {
+      reading.value = null
+      return preview.say({ what: 'problem', text: goneText.value })
+    }
     if (!kind.value) return preview.say({ what: 'nothing' })
     if (!draft.value) return preview.say({ what: 'sample', figure: kind.value.sample })
     preview.of(draft.value, !asked)
@@ -174,73 +183,232 @@ const previewHeight = 190
 const sized = new ResizeObserver(([entry]) => {
   if (entry && entry.contentRect.width > 0) previewWidth.value = Math.round(entry.contentRect.width)
 })
+const problems = computed(() => (shown.value.what === 'figure' ? shown.value.reading.problems : []))
+const blocking = computed(() => problems.value.filter((p) => p.blocks))
+/** What a screen reader hears of the preview: why it is empty, or that it is one. */
+const previewLabel = computed(() => [t('Preview of the chart'), ...blocking.value.map((p) => p.text)].join('. '))
 
-// ---------------------------------------------------------------------------------------------------------- inserting
+// ------------------------------------------------------------------------------------------------------- the channels
+const SPLIT = 'split'
+const columns = computed(() => reading.value?.columns ?? [])
+const keyOfPointer = (pointer: Pointer | null) => JSON.stringify(pointer)
+const bound = (channel: string) => (reading.value?.channels[channel] ?? []).map((i) => columns.value[i]!.name)
+const isAutomatic = (channel: string) => !form.channels[channel]
+/** The columns a channel offers: those of a type it takes, and the ones it has. */
+function offered(channel: ChannelInfo) {
+  const has = new Set((form.channels[channel.id] ?? []).map(keyOfPointer))
+  return columns.value.flatMap((column) => {
+    if (column.pointer === null) return []
+    const key = keyOfPointer(column.pointer)
+    return channel.accepts.includes(column.type) || has.has(key) ? [{ key, pointer: column.pointer, name: column.name }] : []
+  })
+}
+/** The column a channel points to that is not there (any more), so that the field can say so. */
+const lost = (channel: ChannelInfo) => (form.channels[channel.id] ?? []).some((pointer) => !offered(channel).some((c) => c.key === keyOfPointer(pointer)))
+function automaticLabel(channel: string): string {
+  const names = isAutomatic(channel) ? bound(channel) : []
+  return names.length ? t('Automatic ({columns})', { columns: names.join(', ') }) : t('Automatic')
+}
+const chosenOne = (channel: ChannelInfo) => {
+  const pointers = form.channels[channel.id]
+  if (!pointers) return ''
+  return lost(channel) ? 'lost' : keyOfPointer(pointers[0]!)
+}
+function chooseOne(channel: ChannelInfo, key: string) {
+  if (key === '') return void delete form.channels[channel.id]
+  form.channels[channel.id] = [JSON.parse(key) as Pointer]
+}
+const split = computed(() => SPLIT in form.channels)
+const isTicked = (channel: ChannelInfo, pointer: Pointer) => (form.channels[channel.id] ?? []).some((p) => p === pointer)
+/** Ticking a column ends automatic, and unticking the last one returns to it; while the chart is split there is one. */
+function tick(channel: ChannelInfo, pointer: Pointer, on: boolean) {
+  const others = (form.channels[channel.id] ?? []).filter((p) => p !== pointer)
+  const next = on ? [...(split.value ? [] : others), pointer] : others
+  if (next.length) form.channels[channel.id] = next
+  else delete form.channels[channel.id]
+}
+function setAutomatic(channel: ChannelInfo) {
+  delete form.channels[channel.id]
+}
+function manyLabel(channel: ChannelInfo): string {
+  if (isAutomatic(channel.id)) return automaticLabel(channel.id)
+  return bound(channel.id).join(', ') || t('No column')
+}
+const open = ref('') // the channel of many columns whose list is open
+/** Close the list, with the focus back at the field it is of (it may have been in the list). */
+function closeList() {
+  root.value?.querySelector<HTMLElement>(`[data-testid=chart-channel-${open.value}]`)?.focus()
+  open.value = ''
+}
+const many = computed(() => kind.value?.channels.find((c) => c.many) ?? null)
+/** Why "Split by" cannot be chosen: it needs exactly one column of values. */
+const noSplit = computed(() => {
+  const channel = many.value
+  if (!channel || split.value || !reading.value || reading.value.channels[channel.id]?.length === 1) return ''
+  return t('Splitting needs one column for {channel}', { channel: channel.name })
+})
+const leftOut = computed(() => (reading.value?.left_out ?? []).map((i) => columns.value[i]!.name).join(', '))
+const sameNamed = computed(() => columns.value.some((column) => column.pointer === null))
+
+// -------------------------------------------------------------------------------------------- changing a chart (D1876)
+/** The definition and the name of the chart as the one who changes it knows them. */
+const known = ref<ChartDraft | null>(inDocument.value)
+const knownName = ref(name.value)
+/** Somebody changed the chart meanwhile: who, when it is known, `null` while nobody did. */
+const conflict = ref<{ who: string } | null>(null)
+const deleted = computed(() => props.change !== null && inDocument.value === null)
+const typedName = computed(() => name.value.trim())
+/** Only what a person does counts as a change. */
+const touched = ref(false)
+const changed = computed(() => (props.change ? !sameDraft(draftOf(form, kind.value) ?? known.value, known.value) || typedName.value !== knownName.value : touched.value))
+
+function loadTheirs() {
+  if (!inDocument.value) return
+  Object.assign(form, formOf(inDocument.value, state.names))
+  if (form.source?.kind === 'cells') cells.value = form.source
+  known.value = inDocument.value
+  conflict.value = null
+}
+function keepMine() {
+  known.value = inDocument.value
+  conflict.value = null
+}
+function heardOfAChange(now: ChartDraft | null) {
+  if (!now) return // (it was deleted: it may come back)
+  if (sameDraft(now, known.value)) conflict.value = null
+  else if (changed.value) conflict.value ??= { who: '' }
+  else loadTheirs()
+}
+watch(() => (props.change ? state.charts[props.change.chart] : null), () => heardOfAChange(inDocument.value))
+// The step that changed it comes right after the change itself.
+watch(
+  () => state.entries.length,
+  () => {
+    if (conflict.value && !conflict.value.who) conflict.value.who = state.entries.at(-1)?.author ?? ''
+  },
+)
+watch(nameInDocument, (now) => {
+  if (typedName.value === knownName.value) name.value = now
+  knownName.value = now
+})
+const conflictText = computed(() => {
+  const who = conflict.value?.who
+  if (!who || who === state.me.user) return t('This chart was changed.')
+  return who.toLowerCase() === 'ai' ? t('The ai changed this chart.') : t('{name} changed this chart.', { name: who })
+})
+
+// ------------------------------------------------------------------------------------------------ inserting, updating
 const busy = ref(false)
-const canInsert = computed(() => draft.value !== null && shown.value.what !== 'problem' && !props.readonly && !busy.value)
+/** A chart that is there may be changed while what it reads stays as it is, even with nothing to draw. */
+const drawable = computed(() => {
+  const now = draft.value?.subplots[0]
+  if (!now || shown.value.what === 'problem') return false
+  if (!blocking.value.length) return true
+  const before = known.value?.subplots[0]
+  return before !== undefined && JSON.stringify([now.source, now.kind, now.channels]) === JSON.stringify([before.source, before.kind, before.channels])
+})
+const can = computed(() => drawable.value && !props.readonly && !busy.value && (!props.change || (changed.value && !conflict.value && !deleted.value)))
 
 async function submit() {
-  if (!canInsert.value || !draft.value) return
+  if (!can.value || !draft.value) return
   busy.value = true
-  const made = await props.session.insertChart(draft.value, placement.value, name.value.trim(), placement.value === 'sheet' ? props.anchorFor() : undefined)
+  if (props.change) await update(props.change.chart, draft.value)
+  else {
+    const made = await props.session.insertChart(draft.value, placement.value, typedName.value, placement.value === 'sheet' ? props.anchorFor() : undefined)
+    if (made) emit('inserted', made, placement.value)
+  }
   busy.value = false
-  if (made) emit('inserted', made, placement.value)
+}
+async function update(chart: string, mine: ChartDraft) {
+  const newName = typedName.value && typedName.value !== knownName.value ? typedName.value : undefined
+  let done = await props.session.updateChart(chart, mine, known.value!, newName)
+  // Rows that were inserted as it was sent are no change by anybody: what is known has followed them by now.
+  if (done === 'changed' && draft.value && sameDraft(inDocument.value, known.value)) done = await props.session.updateChart(chart, draft.value, known.value!, newName)
+  if (done === true) emit('updated')
+  else if (done === 'changed' && inDocument.value) conflict.value ??= { who: '' }
 }
 
 function onKey(event: KeyboardEvent) {
   moveKey(event)
   if (event.key === 'Escape') {
     event.preventDefault()
-    emit('close')
+    if (open.value) closeList()
+    else emit('close')
   }
   event.stopPropagation() // the sheet's keys are the sheet's
 }
 
+/** Why the panel stays with the chart it has (one panel, D1876): said when another is asked for. */
+const stays = ref(false)
+watch(changed, () => (stays.value = false))
+
 onMounted(async () => {
   if (frame.value) sized.observe(frame.value)
+  props.session.onStructure.add(follow)
   void nextTick(() => {
     refit()
     firstField.value?.focus()
   })
-  const [free, all] = await Promise.all([props.session.freeName('chart'), props.session.chartKinds()])
-  if (!name.value) name.value = free ?? t('Chart')
+  const [free, all] = await Promise.all([props.change ? null : props.session.freeName('chart'), props.session.chartKinds()])
+  if (!name.value && !props.change) name.value = free ?? t('Chart')
   kinds.value = all
-  if (all[0]) chooseKind(all[0].id)
-  await autofillTitles()
+  const first = form.chartKind || all[0]?.id
+  if (first) chooseKind(first)
 })
 onBeforeUnmount(() => {
+  props.session.onStructure.delete(follow)
   preview.stop()
   sized.disconnect()
 })
 
 defineExpose({
-  /** whether the person changed anything: then another panel leaves this one open */
+  /** whether the person changed anything: then another panel, or the panel of another chart, leaves this one open */
   isChanged: () => changed.value,
   focus: () => firstField.value?.focus(),
+  /** another chart was asked for: say why this one stays */
+  stay: () => {
+    stays.value = true
+    firstField.value?.focus()
+  },
 })
 </script>
 
 <template>
-  <aside ref="root" class="chart-panel" :class="{ moving, beside }" role="region" :aria-label="t('Insert chart')" :style="{ '--dx': `${offset.x}px`, '--dy': `${offset.y}px` }" data-testid="chart-panel" @keydown="onKey">
+  <aside ref="root" class="chart-panel" :class="{ moving, beside }" role="region" :aria-label="change ? t('Change chart') : t('Insert chart')" :style="{ '--dx': `${offset.x}px`, '--dy': `${offset.y}px` }" data-testid="chart-panel" @keydown="onKey">
     <header @pointerdown="startMove">
       <svg class="grip" viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.4" /><circle cx="7.5" cy="3" r="1.4" /><circle cx="2.5" cy="8" r="1.4" /><circle cx="7.5" cy="8" r="1.4" /><circle cx="2.5" cy="13" r="1.4" /><circle cx="7.5" cy="13" r="1.4" /></svg>
-      <h2>{{ t('Insert chart') }}</h2>
+      <h2>{{ change ? t('Change chart') : t('Insert chart') }}</h2>
       <button type="button" class="icon" :aria-label="t('Close')" @click="emit('close')">✕</button>
     </header>
 
-    <form class="form" @submit.prevent="submit" @input="changed = true">
+    <form class="form" @submit.prevent="submit" @input="touched = true">
+      <div v-if="stays || deleted || conflict" class="notices">
+        <div v-if="stays" class="said" role="alert">{{ change ? t('Update or cancel this change first.') : t('Insert or cancel this chart first.') }}</div>
+        <div v-if="deleted" class="said" role="alert" data-testid="chart-deleted">{{ t('This chart was deleted.') }}</div>
+        <div v-else-if="conflict" class="said" role="alert" data-testid="chart-conflict">
+          {{ conflictText }}
+          <span class="buttons">
+            <button type="button" class="btn" @click="loadTheirs">{{ t('Load theirs') }}</button>
+            <button type="button" class="btn" @click="keepMine">{{ t('Keep mine') }}</button>
+          </span>
+        </div>
+      </div>
       <div class="body">
-        <div ref="frame" class="preview" role="img" :aria-label="t('Preview of the chart')" data-testid="chart-preview" :data-shows="shown.what">
+        <div ref="frame" class="preview" role="img" :aria-label="previewLabel" data-testid="chart-preview" :data-shows="shown.what">
           <ChartView v-if="'figure' in shown" :session="figures" chart-id="draft" :width="previewWidth" :height="previewHeight" />
           <span v-if="shown.what === 'sample'" class="badge">{{ t('Sample data') }}</span>
         </div>
         <p v-if="shown.what === 'problem'" class="problem" role="alert">{{ shown.text }}</p>
+        <template v-for="problem in problems" :key="problem.text">
+          <p :class="problem.blocks ? 'sr-only' : 'said'" role="status" data-testid="chart-problem">{{ problem.text }}.</p>
+          <p v-if="problem.hint" class="said">{{ problem.hint }}.</p>
+        </template>
 
         <div class="with-button">
           <label class="field grow">
             {{ t('Source') }}
             <select ref="firstField" v-model="chosen" data-testid="chart-source">
-              <option v-if="!form.source" value="" disabled>{{ t('Choose a source') }}</option>
+              <option v-if="!chosen" value="" disabled>{{ t('Choose a source') }}</option>
               <option v-if="cells" value="cells">{{ cellsLabel }}</option>
               <option v-for="c in choices" :key="c.key" :value="c.key">{{ c.label }}</option>
             </select>
@@ -250,8 +418,8 @@ defineExpose({
         <p v-if="onSlide && !choices.length" class="hint" role="alert">{{ t('This workbook has no table or query result yet: select the cells on a sheet first.') }}</p>
         <fieldset class="inline" :disabled="!manyRows || !manyCols">
           <legend>{{ t('Series are in') }}</legend>
-          <label class="radio"><input v-model="form.seriesIn" type="radio" value="columns" >{{ t('Columns') }}</label>
-          <label class="radio"><input v-model="form.seriesIn" type="radio" value="rows" >{{ t('Rows') }}</label>
+          <label class="radio"><input type="radio" name="series-in" value="columns" :checked="form.seriesIn === 'columns'" @change="chooseDirection('columns')" >{{ t('Columns') }}</label>
+          <label class="radio"><input type="radio" name="series-in" value="rows" :checked="form.seriesIn === 'rows'" @change="chooseDirection('rows')" >{{ t('Rows') }}</label>
         </fieldset>
         <label class="check"><input v-model="form.headerRow" type="checkbox" :disabled="!manyRows || isName" >{{ t('First row is a header') }}</label>
 
@@ -263,32 +431,58 @@ defineExpose({
         </fieldset>
 
         <div v-if="kind" class="two sep">
-          <label v-for="(channel, i) in kind.channels" :key="channel.id" class="field">
-            {{ channel.name }}
-            <select disabled><option>{{ automatic(i) }}</option></select>
-          </label>
+          <template v-for="channel in kind.channels" :key="channel.id">
+            <div v-if="channel.many" class="field">
+              <span :id="`chart-${channel.id}`">{{ channel.name }}</span>
+              <button type="button" class="list" :aria-labelledby="`chart-${channel.id} chart-${channel.id}-now`" :aria-expanded="open === channel.id" :data-testid="`chart-channel-${channel.id}`" :disabled="!reading" @click="open = open === channel.id ? '' : channel.id">
+                <span :id="`chart-${channel.id}-now`">{{ manyLabel(channel) }}</span><svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+              </button>
+            </div>
+            <label v-else class="field">
+              {{ channel.name }}
+              <select :value="chosenOne(channel)" :disabled="!reading || (channel.id === SPLIT && noSplit !== '')" :aria-describedby="channel.id === SPLIT && noSplit ? 'chart-no-split' : undefined" :data-testid="`chart-channel-${channel.id}`" @change="chooseOne(channel, ($event.target as HTMLSelectElement).value)">
+                <option value="">{{ channel.id === SPLIT ? t('None') : automaticLabel(channel.id) }}</option>
+                <option v-if="lost(channel)" value="lost" disabled>{{ t('No column') }}</option>
+                <option v-for="column in offered(channel)" :key="column.key" :value="column.key">{{ column.name }}</option>
+              </select>
+            </label>
+            <fieldset v-if="open === channel.id" class="columns" :data-testid="`chart-columns-${channel.id}`">
+              <legend class="sr-only">{{ channel.name }}</legend>
+              <label class="check"><input type="checkbox" :checked="isAutomatic(channel.id)" @change="setAutomatic(channel)" >{{ t('Automatic') }}</label>
+              <label v-for="column in offered(channel)" :key="column.key" class="check">
+                <input :type="split ? 'radio' : 'checkbox'" :name="split ? `chart-one-${channel.id}` : undefined" :checked="isTicked(channel, column.pointer)" @change="tick(channel, column.pointer, ($event.target as HTMLInputElement).checked)" >{{ column.name }}
+              </label>
+              <p v-if="split" class="hint">{{ t('One column only, while the chart is split') }}</p>
+            </fieldset>
+          </template>
         </div>
+        <p v-if="noSplit" id="chart-no-split" class="hint">{{ noSplit }}</p>
+        <p v-if="leftOut" class="hint" data-testid="chart-left-out">{{ t('Not in the chart: {columns}', { columns: leftOut }) }}</p>
+        <p v-if="sameNamed" class="hint" data-testid="chart-same-named">{{ t('Two columns of the result have the same name. Write AS in the query to tell them apart.') }}</p>
         <div v-if="kind" class="two">
-          <label v-for="option in kind.options" :key="option.id" class="check"><input v-model="form.options[option.id]" type="checkbox" >{{ option.name }}</label>
+          <label v-for="option in kind.options" :key="option.id" class="check"><input type="checkbox" :checked="optionOn(option.id)" :data-testid="`chart-option-${option.id}`" @change="form.options[option.id] = ($event.target as HTMLInputElement).checked" >{{ option.name }}</label>
           <label class="check"><input v-model="form.legend" type="checkbox" >{{ t('Legend') }}</label>
         </div>
 
         <label class="field sep">{{ t('Title (optional)') }}<input v-model="form.title" autocomplete="off" maxlength="120" ></label>
         <div v-if="kind" class="two">
-          <label v-for="axis in kind.axes" :key="axis.id" class="field">{{ t('{axis} (optional)', { axis: axis.name }) }}<input v-model="form.axisTitles[axis.id]" autocomplete="off" maxlength="120" ></label>
+          <div v-for="axis in kind.axes" :key="axis.id" class="field">
+            <label class="check"><input type="checkbox" :checked="!form.untitled[axis.id]" @change="form.untitled[axis.id] = !($event.target as HTMLInputElement).checked" >{{ t('{axis} title', { axis: axis.name }) }}</label>
+            <input v-model="form.axisTitles[axis.id]" autocomplete="off" maxlength="120" :aria-label="t('{axis} title', { axis: axis.name })" :disabled="form.untitled[axis.id]" :placeholder="form.untitled[axis.id] ? '' : reading?.axis_titles[axis.id]" :data-testid="`chart-title-${axis.id}`" >
+          </div>
         </div>
 
-        <fieldset class="show-as sep">
+        <fieldset v-if="!change" class="show-as sep">
           <legend>{{ t('Show as') }}</legend>
           <label class="radio"><input v-model="placement" type="radio" value="slide" >{{ t('A slide') }}</label>
           <label v-if="onSlide" class="radio"><input v-model="placement" type="radio" value="on_slide" >{{ t('On this slide') }}</label>
           <label v-else class="radio"><input v-model="placement" type="radio" value="sheet" >{{ t('A floating object on the sheet') }}</label>
         </fieldset>
-        <label class="field">{{ t('Name of the chart') }}<input v-model="name" autocomplete="off" maxlength="60" ></label>
+        <label class="field" :class="{ sep: change }">{{ t('Name of the chart') }}<input v-model="name" autocomplete="off" maxlength="60" ></label>
       </div>
       <footer>
         <button class="btn" type="button" @click="emit('close')">{{ t('Cancel') }}</button>
-        <button class="btn primary" type="submit" :disabled="!canInsert">{{ busy ? t('Inserting…') : t('Insert') }}</button>
+        <button class="btn primary" type="submit" :disabled="!can">{{ change ? (busy ? t('Updating…') : t('Update')) : busy ? t('Inserting…') : t('Insert') }}</button>
       </footer>
     </form>
   </aside>
@@ -360,6 +554,11 @@ header h2 {
   flex: 1;
   min-height: 0;
 }
+.notices {
+  display: grid;
+  gap: 10px;
+  padding: 12px 17px 0;
+}
 .body {
   flex: 1;
   min-height: 0;
@@ -397,6 +596,53 @@ header h2 {
 }
 .problem {
   font-weight: 500;
+}
+.said {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--apricot);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--apricot) 14%, var(--surface));
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.list {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-field);
+  border-radius: 8px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+}
+.list span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list svg {
+  flex: none;
+}
+.field .check input {
+  width: auto;
+}
+.columns {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-field);
+  border-radius: 8px;
 }
 .with-button {
   display: flex;
