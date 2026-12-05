@@ -79,6 +79,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.list-outdent': { chord: { key: 'Tab', shift: true }, owner: 'view' },
   'format.list-start': { chord: { key: 'n', code: 'KeyN', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.look': { chord: { key: 'h', code: 'KeyH', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.make-placeholder': { chord: { key: '6', code: 'Digit6', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.new-layout': { chord: { key: '5', code: 'Digit5', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.number-headings': { chord: { key: 'b', code: 'KeyB', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.numbered-list': { chord: { key: '7', code: 'Digit7', ctrl: true, shift: true }, owner: 'page' },
