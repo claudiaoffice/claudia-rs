@@ -1057,3 +1057,43 @@ describe('editing a layout (E10.27, D1545-D1547)', () => {
     expect(state.activeSlide).toBe('l1')
   })
 })
+
+describe('New layout… (E10.27)', () => {
+  const LAYOUTS = [
+    { id: 'basic', name: 'Basic', purpose: '', origin: 'builtin', hidden: false, slides: 1 },
+    { id: 'l1', name: 'Two lists', purpose: '', origin: 'document', hidden: false, slides: 0 },
+  ]
+  async function deck() {
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    let layouts = [...LAYOUTS]
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:0', slide, layout: 'basic', under: [], objects: [text('t1')] })
+    link.handlers.layouts = () => layouts
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, ...layouts.find((l) => l.id === layout), objects: [] })
+    link.handlers.new_layout = (p: any) => {
+      layouts = [...layouts, { id: 'l2', name: p.name, purpose: p.purpose, origin: 'document', hidden: false, slides: 0 }]
+      return { layout: 'l2', revision: 'main:1' }
+    }
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    return { link, session, state: session.state }
+  }
+
+  it('copies the layout of the slide shown and opens the copy; the slide still follows its own', async () => {
+    const { link, session, state } = await deck()
+    expect(await session.newLayout('My basic', 'Plain slides')).toBe(true)
+    expect(link.last('new_layout')).toMatchObject({ copy_of: 'basic', name: 'My basic', purpose: 'Plain slides' })
+    expect(state.editing).toEqual({ layout: 'l2', from: 's1' })
+    expect(state.layoutOf.s1).toBe('basic')
+  })
+
+  it('copies the layout being edited, and refuses a name that is taken without asking', async () => {
+    const { link, session } = await deck()
+    await session.editLayout('l1')
+    const asked = link.count('new_layout')
+    expect(await session.newLayout('two LISTS', '')).toBe(false)
+    expect(link.count('new_layout')).toBe(asked)
+    await session.newLayout('Two lists with picture', '')
+    expect(link.last('new_layout')).toMatchObject({ copy_of: 'l1' })
+  })
+})

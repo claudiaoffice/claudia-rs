@@ -79,6 +79,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.list-outdent': { chord: { key: 'Tab', shift: true }, owner: 'view' },
   'format.list-start': { chord: { key: 'n', code: 'KeyN', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.look': { chord: { key: 'h', code: 'KeyH', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.new-layout': { chord: { key: '5', code: 'Digit5', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.number-headings': { chord: { key: 'b', code: 'KeyB', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.numbered-list': { chord: { key: '7', code: 'Digit7', ctrl: true, shift: true }, owner: 'page' },
   'format.objects-here': { chord: { key: '4', code: 'Digit4', ctrl: true, shift: true, alt: true }, owner: 'page' },
@@ -620,7 +621,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.group', label: 'Group', fits: 'role: editor or owner · selection: two or more objects', kind: 'page' },
           { id: 'format.ungroup', label: 'Ungroup', fits: 'role: editor or owner · selection: an object group', kind: 'page' },
           { label: 'Template', items: [{ id: 'format.change-theme', label: 'Change Theme…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.change-template', label: 'Change Template…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.save-as-template', label: 'Save as Template…', fits: 'role: anyone', kind: 'page' }] },
-          { label: 'Layout', items: [{ id: 'format.edit-layout', label: 'Edit This Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.make-placeholder', label: 'Make Placeholder', fits: 'role: editor or owner · selection: a free text box or picture of a layout', kind: 'page' }] },
+          { label: 'Layout', items: [{ id: 'format.edit-layout', label: 'Edit This Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.new-layout', label: 'New Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.make-placeholder', label: 'Make Placeholder', fits: 'role: editor or owner · selection: a free text box or picture of a layout', kind: 'page' }] },
         ],
       ] },
       { id: 'view', label: 'View', sections: [

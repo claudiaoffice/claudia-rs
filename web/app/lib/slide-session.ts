@@ -18,7 +18,7 @@ import type { ContentsEntry } from './contents'
 import type { ReferenceTarget, RefField, Show, Shown } from './references'
 import { SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
 import { drawnObjects } from './groups'
-import { canBePlaceholder, freePurpose, isBuiltIn, purposeOf, purposeRefused, type LayoutInfo, type PlaceholderKind } from './layout-editor'
+import { canBePlaceholder, freePurpose, isBuiltIn, nameRefused, purposeOf, purposeRefused, type LayoutInfo, type PlaceholderKind } from './layout-editor'
 
 // `ImageAsset`/`ImageImport` moved to `./images` (shared with computes' `session.ts`, E6.17); re-exported here
 // so existing imports of them from this module keep working.
@@ -276,6 +276,26 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     s.activeSlide = id
     await this.lockObjects([]) // the others see me on the layout (D1547)
     return 'editing'
+  }
+
+  /** The layout New layout… copies: `chosen` (a built-in one chosen in the strip), else the one being edited, else the
+   *  one the slide shown follows. */
+  layoutToCopy(chosen?: string): LayoutInfo | undefined {
+    const s = this.state
+    const id = chosen ?? s.editing?.layout ?? s.layoutOf[s.activeSlide]
+    return s.layouts.find((l) => l.id === id)
+  }
+
+  /** New layout…: a copy of `layoutToCopy` named `name`, for `purpose`, opened in the editor; no slide follows it (the
+   *  slide shown keeps its own). A name another layout has is refused here, unasked (the dialog says why). */
+  async newLayout(name: string, purpose: string, chosen?: string): Promise<boolean> {
+    const s = this.state
+    const from = this.layoutToCopy(chosen)
+    if (!from || nameRefused(name, s.layouts)) return false
+    const done = await this.write('new_layout', { copy_of: from.id, name: name.trim(), purpose: purpose.trim() })
+    if (done === false) return false
+    s.layouts = await this.need().request<LayoutInfo[]>('layouts')
+    return (await this.editLayout(done.layout as string)) === 'editing'
   }
 
   /** Done: back to the slide the editor was opened from (or the first, if it went). */

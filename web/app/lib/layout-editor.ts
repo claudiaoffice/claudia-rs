@@ -35,9 +35,10 @@ export const editingSaid = (layout: LayoutInfo): string => t('Editing layout “
 
 /** The band's second words: how many slides follow the layout, who else is here, and that changes reach them all. */
 export function followersSaid(layout: LayoutInfo, others: number): string {
-  const slides = layout.slides === 1 ? t('1 slide follows it') : t('{n} slides follow it', { n: layout.slides })
   const here = others === 0 ? '' : others === 1 ? t('1 other here') : t('{n} others here', { n: others })
-  const changes = layout.slides === 0 ? t('No slide follows it yet.') : layout.slides === 1 ? t('Changes apply to it.') : t('Changes apply to all of them.')
+  if (layout.slides === 0) return [t('No slide follows it yet'), here].filter(Boolean).join(' · ') + '.'
+  const slides = layout.slides === 1 ? t('1 slide follows it') : t('{n} slides follow it', { n: layout.slides })
+  const changes = layout.slides === 1 ? t('Changes apply to it.') : t('Changes apply to all of them.')
   return [slides, here].filter(Boolean).join(' · ') + '. ' + changes
 }
 
@@ -90,3 +91,15 @@ export function markedSaid(o: SlideObject): string {
   const words = o.paragraph?.text ?? ''
   return words ? t('“{words}” is its hint now.', { words }) : t('It is a placeholder now.')
 }
+
+/** Why a new layout cannot have this name, or `null`: none, or one another layout has, whatever the case (the
+ * server's own rule and words, `Layouts.check_name`). */
+export function nameRefused(name: string, layouts: readonly LayoutInfo[]): string | null {
+  const wanted = name.trim()
+  if (!wanted) return t('A layout needs a name')
+  const folded = wanted.toLocaleLowerCase()
+  return layouts.some((l) => l.name.toLocaleLowerCase() === folded) ? t('Another layout has the name {name}', { name: wanted }) : null
+}
+
+/** What New layout… says it starts from. */
+export const copySaid = (layout: LayoutInfo): string => t('Starts as a copy of “{name}”: its placeholders and the objects on it.', { name: layout.name })

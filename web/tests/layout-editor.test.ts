@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canBePlaceholder, followersSaid, freePurpose, markedSaid, placeholderLabel, placeholderSaid, purposeRefused, stripLabel, type LayoutInfo } from '~/lib/layout-editor'
+import { canBePlaceholder, copySaid, followersSaid, nameRefused, freePurpose, markedSaid, placeholderLabel, placeholderSaid, purposeRefused, stripLabel, type LayoutInfo } from '~/lib/layout-editor'
 
 const TWO: LayoutInfo = { id: 'l1', name: 'Two lists', purpose: 'Compare two things', origin: 'document', hidden: false, slides: 12 }
 const STYLES: any = { 'body-text': { id: 'body-text', name: 'Body text' }, 'plain-box': { id: 'plain-box', name: 'Plain box' }, 'picture-frame': { id: 'picture-frame', name: 'Picture frame' } }
@@ -11,7 +11,8 @@ describe('the band of the layout editor (E10.27)', () => {
     expect(followersSaid(TWO, 1)).toBe('12 slides follow it · 1 other here. Changes apply to all of them.')
     expect(followersSaid(TWO, 0)).toBe('12 slides follow it. Changes apply to all of them.')
     expect(followersSaid({ ...TWO, slides: 1 }, 2)).toBe('1 slide follows it · 2 others here. Changes apply to it.')
-    expect(followersSaid({ ...TWO, slides: 0 }, 0)).toBe('0 slides follow it. No slide follows it yet.')
+    expect(followersSaid({ ...TWO, slides: 0 }, 0)).toBe('No slide follows it yet.')
+    expect(followersSaid({ ...TWO, slides: 0 }, 1)).toBe('No slide follows it yet · 1 other here.')
   })
   it('names a built-in layout as built in, in words', () => {
     expect(stripLabel({ ...TWO, name: 'Basic', origin: 'builtin' })).toBe('Basic · built in')
@@ -47,5 +48,17 @@ describe('placeholders in words (E10.27, D1542)', () => {
   it('says what Make placeholder did: the words are the hint, a picture was dropped', () => {
     expect(markedSaid(box({ paragraph: { style: 'body-text', text: 'Please quote the source of the claim' } }))).toBe('“Please quote the source of the claim” is its hint now.')
     expect(markedSaid(picture())).toBe('The picture was dropped; its frame stays as the place for a picture.')
+  })
+})
+
+describe('New layout… (E10.27)', () => {
+  const LAYOUTS: LayoutInfo[] = [{ ...TWO, id: 'basic', name: 'Basic', origin: 'builtin' }, TWO]
+  it('refuses a name another layout has, whatever the case, and an empty one, in the server\'s words', () => {
+    expect(nameRefused('two LISTS', LAYOUTS)).toBe('Another layout has the name two LISTS')
+    expect(nameRefused('  ', LAYOUTS)).toBe('A layout needs a name')
+    expect(nameRefused('Two lists with picture', LAYOUTS)).toBeNull()
+  })
+  it('says what the new layout starts as', () => {
+    expect(copySaid(TWO)).toBe('Starts as a copy of “Two lists”: its placeholders and the objects on it.')
   })
 })
