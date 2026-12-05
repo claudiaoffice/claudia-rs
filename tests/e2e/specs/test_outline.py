@@ -194,10 +194,35 @@ def _choose_row(world, words):
     _row(world.ann.page, words).click()
 
 
-@then(parsers.parse('the text shows "{words}" and the caret stands at its start'))
-def _caret_at(world, words):
+SHOWN_AND_CHOSEN = 'the text shows "{words}" with the caret at its start, and "{same}" is still chosen in the outline'
+
+
+@then(parsers.parse(SHOWN_AND_CHOSEN))
+def _shown_and_chosen(world, words, same):
+    page = world.ann.page
+    eventually(lambda: _equal(_row(page, words).get_attribute("aria-current"), "location"), page=page)
+    assert _paragraph(page, words).is_visible()
+    _still_chosen(world, same)
+
+
+@when("I press Enter")
+def _enter(world):
+    world.ann.page.keyboard.press("Enter")
+
+
+@when("I press Alt+Shift+Right")
+def _alt_shift_right(world):
+    world.ann.page.keyboard.press("Alt+Shift+ArrowRight")
+
+
+@then(parsers.parse('"{words}" is a heading of level 2 with the style Heading 2'))
+def _level_two(world, words):
+    eventually(lambda: _equal(dict(_text(world.ann.page)).get(words), "heading-2"), page=world.ann.page)
+
+
+@then(parsers.parse('I am typing at the start of "{words}"'))
+def _typing_at(world, words):
     eventually(lambda: _equal(world.ann.caret(), (words, 0)), page=world.ann.page)
-    assert _paragraph(world.ann.page, words).is_visible()
 
 
 def _drag(page, words: str, to_y: float) -> None:
@@ -284,10 +309,12 @@ def _alt_shift_left(world):
 @then(parsers.parse('"{words}" is still chosen in the outline'))
 def _still_chosen(world, words):
     page = world.ann.page
-    eventually(
-        lambda: _equal(page.evaluate("document.activeElement?.querySelector('.words')?.textContent.trim()"), words),
-        page=page,
+    # the row's words, or the start of whatever has the keyboard instead, so that a failure says where it went
+    focused = (
+        "document.activeElement?.querySelector('.words')?.textContent.trim()"
+        " ?? document.activeElement?.outerHTML.slice(0, 120)"
     )
+    eventually(lambda: _equal(page.evaluate(focused), words), page=page)
 
 
 @when(parsers.parse('I put the caret in the second paragraph under "{words}"'))

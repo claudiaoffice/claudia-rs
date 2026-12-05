@@ -13,7 +13,9 @@ import { remember, rememberedText } from '~/lib/storage'
 import { translate as t } from '~/lib/i18n'
 
 const props = defineProps<{ session: TextSession }>()
-const emit = defineEmits<{ close: []; go: [heading: string]; menu: [at: { heading: string; x: number; y: number }] }>()
+/** `show`: a click — the text shows the heading with the caret at its start, the row keeps the keyboard so that its keys
+ * work at once (the owner, 2026-12-05). `go`: Enter or a double click — into the text, to write. */
+const emit = defineEmits<{ close: []; show: [heading: string]; go: [heading: string]; menu: [at: { heading: string; x: number; y: number }] }>()
 const state = props.session.state
 
 const root = ref<HTMLElement | null>(null)
@@ -118,7 +120,10 @@ function onDrop() {
   const d = drag.value
   stopDrag()
   if (!d) return
-  if (!d.started) return emit('go', d.heading)
+  if (!d.started) {
+    emit('show', d.heading)
+    return focusRow(d.heading)
+  }
   if (d.place !== undefined && d.place !== dropTargets(sections.value, d.heading).here) void move(d.heading, d.place)
 }
 function cancelDrag() {
@@ -259,6 +264,7 @@ onBeforeUnmount(() => {
         :data-heading="row.heading"
         @pointerdown="press($event, row)"
         @contextmenu.prevent="openMenu($event, row)"
+        @dblclick="emit('go', row.heading)"
         @keydown="onRowKey($event, row)"
         @focus="chosen = row.heading"
       >

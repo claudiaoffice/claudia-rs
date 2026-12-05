@@ -668,7 +668,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
-      <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @go="editor?.goTo($event)" @menu="outlineMenu = $event" />
+      <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @show="editor?.showAt($event)" @go="editor?.goTo($event)" @menu="outlineMenu = $event" />
       <ContextMenu v-if="outlineMenu" :x="outlineMenu.x" :y="outlineMenu.y" :items="outlineMenuItems" :label="t('Heading menu')" @close="outlineMenu = null" />
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
       <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="closeStyleMenu" @styles="(styleMenu = null), (dialog = 'styles')" />
