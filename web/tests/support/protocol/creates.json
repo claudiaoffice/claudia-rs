@@ -116,6 +116,7 @@
     "scrapbook_image": {"write": false, "params": [{"name": "image", "type": "str", "required": true}]},
     "scrapbook_jot": {"write": false, "params": [{"name": "text", "type": "str", "required": true}]},
     "scrapbook_make_folder": {"write": false, "params": [{"name": "name", "type": "str", "required": true}]},
+    "scrapbook_mark_shared": {"write": false, "params": [{"name": "note", "type": "str", "required": true}]},
     "scrapbook_pin": {"write": false, "params": [{"name": "note", "type": "str", "required": true}, {"name": "element", "type": "str", "required": true}, {"name": "quote", "type": "str", "required": false}]},
     "scrapbook_remove": {"write": false, "params": [{"name": "note", "type": "str", "required": true}]},
     "scrapbook_remove_folder": {"write": false, "params": [{"name": "folder", "type": "str", "required": true}]},
