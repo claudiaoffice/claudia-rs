@@ -18,6 +18,7 @@ function fake() {
   const session: any = {
     state,
     slideObjects: (slide: string) => state.order[slide].map((id: string) => state.objects[id]),
+    paintedObjects: (slide: string) => [...(slide === 's1' ? [{ id: 'footer', kind: 'text', anchor: { kind: 'slide', holder: 'l1', x: 0, y: 780 } }] : []), ...state.order[slide].map((id: string) => state.objects[id])],
     notesOf: (slide: string) => state.notes[slide] ?? '',
     secondsOf: (slide: string) => state.times[slide] ?? null,
   }
@@ -33,7 +34,7 @@ describe('the deck as it was when the show started (D341)', () => {
       { id: 's1', seconds: null, notes: 'first' },
       { id: 's2', seconds: 90, notes: '' },
     ])
-    expect(deck.objects.s1!.map((o) => o.id)).toEqual(['a'])
+    expect(deck.objects.s1!.map((o) => o.id)).toEqual(['footer', 'a']) // what lies under the slide first (D1546)
     expect(deck.objects.s2).toEqual([])
   })
   it('does not change when the document does', () => {
@@ -43,7 +44,7 @@ describe('the deck as it was when the show started (D341)', () => {
     state.notes.s1 = 'rewritten'
     state.styles['body-text'].id = 'other'
     state.slides.push({ id: 's3', objects: 0 })
-    expect(deck.objects.s1![0]!.anchor.x).toBe(1)
+    expect(deck.objects.s1![1]!.anchor.x).toBe(1)
     expect(showSlides(deck)[0]!.notes).toBe('first')
     expect(deck.styles['body-text']!.id).toBe('body-text')
     expect(deck.slides).toHaveLength(2)
