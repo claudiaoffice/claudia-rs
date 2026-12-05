@@ -42,7 +42,7 @@ export interface Subplot {
   source: ChartSource
   kind: string
   channels: Record<string, (Pointer | null)[]>
-  options: Record<string, boolean | null>
+  options: Record<string, OptionValue>
   axis_titles: Record<string, string | null>
 }
 
@@ -83,7 +83,7 @@ export interface ChartReading {
   left_out: number[]
   axis_titles: Record<string, string>
   /** what each option of the kind is for this chart, an automatic one by its rule */
-  options: Record<string, boolean>
+  options: Record<string, OptionValue>
   problems: { text: string; hint: string; blocks: boolean }[]
 }
 
@@ -93,10 +93,24 @@ export interface ChartKind {
   purpose: string
   name: string
   channels: ChannelInfo[]
-  /** `default` `null`: automatic, by a rule of the kind (D1925) */
-  options: { id: string; name: string; default: boolean | null }[]
+  /** `default` `null`: automatic, by a rule of the kind (D1925), or a number the kind works out (a bin width, D1940) */
+  options: ChartOption[]
   axes: { id: string; name: string }[]
   sample: ChartFigure
+  /** The formats a window sends a picture of such a chart for with an export (D1942) */
+  pictures?: string[]
+}
+
+/** What an option holds: yes or no, a number (`null`: the kind works it out), or the id of one of its choices. */
+export type OptionValue = boolean | number | string | null
+
+/** An option of a kind: yes or no, a number, or one of its `choices` (D1944). */
+export interface ChartOption {
+  id: string
+  name: string
+  default: OptionValue
+  type?: 'yes' | 'number' | 'choice'
+  choices?: { id: string; name: string }[]
 }
 
 /** A chart's Plotly figure (`chart_figure`'s answer): `data` is one trace per series, `layout` the titles,

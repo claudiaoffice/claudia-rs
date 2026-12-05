@@ -87,7 +87,14 @@ function chooseKind(id: string) {
   if (kind.value) Object.assign(form, fitToKind(form, kind.value, before))
 }
 /** An option as the chart has it: an automatic one as its rule says for what is drawn (D1925). */
-const optionOn = (id: string) => form.options[id] ?? reading.value?.options[id] ?? false
+const optionOn = (id: string) => Boolean(form.options[id] ?? reading.value?.options[id] ?? false)
+/** A number option as typed: empty while the kind works it out (a histogram's bin width, D1940). */
+const numberOf = (id: string) => (typeof form.options[id] === 'number' ? form.options[id] : '')
+/** A number typed into an option: a positive one, else automatic again. */
+function setNumber(id: string, text: string) {
+  const number = Number(text)
+  form.options[id] = text.trim() !== '' && Number.isFinite(number) && number > 0 ? number : null
+}
 
 // --------------------------------------------------------------------------------------------------------- the source
 const cells = ref<Extract<PanelSource, { kind: 'cells' }> | null>(form.source?.kind === 'cells' ? form.source : null)
@@ -460,7 +467,11 @@ defineExpose({
         <p v-if="leftOut" class="hint" data-testid="chart-left-out">{{ t('Not in the chart: {columns}', { columns: leftOut }) }}</p>
         <p v-if="sameNamed" class="hint" data-testid="chart-same-named">{{ t('Two columns of the result have the same name. Write AS in the query to tell them apart.') }}</p>
         <div v-if="kind" class="two">
-          <label v-for="option in kind.options" :key="option.id" class="check"><input type="checkbox" :checked="optionOn(option.id)" :data-testid="`chart-option-${option.id}`" @change="form.options[option.id] = ($event.target as HTMLInputElement).checked" >{{ option.name }}</label>
+          <template v-for="option in kind.options" :key="option.id">
+            <label v-if="option.type === 'number'" class="field">{{ option.name }}<input type="number" min="0" step="any" :placeholder="t('Automatic')" :value="numberOf(option.id)" :data-testid="`chart-option-${option.id}`" @change="setNumber(option.id, ($event.target as HTMLInputElement).value)" ></label>
+            <label v-else-if="option.type === 'choice'" class="field">{{ option.name }}<select :value="form.options[option.id] ?? option.default" :data-testid="`chart-option-${option.id}`" @change="form.options[option.id] = ($event.target as HTMLSelectElement).value"><option v-for="choice in option.choices" :key="choice.id" :value="choice.id">{{ choice.name }}</option></select></label>
+            <label v-else class="check"><input type="checkbox" :checked="optionOn(option.id)" :data-testid="`chart-option-${option.id}`" @change="form.options[option.id] = ($event.target as HTMLInputElement).checked" >{{ option.name }}</label>
+          </template>
           <label class="check"><input v-model="form.legend" type="checkbox" >{{ t('Legend') }}</label>
         </div>
 
