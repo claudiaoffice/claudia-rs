@@ -114,5 +114,6 @@ describe('what the Export dialog says a file does not hold', () => {
     expect(hint('unseen')).toMatch(/could not be drawn for the file/)
     expect(hint('bins')).toMatch(/holds its own numbers/)
     expect(hint('shown-as')).toMatch(/written as counts/)
+    expect(hint('newer')).toMatch(/LibreOffice draws them as lines/)
   })
 })

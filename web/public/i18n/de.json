@@ -601,6 +601,7 @@
   "Everything that has “{name}” gets the style you choose instead, and looks like it. What is based on “{name}” is based on that style too, and loses what “{name}” said.": "Alles, was „{name}“ hat, bekommt stattdessen das gewählte Format und sieht aus wie dieses. Was auf „{name}“ aufbaut, baut dann auf diesem Format auf und verliert, was „{name}“ festgelegt hat.",
   "Everything that has “{name}” keeps looking exactly as it does now, but is built on the style you choose: it follows that style from now on, except where “{name}” differed. What had “{name}” itself moves to a new style, “{name} (kept)”, that waits for a name.": "Alles, was „{name}“ hat, sieht weiterhin genau so aus wie jetzt, baut aber auf dem gewählten Format auf: Es folgt ab jetzt diesem Format, außer wo „{name}“ abwich. Was „{name}“ selbst hatte, wandert in ein neues Format „{name} (kept)“, das auf einen Namen wartet.",
   "Everything that was imported": "Alles, was importiert wurde",
+  "Excel draws a histogram and a box chart of this file as they are; LibreOffice draws them as lines.": "Excel zeichnet ein Histogramm und ein Boxdiagramm dieser Datei, wie sie sind; LibreOffice zeichnet sie als Linien.",
   "Excel has no formula for this: the file holds the current value.": "Excel hat dafür keine Formel: Die Datei enthält den aktuellen Wert.",
   "Excel workbook (.xlsx)": "Excel-Arbeitsmappe (.xlsx)",
   "Excel, OpenDocument or Claudia tables, or drop one anywhere on this page.": "Excel-, OpenDocument- oder Claudia-Tabellen, oder eine Datei irgendwo auf diese Seite ziehen.",
