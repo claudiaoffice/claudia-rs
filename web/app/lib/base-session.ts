@@ -48,6 +48,13 @@ export interface ExportedFile {
 }
 
 /** File ▸ Export… ▸ Claudia, unencrypted (D1270): the zip, base64, and the parts it holds. */
+/** A person's private notes as one page to keep (D1922). */
+export interface PrivateNotesFile {
+  filename: string
+  content_type: string
+  data: string
+}
+
 export interface UnprotectedFile {
   format: 'claudia-unencrypted'
   filename: string
@@ -1733,6 +1740,12 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
 
   async leave(password: string): Promise<boolean> {
     return this.asked('leave', { password })
+  }
+
+  /** Your private notes as one HTML page to keep (D1922), `data` base64; `false` after saying why not. Owners and
+   * editors only. It is not an export of the document, and the server does not record it. */
+  async exportPrivateNotes(): Promise<PrivateNotesFile | false> {
+    return (await this.attempt('scrapbook_export')) as PrivateNotesFile | false
   }
 
   /** Owners: ask `name` (who must already be an editor) to become the owner instead, confirming it with your own

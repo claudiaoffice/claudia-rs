@@ -111,6 +111,7 @@
     "scrapbook": {"write": false, "params": []},
     "scrapbook_add_image": {"write": false, "params": [{"name": "image", "type": "image", "required": true}, {"name": "text", "type": "str", "required": false}]},
     "scrapbook_edit": {"write": false, "params": [{"name": "note", "type": "str", "required": true}, {"name": "text", "type": "str", "required": true}]},
+    "scrapbook_export": {"write": false, "params": []},
     "scrapbook_file": {"write": false, "params": [{"name": "note", "type": "str", "required": true}, {"name": "folder", "type": "str", "required": false}]},
     "scrapbook_image": {"write": false, "params": [{"name": "image", "type": "str", "required": true}]},
     "scrapbook_jot": {"write": false, "params": [{"name": "text", "type": "str", "required": true}]},
