@@ -114,6 +114,7 @@ class Printed:
     words: list[tuple[str, float]]  # the words and the height of their line on the page, page after page
     drawn: list[tuple[float, float, float, float]]  # x, y, width and height of each, page after page
     images: list[tuple[float, float, float, float]] = field(default_factory=list)  # each picture drawn, its box
+    drawings: int = 0  # the objects drawn as outlines cut to their frame (a container's drawing), page after page
 
     def where(self, word: str) -> list[float]:
         return [y for words, y in self.words if words == word]
@@ -138,13 +139,17 @@ def print_preview(person: Person) -> Printed:
                  drawn: [...svg.querySelectorAll('path')].map(p => { const b = p.getBBox()
                           return [b.x, b.y, b.width, b.height] }),
                  images: [...svg.querySelectorAll('image')].map(p => { const b = p.getBBox()
-                          return [b.x, b.y, b.width, b.height] }) }))""",
+                          return [b.x, b.y, b.width, b.height] }),
+                 drawings: [...svg.querySelectorAll('g[clip-path]')]
+                          .filter(g => g.querySelector('path') && !g.querySelector('image')
+                                       && !g.parentElement.closest('g[clip-path]')).length }))""",
         ),
     )
     return Printed(
         [tuple(w) for one in pages for w in one["words"]],
         [tuple(d) for one in pages for d in one["drawn"]],
         [tuple(d) for one in pages for d in one["images"]],
+        sum(one["drawings"] for one in pages),
     )
 
 
@@ -266,6 +271,14 @@ class Floating:
 
     def count(self, person: Person) -> int:
         return self.locator(person).count()
+
+    def from_file(self) -> Floating:
+        """The kind it is when a downloaded file is opened again: itself, as a rule."""
+        return self
+
+    def as_in_file(self, left: list[str]) -> list[str]:
+        """What of it (``contents``, as I left it) a downloaded file opened again shows."""
+        return left
 
     def insert(self, person: Person) -> None:
         before = self.count(person)
@@ -457,15 +470,45 @@ class Picture(Placed):
 
 
 class Container(Placed):
-    """A LaTeX container (its scenarios skip where the server has no LaTeX); working in it is changing its source."""
+    """A LaTeX container (its scenarios skip where the server has no LaTeX); working in it is changing its source.
+
+    It is inserted with a formula, as a person makes one, so that it is drawn: what an empty container does (nothing to
+    draw, print or export) is the "LaTeX container" row of the scenarios at the end of the text (UX-107, the owner,
+    2026-12-05)."""
 
     MODEL = "container"
     ADDED = "Add container"
     KIND = "Container"
+    FIRST = r"x^2"
     SOURCE = r"x^2 + 1"
 
     def make(self, person: Person) -> None:
         insert_container(person)
+        self.locator(person).first.dblclick()
+        self.write(person, self.FIRST)
+        person.page.keyboard.press("Escape")
+        eventually(lambda: equal(self.drawn_or_why(person) is not None, True), seconds=30)
+        if why := self.drawn_or_why(person):
+            pytest.skip(f"this server cannot draw a LaTeX container: {why}")
+
+    def on_paper(self, printed: Printed) -> int:
+        """A drawing is printed as its outlines, cut to the container's frame."""
+        return printed.drawings
+
+    def from_file(self) -> Floating:
+        """An odt or a docx has no LaTeX: a container is saved as the picture last drawn from it (D464)."""
+        return Picture()
+
+    def as_in_file(self, left: list[str]) -> list[str]:
+        """That picture stands where the container stood and is as large; it is a picture of its own (D464)."""
+        return left[:2]
+
+    def drawn_or_why(self, person: Person) -> str | None:
+        """``""`` once it is drawn, the server's words when it could not be, ``None`` while it is being drawn."""
+        face = self.locator(person).first.locator("[data-testid=container-face]")
+        if face.locator("img").count():
+            return ""
+        return face.inner_text().strip() if "failed" in (face.get_attribute("class") or "") else None
 
     def write(self, person: Person, source: str) -> None:
         """In its open editor: the source replaced, and Ctrl+Enter draws it."""

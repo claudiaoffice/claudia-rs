@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import pytest
-from conftest import Person, eventually, steady
+from conftest import Person, _web_server, eventually, steady
 from objects_shared import *  # noqa: F403 - the shared steps are fixtures, which pytest finds in this module
 from objects_shared import (
     MORE_WORDS,
@@ -41,7 +41,7 @@ from objects_shared import (
     wait_for_entries,
 )
 from pytest_bdd import given, parsers, scenarios, then, when
-from things import OBJECTS, insert_picture, insert_text_box
+from things import OBJECTS, insert_picture, insert_text_box, latin_modern
 
 scenarios("../../../claudiaoffice-log/specs/invariants/objects-in-composes.feature")
 
@@ -201,6 +201,12 @@ class Table:
         return len({round(item[1], 1) for item in lines if item[3] == heaviest})
 
 
+@pytest.fixture(scope="module")
+def stack(tmp_path_factory):
+    """The server of composes, given Latin Modern when this computer's TeX has it, so that a container can be drawn."""
+    yield from _web_server("--model", "claudia_composes:TextModel", *latin_modern(tmp_path_factory.mktemp("lm")))
+
+
 KINDS = {"table": Table(), "text box": TextBox(), "shape": Shape(), "picture": Picture(), "container": Container()}
 #: the kinds of this file only: a composes step with this group does not match another pilot kind, which then skips
 KIND = "(?P<kind>" + "|".join(KINDS) + ")"
@@ -293,7 +299,15 @@ def _only_there(world, scene, kind):
 @when(parsers.parse('I type "{words}" at the end of "{paragraph}"'))
 def _type_at_end(world, words, paragraph):
     page = world.ann.page
-    page.click(f'{PARAGRAPHS}:has-text("{paragraph}")')
+    # a click on its last word, not on its middle: an object that hangs from it may lie over the middle of its box
+    end = page.locator(f'{PARAGRAPHS}:has-text("{paragraph}")').evaluate(
+        """p => { const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let last = null
+             for (let n; (n = w.nextNode()); )
+               if (n.textContent.trim() && !n.parentElement.closest('[data-skip]')) last = n
+             const r = document.createRange(); r.selectNodeContents(last); const b = [...r.getClientRects()].pop()
+             return { x: b.right - 2, y: b.top + b.height / 2 } }"""
+    )
+    page.mouse.click(end["x"], end["y"])
     page.keyboard.press("End")
     page.keyboard.type(words)
     eventually(lambda: equal(paragraph + words in paragraphs(world.ann), True))
@@ -437,8 +451,11 @@ def _download_and_open(world, scene, format, tmp_path):  # noqa: A002 - the word
 @then(parsers.re(rf'the new document has the {KIND} once, between "{TOP}" and "{BOTTOM}", with what I put in it$'))
 def _copy_has_it(scene, kind, top, bottom):
     made = kind_of(kind)
-    shown_once_between(scene.copy, made, top, bottom)
-    eventually(lambda: equal(made.contents(scene.copy), scene.left))
+    back = made.from_file() if isinstance(made, Floating) else made
+    shown_once_between(scene.copy, back, top, bottom)
+    left = made.as_in_file(scene.left) if isinstance(made, Floating) else scene.left
+    cut = len(left) if back is not made else None  # another kind shows more than what it kept of this one
+    eventually(lambda: equal(back.contents(scene.copy)[:cut], left))
 
 
 # ================================================================================================= the end of the text
