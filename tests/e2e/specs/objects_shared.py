@@ -426,6 +426,7 @@ class Placed(Floating):
         self.changes(person, lambda: drag_by(person, corner, 30, 15))
         moved = self.place(person)
         assert moved[0] > x and moved[2] > w, f"it was not moved and made larger: {(x, y, w, h)} then {moved}"
+        assert moved[1] == y, f"a drag to the side moved it up or down (UX-128): {(x, y, w, h)} then {moved}"
         return ()
 
     def work_in(self, person: Person) -> list[str]:

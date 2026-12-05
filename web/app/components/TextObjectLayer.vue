@@ -37,10 +37,12 @@ const props = defineProps<{
   /** The layer under the words, for the objects that lie behind them; absent: the one over the words. */
   behind?: boolean
   tick: number
-  /** Where, on the screen, the character at a place of the text is (`TextEditor.vue`'s `spotOf`). */
-  spotOf: (place: Place) => Spot | null
-  /** The place of the text nearest a point of the screen (`TextEditor.vue`'s `placeAt`): where a dropped object hangs. */
-  placeAt: (x: number, y: number) => Place | null
+  /** Where, on the screen, the character at a place of the text is (`TextEditor.vue`'s `spotOf`); with `moved`, where
+   * that object would hang from it, measured without its own room in the lines. */
+  spotOf: (place: Place, moved?: string) => Spot | null
+  /** The place of the text nearest a point of the screen (`TextEditor.vue`'s `placeAt`): where a dropped object hangs;
+   * with `moved`, read without that object's own room in the lines. */
+  placeAt: (x: number, y: number, moved?: string) => Place | null
   /** A turn being tried from Rotate By…, drawn but not sent until Done. */
   turning?: { id: string; turn: number } | null
 }>()
@@ -148,8 +150,9 @@ const interaction = useObjectInteraction({
     let dropped: { place: Place; spot: Spot } | null = null
     if (change.kind === 'move') {
       // the object hangs from the place nearest where its top left corner was dropped (a point inside it, not on its edge)
-      const at = props.placeAt(g.layer.left + change.x + 1, g.layer.top + change.y + 1)
-      const spot = at && (at.paragraph !== g.place.paragraph || at.offset !== g.place.offset) ? props.spotOf(at) : null
+      // both read as the lines will be once it hangs there: without its own room (UX-128)
+      const at = props.placeAt(g.layer.left + change.x + 1, g.layer.top + change.y + 1, o.id)
+      const spot = at && (at.paragraph !== g.place.paragraph || at.offset !== g.place.offset) ? props.spotOf(at, o.id) : null
       if (at && spot) dropped = { place: at, spot }
     }
     for (const step of stepsFor(change, { layer: g.layer, start: g.frame, current: { place: g.place, spot: g.spot }, dropped })) {
@@ -190,8 +193,8 @@ const mark = computed(() => {
   const gesture = interaction.gesture.value
   const dragging = gesture?.subject.id === id && gesture.grab === 'move' && (frame.x !== g.frame.x || frame.y !== g.frame.y)
   // the place a drop would take: the character nearest the top left corner, as `commit` works it out (D1023)
-  const at = dragging ? props.placeAt(g.layer.left + frame.x + 1, g.layer.top + frame.y + 1) : g.place
-  const spot = at && (dragging ? props.spotOf(at) : g.spot)
+  const at = dragging ? props.placeAt(g.layer.left + frame.x + 1, g.layer.top + frame.y + 1, id) : g.place
+  const spot = at && (dragging ? props.spotOf(at, id) : g.spot)
   if (!at || !spot) return null
   const onLayer = (s: Spot) => ({ left: s.left - g.layer.left, top: s.top - g.layer.top })
   return {
