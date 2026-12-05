@@ -68,6 +68,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.bulleted-list': { chord: { key: '8', code: 'Digit8', ctrl: true, shift: true }, owner: 'page' },
   'format.change-template': { chord: { key: 'v', code: 'KeyV', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.change-theme': { chord: { key: 'u', code: 'KeyU', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.choose-layout': { chord: { key: '7', code: 'Digit7', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.clear-cell-style': { chord: { key: 'k', code: 'KeyK', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.colours': { chord: { key: 'k', code: 'KeyK', ctrl: true, alt: true }, owner: 'page' },
   'format.describe': { chord: { key: 'd', code: 'KeyD', ctrl: true, alt: true }, owner: 'page', mac: { key: 'n', code: 'KeyN', ctrl: true, control: true } },
@@ -630,7 +631,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.group', label: 'Group', fits: 'role: editor or owner · selection: two or more objects', kind: 'page' },
           { id: 'format.ungroup', label: 'Ungroup', fits: 'role: editor or owner · selection: an object group', kind: 'page' },
           { label: 'Template', items: [{ id: 'format.change-theme', label: 'Change Theme…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.change-template', label: 'Change Template…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.save-as-template', label: 'Save as Template…', fits: 'role: anyone', kind: 'page' }] },
-          { label: 'Layout', items: [{ id: 'format.edit-layout', label: 'Edit This Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.new-layout', label: 'New Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.make-placeholder', label: 'Make Placeholder', fits: 'role: editor or owner · selection: a free text box or picture of a layout', kind: 'page' }] },
+          { label: 'Layout', items: [{ id: 'format.choose-layout', label: 'Choose Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.edit-layout', label: 'Edit This Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.new-layout', label: 'New Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.make-placeholder', label: 'Make Placeholder', fits: 'role: editor or owner · selection: a free text box or picture of a layout', kind: 'page' }] },
         ],
       ] },
       { id: 'view', label: 'View', sections: [

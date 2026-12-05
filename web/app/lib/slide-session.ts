@@ -298,6 +298,16 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return (await this.editLayout(done.layout as string)) === 'editing'
   }
 
+  // ------------------------------------------------------------------------------ the layout chip (E10.5)
+  /** Put the slide shown on `layout`: its boxes follow the placeholders with the same purpose, it gets an empty box in
+   *  each placeholder it has nothing in, and an empty box the new layout has no place for goes (one step). Not while
+   *  a layout is open in the editor, and not for a layout the presentation does not have. */
+  async chooseLayout(layout: string): Promise<boolean> {
+    const s = this.state
+    if (s.editing || !s.activeSlide || !s.layouts.some((l) => l.id === layout)) return false
+    return this.changed('set_slide_layout', { slide: s.activeSlide, layout })
+  }
+
   /** Done: back to the slide the editor was opened from (or the first, if it went). */
   async leaveLayout(): Promise<void> {
     const s = this.state

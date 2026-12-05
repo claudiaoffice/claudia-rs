@@ -1097,3 +1097,35 @@ describe('New layout… (E10.27)', () => {
     expect(link.last('new_layout')).toMatchObject({ copy_of: 'l1' })
   })
 })
+
+describe('choosing a layout for a slide (E10.5)', () => {
+  const LAYOUTS = [
+    { id: 'basic', name: 'Basic', purpose: '', origin: 'builtin', hidden: false, slides: 1 },
+    { id: 'l1', name: 'Two lists', purpose: '', origin: 'document', hidden: false, slides: 0 },
+  ]
+  async function deck() {
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:0', slide, layout: 'basic', under: [], objects: [text('t1')] })
+    link.handlers.layouts = () => LAYOUTS
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, objects: [] })
+    link.handlers.set_slide_layout = () => ({ revision: 'main:1' })
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    return { link, session, state: session.state }
+  }
+
+  it('asks the server to put the slide shown on the layout chosen', async () => {
+    const { link, session } = await deck()
+    expect(await session.chooseLayout('l1')).toBe(true)
+    expect(link.last('set_slide_layout')).toMatchObject({ slide: 's1', layout: 'l1' })
+  })
+
+  it('asks nothing for a layout the presentation does not have, nor while a layout is being edited', async () => {
+    const { link, session } = await deck()
+    expect(await session.chooseLayout('nope')).toBe(false)
+    await session.editLayout('l1')
+    expect(await session.chooseLayout('basic')).toBe(false)
+    expect(link.count('set_slide_layout')).toBe(0)
+  })
+})

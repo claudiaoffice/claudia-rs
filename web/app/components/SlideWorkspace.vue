@@ -38,6 +38,7 @@ import LayoutBand from './LayoutBand.vue'
 import LayoutPanel from './LayoutPanel.vue'
 import NewLayoutDialog from './NewLayoutDialog.vue'
 import BuiltInLayoutDialog from './BuiltInLayoutDialog.vue'
+import LayoutPicker from './LayoutPicker.vue'
 import { canBePlaceholder, markedSaid, stripLabel } from '~/lib/layout-editor'
 import { slideSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
@@ -265,6 +266,8 @@ function layoutMade() {
   builtIn.value = null
   canvas.value?.focus()
 }
+/** The layout chip (E10.5): Format ▸ Layout ▸ Choose Layout… opens its list. */
+const layoutPicker = ref<InstanceType<typeof LayoutPicker> | null>(null)
 async function closeLayout() {
   await session.leaveLayout()
   canvas.value?.focus()
@@ -445,6 +448,7 @@ const handlers = computed<Handlers>(() => ({
   // Format ▸ Layout (E10.27): an older server lists no layouts
   'format.edit-layout': { run: () => void openLayout(), notNow: () => (state.layouts.length ? null : t('This server cannot edit layouts.')) },
   'format.make-placeholder': { run: () => void makePlaceholder() },
+  'format.choose-layout': { run: () => void layoutPicker.value?.open(), notNow: () => (!state.layouts.length ? t('This server cannot edit layouts.') : state.editing ? t('Close the layout first.') : null) },
   'format.new-layout': { run: () => newLayout(), notNow: () => (state.layouts.length ? null : t('This server cannot edit layouts.')) },
 }))
 
@@ -514,6 +518,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
              style's look (UX-14), so without this a named style could be applied only from Format ▸ Apply style. -->
         <StylePicker :host="styleHost" :hint="hintOf('format.look')" @look="canvas?.openStyleMenu()" @styled="canvas?.focus()" />
         <StylePicker v-if="selectedKind === 'shape'" :host="labelHost" :caption="t('Label')" testid="label-picker" @look="canvas?.openStyleMenu()" @styled="canvas?.focus()" />
+        <LayoutPicker ref="layoutPicker" :session="session" :readonly="readonly" :hint="hintOf('format.edit-layout')" @edit="openLayout()" @chosen="canvas?.focus()" />
       </InsertBar>
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
