@@ -251,7 +251,8 @@ const many = computed(() => kind.value?.channels.find((c) => c.many) ?? null)
 /** Why "Split by" cannot be chosen: it needs exactly one column of values. */
 const noSplit = computed(() => {
   const channel = many.value
-  if (!channel || split.value || !reading.value || reading.value.channels[channel.id]?.length === 1) return ''
+  const splits = kind.value?.channels.some((c) => c.id === SPLIT) ?? false // (a pie and a heatmap are not split, D1944)
+  if (!channel || !splits || split.value || !reading.value || reading.value.channels[channel.id]?.length === 1) return ''
   return t('Splitting needs one column for {channel}', { channel: channel.name })
 })
 const leftOut = computed(() => (reading.value?.left_out ?? []).map((i) => columns.value[i]!.name).join(', '))

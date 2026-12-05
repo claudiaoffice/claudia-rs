@@ -16,9 +16,9 @@ import pytest
 from chart_world import (
     PREVIEW,
     ask,
+    channel_reads,
     choose,
     choose_only,
-    columns_of,
     first_sheet,
     name_called,
     open_on_table,
@@ -146,12 +146,23 @@ def _open_on_kind(world: World, name: str, kind: str) -> None:
 
 @when(parsers.parse("I add {column} to Value"))
 def _add(world: World, column: str) -> None:
-    columns_of(world.ann, "Value").get_by_label(column, exact=True).check()
+    """The column the channel reads now (automatic: "Automatic (Sales)"), and ``column`` as well."""
+    now = channel_reads(world.ann, "Value")
+    shown = re.fullmatch(r".*\((.+)\)", now)
+    choose_only(world.ann, "Value", *names_in(shown[1] if shown else now), column)
 
 
 @then(parsers.parse('the panel says "{words}"'))
 def _panel_says(world: World, words: str) -> None:
-    panel(world.ann).get_by_text(words, exact=True).wait_for()
+    """Said in the panel, or, for what keeps a chart from being drawn, in its preview, whose label has the whole
+    sentence (the picture wraps it)."""
+    preview = world.ann.page.locator(PREVIEW)
+
+    def there() -> None:
+        label = preview.get_attribute("aria-label") or ""
+        same(words in label or panel(world.ann).get_by_text(words, exact=True).count() > 0, True)
+
+    eventually(there)
 
 
 @then('"Insert" is not available')
