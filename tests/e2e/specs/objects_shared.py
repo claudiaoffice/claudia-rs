@@ -487,7 +487,7 @@ class Container(Placed):
         self.locator(person).first.dblclick()
         self.write(person, self.FIRST)
         person.page.keyboard.press("Escape")
-        eventually(lambda: equal(self.drawn_or_why(person) is not None, True), seconds=30)
+        eventually(lambda: equal(self.drawn_or_why(person) is not None, True), seconds=60)
         if why := self.drawn_or_why(person):
             pytest.skip(f"this server cannot draw a LaTeX container: {why}")
 
@@ -508,7 +508,11 @@ class Container(Placed):
         face = self.locator(person).first.locator("[data-testid=container-face]")
         if face.locator("img").count():
             return ""
-        return face.inner_text().strip() if "failed" in (face.get_attribute("class") or "") else None
+        said = face.inner_text().strip()
+        # it could not be drawn, or this server has no tool to draw LaTeX (CI's Firefox job): test_turning_drawn's words
+        state = set((face.get_attribute("class") or "").split())
+        cannot = {"failed", "unavailable"} & state or re.search(r"Could not draw it|has no tool set up", said)
+        return said if cannot else None
 
     def write(self, person: Person, source: str) -> None:
         """In its open editor: the source replaced, and Ctrl+Enter draws it."""

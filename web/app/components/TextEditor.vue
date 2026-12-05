@@ -754,12 +754,12 @@ const wrapFloats = shallowRef<Record<string, WrapFloat>>({})
 const wrapSpots = new Map<string, { left: number; top: number }>()
 const wrapVersion = ref(0)
 const floatOf = (id: string) => floatStyle(wrapFloats.value[id])
-/** `read`, with the room of `moved` out of the lines, and with a `place`, also the room of every object that hangs after
- * it (as `measureFloats` measures an object: those before it in place, itself and those after out). Put back at once,
- * before the browser draws. */
-function withoutRoom<T>(moved: string, place: Pos | null, read: () => T): T {
+/** `read`, with the room of `moved` and of every object that hangs after `place` out of the lines (as `measureFloats`
+ * measures an object: those before it in place, itself and those after out). Put back at once, before the browser
+ * draws. */
+function withoutRoom<T>(moved: string, place: Pos, read: () => T): T {
   const order = new Map(state.paragraphs.map((b, at) => [b.id, at]))
-  const after = (h: Hung) => place !== null && ((order.get(h.paragraph) ?? 0) - (order.get(place.paragraph) ?? 0) || h.offset - place.offset) > 0
+  const after = (h: Hung) => ((order.get(h.paragraph) ?? 0) - (order.get(place.paragraph) ?? 0) || h.offset - place.offset) > 0
   const out = new Set([moved, ...hung.value.filter(after).map((h) => h.id)])
   const boxes = [...(root.value?.querySelectorAll<HTMLElement>('[data-wrap-float]') ?? [])].filter((el) => out.has(el.dataset.for ?? ''))
   const kept = boxes.map((el) => el.style.display)
@@ -887,10 +887,8 @@ function onContextMenu(event: MouseEvent) {
 
 /** The place of the text nearest a point of the screen (where a dropped object hangs, D1023): the paragraph by its
  * height, and within it the character the browser says the point is over; the start of the paragraph where the point
- * is not over its words. The object layers are let through for a moment, so that the words under a dragged object answer;
- * with `moved`, the lines are read without that object's own room, as they will be measured once it hangs there (UX-128). */
-function placeAt(x: number, y: number, moved?: string): Pos | null {
-  if (moved) return withoutRoom(moved, null, () => placeAt(x, y))
+ * is not over its words. The object layers are let through for a moment, so that the words under a dragged object answer. */
+function placeAt(x: number, y: number): Pos | null {
   const paragraphs = [...(root.value?.querySelectorAll<HTMLElement>('[data-paragraph]') ?? [])].map((el) => {
     const r = el.getBoundingClientRect()
     return { id: el.dataset.paragraph!, top: r.top, bottom: r.bottom }
