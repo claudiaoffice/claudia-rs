@@ -272,6 +272,7 @@ class Floating:
     ADDED = ""
     KIND = ""
     WRITES = False  # whether working in it writes words that are shown
+    SNAPS = False  # whether a drag puts it on a grid (a slide's, E10.15), so that it lands near the point, not on it
     CHANGES: dict[str, tuple[str, ...]] = {"Edit": ("Name & Describe…",)}
 
     def make(self, person: Person) -> None:
@@ -449,12 +450,16 @@ class Placed(Floating):
         x, y, w, h = self.place(person)
         self.select(person)
         self.changes(person, lambda: drag_by(person, self.locator(person).first, 40, 0))
-        corner = self.locator(person).first.locator("[data-handle=se]")
-        self.changes(person, lambda: drag_by(person, corner, 30, 15))
+        self.changes(person, lambda: drag_by(person, self.corner(person), 30, 15))
         moved = self.place(person)
         assert moved[0] > x and moved[2] > w, f"it was not moved and made larger: {(x, y, w, h)} then {moved}"
-        assert moved[1] == y, f"a drag to the side moved it up or down (UX-128): {(x, y, w, h)} then {moved}"
+        if not self.SNAPS:
+            assert moved[1] == y, f"a drag to the side moved it up or down (UX-128): {(x, y, w, h)} then {moved}"
         return ()
+
+    def corner(self, person: Person):
+        """The handle at its bottom right corner, shown while it is selected: in the object, in composes."""
+        return self.locator(person).first.locator("[data-handle=se]")
 
     def work_in(self, person: Person) -> list[str]:
         self.work_with_mouse(person)

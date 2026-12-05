@@ -70,6 +70,7 @@ class OnSlide:
 
     pinned: str | None = None
     pinned_in: str | None = None
+    SNAPS = True  # a slide puts what is dragged on its grid (E10.15)
 
     def locator(self, person: Person):
         every = super().locator(person)  # type: ignore[misc]
@@ -84,6 +85,11 @@ class OnSlide:
         made = [i for i in every.evaluate_all("els => els.map(e => e.dataset.id)") if i not in before]
         assert len(made) == 1, f"inserting made {len(made)} objects of this kind: {made!r}"
         self.pinned, self.pinned_in = made[0], person.document
+
+    def corner(self, person: Person):
+        """On a slide the handles are drawn on a frame of their own over the selected object (SlideCanvas.vue)."""
+        made = self.locator(person).first.get_attribute("data-id")
+        return person.page.locator(f'[data-testid=selected-frame][data-id="{made}"] [data-handle=se]')
 
     def inside(self, person: Person) -> bool:
         """On a slide the keyboard stays on the slide; the object it works on is the selected one."""
