@@ -71,6 +71,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.clear-cell-style': { chord: { key: 'k', code: 'KeyK', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.colours': { chord: { key: 'k', code: 'KeyK', ctrl: true, alt: true }, owner: 'page' },
   'format.describe': { chord: { key: 'd', code: 'KeyD', ctrl: true, alt: true }, owner: 'page', mac: { key: 'n', code: 'KeyN', ctrl: true, control: true } },
+  'format.edit-layout': { chord: { key: 'o', code: 'KeyO', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.fonts': { chord: { key: 'f', code: 'KeyF', ctrl: true, shift: true }, owner: 'page' },
   'format.group': { chord: { key: '2', code: 'Digit2', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.list-continue': { chord: { key: 'p', code: 'KeyP', ctrl: true, shift: true, alt: true }, owner: 'page' },
@@ -619,6 +620,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.group', label: 'Group', fits: 'role: editor or owner · selection: two or more objects', kind: 'page' },
           { id: 'format.ungroup', label: 'Ungroup', fits: 'role: editor or owner · selection: an object group', kind: 'page' },
           { label: 'Template', items: [{ id: 'format.change-theme', label: 'Change Theme…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.change-template', label: 'Change Template…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.save-as-template', label: 'Save as Template…', fits: 'role: anyone', kind: 'page' }] },
+          { label: 'Layout', items: [{ id: 'format.edit-layout', label: 'Edit This Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.make-placeholder', label: 'Make Placeholder', fits: 'role: editor or owner · selection: a free text box or picture of a layout', kind: 'page' }] },
         ],
       ] },
       { id: 'view', label: 'View', sections: [
@@ -669,6 +671,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { label: 'Arrange', items: [{ id: 'format.bring-to-front', label: 'Bring to Front', fits: 'role: editor or owner · selection: an object with something in front of it', kind: 'page' }, { id: 'format.send-to-back', label: 'Send to Back', fits: 'role: editor or owner · selection: an object with something behind it', kind: 'page' }, { id: 'format.objects-here', label: 'Objects Here…', fits: 'role: editor or owner · selection: an object', kind: 'page' }] },
           { id: 'format.group', label: 'Group', fits: 'role: editor or owner · selection: two or more objects', kind: 'page' },
           { id: 'format.ungroup', label: 'Ungroup', fits: 'role: editor or owner · selection: an object group', kind: 'page' },
+          { id: 'format.make-placeholder', label: 'Make Placeholder', fits: 'role: editor or owner · selection: a free text box or picture of a layout', kind: 'page' },
         ],
         [
           { id: 'edit.cut', label: 'Cut', fits: 'role: editor or owner', kind: 'page' },

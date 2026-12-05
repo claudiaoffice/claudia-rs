@@ -87,6 +87,8 @@ export interface SlideHost
   slideObjects(slide: string): SlideObject[]
   /** What the layout of a slide shows beneath it, back to front (creates, D1546); a workbook's slides have no layout. */
   underOf?(slide: string): SlideObject[]
+  /** The placeholder of its layout an object of a slide fills (creates, D1531): its words are the hint of an empty box. */
+  placeholderOf?(id: string): SlideObject | undefined
   /** The objects of a slide that colleagues have selected. */
   selectedByOthers(slide: string): Other[]
   /** Select an object on the slide on screen (`null`: nothing), shown to the others and held. */

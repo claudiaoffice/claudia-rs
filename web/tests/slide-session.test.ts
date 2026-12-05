@@ -944,3 +944,116 @@ describe('what lies under a slide: the objects of its layout (E10.27, D1546)', (
     expect(session.paintedObjects('s1').map((o) => o.id)).toEqual(['footer', 'logo', 't1'])
   })
 })
+
+describe('editing a layout (E10.27, D1545-D1547)', () => {
+  const at = (holder: string, extra: object = {}) => ({ kind: 'slide', holder, x: 80, y: 40, ...extra })
+  const title = () => text('title', { anchor: at('l1', { purpose: 'Title' }), paragraph: paragraph('title', 'Click to add a title') })
+  const footer = () => text('footer', { anchor: at('l1', { y: 780 }) })
+  const LAYOUTS = [
+    { id: 'basic', name: 'Basic', purpose: '', origin: 'builtin', hidden: false, slides: 1 },
+    { id: 'l1', name: 'Two lists', purpose: 'Compare two things', origin: 'document', hidden: false, slides: 1 },
+  ]
+  async function editable() {
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    link.handlers.slides = () => [{ id: 's1', objects: 1 }, { id: 's2', objects: 0 }]
+    link.handlers.slide = ({ slide }) =>
+      slide === 's1'
+        ? { revision: 'main:0', slide, layout: 'l1', under: [footer()], objects: [text('t1', { anchor: at('s1', { bound_to_placeholder: 'title' }), paragraph: paragraph('t1') })] }
+        : { revision: 'main:0', slide, layout: 'basic', under: [], objects: [] }
+    link.handlers.layouts = () => LAYOUTS
+    // the one in front last, as the server reads a layout
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, ...LAYOUTS.find((l) => l.id === layout), objects: layout === 'l1' ? [footer(), title()] : [] })
+    link.handlers.add_placeholder = () => ({ object: 'p9', revision: 'main:1' })
+    link.handlers.mark_placeholder = () => ({ revision: 'main:1' })
+    link.handlers.unmark_placeholder = () => ({ revision: 'main:1' })
+    link.handlers.describe_layout = () => ({ revision: 'main:1' })
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    return { link, session, state: session.state }
+  }
+
+  it('loads the layouts, and each layout a slide follows with its placeholders, which are not drawn under the slide', async () => {
+    const { session, state } = await editable()
+    expect(state.layouts.map((l) => l.name)).toEqual(['Basic', 'Two lists'])
+    expect(session.slideObjects('l1').map((o) => o.id)).toEqual(['footer', 'title'])
+    expect(session.underOf('s1').map((o) => o.id)).toEqual(['footer'])
+    expect(session.placeholderOf('t1')?.id).toBe('title') // what an empty box shows as its hint
+  })
+
+  it('opens the layout of the slide shown in place of the slide, and Done goes back to that slide', async () => {
+    const { link, session, state } = await editable()
+    expect(await session.editLayout()).toBe('editing')
+    expect(state.editing).toEqual({ layout: 'l1', from: 's1' })
+    expect(state.activeSlide).toBe('l1')
+    expect(session.underOf('l1')).toEqual([])
+    expect(link.last('presence').regions).toEqual([{ kind: 'objects', holder: 'l1', ids: [] }]) // the others see me here (D1547)
+    await session.editLayout('basic')
+    expect(state.activeSlide).toBe('l1') // a built-in one is not opened
+    await session.leaveLayout()
+    expect(state.editing).toBeNull()
+    expect(state.activeSlide).toBe('s1')
+  })
+
+  it('says a built-in layout is built in, and opens nothing', async () => {
+    const { session, state } = await editable()
+    await session.showSlide('s2')
+    expect(await session.editLayout()).toBe('builtin')
+    expect(state.editing).toBeNull()
+    expect(state.activeSlide).toBe('s2')
+  })
+
+  it('counts the others who edit the same layout', async () => {
+    const { link, session } = await editable()
+    await session.editLayout()
+    link.push('ephemeral', { kind: 'presence', sender: 'ben', data: { regions: [{ kind: 'objects', holder: 'l1', ids: [] }], locked: false } })
+    link.push('ephemeral', { kind: 'presence', sender: 'cy', data: { regions: [{ kind: 'objects', holder: 's1', ids: [] }], locked: false } })
+    expect(session.othersOnLayout()).toBe(1)
+    link.push('ephemeral', { kind: 'presence', sender: 'ben', data: { gone: true } })
+    expect(session.othersOnLayout()).toBe(0)
+  })
+
+  it('adds a placeholder with a purpose of its own; a List is a text placeholder', async () => {
+    const { link, session } = await editable()
+    await session.editLayout()
+    expect(await session.addPlaceholder('text', { x: 10, y: 20, w: 300, h: 100 })).toBe('p9')
+    expect(link.last('add_placeholder')).toMatchObject({ layout: 'l1', kind: 'text', purpose: 'Text', x: 10, y: 20, w: 300, h: 100 })
+    await session.addPlaceholder('list', { x: 0, y: 0, w: 300, h: 100 })
+    expect(link.last('add_placeholder')).toMatchObject({ kind: 'text', purpose: 'List' })
+    await session.addPlaceholder('picture', { x: 0, y: 0, w: 300, h: 100 })
+    expect(link.last('add_placeholder')).toMatchObject({ kind: 'picture', purpose: 'Picture' })
+  })
+
+  it('makes a free text box a placeholder, renames one, refuses a taken purpose without asking, and frees one', async () => {
+    const { link, session } = await editable()
+    await session.editLayout()
+    expect(await session.makePlaceholder('footer')).toBe(true)
+    expect(link.last('mark_placeholder')).toMatchObject({ id: 'footer', purpose: 'Text' })
+    expect(await session.setPurpose('footer', 'Footer')).toBe(true)
+    expect(link.last('mark_placeholder')).toMatchObject({ id: 'footer', purpose: 'Footer' })
+    const asked = link.count('mark_placeholder')
+    expect(await session.setPurpose('footer', 'Title')).toBe(false)
+    expect(link.count('mark_placeholder')).toBe(asked)
+    expect(await session.unmarkPlaceholder('title')).toBe(true)
+    expect(link.last('unmark_placeholder')).toMatchObject({ id: 'title' })
+  })
+
+  it('says what the layout is for, and follows the list of layouts', async () => {
+    const { link, session, state } = await editable()
+    await session.editLayout()
+    await session.describeLayout('Two options side by side')
+    expect(link.last('describe_layout')).toMatchObject({ layout: 'l1', purpose: 'Two options side by side' })
+    link.handlers.layouts = () => [LAYOUTS[0], { ...LAYOUTS[1], purpose: 'Two options side by side' }]
+    link.push('layouts', { type: 'layouts' })
+    await vi.waitFor(() => expect(state.layouts[1]!.purpose).toBe('Two options side by side'))
+  })
+
+  it('stays on the layout when the slides are read again', async () => {
+    const { link, session, state } = await editable()
+    await session.editLayout()
+    link.push('slides', { type: 'slides' })
+    await vi.waitFor(() => expect(link.count('slides')).toBe(2))
+    await vi.waitFor(() => expect(session.slideObjects('l1').map((o) => o.id)).toEqual(['footer', 'title']))
+    expect(state.activeSlide).toBe('l1')
+  })
+})

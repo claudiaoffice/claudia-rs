@@ -34,6 +34,9 @@ import PrintPreview from './PrintPreview.vue'
 import PresentShow from './PresentShow.vue'
 import SlideNotes from './SlideNotes.vue'
 import SearchPanel from './SearchPanel.vue'
+import LayoutBand from './LayoutBand.vue'
+import LayoutPanel from './LayoutPanel.vue'
+import { canBePlaceholder, markedSaid, stripLabel } from '~/lib/layout-editor'
 import { slideSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 
@@ -234,6 +237,36 @@ async function resetPalette() {
   if (started.length && (await session.replacePalette(started))) dialog.value = null
 }
 const here = computed(() => state.slides.findIndex((s) => s.id === state.activeSlide))
+
+// ------------------------------------------------------------------------------ the layout editor (E10.27)
+// A layout opens in place of the slide, on the same canvas with the same tools (D1545); the tabs along the bottom list
+// the layouts instead of the slides, and a panel beside the canvas edits the placeholders. Done or Escape go back.
+const editing = computed(() => state.editing)
+/** Open a layout (by default the slide's own); a built-in one is said to be built in and is not opened. */
+async function openLayout(layout?: string) {
+  const opened = await session.editLayout(layout)
+  const name = state.layouts.find((l) => l.id === (layout ?? state.layoutOf[state.editing?.from ?? state.activeSlide]))?.name ?? ''
+  if (opened === 'builtin') session.notice(t('“{name}” is built in and cannot be changed; a layout of your own made from it can be.', { name }), 'info')
+  if (opened !== 'none') canvas.value?.focus()
+}
+async function closeLayout() {
+  await session.leaveLayout()
+  canvas.value?.focus()
+}
+/** Escape with nothing selected and nothing being written leaves the editor; the first Escape lets go of a selection. */
+function escapeLayout(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !state.editing || state.selection.length) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+  event.preventDefault()
+  void closeLayout()
+}
+async function makePlaceholder() {
+  const o = state.selected ? state.objects[state.selected] : undefined
+  if (!o || !canBePlaceholder(o)) return
+  const said = markedSaid(o)
+  if (await session.makePlaceholder(o.id)) session.notice(said, 'info')
+}
 const count = computed(() => session.slideObjects(state.activeSlide).length)
 
 async function addText() {
@@ -283,7 +316,8 @@ function selectionNow(): Thing[] {
   return chosen.map((o) => {
     const holdsText = o.kind !== 'image' && o.kind !== 'chart'
     const group = o.kind === 'group'
-    return { kind: 'object', holdsText: holdsText && !group, canTurn: turns(state, o.id), onGrid: !!o.snap, listItem: holdsText && !group && !!session.selectedItem(), front, back, group }
+    const free = !!state.editing && canBePlaceholder(o)
+    return { kind: 'object', holdsText: holdsText && !group, canTurn: turns(state, o.id), onGrid: !!o.snap, listItem: holdsText && !group && !!session.selectedItem(), front, back, group, free }
   })
 }
 /** Arrange (E10.33, D1741): the selected objects in front of all the others, or behind them, keeping their order
@@ -392,6 +426,9 @@ const handlers = computed<Handlers>(() => ({
   'format.change-theme': { run: () => (dialog.value = 'change-theme') },
   'format.change-template': { run: () => (dialog.value = 'change-template') },
   'format.save-as-template': { run: () => (dialog.value = 'save-template') },
+  // Format ▸ Layout (E10.27): an older server lists no layouts
+  'format.edit-layout': { run: () => void openLayout(), notNow: () => (state.layouts.length ? null : t('This server cannot edit layouts.')) },
+  'format.make-placeholder': { run: () => void makePlaceholder() },
 }))
 
 const menus = useMenus('creates', {
@@ -463,9 +500,13 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       </InsertBar>
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
-    <div v-else-if="state.activeSlide" class="stage">
-      <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" />
-      <SlideNotes v-if="notesShown" ref="notes" :session="session" :hint="hintOf('edit.slide-time')" :t="t" @present="present" />
+    <div v-else-if="state.activeSlide" class="stage" @keydown.capture="escapeLayout">
+      <LayoutBand v-if="editing" :session="session" @done="closeLayout" />
+      <div class="work">
+        <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" />
+        <LayoutPanel v-if="editing" :session="session" />
+      </div>
+      <SlideNotes v-if="notesShown && !editing" ref="notes" :session="session" :hint="hintOf('edit.slide-time')" :t="t" @present="present" />
     </div>
     <div v-else class="noslide">{{ t('This presentation has no slide.') }}</div>
     <template #overlay>
@@ -501,7 +542,21 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     </template>
     <template #footer>
       <footer v-if="!printing" class="foot">
-        <div class="tabs" role="tablist" :aria-label="t('slides')">
+        <!-- while a layout is open, the tabs are the layouts; a built-in one says so in words -->
+        <div v-if="editing" class="tabs" role="tablist" :aria-label="t('layouts')" data-testid="layout-strip">
+          <button
+            v-for="l in state.layouts"
+            :key="l.id"
+            type="button"
+            role="tab"
+            :aria-selected="l.id === editing.layout"
+            :class="{ on: l.id === editing.layout }"
+            @click="openLayout(l.id)"
+          >
+            {{ stripLabel(l) }}
+          </button>
+        </div>
+        <div v-else class="tabs" role="tablist" :aria-label="t('slides')">
           <button
             v-for="(s, i) in state.slides"
             :key="s.id"
@@ -539,8 +594,15 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   min-height: 0;
   min-width: 0;
 }
+.work {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
 .canvas {
   flex: 1;
+  min-width: 0;
 }
 .time {
   margin-inline-start: 8px;
