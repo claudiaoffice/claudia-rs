@@ -205,3 +205,195 @@ def _left_list_free(lab: Lab) -> None:
     _same(words(left), "Revenue up 12 %")
     assert lab.remembered["right"] not in objects, "the empty right list went"
     assert words(bound_on(lab, slide)["List"]) == "", "the new layout's list is there to fill in"
+
+
+# -- the offer -----------------------------------------------------------------------------------------------------
+OFFER = "[data-testid=layout-offer]"
+
+
+def drawn(person: Person, object_id: str):
+    return person.page.locator(f'.objects .obj[data-id="{object_id}"]')
+
+
+def select(person: Person, object_id: str) -> None:
+    drawn(person, object_id).click()
+
+    def check() -> None:
+        assert "selected" in (drawn(person, object_id).get_attribute("class") or "").split(), "not selected yet"
+
+    eventually(check)
+
+
+def offered(person: Person) -> list[str]:
+    return [b.strip() for b in person.page.locator(f"{OFFER} button").all_inner_texts()]
+
+
+def left_list(lab: Lab, slide: str) -> dict:
+    return bound_on(lab, slide)["Left list"]
+
+
+def move_left_list(lab: Lab, slide_number: int) -> None:
+    """Show slide ``slide_number`` and move its left list to the right with the arrow key (D1533 makes it an offer)."""
+    slide = lab.slides()[slide_number - 1]
+    box = left_list(lab, slide)["id"]
+    lab.show_in_page(slide_number)
+    select(lab.ann, box)
+    lab.ann.page.keyboard.press("ArrowRight")
+    lab.remembered.update(slide=slide, box=box)
+    eventually(lambda: _same(frame_of(lab.slide_objects(slide)[box])[0] > PLACES["Left list"][0], True))
+
+
+@given(quoted('three slides on the layout "{name:Q}"'))
+def _three_slides(lab: Lab, name: str) -> None:
+    lab.layout(name, "Compare two things", slides=3)
+
+
+@given(quoted('three slides on "{name:Q}", and I moved the left list on the second slide'))
+def _three_and_moved(lab: Lab, name: str) -> None:
+    lab.layout(name, "Compare two things", slides=3)
+    move_left_list(lab, 2)
+    eventually(lambda: _same(lab.ann.page.locator(OFFER).count(), 1))
+
+
+@given(quoted('one slide on "{name:Q}", and I moved the left list on it'))
+def _one_and_moved(lab: Lab, name: str) -> None:
+    lab.layout(name, "Compare two things", slides=1)
+    move_left_list(lab, 1)
+    eventually(lambda: _same(lab.ann.page.locator(OFFER).count(), 1))
+
+
+@when("I move the left list on the second slide")
+def _move_second(lab: Lab) -> None:
+    move_left_list(lab, 2)
+
+
+@then(quoted('the second slide at once follows a new layout named "{name:Q}"'))
+def _follows_new(lab: Lab, name: str) -> None:
+    slide = lab.slides()[1]
+    eventually(lambda: _same(_name(lab, slide), name))
+    eventually(lambda: _same(chip(lab.ann), name))
+
+
+def _name(lab: Lab, slide: str) -> str:
+    layout = lab.wire.ok("slide", slide=slide)["layout"]
+    return next(entry["name"] for entry in lab.listed() if entry["id"] == layout)
+
+
+@then(quoted('I am offered "{first:Q}", "{second:Q}" and "{third:Q}"'))
+def _offered_three(lab: Lab, first: str, second: str, third: str) -> None:
+    eventually(lambda: _same(offered(lab.ann), [first, second, third]))
+
+
+@then("the first and the third slide have not changed")
+def _others_unchanged(lab: Lab) -> None:
+    first, _, third = lab.slides()
+    for slide in (first, third):
+        _same(frame_of(left_list(lab, slide)), PLACES["Left list"])
+        _same(lab.wire.ok("slide", slide=slide)["layout"], lab.layouts["Two lists"])
+
+
+@when(quoted('I choose "{button:Q}"'))
+def _choose_button(lab: Lab, button: str) -> None:
+    lab.ann.page.locator(f"{OFFER} button", has_text=button).click()
+
+
+@then("the layout changes at once, without a preview")
+def _changed_at_once(lab: Lab) -> None:
+    slide = lab.remembered["slide"]
+    eventually(lambda: _same(lab.wire.ok("slide", slide=slide)["layout"], lab.layouts["Two lists"]))
+    placeholder = next(o for o in lab.layout_objects("Two lists").values() if o["anchor"].get("purpose") == "Left list")
+    _same(frame_of(placeholder), frame_of(left_list(lab, slide)))
+    assert frame_of(placeholder)[0] > PLACES["Left list"][0], "the layout's left list moved"
+    assert lab.ann.page.locator("[role=dialog]").count() == 0, "no preview"
+    assert [entry["name"] for entry in lab.listed()] == ["Basic", "Two lists"]
+
+
+@when(quoted('I choose "New layout from this slide" and name it "{name:Q}"'))
+def _new_from_slide(lab: Lab, name: str) -> None:
+    lab.ann.page.locator(f"{OFFER} button", has_text="New layout from this slide").click()
+    lab.ann.page.fill("[data-testid=new-layout-name]", name)
+
+
+@then("I am asked what the layout is for, and I answer")
+def _answer_purpose(lab: Lab) -> None:
+    lab.ann.page.fill("[data-testid=new-layout-purpose]", "One wide list")
+    lab.ann.page.click("[data-testid=new-layout-make]")
+
+
+@then(quoted('the second slide follows "{name:Q}" and the other two still follow "{old:Q}" unchanged'))
+def _second_follows_named(lab: Lab, name: str, old: str) -> None:
+    first, second, third = lab.slides()
+    eventually(lambda: _same(_name(lab, second), name))
+    for slide in (first, third):
+        _same(_name(lab, slide), old)
+        _same(frame_of(left_list(lab, slide)), PLACES["Left list"])
+    eventually(lambda: _same(lab.ann.page.locator(OFFER).count(), 0))
+
+
+@then(quoted('"{name:Q}" is among the layouts I can choose for any slide'))
+def _among_choices(lab: Lab, name: str) -> None:
+    lab.ann.page.locator(CHIP).click()
+    names = lab.ann.page.locator("[role=listbox] [data-layout] .label").all_inner_texts()
+    lab.ann.page.keyboard.press("Escape")
+    assert name in names, names
+
+
+@then(
+    quoted('the left list is where it was, the second slide follows "{name:Q}" again and no layout "{gone:Q}" is left')
+)
+def _taken_back(lab: Lab, name: str, gone: str) -> None:
+    slide = lab.remembered["slide"]
+    eventually(lambda: _same(_name(lab, slide), name))
+    _same(frame_of(left_list(lab, slide)), PLACES["Left list"])
+    assert gone not in [entry["name"] for entry in lab.listed()]
+    eventually(lambda: _same(lab.ann.page.locator(OFFER).count(), 0))
+
+
+@given(quoted('a slide on "{name:Q}" with a text box I added'))
+def _slide_with_own_box(lab: Lab, name: str) -> None:
+    lab.layout(name, "Compare two things", slides=1)
+    x, y, w, h = FREE
+    lab.remembered["free"] = lab.wire.ok("add_object", slide=lab.slides()[0], kind="text", x=x, y=y, w=w, h=h)["object"]
+    lab.show_in_page(1)
+
+
+@when("I move, resize and delete that box")
+def _move_resize_delete(lab: Lab) -> None:
+    box = lab.remembered["free"]
+    select(lab.ann, box)
+    lab.ann.page.keyboard.press("ArrowLeft")
+    eventually(lambda: _same(frame_of(lab.slide_objects(lab.slides()[0])[box])[0] < FREE[0], True))
+    x, y, w, h = frame_of(lab.slide_objects(lab.slides()[0])[box])
+    lab.wire.ok("resize_object", id=box, x=x, y=y, w=w + 40, h=h)  # dragging the handles is the E10.27 specs' part
+    lab.ann.page.keyboard.press("Delete")
+    eventually(lambda: _same(box in lab.slide_objects(lab.slides()[0]), False))
+
+
+@then("I am not offered anything")
+def _nothing_offered(lab: Lab) -> None:
+    _same(lab.ann.page.locator(OFFER).count(), 0)
+    _same(_name(lab, lab.slides()[0]), "Two lists")
+
+
+@given(quoted('a slide on "{name:Q}" with the left list selected'))
+def _left_selected(lab: Lab, name: str) -> None:
+    lab.layout(name, "Compare two things", slides=1)
+    lab.show_in_page(1)
+    lab.remembered["box"] = left_list(lab, lab.slides()[0])["id"]
+    select(lab.ann, lab.remembered["box"])
+
+
+@when("I type into it and make a word bold")
+def _type_and_bold(lab: Lab) -> None:
+    page = lab.ann.page
+    page.keyboard.press("Enter")  # write in it
+    page.keyboard.type("Revenue up")
+    page.keyboard.press("Control+Shift+ArrowLeft")
+    page.keyboard.press("Control+b")
+    page.keyboard.press("Enter")
+    eventually(lambda: _same(words(lab.slide_objects(lab.slides()[0])[lab.remembered["box"]]), "Revenue up"))
+
+
+@then("I am not offered to update the layout")
+def _not_offered_update(lab: Lab) -> None:
+    _nothing_offered(lab)

@@ -16,6 +16,10 @@ export interface LayoutInfo {
   hidden: boolean
   /** How many slides follow it. */
   slides: number
+  /** A provisional layout a change on a slide made, which nobody has named yet (E10.5). */
+  to_name?: boolean
+  /** The layout a provisional one was copied from; `''` or absent for none. */
+  parent?: string
 }
 
 /** The kinds of placeholder the panel offers (Chart and Table come when those objects exist on slides). */

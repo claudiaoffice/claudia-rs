@@ -18,6 +18,7 @@ import type { ContentsEntry } from './contents'
 import type { ReferenceTarget, RefField, Show, Shown } from './references'
 import { SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
 import { drawnObjects } from './groups'
+import { offerOf, type Offer } from './layout-offer'
 import { canBePlaceholder, freePurpose, isBuiltIn, nameRefused, purposeOf, purposeRefused, type LayoutInfo, type PlaceholderKind } from './layout-editor'
 
 // `ImageAsset`/`ImageImport` moved to `./images` (shared with computes' `session.ts`, E6.17); re-exported here
@@ -306,6 +307,42 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     const s = this.state
     if (s.editing || !s.activeSlide || !s.layouts.some((l) => l.id === layout)) return false
     return this.changed('set_slide_layout', { slide: s.activeSlide, layout })
+  }
+
+  // ------------------------------------------------------------------------------ the offer (E10.5, D1533)
+  /** The offer open on the slide shown (the strip under it), or `null`; none while a layout is being edited. */
+  offer(): Offer | null {
+    const s = this.state
+    return s.editing ? null : offerOf(s.layouts, s.layoutOf[s.activeSlide])
+  }
+
+  /** Update layout · n slides instead: what was changed on the slide's provisional layout is made on the layout it
+   *  came from, for every slide that follows that; the slide follows it again (one step). */
+  updateLayoutInstead(): Promise<boolean> {
+    if (!this.offer()) return Promise.resolve(false)
+    return this.changed('update_layout_instead', { slide: this.state.activeSlide })
+  }
+
+  /** New layout from this slide: the slide's provisional layout gets a name and says what it is for. A name another
+   *  layout has is refused here, unasked (the dialog says why). */
+  async nameLayout(name: string, purpose: string): Promise<boolean> {
+    const offer = this.offer()
+    const others = this.state.layouts.filter((l) => l.id !== offer?.provisional.id)
+    if (!offer || nameRefused(name, others)) return false
+    return this.changed('name_layout', { layout: offer.provisional.id, name: name.trim(), purpose: purpose.trim() })
+  }
+
+  /** Undo on the strip: the person's own steps are undone until the slide follows the layout it came from again (a
+   *  later change on the same slide went into the provisional layout, Q35), at most as many as `limit`. */
+  async takeOfferBack(limit = 20): Promise<boolean> {
+    const s = this.state
+    const slide = s.activeSlide
+    const offer = this.offer()
+    if (!offer) return false
+    for (let i = 0; i < limit && s.layoutOf[slide] === offer.provisional.id; i++) {
+      if (!(await this.undo())) return false
+    }
+    return s.layoutOf[slide] !== offer.provisional.id
   }
 
   /** Done: back to the slide the editor was opened from (or the first, if it went). */

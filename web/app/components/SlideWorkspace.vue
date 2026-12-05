@@ -39,6 +39,7 @@ import LayoutPanel from './LayoutPanel.vue'
 import NewLayoutDialog from './NewLayoutDialog.vue'
 import BuiltInLayoutDialog from './BuiltInLayoutDialog.vue'
 import LayoutPicker from './LayoutPicker.vue'
+import LayoutOffer from './LayoutOffer.vue'
 import { canBePlaceholder, markedSaid, stripLabel } from '~/lib/layout-editor'
 import { slideSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
@@ -57,7 +58,7 @@ const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 const canvas = ref<InstanceType<typeof SlideCanvas> | null>(null)
 const showImageDialog = ref(false)
 /** The modal layer: creates had only the image dialog before the styles arrived. */
-const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda' | 'change-theme' | 'change-template' | 'save-template' | 'new-layout' | 'built-in-layout'>(null)
+const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda' | 'change-theme' | 'change-template' | 'save-template' | 'new-layout' | 'name-layout' | 'built-in-layout'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
 const styleToEdit = ref<string | undefined>()
 function editStyle(style: string) {
@@ -265,6 +266,14 @@ function layoutMade() {
   dialog.value = null
   builtIn.value = null
   canvas.value?.focus()
+}
+/** The offer under the slide (E10.5, D1533): open while the slide shown follows a provisional layout nobody named. */
+const offer = computed(() => session.offer())
+async function updateInstead() {
+  if (await session.updateLayoutInstead()) canvas.value?.focus()
+}
+async function takeOfferBack() {
+  if (await session.takeOfferBack()) canvas.value?.focus()
 }
 /** The layout chip (E10.5): Format ▸ Layout ▸ Choose Layout… opens its list. */
 const layoutPicker = ref<InstanceType<typeof LayoutPicker> | null>(null)
@@ -528,6 +537,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" />
         <LayoutPanel v-if="editing" :session="session" />
       </div>
+      <LayoutOffer v-if="offer" :offer="offer" :readonly="readonly" @update="updateInstead" @name="dialog = 'name-layout'" @undo="takeOfferBack" />
       <SlideNotes v-if="notesShown && !editing" ref="notes" :session="session" :hint="hintOf('edit.slide-time')" :t="t" @present="present" />
     </div>
     <div v-else class="noslide">{{ t('This presentation has no slide.') }}</div>
@@ -558,6 +568,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ChangeTemplateDialog v-if="dialog === 'change-theme' || dialog === 'change-template'" :session="session" :initial="dialog === 'change-theme' ? 'theme' : 'layouts'" @close="dialog = null" />
       <SaveTemplateDialog v-if="dialog === 'save-template'" :session="session" @close="dialog = null" />
       <BuiltInLayoutDialog v-if="dialog === 'built-in-layout' && builtIn" :name="builtIn.name" @close="dialog = null" @copy="newLayout(true)" />
+      <NewLayoutDialog v-if="dialog === 'name-layout' && offer" :session="session" naming @close="dialog = null" @made="layoutMade" />
       <NewLayoutDialog v-if="dialog === 'new-layout'" :session="session" :copy-of="builtIn?.id" @close="(dialog = null), (builtIn = null)" @made="layoutMade" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.selectedScheme() ?? undefined" @close="dialog = null" />
       <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="listStart()" @ok="startListAt" @close="dialog = null" />

@@ -1129,3 +1129,51 @@ describe('choosing a layout for a slide (E10.5)', () => {
     expect(link.count('set_slide_layout')).toBe(0)
   })
 })
+
+describe('the offer on a slide (E10.5)', () => {
+  const LAYOUTS = [
+    { id: 'basic', name: 'Basic', purpose: '', origin: 'builtin', hidden: false, slides: 0, to_name: false, parent: '' },
+    { id: 'l1', name: 'Two lists', purpose: '', origin: 'document', hidden: false, slides: 2, to_name: false, parent: '' },
+    { id: 'l2', name: 'Two lists 2', purpose: '', origin: 'document', hidden: false, slides: 1, to_name: true, parent: 'l1' },
+  ]
+  async function deck() {
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    let undone = 0
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:0', slide, layout: 'l2', under: [], objects: [text('t1')] })
+    link.handlers.layouts = () => LAYOUTS
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, objects: [] })
+    link.handlers.update_layout_instead = () => ({ revision: 'main:1' })
+    link.handlers.name_layout = () => ({ revision: 'main:1' })
+    link.handlers.undo = () => {
+      undone += 1
+      if (undone === 2) link.push('slide_layout', { slide: 's1', layout: 'l1' }) // the second undo takes the deviation back
+      return { revision: 'main:2', applied: true }
+    }
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    return { link, session, state: session.state, undone: () => undone }
+  }
+
+  it('is open on the slide shown while it follows a provisional layout, and closed while a layout is edited', async () => {
+    const { session } = await deck()
+    expect(session.offer()?.parent.name).toBe('Two lists')
+    await session.editLayout('l1')
+    expect(session.offer()).toBeNull()
+  })
+
+  it('updates the layout instead, and names the provisional layout, for the slide shown', async () => {
+    const { link, session } = await deck()
+    expect(await session.updateLayoutInstead()).toBe(true)
+    expect(link.last('update_layout_instead')).toMatchObject({ slide: 's1' })
+    expect(await session.nameLayout('Wide list', 'One wide list')).toBe(true)
+    expect(link.last('name_layout')).toMatchObject({ layout: 'l2', name: 'Wide list', purpose: 'One wide list' })
+    expect(await session.nameLayout('two LISTS', '')).toBe(false) // taken: refused without asking
+  })
+
+  it('takes the offer back with as many undos as it takes the slide back to the layout it came from', async () => {
+    const { session, undone } = await deck()
+    expect(await session.takeOfferBack()).toBe(true)
+    expect(undone()).toBe(2)
+  })
+})
