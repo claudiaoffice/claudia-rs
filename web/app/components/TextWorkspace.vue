@@ -33,6 +33,7 @@ import { useTheme } from '~/lib/theme'
 import { remember, remembered } from '~/lib/storage'
 import DocumentFrame from './DocumentFrame.vue'
 import SearchPanel from './SearchPanel.vue'
+import OutlinePanel from './OutlinePanel.vue'
 import PrintPreview from './PrintPreview.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
 import { textSource } from '~/lib/print/source'
@@ -224,6 +225,12 @@ async function pasteFromClipboard() {
 // and gone to, and the marks the editor draws for what it found. Ctrl+F and Ctrl+H work anywhere in the window except in
 // a text field of its own, which keeps the browser's find; what is selected in the text becomes the first thing to find.
 const search = useSearch(() => !readonly.value, () => editor.value?.focus())
+/** View ▸ Document Outline (E9.12, D1923): the floating panel of the text's sections. */
+const outlineOpen = ref(false)
+function closeOutline() {
+  outlineOpen.value = false
+  editor.value?.focus()
+}
 /** While replaying, a view that follows goes to the paragraph the step touched (E5.19, D551). */
 watch(
   () => state.replay?.focus,
@@ -540,6 +547,7 @@ const handlers = computed<Handlers>(() => ({
   'format.colours': { run: () => (dialog.value = 'colours') },
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
   // one switch (D1611): ticked is pages, not ticked flowing text
+  'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
   'view.page': { run: () => (view.value = view.value === 'page' ? 'flow' : 'page'), checked: () => view.value === 'page' },
   // a table's own (its context menu, D1224): on the box the caret is in
   'tools.table-options': table('options'),
@@ -628,6 +636,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
+      <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @go="editor?.goTo($event)" />
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
       <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="closeStyleMenu" @styles="(styleMenu = null), (dialog = 'styles')" />
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="pictureInserted" />

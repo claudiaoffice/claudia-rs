@@ -28,13 +28,14 @@ import { NEW_OBJECT_CAP, type ImageAsset } from './images'
 import { TEXT_LAYER, othersOn, stackOrder, type Other, type ParagraphAnchor, type PaletteEvent, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import { NEW_OBJECT_WRAP, nextWrap, wrapOf, wrapParams, type Wrap } from './wrap'
 import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/layout'
-import type { LinkLike, Region, WireData } from './protocol'
+import { ProtocolError, type LinkLike, type Region, type WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
 import { FIELD_CHAR, fieldIndex, plain, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
 import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
 import { translate as t } from './i18n'
+import { sectionsOf, type Section } from './sections'
 
 
 export interface ProposalInfo {
@@ -509,6 +510,7 @@ export class TextSession extends BaseSession<TextState> {
       case 'text':
       case 'split':
       case 'join':
+      case 'move':
       case 'style':
       case 'item':
       case 'labels':
@@ -895,6 +897,41 @@ export class TextSession extends BaseSession<TextState> {
       }
       return true
     })
+  }
+
+  // ------------------------------------------------------------------------------ sections (E9.12)
+  /** The sections of the text, worked out from the paragraphs held here, so they follow typing without asking. */
+  sections(): Section[] {
+    const styles = this.styleViews()
+    return sectionsOf(this.state.paragraphs, (style) => headingLevel(styles, style))
+  }
+
+  /** Put the section of `heading` right before the heading `before`, or at the end of the text with `null`: one step,
+   * for everybody (D1920). Somebody writing at that place refuses it (D1921), and the person is told who. */
+  async moveSection(heading: string, before: string | null): Promise<boolean> {
+    const told = (error: unknown) => {
+      if (!(error instanceof ProtocolError) || error.code !== 'locked') return undefined
+      const writer = this.writerAt(before)
+      this.notice(
+        writer
+          ? t('{name} is writing right here. Drop elsewhere, or wait a moment.', { name: writer })
+          : t('Somebody is writing right here. Drop elsewhere, or wait a moment.'),
+        'warning',
+      )
+      return false
+    }
+    return (await this.write('move_section', before === null ? { heading } : { heading, before }, told)) !== false
+  }
+
+  /** Who holds the place a section dropped before `before` would land at: the start of that heading, or the end of the
+   * text. */
+  private writerAt(before: string | null): string | null {
+    const paragraphs = this.state.paragraphs
+    const at = before ?? paragraphs.at(-1)?.id
+    for (const [user, hold] of Object.entries(this.state.presence)) {
+      if (hold.locked && hold.regions.some((r) => r.kind === 'text' && r.paragraph === at)) return user
+    }
+    return null
   }
 
   /** Lay the text out on another page (D904): one step in the history, for everybody. */
