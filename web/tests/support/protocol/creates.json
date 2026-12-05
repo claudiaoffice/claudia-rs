@@ -77,6 +77,7 @@
     "move_object": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "x", "type": "int", "required": true}, {"name": "y", "type": "int", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "move_objects": {"write": true, "params": [{"name": "moves", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "name_and_describe": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "description", "type": "text", "required": true}, {"name": "decorative", "type": "bool", "required": false}, {"name": "base", "type": "revision", "required": false}]},
+    "name_layout": {"write": true, "params": [{"name": "layout", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "purpose", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "name_thing": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "name_unnamed": {"write": true, "params": [{"name": "base", "type": "revision", "required": false}]},
     "new_layout": {"write": true, "params": [{"name": "copy_of", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "purpose", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}]},
