@@ -125,8 +125,8 @@ class Printed:
         return [item for item in self.drawn if upper < item[1] < lower]
 
 
-def print_preview(person: Person) -> Printed:
-    """File ▸ Print…, and what its pages show once they stopped changing."""
+def printed_pages(person: Person) -> list[Printed]:
+    """File ▸ Print…, and what each of its pages shows once they stopped changing, page after page."""
     person.menu("File", "Print…")
     page = person.page
     page.wait_for_selector(PRINT_PAGES, timeout=30000)
@@ -145,11 +145,25 @@ def print_preview(person: Person) -> Printed:
                                        && !g.parentElement.closest('g[clip-path]')).length }))""",
         ),
     )
+    return [
+        Printed(
+            [tuple(w) for w in one["words"]],
+            [tuple(d) for d in one["drawn"]],
+            [tuple(d) for d in one["images"]],
+            one["drawings"],
+        )
+        for one in pages
+    ]
+
+
+def print_preview(person: Person) -> Printed:
+    """File ▸ Print…, and what its pages show once they stopped changing, all pages as one."""
+    pages = printed_pages(person)
     return Printed(
-        [tuple(w) for one in pages for w in one["words"]],
-        [tuple(d) for one in pages for d in one["drawn"]],
-        [tuple(d) for one in pages for d in one["images"]],
-        sum(one["drawings"] for one in pages),
+        [w for one in pages for w in one.words],
+        [d for one in pages for d in one.drawn],
+        [d for one in pages for d in one.images],
+        sum(one.drawings for one in pages),
     )
 
 
