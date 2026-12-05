@@ -1,7 +1,7 @@
 {
   "protocol": 3,
   "app": "creates",
-  "events": ["branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "history", "image", "item", "join", "joined", "labels", "language", "left", "lists", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "text", "thing_described", "thing_renamed"],
+  "events": ["branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "history", "image", "item", "join", "joined", "labels", "language", "left", "lists", "move", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "text", "thing_described", "thing_renamed"],
   "errors": ["bad_request", "busy", "command_error", "conflict", "forbidden", "internal", "locked", "not_found", "not_saved", "sealed", "stale", "too_many", "too_many_tries", "unauthorized", "unavailable", "unknown_method"],
   "methods": {
     "accept_owner": {"write": false, "params": [{"name": "password", "type": "str", "required": true}]},
