@@ -13,13 +13,17 @@ no such object yet), a keyboard and screen reader walk, an export, or a second p
 from __future__ import annotations
 
 import contextlib
+import io
 import re
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from conftest import PASSWORD, Person, World, eventually
 from live import Session
 from parse import with_pattern
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pytest_bdd import given, parsers, scenarios, then, when
 from websockets.sync.client import connect
 
@@ -767,3 +771,200 @@ def _nobody_else(lab: Lab) -> None:
         assert "here" not in band(lab.ann), band(lab.ann)
 
     eventually(check, page=lab.ann.page)
+
+
+def slide_x(person: Person, object_id: str) -> float:
+    """Where an object drawn on the slide shown begins, in slide units (the slide is 1600 units wide)."""
+    box = drawn(person, object_id).bounding_box()
+    slide = person.page.locator("[data-testid=slide]").bounding_box()
+    assert box and slide, f"{object_id} is not drawn"
+    return (box["x"] - slide["x"]) * 1600 / slide["width"]
+
+
+def refusals(person: Person) -> list[str]:
+    """The notices that say something was refused or is held by somebody else."""
+    return [n for n in person.notices() if re.search(r"cannot|could not|is holding|holds it|not allowed", n, re.I)]
+
+
+@given(quoted('a colleague and I have the same presentation open, with three slides on "{name:Q}"'))
+def _colleague_and_three(lab: Lab, name: str) -> None:
+    lab.layout(name, slides=3)
+    lab.show_in_page()
+    ben = lab.world.join("Ben")
+    lab.ann.share(ben, "editor")
+    ben.open()
+    ben.wait_until_open()
+    ben.page.locator(SLIDE_TABS).nth(1).click()
+
+
+@when(quoted('I edit the layout "{name:Q}" and my colleague types in the left list of the second slide'))
+def _edit_while_typing(lab: Lab, name: str) -> None:
+    edit_layout(lab.ann)
+    is_editing(lab.ann, name)
+    ben = lab.world.people["Ben"]
+    box = lab.boxes(lab.placeholders["Left list"])[lab.slides()[1]]["id"]
+    lab.remembered["box"] = box
+    drawn(ben, box).dblclick()
+    ben.page.wait_for_selector("[data-testid=paragraph-editor]")
+    ben.page.keyboard.type("Oranges")
+    ben.page.keyboard.press("Enter")  # the words are kept; the box stays selected, held by Ben
+    eventually(lambda: _same(lab.slide_objects(lab.slides()[1])[box]["paragraph"]["text"], "Oranges"))
+    held = ben.page.locator(f'.objects .obj.selected[data-id="{box}"]')
+    eventually(lambda: _same(held.count(), 1), page=ben.page)  # Ben still holds the box while the layout moves
+
+
+@then(
+    quoted('neither of us is stopped, and when I move the placeholder "{purpose:Q}" my colleague\'s text moves with it')
+)
+def _neither_stopped(lab: Lab, purpose: str) -> None:
+    placeholder = lab.placeholders[purpose]
+    move_right(lab.ann, placeholder)
+
+    def moved() -> None:
+        now = lab.layout_objects("Two lists")[placeholder]["anchor"]["x"]
+        assert now > PLACES[purpose][0], f"still at {now}"
+        lab.remembered["x"] = now
+
+    eventually(moved)
+
+    def carried() -> None:
+        box = lab.slide_objects(lab.slides()[1])[lab.remembered["box"]]
+        assert (box["anchor"]["x"], box["paragraph"]["text"]) == (lab.remembered["x"], "Oranges")
+
+    eventually(carried)
+    for person in (lab.ann, lab.world.people["Ben"]):
+        assert refusals(person) == [], f"{person.name} was stopped: {refusals(person)}"
+
+
+@then("the slide shows that text in the new place for both of us")
+def _shown_for_both(lab: Lab) -> None:
+    ben, box, x = lab.world.people["Ben"], lab.remembered["box"], lab.remembered["x"]
+    eventually(lambda: _same(abs(slide_x(ben, box) - x) < 2, True), page=ben.page)
+    assert "Oranges" in drawn(ben, box).inner_text()
+    lab.ann.page.click("[data-testid=layout-done]")
+    lab.ann.page.locator(SLIDE_TABS).nth(1).click()
+    eventually(lambda: _same(abs(slide_x(lab.ann, box) - x) < 2, True), page=lab.ann.page)
+    assert "Oranges" in drawn(lab.ann, box).inner_text()
+
+
+# -- what shows where: the show, print and an export ---------------------------------------------------------------
+#: A slide is 1600 units wide; a PowerPoint slide of 16:9 is 12192000 EMU wide.
+EMU_PER_UNIT = 12192000 / 1600
+#: What an element of the page draws: its words, its pictures and the elements drawn with a dashed line.
+DRAWN_ON_SCREEN = """el => {
+  const dashed = (e) => [getComputedStyle(e).outlineStyle, getComputedStyle(e).borderStyle].includes('dashed')
+  return { words: el.innerText.trim(), pictures: el.querySelectorAll('img').length,
+           dashed: [...el.querySelectorAll('*')].filter(dashed).length }
+}"""
+
+
+def show_slide_one(person: Person) -> dict:
+    """Start the show on the first slide and say what its audience view draws: its words, pictures and dashed lines."""
+    page = person.page
+    page.click('[data-tool="present"]')
+    shown = page.locator("[data-testid=show-slide]").first
+    shown.wait_for()
+    seen = shown.evaluate(DRAWN_ON_SCREEN)
+    page.keyboard.press("Escape")
+    page.locator("[data-testid=show]").wait_for(state="detached")
+    return seen
+
+
+def print_pages(person: Person) -> dict:
+    """File ▸ Print…: what its pages draw, its words, pictures and dashed lines; then closed again."""
+    page = person.page
+    person.menu("File", "Print…")
+    page.wait_for_selector("[data-testid=print-print]:not([disabled])", timeout=30000)
+    seen = page.eval_on_selector(
+        "[data-testid=print-pages]",
+        """el => ({ words: [...el.querySelectorAll('.page svg text')].map(t => t.textContent).join(' ').trim(),
+                    pictures: el.querySelectorAll('.page svg image').length,
+                    dashed: el.querySelectorAll('.page svg [stroke-dasharray]').length })""",
+    )
+    page.click("[data-testid=print-close]")
+    page.wait_for_selector("[data-testid=print-preview]", state="detached")
+    return seen
+
+
+def export_pptx(person: Person, folder: Path) -> Presentation:
+    """File ▸ Manage ▸ Export…, PowerPoint: the file the browser is given, read."""
+    page = person.page
+    person.menu("File", "Manage")
+    page.click('.menus [role=menuitem]:has-text("Export…")')
+    page.select_option("[data-testid=export-format]", "pptx")
+    with page.expect_download(timeout=30000) as taken:
+        page.click('.modal button:text-is("Export")')
+    target = folder / "exported.pptx"
+    taken.value.save_as(target)
+    page.keyboard.press("Escape")
+    return Presentation(io.BytesIO(target.read_bytes()))
+
+
+def at(shape, place: tuple[int, int, int, int]) -> bool:
+    """Is a shape of the export where ``place`` (slide units) is?"""
+    x, y, *_ = place
+    near = EMU_PER_UNIT * 2
+    return abs((shape.left or 0) - x * EMU_PER_UNIT) < near and abs((shape.top or 0) - y * EMU_PER_UNIT) < near
+
+
+def nothing_there(lab: Lab, place: tuple[int, int, int, int], hint: str, tmp_path: Path) -> None:
+    """Nothing of an empty box at ``place`` in the show, in print or in an export: no words, no picture, no frame."""
+    shown = show_slide_one(lab.ann)
+    assert shown == {"words": "", "pictures": 0, "dashed": 0}, f"the show draws {shown}"
+    printed = print_pages(lab.ann)
+    assert printed == {"words": "", "pictures": 0, "dashed": 0}, f"print draws {printed}"
+    slide = export_pptx(lab.ann, tmp_path).slides[0]
+    there = [shape.name for shape in slide.shapes if at(shape, place)]
+    assert there == [], f"the export has {there} where the box is"
+    words = [shape.text_frame.text for shape in slide.shapes if shape.has_text_frame and shape.text_frame.text]
+    assert not any(hint in w for w in words), f"the export says {words}"
+    assert not [shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE]
+
+
+@given(quoted('a slide on "{name:Q}" whose right list is empty'))
+def _right_list_empty(lab: Lab, name: str) -> None:
+    lab.layout(name, slides=1)
+    lab.show_in_page()
+
+
+@then(quoted('in the editor of "{name:Q}" the right list shows "{hint:Q}"'))
+def _hint_in_editor(lab: Lab, name: str, hint: str) -> None:
+    edit_layout(lab.ann)
+    is_editing(lab.ann, name)
+    _says(drawn(lab.ann, lab.placeholders["Right list"]).inner_text(), hint)
+    lab.remembered["hint"] = hint
+    lab.ann.page.click("[data-testid=layout-done]")
+
+
+@then("on the slide, while I edit, its empty right list shows the hint")
+def _hint_on_slide(lab: Lab) -> None:
+    box = lab.boxes(lab.placeholders["Right list"])[lab.slides()[0]]
+    assert box["paragraph"]["text"] == ""
+    eventually(lambda: _says(drawn(lab.ann, box["id"]).inner_text(), lab.remembered["hint"]))
+
+
+@then("in the slide show, in print and in an export there is nothing where the right list is")
+def _right_list_nowhere(lab: Lab, tmp_path: Path) -> None:
+    nothing_there(lab, PLACES["Right list"], lab.remembered["hint"], tmp_path)
+
+
+@given(quoted('a slide on "{name:Q}" with no picture put in'))
+def _picture_not_put_in(lab: Lab, name: str) -> None:
+    lab.layout(name, slides=1, purposes=("Title",))
+    lab.remembered["picture"] = lab.placeholder(name, "Picture", kind="picture")
+    lab.show_in_page()
+
+
+@then(quoted('while I edit, the slide shows the dashed frame with the hint "{hint:Q}"'))
+def _dashed_frame(lab: Lab, hint: str) -> None:
+    box = lab.boxes(lab.remembered["picture"])[lab.slides()[0]]
+    assert box["kind"] == "image" and box["ref"] is None
+    place = drawn(lab.ann, box["id"]).locator(".picture-place")
+    eventually(lambda: _same(place.inner_text().strip(), hint))
+    assert place.evaluate("e => getComputedStyle(e).outlineStyle") == "dashed"
+    lab.remembered["hint"] = hint
+
+
+@then("in the slide show, in print and in an export there is no frame, no hint and no box there")
+def _picture_nowhere(lab: Lab, tmp_path: Path) -> None:
+    nothing_there(lab, (300, 300, 400, 200), lab.remembered["hint"], tmp_path)
