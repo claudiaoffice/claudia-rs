@@ -31,8 +31,9 @@ from chart_world import (
     write,
     write_rows,
 )
-from conftest import BROWSER, Person, World, eventually
+from conftest import Person, World, eventually
 from fonts_world import connected
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_computes_slides import (
     CHART_ON_SHEET,
@@ -252,13 +253,14 @@ def _by_keyboard(world: World) -> None:
     ann.page.locator("[role=grid]").focus()
     ann.page.keyboard.press("Control+Alt+PageDown")
     ann.page.wait_for_selector(f"{CHART_ON_SHEET}.selected")
-    if BROWSER == "firefox":  # (Playwright presses the key there, and Firefox does not make the event of it)
+    ann.page.keyboard.press("ContextMenu")
+    try:
+        ann.page.wait_for_selector(OBJECT_MENU, timeout=2000)
+    except PlaywrightTimeoutError:  # Firefox under Playwright presses the key without making its event: make it
         ann.page.locator("[role=grid]").evaluate(
             "el => el.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))"
         )
-    else:
-        ann.page.keyboard.press("ContextMenu")
-    ann.page.wait_for_selector(OBJECT_MENU)
+        ann.page.wait_for_selector(OBJECT_MENU)
     for _ in range(MOST_TABS):
         if (ann.page.evaluate("document.activeElement.textContent") or "").strip().startswith("Chart…"):
             break
