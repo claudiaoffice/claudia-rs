@@ -397,3 +397,105 @@ def _type_and_bold(lab: Lab) -> None:
 @then("I am not offered to update the layout")
 def _not_offered_update(lab: Lab) -> None:
     _nothing_offered(lab)
+
+
+# -- the preview ---------------------------------------------------------------------------------------------------
+PREVIEW = "[data-testid=update-preview]"
+
+
+@then("I see all three slides before and after, with the changed box outlined")
+def _see_before_after(lab: Lab) -> None:
+    page = lab.ann.page
+    eventually(lambda: _same(page.locator(f"{PREVIEW} .grid .slide").count(), 3))
+    _same(page.locator(f"{PREVIEW} [data-testid=preview-outline]").count(), 2)  # the two other slides' left lists
+    page.click("[data-testid=preview-before]")
+    _same(page.locator(f"{PREVIEW} [data-testid=preview-outline]").count(), 0)
+    page.click("[data-testid=preview-after]")
+    lab.remembered["moved"] = frame_of(lab.slide_objects(lab.remembered["slide"])[lab.remembered["box"]])
+
+
+@then("when I confirm, all three slides show the left list where I put it")
+def _confirm_all(lab: Lab) -> None:
+    lab.ann.page.click("[data-testid=preview-update]")
+    want = lab.remembered["moved"]
+    eventually(lambda: _same({frame_of(left_list(lab, slide)) for slide in lab.slides()}, {want}))
+
+
+@then(quoted('no layout "{name:Q}" is left'))
+def _none_left(lab: Lab, name: str) -> None:
+    eventually(lambda: _same(name in [entry["name"] for entry in lab.listed()], False))
+    eventually(lambda: _same(lab.ann.page.locator(OFFER).count(), 0))
+
+
+@given(
+    quoted(
+        'three slides on "{name:Q}": the first has text in the left list, the second is the one I delete it on, the'
+        " third has an empty left list"
+    )
+)
+def _three_for_delete(lab: Lab, name: str) -> None:
+    lab.layout(name, "Compare two things", slides=3)
+    first, _, third = lab.slides()
+    lab.wire.ok("set_text", id=left_list(lab, first)["id"], text="Revenue up 12 %")
+    lab.remembered.update(first_left=left_list(lab, first)["id"], third_left=left_list(lab, third)["id"])
+
+
+@when(quoted('I delete the left list on the second slide and choose "{button:Q}"'))
+def _delete_and_update(lab: Lab, button: str) -> None:
+    second = lab.slides()[1]
+    box = left_list(lab, second)["id"]
+    lab.show_in_page(2)
+    select(lab.ann, box)
+    lab.ann.page.keyboard.press("Delete")
+    eventually(lambda: _same(lab.ann.page.locator(OFFER).count(), 1))
+    lab.ann.page.locator(f"{OFFER} button", has_text=button).click()
+
+
+@then("the preview says that one slide keeps its text as a free box and that one empty box is removed")
+def _preview_says(lab: Lab) -> None:
+    said = lab.ann.page.locator("[data-testid=preview-said]")
+    eventually(lambda: _says(said.inner_text(), "1 slide keeps its text as a free box"))
+    _says(said.inner_text(), "1 empty box is removed")
+
+
+def _says(text: str, words: str) -> None:
+    assert words in text, f"{words!r} is not in {text!r}"
+
+
+@then("when I confirm, the first slide keeps its text as a free box where it was and the third has no left list")
+def _confirm_delete(lab: Lab) -> None:
+    lab.ann.page.click("[data-testid=preview-update]")
+    first, _, third = lab.slides()
+
+    def done() -> None:
+        kept = lab.slide_objects(first)[lab.remembered["first_left"]]
+        assert not kept["anchor"].get("bound_to_placeholder"), "free"
+        _same(frame_of(kept), PLACES["Left list"])
+        _same(lab.remembered["third_left"] in lab.slide_objects(third), False)
+
+    eventually(done)
+
+
+@then("I can reach and choose every button of the offer with the keyboard")
+def _offer_by_keyboard(lab: Lab) -> None:
+    page = lab.ann.page
+    buttons = page.locator(f"{OFFER} button")
+    for i in range(buttons.count()):
+        buttons.nth(i).focus()
+        _same(page.evaluate("document.activeElement?.closest('[data-testid=layout-offer]') !== null"), True)
+    buttons.first.focus()
+    page.keyboard.press("Enter")  # Update layout · 3 slides instead: the preview opens
+    eventually(lambda: _same(page.locator(PREVIEW).count(), 1))
+
+
+@then('the preview has "Show as list", which says for each slide what changes in words')
+def _preview_as_list(lab: Lab) -> None:
+    page = lab.ann.page
+    page.click("[data-testid=preview-as-list]")
+    items = page.locator("[data-testid=preview-list] li").all_inner_texts()
+    _same(len(items), 3)
+    assert any("1 box moves or changes" in item for item in items), items
+    assert any("the slide you changed" in item for item in items), items
+    page.keyboard.press("Escape")
+    eventually(lambda: _same(page.locator(PREVIEW).count(), 0))
+    _same(_name(lab, lab.remembered["slide"]), "Two lists 2")  # Cancel changed nothing

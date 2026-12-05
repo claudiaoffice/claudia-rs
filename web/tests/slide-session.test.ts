@@ -1171,6 +1171,13 @@ describe('the offer on a slide (E10.5)', () => {
     expect(await session.nameLayout('two LISTS', '')).toBe(false) // taken: refused without asking
   })
 
+  it('asks the server what an update would do, for the slide shown', async () => {
+    const { link, session } = await deck()
+    link.handlers.update_layout_preview = () => ({ layout: 'Two lists', slides: [{ slide: 's1', here: true, changed: [], freed: [], removed: [] }] })
+    expect((await session.updateLayoutPreview())?.layout).toBe('Two lists')
+    expect(link.last('update_layout_preview')).toMatchObject({ slide: 's1' })
+  })
+
   it('takes the offer back with as many undos as it takes the slide back to the layout it came from', async () => {
     const { session, undone } = await deck()
     expect(await session.takeOfferBack()).toBe(true)

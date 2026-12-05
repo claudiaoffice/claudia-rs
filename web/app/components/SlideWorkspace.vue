@@ -40,6 +40,8 @@ import NewLayoutDialog from './NewLayoutDialog.vue'
 import BuiltInLayoutDialog from './BuiltInLayoutDialog.vue'
 import LayoutPicker from './LayoutPicker.vue'
 import LayoutOffer from './LayoutOffer.vue'
+import UpdateLayoutDialog from './UpdateLayoutDialog.vue'
+import type { Preview } from '~/lib/layout-preview'
 import { canBePlaceholder, markedSaid, stripLabel } from '~/lib/layout-editor'
 import { slideSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
@@ -58,7 +60,7 @@ const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 const canvas = ref<InstanceType<typeof SlideCanvas> | null>(null)
 const showImageDialog = ref(false)
 /** The modal layer: creates had only the image dialog before the styles arrived. */
-const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda' | 'change-theme' | 'change-template' | 'save-template' | 'new-layout' | 'name-layout' | 'built-in-layout'>(null)
+const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda' | 'change-theme' | 'change-template' | 'save-template' | 'new-layout' | 'name-layout' | 'update-preview' | 'built-in-layout'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
 const styleToEdit = ref<string | undefined>()
 function editStyle(style: string) {
@@ -269,8 +271,20 @@ function layoutMade() {
 }
 /** The offer under the slide (E10.5, D1533): open while the slide shown follows a provisional layout nobody named. */
 const offer = computed(() => session.offer())
+/** Update layout · n slides: with more than one slide, the preview first (it changes nothing; Update in it does). */
+const updatePreview = ref<Preview | null>(null)
 async function updateInstead() {
+  if ((offer.value?.slides ?? 0) > 1) {
+    updatePreview.value = await session.updateLayoutPreview()
+    if (updatePreview.value) dialog.value = 'update-preview'
+    return
+  }
   if (await session.updateLayoutInstead()) canvas.value?.focus()
+}
+function previewClosed(updated: boolean) {
+  dialog.value = null
+  updatePreview.value = null
+  if (updated) canvas.value?.focus()
 }
 async function takeOfferBack() {
   if (await session.takeOfferBack()) canvas.value?.focus()
@@ -568,6 +582,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ChangeTemplateDialog v-if="dialog === 'change-theme' || dialog === 'change-template'" :session="session" :initial="dialog === 'change-theme' ? 'theme' : 'layouts'" @close="dialog = null" />
       <SaveTemplateDialog v-if="dialog === 'save-template'" :session="session" @close="dialog = null" />
       <BuiltInLayoutDialog v-if="dialog === 'built-in-layout' && builtIn" :name="builtIn.name" @close="dialog = null" @copy="newLayout(true)" />
+      <UpdateLayoutDialog v-if="dialog === 'update-preview' && updatePreview" :session="session" :preview="updatePreview" @close="previewClosed(false)" @updated="previewClosed(true)" />
       <NewLayoutDialog v-if="dialog === 'name-layout' && offer" :session="session" naming @close="dialog = null" @made="layoutMade" />
       <NewLayoutDialog v-if="dialog === 'new-layout'" :session="session" :copy-of="builtIn?.id" @close="(dialog = null), (builtIn = null)" @made="layoutMade" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.selectedScheme() ?? undefined" @close="dialog = null" />

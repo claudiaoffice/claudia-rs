@@ -158,6 +158,7 @@
     "unlock": {"write": true, "params": []},
     "unmark_placeholder": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "update_layout_instead": {"write": true, "params": [{"name": "slide", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "update_layout_preview": {"write": false, "params": [{"name": "slide", "type": "str", "required": true}]},
     "use_this_version": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "users": {"write": false, "params": []},
     "what_if_apply": {"write": true, "params": [{"name": "token", "type": "str", "required": true}, {"name": "method", "type": "str", "required": true}, {"name": "params", "type": "dict", "required": false}]},

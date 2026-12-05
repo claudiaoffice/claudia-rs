@@ -19,6 +19,7 @@ import type { ReferenceTarget, RefField, Show, Shown } from './references'
 import { SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
 import { drawnObjects } from './groups'
 import { offerOf, type Offer } from './layout-offer'
+import type { Preview } from './layout-preview'
 import { canBePlaceholder, freePurpose, isBuiltIn, nameRefused, purposeOf, purposeRefused, type LayoutInfo, type PlaceholderKind } from './layout-editor'
 
 // `ImageAsset`/`ImageImport` moved to `./images` (shared with computes' `session.ts`, E6.17); re-exported here
@@ -321,6 +322,14 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   updateLayoutInstead(): Promise<boolean> {
     if (!this.offer()) return Promise.resolve(false)
     return this.changed('update_layout_instead', { slide: this.state.activeSlide })
+  }
+
+  /** What Update layout · n slides instead would do, slide by slide (the preview, nothing changed); `null` when there
+   *  is no offer or the server could not say. */
+  async updateLayoutPreview(): Promise<Preview | null> {
+    if (!this.offer()) return null
+    const read = await this.attempt('update_layout_preview', { slide: this.state.activeSlide })
+    return read === false ? null : (read as unknown as Preview)
   }
 
   /** New layout from this slide: the slide's provisional layout gets a name and says what it is for. A name another
