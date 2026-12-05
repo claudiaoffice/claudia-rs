@@ -318,7 +318,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.changed('apply_style', { targets, style, slot })
   }
 
-  /** "Apply style “Revenue”" (E6.33 slice C, D1887): give one cell the style its text names, in one step. */
+  /** "Apply style “Revenue”" (E6.33 slice C, D1927): give one cell the style its text names, in one step. */
   async applyNamedStyle(sheet: string, row: number, col: number): Promise<boolean> {
     return this.changed('apply_named_style', { sheet, row, col })
   }

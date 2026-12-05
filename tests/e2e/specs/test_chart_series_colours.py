@@ -1,5 +1,5 @@
 """Series colours from name cells: the steps of ``specs/computes/chart-series-colours.feature`` (E6.33 slice C, D1878,
-D1879, D1886 to D1888).
+D1879, D1926 to D1928).
 
 What a person does in the panel and the menus is done on the page; what a scenario starts from (styles, cells with a
 style, a chart) is put there through the document's own connection, as a colleague or an earlier session would. What

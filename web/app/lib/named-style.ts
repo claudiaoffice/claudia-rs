@@ -1,4 +1,4 @@
-// A cell whose text is the name of a style offers to apply it, first in its menu (E6.33 slice C, D1887). The server
+// A cell whose text is the name of a style offers to apply it, first in its menu (E6.33 slice C, D1927). The server
 // decides when it is chosen (`apply_named_style`, `WorkbookModel.style_named_at`); this says the same of the styles
 // and the cell the page has, so that the menu can show the entry, with the style's name in it, at once.
 import type { Content } from './cells'

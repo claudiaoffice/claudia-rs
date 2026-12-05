@@ -176,7 +176,7 @@ const LIST: readonly Condition[] = [
     plain: (t) => t('when cells are selected'),
   },
   {
-    // E6.33 slice C (D1887): the cell pressed for its menu has a text that is the name of a style to apply
+    // E6.33 slice C (D1927): the cell pressed for its menu has a text that is the name of a style to apply
     words: 'selection: a cell whose text names a style',
     reason: 'selection',
     holds: (f) => each(f, (x) => x.kind === 'cells' && !!x.namesStyle),

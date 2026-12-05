@@ -29,7 +29,7 @@ function context(over: Partial<WindowContext> = {}): WindowContext {
 }
 
 describe('the entries every window has', () => {
-  it('opens the About dialog from Help ▸ About, in every app (the shells send help.about)', () => {
+  it('[must not break: E5.4] opens the About dialog from Help ▸ About, in every app (the shells send help.about)', () => {
     const c = context()
     windowHandlers(c)['help.about']!.run()
     expect(c.open).toHaveBeenCalledWith('about')

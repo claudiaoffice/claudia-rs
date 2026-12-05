@@ -120,7 +120,7 @@ const WORDS: Record<string, Words> = {
   }),
   'rendering-pending': (count, _, t) => ({
     title: counted(t('Containers that are not drawn yet'), count),
-    hint: t('They are empty in the file. Export again once they are drawn.'),
+    hint: t('They are left out of the file. Export again once they are drawn.'),
   }),
   'image-missing': (count, _, t) => ({
     title: counted(t('Pictures without their image'), count),

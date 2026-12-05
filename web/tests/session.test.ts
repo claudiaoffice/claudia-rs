@@ -517,7 +517,7 @@ describe('row and column sizes', () => {
 })
 
 describe('events', () => {
-  it('keeps the history, the revision and the undo state', async () => {
+  it('[must not break: E5.6] keeps the history, the revision and the undo state', async () => {
     const { session, link } = await opened()
     link.push('command', { revision: 'main:4', author: 'ai', origin: 'do', time: 't2', label: 'Edit cells', summary: '3 cells in A1:A3' })
     expect(session.state.entries.at(-1)).toMatchObject({ author: 'ai', summary: '3 cells in A1:A3' })
@@ -537,7 +537,7 @@ describe('events', () => {
     expect(session.state.checkpoints.map((c) => c.label)).toEqual(['first'])
   })
 
-  it('knows who is here, where they are, and who is typing', async () => {
+  it('[must not break: E5.9] knows who is here, where they are, and who is typing', async () => {
     const { session, link } = await opened()
     link.push('joined', { id: 2, user: 'ben', color: '#3cb44b' })
     expect(session.state.people.map((p) => p.user)).toEqual(['ai', 'ben'])

@@ -21,7 +21,7 @@ export interface PanelForm {
   legend: boolean
   /** the channels that are not automatic */
   channels: Record<string, (Pointer | null)[]>
-  /** `null`: automatic (D1885) */
+  /** `null`: automatic (D1925) */
   options: Record<string, boolean | null>
   /** the typed axis titles; an empty one is automatic */
   axisTitles: Record<string, string>

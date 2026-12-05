@@ -1,4 +1,4 @@
-// A cell whose text is the name of a style offers to apply it (E6.33 slice C, D1887): which style a cell's text names,
+// A cell whose text is the name of a style offers to apply it (E6.33 slice C, D1927): which style a cell's text names,
 // as the server's `WorkbookModel.style_named_at` says it.
 import { describe, expect, it } from 'vitest'
 import { styleNamedBy, type NamedStyle } from '../app/lib/named-style'

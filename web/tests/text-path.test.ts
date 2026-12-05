@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backPastContents, endOfText, pastContents, pastTable, tableAbove, tableBelow, type PathParagraph } from '~/lib/text-path'
+import { backPastContents, beforeLast, endOfText, pastContents, pastTable, tableAbove, tableBelow, type PathParagraph } from '~/lib/text-path'
 
 // "Before" with two tables after it, then "After"; and a text that ends with a table
 const TWO: PathParagraph[] = [
@@ -92,5 +92,20 @@ describe('the keys around a table of contents (D1784)', () => {
       paragraph: 'b1',
       offset: 0,
     })
+  })
+})
+
+describe('back from a paragraph made after what ended the text (UX-109)', () => {
+  const made: PathParagraph = { id: 'new', length: 0, tables: [] }
+
+  it('goes into the table before it, or to the words before a table of contents', () => {
+    expect(beforeLast([...AT_THE_END, made])).toEqual({ kind: 'table', object: 'o1', where: 'lastRow' })
+    const contents: PathParagraph[] = [{ id: 'b1', length: 6, tables: [] }, { id: 'toc', length: 0, tables: [], contents: true }, made]
+    expect(beforeLast(contents)).toEqual({ kind: 'text', paragraph: 'b1', offset: 6 })
+  })
+
+  it('goes nowhere from a text that has neither', () => {
+    expect(beforeLast([made])).toBeNull()
+    expect(beforeLast([])).toBeNull()
   })
 })

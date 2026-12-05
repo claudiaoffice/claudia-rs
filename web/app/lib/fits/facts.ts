@@ -10,7 +10,7 @@ export type Reason = (typeof REASONS)[number]
  * The words of a selected text box or shape are text too (`holdsText`), and a list's item where `listItem` says so. An
  * object lies at the `front` of its stack when nothing lies in front of it, at the `back` when nothing lies behind it
  * (E10.33); an app that has no Arrange does not say. A `group` is an object group (D1746). Cells pressed for their menu
- * say whether their text `namesStyle` the menu offers to apply (D1887). */
+ * say whether their text `namesStyle` the menu offers to apply (D1927). */
 export type Thing =
   | { kind: 'text'; range: boolean; listItem: boolean }
   | { kind: 'cells'; namesStyle?: boolean }

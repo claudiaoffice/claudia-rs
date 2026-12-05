@@ -1,5 +1,5 @@
 """Line, area and scatter charts: the steps of ``specs/computes/chart-kinds-line-area-scatter.feature``
-(E6.33 slice B, D1880 to D1885).
+(E6.33 slice B, D1920 to D1925).
 
 What a person does in the panel is done on the page. "I insert a … chart of …" opens the panel on the table and
 chooses the kind: what is checked is its preview, which is the chart that is inserted (D1863; the conformance suite

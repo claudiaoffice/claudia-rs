@@ -86,7 +86,7 @@ function chooseKind(id: string) {
   form.chartKind = id
   if (kind.value) Object.assign(form, fitToKind(form, kind.value, before))
 }
-/** An option as the chart has it: an automatic one as its rule says for what is drawn (D1885). */
+/** An option as the chart has it: an automatic one as its rule says for what is drawn (D1925). */
 const optionOn = (id: string) => form.options[id] ?? reading.value?.options[id] ?? false
 
 // --------------------------------------------------------------------------------------------------------- the source

@@ -35,7 +35,7 @@ export type Pointer = string | number
 export type ChartSource = ChartWhere & { series_in: 'columns' | 'rows'; header_row: boolean }
 
 /** One picture a chart is made of (D1861). `options` and `axis_titles` are those of the kind (`ChartKind`): an option is
- * `null` while it is automatic (D1885); an axis title
+ * `null` while it is automatic (D1925); an axis title
  * is words, `''` for none or `null` for the automatic one (D1875). A channel that is not there is automatic; `null` in
  * one is a column that was deleted. */
 export interface Subplot {
@@ -93,7 +93,7 @@ export interface ChartKind {
   purpose: string
   name: string
   channels: ChannelInfo[]
-  /** `default` `null`: automatic, by a rule of the kind (D1885) */
+  /** `default` `null`: automatic, by a rule of the kind (D1925) */
   options: { id: string; name: string; default: boolean | null }[]
   axes: { id: string; name: string }[]
   sample: ChartFigure
@@ -109,7 +109,7 @@ export interface ChartFigure {
 }
 
 /** The room around a chart's plot, in pixels: the same on the screen and on paper, with more where the figure asks
- * for it (the names at the ends of lines, D1885). */
+ * for it (the names at the ends of lines, D1925). */
 export function marginOf(figure: ChartFigure): { t: number; r: number; b: number; l: number } {
   return { t: 32, r: 16, b: 36, l: 48, ...(figure.layout.margin as object | undefined) }
 }

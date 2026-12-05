@@ -808,9 +808,9 @@ const extraShortcuts = [
 
 /** Where the cell menu is open (right click on a cell), and the outcomes popover (which cell, at which point). */
 const cellMenu = ref<{ x: number; y: number } | null>(null)
-/** The cell last pressed for its menu: what "Apply style" acts on, whatever else is selected (D1887). */
+/** The cell last pressed for its menu: what "Apply style" acts on, whatever else is selected (D1927). */
 const pressed = ref<{ sheet: string; row: number; col: number } | null>(null)
-/** The style the text of the cell pressed for its menu names, which the menu offers first (E6.33 slice C, D1887). */
+/** The style the text of the cell pressed for its menu names, which the menu offers first (E6.33 slice C, D1927). */
 const namedStyle = computed(() => {
   const at = pressed.value
   if (!at || readonly.value) return null

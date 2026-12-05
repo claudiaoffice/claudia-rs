@@ -180,3 +180,48 @@ describe('references (step H)', () => {
     expect(link.sent('replace_text')).toEqual([])
   })
 })
+
+describe('typing while the paragraph after a table of contents is being made (UX-109)', () => {
+  it('writes what was typed from the table in the new paragraph, the first key too', async () => {
+    const { session, link } = await opened([plain('b1', 'Why'), table('toc')])
+    link.handlers.add_paragraph_after = () => ({ revision: 'main:3', paragraph: 'new' })
+    link.handlers.paragraphs = () => ({ revision: 'main:3', styles: [], lists: [], schemes: [], paragraphs: [plain('b1', 'Why'), table('toc'), plain('new', '')] })
+    session.setSelection(at(0, 'toc'))
+    const made = session.addParagraphAfter('toc')
+    session.type('N') // the answer has not come yet
+    await vi.runAllTimersAsync()
+    await made
+    await session.flush()
+    expect(link.sent('replace_text').map((r: any) => [r.paragraph, r.text])).toEqual([['new', 'N']])
+  })
+
+  it('still refuses, in words, typing that ends up in a table', async () => {
+    const { session, link } = await opened([plain('b1', 'Why'), table('toc')])
+    session.setSelection(at(0, 'toc'))
+    session.type('N')
+    await vi.runAllTimersAsync()
+    expect(session.state.notice?.text).toContain('takes no typing')
+    link.handlers.add_paragraph_after = () => { throw new Error('no') }
+    const made = session.addParagraphAfter('toc') // refused: the caret stays in the table
+    session.type('N')
+    await vi.runAllTimersAsync()
+    await made
+    expect(link.sent('replace_text')).toEqual([])
+  })
+
+  it('leaves the caret where it was moved meanwhile, and makes no second paragraph', async () => {
+    const { session, link } = await opened([plain('b1', 'Why'), table('toc')])
+    link.handlers.add_paragraph_after = () => ({ revision: 'main:3', paragraph: 'new' })
+    link.handlers.paragraphs = () => ({ revision: 'main:3', styles: [], lists: [], schemes: [], paragraphs: [plain('b1', 'Why'), table('toc'), plain('new', '')] })
+    session.setSelection(at(0, 'toc'))
+    const first = session.addParagraphAfter('toc')
+    session.setSelection(at(1))
+    await vi.runAllTimersAsync()
+    await first
+    expect(session.state.selection?.focus).toEqual(at(1))
+    void session.addParagraphAfter('toc') // asked for before the page had the first one
+    await vi.runAllTimersAsync()
+    expect(link.sent('add_paragraph_after')).toHaveLength(1)
+    expect(session.state.selection?.focus).toEqual(at(0, 'new'))
+  })
+})

@@ -20,7 +20,7 @@ import { wrapOf } from '~/lib/wrap'
 import { floatStyle, measureFloats, takesRoom, type Hung, type WrapFloat, type WrapPage } from '~/lib/wrap-flow'
 import { pointer } from '~/lib/objects'
 import TableView from './TableView.vue'
-import { backPastContents, endOfText, pastContents, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
+import { backPastContents, beforeLast, endOfText, pastContents, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
 
 const { t } = useI18n()
 
@@ -220,11 +220,15 @@ function textBefore(el: HTMLElement, node: Node, offset: number): number {
 function posFromDom(node: Node, offset: number): Pos | null {
   const container = root.value
   if (!container || !container.contains(node)) return null
-  if (node === container) {
-    const paragraphs = state.paragraphs
-    if (!paragraphs.length) return null
-    const paragraph = paragraphs[Math.min(offset, paragraphs.length - 1)]!
-    return { paragraph: paragraph.id, offset: offset >= paragraphs.length ? paragraph.text.length : 0 }
+  // a place between the paragraphs: the editor's own, or an empty text between them, where Firefox puts the caret for
+  // Ctrl+Home (UX-91). It is the start of what comes next, or the end of the text.
+  if (node === container || node.parentNode === container && node.nodeType === Node.TEXT_NODE) {
+    const children = [...container.childNodes]
+    const next = children.slice(node === container ? offset : children.indexOf(node as ChildNode))
+      .flatMap((n) => (n instanceof HTMLElement && n.dataset.paragraph !== undefined ? [n.dataset.paragraph] : []))[0]
+    const last = state.paragraphs.at(-1)
+    if (next !== undefined) return { paragraph: next, offset: 0 }
+    return last ? { paragraph: last.id, offset: last.text.length } : null
   }
   const el = (node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement)?.closest<HTMLElement>('[data-paragraph]')
   if (!el?.dataset.paragraph) return null
@@ -262,6 +266,20 @@ const tableRef = (id: string) => (el: unknown) => (el ? tableViews.set(id, el as
 const path = (): PathParagraph[] =>
   state.paragraphs.map((b) => ({ id: b.id, length: b.text.length, tables: tablesAfter(b.id).map((t) => t.object.id), contents: !!b.generated }))
 
+/** The paragraph being made for the caret, and where the caret waits for it. */
+let arriving: { making: Promise<unknown>; paragraph: string; offset: number } | null = null
+
+/** An arrow key pressed while the caret waits for its paragraph acts once the caret is in it (UX-109): up and left go
+ *  back to what comes before it, right and down have nowhere to go. `false`: the caret waits for nothing. */
+function waitsToArrive(event: KeyboardEvent): boolean {
+  const at = state.selection?.focus
+  if (!arriving || !at || at.paragraph !== arriving.paragraph || at.offset !== arriving.offset) return false
+  if (!event.key.startsWith('Arrow')) return false
+  event.preventDefault()
+  if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') void arriving.making.then((made) => (made ? land(beforeLast(path())) : undefined))
+  return true
+}
+
 /** Put the caret where `to` says: into a table, at a place in the words, or into a paragraph made for it first. */
 async function land(to: Landing | null) {
   if (!to) return
@@ -273,7 +291,19 @@ async function land(to: Landing | null) {
   if (to.kind === 'text') {
     props.session.setSelection({ paragraph: to.paragraph, offset: to.offset })
     placeSelection() // the page's caret follows now, so that a redraw before the next frame does not take it back
-  } else if (!(await props.session.addParagraphAfter(to.after))) return
+  } else {
+    // The keyboard is the words' at once, and the caret at the end of the last of them, so that what is typed before it
+    // is there goes into it, not into a table's box or where the caret was. Once it is there the caret follows it,
+    // unless the person has gone elsewhere meanwhile (UX-109).
+    const last = state.paragraphs.findLast((b) => !b.generated) // the page has no caret in a table of contents
+    if (last) props.session.setSelection({ paragraph: last.id, offset: last.text.length })
+    focus()
+    const making = props.session.addParagraphAfter(to.after)
+    arriving = last ? { making, paragraph: last.id, offset: last.text.length } : null
+    await making
+    arriving = null
+    return
+  }
   await nextTick()
   focus()
 }
@@ -312,20 +342,33 @@ function onEdgeLine(paragraph: string, which: 'first' | 'last', offset: number, 
   return which === 'last' ? box.bottom - caret.bottom < line * 0.75 : caret.top - box.top < line * 0.75
 }
 
-/** The keys that lead from the words into a table, past a table of contents, or to the end of the text whatever ends
- *  it (D1780); `true` when one did. */
+/** The keys that lead from the words into a table, past a table of contents, to the start of the text (UX-91), or to its
+ *  end whatever ends it (D1780); `true` when one did. */
 function leadsPastObjects(event: KeyboardEvent): boolean {
   // someone who may only look has no caret in the words, and nothing is made for her (D1780)
   if (event.altKey || event.metaKey || event.shiftKey || props.session.readOnly) return false
   if (event.ctrlKey) {
-    if (event.key !== 'End') return false
+    if (event.key !== 'End' && event.key !== 'Home') return false
     event.preventDefault()
+    if (event.key === 'Home') {
+      // Firefox would put the caret before the first paragraph, where the next key acts on nothing (UX-91)
+      const first = state.paragraphs.find((b) => !b.generated)
+      const unsent = first && state.pending?.at.paragraph === first.id ? paragraphEl(first.id)?.querySelector('[data-overlay]') : null
+      const words = unsent && state.pending!.at.offset === 0 ? unsent.firstChild : null
+      if (words) document.getSelection()?.collapse(words, 0) // before what was typed and not sent yet (UX-100)
+      else if (first) void land({ kind: 'text', paragraph: first.id, offset: 0 })
+      return true
+    }
     // at once, so that the next key is typed there: words typed just now and not sent yet are drawn at the end of their
     // paragraph, and the caret goes behind them (UX-100); a paragraph to be made sends them first (`run`)
     void land(endOfText(path()))
     return true
   }
   const paragraphs = path()
+  if (event.key.startsWith('Arrow')) {
+    adoptSelection()
+    if (waitsToArrive(event)) return true
+  }
   if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace'].includes(event.key)) return false
   adoptSelection()
   const sel = state.selection
