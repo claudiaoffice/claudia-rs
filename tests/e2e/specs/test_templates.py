@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import BROWSER, PASSWORD, SHOTS, eventually
+from conftest import PASSWORD, SHOTS, eventually
 from live import server
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_administrators import put_administrators
@@ -211,8 +211,6 @@ class Lab:
 def lab(browser, request) -> Iterator[Lab]:
     if SKIP:
         pytest.skip(SKIP)
-    if BROWSER == "firefox":
-        pytest.skip("these scenarios are not tagged @firefox")
     with tempfile.TemporaryDirectory(prefix="claudia-templates-") as folder:
         made = Lab(browser, Path(folder))
         try:

@@ -412,8 +412,7 @@ def _empty_boxes(lab: Lab) -> None:
     shown.wait_for()
     assert shown.inner_text().strip() == ""
     assert shown.locator("img").count() == 0
-    page.keyboard.press("Escape")
-    page.locator("[data-testid=show]").wait_for(state="detached")
+    end_show(page)
     edit_layout(lab.ann)
     is_editing(lab.ann, "Two lists")
 
@@ -858,6 +857,12 @@ DRAWN_ON_SCREEN = """el => {
 }"""
 
 
+def end_show(page) -> None:
+    """End the show with its own button: in Firefox the first Escape only leaves full screen, the browser keeps it."""
+    page.locator("[data-testid=show]").get_by_role("button", name="End the show").click()
+    page.locator("[data-testid=show]").wait_for(state="detached")
+
+
 def show_slide_one(person: Person) -> dict:
     """Start the show on the first slide and say what its audience view draws: its words, pictures and dashed lines."""
     page = person.page
@@ -865,8 +870,7 @@ def show_slide_one(person: Person) -> dict:
     shown = page.locator("[data-testid=show-slide]").first
     shown.wait_for()
     seen = shown.evaluate(DRAWN_ON_SCREEN)
-    page.keyboard.press("Escape")
-    page.locator("[data-testid=show]").wait_for(state="detached")
+    end_show(page)
     return seen
 
 
