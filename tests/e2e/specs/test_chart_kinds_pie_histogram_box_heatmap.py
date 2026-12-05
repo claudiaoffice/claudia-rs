@@ -20,9 +20,11 @@ from chart_world import (
     choose,
     choose_only,
     first_sheet,
+    kind_offered,
     name_called,
     open_on_table,
     panel,
+    pick_kind,
     same,
     table,
     write,
@@ -44,7 +46,7 @@ TRACES = {"Pie": "pie", "Histogram": "bar", "Box": "box", "Heatmap": "heatmap", 
 
 
 def choose_kind(world: World, name: str) -> None:
-    panel(world.ann).get_by_role("radio", name=name, exact=True).check()
+    pick_kind(world.ann, name)
     eventually(lambda: same(drawn(world)["data"][0]["type"] if drawn(world)["data"] else None, TRACES[name]))
 
 
@@ -100,14 +102,18 @@ def _open_and_choose(world: World, name: str, kind: str) -> None:
 
 @then(parsers.parse('the kinds show "{kind}" under "{purpose}"'))
 def _kind_under(world: World, kind: str, purpose: str) -> None:
-    group = panel(world.ann).locator("fieldset.kinds", has=world.ann.page.locator("legend", has_text=purpose))
-    group.get_by_role("radio", name=kind, exact=True).wait_for()
+    kind_offered(world.ann, kind, purpose)
 
 
 @then(parsers.parse('"{one}" and "{other}" under "{purpose}"'))
 def _two_under(world: World, one: str, other: str, purpose: str) -> None:
     _kind_under(world, one, purpose)
     _kind_under(world, other, purpose)
+
+
+@then(parsers.parse('under the icons the panel says "{words}"'))
+def _chosen(world: World, words: str) -> None:
+    eventually(lambda: same(panel(world.ann).get_by_test_id("chart-kind-chosen").inner_text().strip(), words))
 
 
 @then(parsers.parse('"{kind}" under "{purpose}", beside "{other}"'))

@@ -80,7 +80,8 @@ watch(onSlide, (slide) => {
 
 const kinds = ref<ChartKind[]>([])
 const kind = computed(() => kinds.value.find((k) => k.id === form.chartKind) ?? null)
-const purposes = computed(() => byPurpose(kinds.value))
+/** The kinds in one row, those of one purpose side by side (the catalogue's order is the purposes', D1860). */
+const ordered = computed(() => byPurpose(kinds.value).flatMap((group) => group.kinds))
 function chooseKind(id: string) {
   const before = kind.value
   form.chartKind = id
@@ -431,11 +432,14 @@ defineExpose({
         </fieldset>
         <label class="check"><input v-model="form.headerRow" type="checkbox" :disabled="!manyRows || isName" >{{ t('First row is a header') }}</label>
 
-        <fieldset v-for="group in purposes" :key="group.purpose" class="kinds sep">
-          <legend>{{ group.purpose }}</legend>
-          <label v-for="k in group.kinds" :key="k.id" class="kind" :class="{ on: k.id === form.chartKind }">
-            <input type="radio" name="chart-kind" :value="k.id" :checked="k.id === form.chartKind" @change="chooseKind(k.id)" >{{ k.name }}
+        <fieldset class="kinds sep" data-testid="chart-kinds">
+          <legend class="sr-only">{{ t('Kind of chart') }}</legend>
+          <label v-for="k in ordered" :key="k.id" class="kind" :class="{ on: k.id === form.chartKind }" :data-kind="k.id">
+            <input class="sr-only" type="radio" name="chart-kind" :value="k.id" :checked="k.id === form.chartKind" :aria-label="k.name" :aria-describedby="`chart-kind-tip-${k.id}`" @change="chooseKind(k.id)" >
+            <ChartKindIcon :kind="k.id" />
+            <span :id="`chart-kind-tip-${k.id}`" class="tip" role="tooltip">{{ k.name }} · {{ k.purpose }}</span>
           </label>
+          <p class="chosen" data-testid="chart-kind-chosen" aria-hidden="true"><template v-if="kind"><b>{{ kind.name }}</b> · {{ kind.purpose }}</template></p>
         </fieldset>
 
         <div v-if="kind" class="two sep">
@@ -711,19 +715,68 @@ fieldset.sep legend {
   gap: 6px;
   font-weight: normal;
 }
+fieldset.kinds {
+  gap: 4px;
+  padding-top: 10px;
+}
+/* (one icon a kind: its name and what it is for in a tooltip on hover and focus, and under the row for the chosen one) */
 .kind {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
   border: 1px solid var(--line-field);
-  border-radius: 999px;
-  font-size: 12px;
+  border-radius: 6px;
+  color: var(--muted);
   cursor: pointer;
 }
+.kind:hover {
+  color: var(--text);
+}
 .kind.on {
+  color: var(--app);
   border-color: var(--app);
   box-shadow: 0 0 0 1px var(--app);
+}
+.kind:has(input:focus-visible) {
+  outline: 2px solid var(--app);
+  outline-offset: 2px;
+}
+.kind .tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+}
+/* (on hover, and when the keyboard is on it; one at a time: the one under the pointer wins) */
+.kind:hover .tip,
+.kind:has(input:focus-visible) .tip {
+  visibility: visible;
+}
+.kinds:hover .kind:not(:hover) .tip {
+  visibility: hidden;
+}
+.chosen {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chosen b {
+  color: var(--text);
+  font-weight: 500;
 }
 footer {
   display: flex;

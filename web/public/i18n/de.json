@@ -876,6 +876,7 @@
   "Kept on this server only. It is never shown again, never sent to a client or into a document.": "Wird nur auf diesem Server aufbewahrt. Er wird nie wieder angezeigt und weder an einen Client noch in ein Dokument gesendet.",
   "Kept parts, click to insert:": "Behaltene Teile, zum Einfügen anklicken:",
   "Keys without an entry": "Tasten ohne Menüeintrag",
+  "Kind of chart": "Art des Diagramms",
   "Kind of the new document": "Art des neuen Dokuments",
   "LaTeX": "LaTeX",
   "Label": "Beschriftung",

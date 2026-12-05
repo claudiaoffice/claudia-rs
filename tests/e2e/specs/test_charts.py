@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import pytest
+from chart_world import kind_offered, kinds_offered
 from conftest import Person, World, eventually
 from fonts_world import connected
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -294,12 +295,11 @@ def _has_chart(world: World) -> None:
 
 @then(parsers.parse('the kinds show "{kind}" under "{purpose}", and no kind that is not built yet'))
 def _kinds(world: World, kind: str, purpose: str) -> None:
-    group = panel(world.ann).get_by_role("group", name=purpose)
-    assert kind in [t.strip() for t in group.locator(".kind").all_inner_texts()]
+    kind_offered(world.ann, kind, purpose)
     built = [
         one["name"] for one in connected(world.ann, ("chart_kinds", {}))[0]
     ]  # (the catalogue has only what is built)
-    assert [t.strip() for t in panel(world.ann).locator(".kind").all_inner_texts()] == built
+    assert kinds_offered(world.ann) == built
 
 
 @then('the channels Category and Value are "Automatic"')
