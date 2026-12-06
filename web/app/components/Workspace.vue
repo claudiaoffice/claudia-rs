@@ -1492,7 +1492,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   list-style: none;
   background: var(--surface);
   border: 1px solid var(--line-field);
-  border-radius: 10px;
+  border-radius: var(--radius-floating);
   box-shadow: 0 8px 24px rgb(31 26 51 / 16%);
 }
 .completion.below {

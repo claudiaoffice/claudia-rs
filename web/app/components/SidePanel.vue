@@ -1359,7 +1359,7 @@ time {
   margin: 0;
   padding: 4px;
   border: 1px solid rgb(231 225 244 / 28%);
-  border-radius: 10px;
+  border-radius: var(--radius-floating);
   background: #2a2342;
   box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   overflow: auto;

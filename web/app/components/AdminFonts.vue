@@ -406,7 +406,7 @@ h3 {
   min-width: 190px;
   background: var(--surface);
   border: 1px solid var(--line-field);
-  border-radius: 10px;
+  border-radius: var(--radius-floating);
   box-shadow: var(--shadow);
 }
 .menu button {
