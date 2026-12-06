@@ -10,7 +10,7 @@ export type Catalog = Record<string, string>
 
 /** The language picker's own short, explicit list (Preferences ▸ App Language): the same two entries
  * `manifest.LANGUAGES` lists for the Linux client (kept in sync by hand — there is no shared manifest between the
- * two shells, the same as `about_links()`'s three links). Each entry's own name is its autonym ("Deutsch", not
+ * two shells). Each entry's own name is its autonym ("Deutsch", not
  * "German" from an English catalog); `t()` must never be called on one, the same universal convention every OS
  * and browser language picker already follows (`manifest.py`'s docstring). */
 export const LANGUAGES: ReadonlyArray<readonly [tag: string, autonym: string]> = [
