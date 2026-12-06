@@ -88,7 +88,7 @@ async function save() {
 }
 .badge {
   padding: 1px 8px;
-  border: 1px solid var(--border, currentColor);
+  border: 1px solid currentColor;
   border-radius: 10px;
   font-size: 0.85em;
 }

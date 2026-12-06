@@ -56,6 +56,10 @@ export const FILE_CHUNK_BYTES = 36 * 1024
 /** The largest file that goes through the shell (D501): a bigger one is refused before anything is sent. */
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
 
+/** Why a file dropped on the window did not arrive (`onFileOfferFailed`). */
+export type OfferFailure = 'too-large' | 'incomplete'
+export type OfferFailedHandler = (name: string, why: OfferFailure) => void
+
 /** What became of a file the page handed the shell (D501): saved where the person chose, opened in the computer's own
  * viewer (to print it, D502), or nothing (the person cancelled the Save dialog). */
 export type SaveOutcome = { kind: 'saved'; path: string } | { kind: 'opened'; path: string } | { kind: 'cancelled' }
@@ -186,6 +190,7 @@ export class ShellBridge {
   private requests = 0
   private handlers = new Set<ActionHandler>()
   private offerHandlers = new Set<(file: File) => void>()
+  private offerFailHandlers = new Set<OfferFailedHandler>()
   private failureHandlers = new Set<ConnectFailedHandler>()
   private lastReported: Record<string, string> = {}
   /** The menus with nothing left as last reported, as JSON; `undefined` before the first report. */
@@ -266,7 +271,10 @@ export class ShellBridge {
     if (typeof message.request !== 'string' || this.transfers.has(message.request)) return
     const size = typeof message.size === 'number' ? message.size : 0
     const name = typeof message.name === 'string' ? message.name : 'file'
-    if (size > MAX_FILE_BYTES) return console.warn('[claudia shell] a dropped file is too large:', name)
+    const failed = (why: OfferFailure) => {
+      for (const handler of this.offerFailHandlers) handler(name, why)
+    }
+    if (size > MAX_FILE_BYTES) return failed('too-large')
     const deliver = (file: File) => {
       for (const handler of this.offerHandlers) handler(file)
     }
@@ -276,7 +284,7 @@ export class ShellBridge {
       size,
       chunks: [],
       resolve: deliver as (value: never) => void,
-      reject: (problem) => console.warn('[claudia shell] a dropped file did not arrive:', problem.message),
+      reject: () => failed('incomplete'),
     })
   }
 
@@ -361,6 +369,13 @@ export class ShellBridge {
   onFileOffered(handler: (file: File) => void): () => void {
     this.offerHandlers.add(handler)
     return () => this.offerHandlers.delete(handler)
+  }
+
+  /** Called with the name of a file dropped on the window that the shell offered but could not hand over whole: larger
+   * than `MAX_FILE_BYTES`, or short of pieces (E11.6). Returns a remover. */
+  onFileOfferFailed(handler: OfferFailedHandler): () => void {
+    this.offerFailHandlers.add(handler)
+    return () => this.offerFailHandlers.delete(handler)
   }
 
   /** Called when the shell could not connect to the server that `connect` asked for; `message` is fit for the person. */

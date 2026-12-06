@@ -115,7 +115,7 @@ legend {
   font-size: 12px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--ink-soft);
+  color: var(--muted);
   margin: 6px 0 2px;
 }
 .info p {

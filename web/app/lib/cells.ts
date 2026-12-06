@@ -1,4 +1,5 @@
 // Cells as people see and type them: A1 labels, how a stored value is shown, and what typing it again would need.
+import { columnLetters } from '@claudia/layout'
 import type { Alt, Summary } from './outcomes'
 import { render, type NumberSymbols, type Rendered } from './number-format'
 
@@ -22,12 +23,8 @@ export type Content = {
 export const MAX_ROWS = 1_048_576
 export const MAX_COLS = 16_384
 
-/** 0 → A, 25 → Z, 26 → AA */
-export function columnName(index: number): string {
-  let name = ''
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name
-  return name
-}
+/** 0 → A, 25 → Z, 26 → AA: the layout library's, which prints the same letters on paper (E11.6). */
+export const columnName: (index: number) => string = columnLetters
 
 export function columnIndex(letters: string): number {
   let n = 0

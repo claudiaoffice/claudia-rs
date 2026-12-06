@@ -248,6 +248,50 @@ describe('cells', () => {
     expect(session.cell('s1', 1, 1)).toBeNull()
   })
 
+  // E11.6 (debt review 2026-12-06, Q5): the grid used to drop a failed load without a word, so the cells stayed blank
+  // and nothing said why. Now the person is told once; scrolling, which loads again, does not repeat it.
+  it('tells the person once when what is in view cannot be loaded', async () => {
+    const { session, link } = await opened()
+    link.on('cell_styles', { revision: 'main:3', ranges: [] }) // only the cells fail
+    link.on('cells', () => {
+      throw new ProtocolError('internal', 'the cells are not there')
+    })
+    await session.loadView('s1', 0, 10, 0, 5)
+    expect(session.state.notice).toMatchObject({ kind: 'warning', text: 'Part of the sheet could not be loaded. Scroll to try again.' })
+    session.state.notice = null
+    await session.loadView('s1', 0, 10, 0, 5)
+    expect(session.state.notice).toBeNull()
+  })
+
+  it('tells again after a load worked in between', async () => {
+    const { session, link } = await opened()
+    link.on('cell_styles', { revision: 'main:3', ranges: [] })
+    let fail = true
+    const cells = link.handlers.cells!
+    link.on('cells', (params: unknown) => {
+      if (fail) throw new ProtocolError('internal', 'the cells are not there')
+      return cells(params)
+    })
+    await session.loadView('s1', 0, 10, 0, 5)
+    session.state.notice = null
+    fail = false
+    await session.loadView('s1', 0, 10, 0, 5)
+    fail = true
+    await session.loadView('s1', 5000, 5010, 0, 5) // another chunk, not loaded yet
+    expect(session.state.notice?.text).toBe('Part of the sheet could not be loaded. Scroll to try again.')
+  })
+
+  it('says nothing about a failed load while the connection is not open: the window says that already', async () => {
+    const { session, link } = await opened()
+    link.on('cell_styles', { revision: 'main:3', ranges: [] }) // only the cells fail
+    link.on('cells', () => {
+      throw new ProtocolError('internal', 'the cells are not there')
+    })
+    session.state.status = 'reconnecting'
+    await session.loadView('s1', 0, 10, 0, 5)
+    expect(session.state.notice).toBeNull()
+  })
+
   it('reloads the window when rows or columns moved', async () => {
     const { session, link } = await opened()
     await session.ensure('s1', 0, 10, 0, 5)

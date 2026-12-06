@@ -86,7 +86,7 @@ textarea {
   font: inherit;
 }
 input[readonly] {
-  background: var(--panel, transparent);
+  background: transparent;
   color: var(--muted);
 }
 textarea {

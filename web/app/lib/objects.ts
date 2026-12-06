@@ -236,11 +236,6 @@ export function slideFrame(obj: VisualObject<SlideAnchor>): Frame {
   return { x: obj.anchor.x, y: obj.anchor.y, w: obj.w, h: obj.h }
 }
 
-/** The slide anchor a frame implies (the inverse of `slideFrame`). */
-export function slideAnchor(holder: string, frame: Frame): SlideAnchor {
-  return { kind: 'slide', holder, x: frame.x, y: frame.y }
-}
-
 /** The look to draw an object with: the *resolved* CSS of its style, or nothing if the style is unknown.
  *
  * Resolved, not computed, so that a palette role has already become a colour by the time it reaches the page

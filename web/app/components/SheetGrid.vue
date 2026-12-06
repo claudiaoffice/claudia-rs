@@ -762,9 +762,7 @@ function load() {
   cancelAnimationFrame(pending)
   pending = requestAnimationFrame(() => {
     const { r0, r1, c0, c1 } = range.value
-    props.session.ensure(props.sheet, r0, r1, c0, c1).catch(() => undefined)
-    props.session.ensureSizes(props.sheet).catch(() => undefined)
-    props.session.ensureCellStyles(props.sheet).catch(() => undefined)
+    void props.session.loadView(props.sheet, r0, r1, c0, c1)
   })
 }
 
