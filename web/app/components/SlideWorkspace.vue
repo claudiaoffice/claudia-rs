@@ -4,7 +4,7 @@ import { oneObjectOnly } from '~/lib/fits/conditions'
 import { lookOnly } from '~/lib/replay'
 import { liveDeck } from '~/lib/frozen'
 // A presentation: the slide, the tool bar to put things on it, the slides along the bottom and the panel.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { placeSaid } from '~/lib/objects-list'
 import { insertFrame } from '~/lib/geometry'
 import type { PictureImport } from '~/lib/images'
@@ -257,6 +257,15 @@ const here = computed(() => state.slides.findIndex((s) => s.id === state.activeS
 // A layout opens in place of the slide, on the same canvas with the same tools (D1545); the tabs along the bottom list
 // the layouts instead of the slides, and a panel beside the canvas edits the placeholders. Done or Escape go back.
 const editing = computed(() => state.editing)
+// The canvas takes the keys as soon as the editor is drawn, not once the server has heard where I am: an Escape pressed
+// in between went to the menu, and the editor stayed open (the flaky e2e "Done and Escape return to the slide").
+watch(
+  () => !!state.editing,
+  (on) => {
+    if (on) canvas.value?.focus()
+  },
+  { flush: 'post' },
+)
 /** Open a layout (by default the slide's own); a built-in one is said to be built in and is not opened. */
 /** The built-in layout that was asked for, which New layout… then copies (mock D). */
 const builtIn = ref<{ id: string; name: string } | null>(null)

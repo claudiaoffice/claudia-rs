@@ -166,6 +166,17 @@ describe('opening', () => {
     expect(session.state.entries).toEqual([])
   })
 
+  it('lists no half a step when a command comes without what the history shows of it (E3.2)', async () => {
+    const link = new FakeServer('computes', { welcome: WELCOME })
+    server(link)
+    const session = new Session(() => link, { retryDelays: [0], storage: memoryStorage() })
+    await session.open()
+    const before = session.state.entries.length
+    link.push('command', { type: 'command', revision: 'main:9' })
+    expect(session.state.revision).toBe('main:9')
+    expect(session.state.entries).toHaveLength(before)
+  })
+
   it('reports a refused handshake and stays closed', async () => {
     const link = new FakeServer('computes', { welcome: WELCOME })
     link.failConnect = new ProtocolError('unauthorized', 'missing or wrong credentials')

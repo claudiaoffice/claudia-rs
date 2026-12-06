@@ -94,7 +94,7 @@ def test_the_grid_is_on_the_screen_and_alternatives_and_following_work(port: int
 
             # The Random generator writes one formula into the cell: `=RANDOM(...)`, not `==RANDOM(...)`.
             grid.click(position={"x": 120, "y": 143})  # A5
-            page.keyboard.press("Control+Alt+KeyR")
+            page.keyboard.press("Alt+KeyR")  # Tools ▸ Random Generator ▸ Generate (D2141)
             page.wait_for_selector("dialog[open] code")
             assert page.locator("dialog[open] code").first.inner_text().startswith('=RANDOM("normal"')
             page.get_by_role("button", name="Put in A5").click()

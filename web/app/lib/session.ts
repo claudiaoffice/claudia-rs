@@ -2,13 +2,14 @@
 // The connection, history, chat and the rest that every app has live in BaseSession.
 import { BaseSession, type BaseState, type ExportedFile, type ExportOptions, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
-import { ProtocolError, type LinkLike, type Region, type WireData } from './protocol'
+import { ProtocolError, type EventName, type LinkLike, type Region, type WireData } from './protocol'
 import { holderOf, firstFocus } from './replay'
 import { freeSheetName, type Thing } from './chat-references'
 import { MAX_COLS, MAX_ROWS, type Content } from './cells'
 import type { CellRange } from './cell-styles'
 import type { NumberFormatDef } from './number-format'
 import type { ImageAsset } from './images'
+import type { ClippedTree } from './object-clipboard'
 import { othersOn, paintingOrder, pointer, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import type { Frame } from './geometry'
 import type { Shown } from './references'
@@ -193,9 +194,9 @@ export class Session extends BaseSession<State> implements SlideHost {
   /** Showing a slide, and selecting, moving and putting objects on it, as creates does (E6.31, D1473). */
   private readonly slide = new SlideActions({
     state: this.state,
-    write: (method, params) => this.write(method, params),
+    write: (...call) => this.write(...call),
     lockObjects: (ids, holder) => this.lockObjects(ids, holder),
-    changed: (method, params) => this.changed(method, params),
+    changed: (...call) => this.changed(...call),
   })
   /** An export of the workbook, with the pictures of the charts the format has no chart for, or Excel's newer charts
    * want for a program that cannot draw them (E6.33 #607, D1942): the server draws no chart, so the window does, also
@@ -452,7 +453,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.slide.ungroup(id)
   }
 
-  paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null> {
+  paste(objects: readonly ClippedTree[]): Promise<string[] | null> {
     return this.slide.paste(objects)
   }
 
@@ -652,7 +653,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     if (info) Object.assign(info, { rows: Math.max(info.rows, rows), cols: Math.max(info.cols, cols) })
   }
 
-  protected onAppEvent(name: string, data: WireData): boolean {
+  protected onAppEvent(name: EventName, data: WireData): boolean {
     const s = this.state
     switch (name) {
       case 'cells': {
@@ -699,7 +700,6 @@ export class Session extends BaseSession<State> implements SlideHost {
         return true
       }
       case 'tabs':
-      case 'sheets': // (a server from before slides)
         this.track(this.reload())
         this.refollow()
         return true

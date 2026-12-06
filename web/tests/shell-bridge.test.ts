@@ -79,6 +79,15 @@ describe('ShellBridge', () => {
     expect(calls).toEqual([['view.page', 'on']])
   })
 
+  it('hands on a target only when it is text, as a handler expects', () => {
+    const { sink } = fakeSink()
+    const bridge = new ShellBridge('composes', sink)
+    const calls: Array<[string, string | undefined]> = []
+    bridge.onAction((id, target) => calls.push([id, target]))
+    bridge.receive(JSON.stringify({ type: 'action', action: 'view.page', target: 3 }))
+    expect(calls).toEqual([['view.page', undefined]])
+  })
+
   it('onAction returns a remover', () => {
     const { sink } = fakeSink()
     const bridge = new ShellBridge('composes', sink)

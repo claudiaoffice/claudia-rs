@@ -41,6 +41,8 @@ import { textSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 import type { MenuItem } from './MenuBar.vue'
 import { composesScrapbookHost } from '~/lib/scrapbook-composes'
+import { SPELLING, glossesAt, glassesOf, glossesToDraw, nextGloss, type GlossView } from '~/lib/glasses'
+import GlossPopover from './GlossPopover.vue'
 
 const props = defineProps<{ session: TextSession }>()
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
@@ -72,7 +74,60 @@ const editor = ref<{
   goTo: (target: string) => void
   showAt: (target: string) => boolean
   syncCaret: () => void
+  glossPoint: (id: string) => { x: number; y: number } | null
 } | null>(null)
+
+// ------------------------------------------------------------------------------ her glasses (E17.6, E17.3)
+// Which glasses she wears and the glosses they left: hers alone, never part of the document (D1840). Put on again on
+// every (re)connection: the server forgets a window that went.
+const glasses = glassesOf(session)
+watch(
+  () => state.status,
+  (status) => {
+    if (status === 'open') void glasses.load()
+  },
+  { immediate: true },
+)
+const unsentIn = (paragraph: string) => [state.sending, state.pending].some((u) => u?.at.paragraph === paragraph)
+const glossViews = computed<GlossView[]>(() => glossesToDraw(state.glosses, state.paragraphs, unsentIn))
+const glossOpen = ref<{ ids: string[]; x: number; y: number; keyboard: boolean } | null>(null)
+const openGlosses = computed(() => (glossOpen.value ? glossViews.value.filter((g) => glossOpen.value!.ids.includes(g.id)) : []))
+/** Open the gloss `at.id` names, with every other gloss at its words (D1851). */
+function openGloss(at: { id: string; x: number; y: number }, keyboard = false) {
+  const gloss = glossViews.value.find((g) => g.id === at.id)
+  if (!gloss) return
+  const here = glossesAt(glossViews.value, { paragraph: gloss.paragraph, offset: gloss.start })
+  glossOpen.value = { ids: here.map((g) => g.id), x: at.x, y: at.y, keyboard }
+}
+/** Alt+F7 / Alt+Shift+F7 (D1851): the caret to the next or the previous gloss, and its gloss opened. */
+async function goToGloss(dir: 1 | -1) {
+  const order = (paragraph: string) => state.paragraphs.findIndex((p) => p.id === paragraph)
+  const gloss = nextGloss(glossViews.value, session.range()?.[0] ?? null, dir, order)
+  if (!gloss) return
+  session.setSelection({ paragraph: gloss.paragraph, offset: gloss.start })
+  editor.value?.scrollToParagraph(gloss.paragraph)
+  editor.value?.focus()
+  await nextTick()
+  const at = editor.value?.glossPoint(gloss.id)
+  if (at) openGloss({ id: gloss.id, ...at }, true)
+}
+/** Take an alternative: her own edit of those words, a step in the history like her typing (D1840). */
+async function takeAlternative(gloss: GlossView, words: string) {
+  glossOpen.value = null
+  session.setSelection({ paragraph: gloss.paragraph, offset: gloss.start }, { paragraph: gloss.paragraph, offset: gloss.end })
+  await session.replaceSelection(words)
+  editor.value?.focus()
+}
+async function dismissGloss(gloss: GlossView) {
+  glossOpen.value = null
+  await glasses.dismiss(gloss)
+  editor.value?.focus()
+}
+/** The spelling gloss at the caret, for the context menu (Shift+F10 opens it with the alternatives first, D1851). */
+const glossAtCaret = computed(() => {
+  const at = session.range()?.[0]
+  return at ? (glossesAt(glossViews.value, at).find((g) => g.glasses === SPELLING) ?? null) : null
+})
 
 // What the scrapbook needs of the text (E16.7, D1108): the words selected, a place's paragraph, going there.
 const scrapbookHost = composesScrapbookHost(session, {
@@ -599,6 +654,10 @@ const handlers = computed<Handlers>(() => ({
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
   ...caretSectionHandlers(),
   'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
+  // View ▸ Writing (E17.6, D1851): her glasses, on and off, and from gloss to gloss
+  'view.writing.spelling': { run: () => void glasses.toggle(SPELLING), checked: () => glasses.wearing(SPELLING) },
+  'view.writing.next-gloss': { run: () => void goToGloss(1), notNow: () => (glossViews.value.length ? null : t('Your glasses have left no glosses here.')) },
+  'view.writing.previous-gloss': { run: () => void goToGloss(-1), notNow: () => (glossViews.value.length ? null : t('Your glasses have left no glosses here.')) },
   // one switch (D1611): ticked is pages, not ticked flowing text
   'view.page': { run: () => (view.value = view.value === 'page' ? 'flow' : 'page'), checked: () => view.value === 'page' },
   // a table's own (its context menu, D1224): on the box the caret is in
@@ -627,13 +686,30 @@ const menus = useMenus('composes', {
 const menuOf: ContextMenuOf = (id, own) => menus.value.context(id, own)
 
 /** A right press on the words (D1603): the paragraph's menu, a heading's or a list's where the caret is in one. */
-const textMenu = ref<{ x: number; y: number } | null>(null)
+const textMenu = ref<{ x: number; y: number; gloss?: string } | null>(null)
 const textMenuItems = computed<MenuItem[]>(() => {
   const at = textMenu.value
   if (!at) return []
   const style = state.styles[session.currentStyle() ?? '']
   const kind = session.currentItem() ? 'list' : style?.heading !== null && style?.heading !== undefined ? 'heading' : 'paragraph'
-  return menuOf(kind, { 'format.apply-style': { run: () => openStyleMenu(at, 'apply') } })
+  const own = menuOf(kind, { 'format.apply-style': { run: () => openStyleMenu(at, 'apply') } })
+  const gloss = glossOfMenu.value
+  if (!gloss) return own
+  // a glossed word: its alternatives first, then Dismiss here, then the paragraph's own entries (D1851)
+  const found = glasses.state.alternatives[gloss.id]
+  const words = Array.isArray(found) ? found : []
+  const choices: MenuItem[] = state.me.role === 'viewer' ? [] : words.map((word) => ({ label: word, action: () => void takeAlternative(gloss, word) }))
+  if (found === 'loading') choices.push({ label: t('Looking for alternatives…'), disabled: true })
+  return [...choices, { label: t('Dismiss here'), action: () => void dismissGloss(gloss) }, { label: '', separator: true }, ...own]
+})
+/** The gloss a text menu is about: the word the pointer pressed, or the one at the caret (Shift+F10, the menu key). */
+const glossOfMenu = computed(() => {
+  const pressed = textMenu.value?.gloss
+  return pressed ? (glossViews.value.find((g) => g.id === pressed) ?? null) : glossAtCaret.value
+})
+watch(textMenu, (open) => {
+  const gloss = glossOfMenu.value
+  if (open && gloss && state.me.role !== 'viewer') void glasses.alternatives(gloss)
 })
 
 // Preferences ▸ Shortcuts (D122/D126): the things that are not a `keydown` shortcut at all — typing itself, and native
@@ -667,7 +743,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <StyleBar v-if="!printing" data-region="toolbar" :session="session" :view="view" :authors="authors" @view="view = $event" @authors="authors = $event" @styled="editor?.focus()" @look="openStyleMenu" />
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
-    <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :pages="pageNumbers" :turning="turning" @proposal="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
+    <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :glosses="glossViews" :pages="pageNumbers" :turning="turning" @gloss="openGloss($event)" @proposal="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
     <template #footer>
       <footer v-if="!printing" class="foot">
         <div class="stats mono" aria-live="polite">
@@ -699,6 +775,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
       <TextObjectMenu ref="objectMenuHost" :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @turning="turning = $event" @styles="dialog = 'styles'" />
       <ContextMenu v-if="textMenu" :x="textMenu.x" :y="textMenu.y" :items="textMenuItems" :label="t('Paragraph menu')" @close="textMenu = null" />
+      <GlossPopover v-if="glossOpen && openGlosses.length" :key="glossOpen.ids.join()" :glosses="openGlosses" :x="glossOpen.x" :y="glossOpen.y" :store="glasses" :can-take="state.me.role !== 'viewer'" :keyboard="glossOpen.keyboard" @take="takeAlternative" @dismiss="dismissGloss" @close="glossOpen = null" />
       <ContextMenu v-if="refMenu" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
       <ContentsDialog v-if="dialog === 'contents' && contentsHost" :host="contentsHost" :title="t('Table of contents')" @close="dialog = null" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />

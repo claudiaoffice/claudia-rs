@@ -12,6 +12,7 @@ import { headingAttrs, paragraphCss, semanticTag } from '~/lib/style-css'
 import type { TextSession } from '~/lib/text-session'
 import { FIELD_CHAR, fieldIndex, partsOf, type Shown } from '~/lib/references'
 import type { TextMark } from '~/lib/text-search-host'
+import type { GlossView } from '~/lib/glasses'
 import { useI18n } from '~/lib/i18n'
 import { usePointed } from '~/lib/pointed'
 import { columnOf, letsGoOfObject } from '~/lib/text-object-layer'
@@ -30,18 +31,24 @@ const props = defineProps<{
   authors: boolean
   active: string | null
   marks?: TextMark[]
+  /** The glosses her glasses left (E17.6): drawn in each pair's own kind of mark, hers alone (D1840, D1851). */
+  glosses?: GlossView[]
   pages?: ReadonlyMap<string, number> | null
   /** A turn being tried from Rotate By… (nothing is sent until Done): the object is drawn at this angle meanwhile. */
   turning?: { id: string; turn: number } | null
 }>()
 const emit = defineEmits<{
   proposal: [id: string]
-  'style-menu': [at: { x: number; y: number }]
+  /** `gloss`: the glossed word the pointer pressed, whose alternatives come first (D1851); a browser does not always
+   * move the caret on a right press. From the keyboard, the gloss at the caret is meant. */
+  'style-menu': [at: { x: number; y: number; gloss?: string }]
   contents: [paragraph: string]
   'reference-menu': [at: { paragraph: string; index: number; x: number; y: number }]
   'table-options': [table: string]
   /** The right button on a floating object or on a table: its menu opens there (D1225, D1224). */
   'object-menu': [at: { id: string; x: number; y: number }]
+  /** The pointer rests on a glossed word: its gloss opens there (D1851). */
+  gloss: [at: { id: string; x: number; y: number }]
 }>()
 
 const state = props.session.state
@@ -79,6 +86,9 @@ interface TextSeg {
   zoneOwner: string | null
   /** What a search found here (E9.28): drawn with a band and an underline, and the one being looked at with an outline. */
   found: 'match' | 'current' | null
+  /** The gloss on these words, and the glasses that left it (E17.6): each pair has its own kind of mark (D1851). */
+  gloss: string | null
+  glasses: string | null
 }
 interface OtherSeg {
   kind: 'overlay' | 'caret' | 'reply'
@@ -118,6 +128,11 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
   for (const h of hits) {
     cuts.add(clamp(h.start, len))
     cuts.add(clamp(h.end, len))
+  }
+  const glossed = (props.glosses ?? []).filter((g) => g.paragraph === paragraph.id)
+  for (const g of glossed) {
+    cuts.add(clamp(g.start, len))
+    cuts.add(clamp(g.end, len))
   }
   const zones: { user: string; start: number; end: number }[] = []
   const carets: { user: string; at: number }[] = []
@@ -165,6 +180,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
     const proposal = marks.find((s) => s.start <= from && s.end >= to && s.end > s.start)
     const zone = zones.find((z) => z.start <= from && z.end >= to)
     const hit = hits.find((h) => h.start <= from && h.end >= to && h.end > h.start)
+    const gloss = glossed.find((g) => g.start <= from && g.end >= to && g.end > g.start)
     if (paragraph.text[from] === FIELD_CHAR && to === from + 1) {
       const index = fieldIndex(paragraph.text, from)
       const shown = paragraph.shown?.[index]
@@ -183,6 +199,8 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
       zone: zone ? colorOf(state, zone.user) : null,
       zoneOwner: zone?.user ?? null,
       found: hit ? (hit.current ? 'current' : 'match') : null,
+      gloss: gloss?.id ?? null,
+      glasses: gloss?.glasses ?? null,
     })
   })
   return out
@@ -886,7 +904,8 @@ function onContextMenu(event: MouseEvent) {
   adoptSelection(true)
   const keyboard = event.clientX === 0 && event.clientY === 0
   const rect = keyboard ? document.getSelection()?.rangeCount ? document.getSelection()!.getRangeAt(0).getClientRects()[0] : undefined : undefined
-  emit('style-menu', rect ? { x: rect.left, y: rect.bottom + 6 } : { x: event.clientX, y: event.clientY })
+  const gloss = keyboard ? undefined : (event.target as HTMLElement).closest<HTMLElement>('[data-gloss]')?.dataset.gloss
+  emit('style-menu', rect ? { x: rect.left, y: rect.bottom + 6 } : { x: event.clientX, y: event.clientY, gloss })
 }
 
 /** The place of the text nearest a point of the screen (where a dropped object hangs, D1023): the paragraph by its
@@ -1027,7 +1046,37 @@ function pinAlive(pin: { element: string; quote: string | null }): boolean {
   return !!found && (pin.quote === null || found.text.includes(pin.quote))
 }
 
-defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, showAt, syncCaret })
+/** Where a gloss's words are on the screen, for its popover: below the start of its first piece; `null` when it is not
+ * drawn. */
+function glossPoint(id: string): { x: number; y: number } | null {
+  const el = root.value?.querySelector<HTMLElement>(`[data-gloss="${CSS.escape(id)}"]`)
+  if (!el) return null
+  const r = el.getBoundingClientRect()
+  return { x: r.left, y: r.bottom + 4 }
+}
+
+/** The pointer came to rest on a glossed word: open its gloss there after a moment, so that passing over a word does
+ * not (D1851). */
+let resting: ReturnType<typeof setTimeout> | null = null
+const GLOSS_REST_MS = 350
+function onGlossHover(event: MouseEvent) {
+  if (resting) clearTimeout(resting)
+  resting = null
+  const id = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-gloss]')?.dataset.gloss
+  if (!id) return
+  resting = setTimeout(() => {
+    resting = null
+    const at = glossPoint(id)
+    if (at) emit('gloss', { id, ...at })
+  }, GLOSS_REST_MS)
+}
+function onGlossLeave() {
+  if (resting) clearTimeout(resting)
+  resting = null
+}
+onBeforeUnmount(onGlossLeave)
+
+defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, showAt, syncCaret, glossPoint })
 </script>
 
 <template>
@@ -1044,8 +1093,10 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
         aria-multiline="true"
         :aria-label="t('the text')"
         :aria-readonly="session.readOnly"
-        spellcheck="true"
+        spellcheck="false"
         data-testid="text"
+        @mouseover="onGlossHover"
+        @mouseleave="onGlossLeave"
         @beforeinput="onBeforeInput"
         @keydown="onKeydown"
         @compositionstart="onCompositionStart"
@@ -1118,8 +1169,9 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
               :data-off="seg.start"
               :data-proposal="seg.proposal ?? undefined"
               :data-found="seg.found ?? undefined"
+              :data-gloss="seg.gloss ?? undefined"
               class="seg"
-              :class="{ by: authors && seg.author, via: authors && seg.via, proposal: seg.proposal, remark: seg.remark, hot: seg.proposal && seg.proposal === active, zone: seg.zone, found: seg.found, now: seg.found === 'current' }"
+              :class="[{ by: authors && seg.author, via: authors && seg.via, proposal: seg.proposal, remark: seg.remark, hot: seg.proposal && seg.proposal === active, zone: seg.zone, found: seg.found, now: seg.found === 'current', gloss: seg.gloss }, seg.glasses ? `gloss-${seg.glasses}` : '']"
               :style="{ '--a': seg.author ? colorOf(state, seg.author) : undefined, '--c': seg.zone ?? undefined }"
               :title="title(seg)"
               >{{ seg.text }}</span
@@ -1168,6 +1220,8 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
       <TextObjectLayer :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
       <!-- her pinned notes, beside their paragraphs: from her own scrapbook, for her eyes only (E16.7, D1108) -->
       <ScrapbookFlags v-if="session.state.me.role !== 'viewer'" :session="session" :host="root" :tick="layoutTick + wrapVersion" :alive="pinAlive" />
+      <!-- her glosses' ticks in the margin: a stop for Alt+F7 and the screen reader each, hers alone (E17.6, D1851) -->
+      <GlossMargin v-if="glosses?.length" :glosses="glosses" :host="root" :tick="layoutTick + wrapVersion" @open="emit('gloss', $event)" />
     </div>
   </div>
 </template>
@@ -1346,6 +1400,15 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
 }
 .overlay {
   background: color-mix(in srgb, var(--a, var(--app)) 10%, transparent);
+}
+
+/* a gloss (E17.6, D1851): each pair of glasses its own kind of mark, so several stack; spelling's is a wavy underline,
+   and its tick in the margin is the cue that is not colour */
+.gloss-spelling {
+  text-decoration: underline wavy var(--gloss-spelling);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
 }
 
 /* what a search found (E9.28): a band and an underline, never colour alone; the one being looked at has an outline too */

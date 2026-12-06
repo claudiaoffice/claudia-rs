@@ -1493,9 +1493,10 @@ def _leads_to_b(scene, words):
 
 
 def _fold_panel(person: Person) -> None:
-    """The top bar's History & chat: folds the panel away, or unfolds it."""
+    """The tab on the dock's border (in place of the top bar's History & chat button since 45ecdb2e): folds the panel
+    away, or unfolds it."""
     hidden = person.page.locator(CHAT).is_hidden()
-    person.page.click(".btn.panel")
+    person.page.click("[data-testid=dock-handle]")
     person.page.wait_for_selector(CHAT, state="visible" if hidden else "hidden")
 
 
