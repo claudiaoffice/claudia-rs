@@ -34,7 +34,7 @@ const notice = ref('')
 // write localStorage, which gives Vue nothing to react to on its own.
 const label = ref(friendlyLabel(origin, host))
 // `/admin/#fonts` opens on the fonts page: where the banner of a document that lacks a font sends an administrator.
-const active = ref<'ai' | 'typeset' | 'fonts' | 'templates' | 'security' | 'access'>(location.hash === '#fonts' ? 'fonts' : 'ai')
+const active = ref<'ai' | 'typeset' | 'fonts' | 'templates' | 'writing' | 'security' | 'access'>(location.hash === '#fonts' ? 'fonts' : 'ai')
 const session = useAdminSession()
 const screen = computed(() => adminScreen(noAdministrator.value, session.name.value))
 /** The server's own name (D1060): `undefined` until the settings say, so that nothing is asked before they do. */
@@ -112,6 +112,7 @@ function close() {
         <AdminTypesetting v-else-if="active === 'typeset'" :token="session.token.value!" />
         <AdminFonts v-else-if="active === 'fonts'" :token="session.token.value!" :server="label" />
         <AdminTemplates v-else-if="active === 'templates'" :token="session.token.value!" :server="label" />
+        <AdminWriting v-else-if="active === 'writing'" :token="session.token.value!" />
         <AdminSecurity v-else-if="active === 'security'" :token="session.token.value!" />
         <AdminAccessDocuments v-else :token="session.token.value!" @named="named" />
       </AdminShell>

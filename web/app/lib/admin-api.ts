@@ -132,6 +132,19 @@ export interface KdfView {
   measured: boolean
 }
 
+/** Server settings ▸ Writing tools (E17.2, D1856): the language detector the glasses read words with, by name. */
+export interface WritingSettings {
+  detector: string
+}
+
+/** The language detectors the server has (Claudia's own, then those of its detectors folder), the one in use, and the
+ *  detector files it left out at start with why. */
+export interface DetectorsView {
+  available: { name: string; version: string }[]
+  in_use: string | null
+  left_out: { file: string; why: string }[]
+}
+
 export interface ServerSettingsView {
   max_documents: number
   /** The server's own name (D1060); `null` while nobody named it, and a document's history says "this server". */
@@ -143,6 +156,8 @@ export interface ServerSettingsView {
   security: SecuritySettings
   /** `null` for a server that keeps no sealed documents. */
   kdf: KdfView | null
+  writing: WritingSettings
+  detectors: DetectorsView
   changed: Record<string, Changed>
 }
 
@@ -218,6 +233,7 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => 
       call('POST', '/settings/access-secret/rotate', undefined, token),
     setAi: (token: string, settings: AiRequest): Promise<ServerSettingsView> => call('PUT', '/settings/ai', settings, token),
     setSecurity: (token: string, settings: SecuritySettings): Promise<ServerSettingsView> => call('PUT', '/settings/security', settings, token),
+    setWriting: (token: string, settings: WritingSettings): Promise<ServerSettingsView> => call('PUT', '/settings/writing', settings, token),
     setTypeset: (token: string, settings: TypesetSettings): Promise<ServerSettingsView> => call('PUT', '/settings/typeset', settings, token),
 
     // Server settings ▸ Fonts (E3.13 f, D1041): every change answers the whole page.
