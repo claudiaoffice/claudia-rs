@@ -191,13 +191,24 @@ _counter = itertools.count(1)
 class Person:
     """One person with one page in one document: what the steps drive."""
 
-    def __init__(self, browser, url: str, document: str, name: str, app: str = "composes", query: str = ""):
+    def __init__(  # noqa: PLR0913 - who, where, and the browser's language
+        self,
+        browser,
+        url: str,
+        document: str,
+        name: str,
+        app: str = "composes",
+        query: str = "",
+        locale: str | None = None,
+    ):
         self.name = name
         self.query = query  # the page's address after its path: the menus' trial setting (D1647), say
         self.app = app
         self.password = PASSWORDS.get(name, PASSWORD)
         self.document = document
-        self.context = browser.new_context(viewport={"width": 1360, "height": 900})
+        # `locale`: the browser's language, which a new document is stated in (D915, UX-33); the browser's own otherwise
+        options = {"locale": locale} if locale else {}
+        self.context = browser.new_context(viewport={"width": 1360, "height": 900}, **options)
         self.page = self.context.new_page()
         self.errors: list[str] = []
         self.page.on("pageerror", lambda e: self.errors.append(f"pageerror: {e}"))
@@ -366,13 +377,13 @@ class World:
         self.last_error: str | None = None
         self.query = ""  # what every page of the scenario adds to its address (the menus' trial setting, D1647)
 
-    def join(self, name: str, app: str | None = None) -> Person:
+    def join(self, name: str, app: str | None = None, locale: str | None = None) -> Person:
         """A person with a page of their own; the second person and later share the first one's document (and app)."""
         if self.me is not None:
             assert app in (None, self.me.app), f"{name} joins a {self.me.app} document, not a {app} one"
         document = self.me.document if self.me is not None else f"spec-{next(_counter)}-{os.getpid()}"
         app = self.me.app if self.me is not None else (app or "composes")
-        person = Person(self.browser, self.url, document, name, app, self.query)
+        person = Person(self.browser, self.url, document, name, app, self.query, locale)
         self.people[name] = person
         self.me = self.me or person
         return person

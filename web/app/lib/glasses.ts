@@ -178,6 +178,8 @@ export function glassesOf(session: GlassesLink, storage: GlassesStorage = safeSt
   const wear = async (on: string[]) => {
     if (await session.wearGlasses(on, state.dismissed)) state.on = on
   }
+  // one toggle after the other: a second F7 before the first is answered starts from what the first left
+  let toggling: Promise<void> = Promise.resolve()
   const store: GlassesStore = {
     state,
     async load() {
@@ -190,11 +192,14 @@ export function glassesOf(session: GlassesLink, storage: GlassesStorage = safeSt
       keep() // the copy in this browser follows what her private notes say
     },
     wearing: (name) => state.on.includes(name),
-    async toggle(name) {
-      const on = state.on.includes(name) ? state.on.filter((n) => n !== name) : [...state.on, name]
-      if (!on.includes(name)) state.dismissed = state.dismissed.filter((d) => d.glasses !== name)
-      await wear(on)
-      keep()
+    toggle(name) {
+      toggling = toggling.then(async () => {
+        const on = state.on.includes(name) ? state.on.filter((n) => n !== name) : [...state.on, name]
+        if (!on.includes(name)) state.dismissed = state.dismissed.filter((d) => d.glasses !== name)
+        await wear(on)
+        keep()
+      })
+      return toggling
     },
     async dismiss(gloss) {
       if (await session.dismissGloss(gloss)) {

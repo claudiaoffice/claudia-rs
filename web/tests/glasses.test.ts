@@ -1,5 +1,6 @@
 // Her glasses in a text (E17.6, E17.3; D1840, D1841, D1842, D1851, D1857): which glosses are drawn, in which units,
 // from gloss to gloss, what a gloss says, and where her choice is kept.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import {
@@ -169,6 +170,15 @@ describe('the glasses of a window', () => {
     expect(session.wearGlasses).toHaveBeenLastCalledWith(['spelling'], [])
   })
 
+  it('takes a second F7 before the first is answered as the next toggle, not the same one again', async () => {
+    const session = link('document')
+    const store = glassesOf(session, new Memory())
+    await store.load()
+    await Promise.all([store.toggle('spelling'), store.toggle('spelling'), store.toggle('spelling')])
+    expect(session.wearGlasses.mock.calls.map(([on]) => on)).toEqual([['spelling'], [], ['spelling']])
+    expect(store.wearing('spelling')).toBe(true)
+  })
+
   it('taking glasses off drops what was dismissed with them (D1842)', async () => {
     const session = link('browser')
     const storage = new Memory()
@@ -207,5 +217,23 @@ describe('the glasses of a window', () => {
     expect(store.state.kept).toBeNull()
     await store.toggle('spelling')
     expect(store.wearing('spelling')).toBe(false)
+  })
+})
+
+const source = (name: string) => readFileSync(new URL(`../app/components/${name}`, import.meta.url), 'utf8')
+
+describe('what is not hers (D1857)', () => {
+  it('leaves the browser’s own spell checker off in a text, its tables and its text boxes, glasses on or off', () => {
+    for (const name of ['TextEditor.vue', 'TableView.vue', 'ParagraphEditor.vue']) {
+      const text = source(name)
+      const editable = (text.match(/contenteditable="(?:true|plaintext-only)"|:contenteditable=|<textarea\s/g) ?? []).length
+      expect(editable, name).toBeGreaterThan(0)
+      expect((text.match(/spellcheck="false"/g) ?? []).length, name).toBe(editable)
+      expect(text, name).not.toMatch(/spellcheck="true"|:spellcheck=/)
+    }
+  })
+
+  it('draws glosses only in her editor: the print preview has none', () => {
+    expect(source('PrintPreview.vue')).not.toMatch(/gloss/i)
   })
 })
