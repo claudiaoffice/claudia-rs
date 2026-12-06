@@ -122,6 +122,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'view.back': { chord: { key: 'b', code: 'KeyB', ctrl: true, shift: true }, owner: 'page' },
   'view.dark': { chord: { key: 'd', code: 'KeyD', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'view.grid': { chord: { key: 'g', code: 'KeyG', ctrl: true, alt: true }, owner: 'page' },
+  'view.outline': { chord: { key: 'o', code: 'KeyO', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'view.page': { chord: { key: 'p', code: 'KeyP', ctrl: true, alt: true }, owner: 'page' },
   'view.panel': { chord: { key: 'h', code: 'KeyH', ctrl: true, alt: true }, owner: 'page', mac: { key: 'h', code: 'KeyH', ctrl: true, control: true } },
   'view.present-here': { chord: { key: 'F5', shift: true }, owner: 'page', mac: { key: 'h', code: 'KeyH', control: true, shift: true, alt: true } },
@@ -239,6 +240,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'view.back', label: 'Back Where I Was', fits: 'role: anyone · document: a place to go back to', kind: 'page' },
           { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },
           { id: 'view.page', label: 'Page View', fits: 'role: anyone', kind: 'page', checkable: true },
+          { id: 'view.outline', label: 'Document Outline', fits: 'role: anyone', kind: 'page', checkable: true },
         ],
       ] },
       { id: 'tools', label: 'Tools', sections: [
@@ -313,6 +315,14 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.reference', label: 'Reference in Chat', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
+          { id: 'edit.move-section-up', label: 'Move Section Up', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.move-section-down', label: 'Move Section Down', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
+          { id: 'format.promote-heading', label: 'Promote', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'format.demote-heading', label: 'Demote', fits: 'role: editor or owner', kind: 'page' },
         ],
       ] },
       { id: 'row-header', label: 'Row Header', sections: [
