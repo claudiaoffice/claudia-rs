@@ -4,7 +4,7 @@ import { encodeChatReference, freeSheetName, hashAt, insertChatReference, matche
 const thing = (id: string, name: string, kind: Thing['kind'] = 'text'): Thing => ({ id, name, kind })
 
 describe('a reference in the text of a message', () => {
-  it('stores the id and the name it had, and reads back as the same', () => {
+  it('[must not break: E5.20] stores the id and the name it had, and reads back as the same', () => {
     const text = `Look at ${encodeChatReference('o7', 'Figure 1')} please`
     expect(splitChatReferences(text)).toEqual([
       { type: 'text', text: 'Look at ' },

@@ -1,6 +1,7 @@
 // What every app's session has in common: the connection with its reconnecting, who is here, the history, the chat,
 // checkpoints, undo/redo. The replica of the document itself belongs to the app (Session: cells, TextSession: text).
 // All changes go to the server as requests; nothing is believed until the server's events say it happened.
+import type { ScrapbookChange, ScrapbookView } from './scrapbook'
 import type { AuditRow } from './audit'
 import type { ConsentView, Via } from './ai-provider'
 import { reactive } from 'vue'
@@ -39,6 +40,14 @@ export interface ExportLoss {
   count: number
 }
 
+/** What an export is asked for with beside its format: tracked changes and descriptions as comments (composes), and the
+ * pictures of charts a format has no chart for, `{object id: base64 PNG}` (computes, D1942). */
+export interface ExportOptions {
+  trackedChanges?: boolean
+  descriptionComments?: boolean
+  chartPictures?: Record<string, string>
+}
+
 /** What `export_office` answers: the file as base64, and for formats that can tell, what it could not hold. */
 export interface ExportedFile {
   format: string
@@ -48,6 +57,13 @@ export interface ExportedFile {
 }
 
 /** File ▸ Export… ▸ Claudia, unencrypted (D1270): the zip, base64, and the parts it holds. */
+/** A person's private notes as one page to keep (D2123). */
+export interface PrivateNotesFile {
+  filename: string
+  content_type: string
+  data: string
+}
+
 export interface UnprotectedFile {
   format: 'claudia-unencrypted'
   filename: string
@@ -1735,6 +1751,29 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return this.asked('leave', { password })
   }
 
+  /** Your private notes as one HTML page to keep (D2123), `data` base64; `false` after saying why not. Owners and
+   * editors only. It is not an export of the document, and the server does not record it. */
+  async exportPrivateNotes(): Promise<PrivateNotesFile | false> {
+    return (await this.attempt('scrapbook_export')) as PrivateNotesFile | false
+  }
+
+  /** Your scrapbook as it is (E16.7, D2122): its notes and folders, a picture by its id only; `false` after saying why
+   * not. Owners and editors only, each her own; nothing of it reaches anybody else or the history. */
+  async scrapbook(): Promise<ScrapbookView | false> {
+    return (await this.attempt('scrapbook')) as ScrapbookView | false
+  }
+
+  /** One change to your scrapbook; it answers the scrapbook as it now is, or `false` after saying why not. */
+  async changeScrapbook(change: ScrapbookChange, params: Record<string, unknown>): Promise<ScrapbookView | false> {
+    return (await this.attempt(change, params)) as ScrapbookView | false
+  }
+
+  /** The picture of one of your notes, base64; `false` after saying why not. */
+  async scrapbookImage(image: string): Promise<string | false> {
+    const answer = (await this.attempt('scrapbook_image', { image })) as { data: string } | false
+    return answer === false ? false : answer.data
+  }
+
   /** Owners: ask `name` (who must already be an editor) to become the owner instead, confirming it with your own
    * current password. They accept with `acceptOwner`. */
   async proposeOwner(name: string, password: string): Promise<boolean> {
@@ -1768,10 +1807,11 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    * open proposals as tracked changes, dated and signed (D411); the parameter is only sent when asked for, because
    * the other apps do not know it. The answer of a format that reports them also has `losses`: what the file could not
    * hold, as `{kind, detail, count}` codes, which the Export dialog says in words (UX-70, `lib/export-losses.ts`). */
-  async exportOffice(format: string, options: { trackedChanges?: boolean; descriptionComments?: boolean } = {}): Promise<ExportedFile | false> {
+  async exportOffice(format: string, options: ExportOptions = {}): Promise<ExportedFile | false> {
     const params: Record<string, unknown> = { format }
     if (options.trackedChanges) params.tracked_changes = true
     if (options.descriptionComments) params.description_comments = true
+    if (options.chartPictures && Object.keys(options.chartPictures).length) params.chart_pictures = options.chartPictures
     await this.flush() // the file shows what she typed before she asked (CODE-150); typing on does not wait for it
     return await this.recorded(await this.attempt('export_office', params))
   }
@@ -1794,7 +1834,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   /** `answer` of something that leaves the document, passed on: the server has recorded it, and the other windows are
    * told (D1271) but this one, whose own request it was, is not, so it reads the record again. Owners and editors only:
    * a viewer is never sent the record (D1261). */
-  private async recorded<T>(answer: T | false): Promise<T | false> {
+  protected async recorded<T>(answer: T | false): Promise<T | false> {
     if (answer !== false && this.state.me.role !== 'viewer') {
       const audit = await this.optional<AuditRow[]>('audit_log')
       if (audit) this.state.audit = audit

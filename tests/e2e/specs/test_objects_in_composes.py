@@ -21,6 +21,7 @@ import pytest
 from conftest import Person, _web_server, eventually, steady
 from objects_shared import *  # noqa: F403 - the shared steps are fixtures, which pytest finds in this module
 from objects_shared import (
+    DIALOG,
     MORE_WORDS,
     WORDS,
     Cable,
@@ -40,6 +41,7 @@ from objects_shared import (
     print_preview,
     wait_for_entries,
 )
+from playwright.sync_api import expect
 from pytest_bdd import given, parsers, scenarios, then, when
 from things import AREA, OBJECTS, insert_picture, insert_text_box, latin_modern
 
@@ -452,6 +454,22 @@ def _name_is_its_own(world, scene):
 @when(parsers.parse("I download the document as {format} and open that file as a new document"))
 def _download_and_open(world, scene, format, tmp_path):  # noqa: A002 - the word of the step
     scene.copy = download_and_open(world, FORMATS[format], tmp_path)
+
+
+@when(parsers.parse("I export the document as {format}"))
+def _export(world, format):  # noqa: A002 - the word of the step
+    ann = world.ann
+    ann.menu("File", "Manage", "Export…")
+    ann.page.select_option("[data-testid=export-format]", FORMATS[format])
+    with ann.page.expect_download(timeout=30000):
+        ann.page.click(f'{DIALOG} button:text-is("Export")')
+
+
+@then("the export says a container that is not drawn yet is left out of the file")
+def _left_out(world):
+    line = world.ann.page.locator("[data-testid=export-losses] [data-loss=rendering-pending]")
+    expect(line).to_contain_text("Containers that are not drawn yet")
+    expect(line).to_contain_text("They are left out of the file.")
 
 
 @then(parsers.re(rf'the new document has the {KIND} once, between "{TOP}" and "{BOTTOM}", with what I put in it$'))

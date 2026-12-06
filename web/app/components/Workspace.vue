@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sheetsScrapbookHost } from '~/lib/scrapbook-sheets'
 import { lookOnly } from '~/lib/replay'
 // A workbook: the formula bar, the grid (or a slide), the sheet tabs, inside the document window every app shares
 // (DocumentFrame).
@@ -33,13 +34,15 @@ import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, windowHandlers } from '~/lib/menus/window-handlers'
+import { notYet, frameScrapbook, windowHandlers } from '~/lib/menus/window-handlers'
 import { canTurn } from '~/lib/turning'
 import { currentFunctionAt } from '~/lib/formula-help'
 import { useI18n } from '~/lib/i18n'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { cellStyleHost } from '~/lib/cell-style-host'
-import { sheetArea } from '~/lib/cell-styles'
+import { sheetArea, styleAt } from '~/lib/cell-styles'
+import { styleNamedBy } from '~/lib/named-style'
+import type { StyleView } from '~/lib/style-css'
 import { objectName } from '~/lib/descriptions'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { selectionAnnouncement } from '~/lib/grid-a11y'
@@ -94,6 +97,7 @@ const canvas = ref<{ focus: () => void; stepObject: (step: 1 | -1) => boolean } 
 const grid = ref<{
   focus: () => void
   selectObject: (id: string) => void
+  showObject: (id: string) => void
   openStyleMenu: (at?: { x: number; y: number }, mode?: 'edit' | 'apply') => void
   selectedObject: () => string | null
   stepObject: (step: 1 | -1) => void
@@ -807,6 +811,15 @@ const extraShortcuts = [
 
 /** Where the cell menu is open (right click on a cell), and the outcomes popover (which cell, at which point). */
 const cellMenu = ref<{ x: number; y: number } | null>(null)
+/** The cell last pressed for its menu: what "Apply style" acts on, whatever else is selected (D1927). */
+const pressed = ref<{ sheet: string; row: number; col: number } | null>(null)
+/** The style the text of the cell pressed for its menu names, which the menu offers first (E6.33 slice C, D1927). */
+const namedStyle = computed(() => {
+  const at = pressed.value
+  if (!at || readonly.value) return null
+  const has = styleAt(state.cellStyles[at.sheet] ?? [], at.row, at.col, 'box').style
+  return styleNamedBy(session.cell(at.sheet, at.row, at.col), state.styles as Record<string, StyleView>, has)
+})
 const outcomes = ref<{ row: number; col: number; x: number; y: number } | null>(null)
 /** Following a computation: the cell under the cursor is the one followed, so selecting another one moves the lights. */
 const following = ref(false)
@@ -893,6 +906,19 @@ function openHeaderMenu(axis: Axis, index: number, x: number, y: number) {
 function anchorForImage(aspect: number, natural?: PictureImport['natural']) {
   return { row: b.value.r0, col: b.value.c0, ...pictureSize(aspect, NEW_OBJECT_CAP.h, NEW_OBJECT_CAP.w, natural) }
 }
+// What the scrapbook needs of the workbook (E16.7, D1108): the cells selected, a range to go to, sharing a copy.
+const scrapbookHost = sheetsScrapbookHost(session, {
+  selected: () => b.value,
+  select: async (range) => {
+    await goToCell(range.sheet, range.r0, range.c0)
+    sel.value = { row: range.r0, col: range.c0, row2: range.r1, col2: range.c1 }
+    grid.value?.focus()
+  },
+  showSlide: (id) => pickTab(id, 'slide'),
+  paste: (rows) => paste(rows),
+  insertPicture: (picture, aspect) => addPicture(picture, aspect),
+})
+
 function addPicture(picture: PictureImport, aspect: number): Promise<string | null> {
   if (state.activeSlide) return session.addImage({ ...picture, fit: true }, insertFrame('image', aspect, slideCount.value, picture.natural))
   return session.addImage({ ...picture, fit: true }, anchorForImage(aspect, picture.natural))
@@ -942,9 +968,21 @@ function anchorForChart() {
 
 // Insert ▸ Chart… opens a panel beside the sheet (D1865); another panel closes it unless the person changed something.
 const chartOpen = ref(false)
-const chartPanel = ref<{ isChanged: () => boolean; focus: () => void } | null>(null)
+const chartPanel = ref<{ isChanged: () => boolean; focus: () => void; stay: () => void } | null>(null)
+/** The chart the panel changes (D1876), `null` for a new one. There is one panel: it stays with what somebody changed. */
+const chartChanged = ref<{ object: string; chart: string } | null>(null)
 function openChartPanel() {
-  if (chartOpen.value) return chartPanel.value?.focus()
+  showChartPanel(null)
+}
+/** "Chart…" of a chart: the panel, filled in. */
+function changeChart(object: string) {
+  const chart = state.objects[object]?.ref
+  if (chart) showChartPanel({ object, chart })
+}
+function showChartPanel(change: { object: string; chart: string } | null) {
+  if (chartOpen.value && chartChanged.value?.object === change?.object) return chartPanel.value?.focus()
+  if (chartOpen.value && chartPanel.value?.isChanged()) return chartPanel.value.stay()
+  chartChanged.value = change
   chartOpen.value = true
 }
 function closeChartPanel() {
@@ -972,6 +1010,17 @@ async function moveToSlide(object: string) {
   if (slide) await pickTab(slide, 'slide')
 }
 
+/** The object menu's "Move to Sheet" (UX-119, D1869): the sheet is shown with the chart selected and in view. */
+async function moveToSheet(object: string) {
+  const sheet = await session.moveToSheet(object)
+  if (!sheet) return
+  await session.select(null) // (it is let go of as an object of the slide, which may be gone already)
+  await pickTab(sheet, 'sheet')
+  await nextTick() // (the grid takes the place of the slide)
+  grid.value?.showObject(object)
+  grid.value?.focus()
+}
+
 // ------------------------------------------------------------------------------ menus (D1644)
 // The menus and context menus are the definition's (`menus.generated.ts`); what is true now says what fits (`fits/`),
 // and these handlers say what each entry does here.
@@ -991,7 +1040,7 @@ function selectionNow(): Thing[] {
   const id = state.activeSlide ? state.selected : objectSelected.value ? grid.value?.selectedObject() : null
   const kind = id ? state.objects[id]?.kind : undefined
   if (kind) return [{ kind: 'object', holdsText: kind === 'container', canTurn: canTurn(kind), onGrid: false }]
-  return state.activeSlide ? [] : [{ kind: 'cells' }]
+  return state.activeSlide ? [] : [{ kind: 'cells', namesStyle: namedStyle.value !== null }]
 }
 
 const lists = (): Handler => ({ run: () => {}, notNow: () => t('Cells hold no lists') })
@@ -1005,6 +1054,7 @@ const handlers = computed<Handlers>(() => ({
     paste: () => void pasteFromClipboard(),
     search: () => openSearch(),
     panel: { open: () => frame.value?.isPanelOpen() ?? true, toggle: () => frame.value?.togglePanel() },
+    scrapbook: frameScrapbook(() => frame.value),
     replay: { start: () => frame.value?.replayHistory(), notNow: () => (state.entries.length > 0 && state.status === 'open' ? null : t('There is no history to replay yet.')) },
     back: () => session.goBack(),
     theme: { on: dark, toggle: toggleDark },
@@ -1013,6 +1063,13 @@ const handlers = computed<Handlers>(() => ({
     language: { current: () => locale.value, choose },
   }),
   'format.describe': { run: () => openDescribe() },
+  'format.apply-named-style': {
+    label: () => t('Apply style “{name}”', { name: namedStyle.value?.name ?? '' }),
+    run: () => {
+      const at = pressed.value
+      if (at) void session.applyNamedStyle(at.sheet, at.row, at.col)
+    },
+  },
   'edit.reference': { run: () => void frame.value?.referenceThing(thingInFocus() ?? '') },
   // references come to sheets with their text boxes
   'edit.go-to-target': { run: () => {}, notNow: () => t('There is no reference here.') },
@@ -1063,7 +1120,12 @@ const handlers = computed<Handlers>(() => ({
   'tools.pivot-fields': { run: () => togglePivotFields(), checked: () => panelPivot.value !== null },
   'tools.pivot-sql': { run: () => openPivotSql() },
   'tools.pivot-delete': { run: () => openPivotDelete() },
+  'edit.change-chart': { run: changeSelectedChart },
   'edit.move-to-slide': { run: () => void moveSelectedToSlide() },
+  'edit.move-to-sheet': {
+    run: () => void moveSelectedToSheet(),
+    notNow: () => (state.sheets.length ? null : t('This workbook has no sheet.')),
+  },
   'edit.clear': { run: () => void clearSelection() },
 }))
 
@@ -1077,9 +1139,17 @@ async function removeObject() {
 }
 /** How many objects lie on the sheet or the slide shown. */
 const objectsShown = () => (state.activeSlide ? session.slideObjects(state.activeSlide) : session.sheetObjects(state.activeSheet)).length
+function changeSelectedChart() {
+  const id = state.activeSlide ? state.selected : grid.value?.selectedObject()
+  if (id) changeChart(id)
+}
 async function moveSelectedToSlide() {
   const id = grid.value?.selectedObject()
   if (id) await moveToSlide(id)
+}
+
+async function moveSelectedToSheet() {
+  if (state.activeSlide && state.selected) await moveToSheet(state.selected)
 }
 
 const menus = useMenus('computes', {
@@ -1130,6 +1200,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :export-formats="EXPORT_FORMATS"
     :shortcut-notes="SHORTCUT_NOTES"
     :extra-shortcuts="extraShortcuts"
+    :scrapbook-host="scrapbookHost"
     @leave="(opts) => emit('leave', opts)"
     @edit-style="editStyle"
     @saved="grid?.focus()"
@@ -1210,7 +1281,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
     <div v-else-if="state.activeSlide" class="stage">
-      <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="false" :marks="slideMarks" @styles="dialog = 'styles'" />
+      <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="false" :marks="slideMarks" @styles="dialog = 'styles'" @move-to-sheet="moveToSheet" @change-chart="changeChart" />
     </div>
     <SheetGrid
       v-else-if="state.activeSheet"
@@ -1229,6 +1300,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       @object="objectSelected = $event"
       @describe="openDescribe"
       @move-to-slide="moveToSlide"
+      @change-chart="changeChart"
       @styles="dialog = 'styles'"
       @select="select"
       @move="moveBy"
@@ -1243,7 +1315,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       @select-all="sel = { row: 0, col: 0, row2: VIEW_ROWS - 1, col2: VIEW_COLS - 1 }"
       @header-menu="openHeaderMenu"
       @table-menu="openTableMenu"
-      @cell-menu="(x, y) => (cellMenu = { x, y })"
+      @cell-menu="(x, y, row, col) => ((cellMenu = { x, y }), (pressed = { sheet: state.activeSheet, row, col }))"
       @view="seen"
     />
     <div v-else class="nosheet">{{ t('This document has no sheet yet.') }}</div>
@@ -1263,7 +1335,9 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       />
       <ChartPanel
         v-if="chartOpen"
+        :key="chartChanged?.object ?? ''"
         ref="chartPanel"
+        :change="chartChanged"
         :session="session"
         :sheet="state.activeSheet"
         :slide="state.activeSlide"
@@ -1273,6 +1347,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         :anchor-for="anchorForChart"
         @close="closeChartPanel"
         @inserted="chartInserted"
+        @updated="closeChartPanel"
       />
       <RandomDialog
         v-if="dialog === 'random'"
@@ -1431,7 +1506,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   list-style: none;
   background: var(--surface);
   border: 1px solid var(--line-field);
-  border-radius: 10px;
+  border-radius: var(--radius-floating);
   box-shadow: 0 8px 24px rgb(31 26 51 / 16%);
 }
 .completion.below {

@@ -8,6 +8,7 @@ import {
   fitScale,
   insertFrame,
   moveFrame,
+  nudgeOf,
   resizeFrame,
   toSlide,
   type Frame,
@@ -218,5 +219,24 @@ describe('insertFrame of a picture with its own size (the owner, 2026-11-19)', (
   })
   it('is unchanged without it', () => {
     expect(insertFrame('image', 2, 0)).toMatchObject({ w: 480, h: 240 })
+  })
+})
+
+describe('nudgeOf', () => {
+  const key = (k: string, mods: Partial<Record<'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey', boolean>> = {}) => ({
+    key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...mods,
+  })
+  it('moves by the step for an arrow, and by the fine step with Shift', () => {
+    expect(nudgeOf(key('ArrowLeft'))).toEqual([-10, 0])
+    expect(nudgeOf(key('ArrowDown', { shiftKey: true }))).toEqual([0, 1])
+  })
+  it('[must not break: E5.31] leaves an arrow with Ctrl, Cmd or Alt to the menus: Ctrl+Shift+↑ is Bring to Front (D2141)', () => {
+    // The key risk: the object moves a pixel and Bring to Front or Send to Back runs as well
+    expect(nudgeOf(key('ArrowUp', { ctrlKey: true, shiftKey: true }))).toBeNull()
+    expect(nudgeOf(key('ArrowDown', { metaKey: true, shiftKey: true }))).toBeNull()
+    expect(nudgeOf(key('ArrowUp', { altKey: true }))).toBeNull()
+  })
+  it('is nothing for any other key', () => {
+    expect(nudgeOf(key('a'))).toBeNull()
   })
 })

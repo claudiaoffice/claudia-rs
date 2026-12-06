@@ -420,6 +420,10 @@ function placeSelection() {
   if (!container || !sel || !mine || composing) return
   if (document.activeElement?.closest('[data-table]')) return // the caret is in a box of a table, not in the words
   if (document.activeElement !== container && !(sel.anchorNode && container.contains(sel.anchorNode))) return
+  // Another control has the keyboard (the outline's row, E9.12): putting the page's caret into the words would take it
+  // from there. The caret is placed when the words get the keyboard back (`focus`).
+  const active = document.activeElement
+  if (active && active !== document.body && !container.contains(active)) return
   const same = mine.anchor.paragraph === mine.focus.paragraph && mine.anchor.offset === mine.focus.offset
   const a = domPoint(mine.anchor, same) // a caret goes behind the words not sent yet, at both ends (UX-100)
   const f = domPoint(mine.focus, same)
@@ -941,10 +945,16 @@ function onReferenceClick(event: MouseEvent, seg: FieldSeg) {
 
 /** Follow an entry of a table of contents: the caret goes to the start of its heading (E9.31). */
 function goTo(target: string) {
-  if (!state.paragraphs.some((b) => b.id === target)) return // a reference to an object or a slide: nothing to scroll to here
+  if (showAt(target)) focus()
+}
+
+/** Put the caret at the start of the paragraph `target` and scroll it into view, leaving the keyboard where it is (the
+ * outline's row keeps it, E9.12). `false` for a target that is no paragraph of the text. */
+function showAt(target: string): boolean {
+  if (!state.paragraphs.some((b) => b.id === target)) return false // a reference to an object or a slide: nothing to scroll to here
   props.session.setSelection({ paragraph: target, offset: 0 })
   scrollToParagraph(target)
-  focus()
+  return true
 }
 
 /** The page a table's entry leads to, in Page view once the text is laid out (step F); `null` in flow, which has no
@@ -1011,7 +1021,13 @@ function scrollToProposal(id: string) {
 function syncCaret() {
   adoptSelection(true)
 }
-defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syncCaret })
+/** A note's pin is still in the text: its paragraph is there and has its words (D1108). */
+function pinAlive(pin: { element: string; quote: string | null }): boolean {
+  const found = props.session.state.paragraphs.find((p) => p.id === pin.element)
+  return !!found && (pin.quote === null || found.text.includes(pin.quote))
+}
+
+defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, showAt, syncCaret })
 </script>
 
 <template>
@@ -1150,6 +1166,8 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
         <div v-if="!session.readOnly" ref="endStrip" class="after-end" :style="{ marginTop: `${endRoom}px` }" data-skip contenteditable="false" aria-hidden="true" data-testid="after-end" @mousedown.prevent="writeAtEnd" />
       </div>
       <TextObjectLayer :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
+      <!-- her pinned notes, beside their paragraphs: from her own scrapbook, for her eyes only (E16.7, D1108) -->
+      <ScrapbookFlags v-if="session.state.me.role !== 'viewer'" :session="session" :host="root" :tick="layoutTick + wrapVersion" :alive="pinAlive" />
     </div>
   </div>
 </template>

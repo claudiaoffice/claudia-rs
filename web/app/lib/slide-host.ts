@@ -85,6 +85,12 @@ export interface SlideHost
   readonly state: SlideHostState
   /** The objects of a slide, the one in front last. */
   slideObjects(slide: string): SlideObject[]
+  /** What the layout of a slide shows beneath it, back to front (creates, D1546); a workbook's slides have no layout. */
+  underOf?(slide: string): SlideObject[]
+  /** Is this an object of the layout of the slide shown, seen on it (creates, E10.5)? Changing it there is offered. */
+  fromLayout?(id: string): boolean
+  /** The placeholder of its layout an object of a slide fills (creates, D1531): its words are the hint of an empty box. */
+  placeholderOf?(id: string): SlideObject | undefined
   /** The objects of a slide that colleagues have selected. */
   selectedByOthers(slide: string): Other[]
   /** Select an object on the slide on screen (`null`: nothing), shown to the others and held. */

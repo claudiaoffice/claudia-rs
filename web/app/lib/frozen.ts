@@ -13,6 +13,7 @@ export interface FrozenDeck {
   /** The revision the copy was taken at, `null` for a document that has none yet. */
   revision: string | null
   slides: SlideInfo[]
+  /** What is drawn for each slide, back to front: what its layout shows beneath it, then its own objects (D1546). */
   objects: Record<string, SlideObject[]>
   notes: Record<string, string>
   times: Record<string, number>
@@ -31,7 +32,7 @@ export interface FrozenDeck {
 
 /** Copy what the show draws from out of the session. A JSON round trip, because the session's state is reactive and a
  * reactive object is a view of the live one, not a copy. */
-export function freeze(session: Pick<SlideSession, 'state' | 'slideObjects' | 'notesOf' | 'secondsOf'> & Partial<Pick<SlideSession, 'markOf' | 'agendaOf'>>): FrozenDeck {
+export function freeze(session: Pick<SlideSession, 'state' | 'paintedObjects' | 'notesOf' | 'secondsOf'> & Partial<Pick<SlideSession, 'markOf' | 'agendaOf'>>): FrozenDeck {
   const s: SlideState = session.state
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T
   const objects: Record<string, SlideObject[]> = {}
@@ -40,7 +41,7 @@ export function freeze(session: Pick<SlideSession, 'state' | 'slideObjects' | 'n
   const marks: Record<string, { marker: string; indent: number }> = {}
   const agendas: Record<string, ContentsEntry[]> = {}
   for (const slide of s.slides) {
-    objects[slide.id] = copy(session.slideObjects(slide.id))
+    objects[slide.id] = copy(session.paintedObjects(slide.id)) // what lies under the slide first (D1546)
     for (const o of objects[slide.id]!) {
       const mark = session.markOf?.(o.id)
       if (mark) marks[o.id] = mark

@@ -99,4 +99,21 @@ describe('what the Export dialog says a file does not hold', () => {
   it('says nothing when nothing was lost', () => {
     expect(lossLines([], t)).toEqual([])
   })
+
+  it('says of charts everything that is not kept', () => {
+    const hint = (...details: string[]) => lossLines(details.map((detail) => ({ kind: 'chart', detail, count: 1 })), t)[0]!.hint
+    expect(hint('cells')).toMatch(/is not in the file/)
+    expect(hint('titles')).toMatch(/no longer follow the headers/)
+    expect(hint('cells', 'source', 'titles')).toMatch(/not in the file.*follows a name.*no longer follow/)
+    expect(hint('rotation')).toMatch(/how they are turned/)
+  })
+
+  it('says which charts are pictures, which were not drawn, and what a histogram keeps (E6.33 #607)', () => {
+    const hint = (...details: string[]) => lossLines(details.map((detail) => ({ kind: 'chart', detail, count: 1 })), t)[0]!.hint
+    expect(hint('picture')).toMatch(/is a picture in the file, and comes back as a picture/)
+    expect(hint('unseen')).toMatch(/could not be drawn for the file/)
+    expect(hint('bins')).toMatch(/holds its own numbers/)
+    expect(hint('shown-as')).toMatch(/written as counts/)
+    expect(hint('newer')).toMatch(/LibreOffice draws them as lines/)
+  })
 })

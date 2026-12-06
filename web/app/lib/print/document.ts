@@ -47,8 +47,13 @@ function printedWords(b: Paragraph): { text: string; pageRefs?: { at: number; ta
 
 /** The pictures a document holds as the layout library reads them: an SVG picture is drawn from its text (D914), the
  *  others from their bytes. */
-export function printedImages(images: Iterable<{ id: string; format: string; data: string }>): ImageInfo[] {
-  return [...images].map((i) => ({ id: i.id, format: i.format, ...(i.format === 'svg' ? { svg: utf8Decode(fromBase64(i.data)) } : {}) }))
+export function printedImages(images: Iterable<{ id: string; format: string; data: string; width?: number; height?: number }>): ImageInfo[] {
+  return [...images].map((i) => ({
+    id: i.id,
+    format: i.format,
+    ...(i.width && i.height ? { width: i.width, height: i.height } : {}), // a picture box's picture is cut from it (E10.27)
+    ...(i.format === 'svg' ? { svg: utf8Decode(fromBase64(i.data)) } : {}),
+  }))
 }
 
 /** The containers a document holds, with the picture last drawn of each (D390), as the layout library reads them. */

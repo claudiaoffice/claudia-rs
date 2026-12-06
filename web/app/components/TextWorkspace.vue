@@ -20,7 +20,7 @@ import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, windowHandlers } from '~/lib/menus/window-handlers'
+import { notYet, frameScrapbook, windowHandlers } from '~/lib/menus/window-handlers'
 import { canTurn } from '~/lib/turning'
 import { searchShortcuts } from '~/lib/shortcuts'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
@@ -28,16 +28,19 @@ import { possible, tableShortcuts, type TableAction, type TableMenuHost } from '
 import { columnPlace, mergeRect, rowPlace } from '~/lib/tables'
 import { marksFor, textSearchHost } from '~/lib/text-search-host'
 import { useSearch } from '~/lib/use-search'
+import { stepTarget } from '~/lib/sections'
 import { useI18n } from '~/lib/i18n'
 import { useTheme } from '~/lib/theme'
 import { remember, remembered } from '~/lib/storage'
 import DocumentFrame from './DocumentFrame.vue'
 import SearchPanel from './SearchPanel.vue'
+import OutlinePanel from './OutlinePanel.vue'
 import PrintPreview from './PrintPreview.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
 import { textSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 import type { MenuItem } from './MenuBar.vue'
+import { composesScrapbookHost } from '~/lib/scrapbook-composes'
 
 const props = defineProps<{ session: TextSession }>()
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
@@ -67,8 +70,17 @@ const editor = ref<{
   scrollToParagraph: (id: string) => void
   caretPoint: () => { x: number; y: number }
   goTo: (target: string) => void
+  showAt: (target: string) => boolean
   syncCaret: () => void
 } | null>(null)
+
+// What the scrapbook needs of the text (E16.7, D1108): the words selected, a place's paragraph, going there.
+const scrapbookHost = composesScrapbookHost(session, {
+  syncCaret: () => editor.value?.syncCaret(),
+  scrollToParagraph: (id) => editor.value?.scrollToParagraph(id),
+  focus: () => editor.value?.focus(),
+  insertPicture: (picture, aspect) => addPicture(picture, aspect),
+})
 
 // How I look at the text is mine alone (and is remembered in this browser).
 const view = ref<'flow' | 'page'>(remembered('claudia.composes.view', ['flow', 'page'], 'flow'))
@@ -224,6 +236,51 @@ async function pasteFromClipboard() {
 // and gone to, and the marks the editor draws for what it found. Ctrl+F and Ctrl+H work anywhere in the window except in
 // a text field of its own, which keeps the browser's find; what is selected in the text becomes the first thing to find.
 const search = useSearch(() => !readonly.value, () => editor.value?.focus())
+/** View ▸ Document Outline (E9.12, D1983): the floating panel of the text's sections. */
+const outlineOpen = ref(false)
+function closeOutline() {
+  outlineOpen.value = false
+  editor.value?.focus()
+}
+/** The actions of the Heading menu that act on a section. */
+const SECTION_ACTIONS = ['edit.move-section-up', 'edit.move-section-down', 'format.promote-heading', 'format.demote-heading'] as const
+type SectionAction = (typeof SECTION_ACTIONS)[number]
+/** What the Heading menu does to the section of `heading` (E9.12, D1980, D1984), in the text and in the outline. */
+function sectionHandlers(heading: string): Handlers {
+  const move = (by: 1 | -1): Handler => ({
+    run: () => {
+      const before = stepTarget(session.sections(), heading, by)
+      if (before !== undefined) void session.moveSection(heading, before)
+    },
+    notNow: () =>
+      stepTarget(session.sections(), heading, by) !== undefined
+        ? null
+        : by < 0
+          ? t('The section is as far up as it can go.')
+          : t('The section is as far down as it can go.'),
+  })
+  const level = (by: 1 | -1): Handler => ({
+    run: () => void session.changeHeadingLevel(heading, by),
+    notNow: () => (session.levelStyleOf(heading, by) ? null : by < 0 ? t('This heading is at the top level already.') : t('There is no heading style a level deeper.')),
+  })
+  const handlers: Record<SectionAction, Handler> = {
+    'edit.move-section-up': move(-1),
+    'edit.move-section-down': move(1),
+    'format.promote-heading': level(-1),
+    'format.demote-heading': level(1),
+  }
+  return handlers
+}
+/** The section entries for the heading the caret is in; with the caret elsewhere they say why not. */
+function caretSectionHandlers(): Handlers {
+  const at = state.selection?.focus.paragraph
+  if (at && session.sections().some((s) => s.heading === at)) return sectionHandlers(at)
+  const off: Handler = { run: () => undefined, notNow: () => t('Put the cursor into a heading first.') }
+  return Object.fromEntries(SECTION_ACTIONS.map((action) => [action, off]))
+}
+/** The Heading menu of a row of the outline. */
+const outlineMenu = ref<{ heading: string; x: number; y: number } | null>(null)
+const outlineMenuItems = computed<MenuItem[]>(() => (outlineMenu.value ? menuOf('heading', sectionHandlers(outlineMenu.value.heading)) : []))
 /** While replaying, a view that follows goes to the paragraph the step touched (E5.19, D551). */
 watch(
   () => state.replay?.focus,
@@ -488,6 +545,7 @@ const handlers = computed<Handlers>(() => ({
     paste: () => void pasteFromClipboard(),
     search: () => openSearch(),
     panel: { open: () => frame.value?.isPanelOpen() ?? true, toggle: () => frame.value?.togglePanel() },
+    scrapbook: frameScrapbook(() => frame.value),
     replay: { start: () => frame.value?.replayHistory(), notNow: () => (state.entries.length > 0 && state.status === 'open' ? null : t('There is no history to replay yet.')) },
     back: () => session.goBack(),
     theme: { on: dark, toggle: toggleDark },
@@ -539,6 +597,8 @@ const handlers = computed<Handlers>(() => ({
   'format.all-numbering': { run: () => (dialog.value = 'numbering') },
   'format.colours': { run: () => (dialog.value = 'colours') },
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
+  ...caretSectionHandlers(),
+  'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
   // one switch (D1611): ticked is pages, not ticked flowing text
   'view.page': { run: () => (view.value = view.value === 'page' ? 'flow' : 'page'), checked: () => view.value === 'page' },
   // a table's own (its context menu, D1224): on the box the caret is in
@@ -599,6 +659,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :export-formats="exportFormats"
     :extra-shortcuts="extraShortcuts"
     :shortcut-notes="SHORTCUT_NOTES"
+    :scrapbook-host="scrapbookHost"
     @leave="(opts) => emit('leave', opts)"
     @edit-style="editStyle"
   >
@@ -628,6 +689,8 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
+      <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @show="editor?.showAt($event)" @go="editor?.goTo($event)" @menu="outlineMenu = $event" />
+      <ContextMenu v-if="outlineMenu" :x="outlineMenu.x" :y="outlineMenu.y" :items="outlineMenuItems" :label="t('Heading menu')" @close="outlineMenu = null" />
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
       <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="closeStyleMenu" @styles="(styleMenu = null), (dialog = 'styles')" />
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="pictureInserted" />

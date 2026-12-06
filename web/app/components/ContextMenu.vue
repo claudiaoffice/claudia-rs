@@ -33,13 +33,14 @@ function choose(item: MenuItem, index?: number) {
     <ul class="menu" role="menu" :aria-label="label ?? t('Object menu')">
       <template v-for="(item, i) in items" :key="i">
         <li v-if="item.separator" class="sep" role="separator" />
-        <li v-else role="none">
+        <li v-else role="none" :title="item.why">
           <button
             type="button"
             :role="item.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'"
             :aria-checked="item.checked"
             :aria-haspopup="item.items ? 'menu' : undefined"
             :aria-expanded="item.items ? open === i : undefined"
+            :aria-description="item.why"
             :disabled="item.disabled"
             @click="choose(item, i)"
           >

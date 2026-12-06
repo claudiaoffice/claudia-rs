@@ -176,6 +176,14 @@ const LIST: readonly Condition[] = [
     plain: (t) => t('when cells are selected'),
   },
   {
+    // E6.33 slice C (D1927): the cell pressed for its menu has a text that is the name of a style to apply
+    words: 'selection: a cell whose text names a style',
+    reason: 'selection',
+    holds: (f) => each(f, (x) => x.kind === 'cells' && !!x.namesStyle),
+    why: (t) => t('The text of this cell is the name of no style to apply.'),
+    plain: (t) => t('when the text of the cell is the name of a style'),
+  },
+  {
     words: 'selection: more than one cell of the table',
     reason: 'selection',
     holds: (f) => each(f, (x) => x.kind === 'table-cells' && x.count > 1),
@@ -230,6 +238,13 @@ const LIST: readonly Condition[] = [
     holds: (f) => f.selection.length >= 2 && each(f, (x) => x.kind === 'object'),
     why: (t) => t('Select two or more objects first.'),
     plain: (t) => t('when two or more objects are selected'),
+  },
+  {
+    words: 'selection: a free text box or picture of a layout',
+    reason: 'selection',
+    holds: (f) => one(f, (x) => x.kind === 'object' && !!x.free),
+    why: (t) => t('Edit a layout and select a text box or picture on it that is not a placeholder yet.'),
+    plain: (t) => t('when a text box or picture of a layout is selected'),
   },
   {
     words: 'selection: an object group',
