@@ -10,7 +10,7 @@ import { viewTints } from '~/lib/replay-tint'
 // believed until the server says so: while the pointer is down the frame is a preview here, committed on pointer up.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
-import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, toSlide, NUDGE, NUDGE_FINE, type Frame, type Handle } from '~/lib/geometry'
+import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, nudgeOf, toSlide, type Frame, type Handle } from '~/lib/geometry'
 import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { cycleObject, objectName } from '~/lib/descriptions'
@@ -21,7 +21,7 @@ import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
-import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
+import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
@@ -34,8 +34,6 @@ import type { MenuItem } from './MenuBar.vue'
 import { useI18n } from '~/lib/i18n'
 import type { SlideMark } from '~/lib/slide-search-host'
 import { containerView } from '~/lib/containers'
-import type { FrozenDeck } from '~/lib/frozen'
-import SlideView from './SlideView.vue'
 import { pictureHint, placeholderLabel, placeholderSaid, purposeOf } from '~/lib/layout-editor'
 
 const { t } = useI18n()
@@ -51,7 +49,7 @@ const props = defineProps<{
   menuOf: ContextMenuOf
 }>()
 /** `styles` asks the workspace to open the all-styles dialog, which owns the modal layer. */
-const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string]; 'change-chart': [object: string] }>()
+const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string]; 'change-chart': [object: string]; 'picture-box': [id: string] }>()
 const session = props.session
 const state = session.state
 /** An object of the document as an object on a slide, or `undefined` (a workbook's objects hang at cells too). A member
@@ -182,17 +180,13 @@ const objects = computed(() => {
   const o = selected.value
   const trying = o?.kind === 'group' ? interaction.rotationOf(o.id) : null
   const tried = listPreview.value
-  if (trying === null && !tried) return session.slideObjects(state.activeSlide)
+  // what the layout of the slide shows beneath its own objects (D1546): drawn first, and selected and changed on the
+  // slide like the rest, which is offered (E10.5). A workbook's slides have none.
+  const under = session.underOf?.(state.activeSlide) ?? []
+  if (trying === null && !tried) return [...under, ...session.slideObjects(state.activeSlide)]
   // a row of the Objects here list being dragged: the slide shows the order it would give (D1742)
   const order = tried ? { ...state.order, [tried.stack]: reordered(state.order[tried.stack] ?? [], tried.ids, heldIn(tried.ids)) } : state.order
-  return drawnObjects<SlideAnchor>({ objects: state.objects, order }, state.activeSlide, trying === null ? {} : { [o!.id]: trying })
-})
-/** What the layout of the slide shows beneath it (D1546), drawn as the show draws it: not pressed, not selected, not
- * listed. A workbook's slides have none. */
-const under = computed<FrozenDeck | null>(() => {
-  const objects = session.underOf?.(state.activeSlide) ?? []
-  if (!objects.length) return null
-  return { revision: null, slides: [], objects: { [state.activeSlide]: objects }, notes: {}, times: {}, styles: state.styles, shapes: state.shapes, images: state.images, styleModel: state.styleModel ?? null }
+  return [...under, ...drawnObjects<SlideAnchor>({ objects: state.objects, order }, state.activeSlide, trying === null ? {} : { [o!.id]: trying })]
 })
 /** What is drawn, front first as the page lists it, so that a screen reader reads the front one first (D1740, UX-116);
  * ``z`` paints each at its place, the back one lowest. */
@@ -901,6 +895,13 @@ const setEditor = (el: unknown) => {
 
 async function beginEdit(id: string | null = state.selected) {
   const o = slideObject(id) ?? null
+  // a slide's picture box (E10.27): a double click or Enter chooses the picture it holds, with Insert ▸ Image
+  if (o && o.kind === 'image' && !editing.value && session.placeholderOf?.(o.id)) {
+    if (readonly.value) return session.tellLookOnly()
+    await session.select(o.id)
+    if (state.selected === o.id) emit('picture-box', o.id)
+    return
+  }
   // a picture and a chart have no text to write; a group's members are reached by going inside it, which comes later
   if (!o || editing.value || containerEditing.value || o.kind === 'image' || o.kind === 'chart' || o.kind === 'group') return
   if (readonly.value) return session.tellLookOnly()
@@ -997,12 +998,10 @@ async function onKey(event: KeyboardEvent) {
     event.preventDefault()
     return void session.removeObject(o.id)
   }
-  const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
-  const arrow = arrows[event.key]
-  if (arrow) {
+  const by = nudgeOf(event)
+  if (by) {
     event.preventDefault()
-    const step = event.shiftKey ? NUDGE_FINE : NUDGE
-    const f = o.rotation ? moveTurned(slideFrame(o), o.rotation, arrow[0] * step, arrow[1] * step, null) : moveFrame(slideFrame(o), arrow[0] * step, arrow[1] * step)
+    const f = o.rotation ? moveTurned(slideFrame(o), o.rotation, by[0], by[1], null) : moveFrame(slideFrame(o), by[0], by[1])
     if (f.x !== o.anchor.x || f.y !== o.anchor.y) await moveTo(o.id, f.x, f.y)
   }
 }
@@ -1014,13 +1013,11 @@ async function onKeySeveral(event: KeyboardEvent) {
     event.preventDefault()
     return void session.removeObjects(state.selection)
   }
-  const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
-  const arrow = arrows[event.key]
+  const by = nudgeOf(event)
   const box = selectionBox()
-  if (!arrow || !box) return
+  if (!by || !box) return
   event.preventDefault()
-  const step = event.shiftKey ? NUDGE_FINE : NUDGE
-  const to = moveFrame(box, arrow[0] * step, arrow[1] * step)
+  const to = moveFrame(box, by[0], by[1])
   await moveSelectionBy(to.x - box.x, to.y - box.y)
 }
 
@@ -1050,8 +1047,6 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       @pointerdown="onSlideDown"
       @contextmenu="onSlideContext"
     >
-      <!-- what the layout shows beneath the slide: drawn, never pressed (D1546) -->
-      <div v-if="under" class="under" data-testid="under" aria-hidden="true"><SlideView :deck="under" :slide="state.activeSlide" :scale="scale" bare /></div>
       <!-- the objects front first, as a screen reader reads them; each is painted at its place in the stack (D1740) -->
       <div class="objects">
       <div
@@ -1070,7 +1065,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
         @contextmenu="onObjectContext($event, o)"
       >
         <span v-if="purposeOf(o)" class="purpose" :class="{ inside: frameOf(o).y * scale < 22 }" aria-hidden="true">{{ placeholderLabel(o, state.styles) }}</span>
-        <img v-if="o.kind === 'image' && o.ref" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
+        <img v-if="o.kind === 'image' && o.ref" class="picture" :class="{ fill: fillsItsFrame(o) }" :src="pictureSrc(o)" alt="" draggable="false" >
         <!-- the place of a picture (D1543): a picture placeholder, or a slide's box for one that holds none yet -->
         <div v-else-if="o.kind === 'image'" class="picture-place"><span class="hint">{{ pictureHint() }}</span></div>
         <template v-else-if="o.kind === 'chart'">
@@ -1215,11 +1210,6 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px), linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
   background-position: -1px -1px;
 }
-.under {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
 .objects {
   position: absolute;
   inset: 0;
@@ -1262,6 +1252,10 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   object-fit: contain;
   pointer-events: none;
   user-select: none;
+}
+/* a picture in a picture box fills the placeholder's frame, cut to fill and never stretched (E10.27) */
+.picture.fill {
+  object-fit: cover;
 }
 .words {
   position: absolute;

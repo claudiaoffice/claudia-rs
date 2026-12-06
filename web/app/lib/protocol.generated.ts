@@ -130,6 +130,20 @@ export interface ComputesMethods {
   roster: Record<string, never>
   rotate_object: { id: string; rotation: number; base?: string | null }
   save_checkpoint: { label?: string | null }
+  scrapbook: Record<string, never>
+  scrapbook_add_image: { image: string; text?: string }
+  scrapbook_edit: { note: string; text: string }
+  scrapbook_export: Record<string, never>
+  scrapbook_file: { note: string; folder?: string | null }
+  scrapbook_image: { image: string }
+  scrapbook_jot: { text: string }
+  scrapbook_make_folder: { name: string }
+  scrapbook_mark_shared: { note: string }
+  scrapbook_pin: { note: string; element: string; quote?: string | null }
+  scrapbook_remove: { note: string }
+  scrapbook_remove_folder: { folder: string }
+  scrapbook_rename_folder: { folder: string; name: string }
+  scrapbook_unpin: { note: string; element: string; quote?: string | null }
   search_find: { query: object; kinds?: readonly unknown[] | null; scope?: object | null }
   search_preview: { query: object; kinds?: readonly unknown[] | null; scope?: object | null; leave?: readonly unknown[] | null }
   search_replace: { query: object; kinds?: readonly unknown[] | null; scope?: object | null; leave?: readonly unknown[] | null; base?: string | null }
@@ -140,7 +154,7 @@ export interface ComputesMethods {
   set_heading_level: { style: string; level?: unknown | null; base?: string | null }
   set_language: { language?: string | null; base?: string | null }
   set_locale: { locale: string }
-  set_object_style: { id: string; style: string; base?: string | null }
+  set_object_style: { id: string; style: string; base?: string | null; slide?: string | null }
   set_paragraph_style: { id: string; style: string; base?: string | null }
   set_print_page: { page: object; base?: string | null }
   set_random_seed: { seed: number; base?: string | null }
@@ -385,6 +399,20 @@ export interface ComposesMethods {
   roster: Record<string, never>
   rotate_object: { id: string; rotation: number; base?: string | null }
   save_checkpoint: { label?: string | null }
+  scrapbook: Record<string, never>
+  scrapbook_add_image: { image: string; text?: string }
+  scrapbook_edit: { note: string; text: string }
+  scrapbook_export: Record<string, never>
+  scrapbook_file: { note: string; folder?: string | null }
+  scrapbook_image: { image: string }
+  scrapbook_jot: { text: string }
+  scrapbook_make_folder: { name: string }
+  scrapbook_mark_shared: { note: string }
+  scrapbook_pin: { note: string; element: string; quote?: string | null }
+  scrapbook_remove: { note: string }
+  scrapbook_remove_folder: { folder: string }
+  scrapbook_rename_folder: { folder: string; name: string }
+  scrapbook_unpin: { note: string; element: string; quote?: string | null }
   search_find: { query: object; kinds?: readonly unknown[] | null; scope?: object | null }
   search_preview: { query: object; kinds?: readonly unknown[] | null; scope?: object | null; leave?: readonly unknown[] | null }
   search_replace: { query: object; kinds?: readonly unknown[] | null; scope?: object | null; leave?: readonly unknown[] | null; base?: string | null }
@@ -399,7 +427,7 @@ export interface ComposesMethods {
   set_heading_level: { style: string; level?: unknown | null; base?: string | null }
   set_language: { language?: string | null; base?: string | null }
   set_locale: { locale: string }
-  set_object_style: { id: string; style: string; base?: string | null }
+  set_object_style: { id: string; style: string; base?: string | null; slide?: string | null }
   set_page: { setup: object; base?: string | null }
   set_paragraph_style: { id: string; style: string; base?: string | null }
   set_restore_policy: { policy: string }
@@ -578,9 +606,10 @@ export interface CreatesMethods {
   log: { limit?: number }
   make_list: { paragraphs: readonly unknown[]; scheme?: string | null; base?: string | null }
   mark_placeholder: { id: string; purpose: string; base?: string | null }
-  move_object: { id: string; x: number; y: number; base?: string | null }
+  move_object: { id: string; x: number; y: number; base?: string | null; slide?: string | null }
   move_objects: { moves: readonly unknown[]; base?: string | null }
   name_and_describe: { id: string; name: string; description: string; decorative?: boolean; base?: string | null }
+  name_layout: { layout: string; name: string; purpose: string; base?: string | null }
   name_thing: { id: string; base?: string | null }
   name_unnamed: { base?: string | null }
   new_layout: { copy_of: string; name: string; purpose: string; base?: string | null }
@@ -598,14 +627,16 @@ export interface CreatesMethods {
   propose_restore: { checkpoint: number }
   propose_restore_step: { revision: string }
   propose_switch: { branch: string }
+  put_picture: { id: string; data: string; alt: string; source_name: string; source_path?: string | null; decorative?: boolean | null; base?: string | null }
   redact: { revisions?: readonly unknown[] | null; chat?: readonly unknown[] | null; parts?: object | null; dependents: readonly unknown[] }
   redaction_plan: { revisions?: readonly unknown[] | null; chat?: readonly unknown[] | null; parts?: object | null; state?: boolean }
   redo: Record<string, never>
   reference_targets: { query?: string }
-  remove_object: { id: string; base?: string | null }
+  remove_object: { id: string; base?: string | null; slide?: string | null }
   remove_objects: { ids: readonly unknown[]; base?: string | null }
   remove_person: { name: string }
   remove_scheme: { scheme: string; base?: string | null }
+  remove_slide: { slide: string; base?: string | null }
   rename_style: { style: string; name: string; base?: string | null }
   rename_thing: { id: string; name: string; base?: string | null }
   reorder_objects: { ids: readonly unknown[]; base?: string | null }
@@ -613,14 +644,28 @@ export interface CreatesMethods {
   replace_palette: { roles: readonly unknown[]; base?: string | null }
   report_output: { kind: string; format: string; pages: number }
   reset_scheme: { scheme: string; base?: string | null }
-  resize_object: { id: string; x: number; y: number; w: number; h: number; base?: string | null }
+  resize_object: { id: string; x: number; y: number; w: number; h: number; base?: string | null; slide?: string | null }
   restack_object: { id: string; place: number; base?: string | null }
   restack_objects: { ids: readonly unknown[]; to: string; base?: string | null }
   restore_policy: Record<string, never>
   roster: Record<string, never>
-  rotate_object: { id: string; rotation: number; base?: string | null }
+  rotate_object: { id: string; rotation: number; base?: string | null; slide?: string | null }
   save_as_template: { name: string; purpose: string; language: string }
   save_checkpoint: { label?: string | null }
+  scrapbook: Record<string, never>
+  scrapbook_add_image: { image: string; text?: string }
+  scrapbook_edit: { note: string; text: string }
+  scrapbook_export: Record<string, never>
+  scrapbook_file: { note: string; folder?: string | null }
+  scrapbook_image: { image: string }
+  scrapbook_jot: { text: string }
+  scrapbook_make_folder: { name: string }
+  scrapbook_mark_shared: { note: string }
+  scrapbook_pin: { note: string; element: string; quote?: string | null }
+  scrapbook_remove: { note: string }
+  scrapbook_remove_folder: { folder: string }
+  scrapbook_rename_folder: { folder: string; name: string }
+  scrapbook_unpin: { note: string; element: string; quote?: string | null }
   search_find: { query: object; kinds?: readonly unknown[] | null; scope?: object | null }
   search_preview: { query: object; kinds?: readonly unknown[] | null; scope?: object | null; leave?: readonly unknown[] | null }
   search_replace: { query: object; kinds?: readonly unknown[] | null; scope?: object | null; leave?: readonly unknown[] | null; base?: string | null }
@@ -632,7 +677,7 @@ export interface CreatesMethods {
   set_heading_level: { style: string; level?: unknown | null; base?: string | null }
   set_language: { language?: string | null; base?: string | null }
   set_locale: { locale: string }
-  set_object_style: { id: string; style: string; base?: string | null }
+  set_object_style: { id: string; style: string; base?: string | null; slide?: string | null }
   set_paragraph_style: { id: string; style: string; base?: string | null }
   set_print_setup: { setup: object; base?: string | null }
   set_restore_policy: { policy: string }
@@ -660,6 +705,8 @@ export interface CreatesMethods {
   ungroup_object: { id: string; base?: string | null }
   unlock: Record<string, never>
   unmark_placeholder: { id: string; base?: string | null }
+  update_layout_instead: { slide: string; base?: string | null }
+  update_layout_preview: { slide: string }
   use_this_version: { family: string; base?: string | null }
   users: Record<string, never>
   what_if_apply: { token: string; method: string; params?: object }
@@ -668,7 +715,7 @@ export interface CreatesMethods {
   what_if_drop: { token: string }
   what_if_start: { at?: string | null }
   withdraw_restore: Record<string, never>
-  write_words: { id: string; text: string; base?: string | null }
+  write_words: { id: string; text: string; base?: string | null; slide?: string | null }
 }
 
 /** What the methods of creates answer, where the server declares it (D2161). */

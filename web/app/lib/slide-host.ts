@@ -88,6 +88,8 @@ export interface SlideHost
   slideObjects(slide: string): SlideObject[]
   /** What the layout of a slide shows beneath it, back to front (creates, D1546); a workbook's slides have no layout. */
   underOf?(slide: string): SlideObject[]
+  /** Is this an object of the layout of the slide shown, seen on it (creates, E10.5)? Changing it there is offered. */
+  fromLayout?(id: string): boolean
   /** The placeholder of its layout an object of a slide fills (creates, D1531): its words are the hint of an empty box. */
   placeholderOf?(id: string): SlideObject | undefined
   /** The objects of a slide that colleagues have selected. */
@@ -230,9 +232,9 @@ export class SlideActions {
     return this.port.changed('resize_object', { id, ...frame })
   }
 
-  /** Put a text box (`{kind: 'text'}`) or a shape (`{kind: 'shape', shape}`) on the slide shown, in `frame`, and select
-   * it; its id, or `null` after the session told why not. */
-  async insert(params: { kind: 'text' } | { kind: 'shape'; shape: string }, frame: Frame): Promise<string | null> {
+  /** Put a text box (`{kind: 'text'}`, with its `text` if any) or a shape (`{kind: 'shape', shape}`) on the slide
+   * shown, in `frame`, and select it; its id, or `null` after the session told why not. */
+  async insert(params: { kind: 'text'; text?: string } | { kind: 'shape'; shape: string }, frame: Frame): Promise<string | null> {
     const done = await this.port.write('add_object', { slide: this.port.state.activeSlide, ...params, ...frame })
     if (done === false) return null
     await this.select(done.object)

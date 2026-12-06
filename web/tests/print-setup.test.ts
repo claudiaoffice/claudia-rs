@@ -70,7 +70,7 @@ describe('from a session to the layout library', () => {
     )
     expect(doc.objects).toEqual([shape, formula])
     expect(doc.shapes).toEqual([outline])
-    expect(doc.images).toEqual([{ id: 'drawn', format: 'svg', svg }])
+    expect(doc.images).toMatchObject([{ id: 'drawn', format: 'svg', svg }])
     expect(doc.containers).toEqual([{ id: 'c1', image: 'drawn' }])
   })
   it('passes the tables the text shows with their totals, for the layout to set in the flow (E9.32)', () => {

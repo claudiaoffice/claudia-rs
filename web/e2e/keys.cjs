@@ -116,7 +116,7 @@ const panelShown = (page) => page.evaluate(() => {
     const view = await deck.$$eval('.menus .drop [role=menuitem], .menus .drop [role=menuitemcheckbox]', (els) => els.map((e) => e.querySelector('.label')?.textContent?.trim()))
     await deck.keyboard.press('Escape')
     // Back Where I Was is not offered with no place to go back to (D1600); Present is in Tools (the menu workbook)
-    assert.deepEqual(view, ['Who Wrote What', 'History & Chat', 'Replay…', 'Dark Mode', 'Grid', 'Speaker Notes'])
+    assert.deepEqual(view, ['Who Wrote What', 'History & Chat', 'Scrapbook', 'Replay…', 'Dark Mode', 'Grid', 'Speaker Notes'])
     log('creates: View ▸ Grid and Speaker Notes follow the shared entries')
     console.log('\nALL GOOD')
   } catch (error) {

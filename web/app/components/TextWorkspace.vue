@@ -20,7 +20,7 @@ import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, windowHandlers } from '~/lib/menus/window-handlers'
+import { notYet, frameScrapbook, windowHandlers } from '~/lib/menus/window-handlers'
 import { canTurn } from '~/lib/turning'
 import { searchShortcuts } from '~/lib/shortcuts'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
@@ -40,6 +40,7 @@ import ImageImportDialog from './ImageImportDialog.vue'
 import { textSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 import type { MenuItem } from './MenuBar.vue'
+import { composesScrapbookHost } from '~/lib/scrapbook-composes'
 
 const props = defineProps<{ session: TextSession }>()
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
@@ -72,6 +73,14 @@ const editor = ref<{
   showAt: (target: string) => boolean
   syncCaret: () => void
 } | null>(null)
+
+// What the scrapbook needs of the text (E16.7, D1108): the words selected, a place's paragraph, going there.
+const scrapbookHost = composesScrapbookHost(session, {
+  syncCaret: () => editor.value?.syncCaret(),
+  scrollToParagraph: (id) => editor.value?.scrollToParagraph(id),
+  focus: () => editor.value?.focus(),
+  insertPicture: (picture, aspect) => addPicture(picture, aspect),
+})
 
 // How I look at the text is mine alone (and is remembered in this browser).
 const view = ref<'flow' | 'page'>(remembered('claudia.composes.view', ['flow', 'page'], 'flow'))
@@ -536,6 +545,7 @@ const handlers = computed<Handlers>(() => ({
     paste: () => void pasteFromClipboard(),
     search: () => openSearch(),
     panel: { open: () => frame.value?.isPanelOpen() ?? true, toggle: () => frame.value?.togglePanel() },
+    scrapbook: frameScrapbook(() => frame.value),
     replay: { start: () => frame.value?.replayHistory(), notNow: () => (state.entries.length > 0 && state.status === 'open' ? null : t('There is no history to replay yet.')) },
     back: () => session.goBack(),
     theme: { on: dark, toggle: toggleDark },
@@ -649,6 +659,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :export-formats="exportFormats"
     :extra-shortcuts="extraShortcuts"
     :shortcut-notes="SHORTCUT_NOTES"
+    :scrapbook-host="scrapbookHost"
     @leave="(opts) => emit('leave', opts)"
     @edit-style="editStyle"
   >

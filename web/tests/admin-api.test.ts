@@ -138,6 +138,22 @@ describe('createAdminApi', () => {
   })
 })
 
+describe('Server settings ▸ Writing tools (E17.2, D1856)', () => {
+  it('sets the language detector by name and answers the whole settings view', async () => {
+    let seen: { url: string; method?: string; body?: unknown } = { url: '' }
+    const view = { writing: { detector: 'claudia-sticky' }, detectors: { available: [], in_use: 'claudia-sticky', left_out: [] } }
+    const api = createAdminApi(
+      fakeFetch((url, init) => {
+        seen = { url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined }
+        return { status: 200, body: view }
+      }),
+    )
+    const answer = await api.setWriting('t', { detector: 'claudia-sticky' })
+    expect(seen).toEqual({ url: '/api/admin/settings/writing', method: 'PUT', body: { detector: 'claudia-sticky' } })
+    expect(answer.detectors.in_use).toBe('claudia-sticky')
+  })
+})
+
 describe('hasNoAdministrator', () => {
   it('is true once nobody has ever become an administrator, exposed or not', () => {
     expect(hasNoAdministrator({ administrator: null })).toBe(true)

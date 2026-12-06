@@ -6,8 +6,7 @@ import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession; panelOpen: boolean }>()
-defineEmits<{ togglePanel: [] }>()
+const props = defineProps<{ session: BaseSession }>()
 
 const state = props.session.state
 const everybody = computed(() => [
@@ -36,7 +35,6 @@ const everybody = computed(() => [
         </li>
       </ul>
       <ConnectionIndicator :session="session" />
-      <button class="btn panel" type="button" :aria-pressed="panelOpen" @click="$emit('togglePanel')">{{ t('History & chat') }}</button>
     </div>
   </div>
 </template>
@@ -98,11 +96,6 @@ const everybody = computed(() => [
 .people li:first-child {
   margin-left: 0;
 }
-.panel[aria-pressed='true'] {
-  background: var(--mist);
-  border-color: transparent;
-  color: var(--ink); /* `--mist` stays light in dark mode; don't let the text follow `--text` into Paper */
-}
 @media (max-width: 736px) {
   .app {
     display: none;
@@ -116,15 +109,6 @@ const everybody = computed(() => [
   }
   .doc {
     font-size: 17px;
-  }
-  .panel {
-    padding: 0 10px;
-    white-space: nowrap;
-  }
-}
-@media (max-width: 440px) {
-  .panel {
-    font-size: 13px;
   }
 }
 </style>

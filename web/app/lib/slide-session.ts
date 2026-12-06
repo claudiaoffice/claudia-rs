@@ -1,6 +1,6 @@
 // One person's view of one presentation (creates): the slides, their objects and the shapes, kept up to date from the
 // server's events. What every document has in common (connection, history, chat, people, undo) is in BaseSession.
-import type { Call, EventName, LinkLike, Region, WireData } from './protocol'
+import type { Call, EventName, LinkLike, MethodName, Region, WireData } from './protocol'
 import { parseFence } from './containers'
 import { holderOf, firstFocus } from './replay'
 import type { Thing } from './chat-references'
@@ -19,6 +19,8 @@ import type { ContentsEntry } from './contents'
 import type { ReferenceTarget, RefField, Show, Shown } from './references'
 import { SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
 import { drawnObjects } from './groups'
+import { offerOf, type Offer } from './layout-offer'
+import type { Preview } from './layout-preview'
 import { canBePlaceholder, freePurpose, isBuiltIn, nameRefused, purposeOf, purposeRefused, type LayoutInfo, type PlaceholderKind } from './layout-editor'
 
 // `ImageAsset`/`ImageImport` moved to `./images` (shared with computes' `session.ts`, E6.17); re-exported here
@@ -299,6 +301,60 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return (await this.editLayout(done.layout as string)) === 'editing'
   }
 
+  // ------------------------------------------------------------------------------ the layout chip (E10.5)
+  /** Put the slide shown on `layout`: its boxes follow the placeholders with the same purpose, it gets an empty box in
+   *  each placeholder it has nothing in, and an empty box the new layout has no place for goes (one step). Not while
+   *  a layout is open in the editor, and not for a layout the presentation does not have. */
+  async chooseLayout(layout: string): Promise<boolean> {
+    const s = this.state
+    if (s.editing || !s.activeSlide || !s.layouts.some((l) => l.id === layout)) return false
+    return this.changed('set_slide_layout', { slide: s.activeSlide, layout })
+  }
+
+  // ------------------------------------------------------------------------------ the offer (E10.5, D1533)
+  /** The offer open on the slide shown (the strip under it), or `null`; none while a layout is being edited. */
+  offer(): Offer | null {
+    const s = this.state
+    return s.editing ? null : offerOf(s.layouts, s.layoutOf[s.activeSlide])
+  }
+
+  /** Update layout · n slides instead: what was changed on the slide's provisional layout is made on the layout it
+   *  came from, for every slide that follows that; the slide follows it again (one step). */
+  updateLayoutInstead(): Promise<boolean> {
+    if (!this.offer()) return Promise.resolve(false)
+    return this.changed('update_layout_instead', { slide: this.state.activeSlide })
+  }
+
+  /** What Update layout · n slides instead would do, slide by slide (the preview, nothing changed); `null` when there
+   *  is no offer or the server could not say. */
+  async updateLayoutPreview(): Promise<Preview | null> {
+    if (!this.offer()) return null
+    const read = await this.attempt('update_layout_preview', { slide: this.state.activeSlide })
+    return read === false ? null : (read as unknown as Preview)
+  }
+
+  /** New layout from this slide: the slide's provisional layout gets a name and says what it is for. A name another
+   *  layout has is refused here, unasked (the dialog says why). */
+  async nameLayout(name: string, purpose: string): Promise<boolean> {
+    const offer = this.offer()
+    const others = this.state.layouts.filter((l) => l.id !== offer?.provisional.id)
+    if (!offer || nameRefused(name, others)) return false
+    return this.changed('name_layout', { layout: offer.provisional.id, name: name.trim(), purpose: purpose.trim() })
+  }
+
+  /** Undo on the strip: the person's own steps are undone until the slide follows the layout it came from again (a
+   *  later change on the same slide went into the provisional layout, Q35), at most as many as `limit`. */
+  async takeOfferBack(limit = 20): Promise<boolean> {
+    const s = this.state
+    const slide = s.activeSlide
+    const offer = this.offer()
+    if (!offer) return false
+    for (let i = 0; i < limit && s.layoutOf[slide] === offer.provisional.id; i++) {
+      if (!(await this.undo())) return false
+    }
+    return s.layoutOf[slide] !== offer.provisional.id
+  }
+
   /** Done: back to the slide the editor was opened from (or the first, if it went). */
   async leaveLayout(): Promise<void> {
     const s = this.state
@@ -484,9 +540,10 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return made
   }
 
-  /** Put a text box on the slide that is shown; its id, or null after telling the person why not. */
-  addText(frame: Frame): Promise<string | null> {
-    return this.slide.insert({ kind: 'text' }, frame)
+  /** Put a text box on the slide that is shown, with `words` in it if any (one step); its id, or null after telling the
+   * person why not. */
+  addText(frame: Frame, words = ''): Promise<string | null> {
+    return this.slide.insert(words ? { kind: 'text', text: words } : { kind: 'text' }, frame)
   }
 
   /** Put a shape from the library (or the document) on the slide that is shown. */
@@ -706,8 +763,35 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return done.slide
   }
 
+  /** Put a picture from disk into a slide's picture box (E10.27, a double click on the box): the box keeps the frame of
+   *  its placeholder and the picture fills it, cut to fill. The box's id, or `null` after the person was told why not. */
+  async fillPictureBox(box: string, picture: PictureImport): Promise<string | null> {
+    const done = await this.write('put_picture', {
+      id: box,
+      data: picture.data,
+      alt: picture.alt,
+      source_name: picture.sourceName,
+      source_path: picture.sourcePath,
+      ...(picture.decorative ? { decorative: true } : {}),
+    })
+    return done === false ? null : box
+  }
+
+  /** Edit ▸ Delete Slide: take a slide away with everything on it, in one step that Undo takes back; the slide after it
+   *  (else the one before) is shown then. The server keeps the last slide, and says so. */
+  async removeSlide(slide: string = this.state.activeSlide): Promise<boolean> {
+    const order = this.state.slides.map((s) => s.id)
+    const at = order.indexOf(slide)
+    if (at < 0) return false
+    const next = order[at + 1] ?? order[at - 1]
+    const shown = this.state.activeSlide === slide
+    if (!(await this.changed('remove_slide', { slide }))) return false
+    if (shown && next) await this.showSlide(next)
+    return true
+  }
+
   move(id: string, x: number, y: number): Promise<boolean> {
-    return this.slide.move(id, x, y)
+    return this.fromLayout(id) ? this.seenChange('move_object', id, { x, y }) : this.slide.move(id, x, y)
   }
 
   moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
@@ -727,7 +811,42 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   resize(id: string, frame: Frame): Promise<boolean> {
-    return this.slide.resize(id, frame)
+    return this.fromLayout(id) ? this.seenChange('resize_object', id, { ...frame }) : this.slide.resize(id, frame)
+  }
+
+  override rotateObject(id: string, rotation: number): Promise<boolean> {
+    return this.fromLayout(id) ? this.seenChange('rotate_object', id, { rotation }) : super.rotateObject(id, rotation)
+  }
+
+  /** Words written in a footer of the layout on the slide shown go to that slide only, and are offered once the person
+   *  leaves the box, which is when they are written (E10.5). */
+  override writeWords(id: string, text: string): Promise<boolean> {
+    return this.fromLayout(id) ? this.seenChange('write_words', id, { text }) : super.writeWords(id, text)
+  }
+
+  override removeObject(id: string): Promise<boolean> {
+    return this.fromLayout(id) ? this.seenChange('remove_object', id, {}) : super.removeObject(id)
+  }
+
+  /** Is this an object of the layout of the slide shown, seen on it (a logo, a footer, E10.5)? Changing it there is
+   *  offered: the slide alone follows a layout of its own with the change. */
+  fromLayout(id: string): boolean {
+    const s = this.state
+    const anchor = s.objects[id]?.anchor
+    const layout = s.layoutOf[s.activeSlide]
+    return anchor?.kind === 'slide' && !!layout && anchor.holder === layout && layout !== s.activeSlide
+  }
+
+  /** Change an object of the layout as seen on the slide shown; what is selected afterwards is its copy on the slide's
+   *  own layout, which is the one drawn there now. */
+  private async seenChange(method: MethodName, id: string, params: Record<string, unknown>): Promise<boolean> {
+    const slide = this.state.activeSlide
+    // the method's own parameters, with the object and the slide it is seen on (E3.2: the server checks them)
+    if (!(await this.changed(...([method, { id, ...params, slide }] as Call)))) return false
+    if (this.state.activeSlide !== slide || !this.state.selection.includes(id)) return true
+    const copy = this.underOf(slide).find((o) => o.anchor.kind === 'slide' && o.anchor.copied_from === id)
+    await this.select(copy?.id ?? null)
+    return true
   }
 
   /** Hold an object to the grid (`snap` true) or release it (false); its own step in the history (E10.15). */
@@ -761,6 +880,10 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   toggle(id: string): Promise<void> {
+    // an object of the layout is changed on its own, never with others: one change, one offer (E10.5)
+    if (this.fromLayout(id)) return this.select(id)
+    const mixed = this.state.selection.some((x) => this.fromLayout(x))
+    if (mixed) return this.select(id)
     return this.slide.toggle(id)
   }
 }

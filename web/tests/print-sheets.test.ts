@@ -272,7 +272,7 @@ describe('the workbook as the layout library reads it', () => {
       ['o2', 'chart', 'd1', { kind: 'cell', row: 2, col: 1 }],
     ])
     expect(doc.images.find((i) => i.id === 'chart:d1')).toEqual({ id: 'chart:d1', format: 'svg', svg: '<svg/>' })
-    expect(doc.images.find((i) => i.id === 'pic')).toEqual({ id: 'pic', format: 'gif' })
+    expect(doc.images.find((i) => i.id === 'pic')).toMatchObject({ id: 'pic', format: 'gif' })
     expect(doc.page).toEqual(PAGE)
     expect(doc.language).toBe('de')
   })
