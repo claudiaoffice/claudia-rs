@@ -489,9 +489,11 @@ async function enter(session: AnySession, announce = true) {
     const hidden = imported.losses.reduce((sum, loss) => sum + loss.count, 0)
     session.notice(
       imported.kept
-        ? hidden
-          ? t('{name} is here. {count} things it holds are not shown, and stay in the kept file.', { name: imported.name, count: hidden })
-          : t('{name} is here, and kept inside the document for Download.', { name: imported.name })
+        ? hidden === 1
+          ? t('{name} is here. One thing it holds is not shown, and stays in the kept file.', { name: imported.name })
+          : hidden
+            ? t('{name} is here. {count} things it holds are not shown, and stay in the kept file.', { name: imported.name, count: hidden })
+            : t('{name} is here, and kept inside the document for Download.', { name: imported.name })
         : t('{name} is here. The file was not kept: Download writes a new one.', { name: imported.name }),
     )
   }

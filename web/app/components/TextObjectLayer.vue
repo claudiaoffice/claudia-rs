@@ -15,7 +15,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TEXT_LAYER, paintingOrder, pointer, type ParagraphAnchor } from '~/lib/objects'
 import { descriptionOf } from '~/lib/text-container-names'
-import { objectName } from '~/lib/descriptions'
+import { objectName, spoken } from '~/lib/descriptions'
 import { imageDataUrl } from '~/lib/images'
 import { containerView } from '~/lib/containers'
 import { columnOf, floatBox, neighbour } from '~/lib/text-object-layer'
@@ -37,8 +37,9 @@ const props = defineProps<{
   /** The layer under the words, for the objects that lie behind them; absent: the one over the words. */
   behind?: boolean
   tick: number
-  /** Where, on the screen, the character at a place of the text is (`TextEditor.vue`'s `spotOf`). */
-  spotOf: (place: Place) => Spot | null
+  /** Where, on the screen, the character at a place of the text is (`TextEditor.vue`'s `spotOf`); with `moved`, where
+   * that object would hang from it, measured without its own room in the lines. */
+  spotOf: (place: Place, moved?: string) => Spot | null
   /** The place of the text nearest a point of the screen (`TextEditor.vue`'s `placeAt`): where a dropped object hangs. */
   placeAt: (x: number, y: number) => Place | null
   /** A turn being tried from Rotate By…, drawn but not sent until Done. */
@@ -148,8 +149,10 @@ const interaction = useObjectInteraction({
     let dropped: { place: Place; spot: Spot } | null = null
     if (change.kind === 'move') {
       // the object hangs from the place nearest where its top left corner was dropped (a point inside it, not on its edge)
+      // the place is the one the person sees under the corner; where it is, is read as the lines will be once the
+      // object hangs there: without its own room (UX-128)
       const at = props.placeAt(g.layer.left + change.x + 1, g.layer.top + change.y + 1)
-      const spot = at && (at.paragraph !== g.place.paragraph || at.offset !== g.place.offset) ? props.spotOf(at) : null
+      const spot = at && (at.paragraph !== g.place.paragraph || at.offset !== g.place.offset) ? props.spotOf(at, o.id) : null
       if (at && spot) dropped = { place: at, spot }
     }
     for (const step of stepsFor(change, { layer: g.layer, start: g.frame, current: { place: g.place, spot: g.spot }, dropped })) {
@@ -191,7 +194,7 @@ const mark = computed(() => {
   const dragging = gesture?.subject.id === id && gesture.grab === 'move' && (frame.x !== g.frame.x || frame.y !== g.frame.y)
   // the place a drop would take: the character nearest the top left corner, as `commit` works it out (D1023)
   const at = dragging ? props.placeAt(g.layer.left + frame.x + 1, g.layer.top + frame.y + 1) : g.place
-  const spot = at && (dragging ? props.spotOf(at) : g.spot)
+  const spot = at && (dragging ? props.spotOf(at, id) : g.spot)
   if (!at || !spot) return null
   const onLayer = (s: Spot) => ({ left: s.left - g.layer.left, top: s.top - g.layer.top })
   return {
@@ -235,17 +238,26 @@ const faceOf = (id: string) => {
   return o ? containerView(state, o, imageDataUrl) : null
 }
 const looks = computed<Record<string, ObjectLook>>(() => Object.fromEntries(Object.values(state.objects).filter((o) => o.kind !== 'table').map((o) => [o.id, lookOf(state, o)])))
-const label = (id: string) => {
+/** What a screen reader reads the object by: its own name, its description as its description (UX-126); one with no
+ * name yet says what it is and its description or words. How the words go round it follows (BITV 1.3.1). */
+const read = (id: string) => {
   const o = state.objects[id]
-  if (!o) return ''
+  if (!o) return { name: '', description: '' }
   const name =
     o.kind === 'container'
       ? descriptionOf(o, faceOf(id)?.label ?? '', t)
       : objectName(o, { shape: pointer(o, 'shape') ? state.shapes[pointer(o, 'shape')!]?.name : undefined, words: o.paragraph?.text })
-  // a screen-reader user hears how the words go round it, where it matters (BITV 1.3.1)
+  const heard = spoken(o, session.nameOf(id) ?? o.name, name)
+  // a named shape still says what it looks like after its name ("Shape 1, Triangle"), as its kind did before
+  const look = o.kind === 'shape' && pointer(o, 'shape') ? state.shapes[pointer(o, 'shape')!]?.name : undefined
+  const read = heard.name !== name && look ? { ...heard, name: `${heard.name}, ${look}` } : heard
+  // how the words go round it follows its name, where it matters (BITV 1.3.1)
   const wrap = wrapOfObject(id)
-  return wrap === 'over' ? name : `${name}, ${wrapLabel(wrap)}`
+  return wrap === 'over' ? read : { ...read, name: `${read.name}, ${wrapLabel(wrap)}` }
 }
+const label = (id: string) => read(id).name
+const describedBy = (id: string) =>
+  [read(id).description ? `described-${id}` : '', mark.value?.id === id ? `anchor-of-${id}` : ''].filter(Boolean).join(' ') || undefined
 
 /** Give the keyboard to the object `id`, once it is drawn. */
 function focusObject(id: string) {
@@ -274,10 +286,18 @@ watch(
 /** The words of a text box or a shape are written in an editor like the one on a slide (D1232); a container has
  * its own, for its definition. A picture, a chart and a table have no words (a table is written in its boxes). */
 const WRITTEN_IN = ['container', 'text', 'shape']
-function beginEdit(id: string) {
+async function beginEdit(id: string) {
   if (!WRITTEN_IN.includes(state.objects[id]?.kind ?? '')) return
   if (readonly.value) return session.tellLookOnly()
-  select(id)
+  if (state.selectedObject !== id) {
+    // not selected yet (Tab, then Enter): its lock comes first, and with it the layer is drawn again; an editor opened
+    // before that lost the keyboard and closed on the same key (UX-127)
+    const selecting = session.selectObject(id)
+    focusObject(id)
+    await selecting
+    if (state.selectedObject !== id) return // a colleague has it
+    await nextTick()
+  } else select(id)
   editing.value = id
 }
 const wordsEditor = ref<{ focus(): void } | null>(null)
@@ -414,7 +434,7 @@ const turnable = (id: string) => !!state.objects[id] && canTurn(state.objects[id
       role="button"
       tabindex="0"
       :aria-label="label(p.id)"
-      :aria-describedby="mark?.id === p.id ? `anchor-of-${p.id}` : undefined"
+      :aria-describedby="describedBy(p.id)"
       @pointerdown="onDown($event, p.id)"
       @pointermove="interaction.move($event)"
       @pointerup="onUp"
@@ -423,6 +443,7 @@ const turnable = (id: string) => !!state.objects[id] && canTurn(state.objects[id
       @dblclick.stop="beginEdit(p.id)"
       @keydown="onKey($event, p.id)"
     >
+      <span v-if="read(p.id).description" :id="`described-${p.id}`" class="sr-only">{{ read(p.id).description }}</span>
       <template v-if="looks[p.id]?.container">
         <template v-if="faceOf(p.id)">
           <ContainerEditor

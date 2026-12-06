@@ -42,7 +42,9 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     await insert.click()
     await page.waitForSelector('[data-object]')
     assert.equal(await picture().getAttribute('role'), 'img')
-    assert.equal(await picture().getAttribute('aria-label'), 'Picture: a single dot')
+    // read by its own name, its description as its description (UX-126)
+    const heard = () => picture().evaluate((e) => [e.getAttribute('aria-label'), document.getElementById(e.getAttribute('aria-describedby') ?? '')?.textContent ?? ''])
+    assert.deepEqual(await heard(), ['Picture 1', 'a single dot'])
 
     // -- reach it with the keyboard and say something better
     await page.locator('[role=grid]').focus()
@@ -53,7 +55,10 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     assert.equal(await page.inputValue('dialog textarea'), 'a single dot')
     await page.fill('dialog textarea', 'a tiny dark point, the start of the line')
     await page.click('dialog button[type=submit]')
-    await page.waitForFunction(() => document.querySelector('[data-object]')?.getAttribute('aria-label') === 'Picture: a tiny dark point, the start of the line')
+    await page.waitForFunction(() => {
+      const e = document.querySelector('[data-object]')
+      return document.getElementById(e?.getAttribute('aria-describedby') ?? '')?.textContent === 'a tiny dark point, the start of the line'
+    })
 
     // -- an empty description for a picture is refused, decorative is the way out
     await page.keyboard.press('Control+Alt+d')

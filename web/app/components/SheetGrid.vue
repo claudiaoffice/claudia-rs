@@ -5,7 +5,7 @@ import { usePointed } from '~/lib/pointed'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { cellLabel, columnName, inputOf, showFormatted, VIEW_COLS, VIEW_ROWS } from '~/lib/cells'
 import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook } from '~/lib/cell-styles'
-import { cycleObject, objectName } from '~/lib/descriptions'
+import { cycleObject, objectName, spoken } from '~/lib/descriptions'
 import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf } from '~/lib/grid-a11y'
 import { imageDataUrl } from '~/lib/images'
 import { besideRect, centredScroll, CORNERS, HANDLES, type Handle } from '~/lib/geometry'
@@ -479,7 +479,9 @@ function otherStyle(o: SheetObject) {
   return inside === null ? objectStyle(o) : { ...objectStyle(o), '--tag-top': `${inside}px` }
 }
 /** What a screen reader says for an object on the sheet: its kind and description, or that it is decoration. */
-const nameOf = (o: SheetObject) => objectName(o)
+/** What a screen reader reads an object by: its own name, its description as its description (UX-126). */
+const read = (o: SheetObject) => spoken(o, props.session.nameOf(o.id) ?? o.name, objectName(o))
+const nameOf = (o: SheetObject) => read(o).name
 /** Step the selection through the floating objects from the keyboard (Ctrl+Alt+PageDown / PageUp), keeping it in view. */
 function stepObject(step: 1 | -1) {
   const id = cycleObject(objects.value.map((o) => o.id).reverse(), selectedObject.value, step) // front first (D1740)
@@ -1393,11 +1395,13 @@ defineExpose({
           :style="objectStyle(o)"
           :role="o.decorative ? 'presentation' : 'img'"
           :aria-label="o.decorative ? undefined : nameOf(o)"
+          :aria-describedby="read(o).description ? `described-${o.id}` : undefined"
           :aria-hidden="o.decorative ? 'true' : undefined"
           @pointerdown="onObjectDown($event, o)"
           @mousedown.stop
           @dblclick.stop="beginContainerEdit(o)"
         >
+          <span v-if="read(o).description" :id="`described-${o.id}`" class="sr-only">{{ read(o).description }}</span>
           <template v-if="o.kind === 'container' && faceOf(o)">
             <ContainerEditor
               v-if="containerEditing === o.id"

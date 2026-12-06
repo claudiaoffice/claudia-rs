@@ -95,7 +95,9 @@ const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
     await waitFor(ann, () => true, null, 'the drag')
     await ann.waitForTimeout(300)
     const after = await frame(ann, text.id)
-    assert.ok(Math.abs(after.x - before.x - 200 * (1600 / (await slideBox(ann)).width)) < 12, `moved right: ${before.x} -> ${after.x}`)
+    // a drop snaps to the slide's grid (50 units, E10.15): up to half a step from where the pointer let go, and how many
+    // units 200 pixels are depends on how large the slide is drawn
+    assert.ok(Math.abs(after.x - before.x - 200 * (1600 / (await slideBox(ann)).width)) <= 25 + 2, `moved right: ${before.x} -> ${after.x}`)
     assert.ok(after.y > before.y + 100, `moved down: ${before.y} -> ${after.y}`)
     assert.equal(after.w, before.w, 'moving does not resize')
     log('moved', before, '->', after)
@@ -109,7 +111,8 @@ const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
     const shapes = (await objects(ann)).filter((o) => o.cls.includes('shape'))
     assert.equal(shapes.length, 3)
     // listed front first (D1740): the shape put in last lies in front
-    assert.deepEqual(shapes.map((s) => s.label), ['Triangle', 'Circle', 'Rectangle'])
+    // each is read by its name, then what it looks like (UX-126): "Shape 3, Triangle"
+    assert.deepEqual(shapes.map((s) => s.label.split(', ').pop()), ['Triangle', 'Circle', 'Rectangle'])
     const [triangle, circle, rectangle] = shapes
 
     // ---- the circle keeps its proportions when resized from a corner; the triangle, held since it was put in, is let

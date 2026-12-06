@@ -13,7 +13,7 @@ import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-cli
 import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, nudgeOf, toSlide, type Frame, type Handle } from '~/lib/geometry'
 import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
-import { cycleObject, objectName } from '~/lib/descriptions'
+import { cycleObject, objectName, spoken } from '~/lib/descriptions'
 import { keysAreTheirs } from '~/lib/key-owner'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } from '~/lib/groups'
@@ -308,8 +308,17 @@ function cancelContainer() {
   containerEditing.value = null
   area.value?.focus({ preventScroll: true })
 }
-/** What a screen reader says for an object: its kind and its description (or its words), or that it is decoration. */
-const label = (o: SlideObject) => (purposeOf(o) ? placeholderSaid(o) : objectName(o, { shape: outline(o)?.name, words: wordsOf(o) }))
+/** What a screen reader reads an object by: its own name, its description as its description (UX-126); one with no
+ * name yet says its kind and its description (or its words), or that it is decoration. A placeholder says its purpose. */
+const read = (o: SlideObject) => {
+  if (purposeOf(o)) return { name: placeholderSaid(o), description: '' }
+  const said = objectName(o, { shape: outline(o)?.name, words: wordsOf(o) })
+  const heard = spoken(o, session.nameOf(o.id) ?? o.name, said)
+  // a named shape still says what it looks like after its name ("Shape 1, Triangle"), as its kind did before
+  const look = o.kind === 'shape' ? outline(o)?.name : undefined
+  return heard.name !== said && look ? { ...heard, name: `${heard.name}, ${look}` } : heard
+}
+const label = (o: SlideObject) => read(o).name
 /** What an empty text box says while I edit: its placeholder's words, the hint the layout gives it (D1542), else how
  * to fill it. Never drawn in the show, print or an export. */
 const emptyHint = (o: SlideObject) => session.placeholderOf?.(o.id)?.paragraph?.text || t('Double-click to type')
@@ -1059,11 +1068,13 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
         :data-thing="o.id"
         :data-group="outerOf(o.id) === o.id ? undefined : outerOf(o.id)"
         :aria-label="label(o)"
+        :aria-describedby="read(o).description ? `described-${o.id}` : undefined"
         role="button"
         @pointerdown="onObjectDown($event, o)"
         @dblclick.stop="onDouble(o)"
         @contextmenu="onObjectContext($event, o)"
       >
+        <span v-if="read(o).description" :id="`described-${o.id}`" class="sr-only">{{ read(o).description }}</span>
         <span v-if="purposeOf(o)" class="purpose" :class="{ inside: frameOf(o).y * scale < 22 }" aria-hidden="true">{{ placeholderLabel(o, state.styles) }}</span>
         <img v-if="o.kind === 'image' && o.ref" class="picture" :class="{ fill: fillsItsFrame(o) }" :src="pictureSrc(o)" alt="" draggable="false" >
         <!-- the place of a picture (D1543): a picture placeholder, or a slide's box for one that holds none yet -->
