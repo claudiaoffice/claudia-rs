@@ -194,6 +194,14 @@ def _slide_tab(world, name, after):
     panel.get_by_label("Name of the chart").fill(name)
     panel.locator("button[type=submit]:enabled").click()
     ann.page.wait_for_selector(".chart-panel >> text=Show as", state="detached")
+    # the slide tab is called "Slide 1", not after its chart: it is named as any tab is, Edit ▸ Rename Sheet…
+    eventually(lambda: equal(len(tab_names(ann)[tab_names(ann).index(after) + 1 :][:1]), 1))
+    show_tab(ann, tab_names(ann)[tab_names(ann).index(after) + 1])
+    ann.menu("Edit", "Rename Sheet…")
+    field = ann.page.locator(f"{DIALOG} input").first
+    field.fill(name)
+    field.press("Enter")
+    ann.page.wait_for_selector(DIALOG, state="detached")
     eventually(lambda: equal(tab_names(ann)[tab_names(ann).index(after) + 1 :][:1], [name]))
     show_tab(ann, after)
 

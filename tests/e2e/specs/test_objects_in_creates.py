@@ -87,6 +87,7 @@ class CreatesScene(Scene):
 
     pages: list[Printed] = field(default_factory=list)
     over: str = ""  # the id of the text box laid over the object (objects_on_slides.py)
+    tabs: list[str] = field(default_factory=list)  # the slide tabs, read before the print preview covers them
 
 
 @pytest.fixture
@@ -187,14 +188,15 @@ def _end_show_and_print(world, scene):
     page = world.ann.page
     page.keyboard.press("Escape")
     page.wait_for_selector(SHOW, state="detached")
+    scene.tabs = tab_names(world.ann)
     scene.pages = printed_pages(world.ann)
 
 
 @then(parsers.re(rf'the {KIND} is shown once, on the page of "{NAME}"$'))
 def _once_on_its_page(world, scene, kind, name):
     made, pages = kind_of(kind), scene.pages
-    at = tab_names(world.ann).index(name)
-    equal(len(pages), len(tab_names(world.ann)))  # a page for each slide
+    at = scene.tabs.index(name)
+    equal(len(pages), len(scene.tabs))  # a page for each slide
     if made.on_paper(pages[at]) is not None:
         equal([made.on_paper(one) for one in pages], [1 if n == at else 0 for n in range(len(pages))])
     for word in scene.worked:
