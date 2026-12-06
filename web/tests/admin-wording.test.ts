@@ -40,3 +40,16 @@ describe('Access & documents (AdminAccessDocuments.vue)', () => {
     )
   })
 })
+
+describe('Writing tools (AdminWriting.vue, E17.2, D1856)', () => {
+  const said = texts('AdminWriting.vue')
+
+  it('says what the language detector is for and when a change takes effect', () => {
+    expect(said).toContain('Language detector')
+    expect(said.some((s) => s.includes('which language each word is in') && s.includes('next text the server reads'))).toBe(true)
+  })
+
+  it('tells an administrator where a detector of her own goes', () => {
+    expect(said.some((s) => s.includes('Python file in the detectors folder'))).toBe(true)
+  })
+})
