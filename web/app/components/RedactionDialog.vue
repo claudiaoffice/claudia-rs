@@ -513,7 +513,7 @@ time {
   gap: 10px;
   max-width: calc(100vw - 32px);
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-floating);
   background: var(--surface);
   color: var(--text);
   border: 2px solid var(--iris);

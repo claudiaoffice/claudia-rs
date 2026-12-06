@@ -68,7 +68,7 @@ defineExpose({ reopen: () => dialog.value?.showModal() })
    * that a dialog's own boundary could not be seen. An explicit border is cheap insurance in both themes, not just
    * dark mode, and `--line-field` (not `--line`) because a dialog's edge is a control boundary, the 3:1 pairing. */
   border: 1px solid var(--line-field);
-  border-radius: 16px;
+  border-radius: var(--radius-floating);
   padding: 24px 26px;
   box-shadow: var(--shadow);
   display: grid;

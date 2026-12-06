@@ -734,6 +734,7 @@ watch(() => props.replace, (on) => on && openReplace())
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line);
+  border-radius: var(--radius-floating);
   box-shadow: 0 12px 40px rgb(31 26 51 / 22%);
   font-size: 13px;
   overflow: hidden;

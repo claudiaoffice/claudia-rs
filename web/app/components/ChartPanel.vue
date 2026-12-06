@@ -519,7 +519,7 @@ defineExpose({
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-floating);
   box-shadow: var(--shadow);
   font-size: 13px;
   overflow: hidden;
