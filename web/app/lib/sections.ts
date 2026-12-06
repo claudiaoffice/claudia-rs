@@ -1,9 +1,9 @@
-// The sections of a text (E9.12, D1920–D1923): what the outline panel lists, folds, filters and drags, and what the
+// The sections of a text (E9.12, D1980–D1983): what the outline panel lists, folds, filters and drags, and what the
 // corkboard (E16.4) will show as cards. A section is a heading with everything after it up to the next heading of the
 // same or a higher level, its lower headings included; the title starts none (the glossary's Section).
 //
 // Worked out here from the paragraphs the page holds, so the panel follows typing without asking; the server works out
-// the same (`TextStructure.sections`) and is the one that says where a section may land (`move_section`, D1922). These
+// the same (`TextStructure.sections`) and is the one that says where a section may land (`move_section`, D1982). These
 // sums only show it before anything is sent, as `objects-list.ts` does for a stack.
 
 /** What a section needs of a paragraph. */
@@ -31,7 +31,7 @@ export interface OutlineRow extends Section {
   folded: boolean
 }
 
-/** Where a dragged section may land: before each heading of `places`, `null` for the end of the text (D1922), in the
+/** Where a dragged section may land: before each heading of `places`, `null` for the end of the text (D1982), in the
  * order of the text; `here` is where it stands now (a drop there changes nothing). */
 export interface DropTargets {
   places: (string | null)[]
@@ -95,7 +95,7 @@ export function outlineRows(sections: readonly Section[], folded: ReadonlySet<st
   return rows
 }
 
-/** Where the section of `heading` may be dropped (D1922): before every heading of its level or a higher one outside
+/** Where the section of `heading` may be dropped (D1982): before every heading of its level or a higher one outside
  * it, and at the end. */
 export function dropTargets(sections: readonly Section[], heading: string): DropTargets {
   const at = sections.findIndex((s) => s.heading === heading)
@@ -117,7 +117,7 @@ export function stepTarget(sections: readonly Section[], heading: string, by: 1 
   return next === undefined ? undefined : next
 }
 
-/** The style the heading of `heading` gets when it is promoted (`-1`) or demoted (`1`) one level (D1924): what
+/** The style the heading of `heading` gets when it is promoted (`-1`) or demoted (`1`) one level (D1984): what
  * `styleFor` names for the new level (the built-in heading style of that level), `null` above level 1, where there is
  * no such style, or for a paragraph that starts no section. Only the heading changes; the ones under it keep theirs. */
 export function levelStyle(

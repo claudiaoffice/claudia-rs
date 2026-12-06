@@ -907,7 +907,7 @@ export class TextSession extends BaseSession<TextState> {
   }
 
   /** Put the section of `heading` right before the heading `before`, or at the end of the text with `null`: one step,
-   * for everybody (D1920). Somebody writing at that place refuses it (D1921), and the person is told who. */
+   * for everybody (D1980). Somebody writing at that place refuses it (D1981), and the person is told who. */
   async moveSection(heading: string, before: string | null): Promise<boolean> {
     const told = (error: unknown) => {
       if (!(error instanceof ProtocolError) || error.code !== 'locked') return undefined
@@ -924,7 +924,7 @@ export class TextSession extends BaseSession<TextState> {
   }
 
   /** Promote (`-1`) or demote (`1`) the heading `heading` one level, by the built-in heading style of the new level
-   * (D1924): one step, the headings under it keep theirs. `false` when there is no level that way. */
+   * (D1984): one step, the headings under it keep theirs. `false` when there is no level that way. */
   async changeHeadingLevel(heading: string, by: 1 | -1): Promise<boolean> {
     const style = this.levelStyleOf(heading, by)
     return style !== null && (await this.write('set_style', { paragraph: heading, style })) !== false

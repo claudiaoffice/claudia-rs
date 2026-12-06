@@ -226,13 +226,13 @@ async function pasteFromClipboard() {
 // and gone to, and the marks the editor draws for what it found. Ctrl+F and Ctrl+H work anywhere in the window except in
 // a text field of its own, which keeps the browser's find; what is selected in the text becomes the first thing to find.
 const search = useSearch(() => !readonly.value, () => editor.value?.focus())
-/** View ▸ Document Outline (E9.12, D1923): the floating panel of the text's sections. */
+/** View ▸ Document Outline (E9.12, D1983): the floating panel of the text's sections. */
 const outlineOpen = ref(false)
 function closeOutline() {
   outlineOpen.value = false
   editor.value?.focus()
 }
-/** What the Heading menu does to the section of `heading` (E9.12, D1920, D1924), in the text and in the outline. */
+/** What the Heading menu does to the section of `heading` (E9.12, D1980, D1984), in the text and in the outline. */
 function sectionHandlers(heading: string): Handlers {
   const move = (by: 1 | -1): Handler => ({
     run: () => {

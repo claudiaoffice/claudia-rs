@@ -81,7 +81,7 @@ describe('the rows of the outline panel', () => {
   })
 })
 
-describe('where a dragged section may land (D1922)', () => {
+describe('where a dragged section may land (D1982)', () => {
   it('before a heading of its level or a higher one, or at the end; where it stands is marked', () => {
     expect(dropTargets(sections, 'b5')).toEqual({ places: ['b3', 'b10', null], here: 'b10' })
     expect(dropTargets(sections, 'b8')).toEqual({ places: ['b3', 'b5', 'b6', 'b10', null], here: 'b10' })
@@ -101,7 +101,7 @@ describe('where a dragged section may land (D1922)', () => {
   })
 })
 
-describe('promoting and demoting a heading (D1924)', () => {
+describe('promoting and demoting a heading (D1984)', () => {
   const builtIn = (level: number) => (level >= 1 && level <= 6 ? `heading-${level}` : null)
 
   it('gives the heading the built-in style one level up or down', () => {

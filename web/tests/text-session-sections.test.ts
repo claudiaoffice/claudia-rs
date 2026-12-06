@@ -1,5 +1,5 @@
 // The sections of a text in the session (E9.12): worked out from the paragraphs the page holds, moved by asking the
-// server for one step, and a move refused at a colleague's place said with the colleague's name (D1920, D1921).
+// server for one step, and a move refused at a colleague's place said with the colleague's name (D1980, D1981).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STYLE_MODEL } from './style-model.fixture'
 import { ProtocolError, type Welcome } from '~/lib/protocol'

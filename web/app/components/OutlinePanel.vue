@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// View ▸ Document Outline (E9.12, D1923; mock-up `notes/mockups/composes-outline-panel.svg`): the headings of the text in a
+// View ▸ Document Outline (E9.12, D1983; mock-up `notes/mockups/composes-outline-panel.svg`): the headings of the text in a
 // floating panel over the left of it, moved by its header like Search & replace (D282). A heading folds the headings
 // inside it here only; the filter keeps the headings whose words hold it. A heading dragged here moves its whole
-// section, as one step for everybody, and only to a place where it keeps its level (D1920–D1922); the text changes on
+// section, as one step for everybody, and only to a place where it keeps its level (D1980–D1982); the text changes on
 // the drop. Where the panel was left is kept for this document in this browser.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { TextSession } from '~/lib/text-session'
@@ -23,7 +23,7 @@ const list = ref<HTMLElement | null>(null)
 const filterField = ref<HTMLInputElement | null>(null)
 const { offset, moving, start: startMove, key: moveKey, refit } = useDraggable(root, 'outline-panel')
 
-// ------------------------------------------------------------------------------ where the panel was left (D1923)
+// ------------------------------------------------------------------------------ where the panel was left (D1983)
 const placeKey = `claudia.outline.place.${state.host}.${state.doc}`
 function restorePlace() {
   try {
@@ -143,7 +143,7 @@ async function move(heading: string, before: string | null) {
   focusRow(heading)
 }
 
-/** Promote (`-1`) or demote (`1`) the heading (D1924), keeping it chosen. */
+/** Promote (`-1`) or demote (`1`) the heading (D1984), keeping it chosen. */
 async function relevel(heading: string, by: 1 | -1) {
   await props.session.changeHeadingLevel(heading, by)
   await nextTick()

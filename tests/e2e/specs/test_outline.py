@@ -1,5 +1,5 @@
-"""The outline panel of composes: the steps of ``claudiaoffice-log/specs/composes/outline.feature`` (E9.12, D1920 to
-D1924).
+"""The outline panel of composes: the steps of ``claudiaoffice-log/specs/composes/outline.feature`` (E9.12, D1980 to
+D1984).
 
 The text of every scenario is typed into a new document: the title, then each heading followed by its paragraphs, which
 say whose they are ("Sites paragraph 2"), so that a step can tell that every heading kept its own paragraphs after a
