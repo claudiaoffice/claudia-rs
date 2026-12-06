@@ -311,6 +311,14 @@ export function socketUrl(doc: string, page: { protocol: string; host: string },
  *  happen, and the window connects again (unlike 1013, which is final). */
 export const NOT_SAVED_CLOSE = 4507
 
+/** The close code of a window whose document's process on the server died (D1886): the document starts again from its
+ *  journal, with everything that was saved, and the window connects again. */
+export const RESTARTED_CLOSE = 4512
+
+/** The close code of a document the server holds closed after its process died too often (D1886): final, until an
+ *  administrator opens it again. */
+export const HELD_CLOSE = 4513
+
 /** What a close code of the handshake means for the person. */
 export function closeMessage(code: number): string {
   switch (code) {
@@ -334,6 +342,10 @@ export function closeMessage(code: number): string {
       return t('The document is full, or the connection was too slow.')
     case NOT_SAVED_CLOSE:
       return t('Your last edit was not saved: the server could not write it to its disk. This window connects again.')
+    case RESTARTED_CLOSE:
+      return t('The document was restarted on the server. Everything that was saved is there; your last change may not have been.')
+    case HELD_CLOSE:
+      return t('This document cannot be opened right now; the administrator has been told.')
     default:
       return t('The connection to the server was lost.')
   }

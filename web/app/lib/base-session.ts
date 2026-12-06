@@ -9,7 +9,7 @@ import { DEFAULT_AI_MODE, readAiMode, storeAiMode, type AiMode, type ModeStorage
 import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
-import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Result, type Welcome, type WireData } from './protocol'
+import { closeMessage, HELD_CLOSE, NOT_SAVED_CLOSE, ProtocolError, RESTARTED_CLOSE, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Result, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords, previewWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
@@ -31,7 +31,10 @@ import { describeParams } from './descriptions'
 import type { ColourRole, ObjectBody, ObjectsEvent, PaletteEvent, VisualObject } from './objects'
 import type { CssCheck, CssEdit } from './style-css'
 export const LOG_LIMIT = 500
-const FINAL_CLOSES = new Set([4400, 4401, 4403, 4404, 4408, 4426, 1013])
+/** What a refused hello says that will change by itself: the window keeps trying (a document being started again after
+ *  its process died, D1886; a sealed one, D1262). */
+const STILL_COMING = new Set(['closed', 'sealed', 'restarted'])
+const FINAL_CLOSES = new Set([4400, 4401, 4403, 4404, 4408, 4426, 1013, HELD_CLOSE])
 
 /** One thing an export could not put into the file, as a code for the interface to put into words (E12.6). */
 export interface ExportLoss {
@@ -447,6 +450,13 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
         this.track(this.reconnect())
         return
       }
+      if (error instanceof ProtocolError && error.code === 'restarted') {
+        // The document's process died while we came in (D1886): it starts again with the next hello.
+        this.state.status = 'reconnecting'
+        this.notice(closeMessage(RESTARTED_CLOSE), 'warning')
+        this.track(this.reconnect())
+        return
+      }
       this.state.status = 'closed'
       this.state.error = error instanceof ProtocolError ? refusalMessage(error) : closeMessage(0)
       throw error
@@ -542,7 +552,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       this.state.error = closeMessage(code)
       return
     }
-    if (code === NOT_SAVED_CLOSE) this.notice(closeMessage(code), 'warning')
+    if (code === NOT_SAVED_CLOSE || code === RESTARTED_CLOSE) this.notice(closeMessage(code), 'warning')
     this.state.status = 'reconnecting'
     this.track(this.reconnect())
   }
@@ -555,7 +565,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
         await this.start()
         return
       } catch (error) {
-        if (error instanceof ProtocolError && error.code !== 'closed' && error.code !== 'sealed') {
+        if (error instanceof ProtocolError && !STILL_COMING.has(error.code)) {
           this.state.status = 'closed'
           this.state.error = refusalMessage(error)
           return

@@ -207,6 +207,8 @@ describe('addresses and messages', () => {
     expect(closeMessage(1006)).toMatch(/lost/)
     expect(closeMessage(4429)).toMatch(/Too many tries/)
     expect(closeMessage(4423)).toMatch(/editor or owner has to open this document first/)
+    expect(closeMessage(4512)).toMatch(/restarted on the server/)
+    expect(closeMessage(4513)).toMatch(/administrator has been told/)
     expect(closeMessage(4426)).toBe('This page is too old or too new for the server. Reload it.')
   })
 })
