@@ -124,7 +124,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'view.back': { chord: { key: 'b', code: 'KeyB', ctrl: true, shift: true }, owner: 'page' },
   'view.dark': { chord: { key: 'd', code: 'KeyD', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'view.grid': { chord: { key: 'g', code: 'KeyG', ctrl: true, alt: true }, owner: 'page' },
-  'view.outline': { chord: { key: 'o', code: 'KeyO', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'view.outline': { chord: { key: 'o', code: 'KeyO', ctrl: true, alt: true }, owner: 'page' },
   'view.page': { chord: { key: 'p', code: 'KeyP', ctrl: true, alt: true }, owner: 'page' },
   'view.panel': { chord: { key: 'h', code: 'KeyH', ctrl: true, alt: true }, owner: 'page', mac: { key: 'h', code: 'KeyH', ctrl: true, control: true } },
   'view.present-here': { chord: { key: 'F5', shift: true }, owner: 'page', mac: { key: 'h', code: 'KeyH', control: true, shift: true, alt: true } },
