@@ -234,6 +234,12 @@ class Kind(Protocol):
         """Every object of this kind on the page."""
 
     def count(self, person: Person) -> int: ...
+    def area(self, person: Person) -> str:
+        """The part of the page it lies in, as a selector."""
+
+    def go_home(self, person: Person) -> None:
+        """Show the part of the document it is on, as someone who opened the document would go there."""
+
     def own_name(self, person: Person) -> str:
         """The name it shows or is given, as a person finds it out."""
 

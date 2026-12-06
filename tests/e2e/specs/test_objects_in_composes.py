@@ -41,7 +41,7 @@ from objects_shared import (
     wait_for_entries,
 )
 from pytest_bdd import given, parsers, scenarios, then, when
-from things import OBJECTS, insert_picture, insert_text_box, latin_modern
+from things import AREA, OBJECTS, insert_picture, insert_text_box, latin_modern
 
 scenarios("../../../claudiaoffice-log/specs/invariants/objects-in-composes.feature")
 
@@ -96,6 +96,12 @@ class Table:
 
     def locator(self, person: Person):
         return person.page.locator(self.SELECTOR)
+
+    def area(self, person: Person) -> str:
+        return AREA[person.app]
+
+    def go_home(self, person: Person) -> None:
+        """A text is one place: nothing to go to."""
 
     def count(self, person: Person) -> int:
         return self.locator(person).count()
