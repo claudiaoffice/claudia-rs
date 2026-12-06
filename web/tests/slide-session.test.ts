@@ -440,6 +440,13 @@ describe('making changes', () => {
     expect(await session.addSlide()).toBe('s2')
     expect(state.activeSlide).toBe('s2')
   })
+  it('puts a picture into a picture box with put_picture, and answers the box (E10.27)', async () => {
+    const { link, session } = await opened()
+    link.handlers.put_picture = () => ({ revision: 'main:1' })
+    const picture = { data: 'AAAA', alt: 'A tall tower', sourceName: 'tower.png', sourcePath: null }
+    expect(await session.fillPictureBox('box', picture)).toBe('box')
+    expect(link.last('put_picture')).toMatchObject({ id: 'box', data: 'AAAA', alt: 'A tall tower', source_name: 'tower.png', source_path: null })
+  })
   it('deletes the slide shown and shows the one after it, else the one before (Edit ▸ Delete Slide)', async () => {
     const { link, session, state } = await opened()
     link.handlers.slides = () => [{ id: 's1', objects: 0 }, { id: 's2', objects: 0 }]

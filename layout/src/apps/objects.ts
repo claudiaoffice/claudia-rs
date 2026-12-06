@@ -64,6 +64,9 @@ export interface VisualObject {
    *  picture, a container's or a chart's definition, a table's (E9.32); none for a text box. {@link drawnOf} reads it. */
   ref: string | null
   rotation: number
+  /** a picture that fills its box, cut to fill and never stretched (a presentation's picture box, E10.27); every other
+   *  picture is drawn whole into its box */
+  fill?: boolean
 }
 /** The lines of an agenda (E9.31), derived by the server from the slide titles: each line's words (its number and the
  *  title) and its place (the slide number, or `null`), drawn right-aligned a leader away from the words. */
@@ -164,6 +167,9 @@ export interface ImageInfo {
   id: string
   format: string
   svg?: string
+  /** its own size in pixels: what a picture that fills its frame is cut from (E10.27) */
+  width?: number
+  height?: number
 }
 /** A container's definition, as far as printing needs it: the picture last drawn of its text (D390), `null` before the
  *  first. */
@@ -360,6 +366,16 @@ function parsedSvg(image: ImageInfo): SvgDocument {
   return doc
 }
 
+/** The rectangle a picture that fills `r` is drawn into: as large as it must be to cover `r` at its own proportions,
+ *  centred on it, so that the box cuts it (E10.27). `r` itself when the picture's size is not known. */
+export function covering(r: Rect, info: ImageInfo): Rect {
+  if (!info.width || !info.height || !r.w || !r.h) return r
+  const scale = Math.max(r.w / info.width, r.h / info.height)
+  const w = Math.round(info.width * scale)
+  const h = Math.round(info.height * scale)
+  return { x: r.x + Math.round((r.w - w) / 2), y: r.y + Math.round((r.h - h) / 2), w, h }
+}
+
 /** How far a shape's words stay from its outline: 8 px, as creates draws them on screen. */
 const LABEL_INSET = px(8)
 
@@ -449,7 +465,7 @@ export function drawObject(o: VisualObject, r: Rect, ctx: ObjectContext): GroupI
       notes.push({ kind: 'object', object: o.id, reason: 'its picture is missing' })
       return placeholder()
     }
-    return group([{ kind: 'image', image: info.id, ...r }])
+    return group([{ kind: 'image', image: info.id, ...(o.fill ? covering(r, info) : r) }])
   }
   notes.push({ kind: 'object', object: o.id, reason: ctx.chartNote })
   return null

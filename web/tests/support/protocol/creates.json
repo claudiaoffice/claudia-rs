@@ -95,6 +95,7 @@
     "propose_restore": {"write": true, "params": [{"name": "checkpoint", "type": "int", "required": true}]},
     "propose_restore_step": {"write": true, "params": [{"name": "revision", "type": "revision", "required": true}]},
     "propose_switch": {"write": true, "params": [{"name": "branch", "type": "str", "required": true}]},
+    "put_picture": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "data", "type": "image", "required": true}, {"name": "alt", "type": "str", "required": true}, {"name": "source_name", "type": "str", "required": true}, {"name": "source_path", "type": "str", "required": false}, {"name": "decorative", "type": "bool", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "redact": {"write": true, "params": [{"name": "revisions", "type": "list", "required": false}, {"name": "chat", "type": "list", "required": false}, {"name": "parts", "type": "dict", "required": false}, {"name": "dependents", "type": "list", "required": true}]},
     "redaction_plan": {"write": false, "params": [{"name": "revisions", "type": "list", "required": false}, {"name": "chat", "type": "list", "required": false}, {"name": "parts", "type": "dict", "required": false}, {"name": "state", "type": "bool", "required": false}]},
     "redo": {"write": true, "params": []},

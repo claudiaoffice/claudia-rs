@@ -59,6 +59,12 @@ const { shown: gridShown, toggle: toggleGrid } = useGrid()
 const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 const canvas = ref<InstanceType<typeof SlideCanvas> | null>(null)
 const showImageDialog = ref(false)
+/** The picture box (E10.27) Insert ▸ Image puts its picture into, when a double click on one opened it. */
+const pictureBox = ref<string | null>(null)
+function choosePicture(box: string) {
+  pictureBox.value = box
+  showImageDialog.value = true
+}
 /** The modal layer: creates had only the image dialog before the styles arrived. */
 const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda' | 'change-theme' | 'change-template' | 'save-template' | 'new-layout' | 'name-layout' | 'update-preview' | 'built-in-layout'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
@@ -324,8 +330,13 @@ async function addContainer(type: string) {
 function addPicture(picture: PictureImport, aspect: number): Promise<string | null> {
   return session.addImage({ ...picture, fit: true }, insertFrame('image', aspect, count.value, picture.natural))
 }
+/** The picture of the dialog into the picture box it was opened for: the box keeps its frame, the picture fills it. */
+function putPicture(picture: PictureImport): Promise<string | null> {
+  return pictureBox.value ? session.fillPictureBox(pictureBox.value, picture) : Promise.resolve(null)
+}
 function imageInserted() {
   showImageDialog.value = false
+  pictureBox.value = null
   canvas.value?.focus()
 }
 async function remove() {
@@ -549,7 +560,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     <div v-else-if="state.activeSlide" class="stage" @keydown.capture="escapeLayout">
       <LayoutBand v-if="editing" :session="session" @done="closeLayout" />
       <div class="work">
-        <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" />
+        <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" @picture-box="choosePicture" />
         <LayoutPanel v-if="editing" :session="session" />
       </div>
       <LayoutOffer v-if="offer" :offer="offer" :readonly="readonly" @update="updateInstead" @name="dialog = 'name-layout'" @undo="takeOfferBack" />
@@ -567,7 +578,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
       <PresentShow v-if="presenting" :session="session" :from="presenting.from" view="audience" :t="t" @close="endShow" />
-      <ImageImportDialog v-if="showImageDialog" :add="addPicture" @close="showImageDialog = false" @inserted="imageInserted" />
+      <ImageImportDialog v-if="showImageDialog" :add="pictureBox ? putPicture : addPicture" @close="showImageDialog = false; pictureBox = null" @inserted="imageInserted" />
       <PromptDialog v-if="dialog === 'rename' && renaming" :title="t('Rename slide')" :label="t('Name')" :ok="t('Rename')" required :initial="renaming.name" @ok="rename" @close="dialog = null" />
       <StylesDialog v-if="dialog === 'styles'" :host="styleHost" :edit-first="styleToEdit" @close="(dialog = null), (styleToEdit = undefined)" />
       <ReferencePicker v-if="picker" :x="picker.x" :y="picker.y" :targets="(q) => session.referenceTargets(q)" @choose="putReference" @close="picker = null" />

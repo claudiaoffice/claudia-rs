@@ -303,3 +303,10 @@ export function othersOn(state: Whereabouts, on: (holder: string) => boolean): O
   }
   return found
 }
+
+/** Does this picture fill its frame, cut to fill and never stretched (E10.27)? A picture in a slide's box that takes a
+ *  picture placeholder does: the box keeps the placeholder's frame, whatever the picture's proportions. Every other
+ *  picture is shown whole. The server's rule is `SlideModel.fills_its_frame`. */
+export function fillsItsFrame(o: { kind: string; ref: string | null; anchor: { kind: string; bound_to_placeholder?: string } }): boolean {
+  return o.kind === 'image' && !!o.ref && o.anchor.kind === 'slide' && !!o.anchor.bound_to_placeholder
+}
