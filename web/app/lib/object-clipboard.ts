@@ -12,7 +12,6 @@
 import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
 import type { ImageAsset, PictureImport } from './images'
 import type { ObjectBody } from './objects'
-import type { WireData } from './protocol'
 import { translate as t } from './i18n'
 
 /** A picture as it was when it was cut or copied. */
@@ -50,10 +49,17 @@ export function pictureOf(clip: ClippedPicture): PictureImport {
   return { data: clip.data, alt: clip.decorative ? '' : clip.description, sourceName: clip.sourceName, sourcePath: null, decorative: clip.decorative }
 }
 
+/** One object as it was cut or copied, as the document held it, and what it holds if it is a group: every level,
+ *  each group before its members, front first. */
+export interface ClippedTree {
+  object: ObjectBody
+  members: ObjectBody[]
+}
+
 /** Objects as they were when they were cut or copied (D1751): each as the server sent it, a group with what it holds,
  * front first; pasted, they are new objects with names of their own. */
 export interface ClippedObjects {
-  objects: { object: WireData; members: WireData[] }[]
+  objects: ClippedTree[]
   /** The text the system clipboard was given with them. */
   marker: string
 }

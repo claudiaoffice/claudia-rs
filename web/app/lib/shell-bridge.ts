@@ -9,7 +9,6 @@
 // Neither exists in a plain browser tab, so `ShellBridge` works there too: it just never becomes `ready` and
 // `nativeMenu` stays `false`.
 import { rememberAskAdministrator, rememberSetupCode } from './setup-code'
-import type { WireData } from './protocol'
 import { isBookmark, named, type Bookmark } from './server-bookmarks'
 
 
@@ -47,6 +46,8 @@ export interface ActionState {
   visible?: boolean
 }
 type ActionHandler = (id: string, target?: string) => void
+/** A message from the desktop shell (JSON), read field by field: nothing in it is believed before it is checked. */
+type ShellMessage = Record<string, unknown>
 type ConnectFailedHandler = (code: string, message: string) => void
 
 /** How much of a file goes into one `file_chunk` (D501): 36 KiB of bytes are 48 KiB of base64, which leaves room in a
@@ -261,7 +262,7 @@ export class ShellBridge {
   }
 
   /** The shell starts sending a dropped file (D505): its pieces come like those of a picked file. */
-  private offered(message: WireData): void {
+  private offered(message: ShellMessage): void {
     if (typeof message.request !== 'string' || this.transfers.has(message.request)) return
     const size = typeof message.size === 'number' ? message.size : 0
     const name = typeof message.name === 'string' ? message.name : 'file'
@@ -279,7 +280,7 @@ export class ShellBridge {
     })
   }
 
-  private fileMessage(message: WireData): void {
+  private fileMessage(message: ShellMessage): void {
     if (message.type === 'offer_file') return this.offered(message)
     const transfer = typeof message.request === 'string' ? this.transfers.get(message.request) : undefined
     if (!transfer) return
@@ -321,7 +322,7 @@ export class ShellBridge {
 
   /** Call with whatever the shell hands `window.__claudiaShell.receive`. */
   receive(raw: string): void {
-    let message: WireData
+    let message: ShellMessage
     try {
       message = JSON.parse(raw)
     } catch {
@@ -336,7 +337,7 @@ export class ShellBridge {
       // the computer's shared service, which she may not set up herself: "ask an administrator" (E8.5, D1624)
       rememberAskAdministrator(message.ask_administrator === true)
     } else if (message.type === 'action' && typeof message.action === 'string') {
-      for (const handler of this.handlers) handler(message.action, message.target)
+      for (const handler of this.handlers) handler(message.action, typeof message.target === 'string' ? message.target : undefined)
     } else if (message.type === 'servers' && Array.isArray(message.servers)) {
       this.servers = message.servers.filter(isBookmark).map((bookmark: Bookmark) => named(bookmark))
     } else if (message.type === 'connect_failed' && typeof message.message === 'string') {

@@ -136,7 +136,7 @@ def test_a_renamed_file_is_still_the_same_document_and_cannot_be_opened_under_th
     assert status == 200 and offered["same_document"] is None
     assert place(away, offered["upload"])[0] == 200
     with away.socket("computes", "budget-copy") as session:
-        refused = session.call("hello", user="ann", password=PASSWORD)
+        refused = session.knock("ann", PASSWORD)
     assert not refused["ok"]
 
 
