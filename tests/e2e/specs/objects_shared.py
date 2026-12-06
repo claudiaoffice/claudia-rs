@@ -24,6 +24,7 @@ from typing import Protocol
 
 import pytest
 from conftest import Person, World, eventually, steady
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect
 from pytest_bdd import given, parsers, then, when
 from test_names import choose
@@ -52,6 +53,21 @@ def equal(got, want) -> None:
 
 def disabled(locator) -> bool:
     return locator.evaluate(OFF)
+
+
+def open_for_writing(target, editor) -> None:
+    """Double-click ``target`` until ``editor`` shows: a double click that comes just after the object was made or
+    dropped can come before it is ready, and it then opens nothing (CI, 2026-12-06)."""
+
+    def open_it() -> None:
+        if not editor.count():
+            target.dblclick()
+        try:
+            editor.first.wait_for(timeout=3000)
+        except PlaywrightTimeout as late:
+            raise AssertionError("it did not open for writing") from late
+
+    eventually(open_it, seconds=20)
 
 
 def assert_visible(person: Person, locator, area_of: str | None = None) -> None:
@@ -520,7 +536,7 @@ class Container(Placed):
 
     def make(self, person: Person) -> None:
         insert_container(person)
-        self.locator(person).first.dblclick()
+        open_for_writing(self.locator(person).first, person.page.locator(f"{OBJECTS[person.app]} textarea"))
         self.write(person, self.FIRST)
         person.page.keyboard.press("Escape")
         eventually(lambda: equal(self.drawn_or_why(person) is not None, True), seconds=60)
@@ -559,7 +575,7 @@ class Container(Placed):
 
     def work_in(self, person: Person) -> list[str]:
         drawn = self.picture(person)
-        self.locator(person).first.dblclick()
+        open_for_writing(self.locator(person).first, person.page.locator(f"{OBJECTS[person.app]} textarea"))
         self.write(person, self.SOURCE)
         person.page.keyboard.press("Escape")
         # how I left it is the new source drawn: the drawing comes after the edit (UX-129), so it is waited for too

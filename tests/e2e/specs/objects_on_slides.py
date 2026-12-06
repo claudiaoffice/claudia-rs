@@ -11,8 +11,7 @@ made, by its id.
 from __future__ import annotations
 
 from conftest import Person, eventually, steady
-from objects_shared import KIND, Container, Picture, Shape, TextBox, equal
-from playwright.sync_api import TimeoutError as PlaywrightTimeout
+from objects_shared import KIND, Container, Picture, Shape, TextBox, equal, open_for_writing
 from pytest_bdd import parsers, then, when
 from things import drag_by, insert_text_box
 
@@ -156,19 +155,7 @@ def _text_box_on_top(world, scene, kinds, kind, words):
         under["y"] + under["height"] / 2 - (top["y"] + top["height"] / 2),
     )
     eventually(lambda: equal(_overlap(made.locator(ann).first.bounding_box(), over.bounding_box()), True))
-    # open for writing (its editor is drawn in it) before typing: a double click just after the drop can come before
-    # the box is ready, and the words then go nowhere (CI, 2026-12-06)
-    editor = over.locator("[contenteditable]")
-
-    def open_it() -> None:
-        if not editor.count():
-            over.dblclick()
-        try:
-            editor.first.wait_for(timeout=3000)
-        except PlaywrightTimeout as late:
-            raise AssertionError("the text box did not open for writing") from late
-
-    eventually(open_it)
+    open_for_writing(over, over.locator("[contenteditable]"))  # its editor is drawn in it
     page.keyboard.type(words)
     page.keyboard.press("Enter")
     eventually(lambda: equal(words in over.inner_text(), True))
