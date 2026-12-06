@@ -198,7 +198,9 @@ def _once_on_its_page(world, scene, kind, name):
     at = scene.tabs.index(name)
     equal(len(pages), len(scene.tabs))  # a page for each slide
     if made.on_paper(pages[at]) is not None:
-        equal([made.on_paper(one) for one in pages], [1 if n == at else 0 for n in range(len(pages))])
+        counts = [made.on_paper(one) for one in pages]
+        base = min(counts)  # what every page has of its own (a printed slide's frame is a drawing too)
+        equal([count - base for count in counts], [1 if n == at else 0 for n in range(len(pages))])
     for word in scene.worked:
         equal([len(one.where(word)) for one in pages], [1 if n == at else 0 for n in range(len(pages))])
 

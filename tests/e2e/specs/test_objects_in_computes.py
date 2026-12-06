@@ -191,10 +191,10 @@ def _slide_tab(world, name, after):
     ann.menu("Insert", "Chart…")
     panel = ann.page.locator(".chart-panel")
     panel.get_by_role("radio", name="A slide").check()
-    panel.get_by_label("Name of the chart").fill(name)
+    panel.get_by_label("Name of the chart").fill(f"{name} chart")  # a name is one thing's only (D1475): the tab's
     panel.locator("button[type=submit]:enabled").click()
     ann.page.wait_for_selector(".chart-panel >> text=Show as", state="detached")
-    # the slide tab is called "Slide 1", not after its chart: it is named as any tab is, Edit ▸ Rename Sheet…
+    # the slide tab is called "Slide 1", not after its chart: it is named as any tab is, with Edit ▸ Rename Sheet…
     eventually(lambda: equal(len(tab_names(ann)[tab_names(ann).index(after) + 1 :][:1]), 1))
     show_tab(ann, tab_names(ann)[tab_names(ann).index(after) + 1])
     ann.menu("Edit", "Rename Sheet…")
