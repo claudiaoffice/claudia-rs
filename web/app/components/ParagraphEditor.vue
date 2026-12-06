@@ -128,7 +128,7 @@ defineExpose({ focus, take, caretOffset })
       role="textbox"
       aria-multiline="true"
       :aria-label="label"
-      spellcheck="true"
+      spellcheck="false"
       data-testid="paragraph-editor"
       @keydown="onKey"
       @paste="onPaste"

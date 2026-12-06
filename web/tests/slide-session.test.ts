@@ -937,6 +937,18 @@ describe('what lies under a slide: the objects of its layout (E10.27, D1546)', (
     expect(session.slideObjects('s1').map((o) => o.id)).toEqual(['t1'])
   })
 
+  it('keeps the layout in the order it paints when the layout is read whole, front first like a slide', async () => {
+    // a band and a mark on it: the mark was added later and lies in front; read the other way round, the band hides it
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    link.handlers.slides = () => [{ id: 's1', objects: 1 }]
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:0', slide, layout: 'l1', under: [onLayout('band'), onLayout('mark')], objects: [text('t1')] })
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, objects: [onLayout('mark'), onLayout('band')] })
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    expect(session.underOf('s1').map((o) => o.id)).toEqual(['band', 'mark'])
+  })
+
   it('follows the edits of the layout, and leaves its placeholders out: they are only places to fill', async () => {
     const { link, session } = await layered()
     const title = onLayout('title', { anchor: { kind: 'slide', holder: 'l1', x: 80, y: 40, purpose: 'Title' } })
@@ -1027,8 +1039,8 @@ describe('editing a layout (E10.27, D1545-D1547)', () => {
         ? { revision: 'main:0', slide, layout: 'l1', under: [footer()], objects: [text('t1', { anchor: at('s1', { bound_to_placeholder: 'title' }), paragraph: paragraph('t1') })] }
         : { revision: 'main:0', slide, layout: 'basic', under: [], objects: [] }
     link.handlers.layouts = () => LAYOUTS
-    // the one in front last, as the server reads a layout
-    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, ...LAYOUTS.find((l) => l.id === layout), objects: layout === 'l1' ? [footer(), title()] : [] })
+    // front first, as the server reads a layout and a slide (D1740)
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, ...LAYOUTS.find((l) => l.id === layout), objects: layout === 'l1' ? [title(), footer()] : [] })
     link.handlers.add_placeholder = () => ({ object: 'p9', revision: 'main:1' })
     link.handlers.mark_placeholder = () => ({ revision: 'main:1' })
     link.handlers.unmark_placeholder = () => ({ revision: 'main:1' })

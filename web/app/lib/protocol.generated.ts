@@ -220,6 +220,7 @@ export const COMPUTES_EVENTS = [
   "font_pins",
   "fonts_getting",
   "generated",
+  "glosses",
   "history",
   "image",
   "item",
@@ -321,6 +322,10 @@ export interface ComposesMethods {
   fonts_in_document: Record<string, never>
   free_name: { kind: string }
   get_fonts: { families: readonly unknown[]; base?: string | null }
+  glasses: Record<string, never>
+  glasses_wear: { on: readonly unknown[]; dismissed?: readonly unknown[] | null }
+  gloss_alternatives: { paragraph: string; start: number; end: number; glasses?: string | null }
+  gloss_dismiss: { paragraph: string; start: number; end: number; words: string; glasses?: string | null }
   group_objects: { ids: readonly unknown[]; base?: string | null }
   help_search: { query?: string }
   help_topic: { id: string }
@@ -488,6 +493,7 @@ export const COMPOSES_EVENTS = [
   "font_pins",
   "fonts_getting",
   "generated",
+  "glosses",
   "history",
   "image",
   "item",
@@ -743,6 +749,7 @@ export const CREATES_EVENTS = [
   "font_pins",
   "fonts_getting",
   "generated",
+  "glosses",
   "history",
   "image",
   "item",
