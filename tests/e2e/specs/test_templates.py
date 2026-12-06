@@ -196,7 +196,7 @@ class Lab:
     def refused_for(self, user: str) -> bool:
         """Is ``user`` refused when she opens the document?"""
         with self.live.socket("creates", self.document) as session:
-            return not session.call("hello", user=user, password=PASSWORD).get("ok")
+            return not session.knock(user, PASSWORD).get("ok")
 
     def add_slides(self, count: int) -> None:
         with self.live.socket("creates", self.document) as session:

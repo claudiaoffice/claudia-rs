@@ -8,7 +8,6 @@ import { DEFAULT_AI_MODE, readAiMode, storeAiMode, type AiMode, type ModeStorage
 import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
-import { PROTOCOL } from './protocol.generated'
 import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Result, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords, previewWords } from './fits/conditions'
@@ -105,7 +104,7 @@ export interface ChatMessage {
   /** Who answered, for a message of the ai (E7.11). */
   via?: Via
 }
-/** A saved checkpoint, as `checkpoints` declares it (D1960): the revision it `marks`, and the `entry` of its label in
+/** A saved checkpoint, as `checkpoints` declares it (D2161): the revision it `marks`, and the `entry` of its label in
  *  the log with its `time`, which one heard of in a `checkpoint` event does not have. */
 type DeclaredCheckpoint = Result<'checkpoints'>[number]
 export type CheckpointInfo = Omit<DeclaredCheckpoint, 'entry' | 'time'> & Partial<Pick<DeclaredCheckpoint, 'entry' | 'time'>>
@@ -175,7 +174,7 @@ export interface WayBack {
 }
 
 /** What the person is told when the server does not let the page in: the server's own words, except for a protocol
- *  version it does not speak, where what helps is to reload the page (D1961). */
+ *  version it does not speak, where what helps is to reload the page (D2162). */
 function refusalMessage(error: ProtocolError): string {
   return error.code === 'unsupported_protocol' ? closeMessage(4426) : error.message
 }
@@ -386,8 +385,6 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   private tasks = new Set<Promise<unknown>>()
   private noticeCount = 0
   private closing = false
-  /** The person was told that this page and its server speak different protocol versions (D1961). */
-  private mismatchTold = false
   private retryDelays: number[]
   private storage: ModeStorage
 
@@ -490,11 +487,6 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     s.restoreProposal = w.proposal
     if (w.returned) this.notice(this.returnedText(w.returned))
     if (w.locale && w.locale !== languageNow()) void this.tellLanguage(languageNow()) // chosen since this link began
-    // (a page kept across an update of its server; most requests still work, so it is told, not stopped: D1961)
-    if (typeof w.protocol === 'number' && w.protocol !== PROTOCOL && !this.mismatchTold) {
-      this.mismatchTold = true // once, not again with every reconnect
-      this.notice(t('This page does not match its server. Reload it to keep working.'), 'warning')
-    }
     this.onWelcome()
   }
 

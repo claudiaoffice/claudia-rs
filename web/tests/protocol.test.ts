@@ -32,7 +32,7 @@ function link(create = false) {
 const WELCOME = { user: 'ann', role: 'owner', doc: 'plan', people: [] }
 
 describe('Link', () => {
-  it('says in its hello which version of the protocol it speaks, so a server can refuse one it does not (D1961)', () => {
+  it('says in its hello which version of the protocol it speaks, so a server can refuse one it does not (D2162)', () => {
     const { l, socket } = link(true)
     l.connect().catch(() => {})
     socket.open()

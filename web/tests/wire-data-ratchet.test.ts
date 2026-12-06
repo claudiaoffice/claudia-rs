@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 /** The uses of `WireData` in `app/` today (2026-12-06: 45 before E3.2, 30 after its first slices, 24 once answers and
- *  events were declared, D1960). */
+ *  events were declared, D2161). */
 const USES = 24
 
 const APP = fileURLToPath(new URL('../app', import.meta.url))

@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from conftest import BUILT, Person, World
-from live import server
+from live import hello_params, server
 from websockets.sync.client import connect
 
 from claudia_fonts.testing import make_font
@@ -108,7 +108,7 @@ def connected(person: Person, *requests: tuple[str, dict]) -> list:
     url = f"{person.url.replace('http', 'ws', 1)}/api/{person.app}/docs/{person.document}/ws"
     results = []
     with connect(url, open_timeout=30) as ws:
-        hello = ("hello", {"user": person.name.lower(), "password": person.password})
+        hello = ("hello", hello_params(person.name.lower(), person.password))
         for n, (method, params) in enumerate([hello, *requests], start=1):
             ws.send(json.dumps({"id": n, "method": method, "params": params}))
             while (answer := json.loads(ws.recv(timeout=60))).get("id") != n:

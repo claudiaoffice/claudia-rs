@@ -28,7 +28,7 @@ export function linkRequests(link: LinkLike) {
   void link.request('log', { limit: null })
 }
 
-/** What a method answers, where the server declares it (D1960), and where it does not. */
+/** What a method answers, where the server declares it (D2161), and where it does not. */
 export async function answers(link: LinkLike) {
   const pinged = await link.request('ping')
   const revision: string | null = pinged.revision

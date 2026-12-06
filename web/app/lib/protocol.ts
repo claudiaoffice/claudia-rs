@@ -37,8 +37,6 @@ export interface SocketLike {
 }
 
 export interface Welcome {
-  /** The protocol version the server speaks (D1961); a page built for another one does not match it. */
-  protocol: number
   user: string
   role: 'owner' | 'editor' | 'viewer'
   doc: string
@@ -145,13 +143,13 @@ type CallOf = { [M in MethodName]: [method: M, ...ParamsOf<M>] }
  *  it describes. The parameters may be left out where the method requires none. */
 export type Call = CallOf[MethodName]
 
-/** A method whose answer the server declares (D1960). */
+/** A method whose answer the server declares (D2161). */
 export type DeclaredMethod = keyof ComputesResults | keyof ComposesResults | keyof CreatesResults
 
 /** A request to a method whose answer the server does not declare yet: its caller says what it expects. */
 export type UntypedCall = CallOf[Exclude<MethodName, DeclaredMethod>]
 
-/** What a method answers: the shape the server declares (D1960), or untyped where it declares none. */
+/** What a method answers: the shape the server declares (D2161), or untyped where it declares none. */
 export type Result<M extends MethodName> = M extends DeclaredMethod
   ?
       | (M extends keyof ComputesResults ? ComputesResults[M] : never)
@@ -170,7 +168,7 @@ export function isEventName(name: unknown): name is EventName {
   return typeof name === 'string' && EVENT_NAMES.has(name)
 }
 
-/** What an event carries: the shape the server declares (D1960), or untyped where it declares none. */
+/** What an event carries: the shape the server declares (D2161), or untyped where it declares none. */
 export type EventData<E extends EventName> = E extends keyof DeclaredEventData ? DeclaredEventData[E] : WireData
 
 /** An event as a listener gets it: its name, and what it carries, known by the name. */
@@ -243,7 +241,7 @@ export class Link implements LinkLike {
         this.pending.set(id, { resolve, reject })
         const params: Record<string, unknown> =
           recoveryKey === undefined ? { user, password, create } : { user, password, recovery_key: recoveryKey }
-        params.protocol = PROTOCOL // a server refuses a version it does not speak, with 4426 (D1961)
+        params.protocol = PROTOCOL // a server refuses a hello without it, or with another version, with 4426 (D2162)
         if (locale !== undefined) params.locale = locale
         if (upload !== undefined && create) {
           params.upload = upload
