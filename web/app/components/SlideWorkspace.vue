@@ -38,6 +38,10 @@ import LayoutBand from './LayoutBand.vue'
 import LayoutPanel from './LayoutPanel.vue'
 import NewLayoutDialog from './NewLayoutDialog.vue'
 import BuiltInLayoutDialog from './BuiltInLayoutDialog.vue'
+import LayoutPicker from './LayoutPicker.vue'
+import LayoutOffer from './LayoutOffer.vue'
+import UpdateLayoutDialog from './UpdateLayoutDialog.vue'
+import type { Preview } from '~/lib/layout-preview'
 import { canBePlaceholder, markedSaid, stripLabel } from '~/lib/layout-editor'
 import { slideSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
@@ -56,7 +60,7 @@ const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 const canvas = ref<InstanceType<typeof SlideCanvas> | null>(null)
 const showImageDialog = ref(false)
 /** The modal layer: creates had only the image dialog before the styles arrived. */
-const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda' | 'change-theme' | 'change-template' | 'save-template' | 'new-layout' | 'built-in-layout'>(null)
+const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda' | 'change-theme' | 'change-template' | 'save-template' | 'new-layout' | 'name-layout' | 'update-preview' | 'built-in-layout'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
 const styleToEdit = ref<string | undefined>()
 function editStyle(style: string) {
@@ -265,6 +269,28 @@ function layoutMade() {
   builtIn.value = null
   canvas.value?.focus()
 }
+/** The offer under the slide (E10.5, D1533): open while the slide shown follows a provisional layout nobody named. */
+const offer = computed(() => session.offer())
+/** Update layout · n slides: with more than one slide, the preview first (it changes nothing; Update in it does). */
+const updatePreview = ref<Preview | null>(null)
+async function updateInstead() {
+  if ((offer.value?.slides ?? 0) > 1) {
+    updatePreview.value = await session.updateLayoutPreview()
+    if (updatePreview.value) dialog.value = 'update-preview'
+    return
+  }
+  if (await session.updateLayoutInstead()) canvas.value?.focus()
+}
+function previewClosed(updated: boolean) {
+  dialog.value = null
+  updatePreview.value = null
+  if (updated) canvas.value?.focus()
+}
+async function takeOfferBack() {
+  if (await session.takeOfferBack()) canvas.value?.focus()
+}
+/** The layout chip (E10.5): Format ▸ Layout ▸ Choose Layout… opens its list. */
+const layoutPicker = ref<InstanceType<typeof LayoutPicker> | null>(null)
 async function closeLayout() {
   await session.leaveLayout()
   canvas.value?.focus()
@@ -387,6 +413,7 @@ const handlers = computed<Handlers>(() => ({
   'edit.go-to-target': { run: () => void goToTarget(), notNow: () => (state.selected && session.referenceIn(state.selected) ? null : t('There is no reference here.')) },
   ...referenceHandlers(t, null),
   'edit.rename-slide': { run: () => askRename(), notNow: onSlide },
+  'edit.delete-slide': { run: () => void session.removeSlide(), notNow: onSlide },
   'edit.edit-text': { run: () => void canvas.value?.beginEdit(), notNow: oneOnly },
   'edit.delete': { run: () => void remove() },
   'edit.release-from-grid': { run: () => void (state.selected && session.setSnap?.(state.selected, false)) },
@@ -445,6 +472,7 @@ const handlers = computed<Handlers>(() => ({
   // Format ▸ Layout (E10.27): an older server lists no layouts
   'format.edit-layout': { run: () => void openLayout(), notNow: () => (state.layouts.length ? null : t('This server cannot edit layouts.')) },
   'format.make-placeholder': { run: () => void makePlaceholder() },
+  'format.choose-layout': { run: () => void layoutPicker.value?.open(), notNow: () => (!state.layouts.length ? t('This server cannot edit layouts.') : state.editing ? t('Close the layout first.') : null) },
   'format.new-layout': { run: () => newLayout(), notNow: () => (state.layouts.length ? null : t('This server cannot edit layouts.')) },
 }))
 
@@ -514,6 +542,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
              style's look (UX-14), so without this a named style could be applied only from Format ▸ Apply style. -->
         <StylePicker :host="styleHost" :hint="hintOf('format.look')" @look="canvas?.openStyleMenu()" @styled="canvas?.focus()" />
         <StylePicker v-if="selectedKind === 'shape'" :host="labelHost" :caption="t('Label')" testid="label-picker" @look="canvas?.openStyleMenu()" @styled="canvas?.focus()" />
+        <LayoutPicker ref="layoutPicker" :session="session" :readonly="readonly" :hint="hintOf('format.edit-layout')" @edit="openLayout()" @chosen="canvas?.focus()" />
       </InsertBar>
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
@@ -523,6 +552,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" />
         <LayoutPanel v-if="editing" :session="session" />
       </div>
+      <LayoutOffer v-if="offer" :offer="offer" :readonly="readonly" @update="updateInstead" @name="dialog = 'name-layout'" @undo="takeOfferBack" />
       <SlideNotes v-if="notesShown && !editing" ref="notes" :session="session" :hint="hintOf('edit.slide-time')" :t="t" @present="present" />
     </div>
     <div v-else class="noslide">{{ t('This presentation has no slide.') }}</div>
@@ -553,6 +583,8 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ChangeTemplateDialog v-if="dialog === 'change-theme' || dialog === 'change-template'" :session="session" :initial="dialog === 'change-theme' ? 'theme' : 'layouts'" @close="dialog = null" />
       <SaveTemplateDialog v-if="dialog === 'save-template'" :session="session" @close="dialog = null" />
       <BuiltInLayoutDialog v-if="dialog === 'built-in-layout' && builtIn" :name="builtIn.name" @close="dialog = null" @copy="newLayout(true)" />
+      <UpdateLayoutDialog v-if="dialog === 'update-preview' && updatePreview" :session="session" :preview="updatePreview" @close="previewClosed(false)" @updated="previewClosed(true)" />
+      <NewLayoutDialog v-if="dialog === 'name-layout' && offer" :session="session" naming @close="dialog = null" @made="layoutMade" />
       <NewLayoutDialog v-if="dialog === 'new-layout'" :session="session" :copy-of="builtIn?.id" @close="(dialog = null), (builtIn = null)" @made="layoutMade" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.selectedScheme() ?? undefined" @close="dialog = null" />
       <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="listStart()" @ok="startListAt" @close="dialog = null" />
@@ -587,6 +619,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
             :title="readonly ? undefined : t('Double-click to rename')"
             @click="session.showSlide(s.id)"
             @dblclick="askRename(s.id)"
+            @keydown.delete.prevent="!readonly && session.removeSlide(s.id)"
             @contextmenu.prevent="openTabMenu($event, s.id)"
           >
             {{ session.slideLabel(s.id, i) }}<span v-if="session.secondsOf(s.id) !== null" class="time mono">{{ formatTime(session.secondsOf(s.id)!) }}</span>

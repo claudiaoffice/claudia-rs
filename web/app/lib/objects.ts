@@ -24,6 +24,8 @@ export interface SlideAnchor {
   purpose?: string
   /** On a slide: the placeholder of its layout the box fills, by id; absent on a free box (D1531). */
   bound_to_placeholder?: string
+  /** On a layout copied from another (a provisional one, E10.5): the object of the other layout this one copies. */
+  copied_from?: string
 }
 export interface CellAnchor {
   kind: 'cell'
