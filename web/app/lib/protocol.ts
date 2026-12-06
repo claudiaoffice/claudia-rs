@@ -3,6 +3,7 @@
 // The first frame is `hello` with the name and password; the answer carries the welcome data.
 
 import { translate as t } from './i18n'
+import { COMPOSES_EVENTS, COMPUTES_EVENTS, CREATES_EVENTS, type ComposesMethods, type ComputesMethods, type CreatesMethods } from './protocol.generated'
 
 export class ProtocolError extends Error {
   constructor(
@@ -116,7 +117,32 @@ export type Region = CellsRegion | TextRegion | ObjectsRegion
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type WireData = any
 
-export type EventHandler = (name: string, data: WireData) => void
+/** The name of a method of any app, as the server describes it (E3.2). */
+export type MethodName = keyof ComputesMethods | keyof ComposesMethods | keyof CreatesMethods
+
+/** The parameters of a method; where two apps differ (computes places an object on a sheet, creates on a slide),
+ *  either app's. */
+export type Params<M extends MethodName> =
+  | (M extends keyof ComputesMethods ? ComputesMethods[M] : never)
+  | (M extends keyof ComposesMethods ? ComposesMethods[M] : never)
+  | (M extends keyof CreatesMethods ? CreatesMethods[M] : never)
+
+/** A method with its parameters, as a request sends them: one of the server's methods, with parameters of the types
+ *  it describes. The parameters may be left out where the method requires none. */
+export type Call = { [M in MethodName]: Record<never, never> extends Params<M> ? [method: M, params?: Params<M>] : [method: M, params: Params<M>] }[MethodName]
+
+/** The name of an event any app sends (E3.2). */
+export type EventName = (typeof COMPUTES_EVENTS)[number] | (typeof COMPOSES_EVENTS)[number] | (typeof CREATES_EVENTS)[number]
+
+/** Every event name any app sends, for telling one that came off the wire. */
+export const EVENT_NAMES: ReadonlySet<string> = new Set<EventName>([...COMPUTES_EVENTS, ...COMPOSES_EVENTS, ...CREATES_EVENTS])
+
+/** Whether a name off the wire is an event a server sends. */
+export function isEventName(name: unknown): name is EventName {
+  return typeof name === 'string' && EVENT_NAMES.has(name)
+}
+
+export type EventHandler = (name: EventName, data: WireData) => void
 export type CloseHandler = (code: number, requested: boolean) => void
 
 export interface LinkOptions {
@@ -143,7 +169,7 @@ export interface LinkOptions {
 /** The things a session needs from a connection (a fake one stands in for it in tests). */
 export interface LinkLike {
   connect(): Promise<Welcome>
-  request<T = WireData>(method: string, params?: Record<string, unknown>): Promise<T>
+  request<T = WireData>(...call: Call): Promise<T>
   onEvent(handler: EventHandler): void
   onClose(handler: CloseHandler): void
   close(): void
@@ -199,7 +225,7 @@ export class Link implements LinkLike {
     })
   }
 
-  request<T = WireData>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  request<T = WireData>(...[method, params = {}]: Call): Promise<T> {
     if (!this.socket || this.closed) return Promise.reject(new ProtocolError('closed', t('not connected')))
     const id = this.nextId++
     const sent = new Promise<T>((resolve, reject) => this.pending.set(id, { resolve, reject }))
@@ -220,7 +246,8 @@ export class Link implements LinkLike {
       return
     }
     if (typeof frame.event === 'string') {
-      for (const handler of this.eventHandlers) handler(frame.event, frame.data)
+      // (an event the description does not have, as a newer server may send, has nobody here who knows it)
+      if (isEventName(frame.event)) for (const handler of this.eventHandlers) handler(frame.event, frame.data)
       return
     }
     const waiting = this.pending.get(frame.id)

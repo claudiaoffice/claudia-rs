@@ -21,7 +21,7 @@ import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
-import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type SlideAnchor } from '~/lib/objects'
+import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
@@ -31,7 +31,6 @@ import { withDisplayInk } from '~/lib/style-css'
 import type { SlideObject } from '~/lib/slide-session'
 import { isOnSlide, type SlideHost } from '~/lib/slide-host'
 import type { MenuItem } from './MenuBar.vue'
-import type { WireData } from '~/lib/protocol'
 import { useI18n } from '~/lib/i18n'
 import type { SlideMark } from '~/lib/slide-search-host'
 import { containerView } from '~/lib/containers'
@@ -143,16 +142,20 @@ const clip = useObjectClipboard({
   },
   // any objects selected, a group with what it holds (D1751): a member copied alone is copied where it lies on the slide
   objects: () => {
-    const trees = state.selection.map((id) => slideObject(id)).filter((o): o is SlideObject => !!o).map((o) => ({ object: o as unknown as WireData, members: membersOf(o.id) }))
+    const trees = state.selection.map((id) => slideObject(id)).filter((o): o is SlideObject => !!o).map((o) => ({ object: o, members: membersOf(o.id) }))
     if (!trees.length) return null
-    return { objects: trees, marker: trees.map(({ object }) => nameOf(String(object.id))).join(', ') }
+    return { objects: trees, marker: trees.map(({ object }) => nameOf(object.id)).join(', ') }
   },
   removeObjects: () => session.removeObjects(state.selection),
   addObjects: (c) => session.paste(c.objects),
 })
 /** What a group holds, every level, each group before its members, front first: as a paste takes it. */
-function membersOf(id: string): WireData[] {
-  return (state.order[id] ?? []).flatMap((member) => [state.objects[member] as unknown as WireData, ...membersOf(member)])
+function membersOf(id: string): ObjectBody[] {
+  // (a member this page does not know yet cannot be copied; the server would refuse it in the paste)
+  return (state.order[id] ?? []).flatMap((member) => {
+    const object = state.objects[member]
+    return object ? [object, ...membersOf(member)] : []
+  })
 }
 /** What a replay marks on this slide (D553): by object, what the step changed or what changed after it. */
 const tints = computed(() => viewTints(state))

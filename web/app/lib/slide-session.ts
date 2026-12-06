@@ -1,6 +1,6 @@
 // One person's view of one presentation (creates): the slides, their objects and the shapes, kept up to date from the
 // server's events. What every document has in common (connection, history, chat, people, undo) is in BaseSession.
-import type { LinkLike, Region, WireData } from './protocol'
+import type { Call, EventName, LinkLike, Region, WireData } from './protocol'
 import { parseFence } from './containers'
 import { holderOf, firstFocus } from './replay'
 import type { Thing } from './chat-references'
@@ -8,6 +8,7 @@ import { BaseSession, type BaseState, type SessionOptions } from './base-session
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
 import type { ImageAsset } from './images'
+import type { ClippedTree } from './object-clipboard'
 import { othersOn, stackOrder, type ObjectsEvent, type SlideAnchor, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
 import type { CssEdit } from './style-css'
 import type { PrintSetupData } from '@claudia/layout'
@@ -87,9 +88,9 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   /** Showing a slide, and selecting, moving and putting objects on it, as computes does (D1473). */
   private readonly slide = new SlideActions({
     state: this.state,
-    write: (method, params) => this.write(method, params),
+    write: (...call) => this.write(...call),
     lockObjects: (ids, holder) => this.lockObjects(ids, holder),
-    changed: (method, params) => this.changed(method, params),
+    changed: (...call) => this.changed(...call),
   })
 
   constructor(makeLink: () => LinkLike, options: SessionOptions = {}) {
@@ -392,7 +393,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     this.track(this.slide.gone(e.removed))
   }
 
-  protected onAppEvent(name: string, data: WireData): boolean {
+  protected onAppEvent(name: EventName, data: WireData): boolean {
     const s = this.state
     switch (name) {
       case 'slides':
@@ -605,8 +606,8 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     })
   }
 
-  private async listRequest(method: string, params: Record<string, unknown>): Promise<boolean> {
-    return this.changed(method, { ...params })
+  private async listRequest(...call: Call): Promise<boolean> {
+    return this.changed(...call)
   }
 
   /** Bullets or numbers for the selected box, or (`null`) none; asking for what it is takes it out of its list. */
@@ -721,7 +722,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return this.slide.ungroup(id)
   }
 
-  paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null> {
+  paste(objects: readonly ClippedTree[]): Promise<string[] | null> {
     return this.slide.paste(objects)
   }
 

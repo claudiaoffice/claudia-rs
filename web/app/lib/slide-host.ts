@@ -8,7 +8,8 @@ import type { ChartFigures } from './charts'
 import type { ContentsEntry } from './contents'
 import type { Frame } from './geometry'
 import type { Shown } from './references'
-import type { WireData } from './protocol'
+import type { Call, WireData } from './protocol'
+import type { ClippedTree } from './object-clipboard'
 import type { Anchor, Other, SlideAnchor, StyleDef, StyleModel, StyleTarget, VisualObject } from './objects'
 import type { CssEdit } from './style-css'
 
@@ -105,7 +106,7 @@ export interface SlideHost
   /** Let a group go and select its members (D1747). */
   ungroup(id: string): Promise<boolean>
   /** Put copied objects on the slide shown, in front of everything, and select them (D1751). */
-  paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null>
+  paste(objects: readonly ClippedTree[]): Promise<string[] | null>
   resize(id: string, frame: Frame): Promise<boolean>
   /** Put a picture on the slide on screen, in `frame`; its id, or `null` after telling why not. */
   addImage(picture: PictureImport, frame: Frame): Promise<string | null>
@@ -134,11 +135,11 @@ export interface SlidePort {
     objects: Record<string, VisualObject<Anchor>>
     order: Record<string, string[]>
   }
-  write(method: string, params: Record<string, unknown>): Promise<WireData | false>
+  write(...call: Call): Promise<WireData | false>
   /** lock the objects selected, or unlock (`[]`); false when a colleague holds one (`BaseSession.lockObjects`) */
   lockObjects(ids: readonly string[], holder?: string): Promise<boolean>
   /** `write`, for a change whose answer nobody needs: did it happen? */
-  changed(method: string, params: Record<string, unknown>): Promise<boolean>
+  changed(...call: Call): Promise<boolean>
 }
 
 /** What creates and computes do the same way on a slide (D1473): show one, select an object on it (shown to the others
@@ -207,7 +208,7 @@ export class SlideActions {
     return done.group
   }
 
-  async paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null> {
+  async paste(objects: readonly ClippedTree[]): Promise<string[] | null> {
     const done = await this.port.write('paste_objects', { objects: [...objects], holder: this.port.state.activeSlide })
     if (done === false) return null
     await this.selectMany(done.objects)
@@ -231,7 +232,7 @@ export class SlideActions {
 
   /** Put a text box (`{kind: 'text'}`) or a shape (`{kind: 'shape', shape}`) on the slide shown, in `frame`, and select
    * it; its id, or `null` after the session told why not. */
-  async insert(params: Record<string, unknown>, frame: Frame): Promise<string | null> {
+  async insert(params: { kind: 'text' } | { kind: 'shape'; shape: string }, frame: Frame): Promise<string | null> {
     const done = await this.port.write('add_object', { slide: this.port.state.activeSlide, ...params, ...frame })
     if (done === false) return null
     await this.select(done.object)

@@ -2,7 +2,7 @@
 // views themselves draw the past from the same read requests they always make, answered "as of" a step
 // (`BaseSession.replayAt`); this module is only the logic of the playhead, so it is tested without a window.
 import type { ChatMessage, Step } from './base-session'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Region, type WireData } from './protocol'
+import { ProtocolError, type Call, type CloseHandler, type EventHandler, type LinkLike, type Region, type WireData } from './protocol'
 
 /** Which rows the history shows, and so which the wheel visits: the changes, the conversation, or both. */
 export type Filter = 'all' | 'chat' | 'steps'
@@ -187,13 +187,14 @@ abstract class LookingLink implements LinkLike {
   constructor(private inner: LinkLike) {}
 
   /** The request a view's read becomes. */
-  protected abstract looked(method: string, params: Record<string, unknown>): [string, Record<string, unknown>]
+  protected abstract looked(method: string, params: object): Call
 
   connect() {
     return this.inner.connect()
   }
-  async request<T = WireData>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-    if (LIVE_REQUESTS.has(method)) return this.inner.request<T>(method, params)
+  async request<T = WireData>(...call: Call): Promise<T> {
+    const [method, params = {}] = call
+    if (LIVE_REQUESTS.has(method)) return this.inner.request<T>(...call)
     if (VIEW_READS.has(method)) return this.inner.request<T>(...this.looked(method, params))
     throw new ProtocolError('forbidden', method)
   }
@@ -216,7 +217,7 @@ export class PastLink extends LookingLink {
   ) {
     super(inner)
   }
-  protected looked(method: string, params: Record<string, unknown>): [string, Record<string, unknown>] {
+  protected looked(method: string, params: object): Call {
     return ['as_of', { revision: this.revision(), method, params }]
   }
 }
@@ -230,7 +231,7 @@ export class PlannedLink extends LookingLink {
   ) {
     super(inner)
   }
-  protected looked(method: string, params: Record<string, unknown>): [string, Record<string, unknown>] {
+  protected looked(method: string, params: object): Call {
     return ['as_planned', { plan: this.plan(), method, params }]
   }
 }

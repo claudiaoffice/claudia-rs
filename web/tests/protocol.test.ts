@@ -140,6 +140,19 @@ describe('Link', () => {
     expect(seen).toEqual(['cells:1', 'command:2'])
   })
 
+  it('passes on only the events a server describes, so a listener can rely on the name (E3.2)', async () => {
+    const { l, socket } = link()
+    const seen: string[] = []
+    l.onEvent((name) => seen.push(name))
+    const welcome = l.connect()
+    socket.open()
+    socket.push({ id: 1, ok: true, result: WELCOME })
+    await welcome
+    socket.push({ event: 'from_a_newer_server', data: {} })
+    socket.push({ event: 'history', data: {} })
+    expect(seen).toEqual(['history'])
+  })
+
   it('fails what is waiting when the connection goes, and says whether we closed it', async () => {
     const { l, socket } = link()
     const closes: [number, boolean][] = []

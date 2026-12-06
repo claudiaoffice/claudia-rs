@@ -8,7 +8,7 @@ import { DEFAULT_AI_MODE, readAiMode, storeAiMode, type AiMode, type ModeStorage
 import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
-import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type LinkLike, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
+import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type Call, type EventName, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords, previewWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
@@ -208,6 +208,10 @@ export interface ObjectLayerState {
 /** What a change says of a failure it has its own words for (`BaseSession.write`): the answer in its place, or `undefined`
  *  when the failure is nothing special and is told to the person as any other. */
 type Told = (error: unknown) => WireData | undefined
+
+/** Where `add_image` puts a picture, in the app's own terms (a cell, a slide, a place in the text) and with its size:
+ *  its parameters without the picture's own. */
+type PictureWhere = Params<'add_image'> extends infer P ? (P extends unknown ? Omit<P, 'data' | 'alt' | 'source_name' | 'source_path' | 'decorative' | 'fit' | 'base'> : never) : never
 
 /** Why the server did not take a font: `unauthorized` (no administrator's sign-in it accepts), `command_error`, or
  *  `failed` (told to the person already). */
@@ -410,7 +414,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   /** Load what the app shows of the document (called with every (re)load, next to the common parts). */
   protected abstract loadApp(): Promise<void>
   /** Handle an event that only the app knows; `true` if it was one. */
-  protected abstract onAppEvent(name: string, data: WireData): boolean
+  protected abstract onAppEvent(name: EventName, data: WireData): boolean
 
   // ------------------------------------------------------------------------------ connecting
   async open(): Promise<void> {
@@ -604,9 +608,9 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   /** What a request answers, or `null` where this server does not know it (an older server, an app without it). */
-  private async optional<T>(method: string): Promise<T | null> {
+  private async optional<T>(...call: Call): Promise<T | null> {
     try {
-      return await this.need().request<T>(method)
+      return await this.need().request<T>(...call)
     } catch (error) {
       if (error instanceof ProtocolError && error.code !== 'closed') return null
       throw error
@@ -614,7 +618,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   // ------------------------------------------------------------------------------ events
-  private onEvent(name: string, data: WireData) {
+  private onEvent(name: EventName, data: WireData) {
     const s = this.state
     // a style may ask for another font, and a step may have pinned one: the editors draw with what it is shown with now
     if (name === 'styles' || name === 'font_pins') this.heardFontsChange()
@@ -1284,7 +1288,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
 
   /** The events every app takes in alike (D1432): the objects, their pictures and outlines, the styles, the palette and
    *  the language. `true` if it was one. */
-  private onObjectLayerEvent(name: string, data: WireData): boolean {
+  private onObjectLayerEvent(name: EventName, data: WireData): boolean {
     const s = this.state
     switch (name) {
       case 'objects': {
@@ -1344,7 +1348,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    *  if the caller could get one (a plain web browser cannot) and `null` if not. */
   protected async putPicture(
     picture: { data: string; alt: string; sourceName: string; sourcePath: string | null; decorative?: boolean; fit?: boolean },
-    where: Record<string, unknown>,
+    where: PictureWhere,
   ): Promise<string | null> {
     const done = await this.write('add_image', {
       ...where,
@@ -1453,7 +1457,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   /** Refuse, while the print preview is open, a request that would change the document and does not belong to
    *  printing, and tell her so; `true` when refused. Nothing is sent. A composes edit that goes out as an `attempt`
    *  carries the revision it is based on, which makes it a change too. */
-  private refusedInPreview(method: string, params: Record<string, unknown>, change: boolean): boolean {
+  private refusedInPreview(method: string, params: object, change: boolean): boolean {
     if (!this.printPreviewOpen || PRINT_CHANGES.has(method)) return false
     if (!change && !('base' in params) && !HISTORY_MOVES.has(method)) return false
     this.notice(previewWords(t), 'warning')
@@ -1484,11 +1488,13 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    *  - anything else she asks for (undo, a lock, the chat, a proposal to restore) is sent as it is;
    *  - a request that fails is told to her, once, here, and the answer is `false`.
    *  Reads that a session makes for itself (`link.request`) carry no policy and say nothing when they fail. */
-  private async call(method: string, params: Record<string, unknown>, change: boolean, told?: Told): Promise<WireData | false> {
+  private async call([method, params = {}]: Call, change: boolean, told?: Told): Promise<WireData | false> {
     if (this.refusedInPreview(method, params, change) || (change && this.refused())) return false
+    // (a change goes out with the revision it is based on: every method that changes the document takes `base`)
+    const sent = (change ? [method, { ...params, base: this.state.revision }] : [method, params]) as Call
     const send = async (): Promise<WireData | false> => {
       try {
-        return await this.need().request(method, change ? { ...params, base: this.state.revision } : params)
+        return await this.need().request(...sent)
       } catch (error) {
         const answer = told?.(error)
         if (answer !== undefined) return answer // the one failure the caller says in its own words
@@ -1501,23 +1507,23 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
 
   /** Change the document; the answer, or `false` after telling the person why it was not changed. A change that fails
    *  in a way the caller has its own words for says so in `told`: what it returns (not `undefined`) is the answer. */
-  protected write(method: string, params: Record<string, unknown> = {}, told?: Told): Promise<WireData | false> {
-    return this.call(method, params, true, told)
+  protected write(...[method, params, told]: [...Call, told?: Told]): Promise<WireData | false> {
+    return this.call([method, params] as Call, true, told)
   }
 
   /** Ask for something that is not a change of the document (no `base`, no waiting); `false` after telling why not. */
-  protected attempt(method: string, params: Record<string, unknown> = {}): Promise<WireData | false> {
-    return this.call(method, params, false)
+  protected attempt(...call: Call): Promise<WireData | false> {
+    return this.call(call, false)
   }
 
   /** `write`, for a change whose answer nobody needs: did it happen? */
-  protected async changed(method: string, params: Record<string, unknown> = {}): Promise<boolean> {
-    return (await this.write(method, params)) !== false
+  protected async changed(...call: Call): Promise<boolean> {
+    return (await this.write(...call)) !== false
   }
 
   /** `attempt`, for a request whose answer nobody needs: did it work? */
-  protected async asked(method: string, params: Record<string, unknown> = {}): Promise<boolean> {
-    return (await this.attempt(method, params)) !== false
+  protected async asked(...call: Call): Promise<boolean> {
+    return (await this.attempt(...call)) !== false
   }
 
   protected explain(error: unknown) {
@@ -1637,9 +1643,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    *  nothing has). A refusal that is about this very deletion comes back as its sentence; anything else is told as a
    *  notice, and is `false`. */
   async deleteStyle(style: string, how: DeleteHow, target: string | null): Promise<Deleted | false> {
-    const params: Record<string, unknown> = { style, how }
-    if (target) params.target = target
-    const done = await this.write('delete_style', params, (error) =>
+    const done = await this.write('delete_style', { style, how, ...(target ? { target } : {}) }, (error) =>
       error instanceof ProtocolError && error.code === 'command_error' ? { refused: error.message } : undefined,
     )
     if (done === false) return false
@@ -1777,10 +1781,13 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    * the other apps do not know it. The answer of a format that reports them also has `losses`: what the file could not
    * hold, as `{kind, detail, count}` codes, which the Export dialog says in words (UX-70, `lib/export-losses.ts`). */
   async exportOffice(format: string, options: ExportOptions = {}): Promise<ExportedFile | false> {
-    const params: Record<string, unknown> = { format }
-    if (options.trackedChanges) params.tracked_changes = true
-    if (options.descriptionComments) params.description_comments = true
-    if (options.chartPictures && Object.keys(options.chartPictures).length) params.chart_pictures = options.chartPictures
+    // (each option only where it is asked for: the apps that do not know it refuse it)
+    const params = {
+      format,
+      ...(options.trackedChanges ? { tracked_changes: true } : {}),
+      ...(options.descriptionComments ? { description_comments: true } : {}),
+      ...(options.chartPictures && Object.keys(options.chartPictures).length ? { chart_pictures: options.chartPictures } : {}),
+    }
     await this.flush() // the file shows what she typed before she asked (CODE-150); typing on does not wait for it
     return await this.recorded(await this.attempt('export_office', params))
   }

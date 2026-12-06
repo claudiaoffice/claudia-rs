@@ -1,6 +1,6 @@
 // Opening a document: which app it belongs to decides which session shows it, and only the server knows.
 import type { SessionOptions } from './base-session'
-import type { LinkLike } from './protocol'
+import type { Call, LinkLike } from './protocol'
 import { parseNotes, type Span } from './notes-markdown'
 import { ProtocolError } from './protocol'
 import { isApp } from './shell-bridge'
@@ -212,11 +212,11 @@ export function deleteFromServer(makeLink: () => LinkLike, password: string): Pr
 }
 
 /** One request to a document that is not open: connect as the person, ask, close. A refusal is the server's sentence. */
-async function askOnce<T>(makeLink: () => LinkLike, method: string, params: Record<string, unknown>): Promise<T | { error: string }> {
+async function askOnce<T>(makeLink: () => LinkLike, ...call: Call): Promise<T | { error: string }> {
   const link = makeLink()
   try {
     await link.connect()
-    return await link.request<T>(method, params)
+    return await link.request<T>(...call)
   } catch (error) {
     if (error instanceof ProtocolError) return { error: error.message }
     return { error: t('The server cannot be reached.') }
