@@ -762,7 +762,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   move(id: string, x: number, y: number): Promise<boolean> {
-    return this.slide.move(id, x, y)
+    return this.fromLayout(id) ? this.seenChange('move_object', id, { x, y }) : this.slide.move(id, x, y)
   }
 
   moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
@@ -782,7 +782,35 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   resize(id: string, frame: Frame): Promise<boolean> {
-    return this.slide.resize(id, frame)
+    return this.fromLayout(id) ? this.seenChange('resize_object', id, { ...frame }) : this.slide.resize(id, frame)
+  }
+
+  override rotateObject(id: string, rotation: number): Promise<boolean> {
+    return this.fromLayout(id) ? this.seenChange('rotate_object', id, { rotation }) : super.rotateObject(id, rotation)
+  }
+
+  override removeObject(id: string): Promise<boolean> {
+    return this.fromLayout(id) ? this.seenChange('remove_object', id, {}) : super.removeObject(id)
+  }
+
+  /** Is this an object of the layout of the slide shown, seen on it (a logo, a footer, E10.5)? Changing it there is
+   *  offered: the slide alone follows a layout of its own with the change. */
+  fromLayout(id: string): boolean {
+    const s = this.state
+    const anchor = s.objects[id]?.anchor
+    const layout = s.layoutOf[s.activeSlide]
+    return anchor?.kind === 'slide' && !!layout && anchor.holder === layout && layout !== s.activeSlide
+  }
+
+  /** Change an object of the layout as seen on the slide shown; what is selected afterwards is its copy on the slide's
+   *  own layout, which is the one drawn there now. */
+  private async seenChange(method: string, id: string, params: Record<string, unknown>): Promise<boolean> {
+    const slide = this.state.activeSlide
+    if (!(await this.changed(method, { id, ...params, slide }))) return false
+    if (this.state.activeSlide !== slide || !this.state.selection.includes(id)) return true
+    const copy = this.underOf(slide).find((o) => o.anchor.kind === 'slide' && o.anchor.copied_from === id)
+    await this.select(copy?.id ?? null)
+    return true
   }
 
   /** Hold an object to the grid (`snap` true) or release it (false); its own step in the history (E10.15). */
@@ -816,6 +844,10 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   }
 
   toggle(id: string): Promise<void> {
+    // an object of the layout is changed on its own, never with others: one change, one offer (E10.5)
+    if (this.fromLayout(id)) return this.select(id)
+    const mixed = this.state.selection.some((x) => this.fromLayout(x))
+    if (mixed) return this.select(id)
     return this.slide.toggle(id)
   }
 }

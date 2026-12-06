@@ -943,6 +943,37 @@ describe('what lies under a slide: the objects of its layout (E10.27, D1546)', (
     const { session } = await layered()
     expect(session.paintedObjects('s1').map((o) => o.id)).toEqual(['footer', 'logo', 't1'])
   })
+
+  it('changes a logo of the layout on the slide shown with the slide named, and selects its copy on the slide\'s own layout then (E10.5)', async () => {
+    const { link, session, state } = await layered()
+    await session.showSlide('s1')
+    expect(session.fromLayout('logo')).toBe(true)
+    expect(session.fromLayout('t1')).toBe(false)
+    const copy = text('logo-2', { anchor: { kind: 'slide', holder: 'l2', x: 40, y: 700, copied_from: 'logo' } })
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:1', slide, layout: 'l2', under: [onLayout('footer-2'), copy], objects: [text('t1')] })
+    link.handlers.move_object = () => {
+      link.push('slide_layout', { type: 'slide_layout', slide: 's1', layout: 'l2' })
+      return { revision: 'main:1' }
+    }
+    await session.select('logo')
+    expect(await session.move('logo', 40, 700)).toBe(true)
+    expect(link.last('move_object')).toMatchObject({ id: 'logo', x: 40, y: 700, slide: 's1' })
+    await vi.waitFor(() => expect(state.selected).toBe('logo-2'))
+    await session.rotateObject('logo-2', 10)
+    expect(link.last('rotate_object')).toMatchObject({ id: 'logo-2', rotation: 10, slide: 's1' })
+    await session.removeObject('t1')
+    expect(link.last('remove_object')).toEqual(expect.not.objectContaining({ slide: expect.anything() }))
+  })
+
+  it('never selects a logo of the layout together with other objects: one change, one offer (E10.5)', async () => {
+    const { session, state } = await layered()
+    await session.showSlide('s1')
+    await session.select('t1')
+    await session.toggle('logo')
+    expect(state.selection).toEqual(['logo'])
+    await session.toggle('t1')
+    expect(state.selection).toEqual(['t1'])
+  })
 })
 
 describe('editing a layout (E10.27, D1545-D1547)', () => {

@@ -16,13 +16,15 @@ export interface Changed {
   style: string
 }
 
-/** What the update does to one slide. `here`: the slide the change was made on. */
+/** What the update does to one slide. `here`: the slide the change was made on; `changed` holds its boxes and the
+ *  objects of its layout drawn on it (a logo) that change; `taken_off`, the objects of its layout no longer drawn. */
 export interface Reached {
   slide: string
   here: boolean
   changed: Changed[]
   freed: string[]
   removed: string[]
+  taken_off?: string[]
 }
 
 export interface Preview {
@@ -35,7 +37,7 @@ export interface Preview {
  *  that go left out. An object that does not change is the same object. */
 export function afterObjects(painted: readonly SlideObject[], reached: Reached): SlideObject[] {
   const changed = new Map(reached.changed.map((c) => [c.id, c]))
-  const removed = new Set(reached.removed)
+  const removed = new Set([...reached.removed, ...(reached.taken_off ?? [])])
   return painted
     .filter((o) => !removed.has(o.id))
     .map((o) => {
@@ -53,16 +55,21 @@ export function previewSaid(preview: Preview): string[] {
   const changing = others.filter((r) => r.changed.length).length
   const freeing = others.filter((r) => r.freed.length).length
   const removed = others.reduce((n, r) => n + r.removed.length, 0)
+  const takenOff = others.filter((r) => r.taken_off?.length).length
   const here = preview.slides.length - others.length
   return [
     changing === 0 ? '' : changing === 1 ? t('1 slide changes') : t('{n} slides change', { n: changing }),
     freeing === 0 ? '' : freeing === 1 ? t('1 slide keeps its text as a free box') : t('{n} slides keep their text as free boxes', { n: freeing }),
     removedSaid(removed),
+    takenOff === 0 ? '' : takenOff === 1 ? t('1 slide loses an object of its layout') : t('{n} slides lose an object of their layout', { n: takenOff }),
     here === 0 ? '' : here === 1 ? t('1 slide is the one you changed') : t('{n} slides are the ones you changed', { n: here }),
   ].filter(Boolean)
 }
 
 const removedSaid = (n: number): string => (n === 0 ? '' : n === 1 ? t('1 empty box is removed') : t('{n} empty boxes are removed', { n }))
+
+const takenOffSaid = (n: number): string =>
+  n === 0 ? '' : n === 1 ? t('1 object of the layout is no longer drawn') : t('{n} objects of the layout are no longer drawn', { n })
 
 /** What happens to one slide, in words, for the list. */
 export function slideSaid(reached: Reached): string {
@@ -73,6 +80,7 @@ export function slideSaid(reached: Reached): string {
     changed === 0 ? '' : changed === 1 ? t('1 box moves or changes') : t('{n} boxes move or change', { n: changed }),
     freed === 0 ? '' : freed === 1 ? t('its text stays as a free box') : t('{n} texts stay as free boxes', { n: freed }),
     removedSaid(reached.removed.length),
+    takenOffSaid(reached.taken_off?.length ?? 0),
   ].filter(Boolean)
   return said.length ? said.join(' · ') : t('nothing changes')
 }

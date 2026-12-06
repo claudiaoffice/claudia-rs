@@ -35,8 +35,6 @@ import type { WireData } from '~/lib/protocol'
 import { useI18n } from '~/lib/i18n'
 import type { SlideMark } from '~/lib/slide-search-host'
 import { containerView } from '~/lib/containers'
-import type { FrozenDeck } from '~/lib/frozen'
-import SlideView from './SlideView.vue'
 import { pictureHint, placeholderLabel, placeholderSaid, purposeOf } from '~/lib/layout-editor'
 
 const { t } = useI18n()
@@ -179,17 +177,13 @@ const objects = computed(() => {
   const o = selected.value
   const trying = o?.kind === 'group' ? interaction.rotationOf(o.id) : null
   const tried = listPreview.value
-  if (trying === null && !tried) return session.slideObjects(state.activeSlide)
+  // what the layout of the slide shows beneath its own objects (D1546): drawn first, and selected and changed on the
+  // slide like the rest, which is offered (E10.5). A workbook's slides have none.
+  const under = session.underOf?.(state.activeSlide) ?? []
+  if (trying === null && !tried) return [...under, ...session.slideObjects(state.activeSlide)]
   // a row of the Objects here list being dragged: the slide shows the order it would give (D1742)
   const order = tried ? { ...state.order, [tried.stack]: reordered(state.order[tried.stack] ?? [], tried.ids, heldIn(tried.ids)) } : state.order
-  return drawnObjects<SlideAnchor>({ objects: state.objects, order }, state.activeSlide, trying === null ? {} : { [o!.id]: trying })
-})
-/** What the layout of the slide shows beneath it (D1546), drawn as the show draws it: not pressed, not selected, not
- * listed. A workbook's slides have none. */
-const under = computed<FrozenDeck | null>(() => {
-  const objects = session.underOf?.(state.activeSlide) ?? []
-  if (!objects.length) return null
-  return { revision: null, slides: [], objects: { [state.activeSlide]: objects }, notes: {}, times: {}, styles: state.styles, shapes: state.shapes, images: state.images, styleModel: state.styleModel ?? null }
+  return [...under, ...drawnObjects<SlideAnchor>({ objects: state.objects, order }, state.activeSlide, trying === null ? {} : { [o!.id]: trying })]
 })
 /** What is drawn, front first as the page lists it, so that a screen reader reads the front one first (D1740, UX-116);
  * ``z`` paints each at its place, the back one lowest. */
@@ -900,6 +894,7 @@ async function beginEdit(id: string | null = state.selected) {
   const o = slideObject(id) ?? null
   // a picture and a chart have no text to write; a group's members are reached by going inside it, which comes later
   if (!o || editing.value || containerEditing.value || o.kind === 'image' || o.kind === 'chart' || o.kind === 'group') return
+  if (session.fromLayout?.(o.id)) return // the words of a logo or a footer are its layout's: not written on a slide yet (E10.5)
   if (readonly.value) return session.tellLookOnly()
   await session.select(o.id)
   if (state.selected !== o.id) return // a colleague holds it
@@ -1047,8 +1042,6 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       @pointerdown="onSlideDown"
       @contextmenu="onSlideContext"
     >
-      <!-- what the layout shows beneath the slide: drawn, never pressed (D1546) -->
-      <div v-if="under" class="under" data-testid="under" aria-hidden="true"><SlideView :deck="under" :slide="state.activeSlide" :scale="scale" bare /></div>
       <!-- the objects front first, as a screen reader reads them; each is painted at its place in the stack (D1740) -->
       <div class="objects">
       <div
@@ -1211,11 +1204,6 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
    * never shows up in anything that exports or prints the slide's own content. */
   background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px), linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
   background-position: -1px -1px;
-}
-.under {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 .objects {
   position: absolute;

@@ -499,3 +499,71 @@ def _preview_as_list(lab: Lab) -> None:
     page.keyboard.press("Escape")
     eventually(lambda: _same(page.locator(PREVIEW).count(), 0))
     _same(_name(lab, lab.remembered["slide"]), "Two lists 2")  # Cancel changed nothing
+
+
+# -- other objects of the layout -----------------------------------------------------------------------------------
+UPDATE_THREE = "Update layout · 3 slides instead"
+
+
+def logo_on(lab: Lab, slide: str) -> dict | None:
+    """The logo the layout of ``slide`` draws on it: the layout's own, or its copy on a provisional layout."""
+    logo = lab.remembered["logo"]
+    under = lab.wire.ok("slide", slide=slide)["under"]
+    return next((o for o in under if logo in (o["id"], o["anchor"].get("copied_from"))), None)
+
+
+def on_second_slide(lab: Lab, key: str) -> None:
+    """Show the second slide, select the logo there and press ``key``; the slide comes to follow a layout of its own."""
+    second = lab.slides()[1]
+    lab.show_in_page(2)
+    select(lab.ann, lab.remembered["logo"])
+    lab.ann.page.keyboard.press(key)
+    eventually(lambda: _same(lab.wire.ok("slide", slide=second)["layout"] == lab.layouts["Branded"], False))
+
+
+@given("a layout with a logo and three slides that follow it")
+def _logo_layout(lab: Lab) -> None:
+    lab.layout("Branded", "With our logo", slides=3, purposes=("Title",))
+    lab.remembered["logo"] = lab.logo("Branded")
+
+
+@when("I move the logo on the second slide")
+def _move_logo(lab: Lab) -> None:
+    on_second_slide(lab, "ArrowLeft")
+    moved = logo_on(lab, lab.slides()[1])
+    assert moved is not None and moved["anchor"]["x"] < 1400, moved
+    lab.remembered["moved"] = (moved["anchor"]["x"], moved["anchor"]["y"])
+    first, _, third = lab.slides()
+    for slide in (first, third):
+        _same(logo_on(lab, slide)["anchor"]["x"], 1400)
+
+
+@when("I delete the logo on the second slide")
+def _delete_logo(lab: Lab) -> None:
+    on_second_slide(lab, "Delete")
+    _same(logo_on(lab, lab.slides()[1]), None)
+
+
+@then(quoted('I am offered "{first:Q}" and "{second:Q}"'))
+def _offered_two(lab: Lab, first: str, second: str) -> None:
+    eventually(lambda: _same(offered(lab.ann)[:2], [first, second]))
+
+
+@then("I am offered to update the layout for all three slides or to make a new layout")
+def _offered_update_or_new(lab: Lab) -> None:
+    eventually(lambda: _same(offered(lab.ann)[:2], [UPDATE_THREE, "New layout from this slide"]))
+
+
+@then("when I update, the logo is in the new place on all three slides")
+def _update_logo(lab: Lab) -> None:
+    page = lab.ann.page
+    page.locator(f"{OFFER} button", has_text=UPDATE_THREE).click()
+    eventually(lambda: _same(page.locator(f"{PREVIEW} [data-testid=preview-outline]").count(), 2))
+    page.click("[data-testid=preview-update]")
+    want = lab.remembered["moved"]
+
+    def everywhere() -> None:
+        _same({(o["anchor"]["x"], o["anchor"]["y"]) for o in (logo_on(lab, s) for s in lab.slides())}, {want})
+        _same({lab.wire.ok("slide", slide=s)["layout"] for s in lab.slides()}, {lab.layouts["Branded"]})
+
+    eventually(everywhere)

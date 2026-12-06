@@ -33,4 +33,10 @@ describe('the preview of an update (E10.5, mock E and F)', () => {
     expect(slideSaid(PREVIEW.slides[1]!)).toBe('the slide you changed')
     expect(slideSaid(PREVIEW.slides[2]!)).toBe('1 box moves or changes · 1 empty box is removed')
   })
+  it('leaves a logo of the layout the update takes off out of the slide after, and says so (E10.5)', () => {
+    const reached = { slide: 's1', here: false, changed: [], freed: [], removed: [], taken_off: ['logo'] }
+    expect(afterObjects([box('logo'), box('mine')], reached).map((o) => o.id)).toEqual(['mine'])
+    expect(previewSaid({ layout: 'Branded', slides: [reached] })).toEqual(['1 slide loses an object of its layout'])
+    expect(slideSaid(reached)).toBe('1 object of the layout is no longer drawn')
+  })
 })
