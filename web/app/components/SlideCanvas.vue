@@ -894,7 +894,6 @@ async function beginEdit(id: string | null = state.selected) {
   const o = slideObject(id) ?? null
   // a picture and a chart have no text to write; a group's members are reached by going inside it, which comes later
   if (!o || editing.value || containerEditing.value || o.kind === 'image' || o.kind === 'chart' || o.kind === 'group') return
-  if (session.fromLayout?.(o.id)) return // the words of a logo or a footer are its layout's: not written on a slide yet (E10.5)
   if (readonly.value) return session.tellLookOnly()
   await session.select(o.id)
   if (state.selected !== o.id) return // a colleague holds it

@@ -5,7 +5,7 @@
 import { translate as t } from './i18n'
 import type { SlideObject } from './slide-session'
 
-/** A box as it would be after the update. */
+/** A box as it would be after the update; `text` when its words change (a footer of the layout). */
 export interface Changed {
   id: string
   x: number
@@ -14,6 +14,7 @@ export interface Changed {
   h: number
   rotation: number
   style: string
+  text?: string
 }
 
 /** What the update does to one slide. `here`: the slide the change was made on; `changed` holds its boxes and the
@@ -42,7 +43,9 @@ export function afterObjects(painted: readonly SlideObject[], reached: Reached):
     .filter((o) => !removed.has(o.id))
     .map((o) => {
       const c = changed.get(o.id)
-      return c ? ({ ...o, w: c.w, h: c.h, rotation: c.rotation, style: c.style, anchor: { ...o.anchor, x: c.x, y: c.y } } as SlideObject) : o
+      if (!c) return o
+      const paragraph = c.text !== undefined && o.paragraph ? { ...o.paragraph, text: c.text, runs: [] } : o.paragraph
+      return { ...o, w: c.w, h: c.h, rotation: c.rotation, style: c.style, paragraph, anchor: { ...o.anchor, x: c.x, y: c.y } } as SlideObject
     })
 }
 

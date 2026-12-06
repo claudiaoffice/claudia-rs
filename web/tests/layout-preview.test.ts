@@ -33,6 +33,11 @@ describe('the preview of an update (E10.5, mock E and F)', () => {
     expect(slideSaid(PREVIEW.slides[1]!)).toBe('the slide you changed')
     expect(slideSaid(PREVIEW.slides[2]!)).toBe('1 box moves or changes · 1 empty box is removed')
   })
+  it('writes the new words of a footer into the slide after (E10.5)', () => {
+    const footer = box('footer', 80, 820, { paragraph: { id: 'footer', style: 'body', text: 'Acme 2026', runs: [] } })
+    const reached = { slide: 's1', here: false, changed: [{ id: 'footer', x: 80, y: 820, w: 480, h: 400, rotation: 0, style: 'plain-box', text: 'Acme 2027' }], freed: [], removed: [] }
+    expect(afterObjects([footer], reached)[0]!.paragraph!.text).toBe('Acme 2027')
+  })
   it('leaves a logo of the layout the update takes off out of the slide after, and says so (E10.5)', () => {
     const reached = { slide: 's1', here: false, changed: [], freed: [], removed: [], taken_off: ['logo'] }
     expect(afterObjects([box('logo'), box('mine')], reached).map((o) => o.id)).toEqual(['mine'])

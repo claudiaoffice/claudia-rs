@@ -567,3 +567,49 @@ def _update_logo(lab: Lab) -> None:
         _same({lab.wire.ok("slide", slide=s)["layout"] for s in lab.slides()}, {lab.layouts["Branded"]})
 
     eventually(everywhere)
+
+
+@given(quoted('a layout with the footer "{text:Q}" and three slides that follow it'))
+def _footer_layout(lab: Lab, text: str) -> None:
+    layout = lab.layout("Branded", "With our footer", slides=3, purposes=("Title",))
+    footer = lab.wire.ok("add_object", slide=layout, kind="text", x=80, y=820, w=600, h=50, text=text)["object"]
+    lab.remembered.update(footer=footer, footer_text=text)
+
+
+def footer_on(lab: Lab, slide: str) -> dict:
+    """The footer the layout of ``slide`` draws on it: the layout's own, or its copy on a provisional layout."""
+    footer = lab.remembered["footer"]
+    under = lab.wire.ok("slide", slide=slide)["under"]
+    return next(o for o in under if footer in (o["id"], o["anchor"].get("copied_from")))
+
+
+@when(quoted('I change the footer on the second slide to "{text:Q}" and keep typing'))
+def _type_footer(lab: Lab, text: str) -> None:
+    page = lab.ann.page
+    lab.show_in_page(2)
+    drawn(lab.ann, lab.remembered["footer"]).dblclick()
+    page.keyboard.press("Control+a")
+    page.keyboard.type(text)
+    lab.remembered["typed"] = text
+
+
+@then("I am offered nothing while I am in the box")
+def _nothing_while_typing(lab: Lab) -> None:
+    lab.ann.page.keyboard.type(" ")
+    lab.ann.page.keyboard.press("Backspace")
+    _same(lab.ann.page.locator(OFFER).count(), 0)
+    second = lab.slides()[1]
+    _same(lab.wire.ok("slide", slide=second)["layout"], lab.layouts["Branded"])
+    _same(words(footer_on(lab, second)), lab.remembered["footer_text"])
+
+
+@then(quoted('when I leave the box I am offered "{first:Q}" and "{second:Q}"'))
+def _offered_on_leaving(lab: Lab, first: str, second: str) -> None:
+    slide = lab.ann.page.locator("[data-testid=slide]")
+    box = slide.bounding_box()
+    slide.click(position={"x": box["width"] * 0.5, "y": box["height"] * 0.55})  # beside every box
+    eventually(lambda: _same(offered(lab.ann)[:2], [first, second]))
+    first_slide, second_slide, third = lab.slides()
+    _same(words(footer_on(lab, second_slide)), lab.remembered["typed"])
+    for other in (first_slide, third):
+        _same(words(footer_on(lab, other)), lab.remembered["footer_text"])

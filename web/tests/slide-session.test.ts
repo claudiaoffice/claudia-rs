@@ -965,6 +965,16 @@ describe('what lies under a slide: the objects of its layout (E10.27, D1546)', (
     expect(link.last('remove_object')).toEqual(expect.not.objectContaining({ slide: expect.anything() }))
   })
 
+  it('writes the words of a footer of the layout for the slide shown only, when the person leaves the box (E10.5)', async () => {
+    const { link, session } = await layered()
+    await session.showSlide('s1')
+    link.handlers.write_words = () => ({ revision: 'main:1' })
+    await session.writeWords('footer', 'Acme 2027')
+    expect(link.last('write_words')).toMatchObject({ id: 'footer', text: 'Acme 2027', slide: 's1' })
+    await session.writeWords('t1', 'Results')
+    expect(link.last('write_words')).toEqual(expect.not.objectContaining({ slide: expect.anything() }))
+  })
+
   it('never selects a logo of the layout together with other objects: one change, one offer (E10.5)', async () => {
     const { session, state } = await layered()
     await session.showSlide('s1')

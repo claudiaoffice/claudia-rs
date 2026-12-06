@@ -167,6 +167,6 @@
     "what_if_drop": {"write": false, "params": [{"name": "token", "type": "str", "required": true}]},
     "what_if_start": {"write": false, "params": [{"name": "at", "type": "revision", "required": false}]},
     "withdraw_restore": {"write": true, "params": []},
-    "write_words": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "text", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}]}
+    "write_words": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "text", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}, {"name": "slide", "type": "str", "required": false}]}
   }
 }

@@ -87,7 +87,7 @@ export interface SlideHost
   slideObjects(slide: string): SlideObject[]
   /** What the layout of a slide shows beneath it, back to front (creates, D1546); a workbook's slides have no layout. */
   underOf?(slide: string): SlideObject[]
-  /** Is this an object of the layout of the slide shown, seen on it (creates, E10.5)? Its words are not written there. */
+  /** Is this an object of the layout of the slide shown, seen on it (creates, E10.5)? Changing it there is offered. */
   fromLayout?(id: string): boolean
   /** The placeholder of its layout an object of a slide fills (creates, D1531): its words are the hint of an empty box. */
   placeholderOf?(id: string): SlideObject | undefined

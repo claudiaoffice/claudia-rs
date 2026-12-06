@@ -789,6 +789,12 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return this.fromLayout(id) ? this.seenChange('rotate_object', id, { rotation }) : super.rotateObject(id, rotation)
   }
 
+  /** Words written in a footer of the layout on the slide shown go to that slide only, and are offered once the person
+   *  leaves the box, which is when they are written (E10.5). */
+  override writeWords(id: string, text: string): Promise<boolean> {
+    return this.fromLayout(id) ? this.seenChange('write_words', id, { text }) : super.writeWords(id, text)
+  }
+
   override removeObject(id: string): Promise<boolean> {
     return this.fromLayout(id) ? this.seenChange('remove_object', id, {}) : super.removeObject(id)
   }
