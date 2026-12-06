@@ -761,6 +761,20 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return done.slide
   }
 
+  /** Put a picture from disk into a slide's picture box (E10.27, a double click on the box): the box keeps the frame of
+   *  its placeholder and the picture fills it, cut to fill. The box's id, or `null` after the person was told why not. */
+  async fillPictureBox(box: string, picture: PictureImport): Promise<string | null> {
+    const done = await this.write('put_picture', {
+      id: box,
+      data: picture.data,
+      alt: picture.alt,
+      source_name: picture.sourceName,
+      source_path: picture.sourcePath,
+      ...(picture.decorative ? { decorative: true } : {}),
+    })
+    return done === false ? null : box
+  }
+
   /** Edit ▸ Delete Slide: take a slide away with everything on it, in one step that Undo takes back; the slide after it
    *  (else the one before) is shown then. The server keeps the last slide, and says so. */
   async removeSlide(slide: string = this.state.activeSlide): Promise<boolean> {

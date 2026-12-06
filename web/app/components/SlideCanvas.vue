@@ -21,7 +21,7 @@ import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
-import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type SlideAnchor } from '~/lib/objects'
+import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
@@ -50,7 +50,7 @@ const props = defineProps<{
   menuOf: ContextMenuOf
 }>()
 /** `styles` asks the workspace to open the all-styles dialog, which owns the modal layer. */
-const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string]; 'change-chart': [object: string] }>()
+const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string]; 'change-chart': [object: string]; 'picture-box': [id: string] }>()
 const session = props.session
 const state = session.state
 /** An object of the document as an object on a slide, or `undefined` (a workbook's objects hang at cells too). A member
@@ -892,6 +892,13 @@ const setEditor = (el: unknown) => {
 
 async function beginEdit(id: string | null = state.selected) {
   const o = slideObject(id) ?? null
+  // a slide's picture box (E10.27): a double click or Enter chooses the picture it holds, with Insert ▸ Image
+  if (o && o.kind === 'image' && !editing.value && session.placeholderOf?.(o.id)) {
+    if (readonly.value) return session.tellLookOnly()
+    await session.select(o.id)
+    if (state.selected === o.id) emit('picture-box', o.id)
+    return
+  }
   // a picture and a chart have no text to write; a group's members are reached by going inside it, which comes later
   if (!o || editing.value || containerEditing.value || o.kind === 'image' || o.kind === 'chart' || o.kind === 'group') return
   if (readonly.value) return session.tellLookOnly()
@@ -1059,7 +1066,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
         @contextmenu="onObjectContext($event, o)"
       >
         <span v-if="purposeOf(o)" class="purpose" :class="{ inside: frameOf(o).y * scale < 22 }" aria-hidden="true">{{ placeholderLabel(o, state.styles) }}</span>
-        <img v-if="o.kind === 'image' && o.ref" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
+        <img v-if="o.kind === 'image' && o.ref" class="picture" :class="{ fill: fillsItsFrame(o) }" :src="pictureSrc(o)" alt="" draggable="false" >
         <!-- the place of a picture (D1543): a picture placeholder, or a slide's box for one that holds none yet -->
         <div v-else-if="o.kind === 'image'" class="picture-place"><span class="hint">{{ pictureHint() }}</span></div>
         <template v-else-if="o.kind === 'chart'">
@@ -1246,6 +1253,10 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   object-fit: contain;
   pointer-events: none;
   user-select: none;
+}
+/* a picture in a picture box fills the placeholder's frame, cut to fill and never stretched (E10.27) */
+.picture.fill {
+  object-fit: cover;
 }
 .words {
   position: absolute;

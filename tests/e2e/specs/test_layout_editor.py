@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import io
 import re
+import struct
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -862,3 +864,54 @@ def _dashed_frame(lab: Lab, hint: str) -> None:
 @then("in the slide show, in print and in an export there is no frame, no hint and no box there")
 def _picture_nowhere(lab: Lab, tmp_path: Path) -> None:
     nothing_there(lab, (300, 300, 400, 200), lab.remembered["hint"], tmp_path)
+
+
+# -- a picture put into a picture box (E10.27) ---------------------------------------------------------------------
+def a_png(width: int, height: int) -> bytes:
+    """A real PNG of ``width`` × ``height`` pixels, a grey ramp from top to bottom, which a browser decodes."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + bytes([round(255 * y / max(1, height - 1))]) * width for y in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)  # 8-bit grey
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+@given(quoted('a layout "{name:Q}" with the picture placeholder "{purpose:Q}" and a slide that follows it'))
+def _layout_with_picture_placeholder(lab: Lab, name: str, purpose: str) -> None:
+    lab.layout(name, slides=1, purposes=())
+    lab.remembered["picture"] = lab.placeholder(name, purpose, kind="picture")
+    lab.show_in_page()
+
+
+@when("I put a tall picture into the picture box of the slide")
+def _put_tall_picture(lab: Lab, tmp_path: Path) -> None:
+    page = lab.ann.page
+    box = lab.boxes(lab.remembered["picture"])[lab.slides()[0]]
+    lab.remembered["box"] = box["id"]
+    tall = tmp_path / "tower.png"
+    tall.write_bytes(a_png(20, 80))
+    drawn(lab.ann, box["id"]).dblclick()  # the box's own Insert ▸ Image
+    page.locator(".modal input[type=file]").set_input_files(str(tall))
+    page.get_by_label("Description (read aloud to someone who cannot see it)").fill("A tall tower")
+    page.get_by_role("button", name="Insert", exact=True).click()
+    eventually(lambda: _same(lab.slide_objects(lab.slides()[0])[box["id"]]["ref"] is not None, True))
+
+
+@then("the picture fills the frame, cut to fill and never stretched")
+def _fills_the_frame(lab: Lab) -> None:
+    box = lab.slide_objects(lab.slides()[0])[lab.remembered["box"]]
+    placeholder = lab.layout_objects("Content and picture")[lab.remembered["picture"]]
+    _same(
+        (box["anchor"]["x"], box["anchor"]["y"], box["w"], box["h"]),
+        (*_corner(placeholder), placeholder["w"], placeholder["h"]),
+    )
+    picture = drawn(lab.ann, lab.remembered["box"]).locator("img.picture")
+    eventually(lambda: _same(picture.evaluate("e => getComputedStyle(e).objectFit"), "cover"))
+    frame, shown = drawn(lab.ann, lab.remembered["box"]).bounding_box(), picture.bounding_box()
+    assert abs(frame["width"] - shown["width"]) < 2 and abs(frame["height"] - shown["height"]) < 2, (frame, shown)
+
+
+def _corner(o: dict) -> tuple[int, int]:
+    return (o["anchor"]["x"], o["anchor"]["y"])

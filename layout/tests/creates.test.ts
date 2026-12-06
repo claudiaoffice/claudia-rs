@@ -167,6 +167,33 @@ describe('a presentation on pages', () => {
     expect(out.notes).toEqual([])
   })
 
+  it('prints a picture in a picture box cut to fill its frame, never stretched, and a free one whole (E10.27)', () => {
+    const tall = (id: string, bound: boolean): SlideObject => ({
+      ...text(id, 's1', ''),
+      kind: 'image',
+      paragraph: null,
+      ref: 'i1',
+      style: 'plain-image',
+      w: 400,
+      h: 200,
+      anchor: { kind: 'slide', holder: 's1', x: 100, y: 100, ...(bound ? { bound_to_placeholder: 'pic' } : {}) },
+    })
+    const drawnAs = (o: SlideObject) => {
+      const doc = deck(1, SLIDE_PAGE, { images: [{ id: 'i1', format: 'png', width: 20, height: 80 }] })
+      ;(doc.slides[0]!.objects as SlideObject[]).push(o)
+      const out = layoutSlides(doc, fonts, resolver)
+      const image = [...walk(out.list.pages[0]!.items)].find((i) => i.kind === 'image') as { w: number; h: number } | undefined
+      const box = [...walk(out.list.pages[0]!.items)].find((i) => i.kind === 'group' && (i as GroupItem).items.some((x) => x.kind === 'image')) as GroupItem
+      return { image: image!, clip: box.clip! }
+    }
+    const filled = drawnAs(tall('p1', true))
+    expect(filled.image.w).toBe(filled.clip.w) // as wide as the box …
+    expect(filled.image.h / filled.image.w).toBeCloseTo(4, 2) // … at the picture's own proportions, so the box cuts it
+    expect(filled.image.h).toBeGreaterThan(filled.clip.h)
+    const free = drawnAs(tall('p2', false))
+    expect([free.image.w, free.image.h]).toEqual([free.clip.w, free.clip.h])
+  })
+
   it('prints a container as the picture it shows, and names one nothing has drawn yet (D390, D1702)', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#3d5a80"/></svg>'
     const container = (id: string, definition: string): SlideObject => ({ ...text(id, 's1', ''), kind: 'container', paragraph: null, ref: definition, style: 'plain-image', w: 300, h: 300 })

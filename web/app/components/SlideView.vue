@@ -10,7 +10,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { FrozenDeck } from '~/lib/frozen'
 import { SLIDE_H, SLIDE_W, fitScale } from '~/lib/geometry'
 import { imageDataUrl } from '~/lib/images'
-import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf } from '~/lib/objects'
+import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf } from '~/lib/objects'
 import { facetCss, scaleCss } from '~/lib/slide-style'
 import type { SlideObject } from '~/lib/slide-session'
 
@@ -67,7 +67,7 @@ function pictureSrc(o: SlideObject): string {
   <div ref="box" class="fit">
     <div class="page" :class="{ bare }" data-testid="show-slide" :data-slide="slide" :style="{ width: px(SLIDE_W), height: px(SLIDE_H) }">
       <div v-for="o in objects" :key="o.id" class="obj" :class="o.kind" :style="boxStyle(o)">
-        <img v-if="o.kind === 'image' && o.ref" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
+        <img v-if="o.kind === 'image' && o.ref" class="picture" :class="{ fill: fillsItsFrame(o) }" :src="pictureSrc(o)" alt="" draggable="false" >
         <template v-else-if="o.kind !== 'image'">
           <svg v-if="outline(o)" class="shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <path :d="outline(o)!.path" vector-effect="non-scaling-stroke" :style="paintStyle(o)" />
@@ -117,6 +117,10 @@ function pictureSrc(o: SlideObject): string {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+/* a picture in a picture box fills the placeholder's frame, cut to fill and never stretched (E10.27) */
+.picture.fill {
+  object-fit: cover;
 }
 .words {
   position: absolute;
