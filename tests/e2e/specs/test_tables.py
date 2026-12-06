@@ -97,9 +97,9 @@ def _close_dialog(world):
     world.ann.page.wait_for_selector("[data-testid=table-dialog]", state="detached")
 
 
-@when("I press Ctrl+Shift+Alt+T")
+@when("I press Ctrl+F12")
 def _press_insert_key(world):
-    world.ann.page.keyboard.press("Control+Shift+Alt+T")  # Insert ▸ Table… (D1617)
+    world.ann.page.keyboard.press("Control+F12")  # Insert ▸ Table… (D2141)
 
 
 @then("the same dialog is open, with the focus in the first field")
