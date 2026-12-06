@@ -134,6 +134,9 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'view.replay': { chord: { key: 'z', code: 'KeyZ', ctrl: true, alt: true }, owner: 'page' },
   'view.scrapbook': { chord: { key: 's', code: 'KeyS', alt: true }, owner: 'page', mac: { key: 's', code: 'KeyS', ctrl: true, control: true } },
   'view.speaker-notes': { chord: { key: 'v', code: 'KeyV', ctrl: true, alt: true }, owner: 'page' },
+  'view.writing.next-gloss': { chord: { key: 'F7', alt: true }, owner: 'page' },
+  'view.writing.previous-gloss': { chord: { key: 'F7', shift: true, alt: true }, owner: 'page' },
+  'view.writing.spelling': { chord: { key: 'F7' }, owner: 'page' },
 }
 
 /** An entry in one place: its words and its rule belong to the place (`_here`), its id and kind to the
@@ -251,6 +254,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },
           { id: 'view.page', label: 'Page View', fits: 'role: anyone', kind: 'page', checkable: true },
           { id: 'view.outline', label: 'Document Outline', fits: 'role: anyone', kind: 'page', checkable: true },
+          { label: 'Writing', items: [{ id: 'view.writing.spelling', label: 'Spelling', fits: 'role: anyone', kind: 'page', checkable: true }, { id: 'view.writing.next-gloss', label: 'Next Gloss', fits: 'role: anyone', kind: 'page' }, { id: 'view.writing.previous-gloss', label: 'Previous Gloss', fits: 'role: anyone', kind: 'page' }] },
         ],
       ] },
       { id: 'tools', label: 'Tools', sections: [
