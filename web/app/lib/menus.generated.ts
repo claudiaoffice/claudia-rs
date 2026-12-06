@@ -29,11 +29,13 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'edit.edit-text': { chord: { key: 'Enter' }, owner: 'view' },
   'edit.go-to-target': { chord: { key: 'Enter', ctrl: true, alt: true }, owner: 'page' },
   'edit.image': { chord: { key: 'i', code: 'KeyI', ctrl: true, alt: true }, owner: 'page' },
+  'edit.jot': { chord: { key: 'j', code: 'KeyJ', ctrl: true, alt: true }, owner: 'page' },
   'edit.new-sheet': { chord: { key: 'F11', shift: true }, owner: 'page' },
   'edit.new-slide': { chord: { key: 'm', code: 'KeyM', ctrl: true }, owner: 'page' },
   'edit.nonbreaking-hyphen': { chord: { key: '_', ctrl: true, shift: true }, owner: 'page' },
   'edit.paste': { chord: { key: 'v', code: 'KeyV', ctrl: true }, owner: 'view' },
   'edit.paste-as-plain': { chord: { key: 'v', code: 'KeyV', ctrl: true, shift: true }, owner: 'view' },
+  'edit.pin': { chord: { key: 'p', code: 'KeyP', alt: true }, owner: 'page', mac: { key: 'p', code: 'KeyP', ctrl: true, control: true } },
   'edit.redo': { chord: { key: 'z', code: 'KeyZ', ctrl: true, shift: true }, owner: 'page' },
   'edit.reference': { chord: { key: 'x', code: 'KeyX', ctrl: true, alt: true }, owner: 'page' },
   'edit.rename-sheet': { chord: { key: 'F11', ctrl: true, shift: true }, owner: 'page' },
@@ -121,6 +123,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'view.present-here': { chord: { key: 'F5', shift: true }, owner: 'page', mac: { key: 'h', code: 'KeyH', control: true, shift: true, alt: true } },
   'view.present-start': { chord: { key: 'F5' }, owner: 'page', mac: { key: 'p', code: 'KeyP', control: true, alt: true } },
   'view.replay': { chord: { key: 'z', code: 'KeyZ', ctrl: true, alt: true }, owner: 'page' },
+  'view.scrapbook': { chord: { key: '6', code: 'Digit6', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'view.speaker-notes': { chord: { key: 'v', code: 'KeyV', ctrl: true, alt: true }, owner: 'page' },
 }
 
@@ -199,6 +202,10 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
         ],
         [
+          { id: 'edit.jot', label: 'Jot to Scrapbook…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.pin', label: 'Pin to Selection', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
           { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
           { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
@@ -229,6 +236,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'view.authors', label: 'Who Wrote What', fits: 'role: editor or owner', kind: 'page', checkable: true },
           { id: 'view.panel', label: 'History & Chat', fits: 'role: anyone', kind: 'page', checkable: true },
+          { id: 'view.scrapbook', label: 'Scrapbook', fits: 'role: editor or owner', kind: 'page', checkable: true },
           { id: 'view.replay', label: 'Replay…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'view.back', label: 'Back Where I Was', fits: 'role: anyone · document: a place to go back to', kind: 'page' },
           { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },
@@ -378,6 +386,10 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { label: 'Remove', items: [{ id: 'edit.row-delete', label: 'Row', fits: 'role: editor or owner · selection: a cell or range', kind: 'page' }, { id: 'edit.column-delete', label: 'Column', fits: 'role: editor or owner · selection: a cell or range', kind: 'page' }] },
         ],
         [
+          { id: 'edit.jot', label: 'Jot to Scrapbook…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.pin', label: 'Pin to Selection', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
           { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
           { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
@@ -404,6 +416,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'view.authors', label: 'Who Wrote What', fits: 'role: editor or owner', kind: 'page', checkable: true },
           { id: 'view.panel', label: 'History & Chat', fits: 'role: anyone', kind: 'page', checkable: true },
+          { id: 'view.scrapbook', label: 'Scrapbook', fits: 'role: editor or owner', kind: 'page', checkable: true },
           { id: 'view.replay', label: 'Replay…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'view.back', label: 'Back Where I Was', fits: 'role: anyone · document: a place to go back to', kind: 'page' },
           { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },
@@ -588,6 +601,10 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'edit.select-all-objects', label: 'Select All Objects', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
         [
+          { id: 'edit.jot', label: 'Jot to Scrapbook…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.pin', label: 'Pin to Selection', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
           { id: 'edit.select-next-object', label: 'Select Next Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
           { id: 'edit.select-previous-object', label: 'Select Previous Object', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
@@ -621,6 +638,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'view.authors', label: 'Who Wrote What', fits: 'role: editor or owner', kind: 'page', checkable: true },
           { id: 'view.panel', label: 'History & Chat', fits: 'role: anyone', kind: 'page', checkable: true },
+          { id: 'view.scrapbook', label: 'Scrapbook', fits: 'role: editor or owner', kind: 'page', checkable: true },
           { id: 'view.replay', label: 'Replay…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'view.back', label: 'Back Where I Was', fits: 'role: anyone · document: a place to go back to', kind: 'page' },
           { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },

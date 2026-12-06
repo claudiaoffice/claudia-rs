@@ -5,7 +5,7 @@
 // (under the menus), the main area (default), `side-top` (above the panel's tabs), `footer`, and `overlay` (its own
 // dialogs and popovers). The menus are the app's, assembled from the one definition (`lib/menus/`, D1644): the frame
 // draws them, reports their states to a native shell, runs what the shell asks, and listens for their keys.
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
 import type { Thing } from '~/lib/chat-references'
 import type { FrameDialog } from '~/lib/menus/window-handlers'
@@ -17,6 +17,8 @@ import { createShellBridge } from '~/lib/shell-bridge'
 import type { AnySession } from '~/lib/open'
 import { openedFromDocument } from '~/lib/switch-session'
 import { useNoticeSaid } from '~/lib/notice-said'
+import type { ScrapbookHost } from '~/lib/scrapbook'
+import { panels } from '~/lib/floating-panels'
 import type { ExportFormatOption } from './ExportFormatDialog.vue'
 import { useI18n } from '~/lib/i18n'
 
@@ -32,8 +34,11 @@ const props = withDefaults(
     extraShortcuts?: ShortcutDef[]
     /** Preferences ▸ Shortcuts: what is not a single key chord (the mouse, typing), as [keys, what it does]. */
     shortcutNotes?: [string, string][]
+    /** What the scrapbook needs from the document (the words selected, a place, sharing); `null` where the app has
+     * none yet (E16.7). */
+    scrapbookHost?: ScrapbookHost | null
   }>(),
-  { extraShortcuts: () => [], shortcutNotes: () => [] },
+  { extraShortcuts: () => [], shortcutNotes: () => [], scrapbookHost: null },
 )
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }]; saved: []; editStyle: [style: string] }>()
 
@@ -51,6 +56,14 @@ const panel = ref<{
 /** What the person picked to redact, while the dialog for it is open (E3.14). */
 const redaction = ref<Picked | null>(null)
 const frame = ref<HTMLElement | null>(null)
+const main = ref<HTMLElement | null>(null)
+/** View ▸ Scrapbook (E16.7): open or not, and the panel while it is. A viewer has none (D1118). */
+const scrapbookOpen = ref(false)
+const scrapbook = ref<{ focusJot: () => Promise<void>; pin: () => Promise<void>; front: () => void } | null>(null)
+const hasScrapbook = computed(() => state.me.role !== 'viewer')
+/** Where the floating panels open (D1120): over History & Chat, from under the toolbar to the status bar. The frame
+ * measures where its main part is and says so to them (`--float-top`, `--float-bottom`). */
+const floatAt = ref({ top: 126, bottom: 36 })
 
 /** F6 / Shift+F6: on to the next (or back to the previous) part of the window (WCAG 2.1.2, 2.4.1). */
 function moveBetweenRegions(backwards: boolean) {
@@ -137,6 +150,46 @@ const otherKeys = computed(() => {
   return shortcuts.value.filter((s) => !listed.has(s.id)).map((s) => ({ label: s.label, keys: chordLabel(s.chord) }))
 })
 
+/** The scrapbook's window entries: View ▸ Scrapbook, Edit ▸ Jot to Scrapbook…, Edit ▸ Pin to Selection (D1119). Its
+ * key closes it when it is on top, and brings it forward when it lies under Search & replace (D1120). */
+function toggleScrapbook() {
+  if (!hasScrapbook.value) return
+  if (!scrapbookOpen.value) return void (scrapbookOpen.value = true)
+  if (panels.onTop('scrapbook')) scrapbookOpen.value = false
+  else scrapbook.value?.front()
+}
+async function showScrapbook() {
+  if (!hasScrapbook.value) return null
+  scrapbookOpen.value = true
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  scrapbook.value?.front()
+  return scrapbook.value
+}
+async function jot() {
+  await (await showScrapbook())?.focusJot()
+}
+async function pinToSelection() {
+  await (await showScrapbook())?.pin()
+}
+
+function measure() {
+  const rect = main.value?.getBoundingClientRect()
+  if (rect) floatAt.value = { top: Math.round(rect.top), bottom: Math.round(window.innerHeight - rect.bottom) }
+}
+let watcher: ResizeObserver | undefined
+onMounted(() => {
+  measure()
+  if (typeof ResizeObserver !== 'undefined' && main.value) {
+    watcher = new ResizeObserver(measure)
+    watcher.observe(main.value)
+  }
+  window.addEventListener('resize', measure)
+})
+onBeforeUnmount(() => {
+  watcher?.disconnect()
+  window.removeEventListener('resize', measure)
+})
+
 defineExpose({
   checkpoint,
   ask,
@@ -148,6 +201,10 @@ defineExpose({
    * getter/setter pair, not the ref itself, so the parent's own `computed` menus still track it correctly. */
   isPanelOpen: () => panelOpen.value,
   togglePanel: () => (panelOpen.value = !panelOpen.value),
+  isScrapbookOpen: () => scrapbookOpen.value,
+  toggleScrapbook,
+  jot,
+  pinToSelection,
   /** In one of the desktop apps, whose shell is there, not in a browser tab. */
   inDesktopApp: () => shell.ready,
 })
@@ -179,7 +236,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
 </script>
 
 <template>
-  <div ref="frame" class="frame" :class="{ wide: !panelOpen }">
+  <div ref="frame" class="frame" :class="{ wide: !panelOpen }" :style="{ '--float-top': `${floatAt.top}px`, '--float-bottom': `${floatAt.bottom}px` }">
     <!-- One header around every bar above the document, so that the page has exactly one banner landmark (UX-32). -->
     <header class="top">
       <TopBar :session="session" :panel-open="panelOpen" @toggle-panel="panelOpen = !panelOpen" />
@@ -191,12 +248,13 @@ const noticeSaid = useNoticeSaid(() => state.notice)
       <FontNotice :session="session" @fonts="dialog = 'fonts'" />
       <slot name="toolbar" />
     </header>
-    <div class="main" :class="{ wide: !panelOpen }">
+    <div ref="main" class="main" :class="{ wide: !panelOpen }">
       <main class="document"><slot /></main>
       <SidePanel v-show="panelOpen" ref="panel" data-region="panel" :session="session" @redact="redact">
         <template #top><slot name="side-top" /></template>
       </SidePanel>
     </div>
+    <ScrapbookPanel v-if="scrapbookOpen && hasScrapbook" ref="scrapbook" :session="session" :host="scrapbookHost" @close="scrapbookOpen = false" />
     <BackChip :session="session" />
     <slot name="footer" />
 
@@ -270,8 +328,8 @@ const noticeSaid = useNoticeSaid(() => state.notice)
   display: flex;
   flex-direction: column;
   position: relative;
-  /* How much of the right edge History and chat takes (the column of `.main`): a floating panel (the search panel,
-   * D282) keeps to the left of it, so that it never covers what it opens there, like the help. */
+  /* How much of the right edge History and chat takes (the column of `.main`): the chart and pivot panels keep to the
+   * left of it. Search & replace and the scrapbook open over it instead (D1120, `--float-top`, `--float-bottom`). */
   --dock-width: 340px;
 }
 .frame.wide {
