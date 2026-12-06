@@ -600,6 +600,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
           { id: 'edit.rename-slide', label: 'Rename Slide…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.delete-slide', label: 'Delete Slide', fits: 'role: editor or owner · document: has more than one slide', kind: 'page' },
           { id: 'edit.select-all-objects', label: 'Select All Objects', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
         [

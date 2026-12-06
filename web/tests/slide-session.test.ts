@@ -440,6 +440,23 @@ describe('making changes', () => {
     expect(await session.addSlide()).toBe('s2')
     expect(state.activeSlide).toBe('s2')
   })
+  it('deletes the slide shown and shows the one after it, else the one before (Edit ▸ Delete Slide)', async () => {
+    const { link, session, state } = await opened()
+    link.handlers.slides = () => [{ id: 's1', objects: 0 }, { id: 's2', objects: 0 }]
+    await session.addSlide()
+    link.push('slides', { type: 'slides' }) // as the server says after the step
+    await vi.waitFor(() => expect(state.slides.map((x) => x.id)).toEqual(['s1', 's2']))
+    link.handlers.remove_slide = () => ({ revision: 'main:2' })
+    await session.showSlide('s1')
+    expect(await session.removeSlide()).toBe(true)
+    expect(link.last('remove_slide')).toMatchObject({ slide: 's1' })
+    expect(state.activeSlide).toBe('s2')
+    link.handlers.remove_slide = () => {
+      throw new ProtocolError('command_error', 'A presentation keeps at least one slide.')
+    }
+    expect(await session.removeSlide('s2')).toBe(false)
+    expect(state.notice).toMatchObject({ text: 'A presentation keeps at least one slide.' })
+  })
 })
 
 describe('several objects at once (E10.34, D1745)', () => {

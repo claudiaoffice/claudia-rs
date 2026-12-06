@@ -761,6 +761,19 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return done.slide
   }
 
+  /** Edit ▸ Delete Slide: take a slide away with everything on it, in one step that Undo takes back; the slide after it
+   *  (else the one before) is shown then. The server keeps the last slide, and says so. */
+  async removeSlide(slide: string = this.state.activeSlide): Promise<boolean> {
+    const order = this.state.slides.map((s) => s.id)
+    const at = order.indexOf(slide)
+    if (at < 0) return false
+    const next = order[at + 1] ?? order[at - 1]
+    const shown = this.state.activeSlide === slide
+    if (!(await this.changed('remove_slide', { slide }))) return false
+    if (shown && next) await this.showSlide(next)
+    return true
+  }
+
   move(id: string, x: number, y: number): Promise<boolean> {
     return this.fromLayout(id) ? this.seenChange('move_object', id, { x, y }) : this.slide.move(id, x, y)
   }

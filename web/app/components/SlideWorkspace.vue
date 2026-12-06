@@ -413,6 +413,7 @@ const handlers = computed<Handlers>(() => ({
   'edit.go-to-target': { run: () => void goToTarget(), notNow: () => (state.selected && session.referenceIn(state.selected) ? null : t('There is no reference here.')) },
   ...referenceHandlers(t, null),
   'edit.rename-slide': { run: () => askRename(), notNow: onSlide },
+  'edit.delete-slide': { run: () => void session.removeSlide(), notNow: onSlide },
   'edit.edit-text': { run: () => void canvas.value?.beginEdit(), notNow: oneOnly },
   'edit.delete': { run: () => void remove() },
   'edit.release-from-grid': { run: () => void (state.selected && session.setSnap?.(state.selected, false)) },
@@ -618,6 +619,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
             :title="readonly ? undefined : t('Double-click to rename')"
             @click="session.showSlide(s.id)"
             @dblclick="askRename(s.id)"
+            @keydown.delete.prevent="!readonly && session.removeSlide(s.id)"
             @contextmenu.prevent="openTabMenu($event, s.id)"
           >
             {{ session.slideLabel(s.id, i) }}<span v-if="session.secondsOf(s.id) !== null" class="time mono">{{ formatTime(session.secondsOf(s.id)!) }}</span>

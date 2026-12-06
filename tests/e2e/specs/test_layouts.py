@@ -14,7 +14,7 @@ from collections.abc import Iterator
 
 import pytest
 from conftest import Person, World, eventually
-from layout_lab import PLACES, Lab, quoted
+from layout_lab import PLACES, SLIDE_TABS, Lab, quoted
 from pytest_bdd import given, scenarios, then, when
 
 scenarios("../../../claudiaoffice-log/specs/creates/layouts.feature")
@@ -657,3 +657,18 @@ def _undo_brings_back(lab: Lab, name: str) -> None:
     eventually(lambda: _same(_name(lab, slide), name))
     _same(held_on(lab, slide), lab.remembered["held"])
     eventually(lambda: _same(chip(lab.ann), name))
+
+
+@given(quoted('a slide on the provisional layout "{name:Q}" that I never named, and no other slide follows it'))
+def _alone_on_provisional(lab: Lab, name: str) -> None:
+    _on_provisional(lab, name)  # the second of three slides; the others follow "Two lists"
+
+
+@when("I delete the slide")
+def _delete_slide(lab: Lab) -> None:
+    page = lab.ann.page
+    slide = lab.remembered["slide"]
+    page.locator(f'{SLIDE_TABS}[data-thing="{slide}"]').focus()
+    page.keyboard.press("Delete")
+    eventually(lambda: _same(slide in lab.slides(), False))
+    eventually(lambda: _same(page.locator(SLIDE_TABS).count(), 2))
