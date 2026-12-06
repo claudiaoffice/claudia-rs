@@ -18,17 +18,24 @@ from dataclasses import dataclass, field
 
 import pytest
 from conftest import Person, World, _web_server, eventually, steady
+from objects_on_slides import *  # noqa: F403 - the steps of a slide are fixtures too
+from objects_on_slides import (
+    SlideContainer,
+    SlidePicture,
+    SlideShape,
+    SlideTextBox,
+    objects_on_slide,
+    show_tab,
+    shown_tab,
+    tab_names,
+)
 from objects_shared import *  # noqa: F403 - the shared steps are fixtures, which pytest finds in this module
 from objects_shared import (
     DIALOG,
     KIND,
     Cable,
-    Container,
-    Picture,
     Printed,
     Scene,
-    Shape,
-    TextBox,
     assert_visible,
     close_print_preview,
     download_and_open,
@@ -39,13 +46,10 @@ from objects_shared import (
 )
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_names import choose
-from things import OBJECTS, drag_by, insert_text_box, latin_modern
+from things import latin_modern
 
 scenarios("../../../claudiaoffice-log/specs/invariants/objects-in-creates.feature")
 
-SLIDE = "[data-testid=slide]"
-AREA = ".area[tabindex='0']"  # what has the keyboard while a person works on the slide (SlideCanvas.vue)
-TABS = ".foot [role=tablist] [role=tab]"
 SHOW = "[data-testid=show]"
 FORMATS = {"OpenDocument": "odp", "PowerPoint": "pptx"}
 NAME = '(?P<name>[^"]+)'
@@ -61,66 +65,6 @@ def suite(tmp_path_factory):
 @pytest.fixture
 def world(suite_world: World) -> World:
     return suite_world
-
-
-# ================================================================================================= the kinds on a slide
-class OnSlide:
-    """What a kind does differently on a slide. It follows the object its scenario made (``pinned``, its id), in that
-    presentation; elsewhere (a file opened as a new presentation) it is every object of its kind."""
-
-    pinned: str | None = None
-    pinned_in: str | None = None
-    SNAPS = True  # a slide puts what is dragged on its grid (E10.15)
-
-    def locator(self, person: Person):
-        every = super().locator(person)  # type: ignore[misc]
-        if self.pinned and person.document == self.pinned_in:
-            return every.and_(person.page.locator(f'[data-id="{self.pinned}"]'))
-        return every
-
-    def insert(self, person: Person) -> None:
-        every = super().locator(person)  # type: ignore[misc]
-        before = set(every.evaluate_all("els => els.map(e => e.dataset.id)"))
-        super().insert(person)  # type: ignore[misc]
-        made = [i for i in every.evaluate_all("els => els.map(e => e.dataset.id)") if i not in before]
-        assert len(made) == 1, f"inserting made {len(made)} objects of this kind: {made!r}"
-        self.pinned, self.pinned_in = made[0], person.document
-
-    def corner(self, person: Person):
-        """On a slide the handles are drawn on a frame of their own over the selected object (SlideCanvas.vue)."""
-        made = self.locator(person).first.get_attribute("data-id")
-        return person.page.locator(f'[data-testid=selected-frame][data-id="{made}"] [data-handle=se]')
-
-    def inside(self, person: Person) -> bool:
-        """On a slide the keyboard stays on the slide; the object it works on is the selected one."""
-        return "selected" in (self.locator(person).first.get_attribute("class") or "").split()
-
-    def enter_with_keyboard(self, person: Person) -> None:
-        """Tab, from the slide to its object (D1740)."""
-        person.page.locator(AREA).first.focus()
-        person.page.keyboard.press("Tab")
-        eventually(lambda: equal(self.inside(person), True))
-
-    def leave_with_keyboard(self, person: Person) -> None:
-        person.page.keyboard.press("Escape")
-        if self.inside(person):  # out of its words first, then out of it
-            person.page.keyboard.press("Escape")
-
-
-class SlideTextBox(OnSlide, TextBox):
-    pass
-
-
-class SlideShape(OnSlide, Shape):
-    pass
-
-
-class SlidePicture(OnSlide, Picture):
-    pass
-
-
-class SlideContainer(OnSlide, Container):
-    pass
 
 
 KINDS = {"text box": SlideTextBox(), "shape": SlideShape(), "picture": SlidePicture(), "container": SlideContainer()}
@@ -142,7 +86,7 @@ class CreatesScene(Scene):
     """What a creates scenario remembers besides: the printed pages, the text box laid over the object."""
 
     pages: list[Printed] = field(default_factory=list)
-    over: str = ""  # the id of the text box laid over the object
+    over: str = ""  # the id of the text box laid over the object (objects_on_slides.py)
 
 
 @pytest.fixture
@@ -151,37 +95,20 @@ def scene() -> CreatesScene:
 
 
 # ================================================================================================= reading the page
-def slide_names(person: Person) -> list[str]:
-    return [name.strip() for name in person.page.locator(TABS).all_inner_texts()]
-
-
-def shown_slide(person: Person) -> str:
-    return person.page.locator(f"{TABS}[aria-selected=true]").inner_text().strip()
-
-
-def show_slide(person: Person, name: str) -> None:
-    person.page.locator(TABS, has_text=name).first.click()
-    eventually(lambda: equal(shown_slide(person), name))
-
-
-def objects_on_slide(person: Person) -> int:
-    return person.page.locator(OBJECTS["creates"]).count()
-
-
-def rename_shown_slide(person: Person, name: str) -> None:
+def rename_shown_tab(person: Person, name: str) -> None:
     """Edit ▸ Rename Slide…, the name, Enter."""
     person.menu("Edit", "Rename Slide…")
     field = person.page.locator(f"{DIALOG} input").first
     field.fill(name)
     field.press("Enter")
     person.page.wait_for_selector(DIALOG, state="detached")
-    eventually(lambda: equal(shown_slide(person), name))
+    eventually(lambda: equal(shown_tab(person), name))
 
 
 def on_slide_once(person: Person, made, slide: str) -> None:
     """``slide`` is shown, the object is on it once, and still once when the page has settled."""
-    if shown_slide(person) != slide:
-        show_slide(person, slide)
+    if shown_tab(person) != slide:
+        show_tab(person, slide)
     eventually(lambda: equal(made.count(person), 1))
     equal(steady(person, lambda: made.count(person)), 1)
     assert_visible(person, made.locator(person).first)
@@ -198,17 +125,17 @@ def _new_presentation(world, scene):
 @given(parsers.re(rf'it has the slides "{NAME}" and "(?P<second>[^"]+)"$'))
 def _slides(world, name, second):
     ann = world.ann
-    rename_shown_slide(ann, name)
+    rename_shown_tab(ann, name)
     ann.page.click(".foot [role=tablist] button.add")
-    eventually(lambda: equal(len(slide_names(ann)), 2))
-    show_slide(ann, slide_names(ann)[1])
-    rename_shown_slide(ann, second)
-    equal(slide_names(ann), [name, second])
+    eventually(lambda: equal(len(tab_names(ann)), 2))
+    show_tab(ann, tab_names(ann)[1])
+    rename_shown_tab(ann, second)
+    equal(tab_names(ann), [name, second])
 
 
 @given(parsers.re(rf'"{NAME}" is shown$'))
 def _slide_shown(world, name):
-    show_slide(world.ann, name)
+    show_tab(world.ann, name)
 
 
 # ================================================================================================= it is there once
@@ -233,8 +160,8 @@ def _thumbnails(world, name, other):  # noqa: ARG001 - what the thumbnails would
 @then(parsers.re(rf'there is no {KIND} on "{NAME}"$'))
 def _none_on(world, kind, name):
     ann, made = world.ann, kind_of(kind)
-    if shown_slide(ann) != name:
-        show_slide(ann, name)
+    if shown_tab(ann) != name:
+        show_tab(ann, name)
     eventually(lambda: equal(made.count(ann), 0))
     equal(steady(ann, lambda: made.count(ann)), 0)
 
@@ -242,7 +169,8 @@ def _none_on(world, kind, name):
 # ================================================================================================= views
 @when("I start the show")
 def _start_show(world):
-    world.ann.menu("View", "Present", "From Beginning")
+    # the Present button of the tool bar, from the slide shown ("Opening", the first)
+    world.ann.page.click("[data-tool=present]")
     world.ann.page.wait_for_selector(SHOW)
 
 
@@ -265,8 +193,8 @@ def _end_show_and_print(world, scene):
 @then(parsers.re(rf'the {KIND} is shown once, on the page of "{NAME}"$'))
 def _once_on_its_page(world, scene, kind, name):
     made, pages = kind_of(kind), scene.pages
-    at = slide_names(world.ann).index(name)
-    equal(len(pages), len(slide_names(world.ann)))  # a page for each slide
+    at = tab_names(world.ann).index(name)
+    equal(len(pages), len(tab_names(world.ann)))  # a page for each slide
     if made.on_paper(pages[at]) is not None:
         equal([made.on_paper(one) for one in pages], [1 if n == at else 0 for n in range(len(pages))])
     for word in scene.worked:
@@ -274,21 +202,6 @@ def _once_on_its_page(world, scene, kind, name):
 
 
 # ================================================================================================= making and working
-@then(parsers.re(rf"I can work in the {KIND} with the keyboard alone, and leave it again with the keyboard alone$"))
-def _work_with_keyboard(world, scene, kind):
-    ann, made = world.ann, kind_of(kind)
-    made.leave_with_keyboard(ann)
-    eventually(lambda: equal(made.inside(ann), False))
-    made.enter_with_keyboard(ann)
-    typed = made.keyboard_work(ann)
-    made.leave_with_keyboard(ann)
-    eventually(lambda: equal(made.inside(ann), False))
-    made.kept(ann, typed)
-    scene.worked += typed
-    for word in typed:
-        assert word in made.contents(ann), f"{word!r} is not in it: {made.contents(ann)!r}"
-
-
 @then(parsers.re(rf"what I did is shown in the {KIND} and nowhere else in the presentation$"))
 def _only_there(world, scene, kind):
     ann, made = world.ann, kind_of(kind)
@@ -296,60 +209,12 @@ def _only_there(world, scene, kind):
     for word in scene.worked:
         assert shown.count(word) == 1, f"{word!r} is in it {shown.count(word)} times: {shown!r}"
     equal(objects_on_slide(ann), 1)  # the one object of the slide
-    opening = shown_slide(ann)
-    for other in slide_names(ann):
+    opening = shown_tab(ann)
+    for other in tab_names(ann):
         if other != opening:
-            show_slide(ann, other)
+            show_tab(ann, other)
             equal(steady(ann, lambda: objects_on_slide(ann)), 0)
-    show_slide(ann, opening)
-
-
-# ================================================================================================= around it
-@when(parsers.re(rf'I go to "{NAME}" and back to "(?P<back>[^"]+)"$'))
-def _there_and_back(world, name, back):
-    show_slide(world.ann, name)
-    show_slide(world.ann, back)
-
-
-@when(parsers.re(rf'I insert a text box on top of the {KIND}, covering it, and type "(?P<words>[^"]+)" into it$'))
-def _text_box_on_top(world, scene, kind, words):
-    ann, made = world.ann, kind_of(kind)
-    page = ann.page
-    page.keyboard.press("Escape")
-    before = set(page.locator(OBJECTS["creates"]).evaluate_all("els => els.map(e => e.dataset.id)"))
-    insert_text_box(ann)
-    eventually(lambda: equal(objects_on_slide(ann), len(before) + 1))
-    ids = page.locator(OBJECTS["creates"]).evaluate_all("els => els.map(e => e.dataset.id)")
-    scene.over = new_id = next(i for i in ids if i not in before)
-    page.keyboard.press("Escape")
-    over = page.locator(f'{OBJECTS["creates"]}[data-id="{new_id}"]')
-    under, top = made.locator(ann).first.bounding_box(), over.bounding_box()
-    # its middle onto the middle of the object below it
-    drag_by(
-        ann,
-        over,
-        under["x"] + under["width"] / 2 - (top["x"] + top["width"] / 2),
-        under["y"] + under["height"] / 2 - (top["y"] + top["height"] / 2),
-    )
-    eventually(lambda: equal(_overlap(made.locator(ann).first.bounding_box(), over.bounding_box()), True))
-    over.dblclick()
-    page.keyboard.type(words)
-    page.keyboard.press("Enter")
-    eventually(lambda: equal(words in over.inner_text(), True))
-    page.keyboard.press("Escape")
-
-
-def _overlap(a: dict, b: dict) -> bool:
-    across = a["x"] < b["x"] + b["width"] and b["x"] < a["x"] + a["width"]
-    return across and a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"]
-
-
-@then(parsers.re(r'"(?P<words>[^"]+)" is shown in the new text box and nowhere else$'))
-def _words_only_there(world, scene, words):
-    page = world.ann.page
-    every = page.locator(OBJECTS["creates"])
-    texts = steady(world.ann, lambda: every.evaluate_all("els => els.map(e => [e.dataset.id, e.innerText])"))
-    equal([object_id for object_id, text in texts if words in text], [scene.over])
+    show_tab(ann, opening)
 
 
 # ================================================================================================= history
@@ -363,7 +228,7 @@ def _gone_everywhere(world, scene, kind):
     close_print_preview(ann)
     equal(made.on_paper(printed) or 0, 0)
     equal([word for word in scene.worked if printed.where(word)], [])
-    _thumbnails(world, shown_slide(ann), "")
+    _thumbnails(world, shown_tab(ann), "")
 
 
 # ================================================================================================= other people
@@ -380,7 +245,7 @@ def _name_is_its_own(world, scene):
     ann = world.ann
     offered = [name for _, name in hash_list(ann)]
     equal(offered.count(scene.name), 1)  # its own entry
-    others = [name for name in offered if name != scene.name] + slide_names(ann)
+    others = [name for name in offered if name != scene.name] + tab_names(ann)
     assert scene.name not in others, f"{scene.name!r} is also the name of another thing: {others!r}"
 
 
@@ -408,7 +273,7 @@ def _download_and_open(world, scene, format, tmp_path):  # noqa: A002 - the word
 def _copy_has_it(scene, kind, name):
     made, copy = kind_of(kind), scene.copy
     back = made.from_file()
-    eventually(lambda: equal(shown_slide(copy), slide_names(copy)[0]))
+    eventually(lambda: equal(shown_tab(copy), tab_names(copy)[0]))
     eventually(lambda: equal(back.count(copy), 1))
     equal(steady(copy, lambda: back.count(copy)), 1)
     left = made.as_in_file(scene.left)
