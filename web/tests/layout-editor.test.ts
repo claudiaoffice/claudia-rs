@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canBePlaceholder, copySaid, followersSaid, nameRefused, freePurpose, markedSaid, placeholderLabel, placeholderSaid, purposeRefused, stripLabel, type LayoutInfo } from '~/lib/layout-editor'
+import { canBePlaceholder, copySaid, followersSaid, layoutsToChoose, nameRefused, freePurpose, markedSaid, placeholderLabel, placeholderSaid, purposeRefused, slidesCounted, stripLabel, type LayoutInfo } from '~/lib/layout-editor'
 
 const TWO: LayoutInfo = { id: 'l1', name: 'Two lists', purpose: 'Compare two things', origin: 'document', hidden: false, slides: 12 }
 const STYLES: any = { 'body-text': { id: 'body-text', name: 'Body text' }, 'plain-box': { id: 'plain-box', name: 'Plain box' }, 'picture-frame': { id: 'picture-frame', name: 'Picture frame' } }
@@ -60,5 +60,19 @@ describe('New layout… (E10.27)', () => {
   })
   it('says what the new layout starts as', () => {
     expect(copySaid(TWO)).toBe('Starts as a copy of “Two lists”: its placeholders and the objects on it.')
+  })
+})
+
+describe('the layout chip (E10.5, mock C)', () => {
+  const BASIC: LayoutInfo = { id: 'basic', name: 'Basic', purpose: '', origin: 'builtin', hidden: false, slides: 2 }
+  const HIDDEN: LayoutInfo = { id: 'l2', name: 'Old', purpose: '', origin: 'document', hidden: true, slides: 1 }
+  it('offers the layouts that are not hidden, in their order, and the one the slide follows even if it is hidden', () => {
+    expect(layoutsToChoose([BASIC, HIDDEN, TWO], 'basic').map((l) => l.id)).toEqual(['basic', 'l1'])
+    expect(layoutsToChoose([BASIC, HIDDEN, TWO], 'l2').map((l) => l.id)).toEqual(['basic', 'l2', 'l1'])
+  })
+  it('counts the slides that follow a layout in words', () => {
+    expect(slidesCounted(12)).toBe('12 slides')
+    expect(slidesCounted(1)).toBe('1 slide')
+    expect(slidesCounted(0)).toBe('no slide')
   })
 })

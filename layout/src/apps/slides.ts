@@ -17,12 +17,16 @@ const FRAME = { r: 160, g: 160, b: 160, a: 255 }
 
 /** An object on a slide as the server sends it: the shared body and where on its slide it sits (CSS pixels). */
 export interface SlideObject extends VisualObject {
-  anchor: { kind: 'slide'; holder: string; x: number; y: number }
+  /** `bound_to_placeholder`: the placeholder of its layout the object is the box of (E10.4); a picture there fills it */
+  anchor: { kind: 'slide'; holder: string; x: number; y: number; bound_to_placeholder?: string }
 }
 
 /** The objects of a slide drawn in the slide's own coordinates, the one in front last. */
 export function drawSlide(objects: readonly SlideObject[], context: ObjectContext): DisplayItem[] {
-  return objects.flatMap((o) => drawObject(o, { x: px(o.anchor.x), y: px(o.anchor.y), w: px(o.w), h: px(o.h) }, context) ?? [])
+  return objects.flatMap((o) => {
+    const fill = o.kind === 'image' && !!o.ref && !!o.anchor.bound_to_placeholder // a picture box's picture (E10.27)
+    return drawObject(fill ? { ...o, fill } : o, { x: px(o.anchor.x), y: px(o.anchor.y), w: px(o.w), h: px(o.h) }, context) ?? []
+  })
 }
 
 /** A slide fitted into `r`, centred, keeping its 16:9: the scale in millionths (so the transform is exact) and where it

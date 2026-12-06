@@ -16,6 +16,10 @@ export interface LayoutInfo {
   hidden: boolean
   /** How many slides follow it. */
   slides: number
+  /** A provisional layout a change on a slide made, which nobody has named yet (E10.5). */
+  to_name?: boolean
+  /** The layout a provisional one was copied from; `''` or absent for none. */
+  parent?: string
 }
 
 /** The kinds of placeholder the panel offers (Chart and Table come when those objects exist on slides). */
@@ -103,3 +107,10 @@ export function nameRefused(name: string, layouts: readonly LayoutInfo[]): strin
 
 /** What New layout… says it starts from. */
 export const copySaid = (layout: LayoutInfo): string => t('Starts as a copy of “{name}”: its placeholders and the objects on it.', { name: layout.name })
+
+/** The layouts the layout chip offers a slide (E10.5, mock C): those not hidden, in their order, and the one the slide
+ *  follows even if it is hidden, so that the chip can say what it is. */
+export const layoutsToChoose = (layouts: readonly LayoutInfo[], current: string): LayoutInfo[] => layouts.filter((l) => !l.hidden || l.id === current)
+
+/** How many slides follow a layout, in words, as the chip lists it. */
+export const slidesCounted = (n: number): string => (n === 0 ? t('no slide') : n === 1 ? t('1 slide') : t('{n} slides', { n }))

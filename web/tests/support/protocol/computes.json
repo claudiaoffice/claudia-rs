@@ -137,7 +137,7 @@
     "set_heading_level": {"write": true, "params": [{"name": "style", "type": "str", "required": true}, {"name": "level", "type": "any", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "set_language": {"write": true, "params": [{"name": "language", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "set_locale": {"write": false, "params": [{"name": "locale", "type": "str", "required": true}]},
-    "set_object_style": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "style", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "set_object_style": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "style", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}, {"name": "slide", "type": "str", "required": false}]},
     "set_paragraph_style": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "style", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_print_page": {"write": true, "params": [{"name": "page", "type": "dict", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_random_seed": {"write": true, "params": [{"name": "seed", "type": "int", "required": true}, {"name": "base", "type": "revision", "required": false}]},

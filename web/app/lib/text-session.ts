@@ -35,7 +35,7 @@ import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
 import { translate as t } from './i18n'
-import { levelStyle, sectionsOf, type Section } from './sections'
+import { levelStyle, sectionOf, sectionsOf, type Section } from './sections'
 
 
 export interface ProposalInfo {
@@ -906,6 +906,19 @@ export class TextSession extends BaseSession<TextState> {
     return sectionsOf(this.state.paragraphs, (style) => headingLevel(styles, style))
   }
 
+  /** The colleagues writing in each section, by its heading (D1983): those whose zone is held, not those who only look. */
+  sectionWriters(): Map<string, string[]> {
+    const sections = this.sections()
+    const found = new Map<string, string[]>()
+    for (const [user, paragraph] of this.writing()) {
+      const heading = sectionOf(sections, this.state.paragraphs, paragraph)
+      if (heading === null) continue
+      const users = found.get(heading) ?? []
+      if (!users.includes(user)) found.set(heading, [...users, user])
+    }
+    return found
+  }
+
   /** Put the section of `heading` right before the heading `before`, or at the end of the text with `null`: one step,
    * for everybody (D1980). Somebody writing at that place refuses it (D1981), and the person is told who. */
   async moveSection(heading: string, before: string | null): Promise<boolean> {
@@ -944,12 +957,15 @@ export class TextSession extends BaseSession<TextState> {
   /** Who holds the place a section dropped before `before` would land at: the start of that heading, or the end of the
    * text. */
   private writerAt(before: string | null): string | null {
-    const paragraphs = this.state.paragraphs
-    const at = before ?? paragraphs.at(-1)?.id
-    for (const [user, hold] of Object.entries(this.state.presence)) {
-      if (hold.locked && hold.regions.some((r) => r.kind === 'text' && r.paragraph === at)) return user
-    }
-    return null
+    const at = before ?? this.state.paragraphs.at(-1)?.id
+    return this.writing().find(([, paragraph]) => paragraph === at)?.[0] ?? null
+  }
+
+  /** Each colleague writing now with a paragraph their held zone is in. */
+  private writing(): [user: string, paragraph: string][] {
+    return Object.entries(this.state.presence).flatMap(([user, hold]) =>
+      hold.locked ? hold.regions.flatMap((r) => (r.kind === 'text' ? [[user, r.paragraph] as [string, string]] : [])) : [],
+    )
   }
 
   /** Lay the text out on another page (D904): one step in the history, for everybody. */
