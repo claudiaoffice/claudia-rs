@@ -26,6 +26,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'edit.copy': { chord: { key: 'c', code: 'KeyC', ctrl: true }, owner: 'view' },
   'edit.cut': { chord: { key: 'x', code: 'KeyX', ctrl: true }, owner: 'view' },
   'edit.delete': { chord: { key: 'Delete' }, owner: 'view' },
+  'edit.delete-slide': { chord: { key: '8', code: 'Digit8', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'edit.edit-text': { chord: { key: 'Enter' }, owner: 'view' },
   'edit.go-to-target': { chord: { key: 'Enter', ctrl: true, alt: true }, owner: 'page' },
   'edit.image': { chord: { key: 'i', code: 'KeyI', ctrl: true, alt: true }, owner: 'page' },
