@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { BaseSession } from '~/lib/base-session'
-import { EVENT_NAMES, isEventName, type EventName, type LinkLike } from '~/lib/protocol'
+import type { ChatMessage, CheckpointInfo, Step } from '~/lib/base-session'
+import { EVENT_NAMES, isEventName, type BranchInfo, type EventName, type LinkLike, type Result } from '~/lib/protocol'
 
 /** Requests a session makes for itself, on the link. */
 export function linkRequests(link: LinkLike) {
@@ -94,6 +95,18 @@ export function events(name: EventName) {
       return 2
   }
 }
+
+/** `true` when `A` and `B` name the same fields: a field the server adds or drops shows on the web client's side. */
+type SameFields<A, B> = [Exclude<keyof A, keyof B>, Exclude<keyof B, keyof A>] extends [never, never] ? true : false
+
+/** The web client's own types of what the server answers have the fields the server declares, no more and no fewer.
+ *  (`Step` and `ChatMessage` keep their own fields, which say more; a `Step` is also built from a `command` event.) */
+export const answersAsDeclared: [
+  SameFields<Step, Result<'log'>[number]>,
+  SameFields<ChatMessage, Result<'chat_log'>[number]>,
+  SameFields<CheckpointInfo, Result<'checkpoints'>[number]>,
+  SameFields<BranchInfo, Result<'branches'>[number]>,
+] = [true, true, true, true]
 
 describe('the protocol the web client speaks (E3.2)', () => {
   it('[must not break: E3.2] knows the events every app sends, from the server\'s own description', () => {

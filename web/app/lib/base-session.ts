@@ -9,7 +9,7 @@ import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
 import { PROTOCOL } from './protocol.generated'
-import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
+import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Result, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords, previewWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
@@ -31,7 +31,7 @@ import { describeParams } from './descriptions'
 import type { ColourRole, ObjectBody, ObjectsEvent, PaletteEvent, VisualObject } from './objects'
 import type { CssCheck, CssEdit } from './style-css'
 export const LOG_LIMIT = 500
-const FINAL_CLOSES = new Set([4400, 4401, 4403, 4404, 4408, 1013])
+const FINAL_CLOSES = new Set([4400, 4401, 4403, 4404, 4408, 4426, 1013])
 
 /** One thing an export could not put into the file, as a code for the interface to put into words (E12.6). */
 export interface ExportLoss {
@@ -105,13 +105,10 @@ export interface ChatMessage {
   /** Who answered, for a message of the ai (E7.11). */
   via?: Via
 }
-export interface CheckpointInfo {
-  number: number
-  label: string
-  author: string | null
-  marks: string
-  time?: string
-}
+/** A saved checkpoint, as `checkpoints` declares it (D1960): the revision it `marks`, and the `entry` of its label in
+ *  the log with its `time`, which one heard of in a `checkpoint` event does not have. */
+type DeclaredCheckpoint = Result<'checkpoints'>[number]
+export type CheckpointInfo = Omit<DeclaredCheckpoint, 'entry' | 'time'> & Partial<Pick<DeclaredCheckpoint, 'entry' | 'time'>>
 export interface Notice {
   id: number
   kind: 'info' | 'warning' | 'error'
@@ -175,6 +172,12 @@ export const POINT_MS = 3000
 export interface WayBack {
   holder: string | null
   anchor: string | null
+}
+
+/** What the person is told when the server does not let the page in: the server's own words, except for a protocol
+ *  version it does not speak, where what helps is to reload the page (D1961). */
+function refusalMessage(error: ProtocolError): string {
+  return error.code === 'unsupported_protocol' ? closeMessage(4426) : error.message
 }
 
 /** The step a `command` event tells of, or `null` where it tells the revision alone: a viewer is told no more
@@ -383,6 +386,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   private tasks = new Set<Promise<unknown>>()
   private noticeCount = 0
   private closing = false
+  /** The person was told that this page and its server speak different protocol versions (D1961). */
+  private mismatchTold = false
   private retryDelays: number[]
   private storage: ModeStorage
 
@@ -438,7 +443,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
         return
       }
       this.state.status = 'closed'
-      this.state.error = error instanceof ProtocolError ? error.message : closeMessage(0)
+      this.state.error = error instanceof ProtocolError ? refusalMessage(error) : closeMessage(0)
       throw error
     }
   }
@@ -486,7 +491,10 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     if (w.returned) this.notice(this.returnedText(w.returned))
     if (w.locale && w.locale !== languageNow()) void this.tellLanguage(languageNow()) // chosen since this link began
     // (a page kept across an update of its server; most requests still work, so it is told, not stopped: D1961)
-    if (typeof w.protocol === 'number' && w.protocol !== PROTOCOL) this.notice(t('This page does not match its server. Reload it to keep working.'), 'warning')
+    if (typeof w.protocol === 'number' && w.protocol !== PROTOCOL && !this.mismatchTold) {
+      this.mismatchTold = true // once, not again with every reconnect
+      this.notice(t('This page does not match its server. Reload it to keep working.'), 'warning')
+    }
     this.onWelcome()
   }
 
@@ -549,7 +557,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
       } catch (error) {
         if (error instanceof ProtocolError && error.code !== 'closed' && error.code !== 'sealed') {
           this.state.status = 'closed'
-          this.state.error = error.message
+          this.state.error = refusalMessage(error)
           return
         }
       }

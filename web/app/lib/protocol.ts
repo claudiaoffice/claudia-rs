@@ -68,12 +68,7 @@ export interface Welcome {
 }
 
 /** One branch of a document's history, as `branches` and a `Welcome` carry it. */
-export interface BranchInfo {
-  name: string
-  head: string | null
-  active: boolean
-  forked_from: string | null
-}
+export type BranchInfo = Result<'branches'>[number]
 
 /** A proposal to restore a checkpoint or switch the branch, open and waiting for answers (E3.7). */
 export interface RestoreProposal {
