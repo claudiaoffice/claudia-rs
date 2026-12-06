@@ -589,6 +589,24 @@ export class Session extends BaseSession<State> implements SlideHost {
     return found
   }
 
+  /** Whether the person has been told that a load failed, since the last one that worked: scrolling loads again, and
+   * one notice for a run of failures is enough. */
+  private loadFailureTold = false
+
+  /** Load what the grid shows of `sheet` (its cells in this window, its row and column sizes, its styles). A failure
+   * is told to the person once, not dropped: the cells would stay blank with nothing to say why (E11.6). While the
+   * connection is not open the window already says so, and nothing more is said. */
+  async loadView(sheet: string, row0: number, row1: number, col0: number, col1: number): Promise<void> {
+    const loads = await Promise.allSettled([this.ensure(sheet, row0, row1, col0, col1), this.ensureSizes(sheet), this.ensureCellStyles(sheet)])
+    if (loads.every((load) => load.status === 'fulfilled')) {
+      this.loadFailureTold = false
+      return
+    }
+    if (this.loadFailureTold || this.state.status !== 'open') return
+    this.loadFailureTold = true
+    this.notice(t('Part of the sheet could not be loaded. Scroll to try again.'), 'warning')
+  }
+
   /** Load the parts of the sheet that cover this window, unless they are here already. */
   async ensure(sheet: string, row0: number, row1: number, col0: number, col1: number): Promise<void> {
     const jobs: Promise<void>[] = []

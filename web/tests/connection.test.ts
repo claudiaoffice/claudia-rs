@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { canManageNow, friendlyLabel, indicatorLabel, manageUrl, resolveOrigin, statusWord } from '~/lib/connection'
 import type { Bookmark } from '~/lib/server-bookmarks'
@@ -44,6 +45,14 @@ describe('indicatorLabel', () => {
   })
   it('says offline once closed', () => {
     expect(indicatorLabel("tobi's server", 'closed')).toContain('offline')
+  })
+  // E11.6 (debt review 2026-12-06, Q3): the state used to go into the sentence as an English word, so a German screen
+  // reader heard "Verbindung zu …: healthy". Each state is now a whole sentence of its own, translated as one.
+  it.each(['open', 'reconnecting', 'connecting', 'closed', 'idle'] as const)('is one whole sentence the German catalogue translates (%s)', (status) => {
+    const german = JSON.parse(readFileSync(new URL('../public/i18n/de.json', import.meta.url), 'utf8')) as Record<string, string>
+    const msgid = indicatorLabel('{label}', status) // the label put back as its own placeholder gives the msgid
+    expect(german[msgid], msgid).toBeTruthy()
+    expect(german[msgid]).not.toMatch(/healthy|reconnecting|offline/)
   })
 })
 

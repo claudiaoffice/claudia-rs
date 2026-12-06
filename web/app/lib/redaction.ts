@@ -7,9 +7,6 @@ import type { Region } from './protocol'
 
 type Translate = (msgid: string, vars?: Record<string, string | number>) => string
 
-/** The character a redacted character becomes (D720): one per character, so that every later place still holds. */
-export const FILLER = '█'
-
 /** The kind of the history's record of a redaction. */
 export const REDACTION_KIND = 'core.Redaction'
 

@@ -486,7 +486,7 @@ footer {
   border-top: 1px solid var(--line);
 }
 :focus-visible {
-  outline: 2px solid var(--focus, var(--iris, #5b4bc4));
+  outline: 2px solid var(--iris);
   outline-offset: 1px;
 }
 </style>

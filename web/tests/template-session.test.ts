@@ -1,77 +1,18 @@
 // What a presentation's session does about templates (E10.4, E10.22, D1539, D1540): Change theme, Change template and
 // the count of what the latter would do, and Save as template.
 import { describe, expect, it } from 'vitest'
-import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import { ProtocolError } from '~/lib/protocol'
 import { SlideSession } from '~/lib/slide-session'
-
-const WELCOME: Welcome = {
-  user: 'ann',
-  role: 'owner',
-  doc: 'talk',
-  app: 'creates',
-  branch: 'main',
-  revision: 'main:0',
-  id: 1,
-  color: '#e6194b',
-  people: [],
-  presence: [],
-  checkpoints: [],
-  limits: { max_text: 32767 },
-  branches: [{ name: 'main', head: 'main:0', active: true, forked_from: null }],
-  proposal: null,
-  returned: null,
-}
-
-class FakeLink implements LinkLike {
-  calls: { method: string; params: any }[] = []
-  handlers: Record<string, (params: any) => any> = {}
-  events: EventHandler[] = []
-  closers: CloseHandler[] = []
-  async connect() {
-    return WELCOME
-  }
-  async request(method: string, params: any = {}) {
-    this.calls.push({ method, params })
-    const handler = this.handlers[method]
-    if (!handler) throw new ProtocolError('unknown_method', method)
-    return handler(params)
-  }
-  onEvent(h: EventHandler) {
-    this.events.push(h)
-  }
-  onClose(h: CloseHandler) {
-    this.closers.push(h)
-  }
-  close() {}
-  sent(method: string) {
-    return this.calls.filter((c) => c.method === method).map((c) => c.params)
-  }
-}
+import { FakeServer } from './support/fake-server'
 
 const STYLE = { id: 'body-text', name: 'Body text', purpose: '', based_on: null, to_name: false, kind: 'paragraph', css: {}, computed: {}, resolved: { color: '#1f1a33' } }
 const PREVIEW = { styles_changed: 9, styles_added: 0, styles_kept: 2, colours_changed: 1, colours_added: 0, layouts_matched: 5, layouts_added: 1, layouts_kept: 1, slides_reframed: 11, slides_unchanged: 6 }
 const SAVED = { format: 'claudia-template', filename: 'talk.claudia-export.zip', content_type: 'application/zip', data: 'UEs=', parts: ['content'] }
 
+// E11.6 (debt review 2026-12-06, Q7): this used a link of its own, which no protocol description held to account: a
+// renamed method or parameter would have passed here. It uses the shared fake server now, which refuses both.
 async function opened(extra: Record<string, (params: any) => any> = {}, role = 'owner') {
-  const link = new FakeLink()
-  link.handlers = {
-    slides: () => [{ id: 's1', objects: 0 }],
-    slide: ({ slide }) => ({ revision: 'main:0', slide, objects: [] }),
-    shapes: () => ({ library: [], document: [] }),
-    images: () => [],
-    styles: () => [STYLE],
-    style_model: () => ({}),
-    palette: () => ({ type: 'palette', roles: [], readings: [] }),
-    log: () => [],
-    chat_log: () => [],
-    checkpoints: () => [],
-    audit_log: () => [],
-    history: () => ({ can_undo: false, can_redo: false, undo_label: '', redo_label: '' }),
-    branches: () => [{ name: 'main', head: 'main:0', active: true, forked_from: null }],
-    restore_policy: () => ({ policy: 'consensus' }),
-    presence: () => ({}),
-    ...extra,
-  }
+  const link = new FakeServer('creates', { welcome: { doc: 'talk', revision: 'main:0' }, handlers: { styles: () => [STYLE], ...extra } })
   const session = new SlideSession(() => link, { retryDelays: [1] })
   await session.open()
   session.state.me.role = role

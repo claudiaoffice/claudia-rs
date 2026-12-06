@@ -488,19 +488,24 @@ describe('files through the shell (D501, D502)', () => {
     expect(got).toHaveLength(1)
   })
 
-  it('drops an offered file that is too large or arrives short, without throwing', () => {
+  // E11.6 (debt review 2026-12-06, Q5): both used to end in a console warning only, so the person who dropped the file
+  // saw nothing happen. Whoever takes dropped files is now told which one failed, and why.
+  it('drops an offered file that is too large or arrives short, and says which and why', () => {
     const { bridge, say } = welcomed()
     const got: File[] = []
+    const failed: [string, string][] = []
     bridge.onFileOffered((file) => got.push(file))
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    bridge.onFileOfferFailed((name, why) => failed.push([name, why]))
     say({ type: 'offer_file', request: 'drop-1', name: 'huge.ods', size: 200 * 1024 * 1024 })
     say({ type: 'file_done', request: 'drop-1', chunks: 0 })
     say({ type: 'offer_file', request: 'drop-2', name: 'short.ods', size: 4 })
     say({ type: 'file_chunk', request: 'drop-2', index: 0, data: b64('ab') })
     say({ type: 'file_done', request: 'drop-2', chunks: 1 })
     expect(got).toEqual([])
-    expect(warn).toHaveBeenCalledTimes(2)
-    warn.mockRestore()
+    expect(failed).toEqual([
+      ['huge.ods', 'too-large'],
+      ['short.ods', 'incomplete'],
+    ])
   })
 
   it('ignores answers to a request it did not make', () => {

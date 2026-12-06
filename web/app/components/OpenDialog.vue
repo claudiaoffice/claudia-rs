@@ -351,6 +351,9 @@ function attachShell() {
   bridge.onAction(onShellAction)
   // A file dropped on the window that the web view keeps from the page comes from the shell instead (D505: WebKitGTK).
   bridge.onFileOffered((file) => void takeFile(file))
+  bridge.onFileOfferFailed((name, why) => {
+    refusal.value = why === 'too-large' ? t('{name} is too large to be dropped here.', { name }) : t('{name} did not arrive whole. Drop it again.', { name })
+  })
   bridge.onConnectFailed((_code, message) => {
     connectPending.value = false
     connectError.value = message

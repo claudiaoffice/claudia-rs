@@ -3,6 +3,7 @@
 // get to it. A place in a workbook is a cell, `{ sheet, row, col }`, or the words of an object on a slide,
 // `{ slide, object, source }` (CODE-18, UX-72): only this file reads it. Everything else — the builder, the sentence,
 // the lists — is shared (`lib/search.ts`, `SearchPanel.vue`).
+import { columnName } from './cells'
 import { bounds, type Sel } from './selection'
 import type { Session, SearchScope } from './session'
 import type { Change, Kinds, SearchHost, SearchMatch, SearchPlace, SearchSwitch, Skipped } from './search'
@@ -99,13 +100,7 @@ export function sheetSearchHost(from: {
 
 /** The cell with its sheet, as a formula would name it: `Costs!B2`. */
 export function whereLabel(cell: CellPlace, sheetName: (id: string) => string): string {
-  return `${sheetName(cell.sheet)}!${columnLetters(cell.col)}${cell.row + 1}`
-}
-
-function columnLetters(col: number): string {
-  let name = ''
-  for (let n = col; n >= 0; n = Math.floor(n / 26) - 1) name = String.fromCharCode(65 + (n % 26)) + name
-  return name
+  return `${sheetName(cell.sheet)}!${columnName(cell.col)}${cell.row + 1}`
 }
 
 // --------------------------------------------------------------------------------------------------- on the sheet
