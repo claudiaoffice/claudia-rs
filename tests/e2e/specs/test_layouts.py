@@ -11,6 +11,7 @@ with the next slices of E10.5.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from conftest import Person, World, eventually
@@ -20,6 +21,26 @@ from pytest_bdd import given, scenarios, then, when
 scenarios("../../../claudiaoffice-log/specs/creates/layouts.feature")
 
 CHIP = "[data-testid=layout-picker]"
+#: axe-core, as the web's own accessibility check loads it (``web/e2e/grid-a11y.cjs``).
+AXE = Path(__file__).resolve().parents[3] / "web" / "node_modules" / "axe-core" / "axe.min.js"
+
+
+def axe_violations(person: Person, selector: str) -> list[str]:
+    """What axe-core finds wrong under ``selector`` on the page (BITV, WCAG 2.1 AA): one line per rule and element."""
+    page = person.page
+    if not page.evaluate("typeof window.axe === 'object'"):  # evaluated, not a script tag: the page's CSP allows none
+        page.evaluate("(source) => { (0, eval)(source) }", AXE.read_text(encoding="utf-8"))
+    assert page.evaluate("window.axe?.version"), "axe-core did not load"
+    found = page.evaluate(
+        """async (selector) => {
+          const result = await window.axe.run(selector, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] })
+          return result.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')}`))
+        }""",
+        selector,
+    )
+    return list(found)
+
+
 #: Where the free text box of a scenario lies, in slide units: (x, y, w, h), apart from every placeholder.
 FREE = (1200, 820, 300, 60)
 
@@ -483,9 +504,11 @@ def _offer_by_keyboard(lab: Lab) -> None:
     for i in range(buttons.count()):
         buttons.nth(i).focus()
         _same(page.evaluate("document.activeElement?.closest('[data-testid=layout-offer]') !== null"), True)
+    _same(axe_violations(lab.ann, OFFER), [])
     buttons.first.focus()
     page.keyboard.press("Enter")  # Update layout · 3 slides instead: the preview opens
     eventually(lambda: _same(page.locator(PREVIEW).count(), 1))
+    _same(axe_violations(lab.ann, ".modal"), [])
 
 
 @then('the preview has "Show as list", which says for each slide what changes in words')
@@ -493,6 +516,7 @@ def _preview_as_list(lab: Lab) -> None:
     page = lab.ann.page
     page.click("[data-testid=preview-as-list]")
     items = page.locator("[data-testid=preview-list] li").all_inner_texts()
+    _same(axe_violations(lab.ann, ".modal"), [])
     _same(len(items), 3)
     assert any("1 box moves or changes" in item for item in items), items
     assert any("the slide you changed" in item for item in items), items
@@ -645,6 +669,16 @@ def _no_longer_listed(lab: Lab, name: str) -> None:
     options = page.locator("[role=listbox] [data-layout]")
     eventually(lambda: _same(options.count() > 0, True))
     assert not any(name in text for text in options.all_inner_texts()), options.all_inner_texts()
+    _same(axe_violations(lab.ann, CHIP), [])
+    _same(axe_violations(lab.ann, "[role=listbox]"), [])  # the list the chip opens
+    options.first.focus()  # the arrows walk the list (a listbox, BITV 4.1.2)
+    page.keyboard.press("End")
+    _same(page.evaluate("document.activeElement?.dataset.layout"), options.last.get_attribute("data-layout"))
+    page.keyboard.press("ArrowUp")
+    _same(
+        page.evaluate("document.activeElement?.dataset.layout"),
+        options.nth(options.count() - 2).get_attribute("data-layout"),
+    )
     page.keyboard.press("Escape")
 
 

@@ -33,8 +33,23 @@ async function open() {
   if (off.value) return
   if (!at.value) toggle()
   await nextTick()
-  const chosen = list.value?.querySelector<HTMLElement>('[aria-selected="true"] button') ?? list.value?.querySelector<HTMLElement>('button')
+  const chosen = list.value?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.value?.querySelector<HTMLElement>('[role=option]')
   chosen?.focus()
+}
+
+/** The keys of the list (a listbox, BITV 4.1.2): the arrows, Home and End move between the layouts, Enter and Space
+ *  choose the one focused. Each layout is an option itself, with nothing to press inside it. */
+function onListKey(event: KeyboardEvent, id: string) {
+  const options = [...(list.value?.querySelectorAll<HTMLElement>('[role=option]') ?? [])]
+  const at = options.indexOf(event.currentTarget as HTMLElement)
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: options.length - 1 }[event.key]
+  if (to !== undefined) {
+    event.preventDefault()
+    options[Math.max(0, Math.min(options.length - 1, to))]?.focus()
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    void choose(id)
+  }
 }
 defineExpose({ open })
 
@@ -70,15 +85,23 @@ function edit() {
     </button>
     <Popover v-if="at" :x="at.x" :y="at.y" :width="300" :anchor="button" :label="t('Layouts')" @close="at = null">
       <ul ref="list" class="list" role="listbox" :aria-label="t('Layouts')">
-        <li v-for="l in offered" :key="l.id" role="option" :aria-selected="l.id === currentId">
-          <button type="button" :data-layout="l.id" @click="choose(l.id)">
-            <span class="tick" aria-hidden="true">{{ l.id === currentId ? '✓' : '' }}</span>
-            <span class="what">
-              <span class="label">{{ l.name }}</span>
-              <span v-if="l.purpose" class="purpose">{{ l.purpose }}</span>
-            </span>
-            <span class="count mono">{{ slidesCounted(l.slides) }}</span>
-          </button>
+        <li
+          v-for="(l, i) in offered"
+          :key="l.id"
+          role="option"
+          class="option"
+          :aria-selected="l.id === currentId"
+          :tabindex="l.id === currentId || (!currentId && i === 0) ? 0 : -1"
+          :data-layout="l.id"
+          @click="choose(l.id)"
+          @keydown="onListKey($event, l.id)"
+        >
+          <span class="tick" aria-hidden="true">{{ l.id === currentId ? '✓' : '' }}</span>
+          <span class="what">
+            <span class="label">{{ l.name }}</span>
+            <span v-if="l.purpose" class="purpose">{{ l.purpose }}</span>
+          </span>
+          <span class="count mono">{{ slidesCounted(l.slides) }}</span>
         </li>
       </ul>
       <button type="button" class="edit" data-testid="layout-picker-edit" @click="edit">
@@ -138,7 +161,10 @@ function edit() {
   max-height: 320px;
   overflow-y: auto;
 }
-.list button,
+.option {
+  cursor: pointer;
+}
+.option,
 .edit {
   display: flex;
   align-items: center;
@@ -151,7 +177,8 @@ function edit() {
   text-align: left;
   font-size: 13.5px;
 }
-.list button:hover,
+.option:hover,
+.option:focus-visible,
 .edit:hover {
   background: var(--mist);
   color: var(--ink); /* `--mist` stays light in dark mode */
