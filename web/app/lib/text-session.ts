@@ -29,7 +29,7 @@ import { NEW_OBJECT_CAP, type ImageAsset } from './images'
 import { TEXT_LAYER, othersOn, stackOrder, type Other, type ParagraphAnchor, type PaletteEvent, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import { NEW_OBJECT_WRAP, nextWrap, wrapOf, wrapParams, type Wrap } from './wrap'
 import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/layout'
-import { ProtocolError, type LinkLike, type Region, type WireData } from './protocol'
+import { ProtocolError, type EventName, type LinkLike, type Region, type WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
 import { FIELD_CHAR, fieldIndex, plain, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
 import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
@@ -378,39 +378,35 @@ export class TextSession extends BaseSession<TextState> {
     else if (words) shown.entries.push([row, col, { text: words, style: '' }] as TableEntry)
   }
 
-  /** One of the server's table methods for table `table`: false when it was refused or the person may not. */
-  private async changeTable(method: string, table: string, params: Record<string, unknown> = {}): Promise<boolean> {
-    return this.write(method, { table, ...params }).then((done) => done !== false)
-  }
   /** `place` is `{ after: id }` or `{ before: id }`. */
   insertRows(table: string, place: { after: string } | { before: string }, count = 1): Promise<boolean> {
-    return this.changeTable('insert_rows', table, { count, ...place })
+    return this.changed('insert_rows', { table, count, ...place })
   }
   deleteRows(table: string, ids: string[]): Promise<boolean> {
-    return this.changeTable('delete_rows', table, { ids })
+    return this.changed('delete_rows', { table, ids })
   }
   insertColumns(table: string, place: { after: string } | { before: string }, count = 1): Promise<boolean> {
-    return this.changeTable('insert_columns', table, { count, ...place })
+    return this.changed('insert_columns', { table, count, ...place })
   }
   deleteColumns(table: string, ids: string[]): Promise<boolean> {
-    return this.changeTable('delete_columns', table, { ids })
+    return this.changed('delete_columns', { table, ids })
   }
   sortRows(table: string, column: string, descending = false): Promise<boolean> {
-    return this.changeTable('sort_rows', table, { column, descending })
+    return this.changed('sort_rows', { table, column, descending })
   }
   /** `options` has any of `header_rows`, `banded`, `look`, `placement`, `width` (the server's `set_table_options`). */
   setTableOptions(table: string, options: Record<string, unknown>): Promise<boolean> {
-    return this.changeTable('set_table_options', table, { options })
+    return this.changed('set_table_options', { table, options })
   }
   /** `changes` has any of `kind`, `total`, `width` (the server's `set_column`). */
   setColumn(table: string, column: string, changes: Record<string, unknown>): Promise<boolean> {
-    return this.changeTable('set_column', table, { column, changes })
+    return this.changed('set_column', { table, column, changes })
   }
   mergeCells(table: string, row: string, col: string, rows: number, cols: number): Promise<boolean> {
-    return this.changeTable('merge_cells', table, { row, col, rows, cols })
+    return this.changed('merge_cells', { table, row, col, rows, cols })
   }
   splitCell(table: string, row: string, col: string): Promise<boolean> {
-    return this.changeTable('split_cell', table, { row, col })
+    return this.changed('split_cell', { table, row, col })
   }
   /** Take a table away with the object that shows it; undo brings it back. */
   async removeTable(table: string): Promise<boolean> {
@@ -526,7 +522,7 @@ export class TextSession extends BaseSession<TextState> {
 
   /** "Dismiss here" (D1842): the gloss stays away until its words change or she takes the glasses off. */
   async dismissGloss(gloss: GlossView): Promise<boolean> {
-    return this.asked('gloss_dismiss', dismissalOf(gloss) as unknown as Record<string, unknown>)
+    return this.asked('gloss_dismiss', dismissalOf(gloss))
   }
 
   // ------------------------------------------------------------------------------ events
@@ -536,7 +532,7 @@ export class TextSession extends BaseSession<TextState> {
     if (s.selectedObject && !s.objects[s.selectedObject]) this.track(this.selectObject(null))
   }
 
-  protected onAppEvent(name: string, data: WireData): boolean {
+  protected onAppEvent(name: EventName, data: WireData): boolean {
     const s = this.state
     switch (name) {
       case 'text':
@@ -1233,11 +1229,8 @@ export class TextSession extends BaseSession<TextState> {
   /** The way out of a list from an item with nothing in it: one level out, at the first level out of the list. */
   private leaveList(paragraph: Paragraph): Promise<boolean> {
     const item = paragraph.item!
-    return item.level > 0 ? this.attemptOk('indent_item', { paragraphs: [paragraph.id], by: -1 }) : this.attemptOk('make_list', { paragraphs: [paragraph.id], scheme: null })
-  }
-
-  private async attemptOk(method: string, params: Record<string, unknown>): Promise<boolean> {
-    return this.asked(method, { ...params, base: this.state.revision })
+    const base = this.state.revision
+    return item.level > 0 ? this.asked('indent_item', { paragraphs: [paragraph.id], by: -1, base }) : this.asked('make_list', { paragraphs: [paragraph.id], scheme: null, base })
   }
 
   /** The style of the paragraph the caret is in. */
