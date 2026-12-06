@@ -2,7 +2,7 @@
 // views themselves draw the past from the same read requests they always make, answered "as of" a step
 // (`BaseSession.replayAt`); this module is only the logic of the playhead, so it is tested without a window.
 import type { ChatMessage, Step } from './base-session'
-import { ProtocolError, type Call, type CloseHandler, type EventHandler, type LinkLike, type Region, type WireData } from './protocol'
+import { ProtocolError, type Call, type CloseHandler, type DeclaredMethod, type ParamsOf, type Result, type UntypedCall, type EventHandler, type LinkLike, type Region } from './protocol'
 
 /** Which rows the history shows, and so which the wheel visits: the changes, the conversation, or both. */
 export type Filter = 'all' | 'chat' | 'steps'
@@ -192,10 +192,13 @@ abstract class LookingLink implements LinkLike {
   connect() {
     return this.inner.connect()
   }
-  async request<T = WireData>(...call: Call): Promise<T> {
+  request<M extends DeclaredMethod>(method: M, ...params: ParamsOf<M>): Promise<Result<M>>
+  request<T>(...call: UntypedCall): Promise<T>
+  request(...call: Call): Promise<unknown>
+  async request(...call: Call): Promise<unknown> {
     const [method, params = {}] = call
-    if (LIVE_REQUESTS.has(method)) return this.inner.request<T>(...call)
-    if (VIEW_READS.has(method)) return this.inner.request<T>(...this.looked(method, params))
+    if (LIVE_REQUESTS.has(method)) return this.inner.request(...call)
+    if (VIEW_READS.has(method)) return this.inner.request(...this.looked(method, params))
     throw new ProtocolError('forbidden', method)
   }
   onEvent(handler: EventHandler) {

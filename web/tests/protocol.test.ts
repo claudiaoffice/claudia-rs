@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Link, ProtocolError, closeMessage, socketUrl, type SocketLike } from '~/lib/protocol'
+import { PROTOCOL } from '~/lib/protocol.generated'
 
 class FakeSocket implements SocketLike {
   sent: any[] = []
@@ -31,11 +32,18 @@ function link(create = false) {
 const WELCOME = { user: 'ann', role: 'owner', doc: 'plan', people: [] }
 
 describe('Link', () => {
+  it('says in its hello which version of the protocol it speaks, so a server can refuse one it does not (D1961)', () => {
+    const { l, socket } = link(true)
+    l.connect().catch(() => {})
+    socket.open()
+    expect(socket.sent[0].params.protocol).toBe(PROTOCOL)
+  })
+
   it('says hello first and resolves with the welcome data', async () => {
     const { l, socket } = link(true)
     const welcome = l.connect()
     socket.open()
-    expect(socket.sent[0]).toEqual({ id: 1, method: 'hello', params: { user: 'ann', password: 'pw', create: true } })
+    expect(socket.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: PROTOCOL, user: 'ann', password: 'pw', create: true } })
     socket.push({ id: 1, ok: true, result: WELCOME })
     expect(await welcome).toEqual(WELCOME)
   })
@@ -51,14 +59,14 @@ describe('Link', () => {
     expect(make({ upload: 'tok', description: 'Q3 **budget**', tags: ['finance'] })).toEqual({
       id: 1,
       method: 'hello',
-      params: { user: 'ann', password: 'pw', create: true, upload: 'tok', keep_original: true, description: 'Q3 **budget**', tags: ['finance'] },
+      params: { protocol: PROTOCOL, user: 'ann', password: 'pw', create: true, upload: 'tok', keep_original: true, description: 'Q3 **budget**', tags: ['finance'] },
     })
     expect(make({ upload: 'tok', description: '', tags: [] })).toEqual({
       id: 1,
       method: 'hello',
-      params: { user: 'ann', password: 'pw', create: true, upload: 'tok', keep_original: true },
+      params: { protocol: PROTOCOL, user: 'ann', password: 'pw', create: true, upload: 'tok', keep_original: true },
     })
-    expect(make({ description: 'no upload, no details', tags: ['x'] })).toEqual({ id: 1, method: 'hello', params: { user: 'ann', password: 'pw', create: true } })
+    expect(make({ description: 'no upload, no details', tags: ['x'] })).toEqual({ id: 1, method: 'hello', params: { protocol: PROTOCOL, user: 'ann', password: 'pw', create: true } })
   })
 
   it('comes in with a recovery key and a new password instead of creating or logging in', async () => {
@@ -76,7 +84,7 @@ describe('Link', () => {
     expect(socket.sent[0]).toEqual({
       id: 1,
       method: 'hello',
-      params: { user: 'ben', password: 'Fresh-Start-42', recovery_key: 'ABCD-EFGH' },
+      params: { protocol: PROTOCOL, user: 'ben', password: 'Fresh-Start-42', recovery_key: 'ABCD-EFGH' },
     })
     socket.push({ id: 1, ok: true, result: WELCOME })
     await welcome
@@ -199,6 +207,7 @@ describe('addresses and messages', () => {
     expect(closeMessage(1006)).toMatch(/lost/)
     expect(closeMessage(4429)).toMatch(/Too many tries/)
     expect(closeMessage(4423)).toMatch(/editor or owner has to open this document first/)
+    expect(closeMessage(4426)).toBe('This page is too old or too new for the server. Reload it.')
   })
 })
 

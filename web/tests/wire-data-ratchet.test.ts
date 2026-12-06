@@ -7,8 +7,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-/** The uses of `WireData` in `app/` today (2026-12-06: 45 before E3.2, 30 after it). */
-const USES = 30
+/** The uses of `WireData` in `app/` today (2026-12-06: 45 before E3.2, 30 after its first slices, 24 once answers and
+ *  events were declared, D1960). */
+const USES = 24
 
 const APP = fileURLToPath(new URL('../app', import.meta.url))
 

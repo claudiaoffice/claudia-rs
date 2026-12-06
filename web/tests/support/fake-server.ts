@@ -14,6 +14,7 @@
 // It answers what a document's opening needs for each app (`opening.ts`), takes the handlers of a test for the rest
 // (a handler wins over the opening's answer), records the calls, and pushes events.
 import { ProtocolError, type CloseHandler, type EventHandler, type LinkLike, type Welcome } from '~/lib/protocol'
+import { PROTOCOL } from '~/lib/protocol.generated'
 import { OPENING } from './opening'
 import computes from './protocol/computes.json'
 import composes from './protocol/composes.json'
@@ -55,6 +56,7 @@ const KINDS: Record<string, (value: unknown) => boolean> = {
 /** The welcome of a document the fake opens, unless a test says otherwise. */
 export function welcomeOf(app: AppName, extra: Partial<Welcome> = {}): Welcome {
   return {
+    protocol: PROTOCOL,
     user: 'ann',
     role: 'owner',
     doc: 'plan',

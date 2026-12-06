@@ -3,7 +3,19 @@
 // The first frame is `hello` with the name and password; the answer carries the welcome data.
 
 import { translate as t } from './i18n'
-import { COMPOSES_EVENTS, COMPUTES_EVENTS, CREATES_EVENTS, type ComposesMethods, type ComputesMethods, type CreatesMethods } from './protocol.generated'
+import {
+  COMPOSES_EVENTS,
+  COMPUTES_EVENTS,
+  CREATES_EVENTS,
+  type ComposesMethods,
+  type ComposesResults,
+  type ComputesMethods,
+  type ComputesResults,
+  type CreatesMethods,
+  type CreatesResults,
+  type EventData as DeclaredEventData,
+  PROTOCOL,
+} from './protocol.generated'
 
 export class ProtocolError extends Error {
   constructor(
@@ -25,6 +37,8 @@ export interface SocketLike {
 }
 
 export interface Welcome {
+  /** The protocol version the server speaks (D1961); a page built for another one does not match it. */
+  protocol: number
   user: string
   role: 'owner' | 'editor' | 'viewer'
   doc: string
@@ -127,9 +141,28 @@ export type Params<M extends MethodName> =
   | (M extends keyof ComposesMethods ? ComposesMethods[M] : never)
   | (M extends keyof CreatesMethods ? CreatesMethods[M] : never)
 
+/** The parameters of a method, as the rest of a request after its name: optional where none is required. */
+export type ParamsOf<M extends MethodName> = Record<never, never> extends Params<M> ? [params?: Params<M>] : [params: Params<M>]
+
+type CallOf = { [M in MethodName]: [method: M, ...ParamsOf<M>] }
+
 /** A method with its parameters, as a request sends them: one of the server's methods, with parameters of the types
  *  it describes. The parameters may be left out where the method requires none. */
-export type Call = { [M in MethodName]: Record<never, never> extends Params<M> ? [method: M, params?: Params<M>] : [method: M, params: Params<M>] }[MethodName]
+export type Call = CallOf[MethodName]
+
+/** A method whose answer the server declares (D1960). */
+export type DeclaredMethod = keyof ComputesResults | keyof ComposesResults | keyof CreatesResults
+
+/** A request to a method whose answer the server does not declare yet: its caller says what it expects. */
+export type UntypedCall = CallOf[Exclude<MethodName, DeclaredMethod>]
+
+/** What a method answers: the shape the server declares (D1960), or untyped where it declares none. */
+export type Result<M extends MethodName> = M extends DeclaredMethod
+  ?
+      | (M extends keyof ComputesResults ? ComputesResults[M] : never)
+      | (M extends keyof ComposesResults ? ComposesResults[M] : never)
+      | (M extends keyof CreatesResults ? CreatesResults[M] : never)
+  : WireData
 
 /** The name of an event any app sends (E3.2). */
 export type EventName = (typeof COMPUTES_EVENTS)[number] | (typeof COMPOSES_EVENTS)[number] | (typeof CREATES_EVENTS)[number]
@@ -142,7 +175,13 @@ export function isEventName(name: unknown): name is EventName {
   return typeof name === 'string' && EVENT_NAMES.has(name)
 }
 
-export type EventHandler = (name: EventName, data: WireData) => void
+/** What an event carries: the shape the server declares (D1960), or untyped where it declares none. */
+export type EventData<E extends EventName> = E extends keyof DeclaredEventData ? DeclaredEventData[E] : WireData
+
+/** An event as a listener gets it: its name, and what it carries, known by the name. */
+export type EventArgs = { [E in EventName]: [name: E, data: EventData<E>] }[EventName]
+
+export type EventHandler = (...event: EventArgs) => void
 export type CloseHandler = (code: number, requested: boolean) => void
 
 export interface LinkOptions {
@@ -169,7 +208,12 @@ export interface LinkOptions {
 /** The things a session needs from a connection (a fake one stands in for it in tests). */
 export interface LinkLike {
   connect(): Promise<Welcome>
-  request<T = WireData>(...call: Call): Promise<T>
+  /** A request whose answer the server declares: typed by it. */
+  request<M extends DeclaredMethod>(method: M, ...params: ParamsOf<M>): Promise<Result<M>>
+  /** A request whose answer the server does not declare yet: typed by its caller. */
+  request<T = WireData>(...call: UntypedCall): Promise<T>
+  /** Any request, passed on as it came (its answer not known). */
+  request(...call: Call): Promise<unknown>
   onEvent(handler: EventHandler): void
   onClose(handler: CloseHandler): void
   close(): void
@@ -204,6 +248,7 @@ export class Link implements LinkLike {
         this.pending.set(id, { resolve, reject })
         const params: Record<string, unknown> =
           recoveryKey === undefined ? { user, password, create } : { user, password, recovery_key: recoveryKey }
+        params.protocol = PROTOCOL // a server refuses a version it does not speak, with 4426 (D1961)
         if (locale !== undefined) params.locale = locale
         if (upload !== undefined && create) {
           params.upload = upload
@@ -225,10 +270,13 @@ export class Link implements LinkLike {
     })
   }
 
-  request<T = WireData>(...[method, params = {}]: Call): Promise<T> {
+  request<M extends DeclaredMethod>(method: M, ...params: ParamsOf<M>): Promise<Result<M>>
+  request<T>(...call: UntypedCall): Promise<T>
+  request(...call: Call): Promise<unknown>
+  request(...[method, params = {}]: Call): Promise<unknown> {
     if (!this.socket || this.closed) return Promise.reject(new ProtocolError('closed', t('not connected')))
     const id = this.nextId++
-    const sent = new Promise<T>((resolve, reject) => this.pending.set(id, { resolve, reject }))
+    const sent = new Promise<WireData>((resolve, reject) => this.pending.set(id, { resolve, reject }))
     this.socket.send(JSON.stringify({ id, method, params }))
     return sent
   }
@@ -247,7 +295,7 @@ export class Link implements LinkLike {
     }
     if (typeof frame.event === 'string') {
       // (an event the description does not have, as a newer server may send, has nobody here who knows it)
-      if (isEventName(frame.event)) for (const handler of this.eventHandlers) handler(frame.event, frame.data)
+      if (isEventName(frame.event)) for (const handler of this.eventHandlers) handler(frame.event, frame.data as never)
       return
     }
     const waiting = this.pending.get(frame.id)
@@ -283,6 +331,8 @@ export function closeMessage(code: number): string {
       return t('There is no such document.')
     case 4408:
       return t('The server did not hear from the page in time.')
+    case 4426:
+      return t('This page is too old or too new for the server. Reload it.')
     case 4429:
       return t('Too many tries. Try again in a little while.')
     case 4423:

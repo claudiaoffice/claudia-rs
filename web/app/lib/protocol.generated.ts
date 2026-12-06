@@ -181,6 +181,16 @@ export interface ComputesMethods {
   write_words: { id: string; text: string; base?: string | null }
 }
 
+/** What the methods of computes answer, where the server declares it (D1960). */
+export interface ComputesResults {
+  branches: { name: string; head: string | null; active: boolean; forked_from: string | null }[]
+  chat_log: { number: number; author: string; to: string; text: string; time: string; at: string | null; redacted?: boolean; via?: { provider: string; label: string; remote: boolean; note: string } }[]
+  checkpoints: { number: number; label: string; author: string | null; marks: string; entry: string; time: string }[]
+  history: { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
+  log: { revision: string; author: string | null; origin: "do" | "undo" | "redo"; time: string; label: string; summary: string; of: string | null; kind: string; redacted: boolean; original?: { when: string; who: string | null; what: string; said: boolean }[] }[]
+  ping: { revision: string | null; branch: string }
+}
+
 /** The events computes sends. */
 export const COMPUTES_EVENTS = [
   "branch",
@@ -425,6 +435,16 @@ export interface ComposesMethods {
   write_words: { id: string; text: string; base?: string | null }
 }
 
+/** What the methods of composes answer, where the server declares it (D1960). */
+export interface ComposesResults {
+  branches: { name: string; head: string | null; active: boolean; forked_from: string | null }[]
+  chat_log: { number: number; author: string; to: string; text: string; time: string; at: string | null; redacted?: boolean; via?: { provider: string; label: string; remote: boolean; note: string } }[]
+  checkpoints: { number: number; label: string; author: string | null; marks: string; entry: string; time: string }[]
+  history: { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
+  log: { revision: string; author: string | null; origin: "do" | "undo" | "redo"; time: string; label: string; summary: string; of: string | null; kind: string; redacted: boolean; original?: { when: string; who: string | null; what: string; said: boolean }[] }[]
+  ping: { revision: string | null; branch: string }
+}
+
 /** The events composes sends. */
 export const COMPOSES_EVENTS = [
   "branch",
@@ -651,6 +671,16 @@ export interface CreatesMethods {
   write_words: { id: string; text: string; base?: string | null }
 }
 
+/** What the methods of creates answer, where the server declares it (D1960). */
+export interface CreatesResults {
+  branches: { name: string; head: string | null; active: boolean; forked_from: string | null }[]
+  chat_log: { number: number; author: string; to: string; text: string; time: string; at: string | null; redacted?: boolean; via?: { provider: string; label: string; remote: boolean; note: string } }[]
+  checkpoints: { number: number; label: string; author: string | null; marks: string; entry: string; time: string }[]
+  history: { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
+  log: { revision: string; author: string | null; origin: "do" | "undo" | "redo"; time: string; label: string; summary: string; of: string | null; kind: string; redacted: boolean; original?: { when: string; who: string | null; what: string; said: boolean }[] }[]
+  ping: { revision: string | null; branch: string }
+}
+
 /** The events creates sends. */
 export const CREATES_EVENTS = [
   "branch",
@@ -711,3 +741,10 @@ export const CREATES_EVENTS = [
   "thing_described",
   "thing_renamed",
 ] as const
+
+/** What the events carry, where the server declares it (D1960). */
+export interface EventData {
+  chat: { number: number; author: string; to: string; text: string; time: string; at: string | null; redacted?: boolean; via?: { provider: string; label: string; remote: boolean; note: string }; type: "chat" }
+  command: { type: "command"; revision: string; author?: string | null; origin?: "do" | "undo" | "redo"; time?: string; label?: string; summary?: string }
+  history: { type: "history"; author: string | null; can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
+}

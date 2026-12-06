@@ -8,7 +8,8 @@ import { DEFAULT_AI_MODE, readAiMode, storeAiMode, type AiMode, type ModeStorage
 import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
-import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type Call, type EventName, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
+import { PROTOCOL } from './protocol.generated'
+import { closeMessage, NOT_SAVED_CLOSE, ProtocolError, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords, previewWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
@@ -174,6 +175,14 @@ export const POINT_MS = 3000
 export interface WayBack {
   holder: string | null
   anchor: string | null
+}
+
+/** The step a `command` event tells of, or `null` where it tells the revision alone: a viewer is told no more
+ *  (D1261), and there is no step to list. */
+function stepOf(data: EventData<'command'>): Step | null {
+  const { revision, author, origin, time, label, summary } = data
+  if (author === undefined || origin === undefined || time === undefined || label === undefined || summary === undefined) return null
+  return { revision, author, origin, time, label, summary }
 }
 
 /** A request to the view to scroll to a place it reported earlier; `nonce` changes with every request, so that asking
@@ -347,8 +356,6 @@ function initialState(): BaseState {
 
 /** What `download_claudia` returns: the sealed Claudia file as base64, and what it holds (`content`, and for an owner
  * or an editor `history` and `chat`). */
-type UndoState = { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
-
 export interface SealedFile {
   format: 'claudia'
   filename: string
@@ -452,7 +459,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
 
   private async start() {
     const link = this.makeLink()
-    link.onEvent((name, data) => this.onEvent(name, data))
+    link.onEvent((...event) => this.onEvent(...event))
     link.onClose((code, requested) => this.onClose(link, code, requested))
     const welcome = await link.connect()
     this.link = link
@@ -478,6 +485,8 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     s.restoreProposal = w.proposal
     if (w.returned) this.notice(this.returnedText(w.returned))
     if (w.locale && w.locale !== languageNow()) void this.tellLanguage(languageNow()) // chosen since this link began
+    // (a page kept across an update of its server; most requests still work, so it is told, not stopped: D1961)
+    if (typeof w.protocol === 'number' && w.protocol !== PROTOCOL) this.notice(t('This page does not match its server. Reload it to keep working.'), 'warning')
     this.onWelcome()
   }
 
@@ -571,13 +580,11 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     // A viewer holds the content key only, and the server keeps the history and the chat from her (D1261).
     const reads = s.me.role !== 'viewer'
     const [entries, chat, checkpoints, history, branches, restorePolicy, containerTypes, definitions, audit, consent] = await Promise.all([
-      reads ? link.request<Step[]>('log', { limit: LOG_LIMIT }) : Promise.resolve<Step[]>([]),
-      reads ? link.request<ChatMessage[]>('chat_log', { limit: LOG_LIMIT }) : Promise.resolve<ChatMessage[]>([]),
-      reads ? link.request<CheckpointInfo[]>('checkpoints') : Promise.resolve<CheckpointInfo[]>([]),
-      reads
-        ? link.request<UndoState>('history')
-        : Promise.resolve<UndoState>({ can_undo: false, can_redo: false, undo_label: '', redo_label: '' }),
-      reads ? link.request<BranchInfo[]>('branches') : Promise.resolve<BranchInfo[]>([]),
+      reads ? link.request('log', { limit: LOG_LIMIT }) : Promise.resolve([]),
+      reads ? link.request('chat_log', { limit: LOG_LIMIT }) : Promise.resolve([]),
+      reads ? link.request('checkpoints') : Promise.resolve([]),
+      reads ? link.request('history') : Promise.resolve({ can_undo: false, can_redo: false, undo_label: '', redo_label: '' }),
+      reads ? link.request('branches') : Promise.resolve([]),
       reads
         ? link.request<{ policy: 'consensus' | 'veto' }>('restore_policy')
         : Promise.resolve<{ policy: 'consensus' | 'veto' }>({ policy: 'consensus' }),
@@ -604,11 +611,11 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     s.renderOutcomes = outcomesOf(definitions ?? [])
     const last = entries.at(-1)
     if (last) s.revision = last.revision
-    else if (!reads) s.revision = (await link.request<{ revision: string | null }>('ping')).revision ?? s.revision
+    else if (!reads) s.revision = (await link.request('ping')).revision ?? s.revision
   }
 
   /** What a request answers, or `null` where this server does not know it (an older server, an app without it). */
-  private async optional<T>(...call: Call): Promise<T | null> {
+  private async optional<T>(...call: UntypedCall): Promise<T | null> {
     try {
       return await this.need().request<T>(...call)
     } catch (error) {
@@ -618,7 +625,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   // ------------------------------------------------------------------------------ events
-  private onEvent(name: EventName, data: WireData) {
+  private onEvent(...[name, data]: EventArgs) {
     const s = this.state
     // a style may ask for another font, and a step may have pinned one: the editors draw with what it is shown with now
     if (name === 'styles' || name === 'font_pins') this.heardFontsChange()
@@ -626,14 +633,16 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     if (!s.replay && !s.preview && (this.onObjectLayerEvent(name, data) || this.onAppEvent(name, data))) return
     switch (name) {
       case 'command':
+      {
         s.revision = data.revision
-        // A viewer is told the revision alone (D1261): there is no step to list.
-        if (s.me.role !== 'viewer' && !s.entries.some((e) => e.revision === data.revision)) {
+        const step = stepOf(data)
+        if (step && !s.entries.some((e) => e.revision === step.revision)) {
           if (s.replay) s.replay.newer++
-          s.entries.push(data)
+          s.entries.push(step)
           if (s.entries.length > LOG_LIMIT) s.entries.shift()
         }
         break
+      }
       case 'thing_renamed':
         s.renamed[data.id] = data.name
         break

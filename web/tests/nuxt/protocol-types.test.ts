@@ -11,7 +11,7 @@ import { EVENT_NAMES, isEventName, type EventName, type LinkLike } from '~/lib/p
 /** Requests a session makes for itself, on the link. */
 export function linkRequests(link: LinkLike) {
   void link.request('set_cells', { sheet: 's', cells: [] })
-  void link.request<{ revision: string | null }>('ping')
+  void link.request('ping')
   void link.request('log', { limit: 20 })
   // @ts-expect-error a method the server does not have
   void link.request('set_cell', { sheet: 's', cells: [] })
@@ -25,6 +25,32 @@ export function linkRequests(link: LinkLike) {
   void link.request('set_cells')
   // @ts-expect-error `null` for a parameter whose default is not `null`
   void link.request('log', { limit: null })
+}
+
+/** What a method answers, where the server declares it (D1960), and where it does not. */
+export async function answers(link: LinkLike) {
+  const pinged = await link.request('ping')
+  const revision: string | null = pinged.revision
+  // @ts-expect-error a field the server does not send
+  void pinged.revison
+  const log = await link.request('log', { limit: 5 })
+  const summary: string | undefined = log[0]?.summary
+  // @ts-expect-error a declared answer is not typed again by the caller
+  void link.request<number>('ping')
+  const fonts = await link.request<{ fonts: string[] }>('fonts_in_document')
+  return [revision, summary, fonts.fonts]
+}
+
+/** What an event carries, where the server declares it: known by the event's name. */
+export function carried(link: LinkLike) {
+  link.onEvent((...[name, data]) => {
+    if (name === 'history') {
+      const undo: boolean = data.can_undo
+      // @ts-expect-error a field the event does not carry
+      void data.can_undoo
+      return undo
+    }
+  })
 }
 
 /** Requests a session makes for the person, through its one path (`write`, `attempt`, `changed`, `asked`). */
@@ -47,7 +73,7 @@ export abstract class SessionRequests extends BaseSession {
 
 /** What a link hands its listeners is an event a server sends. */
 export function listens(link: LinkLike) {
-  link.onEvent((name) => {
+  link.onEvent((...[name]) => {
     switch (name) {
       case 'history':
         return
