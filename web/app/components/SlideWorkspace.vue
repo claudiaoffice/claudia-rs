@@ -34,6 +34,11 @@ import PrintPreview from './PrintPreview.vue'
 import PresentShow from './PresentShow.vue'
 import SlideNotes from './SlideNotes.vue'
 import SearchPanel from './SearchPanel.vue'
+import LayoutBand from './LayoutBand.vue'
+import LayoutPanel from './LayoutPanel.vue'
+import NewLayoutDialog from './NewLayoutDialog.vue'
+import BuiltInLayoutDialog from './BuiltInLayoutDialog.vue'
+import { canBePlaceholder, markedSaid, stripLabel } from '~/lib/layout-editor'
 import { slideSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 
@@ -51,7 +56,7 @@ const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 const canvas = ref<InstanceType<typeof SlideCanvas> | null>(null)
 const showImageDialog = ref(false)
 /** The modal layer: creates had only the image dialog before the styles arrived. */
-const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda'>(null)
+const dialog = ref<null | 'styles' | 'colours' | 'rename' | 'list-start' | 'numbering' | 'agenda' | 'change-theme' | 'change-template' | 'save-template' | 'new-layout' | 'built-in-layout'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
 const styleToEdit = ref<string | undefined>()
 function editStyle(style: string) {
@@ -234,6 +239,50 @@ async function resetPalette() {
   if (started.length && (await session.replacePalette(started))) dialog.value = null
 }
 const here = computed(() => state.slides.findIndex((s) => s.id === state.activeSlide))
+
+// ------------------------------------------------------------------------------ the layout editor (E10.27)
+// A layout opens in place of the slide, on the same canvas with the same tools (D1545); the tabs along the bottom list
+// the layouts instead of the slides, and a panel beside the canvas edits the placeholders. Done or Escape go back.
+const editing = computed(() => state.editing)
+/** Open a layout (by default the slide's own); a built-in one is said to be built in and is not opened. */
+/** The built-in layout that was asked for, which New layout… then copies (mock D). */
+const builtIn = ref<{ id: string; name: string } | null>(null)
+async function openLayout(layout?: string) {
+  const opened = await session.editLayout(layout)
+  if (opened === 'builtin') {
+    const id = layout ?? state.layoutOf[state.editing?.from ?? state.activeSlide] ?? ''
+    builtIn.value = { id, name: state.layouts.find((l) => l.id === id)?.name ?? '' }
+    dialog.value = 'built-in-layout'
+  } else if (opened === 'editing') canvas.value?.focus()
+}
+/** New layout…: of the built-in one just refused, else of the layout being edited or the slide's. */
+function newLayout(fromBuiltIn = false) {
+  if (!fromBuiltIn) builtIn.value = null
+  dialog.value = 'new-layout'
+}
+function layoutMade() {
+  dialog.value = null
+  builtIn.value = null
+  canvas.value?.focus()
+}
+async function closeLayout() {
+  await session.leaveLayout()
+  canvas.value?.focus()
+}
+/** Escape with nothing selected and nothing being written leaves the editor; the first Escape lets go of a selection. */
+function escapeLayout(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !state.editing || state.selection.length) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+  event.preventDefault()
+  void closeLayout()
+}
+async function makePlaceholder() {
+  const o = state.selected ? state.objects[state.selected] : undefined
+  if (!o || !canBePlaceholder(o)) return
+  const said = markedSaid(o)
+  if (await session.makePlaceholder(o.id)) session.notice(said, 'info')
+}
 const count = computed(() => session.slideObjects(state.activeSlide).length)
 
 async function addText() {
@@ -283,7 +332,8 @@ function selectionNow(): Thing[] {
   return chosen.map((o) => {
     const holdsText = o.kind !== 'image' && o.kind !== 'chart'
     const group = o.kind === 'group'
-    return { kind: 'object', holdsText: holdsText && !group, canTurn: turns(state, o.id), onGrid: !!o.snap, listItem: holdsText && !group && !!session.selectedItem(), front, back, group }
+    const free = !!state.editing && canBePlaceholder(o)
+    return { kind: 'object', holdsText: holdsText && !group, canTurn: turns(state, o.id), onGrid: !!o.snap, listItem: holdsText && !group && !!session.selectedItem(), front, back, group, free }
   })
 }
 /** Arrange (E10.33, D1741): the selected objects in front of all the others, or behind them, keeping their order
@@ -388,6 +438,14 @@ const handlers = computed<Handlers>(() => ({
   'view.present-here': { run: () => present('here'), notNow: () => (state.slides.length ? null : t('There is no slide to show.')) },
   'view.present-start': { run: () => present('start'), notNow: () => (state.slides.length ? null : t('There is no slide to show.')) },
   'edit.slide-time': { run: () => void planTime(), notNow: onSlide },
+  // Format ▸ Template (E10.4, D1539): the two changes are for editors, saving a template is an export (D1537)
+  'format.change-theme': { run: () => (dialog.value = 'change-theme') },
+  'format.change-template': { run: () => (dialog.value = 'change-template') },
+  'format.save-as-template': { run: () => (dialog.value = 'save-template') },
+  // Format ▸ Layout (E10.27): an older server lists no layouts
+  'format.edit-layout': { run: () => void openLayout(), notNow: () => (state.layouts.length ? null : t('This server cannot edit layouts.')) },
+  'format.make-placeholder': { run: () => void makePlaceholder() },
+  'format.new-layout': { run: () => newLayout(), notNow: () => (state.layouts.length ? null : t('This server cannot edit layouts.')) },
 }))
 
 const menus = useMenus('creates', {
@@ -459,9 +517,13 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       </InsertBar>
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
-    <div v-else-if="state.activeSlide" class="stage">
-      <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" />
-      <SlideNotes v-if="notesShown" ref="notes" :session="session" :hint="hintOf('edit.slide-time')" :t="t" @present="present" />
+    <div v-else-if="state.activeSlide" class="stage" @keydown.capture="escapeLayout">
+      <LayoutBand v-if="editing" :session="session" @done="closeLayout" />
+      <div class="work">
+        <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" />
+        <LayoutPanel v-if="editing" :session="session" />
+      </div>
+      <SlideNotes v-if="notesShown && !editing" ref="notes" :session="session" :hint="hintOf('edit.slide-time')" :t="t" @present="present" />
     </div>
     <div v-else class="noslide">{{ t('This presentation has no slide.') }}</div>
     <template #overlay>
@@ -488,6 +550,10 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         :places-note="t('after each title')"
         @close="dialog = null"
       />
+      <ChangeTemplateDialog v-if="dialog === 'change-theme' || dialog === 'change-template'" :session="session" :initial="dialog === 'change-theme' ? 'theme' : 'layouts'" @close="dialog = null" />
+      <SaveTemplateDialog v-if="dialog === 'save-template'" :session="session" @close="dialog = null" />
+      <BuiltInLayoutDialog v-if="dialog === 'built-in-layout' && builtIn" :name="builtIn.name" @close="dialog = null" @copy="newLayout(true)" />
+      <NewLayoutDialog v-if="dialog === 'new-layout'" :session="session" :copy-of="builtIn?.id" @close="(dialog = null), (builtIn = null)" @made="layoutMade" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.selectedScheme() ?? undefined" @close="dialog = null" />
       <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="listStart()" @ok="startListAt" @close="dialog = null" />
       <ContextMenu v-if="tabMenu" :x="tabMenu.x" :y="tabMenu.y" :items="tabMenuItems" :label="t('Slide menu')" @close="tabMenu = null" />
@@ -495,7 +561,21 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     </template>
     <template #footer>
       <footer v-if="!printing" class="foot">
-        <div class="tabs" role="tablist" :aria-label="t('slides')">
+        <!-- while a layout is open, the tabs are the layouts; a built-in one says so in words -->
+        <div v-if="editing" class="tabs" role="tablist" :aria-label="t('layouts')" data-testid="layout-strip">
+          <button
+            v-for="l in state.layouts"
+            :key="l.id"
+            type="button"
+            role="tab"
+            :aria-selected="l.id === editing.layout"
+            :class="{ on: l.id === editing.layout }"
+            @click="openLayout(l.id)"
+          >
+            {{ stripLabel(l) }}
+          </button>
+        </div>
+        <div v-else class="tabs" role="tablist" :aria-label="t('slides')">
           <button
             v-for="(s, i) in state.slides"
             :key="s.id"
@@ -533,8 +613,15 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   min-height: 0;
   min-width: 0;
 }
+.work {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
 .canvas {
   flex: 1;
+  min-width: 0;
 }
 .time {
   margin-inline-start: 8px;

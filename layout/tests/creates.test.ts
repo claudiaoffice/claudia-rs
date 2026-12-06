@@ -157,6 +157,16 @@ describe('a presentation on pages', () => {
     expect(circle).toBeDefined()
   })
 
+  it('prints nothing for the place of a picture: an image with no picture, a placeholder or a box not filled yet (D1543)', () => {
+    const place: SlideObject = { ...text('p1', 's1', ''), kind: 'image', paragraph: null, ref: null, style: 'plain-image', w: 300, h: 300 }
+    const empty = deck(1)
+    const doc = deck(1)
+    ;(doc.slides[0]!.objects as SlideObject[]).push(place)
+    const out = layoutSlides(doc, fonts, resolver)
+    expect(canonicalJson(out.list.pages)).toBe(canonicalJson(layoutSlides(empty, fonts, resolver).list.pages))
+    expect(out.notes).toEqual([])
+  })
+
   it('prints a container as the picture it shows, and names one nothing has drawn yet (D390, D1702)', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#3d5a80"/></svg>'
     const container = (id: string, definition: string): SlideObject => ({ ...text(id, 's1', ''), kind: 'container', paragraph: null, ref: definition, style: 'plain-image', w: 300, h: 300 })

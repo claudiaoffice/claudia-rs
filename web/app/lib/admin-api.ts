@@ -7,6 +7,7 @@
 // document socket: one less mapping layer, and the tests can compare directly against what the server returns.
 
 import type { CheckAnswer, FontsPage, MayGo, RemovalPreview } from './admin-fonts'
+import type { TemplateCheck, TemplatesPage } from './admin-templates'
 import { languageNow, translate as t } from './i18n'
 
 export class AdminApiError extends Error {
@@ -239,6 +240,15 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => 
       call('GET', `/fonts/collections/${encodeURIComponent(id)}/removal`, undefined, token),
     /** The switch "Get open fonts when a document asks for them" and the limit for fonts got, in bytes (D1803). */
     changeGetting: (token: string, change: { on?: boolean; limit?: number }): Promise<FontsPage> => call('PATCH', '/fonts/getting', change, token),
+
+    // Server settings ▸ Templates (E10.22, D1537): the file is the body, sent to check it and sent again to add it.
+    templatesPage: (token: string): Promise<TemplatesPage> => call('GET', '/templates', undefined, token),
+    checkTemplate: (token: string, data: Blob, name: string): Promise<TemplateCheck> =>
+      call('POST', '/templates/check', undefined, token, { data, name }),
+    addTemplate: (token: string, data: Blob, name: string): Promise<TemplatesPage> =>
+      call('POST', '/templates', undefined, token, { data, name }),
+    removeTemplate: (token: string, id: string): Promise<TemplatesPage> =>
+      call('DELETE', `/templates/${encodeURIComponent(id)}`, undefined, token),
   }
 }
 

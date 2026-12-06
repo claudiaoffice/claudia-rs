@@ -1,6 +1,6 @@
 // One person's view of one workbook: the replica the screen draws, kept up to date from the server's events.
 // The connection, history, chat and the rest that every app has live in BaseSession.
-import { BaseSession, type BaseState, type SessionOptions } from './base-session'
+import { BaseSession, type BaseState, type ExportedFile, type ExportOptions, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
 import { ProtocolError, type LinkLike, type Region, type WireData } from './protocol'
 import { holderOf, firstFocus } from './replay'
@@ -9,19 +9,22 @@ import { MAX_COLS, MAX_ROWS, type Content } from './cells'
 import type { CellRange } from './cell-styles'
 import type { NumberFormatDef } from './number-format'
 import type { ImageAsset } from './images'
-import { othersOn, paintingOrder, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
+import { othersOn, paintingOrder, pointer, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import type { Frame } from './geometry'
 import type { Shown } from './references'
 import { isOnSlide, SlideActions, type PictureImport, type ShapeDef, type SlideHost, type SlideObject } from './slide-host'
 import type { CssEdit } from './style-css'
 import { type Axis, lineSize } from './line-sizes'
-import type { ChartDraft, ChartFigure, ChartFigures, ChartKind, ChartSpec } from './charts'
+import type { PreviewAnswer } from './chart-panel'
+import type { StructuralEdit } from './chart-moves'
+import type { ChartDraft, ChartFigure, ChartFigures, ChartKind, ChartReading, ChartSpec } from './charts'
 import { chartTouchedBy, readsAName } from './charts'
 import type { NameDraft, NameInfo, NameRegion } from './names'
 import type { PivotDefinition, PivotInfo, PivotLabels } from './pivots'
 import type { OutcomeTable } from './outcomes'
 import type { Reach, Trace, Window } from './follow'
 import type { PageSetupData } from '@claudia/layout'
+import { chartPng } from './print/chart-picture'
 import type { SheetPrintData } from './print/sheet'
 
 export { DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT } from './line-sizes'
@@ -194,6 +197,28 @@ export class Session extends BaseSession<State> implements SlideHost {
     lockObjects: (ids, holder) => this.lockObjects(ids, holder),
     changed: (method, params) => this.changed(method, params),
   })
+  /** An export of the workbook, with the pictures of the charts the format has no chart for, or Excel's newer charts
+   * want for a program that cannot draw them (E6.33 #607, D1942): the server draws no chart, so the window does, also
+   * those on tabs nobody has shown (R14). */
+  override async exportOffice(format: string, options: ExportOptions = {}): Promise<ExportedFile | false> {
+    return await super.exportOffice(format, { ...options, chartPictures: await this.chartPicturesFor(format) })
+  }
+
+  /** The pictures of the charts whose kind wants one for `format`, by their object's id. */
+  async chartPicturesFor(format: string): Promise<Record<string, string>> {
+    const kinds = await this.chartKinds()
+    const wanted = new Set(kinds.filter((kind) => kind.pictures?.includes(format)).map((kind) => kind.id))
+    const found: Record<string, string> = {}
+    for (const object of Object.values(this.state.objects)) {
+      const spec = pointer(object, 'chart')
+      const kind = spec ? this.state.charts[spec]?.subplots[0]?.kind : undefined
+      if (!spec || !kind || !wanted.has(kind)) continue
+      const picture = await chartPng(this, spec, object.w, object.h)
+      if (picture) found[object.id] = picture
+    }
+    return found
+  }
+
   /** A range like `A1:B5` (or one cell) on the sheet on show, as the part of an imported workbook to blank (D723). */
   override redactionRangePart(range: string): string | null {
     const text = range.trim().toUpperCase().replace(/\$/g, '')
@@ -314,6 +339,11 @@ export class Session extends BaseSession<State> implements SlideHost {
    * slot, into every slot of them the style fits: both slots of a cell (D311). */
   async applyStyle(targets: StyleTarget[], style: string, slot?: string): Promise<boolean> {
     return this.changed('apply_style', { targets, style, slot })
+  }
+
+  /** "Apply style “Revenue”" (E6.33 slice C, D1927): give one cell the style its text names, in one step. */
+  async applyNamedStyle(sheet: string, row: number, col: number): Promise<boolean> {
+    return this.changed('apply_named_style', { sheet, row, col })
   }
 
   /** Change these targets only, in one slot or (without) in every slot that held `parent`: a new style from
@@ -470,6 +500,12 @@ export class Session extends BaseSession<State> implements SlideHost {
       .finally(() => this.figuresInflight.delete(chartId))
     this.figuresInflight.set(chartId, job)
     return job
+  }
+
+  /** How cells show numbers may have changed, and with it what any chart draws: the figures are asked for again. */
+  private forgetFigures(): void {
+    this.state.figures = {}
+    this.state.contentChanges++
   }
 
   /** Re-fetch the names; the `names` push event carries no payload of its own (`claudia_computes.events.NamesChanged`).
@@ -640,6 +676,7 @@ export class Session extends BaseSession<State> implements SlideHost {
         return true
       }
       case 'structure': {
+        for (const heard of this.onStructure) heard(data as unknown as StructuralEdit) // (before the names that move are read again)
         // what was put inside what the sheet holds pushes the rest out by as many rows or columns
         const info = s.sheets.find((sheet) => sheet.id === data.sheet)
         const held = data.axis === 'row' ? info?.rows : info?.cols
@@ -680,6 +717,7 @@ export class Session extends BaseSession<State> implements SlideHost {
       case 'cell_styles':
         // Only a sheet somebody looks at is loaded again; another is loaded when it comes into view.
         if (data.sheet in s.cellStyles) this.track(this.loadCellStyles(data.sheet).catch(() => undefined))
+        this.forgetFigures() // (a chart shows dates as its cells do)
         this.track(this.refreshUses())
         return true
       case 'random':
@@ -701,6 +739,7 @@ export class Session extends BaseSession<State> implements SlideHost {
   }
 
   protected override stylesChanged(): void {
+    this.forgetFigures()
     this.track(this.refreshUses())
   }
 
@@ -863,6 +902,9 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.addContainerAt(type, { sheet: this.state.activeSheet, row: anchor.row, col: anchor.col }, { w: anchor.w, h: anchor.h }, undefined, true)
   }
 
+  /** Who wants to hear of inserted and deleted rows and columns at once: the chart panel, whose draft follows them. */
+  readonly onStructure = new Set<(edit: StructuralEdit) => void>()
+
   private kindsAsked: Promise<ChartKind[]> | null = null
 
   /** The catalogue of chart kinds (D1860), asked for once; none from a server that has no catalogue. */
@@ -876,10 +918,10 @@ export class Session extends BaseSession<State> implements SlideHost {
   }
 
   /** The figure a draft would have as a chart (D1863), or why it cannot be one. */
-  async previewFigure(draft: ChartDraft): Promise<{ figure: ChartFigure } | { problem: string }> {
+  async previewFigure(draft: ChartDraft): Promise<PreviewAnswer> {
     try {
-      const answer = await this.need().request<{ figure: ChartFigure }>('preview_figure', { draft })
-      return { figure: answer.figure }
+      const answer = await this.need().request<{ figure: ChartFigure; reading: ChartReading }>('preview_figure', { draft })
+      return { figure: answer.figure, reading: answer.reading }
     } catch (error) {
       return { problem: error instanceof Error ? error.message : String(error) }
     }
@@ -904,9 +946,20 @@ export class Session extends BaseSession<State> implements SlideHost {
     return done === false ? null : (done.slide as string)
   }
 
-  /** Redefine a chart in place: what a chart already showing `id` updates to. */
-  async updateChart(id: string, draft: ChartDraft): Promise<boolean> {
-    return this.changed('update_chart', { id, definition: draft })
+  /** "Move to Sheet" (UX-119, D1867): the chart `object` of a slide beside the cells it reads, in one step; the id of the
+   * sheet it is on now, or `null` after telling the person why not. */
+  async moveToSheet(object: string): Promise<string | null> {
+    const done = await this.write('move_to_sheet', { object })
+    return done === false ? null : (done.sheet as string)
+  }
+
+  /** Change a chart in place (D1876), and with `name` what it is called, in one step. `was` is the definition the one
+   * who changes it knows: `'changed'` when somebody has changed the chart since, and nothing was done; `false` after
+   * telling the person why else not. */
+  async updateChart(id: string, draft: ChartDraft, was: ChartDraft, name?: string): Promise<boolean | 'changed'> {
+    const changed = (error: unknown) => (error instanceof ProtocolError && error.code === 'conflict' ? { changed: true } : undefined)
+    const done = await this.write('update_chart', { id, definition: draft, was, ...(name ? { name } : {}) }, changed)
+    return done !== false && 'changed' in done ? 'changed' : done !== false
   }
 
   /** Let a chart definition go. Refused (returns `false`) while a chart still shows it. */

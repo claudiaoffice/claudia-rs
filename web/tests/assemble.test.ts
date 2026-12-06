@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MenuItem } from '~/components/MenuBar.vue'
 import type { Facts } from '~/lib/fits/facts'
 import { DEFAULT_POLICY, policyFromAddress, type FitPolicy } from '~/lib/fits/policy'
-import { assembleMenus, handlerGaps, type Handlers } from '~/lib/menus/assemble'
+import { assembleMenus, handlerGaps, joinedMenus, type Handlers } from '~/lib/menus/assemble'
 import { DEFINITIONS, type AppDef } from '~/lib/menus.generated'
 
 const t = (msgid: string, vars: Record<string, string | number> = {}) =>
@@ -147,6 +147,25 @@ describe('the menu bar, assembled from the definition (D1644)', () => {
     const menus = assemble({}, DEFAULT_POLICY, own)
     expect(shown(menus.bar[0]!.items).at(-1)).toBe('Search and Replace… (off)')
     expect(menus.states['edit.search-replace']).toEqual({ enabled: false, visible: true })
+    expect(menus.bar[0]!.items.at(-1)!.why).toBe('Not while the history replays.')
+  })
+})
+
+describe('a menu with a second one below it', () => {
+  const entries: MenuItem[] = [{ id: 'edit.cut', label: 'Cut' }]
+  const own: MenuItem[] = [{ id: 'edit.move-to-slide', label: 'Move to Slide' }]
+  const line: MenuItem[] = [{ label: 'You can only look at this document.', disabled: true }]
+
+  it('has a line between the two', () => {
+    expect(joinedMenus(entries, own)).toEqual([...entries, { label: '', separator: true }, ...own])
+  })
+
+  it('says only once why nothing is left, and not below entries', () => {
+    expect(joinedMenus(line, line)).toEqual(line)
+    expect(joinedMenus(entries, line)).toEqual(entries)
+    expect(joinedMenus(line, own)).toEqual(own)
+    expect(joinedMenus(entries, [])).toEqual(entries)
+    expect(joinedMenus([], line)).toEqual(line)
   })
 })
 

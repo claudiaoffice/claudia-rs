@@ -10,7 +10,7 @@ import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf
 import { imageDataUrl } from '~/lib/images'
 import { besideRect, centredScroll, CORNERS, HANDLES, type Handle } from '~/lib/geometry'
 import { useObjectInteraction } from '~/lib/object-interaction'
-import type { ContextMenuOf } from '~/lib/menus/assemble'
+import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
 import { nearestLine, stepFor } from '~/lib/sheet-object-host'
 import { canTurn, degreesText, quarterTurn, SHIFT_STEP, stepTurn } from '~/lib/turning'
@@ -94,10 +94,13 @@ const emit = defineEmits<{
   describe: []
   /** "Move to Slide" was chosen for this chart (E6.31): the workspace moves it and shows the new slide. */
   'move-to-slide': [object: string]
+  /** "Chart…" was chosen for this chart (E6.33, D1876): the workspace opens the panel on it. */
+  'change-chart': [object: string]
   /** The purpose chip on a table's header was pressed (mock 2): open the purpose menu for that column at this point. */
   tableMenu: [table: NameInfo, offset: number, x: number, y: number]
-  /** A cell was right-clicked (and selected, unless it is in the selection already): open its menu at this point. */
-  cellMenu: [x: number, y: number]
+  /** A cell was right-clicked (and selected, unless it is in the selection already): open its menu at this point; `row`
+   * and `col` are the cell pressed. */
+  cellMenu: [x: number, y: number, row: number, col: number]
   /** The cells in view changed (scrolling, resizing): what a followed computation has to cover (E6.23). */
   view: [view: { r0: number; r1: number; c0: number; c1: number }]
 }>()
@@ -483,6 +486,15 @@ function stepObject(step: 1 | -1) {
   selectedObject.value = id
   if (id !== null) void nextTick(() => viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
 }
+/** Select an object and bring it into view, as much of it as the grid has room for, its top left corner first. */
+function showObject(id: string) {
+  const o = props.session.sheetObject(id)
+  if (o) {
+    const { x, y, w, h } = frameOf(o)
+    revealBox(x, y, w, h)
+  }
+  selectedObject.value = id
+}
 /** What a container shows (D560), and the one whose text is being written, which has an editor of its own. */
 const faceOf = (o: SheetObject) => containerView(state, o, imageDataUrl)
 const containerEditing = ref<string | null>(null)
@@ -650,17 +662,21 @@ function cancelRotateBy() {
 /** A right press on an object, or the menu key with one selected: the object is selected and its own menu opens, where
  * the cell menu (or the browser's) would have. Called from `onHeaderContext`, which sees the event first. */
 const objectMenu = ref<{ x: number; y: number; id: string } | null>(null)
+/** Whether the menu key asked for a menu: Firefox says it at the corner of the window, Chromium in the middle of the grid
+ * with no button. */
+const byKey = (event: MouseEvent) => event.button === -1 || (event.clientX === 0 && event.clientY === 0)
 function openObjectMenu(event: MouseEvent, id: string) {
   event.preventDefault()
   event.stopPropagation()
   if (props.edit) emit('commit', 'down')
   selectedObject.value = id
-  const keyboard = event.clientX === 0 && event.clientY === 0
+  const keyboard = byKey(event)
   const rect = viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect()
   objectMenu.value = { id, x: keyboard && rect ? rect.left + 24 : event.clientX, y: keyboard && rect ? rect.top + 12 : event.clientY }
+  if (keyboard) void nextTick(() => document.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus()) // (so that the keyboard goes on in the menu, as on a slide)
 }
 /** The object's menu (D1225) by the definition, run on the object pressed and at the point pressed; a chart on the sheet
- * adds its own (Move to Slide, D1475). */
+ * adds its own (Chart…, D1876, and Move to Slide, D1475). */
 const objectItems = computed<MenuItem[]>(() => {
   const at = objectMenu.value
   const o = at ? props.session.sheetObject(at.id) : null
@@ -676,8 +692,11 @@ const objectItems = computed<MenuItem[]>(() => {
     'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
   })
   if (o.kind !== 'chart') return items
-  const chart = props.menuOf('chart', { 'edit.move-to-slide': { run: () => emit('move-to-slide', o.id) } })
-  return [...items, ...(items.length && chart.length ? [{ label: '', separator: true }] : []), ...chart]
+  const chart = props.menuOf('chart', {
+    'edit.change-chart': { run: () => emit('change-chart', o.id) },
+    'edit.move-to-slide': { run: () => emit('move-to-slide', o.id) },
+  })
+  return joinedMenus(items, chart)
 })
 function pictureOnly(kind: string): string | null {
   return kind === 'image' ? null : t('Only a picture can be cut or copied.')
@@ -774,6 +793,12 @@ onBeforeUnmount(() => {
 watch(() => [state.generation, props.sheet], load)
 
 // ------------------------------------------------------------------------------ keeping the focus cell in view
+function revealBox(x: number, y: number, w: number, h: number) {
+  const el = viewport.value
+  if (!el) return
+  el.scrollLeft = Math.min(x, Math.max(el.scrollLeft, x + w - (el.clientWidth - HW)))
+  el.scrollTop = Math.min(y, Math.max(el.scrollTop, y + h - (el.clientHeight - HH)))
+}
 function reveal(row: number, col: number, vertically: boolean, horizontally: boolean) {
   const el = viewport.value
   if (!el) return
@@ -1014,7 +1039,7 @@ function onHeaderContext(event: MouseEvent) {
   // An object is above the cells: a right press on it is its own, and never reaches the cell menu (D1222).
   const hitObject = (event.target as HTMLElement).closest<HTMLElement>('[data-object]')
   if (hitObject && viewport.value?.contains(hitObject)) return openObjectMenu(event, hitObject.dataset.object!)
-  if (selectedObject.value && event.clientX === 0 && event.clientY === 0) return openObjectMenu(event, selectedObject.value) // the menu key
+  if (selectedObject.value && byKey(event)) return openObjectMenu(event, selectedObject.value)
   const hit = cellAt(event)
   if (hit && !hit.rowHead && !hit.colHead) {
     // A cell (E6.21–E6.23, mock computes-random-alternatives-follow-menus): outcomes, follow, resample, the clipboard.
@@ -1022,7 +1047,7 @@ function onHeaderContext(event: MouseEvent) {
     const at = bounds(props.sel)
     const inside = hit.row >= at.r0 && hit.row <= at.r1 && hit.col >= at.c0 && hit.col <= at.c1
     if (!inside) emit('select', { row: hit.row, col: hit.col, row2: hit.row, col2: hit.col }, false)
-    emit('cellMenu', event.clientX, event.clientY)
+    emit('cellMenu', event.clientX, event.clientY, hit.row, hit.col)
     return
   }
   if (!hit || hit.rowHead === hit.colHead) return // the corner has no menu
@@ -1227,6 +1252,7 @@ defineExpose({
   centre,
   focus: () => viewport.value?.focus(),
   selectObject: (id: string) => (selectedObject.value = id),
+  showObject,
   openRotateBy,
   quarter,
   /** Paste a picture that was cut or copied (false: there is none, the cells are pasted instead). */

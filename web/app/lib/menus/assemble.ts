@@ -138,7 +138,10 @@ export function assembleMenus(input: MenuInput): AssembledMenus {
       label: handler?.label?.() ?? word(entry.label),
       action: (target) => void attempt(entry, target, from),
     }
-    if (!verdict.enabled) made.disabled = true
+    if (!verdict.enabled) {
+      made.disabled = true
+      if (verdict.reason === null && verdict.why) made.why = verdict.why
+    }
     else if (handler?.items) made.items = handler.items()
     if (entry.checkable) made.checked = handler?.checked?.() ?? false
     return made
@@ -261,6 +264,14 @@ function* entriesOf(definition: AppDef): Generator<EntryDef> {
     }
   }
   yield* definition.keysOnly
+}
+
+/** A thing's menu with a second one below it (a chart's own entry, D1475): a menu with nothing left is only the line
+ * that says why (D1603), which is not said twice nor below entries. */
+export function joinedMenus(menu: MenuItem[], below: MenuItem[]): MenuItem[] {
+  const has = (items: MenuItem[]) => items.some((item) => item.id || item.items)
+  if (!has(below)) return menu.length ? menu : below
+  return has(menu) ? [...menu, { label: '', separator: true }, ...below] : below
 }
 
 /** The order of D1642: who you are first. A workspace's own sentence comes after every reason. */

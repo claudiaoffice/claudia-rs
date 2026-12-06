@@ -131,7 +131,9 @@ export function layoutSlides(doc: SlideDocument, fonts: FontSet, resolver: FontR
 
   // every slide drawn once, in its own coordinates (0, 0 to 1200 × 675 pt), cut at its edge
   const wantsHyphens = doc.slides.some((slide) => slide.objects.some((o) => o.paragraph?.text && sheet.paragraph(o.paragraph.style).style.hyphens === 'auto'))
-  const drawn = doc.slides.map((slide) => drawSlide(slide.objects, context))
+  // an image with no picture is the place of one (a layout's placeholder, or a slide's box not filled yet, D1543): it
+  // shows only while a person edits, so a printed slide has nothing there and nothing to say about it
+  const drawn = doc.slides.map((slide) => drawSlide(slide.objects.filter((o) => o.kind !== 'image' || o.ref), context))
   if (wantsHyphens && !hyphenator) {
     notes.push({
       kind: 'hyphenation',

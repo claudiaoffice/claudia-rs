@@ -1501,7 +1501,7 @@ describe('names, tables and queries (E6.5)', () => {
   it('asks again for the figure of a chart that reads a name when any cell changes', async () => {
     const { session, link } = await opened()
     link.handlers.chart_figure = () => ({ revision: 'main:3', figure: { data: [], layout: {} } })
-    link.push('chart', { id: 'c1', definition: { format: 2, id: 'c1', title: '', legend: true, subplots: [{ source: { name: 'Sales', scope: null, series_in: 'columns', header_row: true }, kind: 'bar', channels: {}, options: { gridlines: true }, axis_titles: { x: '', y: '' } }] } })
+    link.push('chart', { id: 'c1', definition: { format: 3, id: 'c1', title: '', legend: true, subplots: [{ source: { named: 'r1', series_in: 'columns', header_row: true }, kind: 'bar', channels: {}, options: { gridlines: true }, axis_titles: { x: '', y: '' } }] } })
     await session.ensureFigure('c1')
     expect(session.figureOf('c1')).not.toBeNull()
     link.push('cells', { sheet: 's2', positions: [[40, 40]], cells: [] })
@@ -2058,7 +2058,7 @@ describe('a chart becomes a slide (E6.31, D1475)', () => {
   const DRAFT = {
     title: '',
     legend: true,
-    subplots: [{ source: { range: chartRange('s1', 0, 0, 3, 1), series_in: 'columns' as const, header_row: true }, kind: 'bar', options: { gridlines: true }, axis_titles: { x: '', y: '' } }],
+    subplots: [{ source: { range: chartRange('s1', 0, 0, 3, 1), series_in: 'columns' as const, header_row: true }, kind: 'bar', channels: {}, options: { gridlines: true }, axis_titles: { x: null, y: null } }],
   }
 
   it('makes a chart as a new slide after the tab shown, on the slide shown or on the sheet shown, in one call', async () => {
@@ -2079,13 +2079,58 @@ describe('a chart becomes a slide (E6.31, D1475)', () => {
   it('previews a draft, or says why it cannot be a chart (D1863)', async () => {
     const { session, link } = await opened()
     const figure = { data: [], layout: {} }
-    link.handlers.preview_figure = () => ({ revision: 'main:3', figure })
-    expect(await session.previewFigure(DRAFT)).toEqual({ figure })
+    const READING = { columns: [], channels: {}, left_out: [], axis_titles: {}, options: {}, problems: [] }
+    link.handlers.preview_figure = () => ({ revision: 'main:3', figure, reading: READING })
+    expect(await session.previewFigure(DRAFT)).toEqual({ figure, reading: READING })
     expect(link.last('preview_figure')).toEqual({ draft: DRAFT })
     link.handlers.preview_figure = () => {
       throw new ProtocolError('command_error', "a chart's range must be inside the sheet")
     }
     expect(await session.previewFigure(DRAFT)).toEqual({ problem: "a chart's range must be inside the sheet" })
+  })
+
+  it('changes a chart, says what it knows of it, and says when somebody else has changed it (D1876)', async () => {
+    const { session, link } = await opened()
+    link.handlers.update_chart = () => ({ revision: 'main:4' })
+    const mine = { ...DRAFT, title: 'Mine' }
+    expect(await session.updateChart('g1', mine, DRAFT, 'Regions')).toBe(true)
+    expect(link.last('update_chart')).toEqual({ id: 'g1', definition: mine, was: DRAFT, name: 'Regions', base: 'main:3' })
+    await session.updateChart('g1', mine, DRAFT)
+    expect(link.last('update_chart')).not.toHaveProperty('name')
+    link.handlers.update_chart = () => {
+      throw new ProtocolError('conflict', 'This chart has been changed by someone else')
+    }
+    expect(await session.updateChart('g1', mine, DRAFT)).toBe('changed')
+    expect(session.state.notice).toBeNull() // (the panel says it, and what can be done)
+    link.handlers.update_chart = () => {
+      throw new ProtocolError('command_error', 'There is already a chart called “Regions”')
+    }
+    expect(await session.updateChart('g1', mine, DRAFT)).toBe(false)
+    expect(session.state.notice?.text).toMatch(/already/)
+  })
+
+  it('tells who listens of inserted rows before anything else is read again', async () => {
+    const { session, link } = await opened()
+    const heard: unknown[] = []
+    const listen = (edit: unknown) => heard.push(edit)
+    session.onStructure.add(listen)
+    link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 2, count: 1 })
+    expect(heard).toMatchObject([{ sheet: 's1', axis: 'row', insert: true, at: 2, count: 1 }])
+    session.onStructure.delete(listen)
+    link.push('structure', { sheet: 's1', axis: 'row', insert: true, at: 2, count: 1 })
+    expect(heard).toHaveLength(1)
+  })
+
+  it('draws charts again when the look of cells or of a style changes: they show dates as cells do (D1872)', async () => {
+    const { session, link } = await opened()
+    link.handlers.chart_figure = () => ({ revision: 'main:3', figure: { data: [], layout: {} } })
+    for (const [event, data] of [['cell_styles', { sheet: 's1', area: [0, 0, 1, 1] }], ['styles', { type: 'styles', styles: [] }]] as const) {
+      await session.ensureFigure('c1')
+      const before = session.state.contentChanges
+      link.push(event, data)
+      await vi.waitFor(() => expect(session.figureOf('c1')).toBeNull())
+      expect(session.state.contentChanges).toBeGreaterThan(before) // (a preview asks again too)
+    }
   })
 
   it('asks for the catalogue of chart kinds once, and again after it could not be had', async () => {
@@ -2121,6 +2166,22 @@ describe('a chart becomes a slide (E6.31, D1475)', () => {
     link.handlers.move_to_slide = () => ({ revision: 'main:4', slide: 'p1' })
     expect(await session.moveToSlide('o9')).toBe('p1')
     expect(link.last('move_to_slide')).toMatchObject({ object: 'o9' })
+  })
+
+  it('moves a chart of a slide to a sheet and gives the sheet', async () => {
+    const { session, link } = await opened()
+    link.handlers.move_to_sheet = () => ({ revision: 'main:4', sheet: 's1' })
+    expect(await session.moveToSheet('o9')).toBe('s1')
+    expect(link.last('move_to_sheet')).toMatchObject({ object: 'o9' })
+  })
+
+  it('says why a chart was not moved to a sheet', async () => {
+    const { session, link } = await opened()
+    link.handlers.move_to_sheet = () => {
+      throw new ProtocolError('locked', 'ben is working there right now. Try again when they are done.')
+    }
+    expect(await session.moveToSheet('o9')).toBeNull()
+    expect(session.state.notice?.text).toContain('ben is working there')
   })
 
   it('asks the server for the next free name, and has none from an older one', async () => {
