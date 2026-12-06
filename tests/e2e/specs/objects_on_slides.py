@@ -47,6 +47,15 @@ class OnSlide:
         assert len(made) == 1, f"inserting made {len(made)} objects of this kind: {made!r}"
         self.pinned, self.pinned_in = made[0], person.document
 
+    home: str | None = None  # the tab it was put on, when the document has more than one (computes)
+
+    def area(self, person: Person) -> str:  # noqa: ARG002 - the same in every app
+        return "[data-testid=slide]"
+
+    def go_home(self, person: Person) -> None:
+        if self.home and shown_tab(person) != self.home:
+            show_tab(person, self.home)
+
     def corner(self, person: Person):
         """On a slide the handles are drawn on a frame of their own over the selected object (SlideCanvas.vue)."""
         made = self.locator(person).first.get_attribute("data-id")

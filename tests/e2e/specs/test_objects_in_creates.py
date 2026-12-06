@@ -112,7 +112,7 @@ def on_slide_once(person: Person, made, slide: str) -> None:
         show_tab(person, slide)
     eventually(lambda: equal(made.count(person), 1))
     equal(steady(person, lambda: made.count(person)), 1)
-    assert_visible(person, made.locator(person).first)
+    assert_visible(person, made.locator(person).first, made.area(person))
 
 
 # ================================================================================================= background

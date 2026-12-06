@@ -28,6 +28,7 @@ from objects_shared import (
     Cable,
     Container,
     Picture,
+    Printed,
     Scene,
     close_print_preview,
     download_and_open,
@@ -69,6 +70,17 @@ class OnSheet:
     says no kind), its handles are on a frame of their own, and the keyboard's object is the selected one."""
 
     HOLDS = ""  # what an object of the kind holds, as a selector
+    home: str | None = None  # the sheet it was put on
+
+    def go_home(self, person: Person) -> None:
+        if self.home and shown_tab(person) != self.home:
+            show_tab(person, self.home)
+
+    def enter_with_keyboard(self, person: Person) -> None:
+        """Edit ▸ Select Next Object (D1740): with none selected, the sheet's object in front. A sheet has no words
+        that Tab could walk from."""
+        person.page.keyboard.press("Control+Alt+PageDown")
+        eventually(lambda: equal(self.inside(person), True))
 
     def locator(self, person: Person):
         return person.page.locator(f"{SHEET_OBJECTS}:has({self.HOLDS})")
@@ -86,11 +98,13 @@ class OnSheet:
 class SheetPicture(OnSheet, Picture):
     HOLDS = "> img"
     SNAPS = True  # a sheet puts an object's corner on the nearest cell
+    MOVE = 120  # a drag puts its corner in another cell: farther than a column is wide (SheetGrid.vue)
 
 
 class SheetContainer(OnSheet, Container):
     HOLDS = "[data-testid=container-face], textarea"
     SNAPS = True
+    MOVE = 120  # a drag puts its corner in another cell: farther than a column is wide (SheetGrid.vue)
 
     def drawn_or_why(self, person: Person) -> str | None:
         face = self.locator(person).first.locator("[data-testid=container-face]")
@@ -103,7 +117,7 @@ KINDS = {"picture": SheetPicture(), "container": SheetContainer(), "text box": S
 @pytest.fixture
 def kinds() -> dict:
     for made in KINDS.values():
-        made.pinned = made.pinned_in = None  # a scenario follows only the object it made itself
+        made.pinned = made.pinned_in = made.home = None  # a scenario follows only the object it made itself
     return KINDS
 
 
@@ -130,6 +144,17 @@ def cell(person: Person, name: str):
     return person.page.locator(f'[role=grid] [id$="-r{int(digits) - 1}c{col - 1}"]')
 
 
+def cell_corner(person: Person, name: str) -> tuple[float, float]:
+    """Where the cell called ``name`` (B5) starts on the screen: below its column's heading, right of its row's. A blank
+    cell other than the active one is not an element of the grid (SheetGrid.vue), so its place is read from the
+    headings, as a person reads it."""
+    letters, digits = re.fullmatch(r"([A-Z]+)([0-9]+)", name).groups()
+    page = person.page
+    column = page.locator("[role=grid] .colhead").filter(has_text=re.compile(rf"^{letters}$")).first.bounding_box()
+    row = page.locator("[role=grid] .rowhead").filter(has_text=re.compile(rf"^{digits}$")).first.bounding_box()
+    return column["x"], row["y"]
+
+
 def go_to(person: Person, where: str) -> None:
     """Type a cell into the name box, as a person goes somewhere on the sheet shown."""
     box = person.page.locator(NAME_BOX)
@@ -146,10 +171,25 @@ def type_cells(person: Person, cells: dict[str, str]) -> None:
         eventually(lambda where=where, words=words: equal(cell(person, where).inner_text().strip(), words))
 
 
+#: What the print of the Background already has of a kind (the chart of "Board" is drawn as boxes, as a shape is),
+#: by kind: the Background is the same in every scenario, so it is printed once, before the first such insert.
+ON_PAPER_BEFORE: dict[str, int] = {}
+
+
+def on_paper(made, printed: Printed) -> int | None:
+    """How many of the kind the print has, above what the Background's print has of it."""
+    count = made.on_paper(printed)
+    return None if count is None else count - ON_PAPER_BEFORE.get(made.KIND, 0)
+
+
 def put(person: Person, scene: ComputesScene, made, where: dict) -> None:
     """Go where the object goes (the tab, and on a sheet the cell), and insert it there."""
-    scene.where = where["sheet"] or where["tab"]
+    scene.where = made.home = where["sheet"] or where["tab"]
     show_tab(person, scene.where)
+    # the print is of the tab shown; only "Board" has something of the Background on it
+    if where["tab"] and made.KIND not in ON_PAPER_BEFORE and made.on_paper(Printed([], [])) is not None:
+        ON_PAPER_BEFORE[made.KIND] = made.on_paper(print_preview(person)) or 0
+        close_print_preview(person)
     if where["cell"]:
         go_to(person, where["cell"])
     made.insert(person)
@@ -165,9 +205,9 @@ def once_where(person: Person, made, where: dict) -> None:
     box = made.locator(person).first.bounding_box()
     assert box and box["width"] > 8 and box["height"] > 8, f"it has no size: {box}"
     if where["cell"]:
-        at = cell(person, where["cell"]).bounding_box()
-        near = abs(box["x"] - at["x"]) <= 2 and abs(box["y"] - at["y"]) <= 2
-        assert near, f"its top left corner is not at {where['cell']}: {box} and {at}"
+        x, y = cell_corner(person, where["cell"])
+        near = abs(box["x"] - x) <= 2 and abs(box["y"] - y) <= 2
+        assert near, f"its top left corner is not at {where['cell']} ({x}, {y}): {box}"
 
 
 # ================================================================================================= background
@@ -285,8 +325,8 @@ def _another_tab_and_back(world):
 @then(parsers.re(rf"the {KIND} is shown once on the pages$"))
 def _once_on_paper(scene, kinds, kind):
     made, printed = kinds[kind], scene.printed
-    if made.on_paper(printed) is not None:
-        equal(made.on_paper(printed), 1)
+    if on_paper(made, printed) is not None:
+        equal(on_paper(made, printed), 1)
     equal({word: len(printed.where(word)) for word in scene.worked}, dict.fromkeys(scene.worked, 1))
 
 
@@ -317,7 +357,7 @@ def _gone_everywhere(world, scene, kinds, kind):
     equal([thing for thing in hash_list(ann) if thing[0] == made.KIND], [])
     printed = print_preview(ann)
     close_print_preview(ann)
-    equal(made.on_paper(printed) or 0, 0)
+    equal(on_paper(made, printed) or 0, 0)
     equal([word for word in scene.worked if printed.where(word)], [])
 
 
@@ -325,7 +365,7 @@ def _gone_everywhere(world, scene, kinds, kind):
 @then(parsers.re(rf"Ben sees the {KIND} once, {WHERE}, as I left it$"))
 def _ben_sees_as_left(world, scene, kinds, kind, where, cell, sheet, tab):
     ben, made = world.people["Ben"], kinds[kind]
-    once_where(ben, made, {"cell": cell, "sheet": sheet, "tab": tab})
+    once_where(ben, made, {"cell": None, "sheet": sheet, "tab": tab})  # its cell is where I left it, below
     eventually(lambda: equal(made.contents(ben), scene.left))
 
 
@@ -365,7 +405,7 @@ def _copy_has_it(scene, kinds, kind, name, where, cell, sheet, tab):
     back = made.from_file()
     if back is not made and isinstance(made, SheetContainer):
         back = KINDS["picture"]  # a container is kept as the picture last drawn from it (D464)
-    once_where(copy, back, {"cell": cell, "sheet": sheet, "tab": tab})
+    once_where(copy, back, {"cell": None, "sheet": sheet, "tab": tab})  # its cell is where I left it, below
     left = made.as_in_file(scene.left)
     cut = len(left) if back is not made else None  # another kind shows more than what it kept of this one
     eventually(lambda: equal(back.contents(copy)[:cut], left))

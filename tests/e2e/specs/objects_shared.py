@@ -54,9 +54,10 @@ def disabled(locator) -> bool:
     return locator.evaluate(OFF)
 
 
-def assert_visible(person: Person, locator) -> None:
-    """It has a size and lies inside the document's area (the "always" check 3 of the specs README)."""
-    area = person.page.locator(AREA[person.app]).bounding_box()
+def assert_visible(person: Person, locator, area_of: str | None = None) -> None:
+    """It has a size and lies inside the document's area (the "always" check 3 of the specs README): ``area_of``, or
+    the area of the app's documents."""
+    area = person.page.locator(area_of or AREA[person.app]).bounding_box()
     box = locator.bounding_box()
     assert box and box["width"] > 8 and box["height"] > 8, f"it has no size: {box}"
     assert area and box["x"] >= area["x"] - 1 and box["x"] + box["width"] <= area["x"] + area["width"] + 1, (
@@ -333,6 +334,14 @@ class Floating:
     def leave_with_keyboard(self, person: Person) -> None:
         person.page.keyboard.press("Escape")
 
+    def area(self, person: Person) -> str:
+        """The part of the page the object lies in, as a selector: the document's area of its app."""
+        return AREA[person.app]
+
+    def go_home(self, person: Person) -> None:
+        """Show the part of the document the object is on, as a person who opened it would go there (a workbook opens
+        on its first sheet); in a text, nothing to do."""
+
     def changes(self, person: Person, act, entries: int = 1) -> None:
         """Do ``act`` and wait until the history has ``entries`` more."""
         before = len(history(person))
@@ -432,12 +441,14 @@ class Shape(Written):
 class Placed(Floating):
     """A kind whose look a person does not write (a picture, a container): what it shows is its place and size."""
 
+    MOVE = 40  # how far a drag moves it to the side, in pixels
+
     def kept(self, person: Person, words: tuple[str, ...]) -> None:
         """Its changes wait for the server themselves."""
 
     def place(self, person: Person) -> tuple[int, int, int, int]:
         """Where it is in the document's area and how large, in screen pixels."""
-        area = person.page.locator(AREA[person.app]).bounding_box()
+        area = person.page.locator(self.area(person)).bounding_box()
         box = self.locator(person).first.bounding_box()
         return (round(box["x"] - area["x"]), round(box["y"] - area["y"]), round(box["width"]), round(box["height"]))
 
@@ -449,7 +460,7 @@ class Placed(Floating):
         """Moved to the right (so that it still hangs from its paragraph) and made larger by its corner."""
         x, y, w, h = self.place(person)
         self.select(person)
-        self.changes(person, lambda: drag_by(person, self.locator(person).first, 40, 0))
+        self.changes(person, lambda: drag_by(person, self.locator(person).first, self.MOVE, 0))
         self.changes(person, lambda: drag_by(person, self.corner(person), 30, 15))
         moved = self.place(person)
         assert moved[0] > x and moved[2] > w, f"it was not moved and made larger: {(x, y, w, h)} then {moved}"
@@ -541,10 +552,18 @@ class Container(Placed):
         self.changes(person, lambda: (person.page.keyboard.type(source), person.page.keyboard.press("Control+Enter")))
 
     def work_in(self, person: Person) -> list[str]:
+        drawn = self.picture(person)
         self.locator(person).first.dblclick()
         self.write(person, self.SOURCE)
         person.page.keyboard.press("Escape")
+        # how I left it is the new source drawn: the drawing comes after the edit (UX-129), so it is waited for too
+        eventually(lambda: equal(self.picture(person) != drawn or bool(self.drawn_or_why(person)), True), seconds=60)
         return steady(person, lambda: self.contents(person))
+
+    def picture(self, person: Person) -> str:
+        """The picture its source was last drawn as (its address), ``""`` before the first drawing."""
+        face = self.locator(person).first.locator("img")
+        return (face.get_attribute("src") or "") if face.count() else ""
 
     def contents(self, person: Person) -> list[str]:
         """Its place and size, and the picture its source was drawn as."""
@@ -616,9 +635,10 @@ def _still_work(world, kinds, kind):
 
 # ================================================================================================= it is there once
 def shown_once(person: Person, made: Kind) -> None:
+    made.go_home(person)  # a workbook opens on its first sheet
     eventually(lambda: equal(made.count(person), 1))
     equal(steady(person, lambda: made.count(person)), 1)
-    assert_visible(person, made.locator(person).first)
+    assert_visible(person, made.locator(person).first, made.area(person))
 
 
 @then(parsers.re(rf"the {KIND} is shown once$"))
