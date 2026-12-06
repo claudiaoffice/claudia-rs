@@ -252,6 +252,7 @@ def _slide_tab(world, name, after):
 def _insert_at(world, scene, kinds, kind, where, cell, sheet, tab):
     scene.kind = kinds[kind]
     put(world.ann, scene, scene.kind, {"cell": cell, "sheet": sheet, "tab": tab})
+    scene.undos = getattr(scene.kind, "STEPS", 1)
 
 
 @when(parsers.re(rf"I insert a {KIND} {WHERE} and work in it$"))

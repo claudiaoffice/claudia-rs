@@ -20,6 +20,7 @@ import pytest
 from conftest import Person, World, _web_server, eventually, steady
 from objects_on_slides import *  # noqa: F403 - the steps of a slide are fixtures too
 from objects_on_slides import (
+    TABS,
     SlideContainer,
     SlidePicture,
     SlideShape,
@@ -41,7 +42,6 @@ from objects_shared import (
     download_and_open,
     equal,
     hash_list,
-    print_preview,
     printed_pages,
 )
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -152,10 +152,19 @@ def _on_slide_as_left(world, scene, kind, name):
     eventually(lambda: equal(made.contents(ann), scene.left))
 
 
+def in_thumbnail(person: Person, made, slide: str) -> int:
+    """How many of the kind the thumbnail of ``slide`` draws (the strip above the slide tabs, UX-132)."""
+    names = tab_names(person)
+    slide_id = person.page.locator(TABS).nth(names.index(slide)).get_attribute("data-thing")
+    thumbnail = person.page.locator(f'[data-testid=slide-thumbnail][data-slide="{slide_id}"]')
+    return thumbnail.locator(f".thumb-obj.{made.MODEL}").count()
+
+
 @then(parsers.re(rf'the thumbnail of "{NAME}" shows it once, and the one of "(?P<other>[^"]+)" does not$'))
-def _thumbnails(world, name, other):  # noqa: ARG001 - what the thumbnails would be asked
-    thumbnails = world.ann.page.locator("[data-testid=slide-thumbnail]")
-    assert thumbnails.count(), "the editor shows no thumbnails of the slides (UX-132)"
+def _thumbnails(world, scene, name, other):
+    ann, made = world.ann, scene.kind
+    eventually(lambda: equal((in_thumbnail(ann, made, name), in_thumbnail(ann, made, other)), (1, 0)))
+    equal(steady(ann, lambda: (in_thumbnail(ann, made, name), in_thumbnail(ann, made, other))), (1, 0))
 
 
 @then(parsers.re(rf'there is no {KIND} on "{NAME}"$'))
@@ -228,11 +237,12 @@ def _gone_everywhere(world, scene, kind):
     eventually(lambda: equal(made.count(ann), 0))
     equal(steady(ann, lambda: made.count(ann)), 0)
     equal([thing for thing in hash_list(ann) if thing[0] == made.KIND], [])
-    printed = print_preview(ann)
+    pages = printed_pages(ann)
     close_print_preview(ann)
-    equal(made.on_paper(printed) or 0, 0)
-    equal([word for word in scene.worked if printed.where(word)], [])
-    _thumbnails(world, shown_tab(ann), "")
+    counts = [made.on_paper(page) or 0 for page in pages]
+    equal(counts, [min(counts)] * len(pages))  # each page has only what every printed slide has (its frame)
+    equal([word for word in scene.worked if any(page.where(word) for page in pages)], [])
+    eventually(lambda: equal(in_thumbnail(ann, made, shown_tab(ann)), 0))
 
 
 # ================================================================================================= other people

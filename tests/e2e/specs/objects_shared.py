@@ -390,9 +390,16 @@ class Written(Floating):
         return self.locator(person).first.locator(".words")
 
     def contents(self, person: Person) -> list[str]:
-        """Its words, one by one."""
+        """Its words, one by one: those it shows, or while it is open for writing those in its editor (on a slide the
+        editor takes the place of the words; reading none there typed the next words without a space, UX-133)."""
         shown = self.words(person)
-        return shown.inner_text().split() if shown.count() else []
+        words = shown.inner_text().split() if shown.count() else []
+        if words:
+            return words
+        # open for writing: the words are in the editor that has the keyboard (on a slide it is drawn over the box)
+        return person.page.evaluate(
+            "() => { const f = document.activeElement; return f && f.isContentEditable ? f.innerText : '' }"
+        ).split()
 
     WRITTEN = "Edit text"  # how the history speaks of words written in it
 
@@ -419,8 +426,11 @@ class Written(Floating):
         return MORE_WORDS
 
     def keyboard_work(self, person: Person) -> tuple[str, ...]:
-        """Enter opens it for writing; the words are taken with Enter."""
+        """Enter opens it for writing; the words are taken with Enter. As a person waits for the caret, the words are
+        typed once its editor has the keyboard: it opens when the box is the person's (its lock), a moment later."""
         person.page.keyboard.press("Enter")
+        has_it = "() => !!document.activeElement && document.activeElement.isContentEditable"
+        eventually(lambda: equal(person.page.evaluate(has_it), True))
         self.write(person, WORDS)
         return WORDS
 
@@ -533,6 +543,9 @@ class Container(Placed):
     KIND = "Container"
     FIRST = r"x^2"
     SOURCE = r"x^2 + 1"
+    #: Made in two of the person's steps: inserted, then its formula written (and drawn with it, UX-129). An empty
+    #: container shows nothing to check, so a scenario's "I have inserted a container" is both.
+    STEPS = 2
 
     def make(self, person: Person) -> None:
         insert_container(person)
@@ -613,6 +626,8 @@ class Scene:
     copy: Person | None = None  # the new document a file was opened as
     printed: Printed | None = None  # what the print preview showed
     cable: Cable | None = None
+    undos: int = 1  # how many of my steps the next "I undo" takes back: inserting a kind may take more than one
+    redos: int = 1  # and how many the next "I redo" brings back
 
 
 @pytest.fixture
@@ -626,6 +641,7 @@ def scene() -> Scene:
 def _insert(world, scene, kinds, kind):
     scene.kind = kind_named(kinds, kind)
     scene.kind.insert(world.ann)
+    scene.undos = getattr(scene.kind, "STEPS", 1)
 
 
 @when(parsers.re(rf"I insert a {KIND} and work in it$"))
@@ -704,14 +720,27 @@ def _open_print_preview(world, scene):
 
 # ================================================================================================= history
 @when("I undo")
-def _undo(world):
+def _undo(world, scene):
     world.ann.page.keyboard.press("Escape")  # out of the object: undo is the document's, not the words of a box
-    world.ann.menu("Edit", "Undo")
+    for _ in range(scene.undos):
+        undo_once(world.ann)
+    scene.redos, scene.undos = scene.undos, 1
 
 
 @when("I redo")
-def _redo(world):
-    world.ann.menu("Edit", "Redo")
+def _redo(world, scene):
+    for _ in range(scene.redos):
+        before = len(history(world.ann))
+        world.ann.menu("Edit", "Redo")
+        eventually(lambda b=before: equal(len(history(world.ann)) > b, True))
+    scene.redos = 1
+
+
+def undo_once(person: Person) -> None:
+    """Edit ▸ Undo, and its entry in the history before the next one."""
+    before = len(history(person))
+    person.menu("Edit", "Undo")
+    eventually(lambda: equal(len(history(person)) > before, True))
 
 
 @then("the history shows one entry for adding it")
@@ -807,6 +836,7 @@ def _describe(world, scene):
 @then(parsers.re(rf"a screen reader reads the {KIND} by its name and its description$"))
 def _read_aloud(world, scene, kinds, kind):
     whole = kind_named(kinds, kind).accessible(world.ann)
-    # its name and nothing else (not the Options… button beside it, UX-89), and its description as its description
-    expect(whole).to_have_accessible_name(scene.name)
+    # its name (not the Options… button beside it, UX-89; in a text how the words go round it may follow, BITV 1.3.1),
+    # and its description as its description (UX-126)
+    expect(whole).to_have_accessible_name(re.compile(rf"^{re.escape(scene.name)}(, .+)?$"))
     expect(whole).to_have_accessible_description(scene.description)
