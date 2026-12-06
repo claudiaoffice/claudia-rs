@@ -252,7 +252,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
       .catch(() => null)
     if (!read) return false
     for (const o of read.objects) this.state.objects[o.id] = o
-    this.state.order[layout] = read.objects.map((o) => o.id).reverse()
+    this.state.order[layout] = read.objects.map((o) => o.id) // front first, as a slide is read
     return true
   }
 
