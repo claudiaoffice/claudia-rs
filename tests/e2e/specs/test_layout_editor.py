@@ -151,6 +151,8 @@ def _done(lab: Lab) -> None:
 
 @when("I press Escape")
 def _escape(lab: Lab) -> None:
+    # wherever the keyboard is: with nothing focused, as after a click on the page around the slide (UX-137)
+    lab.ann.page.evaluate("document.activeElement instanceof HTMLElement && document.activeElement.blur()")
     lab.ann.page.keyboard.press("Escape")
 
 

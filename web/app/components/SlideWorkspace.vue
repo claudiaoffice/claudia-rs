@@ -3,7 +3,7 @@ import { slidesScrapbookHost } from '~/lib/scrapbook-slides'
 import { oneObjectOnly } from '~/lib/fits/conditions'
 import { lookOnly } from '~/lib/replay'
 // A presentation: the slide, the tool bar to put things on it, the slides along the bottom and the panel.
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { placeSaid } from '~/lib/objects-list'
 import { insertFrame } from '~/lib/geometry'
 import type { PictureImport } from '~/lib/images'
@@ -302,14 +302,19 @@ async function closeLayout() {
   await session.leaveLayout()
   canvas.value?.focus()
 }
-/** Escape with nothing selected and nothing being written leaves the editor; the first Escape lets go of a selection. */
+/** Escape with nothing selected and nothing being written leaves the editor; the first Escape lets go of a selection.
+ * It is heard wherever the keyboard is (on the whole page), not only on the slide: with the keyboard on the page around
+ * it, Escape did nothing (UX-137). What has Escape of its own (a menu, a dialog, a field) keeps it. */
 function escapeLayout(event: KeyboardEvent) {
   if (event.key !== 'Escape' || !state.editing || state.selection.length) return
   const target = event.target as HTMLElement | null
-  if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], .modal, [role="menu"]')) return
   event.preventDefault()
   void closeLayout()
 }
+// first, as the slide's own capture was: a selection is still there to be let go of before the slide's keys run
+onMounted(() => window.addEventListener('keydown', escapeLayout, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', escapeLayout, true))
 async function makePlaceholder() {
   const o = state.selected ? state.objects[state.selected] : undefined
   if (!o || !canBePlaceholder(o)) return
@@ -567,7 +572,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       </InsertBar>
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
-    <div v-else-if="state.activeSlide" class="stage" @keydown.capture="escapeLayout">
+    <div v-else-if="state.activeSlide" class="stage">
       <LayoutBand v-if="editing" :session="session" @done="closeLayout" />
       <div class="work">
         <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" @picture-box="choosePicture" />
