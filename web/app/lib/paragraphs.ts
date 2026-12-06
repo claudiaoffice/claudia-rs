@@ -6,7 +6,9 @@ import type { ContentsEntry, Toc } from './contents'
 import { fieldIndex, type RefField, type Shown } from './references'
 
 /** `[length, author, via]`: who wrote this stretch, and whose proposal it came through. */
-export type Run = [number, string | null, string | null]
+/** `length` characters written by `author` through `via`'s proposal, and the language stated for them, when one is
+ * (E17.7, D1843; none: their paragraph's). */
+export type Run = [number, string | null, string | null, (string | null)?]
 /** A paragraph's place in a list: which list (an id of the document's lists) and the level, 0 being the outermost. */
 export interface ListItem {
   list: string
@@ -25,6 +27,8 @@ export interface Paragraph {
   style: string
   text: string
   runs: Run[]
+  /** The language stated for it (E17.7, D1843): a BCP 47 tag, `zxx` for no language; none: the document's. */
+  language?: string | null
   /** Set when the paragraph is a list item. */
   item?: ListItem | null
   /** Set when it is one, or its style numbers it (a numbered heading), and the server has counted it. */
@@ -63,6 +67,7 @@ export type TextEvent =
   | { type: 'generated'; paragraph: string; entries: ContentsEntry[] | null }
   | { type: 'paragraph_fields'; paragraph: string; fields: RefField[] }
   | { type: 'fields'; paragraph: string; fields: Shown[] }
+  | { type: 'languages'; paragraph: string; language: string | null; runs: Run[] }
 
 // ------------------------------------------------------------------------------ runs
 export function normalizeRuns(runs: Run[]): Run[] {
@@ -70,7 +75,7 @@ export function normalizeRuns(runs: Run[]): Run[] {
   for (const run of runs) {
     if (run[0] <= 0) continue
     const last = out.at(-1)
-    if (last && last[1] === run[1] && last[2] === run[2]) last[0] += run[0]
+    if (last && last[1] === run[1] && last[2] === run[2] && (last[3] ?? null) === (run[3] ?? null)) last[0] += run[0]
     else out.push([...run])
   }
   return out
@@ -79,10 +84,10 @@ export function normalizeRuns(runs: Run[]): Run[] {
 export function sliceRuns(runs: Run[], start: number, end: number): Run[] {
   const out: Run[] = []
   let position = 0
-  for (const [length, author, via] of runs) {
+  for (const [length, author, via, language] of runs) {
     const lo = Math.max(start, position)
     const hi = Math.min(end, position + length)
-    if (lo < hi) out.push([hi - lo, author, via])
+    if (lo < hi) out.push(language ? [hi - lo, author, via, language] : [hi - lo, author, via])
     position += length
   }
   return normalizeRuns(out)
@@ -143,6 +148,7 @@ export function applyEvent(paragraphs: Paragraph[], ev: TextEvent): boolean {
         text: paragraph.text.slice(ev.offset),
         runs: sliceRuns(paragraph.runs, ev.offset, paragraph.text.length),
         ...(paragraph.item ? { item: { ...paragraph.item } } : {}), // an item makes an item; its label comes with the server's count
+        ...(paragraph.language ? { language: paragraph.language } : {}), // and starts in the language of its paragraph (E17.7)
       }
       if (paragraph.fields?.length) {
         // the fields go with their characters; what they read as comes again from the server
@@ -171,6 +177,12 @@ export function applyEvent(paragraphs: Paragraph[], ev: TextEvent): boolean {
     }
     case 'style':
       paragraph.style = ev.style
+      return true
+    case 'languages':
+      if (runsLength(ev.runs) !== paragraph.text.length) return false
+      paragraph.runs = normalizeRuns(ev.runs)
+      if (ev.language) paragraph.language = ev.language
+      else delete paragraph.language
       return true
     case 'item':
       paragraph.item = ev.item
@@ -310,9 +322,9 @@ export function pointOf(text: string, unit: number): number {
 /** Runs counted in code points, as `text` has them in UTF-16 units. */
 export function runsToUnits(text: string, runs: Run[]): Run[] {
   let at = 0
-  return runs.map(([length, author, via]) => {
+  return runs.map(([length, author, via, language]) => {
     const end = unitOf(text.slice(at), length)
-    const run: Run = [end, author, via]
+    const run: Run = language ? [end, author, via, language] : [end, author, via]
     at += end
     return run
   })
@@ -321,8 +333,9 @@ export function runsToUnits(text: string, runs: Run[]): Run[] {
 /** Runs in UTF-16 units, as the server counts them (code points). */
 export function runsToPoints(text: string, runs: Run[]): Run[] {
   let at = 0
-  return runs.map(([length, author, via]) => {
-    const run: Run = [pointOf(text.slice(at, at + length), length), author, via]
+  return runs.map(([length, author, via, language]) => {
+    const points = pointOf(text.slice(at, at + length), length)
+    const run: Run = language ? [points, author, via, language] : [points, author, via]
     at += length
     return run
   })
@@ -342,6 +355,8 @@ export function eventInUnits(paragraphs: Paragraph[], ev: TextEvent): TextEvent 
       return { ...ev, offset: unitOf(text, ev.offset) }
     case 'join':
       return { ...ev, at: unitOf(text, ev.at) }
+    case 'languages':
+      return { ...ev, runs: runsToUnits(text, ev.runs) }
     case 'style':
     case 'item':
     case 'paragraph_generated':

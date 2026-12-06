@@ -549,6 +549,7 @@ export class TextSession extends BaseSession<TextState> {
       case 'paragraph_generated':
       case 'generated':
       case 'paragraph_fields':
+      case 'languages':
       case 'fields': {
         // the words of a box of a table: not a paragraph of the text, so the tables are asked for again (E9.32)
         const at = (data.paragraph ?? data.paragraph) as string | undefined
