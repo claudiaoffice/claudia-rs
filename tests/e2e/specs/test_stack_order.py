@@ -687,8 +687,15 @@ def _sheet_with_pictures(world, scene, back, front):
     scene["me"] = person
 
 
+#: What a screen reader hears of an object: its name, and its description (UX-126: the description is no longer in the
+#: name, but what its aria-describedby points at).
+SAID = """e => [e.getAttribute('aria-label') || '',
+                ...(e.getAttribute('aria-describedby') || '').split(' ').filter(Boolean)
+                    .map(id => document.getElementById(id)?.textContent || '')].join(' ')"""
+
+
 def _picture_labels(person: Person) -> list[str]:
-    return person.page.eval_on_selector_all(PICTURES, "els => els.map(e => e.getAttribute('aria-label'))")
+    return person.page.eval_on_selector_all(PICTURES, f"els => els.map({SAID})")
 
 
 @when("I press Ctrl+Alt+Page Down")
@@ -701,4 +708,5 @@ def _picture_selected(world, scene, name):
     person = me(world, scene)
     chosen = person.page.locator(f"{PICTURES}.selected")
     eventually(lambda: equal(chosen.count(), 1))
-    assert name in (chosen.get_attribute("aria-label") or ""), chosen.get_attribute("aria-label")
+    said = chosen.evaluate(SAID)
+    assert name in said, said

@@ -2,8 +2,9 @@
 import { slidesScrapbookHost } from '~/lib/scrapbook-slides'
 import { oneObjectOnly } from '~/lib/fits/conditions'
 import { lookOnly } from '~/lib/replay'
+import { liveDeck } from '~/lib/frozen'
 // A presentation: the slide, the tool bar to put things on it, the slides along the bottom and the panel.
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { placeSaid } from '~/lib/objects-list'
 import { insertFrame } from '~/lib/geometry'
 import type { PictureImport } from '~/lib/images'
@@ -33,6 +34,7 @@ import SlideCanvas from './SlideCanvas.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
 import PrintPreview from './PrintPreview.vue'
 import PresentShow from './PresentShow.vue'
+import SlideView from './SlideView.vue'
 import SlideNotes from './SlideNotes.vue'
 import SearchPanel from './SearchPanel.vue'
 import LayoutBand from './LayoutBand.vue'
@@ -311,14 +313,19 @@ async function closeLayout() {
   await session.leaveLayout()
   canvas.value?.focus()
 }
-/** Escape with nothing selected and nothing being written leaves the editor; the first Escape lets go of a selection. */
+/** Escape with nothing selected and nothing being written leaves the editor; the first Escape lets go of a selection.
+ * It is heard wherever the keyboard is (on the whole page), not only on the slide: with the keyboard on the page around
+ * it, Escape did nothing (UX-137). What has Escape of its own (a menu, a dialog, a field) keeps it. */
 function escapeLayout(event: KeyboardEvent) {
   if (event.key !== 'Escape' || !state.editing || state.selection.length) return
   const target = event.target as HTMLElement | null
-  if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], .modal, [role="menu"]')) return
   event.preventDefault()
   void closeLayout()
 }
+// first, as the slide's own capture was: a selection is still there to be let go of before the slide's keys run
+onMounted(() => window.addEventListener('keydown', escapeLayout, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', escapeLayout, true))
 async function makePlaceholder() {
   const o = state.selected ? state.objects[state.selected] : undefined
   if (!o || !canBePlaceholder(o)) return
@@ -326,6 +333,8 @@ async function makePlaceholder() {
   if (await session.makePlaceholder(o.id)) session.notice(said, 'info')
 }
 const count = computed(() => session.slideObjects(state.activeSlide).length)
+/** The slides as they are now, drawn small above their tabs (UX-132): what is on each, at a glance. */
+const deck = computed(() => liveDeck(session))
 
 async function addText() {
   if (await session.addText(insertFrame('text', null, count.value))) canvas.value?.focus()
@@ -576,7 +585,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       </InsertBar>
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
-    <div v-else-if="state.activeSlide" class="stage" @keydown.capture="escapeLayout">
+    <div v-else-if="state.activeSlide" class="stage">
       <LayoutBand v-if="editing" :session="session" @done="closeLayout" />
       <div class="work">
         <SlideCanvas ref="canvas" class="canvas" data-region="document" :menu-of="menuOf" :session="session" :show-grid="gridShown" :marks="searchMarks" @styles="dialog = 'styles'" @agenda="openAgenda" @picture-box="choosePicture" />
@@ -622,6 +631,22 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette" />
     </template>
     <template #footer>
+      <!-- a thumbnail of each slide (UX-132); the tabs below are how a keyboard or a screen reader goes to one -->
+      <div v-if="!printing && !editing" class="thumbs" aria-hidden="true">
+        <button
+          v-for="s in state.slides"
+          :key="s.id"
+          type="button"
+          tabindex="-1"
+          class="thumb"
+          :class="{ on: s.id === state.activeSlide }"
+          data-testid="slide-thumbnail"
+          :data-slide="s.id"
+          @click="session.showSlide(s.id)"
+        >
+          <SlideView :deck="deck" :slide="s.id" testid="thumbnail-slide" obj-class="thumb-obj" />
+        </button>
+      </div>
       <footer v-if="!printing" class="foot">
         <!-- while a layout is open, the tabs are the layouts; a built-in one says so in words -->
         <div v-if="editing" class="tabs" role="tablist" :aria-label="t('layouts')" data-testid="layout-strip">
@@ -698,6 +723,28 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   display: grid;
   place-items: center;
   color: var(--muted);
+}
+.thumbs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 6px 10px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.thumb {
+  flex: none;
+  width: 96px;
+  height: 54px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent; /* the slide draws its own page */
+  overflow: hidden;
+}
+.thumb.on {
+  outline: 2px solid var(--app);
+  outline-offset: 1px;
 }
 .foot {
   display: flex;

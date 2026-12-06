@@ -17,7 +17,6 @@ A step that has no code yet skips its scenario with its words (``conftest.py``).
 from __future__ import annotations
 
 import io
-import json
 import math
 import re
 import shutil
@@ -30,6 +29,7 @@ from pathlib import Path
 import pytest
 from conftest import Person, World, _web_server, eventually, steady
 from pytest_bdd import given, parsers, scenarios, then, when
+from things import latin_modern
 
 scenarios("../../../claudiaoffice-log/specs/objects/turning-drawn.feature")
 
@@ -49,30 +49,6 @@ ROW_PX = 26
 #: The beginnings of the notes about objects (a note about hyphenation, say, is about the text, not about them).
 OBJECT_NOTES = ("An object cannot be printed", "A picture is printed without")
 KINDS = {"text box": "text", "shape": "shape", "picture": "image", "container": "container", "rectangle": "shape"}
-
-
-#: The fonts a LaTeX container is set in: the starter fonts have none, so they are taken from this computer's TeX.
-LATIN_MODERN = (
-    "lmroman10-regular.otf",
-    "lmroman10-italic.otf",
-    "lmroman10-bold.otf",
-    "lmroman10-bolditalic.otf",
-    "latinmodern-math.otf",
-)
-
-
-def latin_modern(folder: Path) -> list[str]:
-    """`--fonts` with a collection of Latin Modern from this computer's TeX, or nothing when it has none."""
-    if not shutil.which("kpsewhich"):
-        return []
-    found = subprocess.run(["kpsewhich", *LATIN_MODERN], capture_output=True, text=True, check=False).stdout.split()
-    if len(found) != len(LATIN_MODERN):
-        return []
-    for font in found:
-        shutil.copy(font, folder / Path(font).name)
-    collection = {"format": 1, "name": "Latin Modern", "licence": "GUST-Font-License", "redistributable": True}
-    (folder / "collection.json").write_text(json.dumps({**collection, "source": "TeX", "version": "local"}))
-    return ["--fonts", str(folder)]
 
 
 @pytest.fixture(scope="module")
