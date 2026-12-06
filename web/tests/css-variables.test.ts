@@ -16,7 +16,17 @@ function files(dir: string, endings: string[]): [string, string][] {
 }
 
 const sources = [...files('assets', ['.css']), ...files('components', ['.vue']), ...files('lib', ['.ts']), ['app.vue', readFileSync(join(app, 'app.vue'), 'utf8')] as [string, string]]
-const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '')
+/** The text without its CSS and HTML comments. An HTML comment is cut at its markers rather than replaced by a
+ * pattern, so the text reads the same as the file does. */
+const withoutComments = (text: string) =>
+  text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('<!--')
+    .map((part, i) => {
+      const end = part.indexOf('-->')
+      return i === 0 ? part : end < 0 ? '' : part.slice(end + 3)
+    })
+    .join('')
 
 /** The custom properties something gives a value: in a stylesheet (`--x:`), or from code (`'--x'`, as in
  * `setProperty('--x', …)` or a `:style="{ '--x': … }"` binding). */

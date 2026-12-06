@@ -9,11 +9,12 @@ import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(new URL('../app/components/DocumentFrame.vue', import.meta.url), 'utf8')
 const template = source.slice(source.indexOf('<template>'), source.indexOf('<style'))
-const style = source.slice(source.indexOf('<style')).replace(/\/\*[\s\S]*?\*\//g, '')
+/** The stylesheet, from the end of its opening tag, without its comments. */
+const style = source.slice(source.indexOf('>', source.indexOf('<style')) + 1).replace(/\/\*[\s\S]*?\*\//g, '')
 
 /** The declarations of the first rule whose selector is exactly `selector`, as a map of property to value. */
 function declarations(selector: string): Map<string, string> {
-  const rule = style.split('}').find((block) => block.split('{')[0]!.replace(/<style[^>]*>/, '').trim() === selector)
+  const rule = style.split('}').find((block) => block.split('{')[0]!.trim() === selector)
   if (!rule) throw new Error(`no rule for ${selector} in DocumentFrame.vue`)
   const pairs = rule.split('{')[1]!.split(';').map((d) => d.split(/:(.*)/s).map((s) => s.trim()))
   return new Map(pairs.filter((p) => p[0] && p[1]).map((p) => [p[0]!, p[1]!] as [string, string]))
