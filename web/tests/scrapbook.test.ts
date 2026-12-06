@@ -67,3 +67,19 @@ describe('pinning a note in a text (D1108)', () => {
     expect([...counts]).toEqual([['p1', 2]])
   })
 })
+
+describe('pinning a note in a workbook (D1108)', () => {
+  it('writes a range as its sheet and A1 form, and reads it back', async () => {
+    const { rangeElement, rangeOf } = await import('~/lib/scrapbook-sheets')
+    expect(rangeElement({ sheet: 's1', r0: 1, c0: 3, r1: 8, c1: 3 })).toBe('s1!D2:D9')
+    expect(rangeElement({ sheet: 's1', r0: 2, c0: 1, r1: 2, c1: 1 })).toBe('s1!B3')
+    expect(rangeOf('s1!D2:D9')).toEqual({ sheet: 's1', r0: 1, c0: 3, r1: 8, c1: 3 })
+    expect(rangeOf('sheet!with!marks!AA10')).toEqual({ sheet: 'sheet!with!marks', r0: 9, c0: 26, r1: 9, c1: 26 })
+  })
+
+  it('reads anything else as no range: a slide is pinned by its id', async () => {
+    const { rangeOf } = await import('~/lib/scrapbook-sheets')
+    expect(rangeOf('slide-3')).toBeNull()
+    expect(rangeOf('s1!not a range')).toBeNull()
+  })
+})

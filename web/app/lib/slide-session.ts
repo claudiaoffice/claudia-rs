@@ -273,9 +273,10 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return made
   }
 
-  /** Put a text box on the slide that is shown; its id, or null after telling the person why not. */
-  addText(frame: Frame): Promise<string | null> {
-    return this.slide.insert({ kind: 'text' }, frame)
+  /** Put a text box on the slide that is shown, with `words` in it if any (one step); its id, or null after telling the
+   * person why not. */
+  addText(frame: Frame, words = ''): Promise<string | null> {
+    return this.slide.insert(words ? { kind: 'text', text: words } : { kind: 'text' }, frame)
   }
 
   /** Put a shape from the library (or the document) on the slide that is shown. */

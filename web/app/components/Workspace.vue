@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sheetsScrapbookHost } from '~/lib/scrapbook-sheets'
 import { lookOnly } from '~/lib/replay'
 // A workbook: the formula bar, the grid (or a slide), the sheet tabs, inside the document window every app shares
 // (DocumentFrame).
@@ -891,6 +892,19 @@ function openHeaderMenu(axis: Axis, index: number, x: number, y: number) {
 function anchorForImage(aspect: number, natural?: PictureImport['natural']) {
   return { row: b.value.r0, col: b.value.c0, ...pictureSize(aspect, NEW_OBJECT_CAP.h, NEW_OBJECT_CAP.w, natural) }
 }
+// What the scrapbook needs of the workbook (E16.7, D1108): the cells selected, a range to go to, sharing a copy.
+const scrapbookHost = sheetsScrapbookHost(session, {
+  selected: () => b.value,
+  select: async (range) => {
+    await goToCell(range.sheet, range.r0, range.c0)
+    sel.value = { row: range.r0, col: range.c0, row2: range.r1, col2: range.c1 }
+    grid.value?.focus()
+  },
+  showSlide: (id) => pickTab(id, 'slide'),
+  paste: (rows) => paste(rows),
+  insertPicture: (picture, aspect) => addPicture(picture, aspect),
+})
+
 function addPicture(picture: PictureImport, aspect: number): Promise<string | null> {
   if (state.activeSlide) return session.addImage({ ...picture, fit: true }, insertFrame('image', aspect, slideCount.value, picture.natural))
   return session.addImage({ ...picture, fit: true }, anchorForImage(aspect, picture.natural))
@@ -1117,6 +1131,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :export-formats="EXPORT_FORMATS"
     :shortcut-notes="SHORTCUT_NOTES"
     :extra-shortcuts="extraShortcuts"
+    :scrapbook-host="scrapbookHost"
     @leave="(opts) => emit('leave', opts)"
     @edit-style="editStyle"
     @saved="grid?.focus()"

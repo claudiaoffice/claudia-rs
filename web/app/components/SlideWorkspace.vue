@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { slidesScrapbookHost } from '~/lib/scrapbook-slides'
 import { oneObjectOnly } from '~/lib/fits/conditions'
 import { lookOnly } from '~/lib/replay'
 // A presentation: the slide, the tool bar to put things on it, the slides along the bottom and the panel.
@@ -249,6 +250,12 @@ async function addContainer(type: string) {
 function addPicture(picture: PictureImport, aspect: number): Promise<string | null> {
   return session.addImage({ ...picture, fit: true }, insertFrame('image', aspect, count.value, picture.natural))
 }
+
+// What the scrapbook needs of the slides (E16.7, D1108): the object or slide to pin to, sharing a copy onto a slide.
+const scrapbookHost = slidesScrapbookHost(session, {
+  addText: (words) => session.addText(insertFrame('text', null, count.value), words),
+  insertPicture: (picture, aspect) => addPicture(picture, aspect),
+})
 function imageInserted() {
   showImageDialog.value = false
   canvas.value?.focus()
@@ -428,6 +435,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :export-formats="EXPORT_FORMATS"
     :extra-shortcuts="extraShortcuts"
     :shortcut-notes="SHORTCUT_NOTES"
+    :scrapbook-host="scrapbookHost"
     @leave="(opts) => emit('leave', opts)"
     @edit-style="editStyle"
     @saved="canvas?.focus()"
