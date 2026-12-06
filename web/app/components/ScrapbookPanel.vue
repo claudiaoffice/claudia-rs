@@ -37,7 +37,9 @@ const selected = ref<string | null>(null)
 const query = ref('')
 const jotText = ref('')
 const draft = ref('')
-const open = ref<Record<string, boolean>>({ inbox: true, media: false })
+// what she opened or closed; until then a folder is open, but Media, which repeats the pictures, is not
+const open = ref<Record<string, boolean>>({})
+const isOpen = (id: string) => open.value[id] ?? id !== 'media'
 const pictures = ref<Record<string, string>>({})
 const said = ref('')
 const removed = ref<{ note: ScrapbookNote; picture: string | null } | null>(null)
@@ -94,7 +96,7 @@ async function jot() {
   if (!text) return
   if (await change('scrapbook_jot', { text })) {
     jotText.value = ''
-    open.value.inbox = true
+    open.value = { ...open.value, inbox: true }
     say(t('Note added to the Inbox.'))
   }
 }
@@ -102,7 +104,7 @@ async function jot() {
 async function addPicture(file: File, text = '') {
   if (!file.type.startsWith('image/')) return props.session.notice(t('Only a picture can become a note.'), 'warning')
   if (await change('scrapbook_add_image', { image: await fileToBase64(file), text })) {
-    open.value.inbox = true
+    open.value = { ...open.value, inbox: true }
     say(t('Picture added to the Inbox.'))
   }
 }
@@ -151,7 +153,16 @@ function select(id: string) {
   if (now) void picture(now)
 }
 
+/** The text is kept when it loses the focus, and while she types, once she pauses (a drag of the header keeps the focus
+ * where it is, so the blur alone would not do). */
+let typingTimer: ReturnType<typeof setTimeout> | undefined
+function typed() {
+  clearTimeout(typingTimer)
+  typingTimer = setTimeout(() => void saveText(), 800)
+}
+
 async function saveText() {
+  clearTimeout(typingTimer)
   const now = note.value
   if (!now || draft.value === now.text) return
   if (!(await change('scrapbook_edit', { note: now.id, text: draft.value }))) draft.value = now.text
@@ -301,6 +312,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   panels.close('scrapbook')
   clearTimeout(undoTimer)
+  void saveText()
   window.removeEventListener('resize', refit)
 })
 
@@ -369,8 +381,8 @@ defineExpose({ focusJot, pin, front: () => panels.front('scrapbook') })
       <template v-else>
         <section v-for="group in groups" :key="group.id" class="folder" :data-folder="group.name" @dragover.prevent @drop="onFolderDrop($event, group.id)">
           <div class="folder-head">
-            <button type="button" class="toggle" :aria-expanded="!!open[group.id]" @click="open[group.id] = !open[group.id]">
-              <span class="chevron" aria-hidden="true">{{ open[group.id] ? '▾' : '▸' }}</span>
+            <button type="button" class="toggle" :aria-expanded="isOpen(group.id)" @click="open[group.id] = !isOpen(group.id)">
+              <span class="chevron" aria-hidden="true">{{ isOpen(group.id) ? '▾' : '▸' }}</span>
               <span class="mark" :class="{ auto: group.auto }" aria-hidden="true" />
               <b>{{ group.name }}</b>
               <i v-if="group.auto" class="auto-word">{{ t('auto') }}</i>
@@ -378,12 +390,12 @@ defineExpose({ focusJot, pin, front: () => panels.front('scrapbook') })
             <span class="count">{{ group.notes.length }}</span>
             <button v-if="!group.auto" type="button" class="icon small" :aria-label="t('Folder {name}', { name: group.name })" @click="openFolderMenu($event, group.id)">⋯</button>
           </div>
-          <ul v-if="open[group.id]" class="notes">
+          <ul v-if="isOpen(group.id)" class="notes">
             <li v-for="one in group.notes" :key="one.id" draggable="true" @dragstart="onRowDrag($event, one.id)">
               <ScrapbookRow :note="one" :selected="one.id === selected" @select="select(one.id)" />
               <div v-if="one.id === selected && note" class="card" data-testid="scrapbook-card">
                 <img v-if="note.image && pictures[note.image]" :src="pictureUrl(pictures[note.image]!)" :alt="note.text || t('Picture note')">
-                <textarea v-model="draft" class="text" rows="4" :aria-label="t('Text of the note')" @blur="saveText" />
+                <textarea v-model="draft" class="text" rows="4" :aria-label="t('Text of the note')" @input="typed" @blur="saveText" />
                 <p class="meta">{{ t('Made {time}', { time: when(note.made) }) }}<template v-if="note.shared"> · {{ t('shared on {time}', { time: when(note.shared) }) }}</template></p>
                 <div v-if="note.pins.length" class="places">
                   <p class="facet">{{ t('PLACES') }} <span>{{ note.pins.length }}</span></p>

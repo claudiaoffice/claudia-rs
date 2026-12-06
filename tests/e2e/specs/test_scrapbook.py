@@ -53,9 +53,21 @@ def assert_over_dock(person: Person, selector: str) -> None:
     eventually(check)
 
 
+def view_switch(person: Person, label: str):
+    """A switch of the open View menu (History & Chat, Scrapbook): a ``menuitemcheckbox``, its label after the tick."""
+    page = person.page
+    return page.locator(".menus .drop [role=menuitemcheckbox]", has=page.locator(".label", has_text=label)).first
+
+
+def choose_scrapbook(person: Person) -> None:
+    """View ▸ Scrapbook."""
+    person.page.click('.menus .title:text-is("View")')
+    view_switch(person, "Scrapbook").click()
+
+
 def open_scrapbook(person: Person) -> None:
     if person.page.locator(PANEL).count() == 0:
-        person.menu("View", "Scrapbook")
+        choose_scrapbook(person)
     person.page.locator(PANEL).wait_for()
 
 
@@ -103,7 +115,7 @@ def _panel_open(world: World):
     open_scrapbook(world.ann)
 
 
-@given(parsers.parse('I have jotted "{text}"'))
+@given(parsers.re(r'I have jotted "(?P<text>[^"]+)"$'))
 def _jotted(world: World, text: str):
     jot(world.ann, text)
 
@@ -133,7 +145,7 @@ def _folder_holds(world: World, folder: str, text: str):
 # -- opening and closing ---------------------------------------------------------------------------------------------
 @when("I choose View ▸ Scrapbook")
 def _choose(world: World):
-    world.ann.menu("View", "Scrapbook")
+    choose_scrapbook(world.ann)
 
 
 @when("I press Ctrl+Shift+Alt+6")
@@ -188,8 +200,8 @@ def _vera_view(world: World):
 @then("there is no Scrapbook entry in it")
 def _no_entry(world: World):
     vera = world.people["Vera"]
-    vera.menu_item("History & Chat").wait_for()
-    assert vera.page.locator(".menus .drop [role=menuitem]", has_text="Scrapbook").count() == 0
+    view_switch(vera, "History & Chat").wait_for()
+    assert view_switch(vera, "Scrapbook").count() == 0
     vera.page.keyboard.press("Escape")
 
 
