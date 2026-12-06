@@ -10,7 +10,9 @@ import re
 from pathlib import Path
 
 import pytest
+from chart_world import kind_offered, kinds_offered
 from conftest import Person, World, eventually
+from fonts_world import connected
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_computes_slides import CHART_ON_SLIDE, go_to, tab_names, type_cells
 
@@ -175,10 +177,10 @@ def _one_bar(world: World) -> None:
     preview_is(world.ann, SALES[:1])
 
 
-def define_table(person: Person) -> None:
+def define_table(person: Person, name: str = "Sales") -> None:
     go_to(person, "A1:B4")
     box = person.page.locator(".formulaRow input.name")
-    box.fill("Sales")
+    box.fill(name)
     box.press("Enter")
     form = person.page.locator("[data-testid=name-define]")
     form.get_by_role("checkbox", name="First row is a header").check()
@@ -195,7 +197,8 @@ def _table(world: World) -> None:
 @given('the panel is open on "Sales"')
 def _open_on_table(world: World) -> None:
     _open_on_cells(world)
-    assert panel(world.ann).get_by_label("Source").input_value() == "name::Sales"
+    shown = panel(world.ann).get_by_label("Source").evaluate("el => el.selectedOptions[0].textContent.trim()")
+    assert shown.startswith("Sales (")
 
 
 @given('A1:B4 is the table "Sales" and the panel is open on it')
@@ -292,17 +295,18 @@ def _has_chart(world: World) -> None:
 
 @then(parsers.parse('the kinds show "{kind}" under "{purpose}", and no kind that is not built yet'))
 def _kinds(world: World, kind: str, purpose: str) -> None:
-    group = panel(world.ann).get_by_role("group", name=purpose)
-    assert [t.strip() for t in group.locator(".kind").all_inner_texts()] == [kind]
-    assert panel(world.ann).locator(".kind").count() == 1
+    kind_offered(world.ann, kind, purpose)
+    built = [
+        one["name"] for one in connected(world.ann, ("chart_kinds", {}))[0]
+    ]  # (the catalogue has only what is built)
+    assert kinds_offered(world.ann) == built
 
 
 @then('the channels Category and Value are "Automatic"')
 def _channels(world: World) -> None:
-    for channel in ("Category", "Value"):
-        field = panel(world.ann).locator("label.field", has_text=re.compile(rf"^\s*{channel}"))
-        shown = field.locator("option").text_content() or ""
-        assert shown.startswith("Automatic")
+    for channel in ("category", "value"):
+        field = panel(world.ann).locator(f"[data-testid=chart-channel-{channel}]")
+        assert (field.locator("option").first if channel == "category" else field).inner_text().startswith("Automatic")
 
 
 @then("the options include Gridlines")

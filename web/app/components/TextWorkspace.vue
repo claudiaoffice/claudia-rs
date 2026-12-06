@@ -69,6 +69,7 @@ const editor = ref<{
   scrollToParagraph: (id: string) => void
   caretPoint: () => { x: number; y: number }
   goTo: (target: string) => void
+  showAt: (target: string) => boolean
   syncCaret: () => void
 } | null>(null)
 

@@ -686,8 +686,11 @@ def _pasted_names(world, scene, group, first, second):
     assert _name_of_selected(ann) == group
     names = set()
     for words, _ in [d for d in _drawn(ann) if d[1] == scene["pasted"]]:
-        # Esc that closes the dialog also lets go of the selection (UX-112), so each member is gone into anew
-        _press_pasted(ann, scene, words, double=True)
+        # Esc that closes the dialog closes only the dialog (UX-112): once inside the group a press selects a member,
+        # and a double press there would begin writing in it
+        way = ann.page.locator("[data-testid=way]")
+        inside = way.count() > 0 and way.inner_text().strip().endswith(group)
+        _press_pasted(ann, scene, words, double=not inside)
         eventually(lambda: equal(ann.page.locator("[data-testid=way]").inner_text().strip().endswith(group), True))
         names.add(_name_of_selected(ann))
     assert names == {first, second}, names

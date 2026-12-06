@@ -5,7 +5,7 @@
 // offline (D33/D42) and loaded lazily, so a document with no chart in sight never pays for it. The object that holds
 // the view names it for a screen reader and takes the pointer; the view itself is only the picture.
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { ChartFigures } from '~/lib/charts'
+import { marginOf, type ChartFigures } from '~/lib/charts'
 
 const props = defineProps<{
   session: ChartFigures
@@ -37,7 +37,7 @@ async function draw() {
       plotly ??= await import('plotly.js-dist-min')
       const target = el.value // (the chart may have gone while the chart library was loading)
       if (!target) break
-      const layout = { ...figure.layout, width: props.width, height: props.height, margin: { t: 32, r: 16, b: 36, l: 48 }, autosize: false }
+      const layout = { ...figure.layout, width: props.width, height: props.height, margin: marginOf(figure), autosize: false }
       await plotly.default.react(target, figure.data as Parameters<typeof plotly.default.react>[1], layout, CONFIG)
       drawn = true
     }

@@ -14,6 +14,7 @@ import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect
 import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { cycleObject, objectName } from '~/lib/descriptions'
+import { keysAreTheirs } from '~/lib/key-owner'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } from '~/lib/groups'
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
@@ -21,7 +22,7 @@ import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf, type SlideAnchor } from '~/lib/objects'
-import type { ContextMenuOf } from '~/lib/menus/assemble'
+import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
 import { thingKindLabel } from '~/lib/chat-references'
@@ -34,6 +35,9 @@ import type { WireData } from '~/lib/protocol'
 import { useI18n } from '~/lib/i18n'
 import type { SlideMark } from '~/lib/slide-search-host'
 import { containerView } from '~/lib/containers'
+import type { FrozenDeck } from '~/lib/frozen'
+import SlideView from './SlideView.vue'
+import { pictureHint, placeholderLabel, placeholderSaid, purposeOf } from '~/lib/layout-editor'
 
 const { t } = useI18n()
 
@@ -48,7 +52,7 @@ const props = defineProps<{
   menuOf: ContextMenuOf
 }>()
 /** `styles` asks the workspace to open the all-styles dialog, which owns the modal layer. */
-const emit = defineEmits<{ styles: []; agenda: [id: string] }>()
+const emit = defineEmits<{ styles: []; agenda: [id: string]; 'move-to-sheet': [object: string]; 'change-chart': [object: string] }>()
 const session = props.session
 const state = session.state
 /** An object of the document as an object on a slide, or `undefined` (a workbook's objects hang at cells too). A member
@@ -180,6 +184,13 @@ const objects = computed(() => {
   const order = tried ? { ...state.order, [tried.stack]: reordered(state.order[tried.stack] ?? [], tried.ids, heldIn(tried.ids)) } : state.order
   return drawnObjects<SlideAnchor>({ objects: state.objects, order }, state.activeSlide, trying === null ? {} : { [o!.id]: trying })
 })
+/** What the layout of the slide shows beneath it (D1546), drawn as the show draws it: not pressed, not selected, not
+ * listed. A workbook's slides have none. */
+const under = computed<FrozenDeck | null>(() => {
+  const objects = session.underOf?.(state.activeSlide) ?? []
+  if (!objects.length) return null
+  return { revision: null, slides: [], objects: { [state.activeSlide]: objects }, notes: {}, times: {}, styles: state.styles, shapes: state.shapes, images: state.images, styleModel: state.styleModel ?? null }
+})
 /** What is drawn, front first as the page lists it, so that a screen reader reads the front one first (D1740, UX-116);
  * ``z`` paints each at its place, the back one lowest. */
 const listed = computed(() => objects.value.map((o, back) => ({ o, z: back + 1 })).reverse())
@@ -301,7 +312,10 @@ function cancelContainer() {
   area.value?.focus({ preventScroll: true })
 }
 /** What a screen reader says for an object: its kind and its description (or its words), or that it is decoration. */
-const label = (o: SlideObject) => objectName(o, { shape: outline(o)?.name, words: wordsOf(o) })
+const label = (o: SlideObject) => (purposeOf(o) ? placeholderSaid(o) : objectName(o, { shape: outline(o)?.name, words: wordsOf(o) }))
+/** What an empty text box says while I edit: its placeholder's words, the hint the layout gives it (D1542), else how
+ * to fill it. Never drawn in the show, print or an export. */
+const emptyHint = (o: SlideObject) => session.placeholderOf?.(o.id)?.paragraph?.text || t('Double-click to type')
 
 // ------------------------------------------------------------------------------ selection, dragging, resizing
 /** What a press and a drag do is `lib/object-interaction.ts`'s, the same in all three apps (D1221); this is what
@@ -601,7 +615,7 @@ const contextItems = computed<MenuItem[]>(() => {
   // the menu of an object of a selection of several acts on all of them, where it acts at all (D1745)
   const all = at.ids ?? (several.value.length && state.selection.includes(o.id) ? [...state.selection] : null)
   const oneOnly = () => oneObjectOnly(!!all, t)
-  return props.menuOf('object', {
+  const items = props.menuOf('object', {
     'format.describe': { run: () => openDescribe(o.id), notNow: oneOnly },
     'edit.edit-text': { run: () => void beginEdit(o.id), notNow: oneOnly },
     'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }), notNow: () => oneOnly() ?? (o.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null) },
@@ -617,6 +631,13 @@ const contextItems = computed<MenuItem[]>(() => {
     'edit.copy': { run: () => void clip.copy() },
     'edit.release-from-grid': { run: () => void session.setSnap?.(o.id, false) },
   })
+  if (o.kind !== 'chart' || all || !isOnSlide(state.objects[o.id])) return items
+  // a chart's own entries, last (Chart…, D1876, and Move to Sheet, D1869): not for a member of a group nor several objects (D1756); creates has none
+  const chart = props.menuOf('chart-on-slide', {
+    'edit.change-chart': { run: () => emit('change-chart', o.id) },
+    'edit.move-to-sheet': { run: () => emit('move-to-sheet', o.id) },
+  })
+  return joinedMenus(items, chart)
 })
 
 // ------------------------------------------------------------------------------ the Objects here list (D1742, D1744)
@@ -939,7 +960,7 @@ watch(
 async function onKey(event: KeyboardEvent) {
   const o = selected.value
   if (editing.value || containerEditing.value) return
-  if ((event.target as HTMLElement).closest('[role=dialog]')) return // a popover on the slide (Rotate by…) has its own keys: Enter submits, Backspace edits the number
+  if (keysAreTheirs(event.target as HTMLElement)) return // a dialog or a popover on the slide (Name & describe…, Rotate by…) has its own keys: Backspace edits the name, the arrows move its cursor (UX-78)
   if (event.key === 'Escape') {
     if (cancelTurn()) return
     if (inside.value.length) return void comeOut()
@@ -959,6 +980,8 @@ async function onKey(event: KeyboardEvent) {
     if (!at) return
     if (hereAt(at.x, at.y).length > 1) return openObjectsHere(at.x, at.y, o.id)
     contextMenu.value = { x: at.x, y: at.y, id: o.id }
+    await nextTick()
+    area.value?.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus() // (so that the keyboard goes on in the menu)
     return
   }
   if (event.key === 'Enter' || event.key === 'F2') {
@@ -1024,13 +1047,15 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       @pointerdown="onSlideDown"
       @contextmenu="onSlideContext"
     >
+      <!-- what the layout shows beneath the slide: drawn, never pressed (D1546) -->
+      <div v-if="under" class="under" data-testid="under" aria-hidden="true"><SlideView :deck="under" :slide="state.activeSlide" :scale="scale" bare /></div>
       <!-- the objects front first, as a screen reader reads them; each is painted at its place in the stack (D1740) -->
       <div class="objects">
       <div
         v-for="{ o, z } in listed"
         :key="o.id"
         class="obj"
-        :class="[o.kind, { selected: state.selection.includes(o.id), veiled: veiled(o.id), empty: wordsOf(o) === '' && !o.paragraph?.generated }, replayClass(o.id)]"
+        :class="[o.kind, { selected: state.selection.includes(o.id), veiled: veiled(o.id), empty: wordsOf(o) === '' && !o.paragraph?.generated, placeholder: !!purposeOf(o) }, replayClass(o.id)]"
         :style="{ ...boxStyle(o), zIndex: z }"
         :data-id="o.id"
         :data-thing="o.id"
@@ -1041,7 +1066,10 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
         @dblclick.stop="onDouble(o)"
         @contextmenu="onObjectContext($event, o)"
       >
-        <img v-if="o.kind === 'image'" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
+        <span v-if="purposeOf(o)" class="purpose" :class="{ inside: frameOf(o).y * scale < 22 }" aria-hidden="true">{{ placeholderLabel(o, state.styles) }}</span>
+        <img v-if="o.kind === 'image' && o.ref" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
+        <!-- the place of a picture (D1543): a picture placeholder, or a slide's box for one that holds none yet -->
+        <div v-else-if="o.kind === 'image'" class="picture-place"><span class="hint">{{ pictureHint() }}</span></div>
         <template v-else-if="o.kind === 'chart'">
           <!-- drawn in slide units and scaled with the slide, so that it looks the same at every size of the window -->
           <div v-if="session.figures && o.ref" class="chart" :style="{ transform: `scale(${scale})` }">
@@ -1064,7 +1092,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
             <path :d="outline(o)!.path" vector-effect="non-scaling-stroke" :style="paintCss(o)" />
           </svg>
           <div class="words" :style="textStyle(o)">
-            <span v-if="wordsOf(o) === '' && o.kind === 'text' && !o.paragraph?.generated && editing?.id !== o.id" class="hint">{{ t('Double-click to type') }}</span>
+            <span v-if="wordsOf(o) === '' && o.kind === 'text' && !o.paragraph?.generated && editing?.id !== o.id" class="hint">{{ emptyHint(o) }}</span>
             <ParagraphWords v-else-if="editing?.id !== o.id" :text="wordsOf(o)" :marks="marksOf(o.id)" :marker="session.markOf?.(o.id)?.marker" :indent="session.markOf?.(o.id)?.indent" :entries="session.agendaOf?.(o.id)" :leader="o.paragraph?.generated?.leader" :shown="state.referenced[o.id] ?? null" />
           </div>
           <ParagraphEditor
@@ -1184,6 +1212,11 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px), linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
   background-position: -1px -1px;
 }
+.under {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .objects {
   position: absolute;
   inset: 0;
@@ -1233,6 +1266,41 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+.obj.placeholder:not(.selected) {
+  outline: 1.5px dashed var(--apricot-dark);
+}
+.obj.placeholder .words {
+  opacity: 0.65; /* a placeholder's words are its hint (D1542); 5.3:1 on white, over the 4.5:1 of BITV 1.4.3 */
+}
+/* "Left list · Body text": what a placeholder is for, in words, not only by dashes or colour; above the frame, so
+ * that the hint stays readable, and inside it at the top right only where the slide's edge would cut it */
+.purpose {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 0;
+  z-index: 1;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--purpose-input);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.purpose.inside {
+  top: 2px;
+  right: 2px;
+  bottom: auto;
+  left: auto; /* the words begin at the top left */
+}
+.picture-place {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  outline: 1px dashed var(--line-field); /* 3.1:1 on white: the frame shows where a picture goes (BITV 1.4.11) */
 }
 .hint {
   color: var(--muted);

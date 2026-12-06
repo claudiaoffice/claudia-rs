@@ -39,6 +39,14 @@ export interface ExportLoss {
   count: number
 }
 
+/** What an export is asked for with beside its format: tracked changes and descriptions as comments (composes), and the
+ * pictures of charts a format has no chart for, `{object id: base64 PNG}` (computes, D1942). */
+export interface ExportOptions {
+  trackedChanges?: boolean
+  descriptionComments?: boolean
+  chartPictures?: Record<string, string>
+}
+
 /** What `export_office` answers: the file as base64, and for formats that can tell, what it could not hold. */
 export interface ExportedFile {
   format: string
@@ -1768,10 +1776,11 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    * open proposals as tracked changes, dated and signed (D411); the parameter is only sent when asked for, because
    * the other apps do not know it. The answer of a format that reports them also has `losses`: what the file could not
    * hold, as `{kind, detail, count}` codes, which the Export dialog says in words (UX-70, `lib/export-losses.ts`). */
-  async exportOffice(format: string, options: { trackedChanges?: boolean; descriptionComments?: boolean } = {}): Promise<ExportedFile | false> {
+  async exportOffice(format: string, options: ExportOptions = {}): Promise<ExportedFile | false> {
     const params: Record<string, unknown> = { format }
     if (options.trackedChanges) params.tracked_changes = true
     if (options.descriptionComments) params.description_comments = true
+    if (options.chartPictures && Object.keys(options.chartPictures).length) params.chart_pictures = options.chartPictures
     await this.flush() // the file shows what she typed before she asked (CODE-150); typing on does not wait for it
     return await this.recorded(await this.attempt('export_office', params))
   }
@@ -1794,7 +1803,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   /** `answer` of something that leaves the document, passed on: the server has recorded it, and the other windows are
    * told (D1271) but this one, whose own request it was, is not, so it reads the record again. Owners and editors only:
    * a viewer is never sent the record (D1261). */
-  private async recorded<T>(answer: T | false): Promise<T | false> {
+  protected async recorded<T>(answer: T | false): Promise<T | false> {
     if (answer !== false && this.state.me.role !== 'viewer') {
       const audit = await this.optional<AuditRow[]>('audit_log')
       if (audit) this.state.audit = audit
