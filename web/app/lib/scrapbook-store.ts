@@ -1,6 +1,6 @@
 // A person's scrapbook while her document is open (E16.7): one per session, read once when the document opens, so
 // that the panel and the flags in the margin show the same notes, the panel open or not. Only her own: the server
-// answers her window alone (D1921), and nothing here is sent to anybody else.
+// answers her window alone (D2122), and nothing here is sent to anybody else.
 import { reactive } from 'vue'
 import type { BaseSession } from './base-session'
 import { EMPTY_SCRAPBOOK, type ScrapbookChange, type ScrapbookPin, type ScrapbookView } from './scrapbook'

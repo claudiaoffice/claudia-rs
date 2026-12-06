@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // View ▸ Scrapbook (E16.7, D1117): a person's private notes in this document, in a floating panel over History & Chat
 // that she can move (D1120). Texts and pictures, in the automatic Inbox and Media and her own folders, each note opening
-// into a card; pinned to places in the text, shared into it as a copy (D1923). Only she sees any of it: every request
-// is answered to her window alone (D1921), and none of it is in the history or the chat. What needs the document (the
+// into a card; pinned to places in the text, shared into it as a copy (D2124). Only she sees any of it: every request
+// is answered to her window alone (D2122), and none of it is in the history or the chat. What needs the document (the
 // words selected, going to a place, sharing) is the app's `host`; without one those buttons say they are not here yet.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
@@ -282,7 +282,7 @@ async function unpin(now: ScrapbookNote, spot: ScrapbookPin) {
   await change('scrapbook_unpin', { note: now.id, element: spot.element, quote: spot.quote })
 }
 
-/** Share into document (D1923): a copy where the cursor is, as her own edit; the note keeps a mark only she sees. */
+/** Share into document (D2124): a copy where the cursor is, as her own edit; the note keeps a mark only she sees. */
 async function share(now: ScrapbookNote) {
   if (!props.host) return props.session.notice(t('Sharing is not here yet in this app.'), 'warning')
   const data = now.image ? (pictures.value[now.image] ?? (await props.session.scrapbookImage(now.image))) : null

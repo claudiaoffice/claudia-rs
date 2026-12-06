@@ -26,6 +26,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'edit.copy': { chord: { key: 'c', code: 'KeyC', ctrl: true }, owner: 'view' },
   'edit.cut': { chord: { key: 'x', code: 'KeyX', ctrl: true }, owner: 'view' },
   'edit.delete': { chord: { key: 'Delete' }, owner: 'view' },
+  'edit.delete-slide': { chord: { key: '8', code: 'Digit8', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'edit.edit-text': { chord: { key: 'Enter' }, owner: 'view' },
   'edit.go-to-target': { chord: { key: 'Enter', ctrl: true, alt: true }, owner: 'page' },
   'edit.image': { chord: { key: 'i', code: 'KeyI', ctrl: true, alt: true }, owner: 'page' },
@@ -68,9 +69,13 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.apply-style': { chord: { key: 'a', code: 'KeyA', ctrl: true, alt: true }, owner: 'page' },
   'format.bring-to-front': { chord: { key: 'Home', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.bulleted-list': { chord: { key: '8', code: 'Digit8', ctrl: true, shift: true }, owner: 'page' },
+  'format.change-template': { chord: { key: 'v', code: 'KeyV', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.change-theme': { chord: { key: 'u', code: 'KeyU', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.choose-layout': { chord: { key: '7', code: 'Digit7', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.clear-cell-style': { chord: { key: 'k', code: 'KeyK', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.colours': { chord: { key: 'k', code: 'KeyK', ctrl: true, alt: true }, owner: 'page' },
   'format.describe': { chord: { key: 'd', code: 'KeyD', ctrl: true, alt: true }, owner: 'page', mac: { key: 'n', code: 'KeyN', ctrl: true, control: true } },
+  'format.edit-layout': { chord: { key: 'o', code: 'KeyO', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.fonts': { chord: { key: 'f', code: 'KeyF', ctrl: true, shift: true }, owner: 'page' },
   'format.group': { chord: { key: '2', code: 'Digit2', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.list-continue': { chord: { key: 'p', code: 'KeyP', ctrl: true, shift: true, alt: true }, owner: 'page' },
@@ -78,10 +83,13 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.list-outdent': { chord: { key: 'Tab', shift: true }, owner: 'view' },
   'format.list-start': { chord: { key: 'n', code: 'KeyN', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.look': { chord: { key: 'h', code: 'KeyH', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.make-placeholder': { chord: { key: '9', code: 'Digit9', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.new-layout': { chord: { key: '5', code: 'Digit5', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.number-headings': { chord: { key: 'b', code: 'KeyB', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.numbered-list': { chord: { key: '7', code: 'Digit7', ctrl: true, shift: true }, owner: 'page' },
   'format.objects-here': { chord: { key: '4', code: 'Digit4', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.rotate-by': { chord: { key: 'z', code: 'KeyZ', ctrl: true, shift: true, alt: true }, owner: 'page' },
+  'format.save-as-template': { chord: { key: 'F12', ctrl: true, shift: true }, owner: 'page' },
   'format.send-to-back': { chord: { key: 'End', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.ungroup': { chord: { key: '3', code: 'Digit3', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.wrap-text': { chord: { key: 'r', code: 'KeyR', ctrl: true, alt: true }, owner: 'page' },
@@ -118,6 +126,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'view.back': { chord: { key: 'b', code: 'KeyB', ctrl: true, shift: true }, owner: 'page' },
   'view.dark': { chord: { key: 'd', code: 'KeyD', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'view.grid': { chord: { key: 'g', code: 'KeyG', ctrl: true, alt: true }, owner: 'page' },
+  'view.outline': { chord: { key: 'o', code: 'KeyO', ctrl: true, alt: true }, owner: 'page' },
   'view.page': { chord: { key: 'p', code: 'KeyP', ctrl: true, alt: true }, owner: 'page' },
   'view.panel': { chord: { key: 'h', code: 'KeyH', ctrl: true, alt: true }, owner: 'page', mac: { key: 'h', code: 'KeyH', ctrl: true, control: true } },
   'view.present-here': { chord: { key: 'F5', shift: true }, owner: 'page', mac: { key: 'h', code: 'KeyH', control: true, shift: true, alt: true } },
@@ -241,6 +250,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'view.back', label: 'Back Where I Was', fits: 'role: anyone · document: a place to go back to', kind: 'page' },
           { id: 'view.dark', label: 'Dark Mode', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true },
           { id: 'view.page', label: 'Page View', fits: 'role: anyone', kind: 'page', checkable: true },
+          { id: 'view.outline', label: 'Document Outline', fits: 'role: anyone', kind: 'page', checkable: true },
         ],
       ] },
       { id: 'tools', label: 'Tools', sections: [
@@ -261,7 +271,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer · preview: also in the print preview', kind: 'page' },
           { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { id: 'help.docs', label: 'Documentation', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
-          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'shell' },
+          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
       ] },
     ],
@@ -315,6 +325,14 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.reference', label: 'Reference in Chat', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
+          { id: 'edit.move-section-up', label: 'Move Section Up', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.move-section-down', label: 'Move Section Down', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
+          { id: 'format.promote-heading', label: 'Promote', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'format.demote-heading', label: 'Demote', fits: 'role: editor or owner', kind: 'page' },
         ],
       ] },
       { id: 'row-header', label: 'Row Header', sections: [
@@ -455,7 +473,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer · preview: also in the print preview', kind: 'page' },
           { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { id: 'help.docs', label: 'Documentation', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
-          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'shell' },
+          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
       ] },
     ],
@@ -478,6 +496,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
       ] },
       { id: 'cell', label: 'Cell', sections: [
         [
+          { id: 'format.apply-named-style', label: 'Apply Style “…”', fits: 'role: editor or owner · selection: a cell whose text names a style', kind: 'page' },
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'format.apply-style', label: 'Style…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.reference', label: 'Reference in Chat', fits: 'role: editor or owner', kind: 'page' },
@@ -537,7 +556,14 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
       ] },
       { id: 'chart', label: 'Chart on a Sheet', sections: [
         [
+          { id: 'edit.change-chart', label: 'Chart…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.move-to-slide', label: 'Move to Slide', fits: 'role: editor or owner', kind: 'page' },
+        ],
+      ] },
+      { id: 'chart-on-slide', label: 'Chart on a Slide', sections: [
+        [
+          { id: 'edit.change-chart', label: 'Chart…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.move-to-sheet', label: 'Move to Sheet', fits: 'role: editor or owner', kind: 'page' },
         ],
       ] },
       { id: 'pivot', label: 'Pivot Table', sections: [
@@ -598,6 +624,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner · selection: something', kind: 'page' },
           { id: 'edit.rename-slide', label: 'Rename Slide…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.delete-slide', label: 'Delete Slide', fits: 'role: editor or owner · document: has more than one slide', kind: 'page' },
           { id: 'edit.select-all-objects', label: 'Select All Objects', fits: 'role: anyone · document: has objects here', kind: 'page' },
         ],
         [
@@ -632,6 +659,8 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { label: 'Arrange', items: [{ id: 'format.bring-to-front', label: 'Bring to Front', fits: 'role: editor or owner · selection: an object with something in front of it', kind: 'page' }, { id: 'format.send-to-back', label: 'Send to Back', fits: 'role: editor or owner · selection: an object with something behind it', kind: 'page' }, { id: 'format.objects-here', label: 'Objects Here…', fits: 'role: editor or owner · selection: an object', kind: 'page' }] },
           { id: 'format.group', label: 'Group', fits: 'role: editor or owner · selection: two or more objects', kind: 'page' },
           { id: 'format.ungroup', label: 'Ungroup', fits: 'role: editor or owner · selection: an object group', kind: 'page' },
+          { label: 'Template', items: [{ id: 'format.change-theme', label: 'Change Theme…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.change-template', label: 'Change Template…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.save-as-template', label: 'Save as Template…', fits: 'role: anyone', kind: 'page' }] },
+          { label: 'Layout', items: [{ id: 'format.choose-layout', label: 'Choose Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.edit-layout', label: 'Edit This Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.new-layout', label: 'New Layout…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.make-placeholder', label: 'Make Placeholder', fits: 'role: editor or owner · selection: a free text box or picture of a layout', kind: 'page' }] },
         ],
       ] },
       { id: 'view', label: 'View', sections: [
@@ -668,7 +697,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'tools.ask', label: 'Ask ai…', fits: 'ai: the ai can really answer · preview: also in the print preview', kind: 'page' },
           { id: 'help.how-to', label: 'How Do I…?', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { id: 'help.docs', label: 'Documentation', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
-          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'shell' },
+          { id: 'help.about', label: 'About', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
       ] },
     ],
@@ -683,6 +712,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { label: 'Arrange', items: [{ id: 'format.bring-to-front', label: 'Bring to Front', fits: 'role: editor or owner · selection: an object with something in front of it', kind: 'page' }, { id: 'format.send-to-back', label: 'Send to Back', fits: 'role: editor or owner · selection: an object with something behind it', kind: 'page' }, { id: 'format.objects-here', label: 'Objects Here…', fits: 'role: editor or owner · selection: an object', kind: 'page' }] },
           { id: 'format.group', label: 'Group', fits: 'role: editor or owner · selection: two or more objects', kind: 'page' },
           { id: 'format.ungroup', label: 'Ungroup', fits: 'role: editor or owner · selection: an object group', kind: 'page' },
+          { id: 'format.make-placeholder', label: 'Make Placeholder', fits: 'role: editor or owner · selection: a free text box or picture of a layout', kind: 'page' },
         ],
         [
           { id: 'edit.cut', label: 'Cut', fits: 'role: editor or owner', kind: 'page' },

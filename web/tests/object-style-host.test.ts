@@ -93,7 +93,7 @@ describe('the object as a style host', () => {
     expect(host.readings).toEqual(READINGS)
   })
 
-  it('points the selected object at another style', async () => {
+  it('[must not break: E5.13] points the selected object at another style', async () => {
     const { host, calls } = styling()
     expect(await host.apply('body-text')).toBe(true)
     expect(calls.applyStyle).toEqual([[{ object: 'o1' }], 'body-text', 'outline'])

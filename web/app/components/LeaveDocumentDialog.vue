@@ -2,7 +2,7 @@
 // File ▸ Manage ▸ My Role… ▸ Leave the Document… (D141, UX-98). Confirms it is really you, with your own current
 // password, before removing you — not the password that opened this connection a moment ago, in case somebody is
 // still at your desk. An owner or editor is told that her private notes go with her, and may export them first
-// (D1112, D1922); the box is the same whether or not she has any. A viewer has none (D1118), so hers says nothing.
+// (D1112, D2123); the box is the same whether or not she has any. A viewer has none (D1118), so hers says nothing.
 import { computed, ref } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
 import { downloadBase64 } from '~/lib/download'

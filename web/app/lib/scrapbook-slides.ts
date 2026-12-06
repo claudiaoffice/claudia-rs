@@ -1,6 +1,6 @@
 // What the scrapbook needs of a presentation (E16.7, D1108): a note is pinned to the object selected, or to the slide
 // on show; a pin is alive while that object or slide is there; Go shows its slide and selects the object. Sharing puts
-// the text on the slide on show in a new text box, and the picture as Insert ▸ Image does (D1923).
+// the text on the slide on show in a new text box, and the picture as Insert ▸ Image does (D2124).
 import { translate as t } from './i18n'
 import type { PictureImport } from './images'
 import { naturalSizeOf, pictureUrl, type ScrapbookHost, type ScrapbookPin } from './scrapbook'

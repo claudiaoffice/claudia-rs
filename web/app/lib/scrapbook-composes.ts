@@ -5,7 +5,7 @@ import type { PictureImport } from './images'
 import { naturalSizeOf, pictureUrl, type ScrapbookHost, type ScrapbookPin } from './scrapbook'
 import type { TextSession } from './text-session'
 
-/** The longest quote a pin keeps (D1920). */
+/** The longest quote a pin keeps (D2121). */
 export const MAX_QUOTE = 300
 
 /** What the host needs of the text editor on the page. */
@@ -58,7 +58,7 @@ export function composesScrapbookHost(session: TextSession, editor: ComposesEdit
       editor.scrollToParagraph(pin.element)
       editor.focus()
     },
-    /** A copy where the caret is, as her own edit (D1923): the text as plain text, as a paste does, then the picture
+    /** A copy where the caret is, as her own edit (D2124): the text as plain text, as a paste does, then the picture
      * hanging from where the text ends, as Edit ▸ Image… does. Nothing in it names the note. */
     async share({ text, picture }) {
       if (!state.selection || session.readOnly) {

@@ -65,6 +65,33 @@ describe('applying events', () => {
     expect(paragraphs[0]!.runs).toEqual([[7, 'ann', null]])
   })
 
+  it('a moved section keeps its paragraphs, before a paragraph or at the end (E9.12)', () => {
+    const paragraphs = ['b1', 'b2', 'b3', 'b4', 'b5'].map((id) => paragraph(id, id))
+    expect(applyEvent(paragraphs, { type: 'move', first: 'b4', last: 'b5', before: 'b2' })).toBe(true)
+    expect(paragraphs.map((b) => b.id)).toEqual(['b1', 'b4', 'b5', 'b2', 'b3'])
+    expect(applyEvent(paragraphs, { type: 'move', first: 'b4', last: 'b5', before: null })).toBe(true)
+    expect(paragraphs.map((b) => b.id)).toEqual(['b1', 'b2', 'b3', 'b4', 'b5'])
+    expect(paragraphs[3]!.text).toBe('b4')
+  })
+
+  it('a move that does not fit is refused, so the caller can reload', () => {
+    const paragraphs = ['b1', 'b2', 'b3'].map((id) => paragraph(id, id))
+    for (const ev of [
+      { type: 'move', first: 'b9', last: 'b2', before: null },
+      { type: 'move', first: 'b2', last: 'b1', before: null },
+      { type: 'move', first: 'b1', last: 'b2', before: 'b2' },
+      { type: 'move', first: 'b1', last: 'b1', before: 'b9' },
+    ] as TextEvent[])
+      expect(applyEvent(paragraphs, ev)).toBe(false)
+    expect(paragraphs.map((b) => b.id)).toEqual(['b1', 'b2', 'b3'])
+  })
+
+  it('a caret and a zone stay in their paragraph when it moves', () => {
+    const move: TextEvent = { type: 'move', first: 'b2', last: 'b3', before: 'b1' }
+    expect(followSpan({ paragraph: 'b2', start: 1, end: 4 }, move)).toEqual({ paragraph: 'b2', start: 1, end: 4 })
+    expect(eventInUnits([paragraph('b1', 'x')], move)).toBe(move)
+  })
+
   it('a style change sets the style', () => {
     const paragraphs = [paragraph('b1', 'x')]
     applyEvent(paragraphs, { type: 'style', paragraph: 'b1', style: 'title' })

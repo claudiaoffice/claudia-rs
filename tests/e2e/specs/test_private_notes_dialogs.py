@@ -1,5 +1,5 @@
 """What the dialogs say about a person's private notes: steps of
-``claudiaoffice-log/specs/document-file/private-notes-dialogs.feature`` (E16.8, D1922).
+``claudiaoffice-log/specs/document-file/private-notes-dialogs.feature`` (E16.8, D2123).
 
 The scrapbook has no panel yet (E16.7), so a note is jotted, and a scrapbook read, through a WebSocket of the person's
 own that her page opens with her name and password: the same requests the panel will send.

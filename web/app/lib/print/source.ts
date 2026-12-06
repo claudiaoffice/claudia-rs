@@ -216,11 +216,12 @@ function printable(
   })
 }
 
-/** A presentation as the layout library reads it: the slides in order with their objects, and how it prints. */
+/** A presentation as the layout library reads it: the slides in order with their objects, beneath them what their
+ * layouts show (D1546), and how it prints. */
 export function slideDocument(session: SlideSession): SlideDocument {
   const state = session.state
   return {
-    slides: state.slides.map((s) => ({ id: s.id, objects: printable(session.slideObjects(s.id), (id) => session.markOf(id), (id) => session.agendaOf(id), (id) => state.referenced[id]) })),
+    slides: state.slides.map((s) => ({ id: s.id, objects: printable(session.paintedObjects(s.id), (id) => session.markOf(id), (id) => session.agendaOf(id), (id) => state.referenced[id]) })),
     styles: Object.values(state.styles).map((s) => ({ id: s.id, based_on: s.based_on, resolved: s.resolved })),
     shapes: Object.values(state.shapes),
     images: printedImages(Object.values(state.images)),

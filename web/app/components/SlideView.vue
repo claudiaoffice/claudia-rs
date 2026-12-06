@@ -2,22 +2,23 @@
 // One slide of a frozen deck (`lib/frozen.ts`), drawn to fit the box it is in and not to be touched: the audience
 // view, the presenter view's current and next slide, and the overview's thumbnails. It draws from the same style
 // helpers as the editor (`SlideCanvas.vue`), so a slide looks in the show as it did on the page; it takes no
-// pointer, holds no selection and has no hint text for an empty box. The page of a slide is white whatever the theme
+// pointer, holds no selection and has no hint text for an empty box, nor anything for the place of a picture (D1543). The page of a slide is white whatever the theme
 // of the app is, so the default ink is not swapped for the theme's (`withDisplayInk`): that is for the editor's
-// surround, not the slide.
+// surround, not the slide. The canvas draws what lies under a slide with it too (D1546): at its own `scale`, `bare`
+// of the white page, so that the grid shows through.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { FrozenDeck } from '~/lib/frozen'
 import { SLIDE_H, SLIDE_W, fitScale } from '~/lib/geometry'
 import { imageDataUrl } from '~/lib/images'
-import { cssOf as computedCss, pointer, slideFrame, wordsCssOf, wordsOf } from '~/lib/objects'
+import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf } from '~/lib/objects'
 import { facetCss, scaleCss } from '~/lib/slide-style'
 import type { SlideObject } from '~/lib/slide-session'
 
-const props = withDefaults(defineProps<{ deck: FrozenDeck; slide: string; margin?: number }>(), { margin: 0 })
+const props = withDefaults(defineProps<{ deck: FrozenDeck; slide: string; margin?: number; scale?: number; bare?: boolean }>(), { margin: 0, scale: undefined, bare: false })
 
 const box = ref<HTMLElement | null>(null)
 const size = ref({ w: SLIDE_W, h: SLIDE_H })
-const scale = computed(() => fitScale(size.value, props.margin))
+const scale = computed(() => props.scale ?? fitScale(size.value, props.margin))
 let watcher: ResizeObserver | null = null
 onMounted(() => {
   if (!box.value) return
@@ -64,10 +65,10 @@ function pictureSrc(o: SlideObject): string {
 
 <template>
   <div ref="box" class="fit">
-    <div class="page" data-testid="show-slide" :data-slide="slide" :style="{ width: px(SLIDE_W), height: px(SLIDE_H) }">
+    <div class="page" :class="{ bare }" data-testid="show-slide" :data-slide="slide" :style="{ width: px(SLIDE_W), height: px(SLIDE_H) }">
       <div v-for="o in objects" :key="o.id" class="obj" :class="o.kind" :style="boxStyle(o)">
-        <img v-if="o.kind === 'image'" class="picture" :src="pictureSrc(o)" alt="" draggable="false" >
-        <template v-else>
+        <img v-if="o.kind === 'image' && o.ref" class="picture" :class="{ fill: fillsItsFrame(o) }" :src="pictureSrc(o)" alt="" draggable="false" >
+        <template v-else-if="o.kind !== 'image'">
           <svg v-if="outline(o)" class="shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <path :d="outline(o)!.path" vector-effect="non-scaling-stroke" :style="paintStyle(o)" />
           </svg>
@@ -97,6 +98,9 @@ function pictureSrc(o: SlideObject): string {
   user-select: none;
   pointer-events: none;
 }
+.page.bare {
+  background: transparent;
+}
 .obj {
   position: absolute;
 }
@@ -113,6 +117,10 @@ function pictureSrc(o: SlideObject): string {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+/* a picture in a picture box fills the placeholder's frame, cut to fill and never stretched (E10.27) */
+.picture.fill {
+  object-fit: cover;
 }
 .words {
   position: absolute;

@@ -1,7 +1,7 @@
 // What the scrapbook needs of a workbook (E16.7, D1108): a note is pinned to a range of a sheet, written as the sheet's
 // id and the range in A1 form (`s1!D2:D9`), so a renamed sheet keeps its pins; or, with a slide on show, to that slide
 // (E6.31). A pin is alive while its sheet or slide is there. Sharing puts the text in from the selected cell, as a paste
-// does, and the picture there, as Insert ▸ Image does (D1923).
+// does, and the picture there, as Insert ▸ Image does (D2124).
 import { columnIndex, columnName } from './cells'
 import { translate as t } from './i18n'
 import type { PictureImport } from './images'

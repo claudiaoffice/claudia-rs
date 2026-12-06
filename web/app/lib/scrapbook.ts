@@ -1,4 +1,4 @@
-// A person's scrapbook as her window sees it (E16.7): the server's answer (`scrapbook`, D1921), and what the panel
+// A person's scrapbook as her window sees it (E16.7): the server's answer (`scrapbook`, D2122), and what the panel
 // shows of it. Inbox is every note in no folder of hers; Media every picture note, wherever it is filed (D2101); her
 // own folders hold what she filed there. Nothing here talks to the server: the session does (`base-session.ts`).
 
@@ -19,7 +19,7 @@ export interface ScrapbookNote {
   /** The folder of hers it is in; `null`: none (the Inbox). */
   folder: string | null
   pins: ScrapbookPin[]
-  /** When she last shared a copy of it into the document (D1923), or `null`. */
+  /** When she last shared a copy of it into the document (D2124), or `null`. */
   shared: string | null
 }
 
@@ -100,13 +100,13 @@ export interface ScrapbookHost {
   label(pin: ScrapbookPin): string
   /** Bring the spot into view and select it. */
   goTo(pin: ScrapbookPin): void
-  /** Put a copy of the note where the cursor is, as an ordinary edit (D1923): its text as plain text, its picture as a
+  /** Put a copy of the note where the cursor is, as an ordinary edit (D2124): its text as plain text, its picture as a
    * picture (base64). `false` after saying why not. */
   share(copy: { text: string; picture: string | null }): Promise<boolean>
 }
 
 /** A picture's bytes (base64) as an address an `<img>` shows; the type is read from the bytes, as the server keeps
- * only those (D1920). */
+ * only those (D2121). */
 export function pictureUrl(base64: string): string {
   const type = base64.startsWith('iVBOR')
     ? 'image/png'
