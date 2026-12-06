@@ -612,6 +612,18 @@ def _still_there(world: World):
     assert "Is 11 % weather-corrected?" in rows(world.ann)
 
 
+#: The words of each paragraph, without what the page draws in it that is not the text (another person's caret and its
+#: name): the editor reads its text the same way, leaving out what is marked ``data-skip``.
+WORDS = """() => [...document.querySelectorAll('[data-testid=text] [data-paragraph]')].map((p) => {
+    const copy = p.cloneNode(true)
+    copy.querySelectorAll('[data-skip]').forEach((e) => e.remove())
+    return copy.textContent.trim() })"""
+
+
+def words_of(person: Person) -> list[str]:
+    return person.page.evaluate(WORDS)
+
+
 # -- sharing a copy --------------------------------------------------------------------------------------------------
 ENTRIES = "ol.log > li.entry"
 
@@ -664,8 +676,7 @@ def _ben_sees(world: World):
     ben.open()
     ben.wait_until_open()
     want = "The pilot winter was mild. Degree days were below average."
-    # the paragraph also holds the name label of Ann's caret, which Ben's page draws in it: the words come first
-    eventually(lambda: _assert(ben.paragraphs()[0].startswith(want), ben.paragraphs()))
+    eventually(lambda: _assert(words_of(ben)[:1] == [want], words_of(ben)))
     assert ben.page.locator("[data-testid=scrapbook-flag]").count() == 0
     open_scrapbook(ben)
     eventually(lambda: _assert(rows(ben) == [], rows(ben)))
