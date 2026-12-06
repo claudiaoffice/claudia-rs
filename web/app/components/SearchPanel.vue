@@ -35,6 +35,7 @@ import {
   type SearchModel,
   type SearchSwitch,
 } from '~/lib/search'
+import { panels } from '~/lib/floating-panels'
 import { useDraggable } from '~/lib/use-draggable'
 import Popover from './Popover.vue'
 
@@ -450,14 +451,29 @@ function seed(text: string) {
   if (!text || text.includes('\n') || text.length > 200 || model.mode !== 'quick') return
   model.quick = text
 }
-defineExpose({ focus: focusQuick, openReplace, seed })
+/** Ctrl+F while it is open: the field again, and the panel to the front if the scrapbook lies on it (D1120). */
+function focusFront() {
+  panels.front('search')
+  focusQuick()
+}
+defineExpose({ focus: focusFront, openReplace, seed })
+
+// D1120: where the scrapbook opens, over History & Chat; the one opened or touched last lies on top
+const placed = computed(() => ({
+  '--dx': `${offset.value.x}px`,
+  '--dy': `${offset.value.y}px`,
+  '--shift': `${panels.shift('search')}px`,
+  zIndex: panels.layer('search'),
+}))
 
 onMounted(() => {
+  panels.front('search')
   if (props.replace) openReplace()
   focusQuick()
   window.addEventListener('resize', refit)
 })
 onBeforeUnmount(() => {
+  panels.close('search')
   clearTimeout(timer)
   window.removeEventListener('resize', refit)
 })
@@ -465,7 +481,7 @@ watch(() => props.replace, (on) => on && openReplace())
 </script>
 
 <template>
-  <aside ref="root" class="search" :class="{ moving }" role="search" :aria-label="t('Search & replace')" :style="{ '--dx': `${offset.x}px`, '--dy': `${offset.y}px` }" data-testid="search-panel" @keydown="onKey">
+  <aside ref="root" class="search" :class="{ moving }" role="search" :aria-label="t('Search & replace')" :style="placed" data-testid="search-panel" @keydown="onKey" @pointerdown.capture="panels.front('search')" @focusin="panels.front('search')">
     <header @pointerdown="startMove">
       <svg class="grip" viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.4" /><circle cx="7.5" cy="3" r="1.4" /><circle cx="2.5" cy="8" r="1.4" /><circle cx="7.5" cy="8" r="1.4" /><circle cx="2.5" cy="13" r="1.4" /><circle cx="7.5" cy="13" r="1.4" /></svg>
       <h2>{{ t('Search & replace') }}</h2>
@@ -705,20 +721,20 @@ watch(() => props.replace, (on) => on && openReplace())
 <style scoped>
 .search {
   position: fixed;
-  z-index: 40;
   /* `--dx` and `--dy` are how far the person has moved it (UX-39): all four edges move together, so it keeps its size.
-   * To the left of History and chat (`--dock-width`, set by DocumentFrame), so it never covers what it opens there. */
-  top: calc(140px + var(--dy, 0px));
-  right: calc(16px + var(--dock-width, 0px) - var(--dx, 0px));
-  bottom: calc(56px - var(--dy, 0px));
-  width: 380px;
-  max-width: calc(100vw - 32px);
+   * Over History & Chat, as wide as it, from under the toolbar to the status bar, where the scrapbook opens too
+   * (D1120; `--float-top`, `--float-bottom` from DocumentFrame); `--shift` moves the one on top of the other. */
+  top: calc(var(--float-top, 126px) + var(--shift, 0px) + var(--dy, 0px));
+  right: calc(var(--shift, 0px) - var(--dx, 0px));
+  bottom: calc(var(--float-bottom, 36px) - var(--dy, 0px));
+  width: 340px;
+  max-width: calc(100vw - 16px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-floating);
   box-shadow: 0 12px 40px rgb(31 26 51 / 22%);
   font-size: 13px;
   overflow: hidden;

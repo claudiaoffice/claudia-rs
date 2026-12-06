@@ -24,6 +24,8 @@ export interface SlideAnchor {
   purpose?: string
   /** On a slide: the placeholder of its layout the box fills, by id; absent on a free box (D1531). */
   bound_to_placeholder?: string
+  /** On a layout copied from another (a provisional one, E10.5): the object of the other layout this one copies. */
+  copied_from?: string
 }
 export interface CellAnchor {
   kind: 'cell'
@@ -300,4 +302,11 @@ export function othersOn(state: Whereabouts, on: (holder: string) => boolean): O
     }
   }
   return found
+}
+
+/** Does this picture fill its frame, cut to fill and never stretched (E10.27)? A picture in a slide's box that takes a
+ *  picture placeholder does: the box keeps the placeholder's frame, whatever the picture's proportions. Every other
+ *  picture is shown whole. The server's rule is `SlideModel.fills_its_frame`. */
+export function fillsItsFrame(o: { kind: string; ref: string | null; anchor: { kind: string; bound_to_placeholder?: string } }): boolean {
+  return o.kind === 'image' && !!o.ref && o.anchor.kind === 'slide' && !!o.anchor.bound_to_placeholder
 }

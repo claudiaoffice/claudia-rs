@@ -1,5 +1,5 @@
 // What the entries every document window has do, whatever the app (D120's shared blocks, D1644): File, Undo and Redo,
-// the clipboard, Search and Replace…, Format ▸ Style ▸ Fonts… (E3.13), History & Chat, Replay…, Back Where I Was, Dark
+// the clipboard, Search and Replace…, Format ▸ Style ▸ Fonts… (E3.13), History & Chat, the scrapbook (E16.7), Replay…, Back Where I Was, Dark
 // Mode, Ask ai…, Preferences and Help. Each workspace adds its own handlers to these. Where an entry stands and when it
 // fits is the definition's (`menus.generated.ts`); this only says what it does. The calls are `t('...')` on purpose, for
 // `scripts/extract_i18n.py`.
@@ -47,6 +47,8 @@ export interface WindowContext {
   paste: () => void
   search: () => void
   panel: { open: () => boolean; toggle: () => void }
+  /** View ▸ Scrapbook, Edit ▸ Jot to Scrapbook…, Edit ▸ Pin to Selection (E16.7, D1119): the frame's (`frameScrapbook`). */
+  scrapbook: ScrapbookActions
   /** View ▸ Replay…: `null` when it can start, else why not. */
   replay: { start: () => void; notNow: () => string | null }
   back: () => void
@@ -54,6 +56,26 @@ export interface WindowContext {
   ask: (text: string) => void
   help: (mode: 'how-to' | 'docs') => void
   language: { current: () => string; choose: (tag: string) => void }
+}
+
+/** What the scrapbook's entries do: the document frame has the panel. */
+export interface ScrapbookActions {
+  open: () => boolean
+  toggle: () => void
+  jot: () => void
+  pin: () => void
+}
+
+/** The scrapbook's actions of a document frame, for an app's window context. */
+export function frameScrapbook(
+  frame: () => { isScrapbookOpen: () => boolean; toggleScrapbook: () => void; jot: () => Promise<void>; pinToSelection: () => Promise<void> } | null | undefined,
+): ScrapbookActions {
+  return {
+    open: () => frame()?.isScrapbookOpen() ?? false,
+    toggle: () => frame()?.toggleScrapbook(),
+    jot: () => void frame()?.jot(),
+    pin: () => void frame()?.pinToSelection(),
+  }
 }
 
 export function windowHandlers(c: WindowContext): Handlers {
@@ -96,6 +118,9 @@ export function windowHandlers(c: WindowContext): Handlers {
     'edit.search-replace': { run: () => c.search() },
     'format.fonts': dialog('fonts'),
     'view.panel': { run: () => c.panel.toggle(), checked: () => c.panel.open() },
+    'view.scrapbook': { run: () => c.scrapbook.toggle(), checked: () => c.scrapbook.open() },
+    'edit.jot': { run: () => c.scrapbook.jot() },
+    'edit.pin': { run: () => c.scrapbook.pin() },
     'view.replay': { run: () => c.replay.start(), notNow: c.replay.notNow },
     'view.back': { run: () => c.back() },
     'view.dark': { run: () => c.theme.toggle(), checked: () => c.theme.on() },

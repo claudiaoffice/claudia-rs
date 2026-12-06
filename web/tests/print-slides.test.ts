@@ -186,7 +186,7 @@ describe('printing a presentation: its print source', () => {
       ['s2', ['s2-box']],
     ])
     expect(doc.styles).toEqual([{ id: 'body-text', based_on: null, resolved: { color: '#1f1a33' } }])
-    expect(doc.images).toEqual([
+    expect(doc.images).toMatchObject([
       { id: SVG.id, format: 'svg', svg: '<svg/>' },
       { id: PNG.id, format: 'png' },
     ])

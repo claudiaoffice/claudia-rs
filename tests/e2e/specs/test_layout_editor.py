@@ -12,129 +12,21 @@ no such object yet), a keyboard and screen reader walk, an export, or a second p
 
 from __future__ import annotations
 
-import contextlib
 import io
 import re
+import struct
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import PASSWORD, Person, World, eventually
-from live import Session
-from parse import with_pattern
+from conftest import Person, World, eventually
+from layout_lab import BAND, PLACES, SLIDE_TABS, STRIP, Lab, quoted
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
-from pytest_bdd import given, parsers, scenarios, then, when
-from websockets.sync.client import connect
+from pytest_bdd import given, scenarios, then, when
 
 scenarios("../../../claudiaoffice-log/specs/creates/layout-editor.feature")
-
-
-@with_pattern(r'[^"]+')
-def _between_quotes(text: str) -> str:
-    return text
-
-
-def quoted(step: str):
-    """A step whose ``"{name:Q}"`` takes what lies between two quotes and no quote, so that a short step ("a slide on
-    "Two lists"") does not also match a longer one that begins the same way."""
-    return parsers.parse(step, extra_types={"Q": _between_quotes})
-
-
-BAND = "[data-testid=layout-band]"
-STRIP = "[data-testid=layout-strip]"
-SLIDE_TABS = "[aria-label=slides] [role=tab]"
-#: Where the placeholders of "Two lists" lie, in slide units: (x, y, w, h).
-PLACES = {"Title": (80, 40, 1440, 140), "Left list": (80, 220, 700, 560), "Right list": (820, 220, 700, 560)}
-#: A small GIF, 4 by 2 pixels: the logo.
-LOGO = "R0lGODlhBAACAIAAAP8AAAAAACH5BAAAAAAALAAAAAAEAAIAAAIDhI8FADs="
-
-
-class Lab:
-    """Ann's presentation, open in her browser, and her second connection to it, over which the scenario is set up and
-    read back."""
-
-    def __init__(self, world: World):
-        self.world = world
-        self.ann = world.join("Ann", "creates")
-        self.ann.create()
-        self._stack = contextlib.ExitStack()
-        url = f"{world.url.replace('http', 'ws', 1)}/api/creates/docs/{self.ann.document}/ws"
-        self.wire = Session(self._stack.enter_context(connect(url, open_timeout=30)))
-        self.wire.hello(user="ann", password=PASSWORD)
-        self.layouts: dict[str, str] = {}  # by name
-        self.placeholders: dict[str, str] = {}  # of the layout being set up, by purpose
-        self.remembered: dict = {}
-
-    def close(self) -> None:
-        self._stack.close()
-
-    # -- setting up
-    def slides(self) -> list[str]:
-        return [slide["id"] for slide in self.wire.ok("slides")]
-
-    def layout(self, name: str, purpose: str = "", slides: int = 0, purposes=("Title", "Left list", "Right list")):
-        """A layout of the presentation; ``slides`` slides follow it (the first ones, made if there are too few), and
-        then its placeholders are added, so that each of those slides gets its boxes (D1544)."""
-        layout = self.wire.ok("new_layout", copy_of="basic", name=name, purpose=purpose)["layout"]
-        self.layouts[name] = layout
-        while len(self.slides()) < slides:
-            self.wire.ok("add_slide")
-        for slide in self.slides()[:slides]:
-            self.wire.ok("set_slide_layout", slide=slide, layout=layout)
-        for purpose_of in purposes:
-            self.placeholder(name, purpose_of)
-        return layout
-
-    def placeholder(self, layout: str, purpose: str, kind: str = "text") -> str:
-        x, y, w, h = PLACES.get(purpose, (300, 300, 400, 200))
-        made = self.wire.ok(
-            "add_placeholder", layout=self.layouts[layout], kind=kind, purpose=purpose, x=x, y=y, w=w, h=h
-        )
-        self.placeholders[purpose] = made["object"]
-        return made["object"]
-
-    def logo(self, layout: str) -> str:
-        made = self.wire.ok(
-            "add_image",
-            slide=self.layouts[layout],
-            x=1400,
-            y=780,
-            w=160,
-            h=80,
-            data=LOGO,
-            alt="logo",
-            source_name="logo.gif",
-        )
-        return made["object"]
-
-    def show_in_page(self, slide: int = 1) -> None:
-        """Open the presentation again, as it is now, on slide ``slide``."""
-        self.ann.reopen()
-        self.ann.wait_until_open()
-        self.ann.page.locator(SLIDE_TABS).nth(slide - 1).click()
-
-    # -- reading back
-    def layout_objects(self, layout: str) -> dict[str, dict]:
-        return {o["id"]: o for o in self.wire.ok("layout", layout=self.layouts.get(layout, layout))["objects"]}
-
-    def purposes(self, layout: str) -> set[str]:
-        return {o["anchor"].get("purpose") for o in self.layout_objects(layout).values()} - {None}
-
-    def boxes(self, placeholder: str) -> dict[str, dict]:
-        """What each slide holds in the place of ``placeholder``, by slide."""
-        return {
-            slide: o
-            for slide in self.slides()
-            for o in self.wire.ok("slide", slide=slide)["objects"]
-            if o["anchor"].get("bound_to_placeholder") == placeholder
-        }
-
-    def slide_objects(self, slide: str) -> dict[str, dict]:
-        return {o["id"]: o for o in self.wire.ok("slide", slide=slide)["objects"]}
-
-    def listed(self) -> list[dict]:
-        return self.wire.ok("layouts")
 
 
 @pytest.fixture
@@ -972,3 +864,54 @@ def _dashed_frame(lab: Lab, hint: str) -> None:
 @then("in the slide show, in print and in an export there is no frame, no hint and no box there")
 def _picture_nowhere(lab: Lab, tmp_path: Path) -> None:
     nothing_there(lab, (300, 300, 400, 200), lab.remembered["hint"], tmp_path)
+
+
+# -- a picture put into a picture box (E10.27) ---------------------------------------------------------------------
+def a_png(width: int, height: int) -> bytes:
+    """A real PNG of ``width`` × ``height`` pixels, a grey ramp from top to bottom, which a browser decodes."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + bytes([round(255 * y / max(1, height - 1))]) * width for y in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)  # 8-bit grey
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+@given(quoted('a layout "{name:Q}" with the picture placeholder "{purpose:Q}" and a slide that follows it'))
+def _layout_with_picture_placeholder(lab: Lab, name: str, purpose: str) -> None:
+    lab.layout(name, slides=1, purposes=())
+    lab.remembered["picture"] = lab.placeholder(name, purpose, kind="picture")
+    lab.show_in_page()
+
+
+@when("I put a tall picture into the picture box of the slide")
+def _put_tall_picture(lab: Lab, tmp_path: Path) -> None:
+    page = lab.ann.page
+    box = lab.boxes(lab.remembered["picture"])[lab.slides()[0]]
+    lab.remembered["box"] = box["id"]
+    tall = tmp_path / "tower.png"
+    tall.write_bytes(a_png(20, 80))
+    drawn(lab.ann, box["id"]).dblclick()  # the box's own Insert ▸ Image
+    page.locator(".modal input[type=file]").set_input_files(str(tall))
+    page.get_by_label("Description (read aloud to someone who cannot see it)").fill("A tall tower")
+    page.get_by_role("button", name="Insert", exact=True).click()
+    eventually(lambda: _same(lab.slide_objects(lab.slides()[0])[box["id"]]["ref"] is not None, True))
+
+
+@then("the picture fills the frame, cut to fill and never stretched")
+def _fills_the_frame(lab: Lab) -> None:
+    box = lab.slide_objects(lab.slides()[0])[lab.remembered["box"]]
+    placeholder = lab.layout_objects("Content and picture")[lab.remembered["picture"]]
+    _same(
+        (box["anchor"]["x"], box["anchor"]["y"], box["w"], box["h"]),
+        (*_corner(placeholder), placeholder["w"], placeholder["h"]),
+    )
+    picture = drawn(lab.ann, lab.remembered["box"]).locator("img.picture")
+    eventually(lambda: _same(picture.evaluate("e => getComputedStyle(e).objectFit"), "cover"))
+    frame, shown = drawn(lab.ann, lab.remembered["box"]).bounding_box(), picture.bounding_box()
+    assert abs(frame["width"] - shown["width"]) < 2 and abs(frame["height"] - shown["height"]) < 2, (frame, shown)
+
+
+def _corner(o: dict) -> tuple[int, int]:
+    return (o["anchor"]["x"], o["anchor"]["y"])

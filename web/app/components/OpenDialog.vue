@@ -1106,6 +1106,10 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
           </div>
 
         <form @submit.prevent="go(recovering ? 'recover' : 'open')">
+          <!-- what the recovery key cannot give back, said before anything is done (D1111, D2123) -->
+          <p v-if="recovering" class="hint" data-testid="recovery-loses-notes">
+            {{ t('The recovery key gives you a new password and keeps your role. It cannot open your private notes: your scrapbook in this document starts empty again.') }}
+          </p>
           <label class="field">{{ t('Document') }}<input ref="docField" v-model="doc" name="document" autocomplete="off" :placeholder="t('budget-2027')" ></label>
           <label class="field">{{ t('Your name') }}<input v-model="user" name="user" autocomplete="username" :placeholder="t('ann')" ></label>
           <label v-if="recovering" class="field">

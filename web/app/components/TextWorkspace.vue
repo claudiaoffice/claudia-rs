@@ -20,7 +20,7 @@ import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, windowHandlers } from '~/lib/menus/window-handlers'
+import { notYet, frameScrapbook, windowHandlers } from '~/lib/menus/window-handlers'
 import { canTurn } from '~/lib/turning'
 import { searchShortcuts } from '~/lib/shortcuts'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
@@ -28,16 +28,21 @@ import { possible, tableShortcuts, type TableAction, type TableMenuHost } from '
 import { columnPlace, mergeRect, rowPlace } from '~/lib/tables'
 import { marksFor, textSearchHost } from '~/lib/text-search-host'
 import { useSearch } from '~/lib/use-search'
+import { stepTarget } from '~/lib/sections'
 import { useI18n } from '~/lib/i18n'
 import { useTheme } from '~/lib/theme'
 import { remember, remembered } from '~/lib/storage'
 import DocumentFrame from './DocumentFrame.vue'
 import SearchPanel from './SearchPanel.vue'
+import OutlinePanel from './OutlinePanel.vue'
 import PrintPreview from './PrintPreview.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
 import { textSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 import type { MenuItem } from './MenuBar.vue'
+import { composesScrapbookHost } from '~/lib/scrapbook-composes'
+import { SPELLING, glossesAt, glassesOf, glossesToDraw, nextGloss, type GlossView } from '~/lib/glasses'
+import GlossPopover from './GlossPopover.vue'
 
 const props = defineProps<{ session: TextSession }>()
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
@@ -67,8 +72,70 @@ const editor = ref<{
   scrollToParagraph: (id: string) => void
   caretPoint: () => { x: number; y: number }
   goTo: (target: string) => void
+  showAt: (target: string) => boolean
   syncCaret: () => void
+  glossPoint: (id: string) => { x: number; y: number } | null
 } | null>(null)
+
+// ------------------------------------------------------------------------------ her glasses (E17.6, E17.3)
+// Which glasses she wears and the glosses they left: hers alone, never part of the document (D1840). Put on again on
+// every (re)connection: the server forgets a window that went.
+const glasses = glassesOf(session)
+watch(
+  () => state.status,
+  (status) => {
+    if (status === 'open') void glasses.load()
+  },
+  { immediate: true },
+)
+const unsentIn = (paragraph: string) => [state.sending, state.pending].some((u) => u?.at.paragraph === paragraph)
+const glossViews = computed<GlossView[]>(() => glossesToDraw(state.glosses, state.paragraphs, unsentIn))
+const glossOpen = ref<{ ids: string[]; x: number; y: number; keyboard: boolean } | null>(null)
+const openGlosses = computed(() => (glossOpen.value ? glossViews.value.filter((g) => glossOpen.value!.ids.includes(g.id)) : []))
+/** Open the gloss `at.id` names, with every other gloss at its words (D1851). */
+function openGloss(at: { id: string; x: number; y: number }, keyboard = false) {
+  const gloss = glossViews.value.find((g) => g.id === at.id)
+  if (!gloss) return
+  const here = glossesAt(glossViews.value, { paragraph: gloss.paragraph, offset: gloss.start })
+  glossOpen.value = { ids: here.map((g) => g.id), x: at.x, y: at.y, keyboard }
+}
+/** Alt+F7 / Alt+Shift+F7 (D1851): the caret to the next or the previous gloss, and its gloss opened. */
+async function goToGloss(dir: 1 | -1) {
+  const order = (paragraph: string) => state.paragraphs.findIndex((p) => p.id === paragraph)
+  const gloss = nextGloss(glossViews.value, session.range()?.[0] ?? null, dir, order)
+  if (!gloss) return
+  session.setSelection({ paragraph: gloss.paragraph, offset: gloss.start })
+  editor.value?.scrollToParagraph(gloss.paragraph)
+  editor.value?.focus()
+  await nextTick()
+  const at = editor.value?.glossPoint(gloss.id)
+  if (at) openGloss({ id: gloss.id, ...at }, true)
+}
+/** Take an alternative: her own edit of those words, a step in the history like her typing (D1840). */
+async function takeAlternative(gloss: GlossView, words: string) {
+  glossOpen.value = null
+  session.setSelection({ paragraph: gloss.paragraph, offset: gloss.start }, { paragraph: gloss.paragraph, offset: gloss.end })
+  await session.replaceSelection(words)
+  editor.value?.focus()
+}
+async function dismissGloss(gloss: GlossView) {
+  glossOpen.value = null
+  await glasses.dismiss(gloss)
+  editor.value?.focus()
+}
+/** The spelling gloss at the caret, for the context menu (Shift+F10 opens it with the alternatives first, D1851). */
+const glossAtCaret = computed(() => {
+  const at = session.range()?.[0]
+  return at ? (glossesAt(glossViews.value, at).find((g) => g.glasses === SPELLING) ?? null) : null
+})
+
+// What the scrapbook needs of the text (E16.7, D1108): the words selected, a place's paragraph, going there.
+const scrapbookHost = composesScrapbookHost(session, {
+  syncCaret: () => editor.value?.syncCaret(),
+  scrollToParagraph: (id) => editor.value?.scrollToParagraph(id),
+  focus: () => editor.value?.focus(),
+  insertPicture: (picture, aspect) => addPicture(picture, aspect),
+})
 
 // How I look at the text is mine alone (and is remembered in this browser).
 const view = ref<'flow' | 'page'>(remembered('claudia.composes.view', ['flow', 'page'], 'flow'))
@@ -224,6 +291,51 @@ async function pasteFromClipboard() {
 // and gone to, and the marks the editor draws for what it found. Ctrl+F and Ctrl+H work anywhere in the window except in
 // a text field of its own, which keeps the browser's find; what is selected in the text becomes the first thing to find.
 const search = useSearch(() => !readonly.value, () => editor.value?.focus())
+/** View ▸ Document Outline (E9.12, D1983): the floating panel of the text's sections. */
+const outlineOpen = ref(false)
+function closeOutline() {
+  outlineOpen.value = false
+  editor.value?.focus()
+}
+/** The actions of the Heading menu that act on a section. */
+const SECTION_ACTIONS = ['edit.move-section-up', 'edit.move-section-down', 'format.promote-heading', 'format.demote-heading'] as const
+type SectionAction = (typeof SECTION_ACTIONS)[number]
+/** What the Heading menu does to the section of `heading` (E9.12, D1980, D1984), in the text and in the outline. */
+function sectionHandlers(heading: string): Handlers {
+  const move = (by: 1 | -1): Handler => ({
+    run: () => {
+      const before = stepTarget(session.sections(), heading, by)
+      if (before !== undefined) void session.moveSection(heading, before)
+    },
+    notNow: () =>
+      stepTarget(session.sections(), heading, by) !== undefined
+        ? null
+        : by < 0
+          ? t('The section is as far up as it can go.')
+          : t('The section is as far down as it can go.'),
+  })
+  const level = (by: 1 | -1): Handler => ({
+    run: () => void session.changeHeadingLevel(heading, by),
+    notNow: () => (session.levelStyleOf(heading, by) ? null : by < 0 ? t('This heading is at the top level already.') : t('There is no heading style a level deeper.')),
+  })
+  const handlers: Record<SectionAction, Handler> = {
+    'edit.move-section-up': move(-1),
+    'edit.move-section-down': move(1),
+    'format.promote-heading': level(-1),
+    'format.demote-heading': level(1),
+  }
+  return handlers
+}
+/** The section entries for the heading the caret is in; with the caret elsewhere they say why not. */
+function caretSectionHandlers(): Handlers {
+  const at = state.selection?.focus.paragraph
+  if (at && session.sections().some((s) => s.heading === at)) return sectionHandlers(at)
+  const off: Handler = { run: () => undefined, notNow: () => t('Put the cursor into a heading first.') }
+  return Object.fromEntries(SECTION_ACTIONS.map((action) => [action, off]))
+}
+/** The Heading menu of a row of the outline. */
+const outlineMenu = ref<{ heading: string; x: number; y: number } | null>(null)
+const outlineMenuItems = computed<MenuItem[]>(() => (outlineMenu.value ? menuOf('heading', sectionHandlers(outlineMenu.value.heading)) : []))
 /** While replaying, a view that follows goes to the paragraph the step touched (E5.19, D551). */
 watch(
   () => state.replay?.focus,
@@ -488,6 +600,7 @@ const handlers = computed<Handlers>(() => ({
     paste: () => void pasteFromClipboard(),
     search: () => openSearch(),
     panel: { open: () => frame.value?.isPanelOpen() ?? true, toggle: () => frame.value?.togglePanel() },
+    scrapbook: frameScrapbook(() => frame.value),
     replay: { start: () => frame.value?.replayHistory(), notNow: () => (state.entries.length > 0 && state.status === 'open' ? null : t('There is no history to replay yet.')) },
     back: () => session.goBack(),
     theme: { on: dark, toggle: toggleDark },
@@ -539,6 +652,12 @@ const handlers = computed<Handlers>(() => ({
   'format.all-numbering': { run: () => (dialog.value = 'numbering') },
   'format.colours': { run: () => (dialog.value = 'colours') },
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
+  ...caretSectionHandlers(),
+  'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
+  // View ▸ Writing (E17.6, D1851): her glasses, on and off, and from gloss to gloss
+  'view.writing.spelling': { run: () => void glasses.toggle(SPELLING), checked: () => glasses.wearing(SPELLING) },
+  'view.writing.next-gloss': { run: () => void goToGloss(1), notNow: () => (glossViews.value.length ? null : t('Your glasses have left no glosses here.')) },
+  'view.writing.previous-gloss': { run: () => void goToGloss(-1), notNow: () => (glossViews.value.length ? null : t('Your glasses have left no glosses here.')) },
   // one switch (D1611): ticked is pages, not ticked flowing text
   'view.page': { run: () => (view.value = view.value === 'page' ? 'flow' : 'page'), checked: () => view.value === 'page' },
   // a table's own (its context menu, D1224): on the box the caret is in
@@ -567,13 +686,30 @@ const menus = useMenus('composes', {
 const menuOf: ContextMenuOf = (id, own) => menus.value.context(id, own)
 
 /** A right press on the words (D1603): the paragraph's menu, a heading's or a list's where the caret is in one. */
-const textMenu = ref<{ x: number; y: number } | null>(null)
+const textMenu = ref<{ x: number; y: number; gloss?: string } | null>(null)
 const textMenuItems = computed<MenuItem[]>(() => {
   const at = textMenu.value
   if (!at) return []
   const style = state.styles[session.currentStyle() ?? '']
   const kind = session.currentItem() ? 'list' : style?.heading !== null && style?.heading !== undefined ? 'heading' : 'paragraph'
-  return menuOf(kind, { 'format.apply-style': { run: () => openStyleMenu(at, 'apply') } })
+  const own = menuOf(kind, { 'format.apply-style': { run: () => openStyleMenu(at, 'apply') } })
+  const gloss = glossOfMenu.value
+  if (!gloss) return own
+  // a glossed word: its alternatives first, then Dismiss here, then the paragraph's own entries (D1851)
+  const found = glasses.state.alternatives[gloss.id]
+  const words = Array.isArray(found) ? found : []
+  const choices: MenuItem[] = state.me.role === 'viewer' ? [] : words.map((word) => ({ label: word, action: () => void takeAlternative(gloss, word) }))
+  if (found === 'loading') choices.push({ label: t('Looking for alternatives…'), disabled: true })
+  return [...choices, { label: t('Dismiss here'), action: () => void dismissGloss(gloss) }, { label: '', separator: true }, ...own]
+})
+/** The gloss a text menu is about: the word the pointer pressed, or the one at the caret (Shift+F10, the menu key). */
+const glossOfMenu = computed(() => {
+  const pressed = textMenu.value?.gloss
+  return pressed ? (glossViews.value.find((g) => g.id === pressed) ?? null) : glossAtCaret.value
+})
+watch(textMenu, (open) => {
+  const gloss = glossOfMenu.value
+  if (open && gloss && state.me.role !== 'viewer') void glasses.alternatives(gloss)
 })
 
 // Preferences ▸ Shortcuts (D122/D126): the things that are not a `keydown` shortcut at all — typing itself, and native
@@ -599,6 +735,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :export-formats="exportFormats"
     :extra-shortcuts="extraShortcuts"
     :shortcut-notes="SHORTCUT_NOTES"
+    :scrapbook-host="scrapbookHost"
     @leave="(opts) => emit('leave', opts)"
     @edit-style="editStyle"
   >
@@ -606,7 +743,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <StyleBar v-if="!printing" data-region="toolbar" :session="session" :view="view" :authors="authors" @view="view = $event" @authors="authors = $event" @styled="editor?.focus()" @look="openStyleMenu" />
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
-    <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :pages="pageNumbers" :turning="turning" @proposal="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
+    <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :glosses="glossViews" :pages="pageNumbers" :turning="turning" @gloss="openGloss($event)" @proposal="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
     <template #footer>
       <footer v-if="!printing" class="foot">
         <div class="stats mono" aria-live="polite">
@@ -628,6 +765,8 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
+      <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @show="editor?.showAt($event)" @go="editor?.goTo($event)" @menu="outlineMenu = $event" />
+      <ContextMenu v-if="outlineMenu" :x="outlineMenu.x" :y="outlineMenu.y" :items="outlineMenuItems" :label="t('Heading menu')" @close="outlineMenu = null" />
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
       <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="closeStyleMenu" @styles="(styleMenu = null), (dialog = 'styles')" />
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="pictureInserted" />
@@ -636,6 +775,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
       <TextObjectMenu ref="objectMenuHost" :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @turning="turning = $event" @styles="dialog = 'styles'" />
       <ContextMenu v-if="textMenu" :x="textMenu.x" :y="textMenu.y" :items="textMenuItems" :label="t('Paragraph menu')" @close="textMenu = null" />
+      <GlossPopover v-if="glossOpen && openGlosses.length" :key="glossOpen.ids.join()" :glosses="openGlosses" :x="glossOpen.x" :y="glossOpen.y" :store="glasses" :can-take="state.me.role !== 'viewer'" :keyboard="glossOpen.keyboard" @take="takeAlternative" @dismiss="dismissGloss" @close="glossOpen = null" />
       <ContextMenu v-if="refMenu" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
       <ContentsDialog v-if="dialog === 'contents' && contentsHost" :host="contentsHost" :title="t('Table of contents')" @close="dialog = null" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />

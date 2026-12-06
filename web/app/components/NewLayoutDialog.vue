@@ -1,39 +1,42 @@
 <script setup lang="ts">
 // New layout… (E10.27, mock C): a name and what it is for; the layout starts as a copy of the one the slide follows (or
 // of the one being edited) and opens in the editor. A name another layout has is refused in words as it is typed, and
-// nothing is made; Cancel makes nothing.
+// nothing is made; Cancel makes nothing. With `naming`, it is New layout from this slide (E10.5): the provisional layout
+// the slide follows gets the name and the purpose, and the slide stays where it is.
 import { computed, onMounted, ref } from 'vue'
 import { copySaid, nameRefused } from '~/lib/layout-editor'
 import type { SlideSession } from '~/lib/slide-session'
 import { useI18n } from '~/lib/i18n'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ session: SlideSession; copyOf?: string }>()
+const props = defineProps<{ session: SlideSession; copyOf?: string; naming?: boolean }>()
 const emit = defineEmits<{ close: []; made: [] }>()
 const { t } = useI18n()
 const session = props.session
 
-const from = computed(() => session.layoutToCopy(props.copyOf))
+const from = computed(() => (props.naming ? session.offer()?.parent : session.layoutToCopy(props.copyOf)))
+/** The names a new name must not have: every layout's but the provisional one being named. */
+const others = computed(() => session.state.layouts.filter((l) => !props.naming || l.id !== session.offer()?.provisional.id))
 const name = ref('')
 const purpose = ref(from.value?.purpose ?? '')
 const typed = ref(false)
 const busy = ref(false)
-const refused = computed(() => (typed.value ? nameRefused(name.value, session.state.layouts) : null))
+const refused = computed(() => (typed.value ? nameRefused(name.value, others.value) : null))
 const field = ref<HTMLInputElement | null>(null)
 onMounted(() => field.value?.focus())
 
 async function make() {
   typed.value = true
-  if (busy.value || nameRefused(name.value, session.state.layouts)) return
+  if (busy.value || nameRefused(name.value, others.value)) return
   busy.value = true
-  const made = await session.newLayout(name.value, purpose.value, props.copyOf)
+  const made = props.naming ? await session.nameLayout(name.value, purpose.value) : await session.newLayout(name.value, purpose.value, props.copyOf)
   busy.value = false
   if (made) emit('made')
 }
 </script>
 
 <template>
-  <Modal :title="t('New layout')" :width="460" @close="emit('close')">
+  <Modal :title="naming ? t('New layout from this slide') : t('New layout')" :width="460" @close="emit('close')">
     <form class="form" data-testid="new-layout" @submit.prevent="make">
       <label class="field">
         {{ t('Name') }}
@@ -52,10 +55,11 @@ async function make() {
         {{ t('What is it for?') }}
         <input v-model="purpose" data-testid="new-layout-purpose" autocomplete="off" >
       </label>
-      <p v-if="from" class="note">{{ copySaid(from) }}</p>
+      <p v-if="naming" class="note">{{ t('This slide follows the new layout; the other slides keep theirs.') }}</p>
+      <p v-else-if="from" class="note">{{ copySaid(from) }}</p>
       <div class="buttons">
         <button class="btn" type="button" @click="emit('close')">{{ t('Cancel') }}</button>
-        <button class="btn primary" type="submit" data-testid="new-layout-make" :disabled="busy || !!refused">{{ t('Make and edit') }}</button>
+        <button class="btn primary" type="submit" data-testid="new-layout-make" :disabled="busy || !!refused">{{ naming ? t('Make') : t('Make and edit') }}</button>
       </div>
     </form>
   </Modal>

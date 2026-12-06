@@ -440,6 +440,30 @@ describe('making changes', () => {
     expect(await session.addSlide()).toBe('s2')
     expect(state.activeSlide).toBe('s2')
   })
+  it('puts a picture into a picture box with put_picture, and answers the box (E10.27)', async () => {
+    const { link, session } = await opened()
+    link.handlers.put_picture = () => ({ revision: 'main:1' })
+    const picture = { data: 'AAAA', alt: 'A tall tower', sourceName: 'tower.png', sourcePath: null }
+    expect(await session.fillPictureBox('box', picture)).toBe('box')
+    expect(link.last('put_picture')).toMatchObject({ id: 'box', data: 'AAAA', alt: 'A tall tower', source_name: 'tower.png', source_path: null })
+  })
+  it('deletes the slide shown and shows the one after it, else the one before (Edit ▸ Delete Slide)', async () => {
+    const { link, session, state } = await opened()
+    link.handlers.slides = () => [{ id: 's1', objects: 0 }, { id: 's2', objects: 0 }]
+    await session.addSlide()
+    link.push('slides', { type: 'slides' }) // as the server says after the step
+    await vi.waitFor(() => expect(state.slides.map((x) => x.id)).toEqual(['s1', 's2']))
+    link.handlers.remove_slide = () => ({ revision: 'main:2' })
+    await session.showSlide('s1')
+    expect(await session.removeSlide()).toBe(true)
+    expect(link.last('remove_slide')).toMatchObject({ slide: 's1' })
+    expect(state.activeSlide).toBe('s2')
+    link.handlers.remove_slide = () => {
+      throw new ProtocolError('command_error', 'A presentation keeps at least one slide.')
+    }
+    expect(await session.removeSlide('s2')).toBe(false)
+    expect(state.notice).toMatchObject({ text: 'A presentation keeps at least one slide.' })
+  })
 })
 
 describe('several objects at once (E10.34, D1745)', () => {
@@ -913,6 +937,18 @@ describe('what lies under a slide: the objects of its layout (E10.27, D1546)', (
     expect(session.slideObjects('s1').map((o) => o.id)).toEqual(['t1'])
   })
 
+  it('keeps the layout in the order it paints when the layout is read whole, front first like a slide', async () => {
+    // a band and a mark on it: the mark was added later and lies in front; read the other way round, the band hides it
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    link.handlers.slides = () => [{ id: 's1', objects: 1 }]
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:0', slide, layout: 'l1', under: [onLayout('band'), onLayout('mark')], objects: [text('t1')] })
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, objects: [onLayout('mark'), onLayout('band')] })
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    expect(session.underOf('s1').map((o) => o.id)).toEqual(['band', 'mark'])
+  })
+
   it('follows the edits of the layout, and leaves its placeholders out: they are only places to fill', async () => {
     const { link, session } = await layered()
     const title = onLayout('title', { anchor: { kind: 'slide', holder: 'l1', x: 80, y: 40, purpose: 'Title' } })
@@ -943,6 +979,47 @@ describe('what lies under a slide: the objects of its layout (E10.27, D1546)', (
     const { session } = await layered()
     expect(session.paintedObjects('s1').map((o) => o.id)).toEqual(['footer', 'logo', 't1'])
   })
+
+  it('changes a logo of the layout on the slide shown with the slide named, and selects its copy on the slide\'s own layout then (E10.5)', async () => {
+    const { link, session, state } = await layered()
+    await session.showSlide('s1')
+    expect(session.fromLayout('logo')).toBe(true)
+    expect(session.fromLayout('t1')).toBe(false)
+    const copy = text('logo-2', { anchor: { kind: 'slide', holder: 'l2', x: 40, y: 700, copied_from: 'logo' } })
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:1', slide, layout: 'l2', under: [onLayout('footer-2'), copy], objects: [text('t1')] })
+    link.handlers.move_object = () => {
+      link.push('slide_layout', { type: 'slide_layout', slide: 's1', layout: 'l2' })
+      return { revision: 'main:1' }
+    }
+    await session.select('logo')
+    expect(await session.move('logo', 40, 700)).toBe(true)
+    expect(link.last('move_object')).toMatchObject({ id: 'logo', x: 40, y: 700, slide: 's1' })
+    await vi.waitFor(() => expect(state.selected).toBe('logo-2'))
+    await session.rotateObject('logo-2', 10)
+    expect(link.last('rotate_object')).toMatchObject({ id: 'logo-2', rotation: 10, slide: 's1' })
+    await session.removeObject('t1')
+    expect(link.last('remove_object')).toEqual(expect.not.objectContaining({ slide: expect.anything() }))
+  })
+
+  it('writes the words of a footer of the layout for the slide shown only, when the person leaves the box (E10.5)', async () => {
+    const { link, session } = await layered()
+    await session.showSlide('s1')
+    link.handlers.write_words = () => ({ revision: 'main:1' })
+    await session.writeWords('footer', 'Acme 2027')
+    expect(link.last('write_words')).toMatchObject({ id: 'footer', text: 'Acme 2027', slide: 's1' })
+    await session.writeWords('t1', 'Results')
+    expect(link.last('write_words')).toEqual(expect.not.objectContaining({ slide: expect.anything() }))
+  })
+
+  it('never selects a logo of the layout together with other objects: one change, one offer (E10.5)', async () => {
+    const { session, state } = await layered()
+    await session.showSlide('s1')
+    await session.select('t1')
+    await session.toggle('logo')
+    expect(state.selection).toEqual(['logo'])
+    await session.toggle('t1')
+    expect(state.selection).toEqual(['t1'])
+  })
 })
 
 describe('editing a layout (E10.27, D1545-D1547)', () => {
@@ -962,8 +1039,8 @@ describe('editing a layout (E10.27, D1545-D1547)', () => {
         ? { revision: 'main:0', slide, layout: 'l1', under: [footer()], objects: [text('t1', { anchor: at('s1', { bound_to_placeholder: 'title' }), paragraph: paragraph('t1') })] }
         : { revision: 'main:0', slide, layout: 'basic', under: [], objects: [] }
     link.handlers.layouts = () => LAYOUTS
-    // the one in front last, as the server reads a layout
-    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, ...LAYOUTS.find((l) => l.id === layout), objects: layout === 'l1' ? [footer(), title()] : [] })
+    // front first, as the server reads a layout and a slide (D1740)
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, ...LAYOUTS.find((l) => l.id === layout), objects: layout === 'l1' ? [title(), footer()] : [] })
     link.handlers.add_placeholder = () => ({ object: 'p9', revision: 'main:1' })
     link.handlers.mark_placeholder = () => ({ revision: 'main:1' })
     link.handlers.unmark_placeholder = () => ({ revision: 'main:1' })
@@ -1095,5 +1172,92 @@ describe('New layout… (E10.27)', () => {
     expect(link.count('new_layout')).toBe(asked)
     await session.newLayout('Two lists with picture', '')
     expect(link.last('new_layout')).toMatchObject({ copy_of: 'l1' })
+  })
+})
+
+describe('choosing a layout for a slide (E10.5)', () => {
+  const LAYOUTS = [
+    { id: 'basic', name: 'Basic', purpose: '', origin: 'builtin', hidden: false, slides: 1 },
+    { id: 'l1', name: 'Two lists', purpose: '', origin: 'document', hidden: false, slides: 0 },
+  ]
+  async function deck() {
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:0', slide, layout: 'basic', under: [], objects: [text('t1')] })
+    link.handlers.layouts = () => LAYOUTS
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, objects: [] })
+    link.handlers.set_slide_layout = () => ({ revision: 'main:1' })
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    return { link, session, state: session.state }
+  }
+
+  it('asks the server to put the slide shown on the layout chosen', async () => {
+    const { link, session } = await deck()
+    expect(await session.chooseLayout('l1')).toBe(true)
+    expect(link.last('set_slide_layout')).toMatchObject({ slide: 's1', layout: 'l1' })
+  })
+
+  it('asks nothing for a layout the presentation does not have, nor while a layout is being edited', async () => {
+    const { link, session } = await deck()
+    expect(await session.chooseLayout('nope')).toBe(false)
+    await session.editLayout('l1')
+    expect(await session.chooseLayout('basic')).toBe(false)
+    expect(link.count('set_slide_layout')).toBe(0)
+  })
+})
+
+describe('the offer on a slide (E10.5)', () => {
+  const LAYOUTS = [
+    { id: 'basic', name: 'Basic', purpose: '', origin: 'builtin', hidden: false, slides: 0, to_name: false, parent: '' },
+    { id: 'l1', name: 'Two lists', purpose: '', origin: 'document', hidden: false, slides: 2, to_name: false, parent: '' },
+    { id: 'l2', name: 'Two lists 2', purpose: '', origin: 'document', hidden: false, slides: 1, to_name: true, parent: 'l1' },
+  ]
+  async function deck() {
+    const link = new FakeServer('creates', { welcome: WELCOME })
+    server(link, [text('t1')])
+    let undone = 0
+    link.handlers.slide = ({ slide }) => ({ revision: 'main:0', slide, layout: 'l2', under: [], objects: [text('t1')] })
+    link.handlers.layouts = () => LAYOUTS
+    link.handlers.layout = ({ layout }) => ({ revision: 'main:0', layout, objects: [] })
+    link.handlers.update_layout_instead = () => ({ revision: 'main:1' })
+    link.handlers.name_layout = () => ({ revision: 'main:1' })
+    link.handlers.undo = () => {
+      undone += 1
+      if (undone === 2) link.push('slide_layout', { slide: 's1', layout: 'l1' }) // the second undo takes the deviation back
+      return { revision: 'main:2', applied: true }
+    }
+    const session = new SlideSession(() => link, { retryDelays: [1] })
+    await session.open()
+    return { link, session, state: session.state, undone: () => undone }
+  }
+
+  it('is open on the slide shown while it follows a provisional layout, and closed while a layout is edited', async () => {
+    const { session } = await deck()
+    expect(session.offer()?.parent.name).toBe('Two lists')
+    await session.editLayout('l1')
+    expect(session.offer()).toBeNull()
+  })
+
+  it('updates the layout instead, and names the provisional layout, for the slide shown', async () => {
+    const { link, session } = await deck()
+    expect(await session.updateLayoutInstead()).toBe(true)
+    expect(link.last('update_layout_instead')).toMatchObject({ slide: 's1' })
+    expect(await session.nameLayout('Wide list', 'One wide list')).toBe(true)
+    expect(link.last('name_layout')).toMatchObject({ layout: 'l2', name: 'Wide list', purpose: 'One wide list' })
+    expect(await session.nameLayout('two LISTS', '')).toBe(false) // taken: refused without asking
+  })
+
+  it('asks the server what an update would do, for the slide shown', async () => {
+    const { link, session } = await deck()
+    link.handlers.update_layout_preview = () => ({ layout: 'Two lists', slides: [{ slide: 's1', here: true, changed: [], freed: [], removed: [] }] })
+    expect((await session.updateLayoutPreview())?.layout).toBe('Two lists')
+    expect(link.last('update_layout_preview')).toMatchObject({ slide: 's1' })
+  })
+
+  it('takes the offer back with as many undos as it takes the slide back to the layout it came from', async () => {
+    const { session, undone } = await deck()
+    expect(await session.takeOfferBack()).toBe(true)
+    expect(undone()).toBe(2)
   })
 })

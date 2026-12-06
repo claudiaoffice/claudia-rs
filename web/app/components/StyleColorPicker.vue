@@ -153,7 +153,7 @@ function adopt() {
   display: grid;
   gap: 10px;
   border: 1px solid var(--line-field); /* a floating panel's own edge, not a divider — same fix as Modal.vue */
-  border-radius: 10px;
+  border-radius: var(--radius-floating);
   background: var(--surface);
   box-shadow: 0 8px 24px rgb(31 26 51 / 14%);
 }

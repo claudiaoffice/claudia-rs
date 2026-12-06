@@ -141,7 +141,7 @@ function close() {
   width: 260px;
   background: var(--ink);
   color: var(--paper);
-  border-radius: 11px;
+  border-radius: var(--radius-floating);
   padding: 14px 16px;
   box-shadow: 0 14px 34px rgb(31 26 51 / 35%);
 }

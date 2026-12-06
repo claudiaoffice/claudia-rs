@@ -5,6 +5,7 @@
 // `pending` (drawn at the caret, marked as not yet written) and go out as one request when the word ends, after a pause,
 // or before anything else the person does. So a word is one step in the history, and typing does not wait for the network.
 import { parseFence } from './containers'
+import { dismissalOf, type Dismissal, type GlossFrame, type GlossView } from './glasses'
 import { BaseSession, type BaseState, type SessionOptions } from './base-session'
 import {
   applyEvent,
@@ -28,13 +29,14 @@ import { NEW_OBJECT_CAP, type ImageAsset } from './images'
 import { TEXT_LAYER, othersOn, stackOrder, type Other, type ParagraphAnchor, type PaletteEvent, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import { NEW_OBJECT_WRAP, nextWrap, wrapOf, wrapParams, type Wrap } from './wrap'
 import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/layout'
-import type { LinkLike, Region, WireData } from './protocol'
+import { ProtocolError, type LinkLike, type Region, type WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
 import { FIELD_CHAR, fieldIndex, plain, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
 import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
 import { translate as t } from './i18n'
+import { levelStyle, sectionOf, sectionsOf, type Section } from './sections'
 
 
 export interface ProposalInfo {
@@ -92,6 +94,9 @@ export interface TextState extends BaseState {
   /** The box of a table the caret is in, or `null`; not shared with colleagues. Edit ▸ Row, Column, Sort and the
    *  other table entries are only there while it is set. */
   box: { table: string; row: string; col: string } | null
+  /** The glosses her glasses left, per paragraph, with the text they were read from (E17.6): hers alone, never part
+   * of the document. `glasses.ts` draws only those whose paragraph still says that text. */
+  glosses: Record<string, GlossFrame>
 }
 
 /** An outline as the server sends it (`shapes`): `path` is an SVG path in a box of 100 by 100, `aspect` is width / height
@@ -140,7 +145,7 @@ export class TextSession extends BaseSession<TextState> {
   private flushQueued = false
 
   constructor(makeLink: () => LinkLike, options: SessionOptions = {}) {
-    super(makeLink, options, { styleModel: null, paragraphs: [], lists: [], schemes: [], proposals: [], selection: null, pending: null, sending: null, page: null, library: [], selectedObject: null, editingObject: null, tables: {}, box: null })
+    super(makeLink, options, { styleModel: null, paragraphs: [], lists: [], schemes: [], proposals: [], selection: null, pending: null, sending: null, page: null, library: [], selectedObject: null, editingObject: null, tables: {}, box: null, glosses: {} })
   }
 
   // ------------------------------------------------------------------------------ floating objects (D560)
@@ -464,6 +469,7 @@ export class TextSession extends BaseSession<TextState> {
 
   protected override onWelcome() {
     this.ready = false
+    this.state.glosses = {} // a new connection wears nothing yet: the window puts her glasses on again (E17.6)
   }
 
   private clamped(selection: Selection | null): Selection | null {
@@ -496,6 +502,33 @@ export class TextSession extends BaseSession<TextState> {
     return this.ready ? regions.map((r) => this.regionInUnits(r)) : regions
   }
 
+  // ------------------------------------------------------------------------------ glasses (E17.6, D1857)
+  /** Which glasses she wears here, what she dismissed and where that is kept; `false` after saying why not. */
+  async glassesState(): Promise<{ on: string[]; dismissed: Dismissal[]; kept: 'document' | 'browser' } | false> {
+    const answer = await this.attempt('glasses')
+    return answer === false ? false : (answer as unknown as { on: string[]; dismissed: Dismissal[]; kept: 'document' | 'browser' })
+  }
+
+  /** Wear the glasses `on` from now (none: take them all off), with what she dismissed; the answer is every gloss. */
+  async wearGlasses(on: string[], dismissed: Dismissal[]): Promise<boolean> {
+    const answer = (await this.attempt('glasses_wear', { on, dismissed })) as { paragraphs: GlossFrame[] } | false
+    if (answer === false) return false
+    this.state.glosses = Object.fromEntries(answer.paragraphs.map((frame) => [frame.paragraph, frame]))
+    return true
+  }
+
+  /** The alternatives of a gloss, worked out now (D1841); none for a viewer, or after saying why not. */
+  async glossAlternatives(gloss: GlossView): Promise<string[]> {
+    const params = { paragraph: gloss.paragraph, start: gloss.at.start, end: gloss.at.end, glasses: gloss.glasses }
+    const answer = (await this.attempt('gloss_alternatives', params)) as { alternatives: string[] } | false
+    return answer === false ? [] : answer.alternatives
+  }
+
+  /** "Dismiss here" (D1842): the gloss stays away until its words change or she takes the glasses off. */
+  async dismissGloss(gloss: GlossView): Promise<boolean> {
+    return this.asked('gloss_dismiss', dismissalOf(gloss) as unknown as Record<string, unknown>)
+  }
+
   // ------------------------------------------------------------------------------ events
   /** A selected object that went is no longer selected, and no longer locked. */
   protected override objectsChanged(): void {
@@ -509,6 +542,7 @@ export class TextSession extends BaseSession<TextState> {
       case 'text':
       case 'split':
       case 'join':
+      case 'move':
       case 'style':
       case 'item':
       case 'labels':
@@ -543,6 +577,12 @@ export class TextSession extends BaseSession<TextState> {
       case 'schemes':
         s.schemes = data.schemes as SchemeInfo[]
         return true
+      case 'glosses': {
+        const frame = data as unknown as GlossFrame
+        if (frame.glosses.length) s.glosses[frame.paragraph] = frame
+        else delete s.glosses[frame.paragraph]
+        return true
+      }
       case 'proposals': {
         for (const item of data.items as ProposalInfo[]) {
           const known = s.proposals.findIndex((x) => x.id === item.id)
@@ -895,6 +935,75 @@ export class TextSession extends BaseSession<TextState> {
       }
       return true
     })
+  }
+
+  // ------------------------------------------------------------------------------ sections (E9.12)
+  /** The sections of the text, worked out from the paragraphs held here, so they follow typing without asking. */
+  sections(): Section[] {
+    const styles = this.styleViews()
+    return sectionsOf(this.state.paragraphs, (style) => headingLevel(styles, style))
+  }
+
+  /** The colleagues writing in each section, by its heading (D1983): those whose zone is held, not those who only look. */
+  sectionWriters(): Map<string, string[]> {
+    const sections = this.sections()
+    const found = new Map<string, string[]>()
+    for (const [user, paragraph] of this.writing()) {
+      const heading = sectionOf(sections, this.state.paragraphs, paragraph)
+      if (heading === null) continue
+      const users = found.get(heading) ?? []
+      if (!users.includes(user)) found.set(heading, [...users, user])
+    }
+    return found
+  }
+
+  /** Put the section of `heading` right before the heading `before`, or at the end of the text with `null`: one step,
+   * for everybody (D1980). Somebody writing at that place refuses it (D1981), and the person is told who. */
+  async moveSection(heading: string, before: string | null): Promise<boolean> {
+    const told = (error: unknown) => {
+      if (!(error instanceof ProtocolError) || error.code !== 'locked') return undefined
+      const writer = this.writerAt(before)
+      this.notice(
+        writer
+          ? t('{name} is writing right here. Drop elsewhere, or wait a moment.', { name: writer })
+          : t('Somebody is writing right here. Drop elsewhere, or wait a moment.'),
+        'warning',
+      )
+      return false
+    }
+    return (await this.write('move_section', before === null ? { heading } : { heading, before }, told)) !== false
+  }
+
+  /** Promote (`-1`) or demote (`1`) the heading `heading` one level, by the built-in heading style of the new level
+   * (D1984): one step, the headings under it keep theirs. `false` when there is no level that way. */
+  async changeHeadingLevel(heading: string, by: 1 | -1): Promise<boolean> {
+    const style = this.levelStyleOf(heading, by)
+    return style !== null && (await this.write('set_style', { paragraph: heading, style })) !== false
+  }
+
+  /** The style `changeHeadingLevel` would give the heading, `null` when there is no level that way. */
+  levelStyleOf(heading: string, by: 1 | -1): string | null {
+    return levelStyle(this.sections(), heading, by, (level) => this.builtInHeading(level))
+  }
+
+  /** The built-in heading style of `level` (`heading-1` …), if the text has it with that level. */
+  private builtInHeading(level: number): string | null {
+    const id = `heading-${level}`
+    return this.styleViews().some((s) => s.id === id && s.heading === level) ? id : null
+  }
+
+  /** Who holds the place a section dropped before `before` would land at: the start of that heading, or the end of the
+   * text. */
+  private writerAt(before: string | null): string | null {
+    const at = before ?? this.state.paragraphs.at(-1)?.id
+    return this.writing().find(([, paragraph]) => paragraph === at)?.[0] ?? null
+  }
+
+  /** Each colleague writing now with a paragraph their held zone is in. */
+  private writing(): [user: string, paragraph: string][] {
+    return Object.entries(this.state.presence).flatMap(([user, hold]) =>
+      hold.locked ? hold.regions.flatMap((r) => (r.kind === 'text' ? [[user, r.paragraph] as [string, string]] : [])) : [],
+    )
   }
 
   /** Lay the text out on another page (D904): one step in the history, for everybody. */

@@ -55,6 +55,7 @@ export type TextEvent =
   | { type: 'text'; paragraph: string; offset: number; removed: number; inserted: string; runs: Run[] }
   | { type: 'split'; paragraph: string; offset: number; new_id: string; style: string }
   | { type: 'join'; paragraph: string; into: string; at: number }
+  | { type: 'move'; first: string; last: string; before: string | null }
   | { type: 'style'; paragraph: string; style: string }
   | { type: 'item'; paragraph: string; item: ListItem | null }
   | { type: 'labels'; labels: Record<string, Label | null> }
@@ -116,6 +117,7 @@ export function applyEvent(paragraphs: Paragraph[], ev: TextEvent): boolean {
     if (found) found.shown = ev.fields
     return true // the words of a floating object, or a paragraph that went away in the same step
   }
+  if (ev.type === 'move') return moveParagraphs(paragraphs, ev.first, ev.last, ev.before)
   if (ev.type === 'generated') {
     const found = paragraphs[indexOf(paragraphs, ev.paragraph)]
     if (found && ev.entries) found.entries = ev.entries
@@ -185,6 +187,18 @@ export function applyEvent(paragraphs: Paragraph[], ev: TextEvent): boolean {
   }
 }
 
+/** Put the paragraphs from `first` to `last` right before `before`, or at the end when it is `null` (a section moved,
+ * E9.12). `false` when they are not in order or would land inside themselves: the replica is out of step. */
+function moveParagraphs(paragraphs: Paragraph[], first: string, last: string, before: string | null): boolean {
+  const [start, end] = [indexOf(paragraphs, first), indexOf(paragraphs, last)]
+  const target = before === null ? paragraphs.length : indexOf(paragraphs, before)
+  if (start < 0 || end < start || target < 0 || (target >= start && target <= end)) return false
+  const moved = paragraphs.splice(start, end - start + 1)
+  const at = before === null ? paragraphs.length : indexOf(paragraphs, before)
+  paragraphs.splice(at, 0, ...moved)
+  return true
+}
+
 // ------------------------------------------------------------------------------ where things go
 /** Where a stretch of text is after an event (`follow` of the commands). A cut-away stretch becomes empty. */
 export function followSpan(span: Span, ev: TextEvent): Span {
@@ -207,6 +221,7 @@ export function followSpan(span: Span, ev: TextEvent): Span {
       return { paragraph, start, end: Math.min(end, ev.offset) }
     case 'join':
       return paragraph === ev.paragraph ? { paragraph: ev.into, start: start + ev.at, end: end + ev.at } : span
+    case 'move':
     case 'style':
     case 'item':
     case 'labels':
@@ -315,7 +330,7 @@ export function runsToPoints(text: string, runs: Run[]): Run[] {
 
 /** An event as the server sent it (code points) in UTF-16 units, judged against the paragraphs it will be applied to. */
 export function eventInUnits(paragraphs: Paragraph[], ev: TextEvent): TextEvent {
-  if (ev.type === 'labels' || ev.type === 'generated' || ev.type === 'fields') return ev
+  if (ev.type === 'labels' || ev.type === 'generated' || ev.type === 'fields' || ev.type === 'move') return ev
   const text = paragraphs.find((b) => b.id === (ev.type === 'join' ? ev.into : ev.paragraph))?.text ?? ''
   switch (ev.type) {
     case 'text': {
