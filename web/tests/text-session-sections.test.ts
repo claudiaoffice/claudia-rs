@@ -98,6 +98,13 @@ describe('the sections of the text in the session', () => {
     expect(session.state.notice?.text).toBe('Somebody is writing right here. Drop elsewhere, or wait a moment.')
   })
 
+  it('tells which colleagues write in which section; a colleague who only looks is not writing', async () => {
+    const { session, link } = await opened()
+    link.push('ephemeral', { kind: 'presence', sender: 'ben', data: { regions: [{ kind: 'text', paragraph: 'b4', start: 0, end: 4 }], locked: true } })
+    link.push('ephemeral', { kind: 'presence', sender: 'carl', data: { regions: [{ kind: 'text', paragraph: 'b6', start: 0, end: 1 }] } })
+    expect([...session.sectionWriters()]).toEqual([['b3', ['ben']]])
+  })
+
   it('promotes and demotes a heading by the built-in style one level up or down, and not past level 1', async () => {
     const { session, link } = await opened()
     expect(await session.changeHeadingLevel('b6', -1)).toBe(true)

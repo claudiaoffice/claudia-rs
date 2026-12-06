@@ -20,11 +20,10 @@ const state = props.session.state
 
 const root = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
-const filterField = ref<HTMLInputElement | null>(null)
 const { offset, moving, start: startMove, key: moveKey, refit } = useDraggable(root, 'outline-panel')
 
 // ------------------------------------------------------------------------------ where the panel was left (D1983)
-const placeKey = `claudia.outline.place.${state.host}.${state.doc}`
+const placeKey = `claudia.outline.place.${state.host}.${state.me.user}.${state.doc}`
 function restorePlace() {
   try {
     const kept = JSON.parse(rememberedText(placeKey) || 'null') as { x?: unknown; y?: unknown } | null
@@ -47,16 +46,8 @@ const here = computed(() => {
   const at = state.selection?.focus.paragraph
   return at ? sectionOf(sections.value, state.paragraphs, at) : null
 })
-/** The colleagues writing in each section, by its heading: their zones, as presence tells them. */
-const writers = computed(() => {
-  const found = new Map<string, string[]>()
-  for (const [user, hold] of Object.entries(state.presence)) {
-    const zone = hold.regions.find((r) => r.kind === 'text')
-    const heading = zone?.kind === 'text' ? sectionOf(sections.value, state.paragraphs, zone.paragraph) : null
-    if (heading) found.set(heading, [...(found.get(heading) ?? []), user])
-  }
-  return found
-})
+/** The colleagues writing in each section, by its heading (D1983). */
+const writers = computed(() => props.session.sectionWriters())
 
 /** The row the keyboard is on; the first row when none was chosen or the chosen one is no longer shown. */
 const chosen = ref<string | null>(null)
@@ -241,7 +232,7 @@ onBeforeUnmount(() => {
       <button type="button" class="icon" :aria-label="t('Close')" @click="emit('close')">✕</button>
     </header>
     <div class="tools">
-      <input ref="filterField" v-model="filter" type="search" class="filter" :placeholder="t('Filter headings')" :aria-label="t('Filter headings')" data-testid="outline-filter">
+      <input v-model="filter" type="search" class="filter" :placeholder="t('Filter headings')" :aria-label="t('Filter headings')" data-testid="outline-filter">
       <div class="folds">
         <button type="button" class="link" @click="setFolded(true)">{{ t('Fold all') }}</button>
         <span aria-hidden="true">·</span>
