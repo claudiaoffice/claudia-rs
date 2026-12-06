@@ -419,7 +419,7 @@ def _made_a_viewer(world, scene, document):  # noqa: ARG001
 def _viewer_groups(world, scene, a, b):
     me = scene.get("me") or world.ann
     _choose_both(me, scene, a, b)
-    me.page.keyboard.press("Control+Alt+Shift+2")
+    me.page.keyboard.press("Control+g")
 
 
 @then(parsers.parse('a notice says "{words}"'))
@@ -1021,7 +1021,7 @@ def _only_a_line(world, scene, name):
 def _shift_down_group(world):
     page = world.ann.page
     page.keyboard.press("Shift+ArrowDown")
-    page.keyboard.press("Control+Alt+Shift+2")
+    page.keyboard.press("Control+g")
 
 
 @then(parsers.parse('"{name}" holds "{a}" and "{b}", and I hear "{words}"'))

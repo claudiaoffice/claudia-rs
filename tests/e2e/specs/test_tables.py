@@ -133,7 +133,7 @@ def _insert_table(world, cols, rows, header):
 )
 def _insert_at_once(world, cols, rows):
     ann = world.ann
-    ann.page.keyboard.press("Control+Shift+Alt+T")
+    ann.page.keyboard.press("Control+F12")
     ann.page.wait_for_selector("[data-testid=table-dialog]")
     return fill_dialog(ann, int(cols), int(rows), True)
 
