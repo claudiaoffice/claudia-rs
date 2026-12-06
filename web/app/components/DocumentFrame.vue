@@ -252,7 +252,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
   <div ref="frame" class="frame" :class="{ wide: !panelOpen }" :style="{ '--float-top': `${floatAt.top}px`, '--float-bottom': `${floatAt.bottom}px` }">
     <!-- One header around every bar above the document, so that the page has exactly one banner landmark (UX-32). -->
     <header class="top">
-      <TopBar :session="session" :panel-open="panelOpen" @toggle-panel="panelOpen = !panelOpen" />
+      <TopBar :session="session" />
       <div role="status">
         <div v-if="state.preview" class="banner preview" data-testid="redaction-preview">{{ t('Preview of the redaction: the marked places as they would be. Nothing has changed yet.') }}</div>
       </div>
@@ -263,7 +263,8 @@ const noticeSaid = useNoticeSaid(() => state.notice)
     </header>
     <div ref="main" class="main" :class="{ wide: !panelOpen }">
       <main class="document"><slot /></main>
-      <SidePanel v-show="panelOpen" ref="panel" data-region="panel" :session="session" @redact="redact">
+      <DockHandle :open="panelOpen" controls="history-and-chat" @toggle="panelOpen = !panelOpen" />
+      <SidePanel v-show="panelOpen" id="history-and-chat" ref="panel" data-region="panel" :session="session" @redact="redact">
         <template #top><slot name="side-top" /></template>
       </SidePanel>
     </div>
@@ -354,6 +355,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
 }
 .main {
   flex: 1;
+  position: relative; /* for the tab on the dock's border (DockHandle) */
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
   min-height: 0;

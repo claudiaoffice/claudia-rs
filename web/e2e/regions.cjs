@@ -70,12 +70,20 @@ async function open(page) {
     assert.equal(await regionOfFocus(page), 'document', 'F6 leaves the formula bar')
     log('F6 from the formula bar: ok')
 
-    // a closed panel is skipped
-    await page.click('button.panel:has-text("History")')
+    // the tab on the dock's border hides it, and says so; a closed panel is skipped
+    const handle = page.locator('[data-testid=dock-handle]')
+    assert.equal(await handle.getAttribute('aria-expanded'), 'true')
+    await handle.click()
+    assert.equal(await handle.getAttribute('aria-expanded'), 'false')
+    assert.equal(await page.locator('[data-region=panel]').isVisible(), false, 'the tab hides the dock')
+    assert.equal(await handle.isVisible(), true, 'the tab stays at the edge to bring the dock back')
     await page.focus('.viewport')
     await page.keyboard.press('F6')
     assert.equal(await regionOfFocus(page), 'footer', 'a hidden panel is passed over')
     log('hidden panel skipped: ok')
+    await handle.click()
+    assert.equal(await page.locator('[data-region=panel]').isVisible(), true, 'the tab shows the dock again')
+    log('the tab on the border shows and hides the dock: ok')
 
     assert.deepEqual(errors, [], 'no console errors')
     log('regions: all ok')
