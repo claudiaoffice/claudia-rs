@@ -25,3 +25,14 @@ describe('the language data of the server', () => {
     expect(languageName('not a tag!', 'en')).toBe('not a tag!')
   })
 })
+
+describe('Data and licences in German', () => {
+  it('has every word of the section in the German catalog', async () => {
+    const { readFileSync } = await import('node:fs')
+    const german = JSON.parse(readFileSync(new URL('../public/i18n/de.json', import.meta.url), 'utf8')) as Record<string, string>
+    expect(german['Data and licences']).toBe('Daten und Lizenzen')
+    expect(german['Libraries claudia uses']).toBe('Bibliotheken, die claudia verwendet')
+    expect(german['The server did not say which language data it has.']).toBeTruthy()
+    expect(german['This server has no language data for the writing tools.']).toBeTruthy()
+  })
+})
