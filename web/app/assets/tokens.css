@@ -102,7 +102,9 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Menlo, monospace;
   --font-hand: 'Sacramento', cursive;
 
-  --radius: 10px;
+  /* The one corner of everything that floats over the page: every dialog (Modal.vue), floating panel, popover and
+   * dropdown menu, so they all look alike. */
+  --radius-floating: 12px;
   --shadow: 0 1px 2px rgb(31 26 51 / 8%), 0 8px 24px rgb(31 26 51 / 8%);
   /* UX-66: the chosen segment of a switch, lifted off its track; `--shadow` lifts a whole panel off the page. Ink is
    * no shadow on the dark surface, so the dark scheme has its own. */

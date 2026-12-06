@@ -148,15 +148,15 @@ def _choose(world: World):
     choose_scrapbook(world.ann)
 
 
-@when("I press Ctrl+Shift+Alt+6")
+@when("I press Alt+S")
 def _key(world: World):
-    world.ann.page.keyboard.press("Control+Shift+Alt+Digit6")
+    world.ann.page.keyboard.press("Alt+KeyS")
 
 
-@when("I press Ctrl+Shift+Alt+6 again and then Esc")
+@when("I press Alt+S again and then Esc")
 def _key_and_esc(world: World):
     page = world.ann.page
-    page.keyboard.press("Control+Shift+Alt+Digit6")
+    page.keyboard.press("Alt+KeyS")
     page.locator(PANEL).wait_for()
     page.keyboard.press("Escape")
 
@@ -205,10 +205,10 @@ def _no_entry(world: World):
     vera.page.keyboard.press("Escape")
 
 
-@then("Ctrl+Shift+Alt+6 does nothing for Vera")
+@then("Alt+S does nothing for Vera")
 def _vera_key(world: World):
     page = world.people["Vera"].page
-    page.keyboard.press("Control+Shift+Alt+Digit6")
+    page.keyboard.press("Alt+KeyS")
     page.wait_for_timeout(500)
     assert page.locator(PANEL).count() == 0
 

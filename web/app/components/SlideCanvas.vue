@@ -10,7 +10,7 @@ import { viewTints } from '~/lib/replay-tint'
 // believed until the server says so: while the pointer is down the frame is a preview here, committed on pointer up.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
-import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, toSlide, NUDGE, NUDGE_FINE, type Frame, type Handle } from '~/lib/geometry'
+import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, nudgeOf, toSlide, type Frame, type Handle } from '~/lib/geometry'
 import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { cycleObject, objectName } from '~/lib/descriptions'
@@ -995,12 +995,10 @@ async function onKey(event: KeyboardEvent) {
     event.preventDefault()
     return void session.removeObject(o.id)
   }
-  const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
-  const arrow = arrows[event.key]
-  if (arrow) {
+  const by = nudgeOf(event)
+  if (by) {
     event.preventDefault()
-    const step = event.shiftKey ? NUDGE_FINE : NUDGE
-    const f = o.rotation ? moveTurned(slideFrame(o), o.rotation, arrow[0] * step, arrow[1] * step, null) : moveFrame(slideFrame(o), arrow[0] * step, arrow[1] * step)
+    const f = o.rotation ? moveTurned(slideFrame(o), o.rotation, by[0], by[1], null) : moveFrame(slideFrame(o), by[0], by[1])
     if (f.x !== o.anchor.x || f.y !== o.anchor.y) await moveTo(o.id, f.x, f.y)
   }
 }
@@ -1012,13 +1010,11 @@ async function onKeySeveral(event: KeyboardEvent) {
     event.preventDefault()
     return void session.removeObjects(state.selection)
   }
-  const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
-  const arrow = arrows[event.key]
+  const by = nudgeOf(event)
   const box = selectionBox()
-  if (!arrow || !box) return
+  if (!by || !box) return
   event.preventDefault()
-  const step = event.shiftKey ? NUDGE_FINE : NUDGE
-  const to = moveFrame(box, arrow[0] * step, arrow[1] * step)
+  const to = moveFrame(box, by[0], by[1])
   await moveSelectionBy(to.x - box.x, to.y - box.y)
 }
 
