@@ -20,6 +20,31 @@ export function svgOfDataUrl(url: string): string | null {
   }
 }
 
+/** How long an export waits for the picture of one chart before it leaves the chart out and says so (D1944, R14). */
+export const PICTURE_WAIT_MS = 10_000
+
+/** A chart as the PNG an export carries for a format that has no chart of its kind (E6.33 #607, D1942): drawn off
+ * screen as the screen draws it, at twice its size so it stays sharp in print, as base64 without its data URL head;
+ * `null` when it cannot be drawn within `PICTURE_WAIT_MS`. The figure is the server's, which has the light colours. */
+export async function chartPng(session: Session, spec: string, w: number, h: number): Promise<string | null> {
+  const drawn = (async () => {
+    try {
+      await session.ensureFigure(spec)
+      const figure = session.figureOf(spec)
+      if (!figure) return null
+      const plotly = await import('plotly.js-dist-min')
+      const layout = { ...figure.layout, width: w, height: h, margin: marginOf(figure), autosize: false }
+      const chart = { data: figure.data, layout } as unknown as Parameters<typeof plotly.default.toImage>[0]
+      const url = await plotly.default.toImage(chart, { format: 'png', width: w, height: h, scale: 2 })
+      return url.startsWith('data:image/png;base64,') ? url.slice('data:image/png;base64,'.length) : null
+    } catch {
+      return null
+    }
+  })()
+  const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), PICTURE_WAIT_MS))
+  return await Promise.race([drawn, late])
+}
+
 /** The pictures of a session's charts: its figure asked for if it is not here yet, then drawn by Plotly off screen. */
 export function plotlyPictures(session: Session): ChartPictures {
   return async (spec, w, h) => {

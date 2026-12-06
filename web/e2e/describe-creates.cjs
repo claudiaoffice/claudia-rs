@@ -58,7 +58,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
     // -- the keys typed in the dialog are the dialog's: not the arrows that move, nor Backspace that deletes, the text
     // box behind it (UX-78)
-    await page.click('.menus .title:text-is("Insert")') // Text Box is in Insert since the menu definition (D1643)
+    await page.click('.menus .title:text-is("Insert")')
     await page.click('.menus .drop [role=menuitem]:has-text("Text Box")')
     const box = page.locator('.obj.text')
     await box.waitFor()

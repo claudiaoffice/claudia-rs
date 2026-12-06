@@ -80,14 +80,22 @@ watch(onSlide, (slide) => {
 
 const kinds = ref<ChartKind[]>([])
 const kind = computed(() => kinds.value.find((k) => k.id === form.chartKind) ?? null)
-const purposes = computed(() => byPurpose(kinds.value))
+/** The kinds in one row, those of one purpose side by side (the catalogue's order is the purposes', D1860). */
+const ordered = computed(() => byPurpose(kinds.value).flatMap((group) => group.kinds))
 function chooseKind(id: string) {
   const before = kind.value
   form.chartKind = id
   if (kind.value) Object.assign(form, fitToKind(form, kind.value, before))
 }
 /** An option as the chart has it: an automatic one as its rule says for what is drawn (D1925). */
-const optionOn = (id: string) => form.options[id] ?? reading.value?.options[id] ?? false
+const optionOn = (id: string) => Boolean(form.options[id] ?? reading.value?.options[id] ?? false)
+/** A number option as typed: empty while the kind works it out (a histogram's bin width, D1940). */
+const numberOf = (id: string) => (typeof form.options[id] === 'number' ? form.options[id] : '')
+/** A number typed into an option: a positive one, else automatic again. */
+function setNumber(id: string, text: string) {
+  const number = Number(text)
+  form.options[id] = text.trim() !== '' && Number.isFinite(number) && number > 0 ? number : null
+}
 
 // --------------------------------------------------------------------------------------------------------- the source
 const cells = ref<Extract<PanelSource, { kind: 'cells' }> | null>(form.source?.kind === 'cells' ? form.source : null)
@@ -244,7 +252,8 @@ const many = computed(() => kind.value?.channels.find((c) => c.many) ?? null)
 /** Why "Split by" cannot be chosen: it needs exactly one column of values. */
 const noSplit = computed(() => {
   const channel = many.value
-  if (!channel || split.value || !reading.value || reading.value.channels[channel.id]?.length === 1) return ''
+  const splits = kind.value?.channels.some((c) => c.id === SPLIT) ?? false // (a pie and a heatmap are not split, D1944)
+  if (!channel || !splits || split.value || !reading.value || reading.value.channels[channel.id]?.length === 1) return ''
   return t('Splitting needs one column for {channel}', { channel: channel.name })
 })
 const leftOut = computed(() => (reading.value?.left_out ?? []).map((i) => columns.value[i]!.name).join(', '))
@@ -423,11 +432,14 @@ defineExpose({
         </fieldset>
         <label class="check"><input v-model="form.headerRow" type="checkbox" :disabled="!manyRows || isName" >{{ t('First row is a header') }}</label>
 
-        <fieldset v-for="group in purposes" :key="group.purpose" class="kinds sep">
-          <legend>{{ group.purpose }}</legend>
-          <label v-for="k in group.kinds" :key="k.id" class="kind" :class="{ on: k.id === form.chartKind }">
-            <input type="radio" name="chart-kind" :value="k.id" :checked="k.id === form.chartKind" @change="chooseKind(k.id)" >{{ k.name }}
+        <fieldset class="kinds sep" data-testid="chart-kinds">
+          <legend class="sr-only">{{ t('Kind of chart') }}</legend>
+          <label v-for="k in ordered" :key="k.id" class="kind" :class="{ on: k.id === form.chartKind }" :data-kind="k.id">
+            <input class="sr-only" type="radio" name="chart-kind" :value="k.id" :checked="k.id === form.chartKind" :aria-label="k.name" :aria-describedby="`chart-kind-tip-${k.id}`" @change="chooseKind(k.id)" >
+            <ChartKindIcon :kind="k.id" />
+            <span :id="`chart-kind-tip-${k.id}`" class="tip" role="tooltip">{{ k.name }} · {{ k.purpose }}</span>
           </label>
+          <p class="chosen" data-testid="chart-kind-chosen" aria-hidden="true"><template v-if="kind"><b>{{ kind.name }}</b> · {{ kind.purpose }}</template></p>
         </fieldset>
 
         <div v-if="kind" class="two sep">
@@ -460,7 +472,11 @@ defineExpose({
         <p v-if="leftOut" class="hint" data-testid="chart-left-out">{{ t('Not in the chart: {columns}', { columns: leftOut }) }}</p>
         <p v-if="sameNamed" class="hint" data-testid="chart-same-named">{{ t('Two columns of the result have the same name. Write AS in the query to tell them apart.') }}</p>
         <div v-if="kind" class="two">
-          <label v-for="option in kind.options" :key="option.id" class="check"><input type="checkbox" :checked="optionOn(option.id)" :data-testid="`chart-option-${option.id}`" @change="form.options[option.id] = ($event.target as HTMLInputElement).checked" >{{ option.name }}</label>
+          <template v-for="option in kind.options" :key="option.id">
+            <label v-if="option.type === 'number'" class="field">{{ option.name }}<input type="number" min="0" step="any" :placeholder="t('Automatic')" :value="numberOf(option.id)" :data-testid="`chart-option-${option.id}`" @change="setNumber(option.id, ($event.target as HTMLInputElement).value)" ></label>
+            <label v-else-if="option.type === 'choice'" class="field">{{ option.name }}<select :value="form.options[option.id] ?? option.default" :data-testid="`chart-option-${option.id}`" @change="form.options[option.id] = ($event.target as HTMLSelectElement).value"><option v-for="choice in option.choices" :key="choice.id" :value="choice.id">{{ choice.name }}</option></select></label>
+            <label v-else class="check"><input type="checkbox" :checked="optionOn(option.id)" :data-testid="`chart-option-${option.id}`" @change="form.options[option.id] = ($event.target as HTMLInputElement).checked" >{{ option.name }}</label>
+          </template>
           <label class="check"><input v-model="form.legend" type="checkbox" >{{ t('Legend') }}</label>
         </div>
 
@@ -699,19 +715,68 @@ fieldset.sep legend {
   gap: 6px;
   font-weight: normal;
 }
+fieldset.kinds {
+  gap: 4px;
+  padding-top: 10px;
+}
+/* (one icon a kind: its name and what it is for in a tooltip on hover and focus, and under the row for the chosen one) */
 .kind {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
   border: 1px solid var(--line-field);
-  border-radius: 999px;
-  font-size: 12px;
+  border-radius: 6px;
+  color: var(--muted);
   cursor: pointer;
 }
+.kind:hover {
+  color: var(--text);
+}
 .kind.on {
+  color: var(--app);
   border-color: var(--app);
   box-shadow: 0 0 0 1px var(--app);
+}
+.kind:has(input:focus-visible) {
+  outline: 2px solid var(--app);
+  outline-offset: 2px;
+}
+.kind .tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+}
+/* (on hover, and when the keyboard is on it; one at a time: the one under the pointer wins) */
+.kind:hover .tip,
+.kind:has(input:focus-visible) .tip {
+  visibility: visible;
+}
+.kinds:hover .kind:not(:hover) .tip {
+  visibility: hidden;
+}
+.chosen {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chosen b {
+  color: var(--text);
+  font-weight: 500;
 }
 footer {
   display: flex;

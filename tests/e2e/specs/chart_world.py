@@ -154,6 +154,25 @@ def panel_says(person: Person, words: str) -> None:
     panel(person).get_by_text(words).first.wait_for(state="attached", timeout=10000)
 
 
+def kind_offered(person: Person, kind: str, purpose: str) -> None:
+    """The picker offers ``kind`` as an icon, its tooltip saying the kind and what it is for (E6.33 #607)."""
+    choice = panel(person).get_by_role("radio", name=kind, exact=True)
+    choice.wait_for(state="attached")
+    tip = panel(person).locator(f"#{choice.get_attribute('aria-describedby')}")
+    same(tip.text_content().strip(), f"{kind} · {purpose}")
+
+
+def pick_kind(person: Person, kind: str) -> None:
+    """Choose ``kind`` as a person does: a press on its icon (the choice itself is out of sight)."""
+    panel(person).get_by_role("radio", name=kind, exact=True).locator("xpath=..").click()
+
+
+def kinds_offered(person: Person) -> list[str]:
+    """The names of the kinds the picker offers, in its order."""
+    choices = panel(person).locator("[data-testid=chart-kinds] input[type=radio]")
+    return [choice.get_attribute("aria-label") or "" for choice in choices.all()]
+
+
 def open_on(person: Person, cells: str) -> None:
     """Open the panel on cells, which are a table when they are exactly one."""
     go_to(person, cells)

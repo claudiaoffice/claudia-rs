@@ -1,7 +1,7 @@
 {
   "protocol": 3,
   "app": "composes",
-  "events": ["branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "history", "image", "item", "join", "joined", "labels", "language", "layouts", "left", "lists", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_layout", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "template", "text", "thing_described", "thing_renamed"],
+  "events": ["branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "history", "image", "item", "join", "joined", "labels", "language", "layouts", "left", "lists", "move", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_layout", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "template", "text", "thing_described", "thing_renamed"],
   "errors": ["bad_request", "busy", "command_error", "conflict", "forbidden", "internal", "locked", "not_found", "not_saved", "sealed", "stale", "too_many", "too_many_tries", "unauthorized", "unavailable", "unknown_method"],
   "methods": {
     "accept_owner": {"write": false, "params": [{"name": "password", "type": "str", "required": true}]},
@@ -83,6 +83,7 @@
     "move_object": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "paragraph", "type": "str", "required": true}, {"name": "offset", "type": "int", "required": true}, {"name": "dx", "type": "int", "required": false}, {"name": "dy", "type": "int", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "move_objects": {"write": true, "params": [{"name": "moves", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "move_rows": {"write": true, "params": [{"name": "table", "type": "str", "required": true}, {"name": "ids", "type": "list", "required": true}, {"name": "before", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
+    "move_section": {"write": true, "params": [{"name": "heading", "type": "str", "required": true}, {"name": "before", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "name_and_describe": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "description", "type": "text", "required": true}, {"name": "decorative", "type": "bool", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "name_thing": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "name_unnamed": {"write": true, "params": [{"name": "base", "type": "revision", "required": false}]},
@@ -137,6 +138,7 @@
     "search_find": {"write": false, "params": [{"name": "query", "type": "dict", "required": true}, {"name": "kinds", "type": "list", "required": false}, {"name": "scope", "type": "dict", "required": false}]},
     "search_preview": {"write": false, "params": [{"name": "query", "type": "dict", "required": true}, {"name": "kinds", "type": "list", "required": false}, {"name": "scope", "type": "dict", "required": false}, {"name": "leave", "type": "list", "required": false}]},
     "search_replace": {"write": true, "params": [{"name": "query", "type": "dict", "required": true}, {"name": "kinds", "type": "list", "required": false}, {"name": "scope", "type": "dict", "required": false}, {"name": "leave", "type": "list", "required": false}, {"name": "base", "type": "revision", "required": false}]},
+    "sections": {"write": false, "params": []},
     "set_ai_consent": {"write": true, "params": [{"name": "allowed", "type": "bool", "required": true}]},
     "set_column": {"write": true, "params": [{"name": "table", "type": "str", "required": true}, {"name": "column", "type": "str", "required": true}, {"name": "changes", "type": "dict", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_container_source": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "source", "type": "text", "required": true}, {"name": "params", "type": "dict", "required": false}, {"name": "base", "type": "revision", "required": false}]},

@@ -70,6 +70,12 @@ function chartHint(details: string[], t: Translate): string {
   if (details.includes('cells')) said.push(t('A chart that is split, or whose columns do not lie together, is not in the file.'))
   if (details.includes('source')) said.push(t('A chart that follows a name is written with the cells it reads now.'))
   if (details.includes('titles')) said.push(t('The titles of the axes in the file no longer follow the headers.'))
+  // (E6.33 #607, D1941, D1942)
+  if (details.includes('picture')) said.push(t('A chart this format has no chart for is a picture in the file, and comes back as a picture.'))
+  if (details.includes('unseen')) said.push(t('A chart this format has no chart for could not be drawn for the file and is not in it.'))
+  if (details.includes('bins')) said.push(t('A histogram holds its own numbers in the file and does not follow the cells.'))
+  if (details.includes('newer')) said.push(t('Excel draws a histogram and a box chart of this file as they are; LibreOffice draws them as lines.'))
+  if (details.includes('shown-as')) said.push(t('Excel’s histogram counts: one shown as percent or density is written as counts.'))
   return said.join(' ') || t('The format cannot hold all of what these charts show or how they are turned.')
 }
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from chart_world import PREVIEW, choose_only, insert, open_on_table, panel, same, table, write
+from chart_world import PREVIEW, choose_only, insert, kind_offered, open_on_table, panel, pick_kind, same, table, write
 from conftest import World, eventually
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_computes_slides import CHART_ON_SHEET
@@ -45,7 +45,7 @@ def traces(world: World, name: str | None = None, where: str = PREVIEW) -> list[
 
 
 def choose_kind(world: World, name: str) -> None:
-    panel(world.ann).get_by_role("radio", name=name, exact=True).check()
+    pick_kind(world.ann, name)
     eventually(lambda: same(drawn(world)["data"][0]["type"] if drawn(world)["data"] else None, _type_of(name)))
 
 
@@ -150,8 +150,7 @@ def _tick(world: World, way: str, name: str) -> None:
 @then(parsers.parse('the kinds show "{kind}" under "{purpose}"'))
 @then(parsers.parse('"{kind}" under "{purpose}"'))
 def _kind_under(world: World, kind: str, purpose: str) -> None:
-    group = panel(world.ann).locator("fieldset.kinds", has=world.ann.page.locator("legend", has_text=purpose))
-    group.get_by_role("radio", name=kind, exact=True).wait_for()
+    kind_offered(world.ann, kind, purpose)
 
 
 @then(parsers.parse('"{one}" and "{other}" under "{purpose}"'))
