@@ -385,6 +385,8 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
       { id: 'insert', label: 'Insert', sections: [
         [
           { id: 'edit.image', label: 'Image…', fits: 'role: editor or owner', kind: 'page' },
+          { id: 'edit.text-box', label: 'Text Box', fits: 'role: editor or owner', kind: 'page' },
+          { label: 'Shape', items: [{ id: 'insert.shape.circle', label: 'Circle', fits: 'role: editor or owner', kind: 'page' }, { id: 'insert.shape.rectangle', label: 'Rectangle', fits: 'role: editor or owner', kind: 'page' }, { id: 'insert.shape.triangle', label: 'Triangle', fits: 'role: editor or owner', kind: 'page' }] },
           { label: 'Container', items: [{ id: 'insert.container.latex', label: 'LaTeX', fits: 'role: editor or owner · server: has the tool for LaTeX', kind: 'page' }, { id: 'insert.container.mermaid', label: 'Mermaid', fits: 'role: editor or owner · server: has the tool for Mermaid', kind: 'page' }, { id: 'insert.container.typst', label: 'Typst', fits: 'role: editor or owner · server: has the tool for Typst', kind: 'page' }] },
           { id: 'edit.chart', label: 'Chart…', fits: 'role: editor or owner', kind: 'page' },
         ],

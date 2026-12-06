@@ -768,6 +768,8 @@ onBeforeUnmount(() => clearTimeout(announceTimer))
 const nameDialog = useNameAndDescribe(session, () => grid.value?.focus())
 function openDescribe() {
   if (readonly.value) return session.tellLookOnly()
+  // on a slide tab: its selected object, or the slide itself; the cells of a sheet are not on it (UX-135)
+  if (state.activeSlide) return void nameDialog.open(state.selected ?? state.activeSlide)
   const id = grid.value?.selectedObject()
   if (id && state.objects[id]) return void nameDialog.open(id)
   const { r0, c0, r1, c1 } = b.value
@@ -905,6 +907,10 @@ async function addSlideShape(id: string) {
   const outline = state.library.find((x) => x.id === id) ?? state.shapes[id]
   if (await session.addShape(id, insertFrame('shape', outline?.aspect ?? null, slideCount.value))) canvas.value?.focus()
 }
+/** Why Insert ▸ Text Box and ▸ Shape do nothing here: they go on a slide tab, not on a sheet. */
+function onSlideOnly(): string | null {
+  return state.activeSlide ? null : t('Text boxes and shapes go on a slide: show a slide tab first.')
+}
 async function removeFromSlide() {
   if (state.selected && (await session.removeObject(state.selected))) canvas.value?.focus()
 }
@@ -1017,6 +1023,14 @@ const handlers = computed<Handlers>(() => ({
   'edit.row-delete': { run: () => void structure('row', false) },
   'edit.column-delete': { run: () => void structure('col', false) },
   'edit.image': { run: () => (dialog.value = 'image') },
+  // a text box and a shape go on a slide, as with its tool bar (UX-134)
+  'edit.text-box': { run: () => void addSlideText(), notNow: onSlideOnly },
+  ...Object.fromEntries(
+    ['circle', 'rectangle', 'triangle'].map((id) => [
+      `insert.shape.${id}`,
+      { run: () => void addSlideShape(id), notNow: () => onSlideOnly() ?? (state.library.some((s) => s.id === id) ? null : t('This server offers no such shape.')) },
+    ]),
+  ),
   'edit.edit-text': { run: () => grid.value?.editText() },
   'edit.delete': { run: () => void removeObject() },
   ...Object.fromEntries(['latex', 'mermaid', 'typst'].map((type) => [`insert.container.${type}`, { run: () => void addContainer(type) }])),
