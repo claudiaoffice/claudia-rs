@@ -19,7 +19,7 @@ from things import OBJECTS, PICTURE, insert_picture
 scenarios("../../../claudiaoffice-log/specs/creates/stack-order.feature")
 
 CONTEXT_MENU = "[role=menu]:not(.menus [role=menu])"
-BRING_TO_FRONT = "Control+Alt+Shift+Home"
+BRING_TO_FRONT = "Control+Shift+ArrowUp"  # D2141
 
 
 @pytest.fixture
@@ -384,10 +384,10 @@ def _far_shape(world, scene, name, a, b):  # noqa: ARG001 (the names say where; 
     person.page.keyboard.type(name)
     person.page.keyboard.press("Enter")
     eventually(lambda: equal(front_first(person)[0], name))
-    person.page.keyboard.press("Control+Alt+Shift+End")  # to the back, behind "Back"
+    person.page.keyboard.press("Control+Shift+ArrowDown")  # to the back, behind "Back"
     eventually(lambda: equal(front_first(person)[-1], name))
     scene["shapes"].select(person, b)
-    person.page.keyboard.press("Control+Alt+Shift+End")  # and "Back" behind it
+    person.page.keyboard.press("Control+Shift+ArrowDown")  # and "Back" behind it
     eventually(lambda: equal(front_first(person)[-2:], [name, b]))
     Shapes.let_go(person)
 
@@ -573,7 +573,7 @@ def _picture_behind(world, scene):
         (handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2),
         (slide["x"] + slide["width"], slide["y"] + slide["height"]),
     )
-    person.page.keyboard.press("Control+Alt+Shift+End")
+    person.page.keyboard.press("Control+Shift+ArrowDown")
     eventually(lambda: equal(front_first(person)[-1], ""))  # a picture has no words: it lies at the back
     spot, cover = scene["shapes"].lone_spot(person, "Front"), picture.bounding_box()
     assert (
