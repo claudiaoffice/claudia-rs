@@ -1,7 +1,8 @@
 // What the scrapbook needs of a text (E16.7, D1108): a note is pinned to a paragraph and, if any, the words selected in
 // it; a pin is alive while the paragraph is there and still has those words; Go selects them again.
 import { translate as t } from './i18n'
-import type { ScrapbookHost, ScrapbookPin } from './scrapbook'
+import type { PictureImport } from './images'
+import { naturalSizeOf, pictureUrl, type ScrapbookHost, type ScrapbookPin } from './scrapbook'
 import type { TextSession } from './text-session'
 
 /** The longest quote a pin keeps (D1920). */
@@ -13,6 +14,8 @@ export interface ComposesEditor {
   syncCaret: () => void
   scrollToParagraph: (id: string) => void
   focus: () => void
+  /** Edit ▸ Image…'s way: a picture hanging from the caret, at its own proportions (`TextWorkspace.addPicture`). */
+  insertPicture: (picture: PictureImport, aspect: number) => Promise<string | null>
 }
 
 /** The words of a selection that a pin keeps: those in its first paragraph, at most MAX_QUOTE characters; `null` for a
@@ -55,9 +58,28 @@ export function composesScrapbookHost(session: TextSession, editor: ComposesEdit
       editor.scrollToParagraph(pin.element)
       editor.focus()
     },
-    async share() {
-      session.notice(t('Sharing is not here yet in this app.'), 'warning')
-      return false
+    /** A copy where the caret is, as her own edit (D1923): the text as plain text, as a paste does, then the picture
+     * hanging from where the text ends, as Edit ▸ Image… does. Nothing in it names the note. */
+    async share({ text, picture }) {
+      if (!state.selection || session.readOnly) {
+        session.notice(t('Put the cursor into a text first.'), 'warning')
+        return false
+      }
+      // a copy goes in beside what is selected, never over it
+      const range = session.range()
+      if (range && !session.isCollapsed()) session.setSelection(range[1])
+      if (text.trim()) {
+        session.paste(text)
+        await session.flush()
+      }
+      if (picture) {
+        const natural = await naturalSizeOf(pictureUrl(picture))
+        const alt = text.trim().slice(0, 120)
+        const copy: PictureImport = { data: picture, alt, sourceName: 'scrapbook', sourcePath: null, ...(natural ? { natural } : {}) }
+        const aspect = natural ? natural.width / natural.height : 4 / 3
+        if (!(await editor.insertPicture(copy, aspect))) return false
+      }
+      return true
     },
   }
 }

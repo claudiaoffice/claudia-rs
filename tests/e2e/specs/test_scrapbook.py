@@ -610,3 +610,64 @@ def _lost(world: World):
 @then("the note is still there")
 def _still_there(world: World):
     assert "Is 11 % weather-corrected?" in rows(world.ann)
+
+
+# -- sharing a copy --------------------------------------------------------------------------------------------------
+ENTRIES = "ol.log > li.entry"
+
+
+def history_authors(person: Person) -> list[str]:
+    return [w.strip() for w in person.page.locator(f"{ENTRIES} .who").all_inner_texts()]
+
+
+@given("my cursor is at the end of the first paragraph")
+def _cursor_at_end(world: World):
+    write(world.ann, "The pilot winter was mild. ")
+    world.ann.page.click(TEXT)
+    world.ann.page.keyboard.press("Control+End")
+
+
+@when("I open the note and choose Share into document")
+def _share(world: World):
+    page = world.ann.page
+    world.entries_before = len(history_authors(world.ann))
+    if page.locator("[data-testid=scrapbook-card]").count() == 0:
+        row(world.ann, "Degree days were below average.").click()
+    page.locator("[data-testid=scrapbook-card]").get_by_role("button", name="Share into document").click()
+
+
+@then(parsers.parse('"{text}" is in the text where my cursor was'))
+def _in_text(world: World, text: str):
+    want = f"The pilot winter was mild. {text}"
+    eventually(lambda: _assert(world.ann.paragraphs()[:1] == [want], world.ann.paragraphs()))
+
+
+@then("the history shows it as my edit")
+def _my_edit(world: World):
+    def check():
+        authors = history_authors(world.ann)
+        assert len(authors) > world.entries_before, authors
+        assert authors[-1] == "ann", authors
+
+    eventually(check)
+
+
+@then("my note says when I shared it")
+def _says_shared(world: World):
+    meta = world.ann.page.locator("[data-testid=scrapbook-card] .meta")
+    eventually(lambda: _assert("shared on" in meta.inner_text(), meta.inner_text()))
+
+
+@then("Ben sees the new text, but nothing about my note")
+def _ben_sees(world: World):
+    ben = world.people["Ben"]
+    ben.open()
+    ben.wait_until_open()
+    eventually(
+        lambda: _assert(
+            ben.paragraphs()[:1] == ["The pilot winter was mild. Degree days were below average."], ben.paragraphs()
+        )
+    )
+    assert ben.page.locator("[data-testid=scrapbook-flag]").count() == 0
+    open_scrapbook(ben)
+    eventually(lambda: _assert(rows(ben) == [], rows(ben)))

@@ -76,6 +76,7 @@ const scrapbookHost = composesScrapbookHost(session, {
   syncCaret: () => editor.value?.syncCaret(),
   scrollToParagraph: (id) => editor.value?.scrollToParagraph(id),
   focus: () => editor.value?.focus(),
+  insertPicture: (picture, aspect) => addPicture(picture, aspect),
 })
 
 // How I look at the text is mine alone (and is remembered in this browser).

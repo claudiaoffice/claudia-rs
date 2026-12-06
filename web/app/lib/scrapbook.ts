@@ -116,3 +116,13 @@ export function pictureUrl(base64: string): string {
           : 'image/svg+xml'
   return `data:${type};base64,${base64}`
 }
+
+/** A picture's own size, as the browser reads it from its address; `null` if it cannot be read. */
+export function naturalSizeOf(url: string): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => resolve(img.naturalWidth > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null)
+    img.onerror = () => resolve(null)
+    img.src = url
+  })
+}
