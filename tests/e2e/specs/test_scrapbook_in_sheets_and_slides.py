@@ -12,10 +12,10 @@ from conftest import Person, World, eventually
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_scrapbook import (
     _assert,
-    _jotted,  # noqa: F401 - a step of this feature too
-    _lost,  # noqa: F401
-    _my_edit,  # noqa: F401
-    _new,  # noqa: F401
+    _jotted,
+    _lost,
+    _my_edit,
+    _new,
     history_authors,
     jot,
     open_scrapbook,
@@ -92,6 +92,27 @@ def select_box(person: Person) -> None:
     let_go(person)
     person.page.locator(OBJECTS).first.click()
     eventually(lambda: _assert(person.page.locator(f"{OBJECTS}.selected").count() == 1, "the box is not selected"))
+
+
+# -- steps of the scrapbook's own feature, registered here too (pytest-bdd keeps a step to the file it is written in)
+@given(parsers.parse("a new {app} document in which I am Ann, an owner"))
+def _new_here(world: World, app: str):
+    _new(world, app)
+
+
+@given(parsers.re(r'I have jotted "(?P<text>[^"]+)"$'))
+def _jotted_here(world: World, text: str):
+    _jotted(world, text)
+
+
+@then("its place says it is lost")
+def _lost_here(world: World):
+    _lost(world)
+
+
+@then("the history shows it as my edit")
+def _my_edit_here(world: World):
+    _my_edit(world)
 
 
 # -- shared steps of this feature ------------------------------------------------------------------------------------
