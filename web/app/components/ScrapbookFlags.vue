@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The flags of a person's pinned notes in the margin of the text (E16.7, D1108): beside each paragraph a note of hers
 // is pinned to, the number of such notes. Only she sees them: they are drawn from her own scrapbook, in her window.
+// A click on one opens the scrapbook on the notes pinned there.
 import { computed } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
 import { useI18n } from '~/lib/i18n'
@@ -35,16 +36,21 @@ const flags = computed(() => {
 </script>
 
 <template>
-  <div class="flags" aria-hidden="true">
-    <span
+  <div class="flags">
+    <button
       v-for="flag in flags"
       :key="flag.paragraph"
+      type="button"
       class="flag"
+      contenteditable="false"
       data-testid="scrapbook-flag"
       :data-paragraph="flag.paragraph"
       :title="t('{n} of your notes are pinned here', { n: flag.count })"
+      :aria-label="t('{n} of your notes are pinned here', { n: flag.count })"
       :style="{ left: `${flag.left}px`, top: `${flag.top}px` }"
-    >{{ flag.count }}</span>
+      @mousedown.prevent
+      @click="store.showPinned(flag.paragraph)"
+    >{{ flag.count }}</button>
   </div>
 </template>
 
@@ -56,6 +62,8 @@ const flags = computed(() => {
 }
 .flag {
   position: absolute;
+  border: 0;
+  cursor: pointer;
   min-width: 14px;
   height: 14px;
   padding: 0 3px;

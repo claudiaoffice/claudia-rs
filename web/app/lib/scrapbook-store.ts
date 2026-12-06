@@ -6,7 +6,10 @@ import type { BaseSession } from './base-session'
 import { EMPTY_SCRAPBOOK, type ScrapbookChange, type ScrapbookPin, type ScrapbookView } from './scrapbook'
 
 export interface ScrapbookStore {
-  readonly state: { book: ScrapbookView; loaded: boolean }
+  /** `pinnedTo`: the element whose notes the panel is asked to show (a flag in the margin was clicked); `null` for all. */
+  readonly state: { book: ScrapbookView; loaded: boolean; pinnedTo: string | null }
+  /** Ask the panel to open on the notes pinned to `element` (a click on its flag); `null` shows all of them again. */
+  showPinned(element: string | null): void
   /** Read it (again) from the server. */
   load(): Promise<void>
   /** One change; the answer is the scrapbook as it now is. `false` after the session said why not. */
@@ -19,9 +22,12 @@ const stores = new WeakMap<BaseSession, ScrapbookStore>()
 export function scrapbookOf(session: BaseSession): ScrapbookStore {
   const known = stores.get(session)
   if (known) return known
-  const state = reactive({ book: EMPTY_SCRAPBOOK as ScrapbookView, loaded: false })
+  const state = reactive({ book: EMPTY_SCRAPBOOK as ScrapbookView, loaded: false, pinnedTo: null as string | null })
   const store: ScrapbookStore = {
     state,
+    showPinned(element) {
+      state.pinnedTo = element
+    },
     async load() {
       const view = await session.scrapbook()
       if (view === false) return

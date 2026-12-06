@@ -4,7 +4,7 @@
 // into a card; pinned to places in the text, shared into it as a copy (D1923). Only she sees any of it: every request
 // is answered to her window alone (D1921), and none of it is in the history or the chat. What needs the document (the
 // words selected, going to a place, sharing) is the app's `host`; without one those buttons say they are not here yet.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
 import { downloadBase64 } from '~/lib/download'
 import { panels } from '~/lib/floating-panels'
@@ -13,6 +13,7 @@ import { fileToBase64 } from '~/lib/images'
 import {
   inbox,
   inFolder,
+  NOTE_TYPE,
   media,
   pictureUrl,
   search,
@@ -49,6 +50,8 @@ const menuButton = ref<HTMLElement | null>(null)
 const folderMenu = ref<{ id: string; x: number; y: number } | null>(null)
 const naming = ref<{ id: string | null; name: string } | null>(null)
 const dropping = ref(false)
+/** The folder a note is dragged over, to show where it would go. */
+const over = ref<string | null>(null)
 const root = ref<HTMLElement | null>(null)
 const jotField = ref<HTMLTextAreaElement | null>(null)
 const filePick = ref<HTMLInputElement | null>(null)
@@ -58,6 +61,12 @@ let undoTimer: ReturnType<typeof setTimeout> | undefined
 const { offset, moving, start: startMove, key: moveKey, refit } = useDraggable(root, 'scrapbook-panel')
 
 const searching = computed(() => query.value.trim() !== '')
+/** The notes pinned to the element whose flag was clicked, newest first; `null` when no flag asked. */
+const pinnedHere = computed(() => {
+  const element = store.state.pinnedTo
+  if (element === null) return null
+  return book.value.notes.filter((n) => n.pins.some((p) => p.element === element)).sort((a, b) => (a.made < b.made ? 1 : -1))
+})
 const found = computed(() => search(book.value, query.value))
 const note = computed(() => book.value.notes.find((n) => n.id === selected.value) ?? null)
 const groups = computed(() => [
@@ -117,6 +126,15 @@ function onJotPaste(event: ClipboardEvent) {
   const text = jotText.value.trim()
   jotText.value = ''
   void addPicture(file, text)
+}
+
+/** Files dragged in from outside, not a note of hers: the outline that says a picture can be dropped. */
+const bringsFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes('Files')
+
+function onPanelDragOver(event: DragEvent) {
+  if (!bringsFiles(event)) return
+  event.preventDefault()
+  dropping.value = true
 }
 
 function onDrop(event: DragEvent) {
@@ -217,12 +235,25 @@ async function moveTo(now: ScrapbookNote, folder: string | null) {
   await change('scrapbook_file', { note: now.id, folder })
 }
 
-function onRowDrag(event: DragEvent, id: string) {
-  event.dataTransfer?.setData('application/x-claudia-note', id)
+/** A note dragged over a folder (D2101): the Inbox or one of hers takes it; Media, which is made of the pictures, does
+ * not. */
+const bringsNote = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes(NOTE_TYPE)
+
+function onFolderDragOver(event: DragEvent, folder: string) {
+  if (!bringsNote(event) || folder === 'media') return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  over.value = folder
+}
+
+function onFolderDragLeave(event: DragEvent, folder: string) {
+  const to = event.relatedTarget as Node | null
+  if (over.value === folder && !(to && (event.currentTarget as HTMLElement).contains(to))) over.value = null
 }
 
 async function onFolderDrop(event: DragEvent, folder: string) {
-  const id = event.dataTransfer?.getData('application/x-claudia-note')
+  over.value = null
+  const id = event.dataTransfer?.getData(NOTE_TYPE) || event.dataTransfer?.getData('text/plain')
   const now = book.value.notes.find((n) => n.id === id)
   if (!now || folder === 'media') return
   event.preventDefault()
@@ -265,6 +296,32 @@ const placeLabel = (spot: ScrapbookPin) => (props.host ? props.host.label(spot) 
 const alive = (spot: ScrapbookPin) => props.host?.alive(spot) ?? true
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+/** What the card of the note selected is given and does, the same in every list it shows in. */
+const cardProps = computed(() => {
+  const now = note.value!
+  return {
+    note: now,
+    draft: draft.value,
+    picture: now.image && pictures.value[now.image] ? pictureUrl(pictures.value[now.image]!) : null,
+    folders: book.value.folders,
+    alive,
+    label: placeLabel,
+    canGo: props.host !== null,
+    when,
+  }
+})
+const cardEvents = {
+  'update:draft': (text: string) => (draft.value = text),
+  typed,
+  save: () => void saveText(),
+  pin: () => void pin(),
+  share: () => note.value && void share(note.value),
+  unpin: (spot: ScrapbookPin) => note.value && void unpin(note.value, spot),
+  go: (spot: ScrapbookPin) => props.host?.goTo(spot),
+  move: (folder: string | null) => note.value && void moveTo(note.value, folder),
+  remove: () => note.value && void remove(note.value),
+}
+
 // ------------------------------------------------------------------------------------------------------ the panel
 function openMenu() {
   const rect = menuButton.value?.getBoundingClientRect()
@@ -297,6 +354,20 @@ async function focusJot() {
   jotField.value?.focus()
 }
 
+// a flag asks: the notes pinned there; with one of them only, its card is open at once
+watch(
+  pinnedHere,
+  (notes) => {
+    if (!notes) return
+    query.value = ''
+    if (notes.length === 1 && selected.value !== notes[0]!.id) select(notes[0]!.id)
+  },
+  { immediate: true },
+)
+watch(query, (words) => {
+  if (words.trim() && store.state.pinnedTo !== null) store.showPinned(null)
+})
+
 onMounted(() => {
   panels.front('scrapbook')
   root.value?.focus({ preventScroll: true }) // Esc and the panel's keys work at once, as in Search & replace
@@ -326,7 +397,7 @@ defineExpose({ focusJot, pin, front: () => panels.front('scrapbook') })
     @keydown="onKey"
     @pointerdown.capture="panels.front('scrapbook')"
     @focusin="panels.front('scrapbook')"
-    @dragover.prevent="dropping = true"
+    @dragover="onPanelDragOver"
     @dragleave.self="dropping = false"
     @drop="onDrop"
   >
@@ -365,15 +436,40 @@ defineExpose({ focusJot, pin, front: () => panels.front('scrapbook') })
         </p>
       </div>
 
-      <ul v-if="searching" class="notes" :aria-label="t('Found')">
+      <section v-if="pinnedHere && !searching" class="pinned" data-testid="scrapbook-pinned">
+        <div class="folder-head">
+          <b class="grow">{{ t('Pinned here') }}</b>
+          <span class="count">{{ pinnedHere.length }}</span>
+          <button type="button" class="link" @click="store.showPinned(null)">{{ t('Show all') }}</button>
+        </div>
+        <ul class="notes" :aria-label="t('Pinned here')">
+          <li v-for="one in pinnedHere" :key="one.id">
+            <ScrapbookRow :note="one" :selected="one.id === selected" @select="select(one.id)" />
+            <ScrapbookCard v-if="one.id === selected && note" v-bind="cardProps" v-on="cardEvents" />
+          </li>
+          <li v-if="!pinnedHere.length" class="empty">{{ t('No note of yours is pinned here any more.') }}</li>
+        </ul>
+      </section>
+
+      <ul v-else-if="searching" class="notes" :aria-label="t('Found')">
         <li v-for="one in found" :key="one.id">
           <ScrapbookRow :note="one" :selected="one.id === selected" @select="select(one.id)" />
+          <ScrapbookCard v-if="one.id === selected && note" v-bind="cardProps" v-on="cardEvents" />
         </li>
         <li v-if="!found.length" class="empty">{{ t('No note has these words.') }}</li>
       </ul>
 
       <template v-else>
-        <section v-for="group in groups" :key="group.id" class="folder" :data-folder="group.name" @dragover.prevent @drop="onFolderDrop($event, group.id)">
+        <section
+          v-for="group in groups"
+          :key="group.id"
+          class="folder"
+          :class="{ over: over === group.id }"
+          :data-folder="group.name"
+          @dragover="onFolderDragOver($event, group.id)"
+          @dragleave="onFolderDragLeave($event, group.id)"
+          @drop="onFolderDrop($event, group.id)"
+        >
           <div class="folder-head">
             <button type="button" class="toggle" :aria-expanded="isOpen(group.id)" @click="open[group.id] = !isOpen(group.id)">
               <span class="chevron" aria-hidden="true">{{ isOpen(group.id) ? '▾' : '▸' }}</span>
@@ -385,34 +481,9 @@ defineExpose({ focusJot, pin, front: () => panels.front('scrapbook') })
             <button v-if="!group.auto" type="button" class="icon small" :aria-label="t('Folder {name}', { name: group.name })" @click="openFolderMenu($event, group.id)">⋯</button>
           </div>
           <ul v-if="isOpen(group.id)" class="notes">
-            <li v-for="one in group.notes" :key="one.id" draggable="true" @dragstart="onRowDrag($event, one.id)">
+            <li v-for="one in group.notes" :key="one.id">
               <ScrapbookRow :note="one" :selected="one.id === selected" @select="select(one.id)" />
-              <div v-if="one.id === selected && note" class="card" data-testid="scrapbook-card">
-                <img v-if="note.image && pictures[note.image]" :src="pictureUrl(pictures[note.image]!)" :alt="note.text || t('Picture note')">
-                <textarea v-model="draft" class="text" rows="4" :aria-label="t('Text of the note')" @input="typed" @blur="saveText" />
-                <p class="meta">{{ t('Made {time}', { time: when(note.made) }) }}<template v-if="note.shared"> · {{ t('shared on {time}', { time: when(note.shared) }) }}</template></p>
-                <div v-if="note.pins.length" class="places">
-                  <p class="facet">{{ t('PLACES') }} <span>{{ note.pins.length }}</span></p>
-                  <p v-for="spot in note.pins" :key="`${spot.element}|${spot.quote ?? ''}`" class="place" :class="{ lost: !alive(spot) }">
-                    <span class="ring" aria-hidden="true" />
-                    <span class="grow">{{ placeLabel(spot) }}<template v-if="!alive(spot)"> · {{ t('place lost') }}</template></span>
-                    <button v-if="alive(spot) && host" type="button" class="link" @click="host.goTo(spot)">{{ t('Go') }}</button>
-                    <button type="button" class="link" :aria-label="t('Take this pin off')" @click="unpin(note, spot)">✕</button>
-                  </p>
-                </div>
-                <div class="actions">
-                  <button type="button" class="pill" @click="pin()">{{ t('＋ Place') }}</button>
-                  <button type="button" class="pill" @click="share(note)">{{ t('Share into document') }}</button>
-                  <label class="pill move">
-                    <span class="sr-only">{{ t('Move to…') }}</span>
-                    <select :value="note.folder ?? ''" :aria-label="t('Move to…')" @change="moveTo(note, ($event.target as HTMLSelectElement).value || null)">
-                      <option value="">{{ t('Inbox') }}</option>
-                      <option v-for="f in book.folders" :key="f.id" :value="f.id">{{ f.name }}</option>
-                    </select>
-                  </label>
-                  <button type="button" class="pill" @click="remove(note)">{{ t('Remove') }}</button>
-                </div>
-              </div>
+              <ScrapbookCard v-if="one.id === selected && note" v-bind="cardProps" v-on="cardEvents" />
             </li>
             <li v-if="!group.notes.length" class="empty">{{ group.id === 'inbox' ? t('Nothing here yet. Jot a note below.') : t('Empty') }}</li>
           </ul>
@@ -527,6 +598,11 @@ header h2 {
   background: var(--surface);
   color: var(--text);
 }
+.folder.over {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--iris) 10%, transparent);
+  outline: 1.5px dashed var(--iris);
+}
 .folder-head {
   display: flex;
   align-items: center;
@@ -571,79 +647,8 @@ header h2 {
   display: grid;
   gap: 2px;
 }
-.card {
-  margin: 4px 0 8px;
-  padding: 10px 12px;
-  border: 2px solid var(--iris);
-  border-radius: 10px;
-  display: grid;
-  gap: 8px;
-}
-.card img {
-  max-width: 100%;
-  border-radius: 6px;
-}
-.card .text {
-  width: 100%;
-  box-sizing: border-box;
-  border: 0;
-  resize: vertical;
-  font: inherit;
-  color: var(--text);
-  background: none;
-}
-.meta {
-  margin: 0;
-  font-size: 12px;
-}
-.facet {
-  margin: 0;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-.facet span {
-  color: var(--iris);
-}
-.place {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-}
-.place.lost .grow {
-  color: var(--muted);
-  font-style: italic;
-}
-.ring {
-  width: 9px;
-  height: 9px;
-  border: 1.4px solid var(--iris);
-  border-radius: 50%;
-}
 .grow {
   flex: 1;
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.pill {
-  border: 1px solid var(--line-field, var(--line));
-  border-radius: 999px;
-  padding: 2px 10px;
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  color: var(--text);
-  cursor: pointer;
-}
-.pill.move select {
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
 }
 .link {
   border: 0;

@@ -175,6 +175,14 @@ async function pinToSelection() {
   await (await showScrapbook())?.pin(spot)
 }
 
+// a flag in the margin was clicked: the scrapbook opens (or comes forward) on the notes pinned there
+watch(
+  () => scrapbookOf(props.session).state.pinnedTo,
+  (element) => {
+    if (element !== null) void showScrapbook()
+  },
+)
+
 function measure() {
   const rect = main.value?.getBoundingClientRect()
   if (rect) floatAt.value = { top: Math.round(rect.top), bottom: Math.round(window.innerHeight - rect.bottom) }

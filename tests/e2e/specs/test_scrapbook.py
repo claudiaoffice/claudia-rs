@@ -669,3 +669,43 @@ def _ben_sees(world: World):
     assert ben.page.locator("[data-testid=scrapbook-flag]").count() == 0
     open_scrapbook(ben)
     eventually(lambda: _assert(rows(ben) == [], rows(ben)))
+
+
+# -- dragging a note, and a flag that opens the scrapbook ------------------------------------------------------------
+@given(parsers.parse('I have a folder "{name}"'))
+def _have_folder(world: World, name: str):
+    open_scrapbook(world.ann)
+    _make_folder(world, name)
+
+
+@when(parsers.parse('I drag "{text}" onto the folder "{folder}"'))
+def _drag_into(world: World, text: str, folder: str):
+    page = world.ann.page
+    target = page.locator(f'{PANEL} section[data-folder="{folder}"] .folder-head')
+    row(world.ann, text).drag_to(target)
+
+
+@given("I have closed the scrapbook")
+def _closed_it(world: World):
+    page = world.ann.page
+    page.locator(f'{PANEL} button[aria-label="Close"]').click()
+    page.locator(PANEL).wait_for(state="detached")
+
+
+@when("I click the flag beside that paragraph")
+def _click_flag(world: World):
+    world.ann.page.locator("[data-testid=scrapbook-flag]").first.click()
+
+
+@then(parsers.parse('the scrapbook shows only "{text}", with its card open'))
+def _only_pinned(world: World, text: str):
+    page = world.ann.page
+    page.locator(PANEL).wait_for()
+    shown = lambda: [t.strip() for t in page.locator(f"{PANEL} {ROW} .title").all_inner_texts()]  # noqa: E731
+    eventually(lambda: _assert(shown() == [text], shown()))
+    page.locator("[data-testid=scrapbook-pinned] [data-testid=scrapbook-card]").wait_for()
+
+
+@when("I choose Show all")
+def _show_all(world: World):
+    world.ann.page.locator("[data-testid=scrapbook-pinned]").get_by_role("button", name="Show all").click()

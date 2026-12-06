@@ -49,6 +49,9 @@ export type ScrapbookChange =
 
 export const EMPTY_SCRAPBOOK: ScrapbookView = { notes: [], folders: [] }
 
+/** What a dragged note carries, its id: a kind of its own, so that a folder knows a note from a file. */
+export const NOTE_TYPE = 'application/x-claudia-note'
+
 /** The notes in no folder of hers, newest first. */
 export function inbox(book: ScrapbookView): ScrapbookNote[] {
   return newestFirst(book.notes.filter((note) => note.folder === null))
