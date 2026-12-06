@@ -613,3 +613,47 @@ def _offered_on_leaving(lab: Lab, first: str, second: str) -> None:
     _same(words(footer_on(lab, second_slide)), lab.remembered["typed"])
     for other in (first_slide, third):
         _same(words(footer_on(lab, other)), lab.remembered["footer_text"])
+
+
+# -- naming and tidiness -------------------------------------------------------------------------------------------
+def held_on(lab: Lab, slide: str) -> dict[str, tuple]:
+    """What a slide holds, by id: each box's frame and words."""
+    return {key: (frame_of(o), words(o)) for key, o in lab.slide_objects(slide).items()}
+
+
+@given(quoted('a slide on the provisional layout "{name:Q}" that I never named'))
+def _on_provisional(lab: Lab, name: str) -> None:
+    lab.layout("Two lists", "Compare two things", slides=3)
+    second = lab.slides()[1]
+    lab.wire.ok("set_text", id=left_list(lab, second)["id"], text="Revenue up 12 %")
+    move_left_list(lab, 2)
+    eventually(lambda: _same(_name(lab, second), name))
+    lab.remembered.update(provisional=lab.wire.ok("slide", slide=second)["layout"], held=held_on(lab, second))
+
+
+@when("I choose another layout for the slide")
+def _choose_another(lab: Lab) -> None:
+    choose_layout(lab.ann, "basic")
+    eventually(lambda: _same(lab.wire.ok("slide", slide=lab.remembered["slide"])["layout"], "basic"))
+
+
+@then(quoted('"{name:Q}" is no longer in the list of layouts'))
+def _no_longer_listed(lab: Lab, name: str) -> None:
+    eventually(lambda: _same(name in [entry["name"] for entry in lab.listed()], False))
+    page = lab.ann.page
+    page.locator(CHIP).click()
+    options = page.locator("[role=listbox] [data-layout]")
+    eventually(lambda: _same(options.count() > 0, True))
+    assert not any(name in text for text in options.all_inner_texts()), options.all_inner_texts()
+    page.keyboard.press("Escape")
+
+
+@then(quoted('when I undo, the slide is on "{name:Q}" again, with everything on it'))
+def _undo_brings_back(lab: Lab, name: str) -> None:
+    page = lab.ann.page
+    page.locator("[data-testid=slide]").click(position={"x": 5, "y": 5})  # the slide has the keys
+    page.keyboard.press("Control+z")
+    slide = lab.remembered["slide"]
+    eventually(lambda: _same(_name(lab, slide), name))
+    _same(held_on(lab, slide), lab.remembered["held"])
+    eventually(lambda: _same(chip(lab.ann), name))
