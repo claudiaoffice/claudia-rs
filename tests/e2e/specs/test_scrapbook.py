@@ -458,3 +458,155 @@ def _remove_folder(world: World, name: str):
 @then(parsers.parse('my Inbox shows "{text}"'))
 def _inbox_has(world: World, text: str):
     eventually(lambda: _assert(text in rows(world.ann), rows(world.ann)))
+
+
+# -- places --------------------------------------------------------------------------------------------------------
+TEXT = "[data-testid=text]"
+#: Select ``word`` in the text, as a person dragging over it would: the page's selection, which the editor takes over.
+SELECT_WORD = """word => {
+    const text = document.querySelector('[data-testid=text]')
+    const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) { const at = n.data.indexOf(word)
+      if (at < 0) continue
+      text.focus()
+      getSelection().setBaseAndExtent(n, at, n, at + word.length)
+      return true }
+    return false }"""
+
+
+def write(person: Person, *paragraphs: str) -> None:
+    page = person.page
+    page.click(TEXT)
+    for number, paragraph in enumerate(paragraphs):
+        if number:
+            page.keyboard.press("Enter")
+        page.keyboard.type(paragraph)
+    page.wait_for_selector(f"{TEXT} [data-overlay]", state="detached")
+    page.wait_for_timeout(300)
+
+
+def select_words(person: Person, words: str) -> None:
+    assert person.page.evaluate(SELECT_WORD, words), f"{words!r} is not in the text"
+    eventually(lambda: _assert(person.page.evaluate("getSelection().toString()") == words, "not selected"))
+
+
+def pin_to(person: Person, note: str, words: str) -> None:
+    open_scrapbook(person)
+    if person.page.locator("[data-testid=scrapbook-card]").count() == 0:
+        row(person, note).click()
+    select_words(person, words)
+    person.page.keyboard.press("Alt+p")
+    eventually(lambda: _assert(row(person, note).locator(".places").count() == 1, "the note has no place"))
+
+
+@given(parsers.parse('a new composes document in which I am Ann, an owner, with the text "{text}"'))
+def _with_text(world: World, text: str):
+    world.join("Ann", "composes").create()
+    write(world.ann, text)
+
+
+@given("a new composes document in which I am Ann, an owner, with three pages of text")
+def _three_pages(world: World):
+    world.join("Ann", "composes").create()
+    filler = "The pilot schools kept their meters running through the winter, and the readings came in every hour. "
+    write(world.ann, *[filler * 2] * 24, "Here is the zebra we want to find again.")
+
+
+@given("the note is selected in the scrapbook")
+def _note_selected(world: World):
+    row(world.ann, "Is 11 % weather-corrected?").click()
+    world.ann.page.locator("[data-testid=scrapbook-card]").wait_for()
+
+
+@given(parsers.parse('my note "{note}" is pinned to a word on the third page'))
+def _pinned_far(world: World, note: str):
+    jot(world.ann, note)
+    pin_to(world.ann, note, "zebra")
+    world.ann.page.locator("[data-testid=text-scroller]").evaluate("e => e.scrollTo(0, 0)")
+
+
+@given(parsers.parse('my note "{note}" is pinned to "{words}"'))
+def _pinned(world: World, note: str, words: str):
+    jot(world.ann, note)
+    pin_to(world.ann, note, words)
+
+
+@when(parsers.parse('I select "{words}" in the text and press Alt+P'))
+def _select_and_pin(world: World, words: str):
+    select_words(world.ann, words)
+    world.ann.page.keyboard.press("Alt+p")
+
+
+@then("the note's row shows that it has one place")
+def _one_place(world: World):
+    places = row(world.ann, "Is 11 % weather-corrected?").locator(".places")
+    eventually(lambda: _assert(places.count() == 1 and places.inner_text().strip() == "1", "no place on the row"))
+
+
+@then("a pin flag shows in the margin beside that paragraph")
+def _flag(world: World):
+    page = world.ann.page
+    flag = page.locator("[data-testid=scrapbook-flag]")
+    eventually(lambda: _assert(flag.count() == 1, f"{flag.count()} flags"))
+    paragraph = page.locator(f'{TEXT} [data-paragraph="{flag.first.get_attribute("data-paragraph")}"]')
+    assert "fell by 11 %" in paragraph.inner_text()
+    text_box, flag_box = box(world.ann, TEXT), box(world.ann, "[data-testid=scrapbook-flag]")
+    assert flag_box["x"] >= text_box["x"] + text_box["width"], (flag_box, text_box)
+
+
+@when("I open the note and press Go beside its place")
+def _go(world: World):
+    page = world.ann.page
+    if page.locator("[data-testid=scrapbook-card]").count() == 0:
+        row(world.ann, "Check this").click()
+    page.locator("[data-testid=scrapbook-card]").get_by_role("button", name="Go").click()
+
+
+@then("the third page is in view with that word selected")
+def _in_view(world: World):
+    page = world.ann.page
+    eventually(
+        lambda: _assert(
+            page.evaluate("getSelection().toString()") == "zebra", page.evaluate("getSelection().toString()")
+        )
+    )
+    word = page.locator(f'{TEXT} [data-paragraph]:has-text("zebra")')
+    scroller = box(world.ann, "[data-testid=text-scroller]")
+    eventually(
+        lambda: _assert(
+            scroller["y"]
+            <= box(world.ann, f'{TEXT} [data-paragraph]:has-text("zebra")')["y"]
+            <= scroller["y"] + scroller["height"],
+            "not in view",
+        )
+    )
+    assert word.count() == 1
+
+
+@when("I delete the sentence")
+def _delete(world: World):
+    page = world.ann.page
+    select_words(world.ann, "Heating demand fell by 11 % in the first winter.")
+    page.keyboard.press("Delete")
+    eventually(lambda: _assert("fell by 11 %" not in page.locator(TEXT).inner_text(), "the sentence is still there"))
+
+
+@when("I open the note")
+def _open_note(world: World):
+    page = world.ann.page
+    if page.locator("[data-testid=scrapbook-card]").count() == 0:
+        row(world.ann, "Is 11 % weather-corrected?").click()
+    page.locator("[data-testid=scrapbook-card]").wait_for()
+
+
+@then("its place says it is lost")
+def _lost(world: World):
+    place = world.ann.page.locator("[data-testid=scrapbook-card] .place.lost")
+    eventually(
+        lambda: _assert(place.count() == 1 and "place lost" in place.inner_text(), "the place is not shown as lost")
+    )
+
+
+@then("the note is still there")
+def _still_there(world: World):
+    assert "Is 11 % weather-corrected?" in rows(world.ann)

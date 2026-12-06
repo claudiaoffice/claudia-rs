@@ -38,6 +38,7 @@ import ImageImportDialog from './ImageImportDialog.vue'
 import { textSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 import type { MenuItem } from './MenuBar.vue'
+import { composesScrapbookHost } from '~/lib/scrapbook-composes'
 
 const props = defineProps<{ session: TextSession }>()
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
@@ -69,6 +70,13 @@ const editor = ref<{
   goTo: (target: string) => void
   syncCaret: () => void
 } | null>(null)
+
+// What the scrapbook needs of the text (E16.7, D1108): the words selected, a place's paragraph, going there.
+const scrapbookHost = composesScrapbookHost(session, {
+  syncCaret: () => editor.value?.syncCaret(),
+  scrollToParagraph: (id) => editor.value?.scrollToParagraph(id),
+  focus: () => editor.value?.focus(),
+})
 
 // How I look at the text is mine alone (and is remembered in this browser).
 const view = ref<'flow' | 'page'>(remembered('claudia.composes.view', ['flow', 'page'], 'flow'))
@@ -600,6 +608,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     :export-formats="exportFormats"
     :extra-shortcuts="extraShortcuts"
     :shortcut-notes="SHORTCUT_NOTES"
+    :scrapbook-host="scrapbookHost"
     @leave="(opts) => emit('leave', opts)"
     @edit-style="editStyle"
   >

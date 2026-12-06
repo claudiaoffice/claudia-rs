@@ -17,8 +17,9 @@ import { createShellBridge } from '~/lib/shell-bridge'
 import type { AnySession } from '~/lib/open'
 import { openedFromDocument } from '~/lib/switch-session'
 import { useNoticeSaid } from '~/lib/notice-said'
-import type { ScrapbookHost } from '~/lib/scrapbook'
+import type { ScrapbookHost, ScrapbookPin } from '~/lib/scrapbook'
 import { panels } from '~/lib/floating-panels'
+import { scrapbookOf } from '~/lib/scrapbook-store'
 import type { ExportFormatOption } from './ExportFormatDialog.vue'
 import { useI18n } from '~/lib/i18n'
 
@@ -59,7 +60,7 @@ const frame = ref<HTMLElement | null>(null)
 const main = ref<HTMLElement | null>(null)
 /** View ▸ Scrapbook (E16.7): open or not, and the panel while it is. A viewer has none (D1118). */
 const scrapbookOpen = ref(false)
-const scrapbook = ref<{ focusJot: () => Promise<void>; pin: () => Promise<void>; front: () => void } | null>(null)
+const scrapbook = ref<{ focusJot: () => Promise<void>; pin: (spot?: ScrapbookPin | null) => Promise<void>; front: () => void } | null>(null)
 const hasScrapbook = computed(() => state.me.role !== 'viewer')
 /** Where the floating panels open (D1120): over History & Chat, from under the toolbar to the status bar. The frame
  * measures where its main part is and says so to them (`--float-top`, `--float-bottom`). */
@@ -168,8 +169,10 @@ async function showScrapbook() {
 async function jot() {
   await (await showScrapbook())?.focusJot()
 }
+/** Alt+P: the words selected are read before the panel opens and takes the focus. */
 async function pinToSelection() {
-  await (await showScrapbook())?.pin()
+  const spot = props.scrapbookHost?.selection() ?? null
+  await (await showScrapbook())?.pin(spot)
 }
 
 function measure() {
@@ -178,6 +181,8 @@ function measure() {
 }
 let watcher: ResizeObserver | undefined
 onMounted(() => {
+  // her notes, for the panel and the flags in the margin; a viewer has none (D1118)
+  if (hasScrapbook.value) void scrapbookOf(props.session).load()
   measure()
   if (typeof ResizeObserver !== 'undefined' && main.value) {
     watcher = new ResizeObserver(measure)

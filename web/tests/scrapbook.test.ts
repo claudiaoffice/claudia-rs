@@ -45,3 +45,25 @@ describe('a picture of the scrapbook', () => {
     expect(pictureUrl('PHN2ZyB4')).toMatch(/^data:image\/svg\+xml;/)
   })
 })
+
+describe('pinning a note in a text (D1108)', () => {
+  it('keeps the words selected in the first paragraph, at most 300 characters, and none for a caret', async () => {
+    const { quoteOf, MAX_QUOTE } = await import('~/lib/scrapbook-composes')
+    expect(quoteOf('Heating demand fell by 11 % in the first winter.', 15, 27)).toBe('fell by 11 %')
+    expect(quoteOf('abc', 1, 1)).toBeNull()
+    expect(quoteOf('x'.repeat(400), 0, 400)?.length).toBe(MAX_QUOTE)
+  })
+
+  it('counts, per paragraph, the notes pinned in it that are still there', async () => {
+    const { pinnedIn } = await import('~/lib/scrapbook-store')
+    const pinned: ScrapbookView = {
+      folders: [],
+      notes: [
+        note('a', 'one', '2026-12-06T09:00:00.000Z', { pins: [{ element: 'p1', quote: 'x' }, { element: 'p1', quote: 'y' }] }),
+        note('b', 'two', '2026-12-06T09:00:00.000Z', { pins: [{ element: 'p1', quote: null }, { element: 'p2', quote: 'gone' }] }),
+      ],
+    }
+    const counts = pinnedIn(pinned, (pin) => pin.quote !== 'gone')
+    expect([...counts]).toEqual([['p1', 2]])
+  })
+})

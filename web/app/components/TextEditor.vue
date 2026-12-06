@@ -992,6 +992,12 @@ function scrollToProposal(id: string) {
 function syncCaret() {
   adoptSelection(true)
 }
+/** A note's pin is still in the text: its paragraph is there and has its words (D1108). */
+function pinAlive(pin: { element: string; quote: string | null }): boolean {
+  const found = props.session.state.paragraphs.find((p) => p.id === pin.element)
+  return !!found && (pin.quote === null || found.text.includes(pin.quote))
+}
+
 defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syncCaret })
 </script>
 
@@ -1131,6 +1137,8 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, syn
         <div v-if="!session.readOnly" ref="endStrip" class="after-end" :style="{ marginTop: `${endRoom}px` }" data-skip contenteditable="false" aria-hidden="true" data-testid="after-end" @mousedown.prevent="writeAtEnd" />
       </div>
       <TextObjectLayer :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
+      <!-- her pinned notes, beside their paragraphs: from her own scrapbook, for her eyes only (E16.7, D1108) -->
+      <ScrapbookFlags v-if="session.state.me.role !== 'viewer'" :session="session" :host="root" :tick="layoutTick + wrapVersion" :alive="pinAlive" />
     </div>
   </div>
 </template>

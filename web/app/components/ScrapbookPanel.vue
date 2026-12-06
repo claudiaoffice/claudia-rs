@@ -11,7 +11,6 @@ import { panels } from '~/lib/floating-panels'
 import { useI18n } from '~/lib/i18n'
 import { fileToBase64 } from '~/lib/images'
 import {
-  EMPTY_SCRAPBOOK,
   inbox,
   inFolder,
   media,
@@ -21,8 +20,8 @@ import {
   type ScrapbookHost,
   type ScrapbookNote,
   type ScrapbookPin,
-  type ScrapbookView,
 } from '~/lib/scrapbook'
+import { scrapbookOf } from '~/lib/scrapbook-store'
 import { useDraggable } from '~/lib/use-draggable'
 import Popover from './Popover.vue'
 
@@ -32,7 +31,9 @@ const emit = defineEmits<{ close: [] }>()
 // `t` stays this bare: `scripts/extract_i18n.py` only recognises an unqualified `t('…')` call.
 const { t } = useI18n()
 
-const book = ref<ScrapbookView>(EMPTY_SCRAPBOOK)
+// the person's scrapbook while the document is open, the same the flags in the margin show (`lib/scrapbook-store.ts`)
+const store = scrapbookOf(props.session)
+const book = computed(() => store.state.book)
 const selected = ref<string | null>(null)
 const query = ref('')
 const jotText = ref('')
@@ -71,17 +72,9 @@ const style = computed(() => ({
   zIndex: panels.layer('scrapbook'),
 }))
 
-async function load() {
-  const view = await props.session.scrapbook()
-  if (view !== false) book.value = view
-}
-
 /** One change; the answer is the scrapbook as it now is. */
-async function change(what: ScrapbookChange, params: Record<string, unknown>): Promise<boolean> {
-  const view = await props.session.changeScrapbook(what, params)
-  if (view === false) return false
-  book.value = view
-  return true
+function change(what: ScrapbookChange, params: Record<string, unknown>): Promise<boolean> {
+  return store.change(what, params)
 }
 
 /** Tell a screen reader, and anybody looking, what just happened in the panel. */
@@ -243,12 +236,13 @@ function openFolderMenu(event: MouseEvent, id: string) {
 }
 
 // ------------------------------------------------------------------------------------------------- places and sharing
-/** Edit ▸ Pin to Selection, Alt+P (D1119): the note selected here, to the words selected in the document. */
-async function pin() {
+/** Edit ▸ Pin to Selection, Alt+P, and ＋ Place (D1119): the note selected here, to the words selected in the document;
+ * `given` is what the frame read before the panel took the focus. */
+async function pin(given?: ScrapbookPin | null) {
   const now = note.value
   if (!now) return props.session.notice(t('Select a note to pin it to the words you selected.'), 'info')
   if (!props.host) return props.session.notice(t('Pinning is not here yet in this app.'), 'warning')
-  const spot = props.host.selection()
+  const spot = given ?? props.host.selection()
   if (!spot) return props.session.notice(t('Select the words to pin the note to first.'), 'warning')
   if (await change('scrapbook_pin', { note: now.id, element: spot.element, quote: spot.quote })) say(t('Note pinned.'))
 }
@@ -306,7 +300,7 @@ async function focusJot() {
 onMounted(() => {
   panels.front('scrapbook')
   root.value?.focus({ preventScroll: true }) // Esc and the panel's keys work at once, as in Search & replace
-  void load()
+  void store.load()
   window.addEventListener('resize', refit)
 })
 onBeforeUnmount(() => {
@@ -407,7 +401,7 @@ defineExpose({ focusJot, pin, front: () => panels.front('scrapbook') })
                   </p>
                 </div>
                 <div class="actions">
-                  <button type="button" class="pill" @click="pin">{{ t('＋ Place') }}</button>
+                  <button type="button" class="pill" @click="pin()">{{ t('＋ Place') }}</button>
                   <button type="button" class="pill" @click="share(note)">{{ t('Share into document') }}</button>
                   <label class="pill move">
                     <span class="sr-only">{{ t('Move to…') }}</span>
