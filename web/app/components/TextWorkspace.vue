@@ -233,6 +233,9 @@ function closeOutline() {
   outlineOpen.value = false
   editor.value?.focus()
 }
+/** The actions of the Heading menu that act on a section. */
+const SECTION_ACTIONS = ['edit.move-section-up', 'edit.move-section-down', 'format.promote-heading', 'format.demote-heading'] as const
+type SectionAction = (typeof SECTION_ACTIONS)[number]
 /** What the Heading menu does to the section of `heading` (E9.12, D1980, D1984), in the text and in the outline. */
 function sectionHandlers(heading: string): Handlers {
   const move = (by: 1 | -1): Handler => ({
@@ -244,21 +247,27 @@ function sectionHandlers(heading: string): Handlers {
       stepTarget(session.sections(), heading, by) !== undefined
         ? null
         : by < 0
-          ? t('No section of its level comes before it.')
-          : t('No section of its level comes after it.'),
+          ? t('The section is as far up as it can go.')
+          : t('The section is as far down as it can go.'),
   })
   const level = (by: 1 | -1): Handler => ({
     run: () => void session.changeHeadingLevel(heading, by),
     notNow: () => (session.levelStyleOf(heading, by) ? null : by < 0 ? t('This heading is at the top level already.') : t('There is no heading style a level deeper.')),
   })
-  return { 'edit.move-section-up': move(-1), 'edit.move-section-down': move(1), 'format.promote-heading': level(-1), 'format.demote-heading': level(1) }
+  const handlers: Record<SectionAction, Handler> = {
+    'edit.move-section-up': move(-1),
+    'edit.move-section-down': move(1),
+    'format.promote-heading': level(-1),
+    'format.demote-heading': level(1),
+  }
+  return handlers
 }
 /** The section entries for the heading the caret is in; with the caret elsewhere they say why not. */
 function caretSectionHandlers(): Handlers {
   const at = state.selection?.focus.paragraph
   if (at && session.sections().some((s) => s.heading === at)) return sectionHandlers(at)
   const off: Handler = { run: () => undefined, notNow: () => t('Put the cursor into a heading first.') }
-  return { 'edit.move-section-up': off, 'edit.move-section-down': off, 'format.promote-heading': off, 'format.demote-heading': off }
+  return Object.fromEntries(SECTION_ACTIONS.map((action) => [action, off]))
 }
 /** The Heading menu of a row of the outline. */
 const outlineMenu = ref<{ heading: string; x: number; y: number } | null>(null)
@@ -578,9 +587,9 @@ const handlers = computed<Handlers>(() => ({
   'format.all-numbering': { run: () => (dialog.value = 'numbering') },
   'format.colours': { run: () => (dialog.value = 'colours') },
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
-  // one switch (D1611): ticked is pages, not ticked flowing text
   ...caretSectionHandlers(),
   'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
+  // one switch (D1611): ticked is pages, not ticked flowing text
   'view.page': { run: () => (view.value = view.value === 'page' ? 'flow' : 'page'), checked: () => view.value === 'page' },
   // a table's own (its context menu, D1224): on the box the caret is in
   'tools.table-options': table('options'),
