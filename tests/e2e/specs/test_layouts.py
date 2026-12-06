@@ -672,3 +672,38 @@ def _delete_slide(lab: Lab) -> None:
     page.keyboard.press("Delete")
     eventually(lambda: _same(slide in lab.slides(), False))
     eventually(lambda: _same(page.locator(SLIDE_TABS).count(), 2))
+
+
+# -- two people ----------------------------------------------------------------------------------------------------
+@given(quoted('a colleague and I have the same presentation open, with three slides on "{name:Q}"'))
+def _with_colleague(lab: Lab, name: str) -> None:
+    lab.layout(name, "Compare two things", slides=3)
+    ben = lab.world.join("Ben")
+    lab.ann.share(ben, "editor")
+    ben.open()
+    ben.wait_until_open()
+    lab.remembered["ben"] = ben
+
+
+@when(quoted('I update "{name:Q}" for all slides while my colleague adds a fourth slide on "{same:Q}"'))
+def _update_while_adding(lab: Lab, name: str, same: str) -> None:
+    ben = lab.remembered["ben"]
+    move_left_list(lab, 2)
+    page = lab.ann.page
+    page.locator(f"{OFFER} button", has_text="Update layout · 3 slides instead").click()
+    eventually(lambda: _same(page.locator(PREVIEW).count(), 1))  # the preview reaches three slides
+    ben.page.locator(SLIDE_TABS).nth(2).click()  # the third slide, on "Two lists": the new one follows it
+    ben.page.locator("[aria-label=slides] .add").click()
+    eventually(lambda: _same(len(lab.slides()), 4))
+    _same(lab.wire.ok("slide", slide=lab.slides()[3])["layout"], lab.layouts[same])
+    lab.remembered["moved"] = frame_of(lab.slide_objects(lab.remembered["slide"])[lab.remembered["box"]])
+    page.click("[data-testid=preview-update]")
+
+
+@then("all four slides show the left list in the new place")
+def _four_moved(lab: Lab) -> None:
+    want = lab.remembered["moved"]
+    eventually(lambda: _same([frame_of(left_list(lab, slide)) for slide in lab.slides()], [want] * 4))
+    ben = lab.remembered["ben"]
+    eventually(lambda: _same(ben.page.locator(SLIDE_TABS).count(), 4))  # my colleague sees the four as well
+    eventually(lambda: _same(lab.ann.page.locator(OFFER).count(), 0))

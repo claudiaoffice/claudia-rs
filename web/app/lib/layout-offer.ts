@@ -19,7 +19,8 @@ export function offerOf(layouts: readonly LayoutInfo[], layout: string | undefin
   const provisional = layouts.find((l) => l.id === layout)
   if (!provisional?.to_name || !provisional.parent) return null
   const parent = layouts.find((l) => l.id === provisional.parent)
-  return parent ? { provisional, parent, slides: parent.slides + 1 } : null
+  // the slides on the provisional layout come back with the update: the changed one, and any added after it
+  return parent ? { provisional, parent, slides: parent.slides + Math.max(provisional.slides, 1) } : null
 }
 
 /** What the strip says: that the slide's layout was changed, and who else follows the layout it came from. */

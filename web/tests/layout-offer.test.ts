@@ -9,6 +9,8 @@ describe('the offer on a slide (E10.5, mock A)', () => {
   it('is open on a slide that follows a provisional layout nobody named, and names the layout it came from', () => {
     const offer = offerOf([TWO, COPY], 'l2')
     expect(offer).toEqual({ provisional: COPY, parent: TWO, slides: 12 })
+    // a colleague added a slide after the changed one: it follows the provisional layout, and the update takes it along
+    expect(offerOf([TWO, { ...COPY, slides: 2 }], 'l2')?.slides).toBe(13)
   })
   it('is not open on a slide that follows an ordinary layout, a named one, or one whose parent is gone', () => {
     expect(offerOf([TWO, COPY], 'l1')).toBeNull()
