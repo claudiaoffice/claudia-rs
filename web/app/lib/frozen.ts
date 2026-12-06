@@ -30,11 +30,22 @@ export interface FrozenDeck {
   referenced?: Record<string, Shown[]>
 }
 
+type DeckSource = Pick<SlideSession, 'state' | 'paintedObjects' | 'notesOf' | 'secondsOf'> & Partial<Pick<SlideSession, 'markOf' | 'agendaOf'>>
+
 /** Copy what the show draws from out of the session. A JSON round trip, because the session's state is reactive and a
  * reactive object is a view of the live one, not a copy. */
-export function freeze(session: Pick<SlideSession, 'state' | 'paintedObjects' | 'notesOf' | 'secondsOf'> & Partial<Pick<SlideSession, 'markOf' | 'agendaOf'>>): FrozenDeck {
+export function freeze(session: DeckSource): FrozenDeck {
+  return deckOf(session, <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T)
+}
+
+/** The deck as it is now, not a copy: what the editor's thumbnails of the slides draw (UX-132), so that they follow every
+ * edit. Read it inside a `computed`, which follows what it reads. */
+export function liveDeck(session: DeckSource): FrozenDeck {
+  return deckOf(session, <T>(value: T): T => value ?? (null as T))
+}
+
+function deckOf(session: DeckSource, copy: <T>(value: T) => T): FrozenDeck {
   const s: SlideState = session.state
-  const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T
   const objects: Record<string, SlideObject[]> = {}
   const notes: Record<string, string> = {}
   const times: Record<string, number> = {}

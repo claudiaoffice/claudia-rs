@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { freeze, showSlides } from '~/lib/frozen'
+import { freeze, liveDeck, showSlides } from '~/lib/frozen'
 
 // The pieces of a session the show reads: only these are looked at, so a plain object stands in for it.
 function fake() {
@@ -48,5 +48,15 @@ describe('the deck as it was when the show started (D341)', () => {
     expect(showSlides(deck)[0]!.notes).toBe('first')
     expect(deck.styles['body-text']!.id).toBe('body-text')
     expect(deck.slides).toHaveLength(2)
+  })
+})
+
+describe('the deck as it is now, for the thumbnails of the editor (UX-132)', () => {
+  it('draws the same as a copy, and follows the document', () => {
+    const { session, state } = fake()
+    const live = liveDeck(session)
+    expect(live.objects.s1!.map((o) => o.id)).toEqual(freeze(session).objects.s1!.map((o) => o.id))
+    state.objects.a.anchor.x = 999
+    expect(live.objects.s1![1]!.anchor.x).toBe(999)
   })
 })

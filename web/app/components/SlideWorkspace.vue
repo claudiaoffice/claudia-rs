@@ -2,6 +2,7 @@
 import { slidesScrapbookHost } from '~/lib/scrapbook-slides'
 import { oneObjectOnly } from '~/lib/fits/conditions'
 import { lookOnly } from '~/lib/replay'
+import { liveDeck } from '~/lib/frozen'
 // A presentation: the slide, the tool bar to put things on it, the slides along the bottom and the panel.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { placeSaid } from '~/lib/objects-list'
@@ -33,6 +34,7 @@ import SlideCanvas from './SlideCanvas.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
 import PrintPreview from './PrintPreview.vue'
 import PresentShow from './PresentShow.vue'
+import SlideView from './SlideView.vue'
 import SlideNotes from './SlideNotes.vue'
 import SearchPanel from './SearchPanel.vue'
 import LayoutBand from './LayoutBand.vue'
@@ -322,6 +324,8 @@ async function makePlaceholder() {
   if (await session.makePlaceholder(o.id)) session.notice(said, 'info')
 }
 const count = computed(() => session.slideObjects(state.activeSlide).length)
+/** The slides as they are now, drawn small above their tabs (UX-132): what is on each, at a glance. */
+const deck = computed(() => liveDeck(session))
 
 async function addText() {
   if (await session.addText(insertFrame('text', null, count.value))) canvas.value?.focus()
@@ -618,6 +622,22 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette" />
     </template>
     <template #footer>
+      <!-- a thumbnail of each slide (UX-132); the tabs below are how a keyboard or a screen reader goes to one -->
+      <div v-if="!printing && !editing" class="thumbs" aria-hidden="true">
+        <button
+          v-for="s in state.slides"
+          :key="s.id"
+          type="button"
+          tabindex="-1"
+          class="thumb"
+          :class="{ on: s.id === state.activeSlide }"
+          data-testid="slide-thumbnail"
+          :data-slide="s.id"
+          @click="session.showSlide(s.id)"
+        >
+          <SlideView :deck="deck" :slide="s.id" testid="thumbnail-slide" obj-class="thumb-obj" />
+        </button>
+      </div>
       <footer v-if="!printing" class="foot">
         <!-- while a layout is open, the tabs are the layouts; a built-in one says so in words -->
         <div v-if="editing" class="tabs" role="tablist" :aria-label="t('layouts')" data-testid="layout-strip">
@@ -694,6 +714,28 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   display: grid;
   place-items: center;
   color: var(--muted);
+}
+.thumbs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 6px 10px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.thumb {
+  flex: none;
+  width: 96px;
+  height: 54px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent; /* the slide draws its own page */
+  overflow: hidden;
+}
+.thumb.on {
+  outline: 2px solid var(--app);
+  outline-offset: 1px;
 }
 .foot {
   display: flex;

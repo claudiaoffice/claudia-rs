@@ -45,6 +45,15 @@ export function objectName(o: Describable, parts: { shape?: string; words?: stri
   return picture || o.kind === 'chart' ? t('{kind} (no description)', { kind }) : kind
 }
 
+/** What a screen reader reads an object by (UX-126), as a table is read (UX-89): the name it goes by in the document
+ * (D550; the one in Name & describe… and the `#` list), and its description as its description, not as its name. One
+ * that has no name yet, or is only decoration, says what `objectName` says (`said`), and no description apart. */
+export function spoken(o: Describable, name: string | undefined, said: string): { name: string; description: string } {
+  const own = name?.trim() ?? ''
+  if (!own || o.decorative) return { name: said, description: '' }
+  return { name: own, description: pictureAlt(o).trim() }
+}
+
 /** What is wrong with this description for an object of `kind`: a picture needs words or the decorative mark, any other
  * object may go without; a description is short; a decoration has none. */
 export function descriptionProblem(kind: Describable['kind'], text: string, decorative: boolean): DescriptionProblem | null {
