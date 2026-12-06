@@ -663,11 +663,9 @@ def _ben_sees(world: World):
     ben = world.people["Ben"]
     ben.open()
     ben.wait_until_open()
-    eventually(
-        lambda: _assert(
-            ben.paragraphs()[:1] == ["The pilot winter was mild. Degree days were below average."], ben.paragraphs()
-        )
-    )
+    want = "The pilot winter was mild. Degree days were below average."
+    # the paragraph also holds the name label of Ann's caret, which Ben's page draws in it: the words come first
+    eventually(lambda: _assert(ben.paragraphs()[0].startswith(want), ben.paragraphs()))
     assert ben.page.locator("[data-testid=scrapbook-flag]").count() == 0
     open_scrapbook(ben)
     eventually(lambda: _assert(rows(ben) == [], rows(ben)))
