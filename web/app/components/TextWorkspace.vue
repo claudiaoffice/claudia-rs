@@ -15,7 +15,7 @@ import type { TextSession } from '~/lib/text-session'
 import { hasHeadingStyles, headingsNumbered, type NumberingHost } from '~/lib/numbering'
 import { looksOf, type ContentsHost } from '~/lib/contents'
 import { usePageNumbers } from '~/lib/print/page-numbers'
-import type { Show } from '~/lib/references'
+import type { CiteMode, Show } from '~/lib/references'
 import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
@@ -510,6 +510,16 @@ const picker = ref<{ x: number; y: number } | null>(null)
 function openPicker() {
   picker.value = editor.value?.caretPoint() ?? { x: 200, y: 200 }
 }
+/** Insert ▸ Citation…: its picker at the caret (E9.16). */
+const citePicker = ref<{ x: number; y: number } | null>(null)
+function openCitePicker() {
+  citePicker.value = editor.value?.caretPoint() ?? { x: 200, y: 200 }
+}
+async function putCitation(entry: string, mode: CiteMode) {
+  citePicker.value = null
+  await session.insertCitation([entry], mode)
+  editor.value?.focus()
+}
 async function putReference(target: string, show: Show) {
   picker.value = null
   await session.insertReference(target, show)
@@ -532,7 +542,7 @@ const refMenuItems = computed<MenuItem[]>(() => {
   const at = refMenu.value
   const paragraph = at && state.paragraphs.find((b) => b.id === at.paragraph)
   const field = paragraph?.fields?.[at!.index]
-  if (!at || !field) return []
+  if (!at || !paragraph || field?.kind !== 'ref') return [] // a citation has no menu of its own yet (E9.16)
   const broken = paragraph.shown?.[at.index]?.state === 'broken'
   return menuOf('reference', {
     ...referenceHandlers(t, { show: field.show, setShow: (s) => void session.setFieldShow(at.paragraph, at.index, s), remove: () => void session.replaceSelection('') }),
@@ -645,6 +655,7 @@ const handlers = computed<Handlers>(() => ({
   'edit.nonbreaking-hyphen': { run: () => session.type('‑'), notNow: () => (typing() ? atCaret() : t('Put the cursor into a text first.')) },
   'insert.contents': { run: () => insertContents(), notNow: atCaret },
   'insert.cross-reference': { run: () => openPicker(), notNow: atCaret },
+  'insert.citation': { run: () => openCitePicker(), notNow: atCaret },
   'insert.table': { run: () => openTableDialog(), notNow: () => (state.box ? t('A table cannot go into a table.') : atCaret()) },
   // a picture, a text box and a shape hang from the caret's character, like a container (E10.16)
   'edit.image': { run: () => (dialog.value = 'image'), notNow: atCaret },
@@ -798,11 +809,12 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="pictureInserted" />
       <StylesDialog v-if="dialog === 'styles'" :host="styleHost" :edit-first="styleToEdit" @close="(dialog = null), (styleToEdit = undefined)" />
       <ReferencePicker v-if="picker" :x="picker.x" :y="picker.y" :targets="(q) => session.referenceTargets(q)" @choose="putReference" @close="(picker = null), editor?.focus()" />
+      <CitationPicker v-if="citePicker" :x="citePicker.x" :y="citePicker.y" :entries="state.bibliography" @choose="putCitation" @close="(citePicker = null), editor?.focus()" />
       <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
       <TextObjectMenu ref="objectMenuHost" :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @turning="turning = $event" @styles="dialog = 'styles'" />
       <ContextMenu v-if="textMenu" :x="textMenu.x" :y="textMenu.y" :items="textMenuItems" :label="t('Paragraph menu')" @close="textMenu = null" />
       <GlossPopover v-if="glossOpen && openGlosses.length" :key="glossOpen.ids.join()" :glosses="openGlosses" :x="glossOpen.x" :y="glossOpen.y" :store="glasses" :can-take="state.me.role !== 'viewer'" :keyboard="glossOpen.keyboard" @take="takeAlternative" @dismiss="dismissGloss" @close="glossOpen = null" />
-      <ContextMenu v-if="refMenu" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
+      <ContextMenu v-if="refMenu && refMenuItems.length" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
       <ContentsDialog v-if="dialog === 'contents' && contentsHost" :host="contentsHost" :title="t('Table of contents')" @close="dialog = null" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />
       <AddBibliographyEntryDialog v-if="dialog === 'bibliography-add'" :session="session" @close="closeBibliographyAdd" />

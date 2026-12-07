@@ -31,7 +31,7 @@ import { NEW_OBJECT_WRAP, nextWrap, wrapOf, wrapParams, type Wrap } from './wrap
 import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/layout'
 import { ProtocolError, type EventName, type LinkLike, type Region, type WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
-import { FIELD_CHAR, fieldIndex, plain, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
+import { FIELD_CHAR, fieldIndex, plain, type CiteMode, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
 import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
@@ -1141,6 +1141,22 @@ export class TextSession extends BaseSession<TextState> {
     })
   }
 
+  /** Cite the bibliography entries `entries` (their ids) at the caret, in place of what is selected (E9.16, D2186):
+   *  one step, as typing is; the caret goes after the citation. */
+  insertCitation(entries: string[], mode: CiteMode = 'paren'): Promise<boolean> {
+    if (this.refused() || this.onContents()) return Promise.resolve(false)
+    return this.run(async () => {
+      const r = this.range()
+      if (!r) return false
+      if (!same(r[0], r[1]) && !(await this.replaceText(r[0], r[1], ''))) return false
+      const at = this.state.selection?.focus ?? r[0]
+      const params = { paragraph: at.paragraph, offset: pointOf(this.textOf(at.paragraph), at.offset), entries, mode, base: this.state.revision }
+      if ((await this.attempt('insert_citation', params)) === false) return false
+      this.state.selection = collapsed({ paragraph: at.paragraph, offset: at.offset + 1 })
+      return true
+    })
+  }
+
   /** Make the `index`-th reference of a paragraph show `show` (Show As). */
   setFieldShow(paragraph: string, index: number, show: Show): Promise<boolean> {
     return this.write('set_field', { paragraph: paragraph, index, show }).then((done) => done !== false)
@@ -1152,7 +1168,7 @@ export class TextSession extends BaseSession<TextState> {
     if (!paragraph || paragraph.text[at.offset] !== FIELD_CHAR) return null
     const index = fieldIndex(paragraph.text, at.offset)
     const field = paragraph.fields?.[index]
-    return field ? { paragraph: paragraph.id, index, field, shown: paragraph.shown?.[index] } : null
+    return field?.kind === 'ref' ? { paragraph: paragraph.id, index, field, shown: paragraph.shown?.[index] } : null
   }
 
   // ------------------------------------------------------------------------------ tables of contents (E9.31)

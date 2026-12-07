@@ -337,6 +337,7 @@ export interface ComposesMethods {
   hold: { paragraph: string; offset: number; words?: number }
   images: Record<string, never>
   indent_item: { paragraphs: readonly unknown[]; by: number; base?: string | null }
+  insert_citation: { paragraph: string; offset: number; entries: readonly unknown[]; mode?: string | null; base?: string | null }
   insert_columns: { table: string; count?: number; after?: string | null; before?: string | null; base?: string | null }
   insert_contents: { paragraph: string; base?: string | null }
   insert_reference: { paragraph: string; offset: number; target: string; show?: string | null; base?: string | null }

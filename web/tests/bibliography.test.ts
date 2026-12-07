@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STYLE_MODEL } from './style-model.fixture'
 import { ProtocolError, type Welcome } from '~/lib/protocol'
-import type { BibliographyEntry } from '~/lib/bibliography'
+import { findEntries, type BibliographyEntry } from '~/lib/bibliography'
 import { TextSession } from '~/lib/text-session'
 import { FakeServer } from './support/fake-server'
 
@@ -19,6 +19,19 @@ const VICTOR: BibliographyEntry = {
   title: 'Accelerating the Low Carbon Transition',
   text: '@misc{victor2019accelerating, …}',
 }
+
+const GODEL: BibliographyEntry = { ...VICTOR, id: 'e2', name: 'Gödel 1931', key: 'godel31', authors: ['Gödel'], year: '1931', title: 'Über formal unentscheidbare Sätze' }
+
+describe('finding entries for a citation', () => {
+  it('finds them by name, title, key, authors or year, every word, without case or accents', () => {
+    const all = [VICTOR, GODEL]
+    expect(findEntries(all, '')).toEqual(all)
+    expect(findEntries(all, 'godel').map((e) => e.id)).toEqual(['e2'])
+    expect(findEntries(all, 'SHARPE 2019').map((e) => e.id)).toEqual(['e1a2b'])
+    expect(findEntries(all, 'victor2019')).toEqual([VICTOR])
+    expect(findEntries(all, 'carbon 1931')).toEqual([])
+  })
+})
 
 const WELCOME: Welcome = {
   user: 'ann',
@@ -42,6 +55,7 @@ async function opened(
   add: (params: Record<string, unknown>) => unknown = () => ({ revision: 'main:3', entry: 'e9' }),
   entries = [VICTOR],
   rename: (params: Record<string, unknown>) => unknown = () => ({ revision: 'main:3' }),
+  cite: (params: Record<string, unknown>) => unknown = () => ({ revision: 'main:3' }),
 ) {
   const link = new FakeServer('composes', { welcome: WELCOME })
   link.handlers = {
@@ -59,6 +73,7 @@ async function opened(
     bibliography: () => ({ entries }),
     add_bibliography_entry: add,
     rename_bibliography_entry: rename,
+    insert_citation: cite,
   }
   const session = new TextSession(() => link, { retryDelays: [0] })
   await session.open()
@@ -122,5 +137,14 @@ describe('the bibliography in the session', () => {
     const { session } = await opened(undefined, [VICTOR], refuse)
     await expect(session.renameBibliographyEntry('e1a2b', 'Meadows 1999')).resolves.toBe(false)
     expect(session.state.notice?.text).toContain('Meadows 1999')
+  })
+
+  it('cites an entry at the caret by its id, and puts the caret after the citation', async () => {
+    const cite = vi.fn(() => ({ revision: 'main:3' }))
+    const { session } = await opened(undefined, [VICTOR], undefined, cite)
+    session.state.selection = { anchor: { paragraph: 'b1', offset: 0 }, focus: { paragraph: 'b1', offset: 0 } }
+    await expect(session.insertCitation(['e1a2b'], 'text')).resolves.toBe(true)
+    expect(cite).toHaveBeenCalledWith(expect.objectContaining({ paragraph: 'b1', offset: 0, entries: ['e1a2b'], mode: 'text', base: 'main:2' }))
+    expect(session.state.selection?.focus).toEqual({ paragraph: 'b1', offset: 1 })
   })
 })
