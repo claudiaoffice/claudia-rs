@@ -1,25 +1,16 @@
 <script setup lang="ts">
-import { pointer } from '~/lib/objects'
 import { cellAnchor, parseCellAnchor } from '~/lib/view-anchor'
 import { usePointed } from '~/lib/pointed'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { cellLabel, columnName, inputOf, showFormatted, VIEW_COLS, VIEW_ROWS } from '~/lib/cells'
 import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook } from '~/lib/cell-styles'
-import { cycleObject, objectName, spoken } from '~/lib/descriptions'
 import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf } from '~/lib/grid-a11y'
-import { imageDataUrl } from '~/lib/images'
-import { besideRect, CORNERS, HANDLES, turnCss, type Handle } from '~/lib/geometry'
-import { useObjectInteraction } from '~/lib/object-interaction'
-import { useObjectTurning } from '~/lib/object-turning'
+import { besideRect } from '~/lib/geometry'
+import SheetObjectLayer from './SheetObjectLayer.vue'
 import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, scrollToShowFromStart, useGridGeometry, type ViewBox } from '~/lib/grid-geometry'
 import { useCellSelectionDrag, type CellHit } from '~/lib/cell-selection'
 import { useLineResize } from '~/lib/line-resize'
-import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
-import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
-import { nearestLine, stepFor } from '~/lib/sheet-object-host'
-import { canTurn } from '~/lib/turning'
-import type { MenuItem } from './MenuBar.vue'
-import { containerView } from '~/lib/containers'
+import type { ContextMenuOf } from '~/lib/menus/assemble'
 import {
   DEFAULT_COL_WIDTH,
   DEFAULT_ROW_HEIGHT,
@@ -40,7 +31,7 @@ import { ROLE_SHAPE, roleAt, type Role } from '~/lib/follow'
 import { REFERENCE_COLORS, referencesIn } from '~/lib/pointing'
 import { viewTints } from '~/lib/replay-tint'
 import { bounds, parseTsv, toTsv, type Sel } from '~/lib/selection'
-import type { Session, SheetObject } from '~/lib/session'
+import type { Session } from '~/lib/session'
 import type { StyleHost } from '~/lib/style-host'
 
 /** The cell being edited (on which sheet), what is typed so far and where the caret stands in it. */
@@ -127,13 +118,14 @@ const lineResize = useLineResize({
 const { drag: resizeDrag, tag: dragTag, border: activeBorder } = lineResize
 onBeforeUnmount(lineResize.stop)
 /** Where the rows and columns are drawn, and which are in view (`lib/grid-geometry.ts`). */
-const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear, cellAtPoint, scrollToCell, centreOn } = useGridGeometry({
+const grid = useGridGeometry({
   rows: () => state.rowHeights[props.sheet],
   cols: () => state.colWidths[props.sheet],
   drag: () => lineResize.liveSizes.value,
   scroll: () => scroll.value,
   size: () => size.value,
 })
+const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear, cellAtPoint, scrollToCell, centreOn } = grid
 
 const editHere = computed(() => props.edit !== null && props.edit.sheet === props.sheet)
 
@@ -401,268 +393,15 @@ const replayClass = (id: string) => {
 }
 
 // ------------------------------------------------------------------------------ floating objects (images)
-/** The object selected on this sheet. Selecting it locks it, as in the other apps (D1223): a colleague who has it
- * locked keeps it, and the person is told; letting go shows the others my cells again. */
+/** The object selected on this sheet; the layer over the cells draws, moves, turns and menus the objects
+ * (`SheetObjectLayer.vue`), the grid passes it the keys and the right button. */
 const selectedObject = ref<string | null>(null)
-watch(selectedObject, async (id) => {
-  if (!(await props.session.lockObject(id, props.sheet)) && selectedObject.value === id) selectedObject.value = null
-})
-/** Another sheet shown, or the grid gone: the object of this one is let go of. */
-watch(() => props.sheet, () => (selectedObject.value = null))
-onBeforeUnmount(() => {
-  if (selectedObject.value !== null) void props.session.lockObject(null)
-})
-
-const objects = computed(() => props.session.sheetObjects(props.sheet))
-/** A selected object that somebody removed is no longer selected, nor locked. */
-watch(objects, (list, before) => {
-  const id = selectedObject.value
-  if (id !== null && before.some((o) => o.id === id) && !list.some((o) => o.id === id)) selectedObject.value = null
-})
-/** What colleagues have selected on this sheet (D1223), and the object each is on. */
-const others = computed(() =>
-  props.session.selectedByOthers(props.sheet).flatMap((other) => {
-    const object = props.session.sheetObject(other.id)
-    return object ? [{ other, object }] : []
-  }),
-)
-
-/** The frame an object is drawn in: the preview of the gesture under way, else its own (sheet pixels from the first cell,
- * without the headers or the scroll), and the angle it is drawn at. */
-function frameOf(o: SheetObject) {
-  return interaction.frameOf(o.id) ?? { x: lineStart(colTable.value, W, o.anchor.col), y: lineStart(rowTable.value, H, o.anchor.row), w: o.w, h: o.h }
-}
-/** The angle an object is drawn at: the turn being tried by the handle, else its own. */
-const turnOf = (o: SheetObject) => interaction.rotationOf(o.id) ?? o.rotation
-function objectStyle(o: SheetObject) {
-  const f = frameOf(o)
-  return { left: `${HW + f.x - scroll.value.left}px`, top: `${HH + f.y - scroll.value.top}px`, width: `${f.w}px`, height: `${f.h}px`, ...turnCss(turnOf(o)) }
-}
-/** A colleague's selection of an object: the object's box, with her name inside its top edge where above it would be
- * under the column letters (UX-86). */
-function otherStyle(o: SheetObject) {
-  const inside = nameTagInside(frameOf(o).y - scroll.value.top)
-  return inside === null ? objectStyle(o) : { ...objectStyle(o), '--tag-top': `${inside}px` }
-}
-/** What a screen reader says for an object on the sheet: its kind and description, or that it is decoration. */
-/** What a screen reader reads an object by: its own name, its description as its description (UX-126). */
-const read = (o: SheetObject) => spoken(o, props.session.nameOf(o.id) ?? o.name, objectName(o))
-const nameOf = (o: SheetObject) => read(o).name
-/** Step the selection through the floating objects from the keyboard (Ctrl+Alt+PageDown / PageUp), keeping it in view. */
-function stepObject(step: 1 | -1) {
-  const id = cycleObject(objects.value.map((o) => o.id).reverse(), selectedObject.value, step) // front first (D1740)
-  selectedObject.value = id
-  if (id !== null) void nextTick(() => viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
-}
-/** Select an object and bring it into view, as much of it as the grid has room for, its top left corner first. */
-function showObject(id: string) {
-  const o = props.session.sheetObject(id)
-  if (o) {
-    const { x, y, w, h } = frameOf(o)
-    revealBox(x, y, w, h)
-  }
-  selectedObject.value = id
-}
-/** What a container shows (D560), and the one whose text is being written, which has an editor of its own. */
-const faceOf = (o: SheetObject) => containerView(state, o, imageDataUrl)
-const containerEditing = ref<string | null>(null)
-function beginContainerEdit(o: SheetObject | undefined) {
-  if (!o || o.kind !== 'container' || containerEditing.value) return
-  if (state.me.role === 'viewer') return props.session.tellLookOnly()
-  selectedObject.value = o.id
-  containerEditing.value = o.id
-}
-async function commitContainer(o: SheetObject, text: string) {
-  containerEditing.value = null
-  viewport.value?.focus()
-  const definition = pointer(o, 'container')
-  if (definition) await props.session.setContainerSource(definition, text)
-}
-function cancelContainer() {
-  containerEditing.value = null
-  viewport.value?.focus()
-}
-function pictureSrc(o: SheetObject): string | null {
-  const image = pointer(o, 'image')
-  const asset = image ? state.images[image] : null
-  return asset ? imageDataUrl(asset) : null
-}
-
-// ------------------------------------------------------------------------------ the pointer: select, drag, size, turn (D1221)
-/** A pointer position as a point of the sheet: pixels from the first cell, without the headers or the scroll. */
-function toSheet(event: { clientX: number; clientY: number }) {
-  const box = viewport.value?.querySelector('.stage')?.getBoundingClientRect()
-  return { x: event.clientX - (box?.left ?? 0) - HW + scroll.value.left, y: event.clientY - (box?.top ?? 0) - HH + scroll.value.top }
-}
-/** The cell an object's top-left corner at (x, y) belongs to: the nearest one. */
-const cornerCell = (px: number, py: number) => ({ row: nearestLine(rowTable.value, H, py, VIEW_ROWS), col: nearestLine(colTable.value, W, px, VIEW_COLS) })
-const readonlyHere = () => state.me.role === 'viewer'
-/** A picture keeps its own proportions; the server refuses another size (`claudia_core.ObjectModel._check_size`). */
-function aspectOf(o: SheetObject): number | null {
-  const image = pointer(o, 'image')
-  const asset = image ? state.images[image] : null
-  return asset ? asset.width / asset.height : null
-}
-
-/** What a press and a drag do is `lib/object-interaction.ts`'s, the same in all three apps; this is what computes tells it
- * about its sheet. A move is a new anchor cell, a resize is a size (and the cell, when a top or left handle was used). */
-const interaction = useObjectInteraction({
-  get bounds() {
-    return { w: lineStart(colTable.value, W, VIEW_COLS), h: lineStart(rowTable.value, H, VIEW_ROWS) }
-  },
-  scale: 1,
-  get readonly() {
-    return readonlyHere()
-  },
-  tellLookOnly: () => props.session.tellLookOnly(), // a viewer's drag (UX-69)
-  toUnits: toSheet,
-  subject(id) {
-    const o = props.session.sheetObject(id)
-    return o ? { id, frame: frameOf(o), rotation: o.rotation, aspect: aspectOf(o), grid: null } : null
-  },
-  async commit(change) {
-    const o = props.session.sheetObject(change.id)
-    if (!o) return
-    const start = { x: lineStart(colTable.value, W, o.anchor.col), y: lineStart(rowTable.value, H, o.anchor.row), w: o.w, h: o.h }
-    const step = stepFor(change, { start, anchor: { row: o.anchor.row, col: o.anchor.col }, cellAt: cornerCell })
-    if (!step) return
-    if (step.kind === 'move') return props.session.moveObject(o.id, step.row, step.col)
-    if (step.kind === 'resize') return props.session.resizeObject(o.id, { row: step.row, col: step.col, w: step.w, h: step.h })
-    return props.session.rotateObject(o.id, step.rotation)
-  },
-})
-const { rotatePreview } = interaction
-const selected = computed(() => (props.session.sheetObject(selectedObject.value) ?? null))
-const selectedBox = computed(() => (selected.value ? frameOf(selected.value) : null))
-const selectedTurn = computed(() => (selected.value ? turnOf(selected.value) : 0))
-/** Does object `id` turn at all (a chart does not)? */
-function turnsHere(id: string): boolean {
-  const o = props.session.sheetObject(id)
-  return !!o && canTurn(o.kind)
-}
-/** May the turn handle of object `id` be used now? */
-const handleTurns = (id: string) => turnsHere(id) && !readonlyHere() && !containerEditing.value
-const turnable = computed(() => !!selected.value && handleTurns(selected.value.id))
-const handles = computed<Handle[]>(() => (!selected.value || readonlyHere() || containerEditing.value ? [] : aspectOf(selected.value) !== null ? CORNERS : HANDLES))
-/** The turn handle would be under the column letters at the top: it goes below the object instead. */
-const handleBelow = computed(() => !!selectedBox.value && HH + selectedBox.value.y - scroll.value.top < HH + 44)
-const mineStyle = computed(() => {
-  const f = selectedBox.value
-  return f ? { left: `${HW + f.x - scroll.value.left}px`, top: `${HH + f.y - scroll.value.top}px`, width: `${f.w}px`, height: `${f.h}px`, ...turnCss(selectedTurn.value) } : {}
-})
-
-/** The press is the object's: it is selected, nothing below it (a cell, a header) gets it, and dragging moves it. `mousedown`
- * is stopped as well, since the grid's own cell selection listens to that one. */
-function onObjectDown(event: PointerEvent, o: SheetObject) {
-  if (event.button !== 0) return // another button only selects (its menu is the grid's `onHeaderContext`)
-  event.stopPropagation()
-  if (props.edit) emit('commit', 'down')
-  viewport.value?.focus({ preventScroll: true }) // so Delete and Esc reach `onKey` even if the focus was elsewhere
-  selectedObject.value = o.id
-  if (containerEditing.value === o.id) return // (a viewer's drag goes on: it is told, and changes nothing)
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  interaction.begin(o.id, 'move', event)
-}
-function onHandleDown(event: PointerEvent, handle: Handle) {
-  const o = selected.value
-  if (!o || event.button !== 0) return
-  event.stopPropagation()
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  interaction.begin(o.id, handle, event)
-}
-function onPointerMove(event: PointerEvent) {
-  interaction.move(event)
-}
-/** The release: one change is sent, and what was tried stays on screen until the answer is in. */
-async function onPointerUp() {
-  turning.sayReleased(await interaction.release())
-}
-
-/** Turning the selected object: its handle, Format ▸ Rotate and Rotate By… (`lib/object-turning.ts`, the same in all
- * three apps). Rotate By…'s angles are previews on the sheet until Done. */
-const turning = useObjectTurning(
-  {
-    t,
-    angleOf: (id) => props.session.sheetObject(id)?.rotation ?? null,
-    turns: turnsHere,
-    turnable: handleTurns,
-    get readonly() {
-      return readonlyHere()
-    },
-    tellLookOnly: () => props.session.tellLookOnly(),
-    turn: (id, rotation) => props.session.rotateObject(id, rotation),
-    select: (id) => (selectedObject.value = id),
-    rectOf: (id) => viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect() ?? null,
-    focus: () => viewport.value?.focus({ preventScroll: true }),
-  },
-  interaction,
-)
-const { rotating, said: turnSaid } = turning
-const onTurnDown = (event: PointerEvent) => selected.value && turning.handleDown(event, selected.value.id)
-const onTurnKey = (event: KeyboardEvent) => selected.value && turning.handleKey(event, selected.value.id)
-/** Format ▸ Rotate ▸ Rotate Right 90° / Rotate Left 90° (D1024, D1232): a quarter turn of the selected object. */
-const quarter = (direction: 1 | -1, id: string | null = selectedObject.value) => turning.quarter(direction, id)
-const openRotateBy = (id: string | null = selectedObject.value, at?: { x: number; y: number }) => turning.openRotateBy(id, at)
-
-// ------------------------------------------------------------------------------ the object menu and its clipboard (D1225, D1229)
-/** A right press on an object, or the menu key with one selected: the object is selected and its own menu opens, where
- * the cell menu (or the browser's) would have. Called from `onHeaderContext`, which sees the event first. */
-const objectMenu = ref<{ x: number; y: number; id: string } | null>(null)
+const objectLayer = ref<InstanceType<typeof SheetObjectLayer> | null>(null)
+/** Where the layer's popovers go: in the grid, outside its stage, so that a press in them selects no cells. */
+const popovers = ref<HTMLElement | null>(null)
 /** Whether the menu key asked for a menu: Firefox says it at the corner of the window, Chromium in the middle of the grid
  * with no button. */
 const byKey = (event: MouseEvent) => event.button === -1 || (event.clientX === 0 && event.clientY === 0)
-function openObjectMenu(event: MouseEvent, id: string) {
-  event.preventDefault()
-  event.stopPropagation()
-  if (props.edit) emit('commit', 'down')
-  selectedObject.value = id
-  const keyboard = byKey(event)
-  const rect = viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect()
-  objectMenu.value = { id, x: keyboard && rect ? rect.left + 24 : event.clientX, y: keyboard && rect ? rect.top + 12 : event.clientY }
-}
-/** The object's menu (D1225) by the definition, run on the object pressed and at the point pressed; a chart on the sheet
- * adds its own (Chart…, D1876, and Move to Slide, D1475). */
-const objectItems = computed<MenuItem[]>(() => {
-  const at = objectMenu.value
-  const o = at ? props.session.sheetObject(at.id) : null
-  if (!at || !o) return []
-  const items = props.menuOf('object', {
-    'format.describe': { run: () => emit('describe') },
-    'edit.edit-text': { run: () => beginContainerEdit(o) },
-    'format.apply-style': { run: () => openStyleMenu({ x: at.x, y: at.y }) },
-    'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
-    'edit.delete': { run: () => void removeSelected() },
-    // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the grid does
-    'edit.cut': { run: () => void clip.cut(), notNow: () => pictureOnly(o.kind) },
-    'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
-  })
-  if (o.kind !== 'chart') return items
-  const chart = props.menuOf('chart', {
-    'edit.change-chart': { run: () => emit('change-chart', o.id) },
-    'edit.move-to-slide': { run: () => emit('move-to-slide', o.id) },
-  })
-  return joinedMenus(items, chart)
-})
-function pictureOnly(kind: string): string | null {
-  return kind === 'image' ? null : t('Only a picture can be cut or copied.')
-}
-async function removeSelected() {
-  const id = selectedObject.value
-  selectedObject.value = null
-  if (id) await props.session.removeObject(id)
-}
-
-/** Cut, Copy and Paste of a picture (D1229): one module for the three apps; a paste goes to the cell selected. */
-const clip = useObjectClipboard({
-  selected: () => (selected.value ? { id: selected.value.id, body: selected.value, asset: selected.value.ref ? state.images[selected.value.ref] : undefined } : null),
-  readonly: readonlyHere,
-  remove: (id) => props.session.removeObject(id),
-  add: async (c) => {
-    const at = bounds(props.sel)
-    const id = await props.session.addImage(clippedImport(c), { row: at.r0, col: at.c0, w: c.w, h: c.h })
-    if (id) selectedObject.value = id
-  },
-})
 
 /** Grid lines for the rows and columns currently in view, at their own (possibly resized) positions — a plain
  * repeating background, as it was before D135, can only draw lines evenly spaced apart. */
@@ -857,8 +596,8 @@ function onHeaderContext(event: MouseEvent) {
   if (event.shiftKey && event.clientX !== 0) return // Shift + right button: the browser's own menu, as in TextEditor.vue
   // An object is above the cells: a right press on it is its own, and never reaches the cell menu (D1222).
   const hitObject = (event.target as HTMLElement).closest<HTMLElement>('[data-object]')
-  if (hitObject && viewport.value?.contains(hitObject)) return openObjectMenu(event, hitObject.dataset.object!)
-  if (selectedObject.value && byKey(event)) return openObjectMenu(event, selectedObject.value)
+  if (hitObject && viewport.value?.contains(hitObject)) return objectLayer.value?.openMenu(event, hitObject.dataset.object!, byKey(event))
+  if (selectedObject.value && byKey(event)) return objectLayer.value?.openMenu(event, selectedObject.value, true)
   const hit = cellAt(event)
   if (hit && !hit.rowHead && !hit.colHead) {
     // A cell (E6.21–E6.23, mock computes-random-alternatives-follow-menus): outcomes, follow, resample, the clipboard.
@@ -887,30 +626,11 @@ function onHeaderContext(event: MouseEvent) {
 const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
 
 function onKey(event: KeyboardEvent) {
-  if (props.edit || containerEditing.value) return
+  if (props.edit) return
   if ((event.target as HTMLElement).closest('[role=dialog]')) return // a popover in the grid (Rotate by…) has its own keys: Enter there submits
-  if ((event.key === 'Enter' || event.key === 'F2') && selectedObject.value && props.session.sheetObject(selectedObject.value)?.kind === 'container') {
-    event.preventDefault()
-    return beginContainerEdit(props.session.sheetObject(selectedObject.value))
-  }
+  if (objectLayer.value?.onKey(event)) return // the selected object's keys come first
   const mod = event.ctrlKey || event.metaKey
   const arrow = ARROWS[event.key]
-  if (event.key === 'Escape' && turning.cancel()) {
-    event.preventDefault() // what was being tried is dropped; the object is as it was
-    return
-  }
-  if (arrow && selected.value && !mod) {
-    // the object is what the keys move: one cell, five with Shift (the anchor is a cell)
-    event.preventDefault()
-    if (!readonlyHere()) {
-      const o = selected.value
-      const step = event.shiftKey ? 5 : 1
-      const row = Math.max(0, Math.min(VIEW_ROWS - 1, o.anchor.row + arrow[0] * step))
-      const col = Math.max(0, Math.min(VIEW_COLS - 1, o.anchor.col + arrow[1] * step))
-      if (row !== o.anchor.row || col !== o.anchor.col) void props.session.moveObject(o.id, row, col)
-    }
-    return
-  }
   if (arrow) {
     event.preventDefault()
     emit('move', arrow[0], arrow[1], event.shiftKey, mod)
@@ -931,13 +651,9 @@ function onKey(event: KeyboardEvent) {
   } else if (event.key === 'Home') {
     event.preventDefault()
     emit('move', 0, -VIEW_COLS, event.shiftKey, false)
-  } else if (event.key === 'Escape' && selectedObject.value) {
-    event.preventDefault()
-    selectedObject.value = null
   } else if (event.key === 'Delete' || event.key === 'Backspace') {
     event.preventDefault()
-    if (selectedObject.value) void removeSelected()
-    else emit('clear')
+    emit('clear')
   } else if (mod && event.key.toLowerCase() === 'a') {
     event.preventDefault()
     emit('selectAll')
@@ -1071,14 +787,14 @@ defineExpose({
   centre,
   focus: () => viewport.value?.focus(),
   selectObject: (id: string) => (selectedObject.value = id),
-  showObject,
-  openRotateBy,
-  quarter,
+  showObject: (id: string) => objectLayer.value?.showObject(id),
+  openRotateBy: (id?: string | null, at?: { x: number; y: number }) => objectLayer.value?.openRotateBy(id, at),
+  quarter: (direction: 1 | -1, id?: string | null) => objectLayer.value?.quarter(direction, id),
   /** Paste a picture that was cut or copied (false: there is none, the cells are pasted instead). */
-  paste: () => clip.paste(),
+  paste: async () => (await objectLayer.value?.paste()) ?? false,
   /** Edit Text: write in the object selected, where it holds words (a container). */
-  editText: () => beginContainerEdit(props.session.sheetObject(selectedObject.value)),
-  stepObject,
+  editText: () => objectLayer.value?.editText(),
+  stepObject: (step: 1 | -1) => objectLayer.value?.stepObject(step),
   openStyleMenu,
   /** What the Format menu ticks and disables itself by. */
   selectedObject: () => selectedObject.value,
@@ -1100,9 +816,6 @@ defineExpose({
     @scroll.passive="onScroll"
     @mousedown="onDown"
     @mousemove.passive="onHeaderHover"
-    @pointermove="onPointerMove"
-    @pointerup="onPointerUp"
-    @pointercancel="interaction.cancel()"
     @dblclick="onDouble"
     @contextmenu.capture="onHeaderContext"
     @keydown="onKey"
@@ -1202,46 +915,26 @@ defineExpose({
         <div class="active" :class="{ picking: edit && pointing }" :style="activeStyle" />
         <div v-for="r in referenced" :key="r.key" class="reference" :style="{ ...r.style, '--color': r.color }" />
 
-        <div
-          v-for="o in objects"
-          :key="o.id"
-          class="object"
-          :class="[{ selected: o.id === selectedObject }, replayClass(o.id)]"
-          :data-object="o.id"
-          :data-thing="o.id"
-          :style="objectStyle(o)"
-          :role="o.decorative ? 'presentation' : 'img'"
-          :aria-label="o.decorative ? undefined : nameOf(o)"
-          :aria-describedby="read(o).description ? `described-${o.id}` : undefined"
-          :aria-hidden="o.decorative ? 'true' : undefined"
-          @pointerdown="onObjectDown($event, o)"
-          @mousedown.stop
-          @dblclick.stop="beginContainerEdit(o)"
-        >
-          <span v-if="read(o).description" :id="`described-${o.id}`" class="sr-only">{{ read(o).description }}</span>
-          <template v-if="o.kind === 'container' && faceOf(o)">
-            <ContainerEditor
-              v-if="containerEditing === o.id"
-              :text="faceOf(o)!.definition.source"
-              :label="faceOf(o)!.label"
-              :turn="turnOf(o)"
-              @commit="commitContainer(o, $event)"
-              @cancel="cancelContainer"
-            />
-            <ContainerFace v-else :src="faceOf(o)!.src" :status="faceOf(o)!.status" :label="faceOf(o)!.label" />
-          </template>
-          <ChartView v-else-if="o.kind === 'chart' && o.ref" :session="session" :chart-id="o.ref" :width="o.w" :height="o.h" />
-          <img v-else-if="pictureSrc(o)" :src="pictureSrc(o)!" :alt="''" draggable="false" >
-        </div>
-
-        <!-- what colleagues have selected: their colour and name (D1223) -->
-        <OtherOnObject v-for="{ other, object } in others" :key="`${other.user}:${other.id}`" :other="other" :color="colorOf(state, other.user)" :style="otherStyle(object)" />
-
-        <!-- my selection: the handles, drawn once for the three apps (the outline is the object's own) -->
-        <!-- the handles are the object's: their mousedown, which follows the pointerdown, is no cell selection either -->
-        <div v-if="selected && selectedBox" class="mine" data-testid="object-frame" :style="mineStyle" @mousedown.stop>
-          <ObjectFrame :handles="handles" :turnable="turnable" :turn="selectedTurn" :turning="interaction.turningNow(selected.id)" :below="handleBelow" @handle="onHandleDown" @turn-down="onTurnDown" @turn-key="onTurnKey" />
-        </div>
+        <SheetObjectLayer
+          ref="objectLayer"
+          v-model:selected="selectedObject"
+          :session="session"
+          :sheet="sheet"
+          :sel="sel"
+          :editing="edit !== null"
+          :grid="grid"
+          :scroll="scroll"
+          :tint-of="replayClass"
+          :menu-of="menuOf"
+          :popovers="popovers"
+          @commit="emit('commit', 'down')"
+          @focus="viewport?.focus({ preventScroll: true })"
+          @reveal="(b) => revealBox(b.x, b.y, b.w, b.h)"
+          @describe="emit('describe')"
+          @style-menu="openStyleMenu"
+          @change-chart="(id) => emit('change-chart', id)"
+          @move-to-slide="(id) => emit('move-to-slide', id)"
+        />
 
         <div v-for="b in replayBoxes" :key="b.id" class="replay-box" :class="b.tint" :style="b.style" data-testid="replay-tint" />
         <div v-for="o in outlines" :key="o.id" class="outline" :class="{ locked: o.locked, ai: o.ai, 'tag-inside': o.tagInside }" :style="o.style">
@@ -1273,10 +966,8 @@ defineExpose({
         <div class="corner" aria-hidden="true" />
       </div>
     </div>
-    <!-- a grid holds rows only (ARIA): the announcement of a turn lives outside it -->
-    <Teleport to="body"><p class="sr" role="status" aria-live="polite">{{ turnSaid }}</p></Teleport>
-    <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="turning.previewRotateBy" @done="turning.doneRotateBy" @cancel="turning.cancelRotateBy" />
-    <ContextMenu v-if="objectMenu" :x="objectMenu.x" :y="objectMenu.y" :items="objectItems" :label="t('Object menu')" @close="objectMenu = null" />
+    <!-- the object layer's popovers (Rotate By…, the object menu) -->
+    <div ref="popovers" class="popovers" />
     <StyleMenu v-if="styleMenu" :host="styleMenu.cells && cellHost ? cellHost : styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="styleMenu = null" @styles="((styleMenu = null), emit('styles'))" />
   </div>
 </template>
@@ -1575,35 +1266,8 @@ defineExpose({
   background: color-mix(in srgb, var(--color) 8%, transparent);
   pointer-events: none;
 }
-.mine {
-  position: absolute;
-  pointer-events: none;
-  z-index: 3;
-}
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-.object {
-  position: absolute;
-  overflow: hidden;
-  cursor: grab;
-  touch-action: none;
-  outline: 2px solid transparent;
-}
-.object.selected {
-  outline-color: var(--app);
-}
-.object img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  user-select: none;
+.popovers {
+  display: contents;
 }
 .outline {
   position: absolute;

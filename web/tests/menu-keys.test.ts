@@ -110,7 +110,7 @@ describe('every menu of the web app that is not the menu bar', () => {
   })
 
   it('no caller looks for the first button of a menu by hand any more', () => {
-    for (const name of ['SheetGrid', 'SlideCanvas']) expect(read(name)).not.toContain("[role=menu] button")
+    for (const name of ['SheetGrid', 'SheetObjectLayer', 'SlideCanvas']) expect(read(name)).not.toContain("[role=menu] button")
   })
 
   it('a popover gives the focus back to what had it before', () => {
