@@ -178,7 +178,7 @@ function fontSizePx(value: string, base: number): number | null {
   if (v in FONT_KEYWORDS) return FONT_KEYWORDS[v]!
   if (v === 'larger') return base * 1.2
   if (v === 'smaller') return base / 1.2
-  const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|pt|pc|mm|cm|in|em|ex|rem|%)?$/.exec(v)
+  const m = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(px|pt|pc|mm|cm|in|em|ex|rem|%)?$/.exec(v) // one reading of each digit (SEC-43)
   if (!m) return null
   const per: Record<string, number> = { px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, em: base, rem: 16, ex: base / 2, '%': base / 100 }
   return Number(m[1]) * per[m[2] ?? 'px']!

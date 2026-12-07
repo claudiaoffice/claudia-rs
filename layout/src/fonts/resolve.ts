@@ -62,13 +62,27 @@ const CLOSENESS_OF: Record<Resolution['how'], Closeness> = { exact: 'same', subs
 
 /** The family names of a CSS `font-family` value, unquoted, in order. */
 export function parseFamilies(value: string): string[] {
+  // split by hand at the commas outside quotes: one global pattern with white space on both sides of a name was
+  // quadratic on a long run of white space (SEC-43)
   const out: string[] = []
-  const re = /\s*(?:"([^"]*)"|'([^']*)'|([^,]+))\s*(?:,|$)/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(value)) !== null && m[0] !== '') {
-    const name = (m[1] ?? m[2] ?? m[3] ?? '').trim().replace(/\s+/g, ' ')
+  const take = (piece: string) => {
+    const quoted = /^"([^"]*)"$/.exec(piece) ?? /^'([^']*)'$/.exec(piece)
+    const name = (quoted ? quoted[1]! : piece).trim().replace(/\s+/g, ' ')
     if (name) out.push(name)
   }
+  let quote = ''
+  let start = 0
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i]!
+    if (quote) {
+      if (c === quote) quote = ''
+    } else if ((c === '"' || c === "'") && value.slice(start, i).trim() === '') quote = c
+    else if (c === ',') {
+      take(value.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+  take(value.slice(start).trim())
   return out
 }
 
