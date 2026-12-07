@@ -6,6 +6,7 @@
 // says first what it deletes (`RemoveCollectionDialog.vue`, D1805). Getting open fonts from font sources has its switch
 // and the space got fonts take, with their limit (board fonts-11, panel E; D1803). The page has no Apply: each change
 // is its own confirmed step, and the server answers with the whole page again.
+import { vMenuKeys } from '~/lib/menu-keys'
 import { computed, onMounted, ref } from 'vue'
 import { adminApi, AdminApiError } from '~/lib/admin-api'
 import {
@@ -205,7 +206,7 @@ function menuKey(event: KeyboardEvent) {
           <h3>{{ c.name }}</h3>
           <div v-if="c.editable" class="menu-holder">
             <button type="button" class="more" :aria-label="t('More for {name}', { name: c.name })" aria-haspopup="menu" :aria-expanded="menuFor === c.id" @click="toggleMenu(c.id)">⋯</button>
-            <ul v-if="menuFor === c.id" class="menu" role="menu">
+            <ul v-if="menuFor === c.id" v-menu-keys class="menu" role="menu">
               <li role="none"><button type="button" role="menuitem" @click="((menuFor = null), (renaming = c))">{{ t('Rename…') }}</button></li>
               <li role="none"><button type="button" role="menuitem" class="danger" @click="askRemoval(c)">{{ t('Remove collection…') }}</button></li>
             </ul>

@@ -992,9 +992,7 @@ async function onKey(event: KeyboardEvent) {
     const at = middleOf(o.id)
     if (!at) return
     if (hereAt(at.x, at.y).length > 1) return openObjectsHere(at.x, at.y, o.id)
-    contextMenu.value = { x: at.x, y: at.y, id: o.id }
-    await nextTick()
-    area.value?.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus() // (so that the keyboard goes on in the menu)
+    contextMenu.value = { x: at.x, y: at.y, id: o.id } // (its first entry takes the focus: v-menu-keys)
     return
   }
   if (event.key === 'Enter' || event.key === 'F2') {

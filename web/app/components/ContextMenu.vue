@@ -3,6 +3,7 @@
 // shape `MenuBar.vue` already uses (so a caller builds its items once and either bar can show them), just offered
 // through `Popover` instead of a fixed dropdown. App-agnostic — knows nothing about slides, cells or paragraphs —
 // so composes and computes can reuse it for their own objects the same way `SlideCanvas.vue` does for creates'.
+import { vMenuKeys } from '~/lib/menu-keys'
 import { ref } from 'vue'
 import type { MenuItem } from './MenuBar.vue'
 import { useI18n } from '~/lib/i18n'
@@ -30,7 +31,7 @@ function choose(item: MenuItem, index?: number) {
 
 <template>
   <Popover :x="x" :y="y" :width="width ?? 200" :label="label ?? t('Object menu')" @close="emit('close')">
-    <ul class="menu" role="menu" :aria-label="label ?? t('Object menu')">
+    <ul v-menu-keys class="menu" role="menu" :aria-label="label ?? t('Object menu')">
       <template v-for="(item, i) in items" :key="i">
         <li v-if="item.separator" class="sep" role="separator" />
         <li v-else role="none" :title="item.why">
@@ -47,7 +48,7 @@ function choose(item: MenuItem, index?: number) {
             <span><span class="tick" aria-hidden="true">{{ item.checked ? '✓' : '' }}</span>{{ item.label }}<span v-if="item.items" aria-hidden="true"> ▸</span></span>
             <kbd v-if="hintOf(item.id) ?? item.hint">{{ hintOf(item.id) ?? item.hint }}</kbd>
           </button>
-          <ul v-if="item.items && open === i" class="sub" role="menu" :aria-label="item.label">
+          <ul v-if="item.items && open === i" v-menu-keys class="sub" role="menu" :aria-label="item.label">
             <template v-for="(sub, j) in item.items" :key="j">
               <li v-if="sub.separator" class="sep" role="separator" />
               <li v-else role="none">

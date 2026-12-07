@@ -675,7 +675,6 @@ function openObjectMenu(event: MouseEvent, id: string) {
   const keyboard = byKey(event)
   const rect = viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect()
   objectMenu.value = { id, x: keyboard && rect ? rect.left + 24 : event.clientX, y: keyboard && rect ? rect.top + 12 : event.clientY }
-  if (keyboard) void nextTick(() => document.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus()) // (so that the keyboard goes on in the menu, as on a slide)
 }
 /** The object's menu (D1225) by the definition, run on the object pressed and at the point pressed; a chart on the sheet
  * adds its own (Chart…, D1876, and Move to Slide, D1475). */

@@ -4,6 +4,7 @@
 // into a card; pinned to places in the text, shared into it as a copy (D2124). Only she sees any of it: every request
 // is answered to her window alone (D2122), and none of it is in the history or the chat. What needs the document (the
 // words selected, going to a place, sharing) is the app's `host`; without one those buttons say they are not here yet.
+import { vMenuKeys } from '~/lib/menu-keys'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
 import { downloadBase64 } from '~/lib/download'
@@ -409,7 +410,7 @@ defineExpose({ focusJot, pin, front: () => panels.front('scrapbook') })
     </header>
 
     <Popover v-if="menu" :x="menu.x" :y="menu.y" :width="230" :label="t('More')" :anchor="menuButton" @close="menu = null">
-      <div class="menu" role="menu">
+      <div v-menu-keys class="menu" role="menu">
         <button type="button" role="menuitem" @click="newFolder">{{ t('New folder…') }}</button>
         <button type="button" role="menuitem" @click="addPictureFromMenu">{{ t('Add picture…') }}</button>
         <div class="sep" />
@@ -417,7 +418,7 @@ defineExpose({ focusJot, pin, front: () => panels.front('scrapbook') })
       </div>
     </Popover>
     <Popover v-if="folderMenu" :x="folderMenu.x" :y="folderMenu.y" :width="180" :label="t('Folder')" @close="folderMenu = null">
-      <div class="menu" role="menu">
+      <div v-menu-keys class="menu" role="menu">
         <button type="button" role="menuitem" @click="((naming = { id: folderMenu.id, name: book.folders.find((f) => f.id === folderMenu?.id)?.name ?? '' }), (folderMenu = null))">{{ t('Rename…') }}</button>
         <button type="button" role="menuitem" @click="removeFolder(folderMenu.id)">{{ t('Remove folder') }}</button>
       </div>
