@@ -12,6 +12,7 @@ import { besideRect, centredScroll, CORNERS, HANDLES, turnCss, type Handle } fro
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { useObjectTurning } from '~/lib/object-turning'
 import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, useGridGeometry } from '~/lib/grid-geometry'
+import { useLineResize } from '~/lib/line-resize'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
 import { nearestLine, stepFor } from '~/lib/sheet-object-host'
@@ -21,13 +22,8 @@ import { containerView } from '~/lib/containers'
 import {
   DEFAULT_COL_WIDTH,
   DEFAULT_ROW_HEIGHT,
-  formatPercent,
   indexAt,
-  lineRange,
   lineStart,
-  percentChange,
-  proportionalResize,
-  SIZE_LIMITS,
   type Axis,
 } from '~/lib/line-sizes'
 import { NO_MARKS, type SearchMarks } from '~/lib/sheet-search-host'
@@ -109,7 +105,6 @@ const W = DEFAULT_COL_WIDTH // a column's width when it has no size of its own
 const H = DEFAULT_ROW_HEIGHT // a row's height when it has no size of its own
 const HW = ROW_HEADER_WIDTH
 const HH = COL_HEADER_HEIGHT
-const BORDER = 4 // px on either side of a header's line between two lines that still counts as "on" it, for dragging
 
 const viewport = ref<HTMLElement | null>(null)
 usePointed(props.session.state, viewport, (id) => `[data-object="${CSS.escape(id)}"]`)
@@ -122,18 +117,20 @@ const state = props.session.state
 const { t } = useI18n()
 
 // ------------------------------------------------------------------------------ row heights and column widths
-/** The live sizes of the lines a border drag is changing (`resizeDrag`, below), proportionally when several are. */
-const dragPairs = computed<[number, number][]>(() => {
-  const d = resizeDrag.value
-  if (!d) return []
-  const committed = (i: number) => (d.axis === 'col' ? props.session.colWidth(props.sheet, i) : props.session.rowHeight(props.sheet, i))
-  return proportionalResize(d.lines, committed, d.first, d.to, SIZE_LIMITS[d.axis])
+/** Dragging a border in the headers resizes its row or column, or the whole lines selected (`lib/line-resize.ts`, D135). */
+const lineResize = useLineResize({
+  sel: () => props.sel,
+  sizeOf: (axis, line) => (axis === 'col' ? props.session.colWidth(props.sheet, line) : props.session.rowHeight(props.sheet, line)),
+  resize: (axis, sizes) => props.session.resizeLines(props.sheet, axis, sizes),
+  borderAt: (axis, line) => borderAt(axis, line),
 })
+const { drag: resizeDrag, tag: dragTag, border: activeBorder } = lineResize
+onBeforeUnmount(lineResize.stop)
 /** Where the rows and columns are drawn, and which are in view (`lib/grid-geometry.ts`). */
-const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y } = useGridGeometry({
+const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear } = useGridGeometry({
   rows: () => state.rowHeights[props.sheet],
   cols: () => state.colWidths[props.sheet],
-  drag: () => (resizeDrag.value ? { axis: resizeDrag.value.axis, sizes: dragPairs.value } : null),
+  drag: () => lineResize.liveSizes.value,
   scroll: () => scroll.value,
   size: () => size.value,
 })
@@ -813,37 +810,18 @@ function cellAt(event: MouseEvent): { row: number; col: number; rowHead: boolean
   return { row, col, rowHead: px < HW, colHead: py < HH }
 }
 
-/** The column whose right border is within `BORDER` px of screen position `px` in the header strip, if any. */
-function colBorderNear(px: number): number | null {
-  const near = indexAt(colTable.value, W, px - HW + scroll.value.left, VIEW_COLS)
-  for (const c of [near - 1, near]) {
-    if (c < 0 || c >= VIEW_COLS) continue
-    if (Math.abs(px - (x(c) + colWidthAt(c))) <= BORDER) return c
-  }
-  return null
-}
-/** Same as `colBorderNear`, for a row's bottom border in the row-number strip. */
-function rowBorderNear(py: number): number | null {
-  const near = indexAt(rowTable.value, H, py - HH + scroll.value.top, VIEW_ROWS)
-  for (const r of [near - 1, near]) {
-    if (r < 0 || r >= VIEW_ROWS) continue
-    if (Math.abs(py - (y(r) + rowHeightAt(r))) <= BORDER) return r
-  }
-  return null
-}
-
 function onDown(event: MouseEvent) {
   if ((event.target as HTMLElement).closest('.editor')) return
   if (event.button !== 0) return
   const p = stagePoint(event)
   if (p) {
     if (p.py < HH && p.px >= HW) {
-      const c = colBorderNear(p.px)
-      if (c !== null) return startResizeDrag('col', c, event)
+      const c = borderNear('col', p.px)
+      if (c !== null) return lineResize.start('col', c, event)
     }
     if (p.px < HW && p.py >= HH) {
-      const r = rowBorderNear(p.py)
-      if (r !== null) return startResizeDrag('row', r, event)
+      const r = borderNear('row', p.py)
+      if (r !== null) return lineResize.start('row', r, event)
     }
   }
   const hit = cellAt(event)
@@ -890,89 +868,17 @@ function onDouble(event: MouseEvent) {
 }
 
 // ------------------------------------------------------------------------------ resizing rows and columns (D135)
-// The rule agreed over the mockups (round 2): dragging the border that follows the top-most/left-most line of a
-// multi-line selection scales every other selected line by the same percentage; any other border — including that
-// same border with only one line selected — resizes just the one line it belongs to. `first`/`lines` below already
-// encode which of those this drag is.
-interface ResizeDrag {
-  axis: Axis
-  first: number
-  lines: number[]
-  startSize: number
-  startClient: number
-  to: number
-}
-const resizeDrag = ref<ResizeDrag | null>(null)
-
-// The cells in view, for following a computation (E6.23). Here, after `resizeDrag`, which `range` reads when it is first
-// worked out (a watch does that at once); the first report is in `onMounted`.
+// The cells in view, for following a computation (E6.23); the first report is in `onMounted`.
 watch(range, (view) => emit('view', { ...view }))
-
-function dragTarget(axis: Axis, index: number): { first: number; lines: number[] } {
-  const b = bounds(props.sel)
-  const whole = axis === 'col' ? props.sel.row === 0 && props.sel.row2 === VIEW_ROWS - 1 : props.sel.col === 0 && props.sel.col2 === VIEW_COLS - 1
-  const lo = axis === 'col' ? b.c0 : b.r0
-  const hi = axis === 'col' ? b.c1 : b.r1
-  if (whole && index === lo && hi > lo) return { first: lo, lines: lineRange(lo, hi) }
-  return { first: index, lines: [index] }
-}
-
-function startResizeDrag(axis: Axis, index: number, event: MouseEvent) {
-  event.preventDefault()
-  const target = dragTarget(axis, index)
-  const startSize = axis === 'col' ? props.session.colWidth(props.sheet, target.first) : props.session.rowHeight(props.sheet, target.first)
-  resizeDrag.value = { axis, first: target.first, lines: target.lines, startSize, startClient: axis === 'col' ? event.clientX : event.clientY, to: startSize }
-  window.addEventListener('mousemove', onResizeMove)
-  window.addEventListener('mouseup', onResizeUp)
-}
-
-function onResizeMove(event: MouseEvent) {
-  const d = resizeDrag.value
-  if (!d) return
-  const client = d.axis === 'col' ? event.clientX : event.clientY
-  const limits = SIZE_LIMITS[d.axis]
-  d.to = Math.min(limits.hi, Math.max(limits.lo, d.startSize + (client - d.startClient)))
-}
-
-async function onResizeUp() {
-  window.removeEventListener('mousemove', onResizeMove)
-  window.removeEventListener('mouseup', onResizeUp)
-  const d = resizeDrag.value
-  if (!d) return
-  const changed = Math.round(d.to) !== Math.round(d.startSize)
-  const pairs = dragPairs.value
-  resizeDrag.value = null
-  if (changed) await props.session.resizeLines(props.sheet, d.axis, pairs)
-}
-onBeforeUnmount(() => {
-  window.removeEventListener('mousemove', onResizeMove)
-  window.removeEventListener('mouseup', onResizeUp)
-})
-
-/** The live "144 px · +50%" readout beside the dragged border (mockups 3/4). */
-const dragTag = computed(() => {
-  const d = resizeDrag.value
-  if (!d) return null
-  const text = `${Math.round(d.to)} px · ${formatPercent(percentChange(d.startSize, d.to))}`
-  if (d.axis === 'col') return { left: x(d.first) + colWidthAt(d.first), top: HH + 8, text }
-  return { left: HW + 8, top: y(d.first) + rowHeightAt(d.first), text }
-})
-/** The border being dragged, highlighted at its live position (on top of the ordinary grid line, which already
- * moved there too). */
-const activeBorder = computed(() => {
-  const d = resizeDrag.value
-  if (!d) return null
-  return d.axis === 'col' ? { axis: 'col' as const, pos: x(d.first) + colWidthAt(d.first) } : { axis: 'row' as const, pos: y(d.first) + rowHeightAt(d.first) }
-})
 
 /** Cursor feedback when hovering a resizable border, outside of an actual drag. */
 const hoverAxis = ref<Axis | null>(null)
 function onHeaderHover(event: MouseEvent) {
   if (resizeDrag.value || dragging) return
   const p = stagePoint(event)
-  if (p && p.py < HH && p.px >= HW && colBorderNear(p.px) !== null) {
+  if (p && p.py < HH && p.px >= HW && borderNear('col', p.px) !== null) {
     hoverAxis.value = 'col'
-  } else if (p && p.px < HW && p.py >= HH && rowBorderNear(p.py) !== null) {
+  } else if (p && p.px < HW && p.py >= HH && borderNear('row', p.py) !== null) {
     hoverAxis.value = 'row'
   } else {
     hoverAxis.value = null

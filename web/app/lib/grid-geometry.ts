@@ -10,6 +10,8 @@ import { buildSizeTable, DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, indexAt, lineSta
 export const ROW_HEADER_WIDTH = 52
 /** The height of the column letters at the top of the grid. */
 export const COL_HEADER_HEIGHT = 26
+/** How many pixels either side of the line between two headers still count as on it, for dragging it. */
+const BORDER_REACH = 4
 
 /** The rows and columns in view, first and last of each. */
 export interface CellsInView {
@@ -74,7 +76,24 @@ export function useGridGeometry(sizes: GridSizes) {
   /** Where row `row` begins in the viewport: below the column letters, less the scroll. */
   const y = (row: number) => COL_HEADER_HEIGHT + lineStart(rowTable.value, DEFAULT_ROW_HEIGHT, row) - sizes.scroll().top
 
-  return { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y }
+  /** Where the far border of line `line` (a column's right, a row's bottom) is drawn in the viewport. */
+  const borderAt = (axis: Axis, line: number) => (axis === 'col' ? x(line) + colWidthAt(line) : y(line) + rowHeightAt(line))
+
+  /** The line whose far border is within `BORDER_REACH` pixels of `pos` (viewport pixels along `axis`), if any: a
+   * press there in the headers resizes it. */
+  function borderNear(axis: Axis, pos: number): number | null {
+    const [table, base, header, scrolled, limit] =
+      axis === 'col'
+        ? [colTable.value, DEFAULT_COL_WIDTH, ROW_HEADER_WIDTH, sizes.scroll().left, VIEW_COLS]
+        : [rowTable.value, DEFAULT_ROW_HEIGHT, COL_HEADER_HEIGHT, sizes.scroll().top, VIEW_ROWS]
+    const near = indexAt(table, base, pos - header + scrolled, limit)
+    for (const line of [near - 1, near]) {
+      if (line >= 0 && line < limit && Math.abs(pos - borderAt(axis, line)) <= BORDER_REACH) return line
+    }
+    return null
+  }
+
+  return { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear }
 }
 
 export type GridGeometry = ReturnType<typeof useGridGeometry>
