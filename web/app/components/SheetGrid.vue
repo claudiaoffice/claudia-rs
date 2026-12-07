@@ -11,6 +11,7 @@ import { imageDataUrl } from '~/lib/images'
 import { besideRect, centredScroll, CORNERS, HANDLES, turnCss, type Handle } from '~/lib/geometry'
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { useObjectTurning } from '~/lib/object-turning'
+import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, useGridGeometry } from '~/lib/grid-geometry'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
 import { nearestLine, stepFor } from '~/lib/sheet-object-host'
@@ -18,7 +19,6 @@ import { canTurn } from '~/lib/turning'
 import type { MenuItem } from './MenuBar.vue'
 import { containerView } from '~/lib/containers'
 import {
-  buildSizeTable,
   DEFAULT_COL_WIDTH,
   DEFAULT_ROW_HEIGHT,
   formatPercent,
@@ -29,7 +29,6 @@ import {
   proportionalResize,
   SIZE_LIMITS,
   type Axis,
-  type SizeTable,
 } from '~/lib/line-sizes'
 import { NO_MARKS, type SearchMarks } from '~/lib/sheet-search-host'
 import { purposeVar, tableBoxes, type NameInfo, type TableBox } from '~/lib/names'
@@ -108,8 +107,8 @@ const emit = defineEmits<{
 
 const W = DEFAULT_COL_WIDTH // a column's width when it has no size of its own
 const H = DEFAULT_ROW_HEIGHT // a row's height when it has no size of its own
-const HW = 52 // width of the row numbers
-const HH = 26 // height of the column letters
+const HW = ROW_HEADER_WIDTH
+const HH = COL_HEADER_HEIGHT
 const BORDER = 4 // px on either side of a header's line between two lines that still counts as "on" it, for dragging
 
 const viewport = ref<HTMLElement | null>(null)
@@ -123,51 +122,21 @@ const state = props.session.state
 const { t } = useI18n()
 
 // ------------------------------------------------------------------------------ row heights and column widths
-// Sparse, like the server's own storage (D135): most lines are `H`/`W`, a few have their own size. While a border
-// is being dragged (`resizeDrag`, below), the line(s) it affects are shown at their live, not-yet-sent size, so the
-// grid reflows as the mouse moves instead of jumping once the server answers.
+/** The live sizes of the lines a border drag is changing (`resizeDrag`, below), proportionally when several are. */
 const dragPairs = computed<[number, number][]>(() => {
   const d = resizeDrag.value
   if (!d) return []
   const committed = (i: number) => (d.axis === 'col' ? props.session.colWidth(props.sheet, i) : props.session.rowHeight(props.sheet, i))
   return proportionalResize(d.lines, committed, d.first, d.to, SIZE_LIMITS[d.axis])
 })
-const liveRowHeights = computed<Map<number, number>>(() => {
-  const base = state.rowHeights[props.sheet]
-  if (resizeDrag.value?.axis !== 'row') return base ?? new Map()
-  const merged = new Map(base ?? [])
-  for (const [i, h] of dragPairs.value) merged.set(i, h)
-  return merged
+/** Where the rows and columns are drawn, and which are in view (`lib/grid-geometry.ts`). */
+const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y } = useGridGeometry({
+  rows: () => state.rowHeights[props.sheet],
+  cols: () => state.colWidths[props.sheet],
+  drag: () => (resizeDrag.value ? { axis: resizeDrag.value.axis, sizes: dragPairs.value } : null),
+  scroll: () => scroll.value,
+  size: () => size.value,
 })
-const liveColWidths = computed<Map<number, number>>(() => {
-  const base = state.colWidths[props.sheet]
-  if (resizeDrag.value?.axis !== 'col') return base ?? new Map()
-  const merged = new Map(base ?? [])
-  for (const [i, w] of dragPairs.value) merged.set(i, w)
-  return merged
-})
-const rowTable = computed<SizeTable>(() => buildSizeTable(liveRowHeights.value, H))
-const colTable = computed<SizeTable>(() => buildSizeTable(liveColWidths.value, W))
-
-function rowHeightAt(row: number): number {
-  return liveRowHeights.value.get(row) ?? H
-}
-function colWidthAt(col: number): number {
-  return liveColWidths.value.get(col) ?? W
-}
-
-const totalW = computed(() => HW + lineStart(colTable.value, W, VIEW_COLS))
-const totalH = computed(() => HH + lineStart(rowTable.value, H, VIEW_ROWS))
-
-const range = computed(() => ({
-  r0: indexAt(rowTable.value, H, scroll.value.top, VIEW_ROWS),
-  r1: indexAt(rowTable.value, H, scroll.value.top + size.value.h - HH, VIEW_ROWS),
-  c0: indexAt(colTable.value, W, scroll.value.left, VIEW_COLS),
-  c1: indexAt(colTable.value, W, scroll.value.left + size.value.w - HW, VIEW_COLS),
-}))
-
-const x = (col: number) => HW + lineStart(colTable.value, W, col) - scroll.value.left
-const y = (row: number) => HH + lineStart(rowTable.value, H, row) - scroll.value.top
 
 const editHere = computed(() => props.edit !== null && props.edit.sheet === props.sheet)
 
