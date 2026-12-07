@@ -73,7 +73,7 @@ class Site:
         return self.live.url
 
     def log(self) -> str:
-        return (self.folder / "server.log").read_text(errors="replace")
+        return self.live.log.read_text(errors="replace")
 
     def code(self) -> str | None:
         found = CODE_LINE.findall(self.log())
