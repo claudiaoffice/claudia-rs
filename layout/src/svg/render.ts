@@ -375,12 +375,14 @@ class Drawer {
     const opacity = clamp01(Number.parseFloat(opacityValue ?? '1'))
     const v = (value ?? 'none').trim()
     if (!v || v === 'none' || opacity <= 0) return null
-    const url = /^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)\s*(.*)$/.exec(v)
+    // what follows the bracket is taken whole and trimmed: `\s*(.*)` was quadratic on a long run of white space (SEC-43)
+    const url = /^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)([\s\S]*)$/.exec(v)
     if (url) {
       const target = this.doc.ids.get(url[1]!)
       if (target && (target.name === 'linearGradient' || target.name === 'radialGradient')) return this.gradient(target, opacity, box, state)
       if (target?.name === 'pattern') this.notes.add(NOTES.pattern)
-      return url[2] ? this.paint(url[2], opacityValue, box, state) : null
+      const fallback = url[2]!.trim()
+      return fallback ? this.paint(fallback, opacityValue, box, state) : null
     }
     const c = this.colour(v, state.style)
     return c ? { ...c, a: Math.round(c.a * opacity) } : null

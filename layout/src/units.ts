@@ -52,7 +52,9 @@ export const milToMpt = (mil: number): number => mil * 72
  * A bare number is only accepted as zero (as in CSS); anything else gives `null`.
  */
 export function cssLengthToMpt(value: string, emMpt: number): number | null {
-  const m = /^\s*(-?(?:\d+\.?\d*|\.\d+))\s*(pt|px|mm|cm|in|pc|em|rem|%|q)?\s*$/i.exec(value)
+  // trimmed first, with one reading of each digit: white space on both sides of an optional unit, and `\d+\.?\d*`,
+  // made the pattern quadratic on long values (SEC-43)
+  const m = /^(-?(?:\d+(?:\.\d*)?|\.\d+))\s*(pt|px|mm|cm|in|pc|em|rem|%|q)?$/i.exec(value.trim())
   if (!m) return null
   const n = Number(m[1])
   const unit = (m[2] ?? '').toLowerCase()
