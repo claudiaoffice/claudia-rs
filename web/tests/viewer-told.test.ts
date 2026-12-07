@@ -90,3 +90,9 @@ describe('the dialogs and the objects of the three apps', () => {
     expect(source).not.toMatch(/if \(readonlyHere\(\) \|\| containerEditing\.value === o\.id\) return/)
   })
 })
+
+describe('a sentence said again', () => {
+  it('is a new toast, not the one already on the screen (move, then resize: both are told)', () => {
+    expect(read('DocumentFrame')).toMatch(/<div v-if="state\.notice" :key="state\.notice\.id" class="toast"/)
+  })
+})

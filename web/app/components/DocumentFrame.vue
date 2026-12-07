@@ -319,7 +319,8 @@ const noticeSaid = useNoticeSaid(() => state.notice)
     <slot name="overlay" />
 
     <!-- the toast is for the eyes; a screen reader is told by the region below it, which is always there (UX-88) -->
-    <div v-if="state.notice" class="toast" :class="state.notice.kind" @click="state.notice = null">
+    <!-- one toast per notice (keyed): the same sentence said again shows again, not as the one already there (UX-69) -->
+    <div v-if="state.notice" :key="state.notice.id" class="toast" :class="state.notice.kind" @click="state.notice = null">
       <span aria-hidden="true">{{ state.notice.text }}</span>
       <!-- what the notice offers (Undo, D1750): buttons a pointer reaches; the keyboard has its own way to each -->
       <button v-for="action in state.notice.actions ?? []" :key="action.label" type="button" class="offer" @click.stop="(action.run(), (state.notice = null))">{{ action.label }}</button>
