@@ -738,7 +738,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
   /** The first reference in the words of an object, as `{field, shown}`, or `null`. */
   referenceIn(id: string): { field: RefField; shown: Shown | undefined } | null {
     const field = this.state.objects[id]?.paragraph?.fields?.[0]
-    return field ? { field, shown: this.state.referenced[id]?.[0] } : null
+    return field?.kind === 'ref' ? { field, shown: this.state.referenced[id]?.[0] } : null
   }
 
   /** Write the notes of a slide (D342): one step in the history, for everybody. `""` clears them. */

@@ -10,7 +10,7 @@ import type { Paragraph, Pos } from '~/lib/paragraphs'
 import { headingNumberLayout, itemLayout } from '~/lib/list-layout'
 import { headingAttrs, paragraphCss, semanticTag } from '~/lib/style-css'
 import type { TextSession } from '~/lib/text-session'
-import { FIELD_CHAR, fieldIndex, partsOf, type Shown } from '~/lib/references'
+import { FIELD_CHAR, fieldIndex, fieldTarget, partsOf, type Shown } from '~/lib/references'
 import type { TextMark } from '~/lib/text-search-host'
 import type { GlossView } from '~/lib/glasses'
 import { useI18n } from '~/lib/i18n'
@@ -184,7 +184,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
     if (paragraph.text[from] === FIELD_CHAR && to === from + 1) {
       const index = fieldIndex(paragraph.text, from)
       const shown = paragraph.shown?.[index]
-      out.push({ kind: 'field', key: `f${from}`, start: from, index, text: shown?.text ?? '', state: shown?.state ?? 'ok', target: paragraph.fields?.[index]?.target ?? '' })
+      out.push({ kind: 'field', key: `f${from}`, start: from, index, text: shown?.text ?? '', state: shown?.state ?? 'ok', target: fieldTarget(paragraph.fields?.[index]) })
       return
     }
     out.push({

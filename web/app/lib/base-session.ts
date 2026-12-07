@@ -227,9 +227,9 @@ export interface ObjectLayerState {
   language: string | null | undefined
 }
 
-/** What a change says of a failure it has its own words for (`BaseSession.write`): the answer in its place, or `undefined`
+/** What a change says of a failure it has its own words for (`BaseSession.write`): the answer in its place (`false`: not changed, and said by the caller), or `undefined`
  *  when the failure is nothing special and is told to the person as any other. */
-type Told = (error: unknown) => WireData | undefined
+type Told = (error: unknown) => WireData | false | undefined
 
 /** Where `add_image` puts a picture, in the app's own terms (a cell, a slide, a place in the text) and with its size:
  *  its parameters without the picture's own. */
