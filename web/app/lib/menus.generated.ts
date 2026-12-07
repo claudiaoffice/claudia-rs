@@ -96,6 +96,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'help.about': { chord: { key: 'F1', ctrl: true, shift: true }, owner: 'shell' },
   'help.docs': { chord: { key: 'F1', shift: true }, owner: 'page' },
   'help.how-to': { chord: { key: 'F1' }, owner: 'page' },
+  'insert.citation': { chord: { key: 'k', code: 'KeyK', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'insert.container.latex': { chord: { key: 'f', code: 'KeyF', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'insert.container.mermaid': { chord: { key: 'g', code: 'KeyG', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'insert.container.typst': { chord: { key: 'y', code: 'KeyY', ctrl: true, shift: true, alt: true }, owner: 'page' },
@@ -106,6 +107,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'insert.shape.triangle': { chord: { key: '1', code: 'Digit1', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'insert.table': { chord: { key: 'F12', ctrl: true }, owner: 'page' },
   'tools.ask': { chord: { key: 'a', code: 'KeyA', alt: true }, owner: 'page', mac: { key: 'a', code: 'KeyA', ctrl: true, control: true } },
+  'tools.bibliography': { chord: { key: 'o', code: 'KeyO', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'tools.follow': { chord: { key: 'f', code: 'KeyF', ctrl: true, alt: true }, owner: 'page' },
   'tools.merge-cells': { chord: { key: 'g', code: 'KeyG', ctrl: true, shift: true }, owner: 'page' },
   'tools.names': { chord: { key: 'F3', ctrl: true }, owner: 'page' },
@@ -236,6 +238,9 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { label: 'Shape', items: [{ id: 'insert.shape.circle', label: 'Circle', fits: 'role: editor or owner', kind: 'page' }, { id: 'insert.shape.rectangle', label: 'Rectangle', fits: 'role: editor or owner', kind: 'page' }, { id: 'insert.shape.triangle', label: 'Triangle', fits: 'role: editor or owner', kind: 'page' }] },
           { label: 'Container', items: [{ id: 'insert.container.latex', label: 'LaTeX', fits: 'role: editor or owner · server: has the tool for LaTeX', kind: 'page' }, { id: 'insert.container.mermaid', label: 'Mermaid', fits: 'role: editor or owner · server: has the tool for Mermaid', kind: 'page' }, { id: 'insert.container.typst', label: 'Typst', fits: 'role: editor or owner · server: has the tool for Typst', kind: 'page' }] },
         ],
+        [
+          { id: 'insert.citation', label: 'Citation…', fits: 'role: editor or owner', kind: 'page' },
+        ],
       ] },
       { id: 'format', label: 'Format', sections: [
         [
@@ -261,6 +266,9 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'tools.ask', label: 'Ask ai…', fits: 'role: anyone · ai: the ai can really answer', kind: 'page' },
           { id: 'edit.search-replace', label: 'Search and Replace…', fits: 'role: anyone', kind: 'page' },
+        ],
+        [
+          { id: 'tools.bibliography', label: 'Bibliography…', fits: 'role: anyone', kind: 'page' },
         ],
       ] },
       { id: 'preferences', label: 'Preferences', sections: [
