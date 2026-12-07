@@ -1196,6 +1196,76 @@ export class TextSession extends BaseSession<TextState> {
     })
   }
 
+  // -- stated languages (E17.7, D1843, D1858): apart from style; words, then paragraph, then document
+  /** The language stated for the paragraph with the cursor: a tag, `zxx` (no language), or `null` (the document's). */
+  paragraphLanguage(): string | null {
+    const focus = this.state.selection?.focus
+    return this.state.paragraphs.find((b) => b.id === focus?.paragraph)?.language ?? null
+  }
+
+  /** The language stated for the words selected, when they all state the same; `null` when none states one, and
+   *  `undefined` when they differ. A cursor reads the word it is in. */
+  wordsLanguage(): string | null | undefined {
+    const found = new Set(this.wordRanges(true).flatMap(({ paragraph, start, end }) => {
+      const p = this.state.paragraphs.find((b) => b.id === paragraph)!
+      const out: (string | null)[] = []
+      let at = 0
+      for (const [length, , , language] of p.runs) {
+        if (at < end && at + length > start) out.push(language ?? null)
+        at += length
+      }
+      return out
+    }))
+    return found.size === 1 ? [...found][0]! : found.size === 0 ? null : undefined
+  }
+
+  /** State the language of the selected paragraphs (`zxx`: no language; `null`: the document's again): one step. */
+  setParagraphLanguage(language: string | null): Promise<boolean> {
+    const paragraphs = this.selectedParagraphs().filter((b) => !b.generated).map((b) => b.id)
+    if (!paragraphs.length) return Promise.resolve(false)
+    return this.changed('set_paragraph_language', { paragraphs, language })
+  }
+
+  /** State the language of the words selected, across paragraphs too (`zxx`: no language; `null`: the paragraph's
+   *  again): one step. `word`: a cursor states the word it is in; without it, a cursor states nothing. */
+  setWordsLanguage(language: string | null, word = true): Promise<boolean> {
+    const ranges = this.wordRanges(word).map(({ paragraph, start, end }) => {
+      const text = this.textOf(paragraph)
+      return { paragraph, start: pointOf(text, start), end: pointOf(text, end) }
+    })
+    if (!ranges.length) return Promise.resolve(false)
+    return this.changed('set_words_language', { ranges, language })
+  }
+
+  /** Take a gloss whose remedy is a step (E17.7): the paragraph gloss's "Set its language to …". Only the steps a gloss
+   *  is known to offer are sent, whatever a gloss says. */
+  takeGlossAction(gloss: Pick<GlossView, 'action'>): Promise<boolean> {
+    const action = gloss.action
+    const { paragraphs, language } = (action?.params ?? {}) as { paragraphs?: unknown; language?: unknown }
+    if (action?.method !== 'set_paragraph_language' || !Array.isArray(paragraphs) || typeof language !== 'string') return Promise.resolve(false)
+    return this.changed('set_paragraph_language', { paragraphs: paragraphs.map(String), language })
+  }
+
+  /** The stretches of the selection in each paragraph (in the page's units), none empty; a cursor gives the word it is
+   *  in when `word` says so. */
+  private wordRanges(word: boolean): { paragraph: string; start: number; end: number }[] {
+    const r = this.range()
+    if (!r) return []
+    if (r[0].paragraph === r[1].paragraph && r[0].offset === r[1].offset) {
+      const text = this.textOf(r[0].paragraph)
+      const [start, end] = [wordStart(text, r[0].offset), wordEnd(text, r[0].offset)]
+      return word && start < end ? [{ paragraph: r[0].paragraph, start, end }] : []
+    }
+    return this.selectedParagraphs()
+      .filter((b) => !b.generated)
+      .map((b) => ({
+        paragraph: b.id,
+        start: b.id === r[0].paragraph ? r[0].offset : 0,
+        end: b.id === r[1].paragraph ? r[1].offset : b.text.length,
+      }))
+      .filter((s) => s.start < s.end)
+  }
+
   /** Move the selected items one level in (`1`) or out (`-1`). */
   indent(by: 1 | -1): Promise<boolean> {
     if (this.refused()) return Promise.resolve(false)

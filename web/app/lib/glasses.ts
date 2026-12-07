@@ -65,6 +65,12 @@ export interface Dismissal {
 /** The one pair of glasses there is yet; readability, prose and the thesaurus come with their stories. */
 export const SPELLING = 'spelling'
 
+/** A gloss over a whole paragraph ("This paragraph seems to be English", E17.7): it has a tick beside the paragraph and
+ * no underline, so that the glosses of its words stay visible. */
+export function isParagraphGloss(gloss: Pick<WireGloss, 'kind'>): boolean {
+  return gloss.kind === 'language'
+}
+
 /** The glosses of `frame`, in the units the page counts in. */
 export function viewsOf(frame: GlossFrame): GlossView[] {
   return frame.glosses.map((g) => ({
@@ -93,9 +99,10 @@ export function glossesToDraw(
   return out
 }
 
-/** The glosses that cover `pos` (the word up to the paragraph, D1851), or touch it from either side. */
+/** The glosses that cover `pos` (the word up to the paragraph, D1851), or touch it from either side; a word's first. */
 export function glossesAt(glosses: GlossView[], pos: Pos): GlossView[] {
-  return glosses.filter((g) => g.paragraph === pos.paragraph && g.start <= pos.offset && pos.offset <= g.end)
+  const here = glosses.filter((g) => g.paragraph === pos.paragraph && g.start <= pos.offset && pos.offset <= g.end)
+  return [...here.filter((g) => !isParagraphGloss(g)), ...here.filter(isParagraphGloss)]
 }
 
 /** The gloss after (`1`) or before (`-1`) `pos` in the order of the text, around the end (Alt+F7, D1851); `null` for
@@ -122,6 +129,11 @@ export function dismissalOf(gloss: GlossView): Dismissal {
 export function noteOf(gloss: Pick<WireGloss, 'note' | 'language'>, translate: (template: string, params?: Record<string, string | number>) => string, locale: string): string {
   const params = { ...gloss.note.params, ...(gloss.language ? { language: languageName(gloss.language, locale) } : {}) }
   return translate(gloss.note.template, params) // a template of the server's, in the catalog from its Python side
+}
+
+/** The words of a gloss's action ("Set its language to English", E17.7), said as its note is; `null` for none. */
+export function actionOf(gloss: Pick<WireGloss, 'action' | 'language'>, translate: (template: string, params?: Record<string, string | number>) => string, locale: string): string | null {
+  return gloss.action ? noteOf({ note: gloss.action.label, language: gloss.language }, translate, locale) : null
 }
 
 // ---------------------------------------------------------------------------- kept in this browser (D1857)

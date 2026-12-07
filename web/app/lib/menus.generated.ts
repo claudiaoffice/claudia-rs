@@ -78,6 +78,10 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'format.edit-layout': { chord: { key: 'o', code: 'KeyO', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.fonts': { chord: { key: 'f', code: 'KeyF', ctrl: true, shift: true }, owner: 'page' },
   'format.group': { chord: { key: 'g', code: 'KeyG', ctrl: true }, owner: 'page' },
+  'format.language.document': { chord: { key: 'd', code: 'KeyD', shift: true, alt: true }, owner: 'page', mac: { key: 'd', code: 'KeyD', ctrl: true, control: true, shift: true } },
+  'format.language.none': { chord: { key: 'u', code: 'KeyU', ctrl: true, alt: true }, owner: 'page' },
+  'format.language.paragraph': { chord: { key: 'l', code: 'KeyL', shift: true, alt: true }, owner: 'page', mac: { key: 'l', code: 'KeyL', ctrl: true, control: true, shift: true } },
+  'format.language.words': { chord: { key: 'l', code: 'KeyL', alt: true }, owner: 'page', mac: { key: 'l', code: 'KeyL', ctrl: true, control: true } },
   'format.list-continue': { chord: { key: 'p', code: 'KeyP', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'format.list-indent': { chord: { key: 'Tab' }, owner: 'view' },
   'format.list-outdent': { chord: { key: 'Tab', shift: true }, owner: 'view' },
@@ -242,6 +246,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { label: 'Style', items: [{ id: 'format.apply-style', label: 'Apply…', fits: 'role: editor or owner · selection: something, or the cursor in a text', kind: 'page' }, { id: 'format.look', label: 'Edit…', fits: 'role: editor or owner · selection: something, or the cursor in a text', kind: 'page' }, { id: 'format.all-styles', label: 'All Styles…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.fonts', label: 'Fonts…', fits: 'role: anyone', kind: 'page' }] },
           { label: 'List', items: [{ id: 'format.bulleted-list', label: 'Bulleted List', fits: 'role: editor or owner · selection: text', kind: 'page', checkable: true }, { id: 'format.numbered-list', label: 'Numbered List', fits: 'role: editor or owner · selection: text', kind: 'page', checkable: true }, { id: 'format.list-continue', label: 'Continue Previous List', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-start', label: 'Start At…', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-indent', label: 'Indent', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.list-outdent', label: 'Outdent', fits: 'role: editor or owner · selection: a list item', kind: 'page' }, { id: 'format.number-headings', label: 'Number Headings', fits: 'role: editor or owner', kind: 'page', checkable: true }, { id: 'format.all-numbering', label: 'All Numbering…', fits: 'role: editor or owner', kind: 'page' }] },
           { id: 'format.colours', label: 'Palette…', fits: 'role: editor or owner', kind: 'page' },
+          { label: 'Language', items: [{ id: 'format.language.document', label: 'Document…', fits: 'role: editor or owner', kind: 'page' }, { id: 'format.language.paragraph', label: 'This Paragraph…', fits: 'role: editor or owner · selection: text', kind: 'page' }, { id: 'format.language.words', label: 'These Words…', fits: 'role: editor or owner · selection: text', kind: 'page' }, { id: 'format.language.none', label: 'No Language', fits: 'role: editor or owner · selection: text', kind: 'page' }] },
         ],
       ] },
       { id: 'view', label: 'View', sections: [
@@ -303,11 +308,17 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'format.apply-style', label: 'Style…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.reference', label: 'Reference in Chat', fits: 'role: editor or owner', kind: 'page' },
         ],
+        [
+          { id: 'format.language.words', label: 'Language of These Words…', fits: 'role: editor or owner · selection: text', kind: 'page' },
+        ],
       ] },
       { id: 'list', label: 'List', sections: [
         [
           { id: 'format.describe', label: 'Name & Describe…', fits: 'role: editor or owner', kind: 'page' },
           { id: 'edit.reference', label: 'Reference in Chat', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
+          { id: 'format.language.words', label: 'Language of These Words…', fits: 'role: editor or owner · selection: text', kind: 'page' },
         ],
       ] },
       { id: 'table', label: 'Table', sections: [
@@ -337,6 +348,9 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'format.promote-heading', label: 'Promote', fits: 'role: editor or owner', kind: 'page' },
           { id: 'format.demote-heading', label: 'Demote', fits: 'role: editor or owner', kind: 'page' },
+        ],
+        [
+          { id: 'format.language.words', label: 'Language of These Words…', fits: 'role: editor or owner · selection: text', kind: 'page' },
         ],
       ] },
       { id: 'row-header', label: 'Row Header', sections: [

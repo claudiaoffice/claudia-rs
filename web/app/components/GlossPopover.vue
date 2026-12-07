@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // A gloss, opened at its words (E17.6, E17.3; D1841, D1851): every gloss that covers the spot, from the word up to the
 // paragraph, each with the glasses that left it and its language ("Spelling · German"), what it says, its alternatives
-// and "Dismiss here". The alternatives are worked out by the server when it opens (spelling's are slow); taking one is
-// her own edit, a step in the history like her typing. A viewer is offered none (D1840).
+// or the step that takes it (the paragraph gloss's "Set its language to English", E17.7), and "Dismiss here". The
+// alternatives are worked out by the server when it opens (spelling's are slow); taking one, or the step, is her own
+// edit, a step in the history like her typing. A viewer is offered none (D1840).
 //
 // Opened from the keyboard (Alt+F7, a tick in the margin) it takes the focus, so that Enter takes the first
 // alternative and Esc gives the text back; opened by the pointer it leaves the caret where it is.
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { noteOf, type GlassesStore, type GlossView } from '~/lib/glasses'
+import { actionOf, noteOf, type GlassesStore, type GlossView } from '~/lib/glasses'
 import { languageName } from '~/lib/language-data'
 import { useI18n } from '~/lib/i18n'
 
@@ -21,7 +22,7 @@ const props = defineProps<{
   /** Opened from the keyboard: the first choice takes the focus. */
   keyboard?: boolean
 }>()
-const emit = defineEmits<{ take: [gloss: GlossView, words: string]; dismiss: [gloss: GlossView]; close: [] }>()
+const emit = defineEmits<{ take: [gloss: GlossView, words: string]; act: [gloss: GlossView]; dismiss: [gloss: GlossView]; close: [] }>()
 const { t, locale } = useI18n()
 const panel = ref<HTMLElement | null>(null)
 
@@ -59,6 +60,7 @@ onMounted(async () => {
             <span v-if="!alternativesOf(g).length" class="hint">{{ t('No alternatives found.') }}</span>
           </template>
         </div>
+        <button v-if="canTake && g.action" type="button" class="alternative" data-testid="gloss-action" @click="emit('act', g)">{{ actionOf(g, t, locale) }}</button>
         <button type="button" class="action" data-testid="gloss-dismiss" @click="emit('dismiss', g)">{{ t('Dismiss here') }}</button>
       </section>
       <p class="keys">{{ t('Enter takes · Esc closes · Alt+F7 next') }}</p>
