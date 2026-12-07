@@ -125,6 +125,7 @@
     "remove_person": {"write": false, "params": [{"name": "name", "type": "str", "required": true}]},
     "remove_scheme": {"write": true, "params": [{"name": "scheme", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "remove_table": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "rename_bibliography_entry": {"write": true, "params": [{"name": "entry", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "rename_style": {"write": true, "params": [{"name": "style", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "rename_thing": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "reorder_objects": {"write": true, "params": [{"name": "ids", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},

@@ -1029,6 +1029,12 @@ export class TextSession extends BaseSession<TextState> {
     return (await this.write('add_bibliography_entry', { bibtex }, told)) === false ? refusal : null
   }
 
+  /** Give the bibliography entry `entry` the name `name`, or back its worked-out name for `''` (D2185). A name another
+   *  entry has is told as any refusal is. */
+  renameBibliographyEntry(entry: string, name: string): Promise<boolean> {
+    return this.changed('rename_bibliography_entry', { entry, name })
+  }
+
   // -- references in the chat (E5.20, D551). This replica keeps no objects: they are asked for when a reference needs
   // them, and the names they had when last asked are remembered, so that a reference in the chat shows what the thing
   // is called now.

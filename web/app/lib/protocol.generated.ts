@@ -391,6 +391,7 @@ export interface ComposesMethods {
   remove_person: { name: string }
   remove_scheme: { scheme: string; base?: string | null }
   remove_table: { id: string; base?: string | null }
+  rename_bibliography_entry: { entry: string; name: string; base?: string | null }
   rename_style: { style: string; name: string; base?: string | null }
   rename_thing: { id: string; name: string; base?: string | null }
   reorder_objects: { ids: readonly unknown[]; base?: string | null }
@@ -473,7 +474,7 @@ export interface ComposesMethods {
 
 /** What the methods of composes answer, where the server declares it (D2161). */
 export interface ComposesResults {
-  bibliography: { entries: { key: string; type: string; authors: string[]; more_authors: boolean; year: string; title: string; text: string }[] }
+  bibliography: { entries: { id: string; name: string; named: boolean; key: string; type: string; authors: string[]; more_authors: boolean; year: string; title: string; text: string }[] }
   branches: { name: string; head: string | null; active: boolean; forked_from: string | null }[]
   chat_log: { number: number; author: string; to: string; text: string; time: string; at: string | null; redacted?: boolean; via?: { provider: string; label: string; remote: boolean; note: string } }[]
   checkpoints: { number: number; label: string; author: string | null; marks: string; entry: string; time: string }[]
@@ -804,7 +805,7 @@ export const CREATES_EVENTS = [
 
 /** What the events carry, where the server declares it (D2161). */
 export interface EventData {
-  bibliography: { type: "bibliography"; entries: { key: string; type: string; authors: string[]; more_authors: boolean; year: string; title: string; text: string }[] }
+  bibliography: { type: "bibliography"; entries: { id: string; name: string; named: boolean; key: string; type: string; authors: string[]; more_authors: boolean; year: string; title: string; text: string }[] }
   chat: { number: number; author: string; to: string; text: string; time: string; at: string | null; redacted?: boolean; via?: { provider: string; label: string; remote: boolean; note: string }; type: "chat" }
   command: { type: "command"; revision: string; author?: string | null; origin?: "do" | "undo" | "redo"; time?: string; label?: string; summary?: string }
   history: { type: "history"; author: string | null; can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }

@@ -36,6 +36,7 @@ import DocumentFrame from './DocumentFrame.vue'
 import SearchPanel from './SearchPanel.vue'
 import OutlinePanel from './OutlinePanel.vue'
 import BibliographyPanel from './BibliographyPanel.vue'
+import type { BibliographyEntry } from '~/lib/bibliography'
 import PrintPreview from './PrintPreview.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
 import { textSource } from '~/lib/print/source'
@@ -57,7 +58,7 @@ const { t, locale, choose } = useI18n()
 
 const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 /** composes' own dialogs; the window's (save, share, export, …) are DocumentFrame's. */
-const dialog = ref<null | 'styles' | 'colours' | 'list-start' | 'numbering' | 'contents' | 'image' | 'table' | 'table-options' | 'bibliography-add'>(null)
+const dialog = ref<null | 'styles' | 'colours' | 'list-start' | 'numbering' | 'contents' | 'image' | 'table' | 'table-options' | 'bibliography-add' | 'bibliography-rename'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
 const styleToEdit = ref<string | undefined>()
 function editStyle(style: string) {
@@ -305,7 +306,17 @@ function closeBibliography() {
   bibliographyOpen.value = false
   editor.value?.focus()
 }
-/** Add Entry… closed: the keyboard goes back to the panel it was asked from. */
+/** The entry Rename… was asked for. */
+const entryToRename = ref<BibliographyEntry | null>(null)
+function renameEntry(entry: BibliographyEntry) {
+  entryToRename.value = entry
+  dialog.value = 'bibliography-rename'
+}
+async function renamedEntry(name: string) {
+  const entry = entryToRename.value
+  if (entry && (await session.renameBibliographyEntry(entry.id, name))) closeBibliographyAdd()
+}
+/** Add Entry… or Rename… closed: the keyboard goes back to the panel they were asked from. */
 function closeBibliographyAdd() {
   dialog.value = null
   void nextTick(() => bibliographyPanel.value?.focus())
@@ -779,7 +790,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
-      <BibliographyPanel v-if="bibliographyOpen && !printing" ref="bibliographyPanel" :session="session" @close="closeBibliography" @add="dialog = 'bibliography-add'" />
+      <BibliographyPanel v-if="bibliographyOpen && !printing" ref="bibliographyPanel" :session="session" @close="closeBibliography" @add="dialog = 'bibliography-add'" @rename="renameEntry" />
       <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @show="editor?.showAt($event)" @go="editor?.goTo($event)" @menu="outlineMenu = $event" />
       <ContextMenu v-if="outlineMenu" :x="outlineMenu.x" :y="outlineMenu.y" :items="outlineMenuItems" :label="t('Heading menu')" @close="outlineMenu = null" />
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
@@ -795,6 +806,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ContentsDialog v-if="dialog === 'contents' && contentsHost" :host="contentsHost" :title="t('Table of contents')" @close="dialog = null" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />
       <AddBibliographyEntryDialog v-if="dialog === 'bibliography-add'" :session="session" @close="closeBibliographyAdd" />
+      <PromptDialog v-if="dialog === 'bibliography-rename' && entryToRename" :title="t('Rename bibliography entry')" :label="t('Name (leave it empty for the one worked out from the entry)')" :ok="t('Rename')" :initial="entryToRename.named ? entryToRename.name : ''" :placeholder="entryToRename.named ? '' : entryToRename.name" @ok="renamedEntry" @close="closeBibliographyAdd" />
       <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="listStart()" @ok="startListAt" @close="dialog = null" />
       <TableDialog v-if="dialog === 'table'" @insert="insertTable" @close="dialog = null" />
       <TableOptionsDialog v-if="dialog === 'table-options' && optionsFor" :session="session" :table="optionsFor.table" :start-column="optionsFor.column" @close="(dialog = null), (optionsFor = null)" />

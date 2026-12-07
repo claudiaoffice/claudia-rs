@@ -1,17 +1,17 @@
 <script setup lang="ts">
 // Tools ▸ Bibliography… (E9.15 slice 1, D2181; mock-up `notes/mockups/bib-2-panel-composes.svg`): the BibTeX entries of
 // the text in a floating panel over the right of it, moved by its header like Search & replace (D282). Each entry shows
-// its citation key, who wrote it and when, and its title. Add Entry… asks for one entry as BibTeX (its dialog is the
+// its name (worked out from it until somebody renames it, D2185), its title and its citation key. Add Entry… asks for one entry as BibTeX (its dialog is the
 // workspace's, so that its Esc does not close the panel too). Sources, citations and link states come in later slices.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { TextSession } from '~/lib/text-session'
-import { entryLine } from '~/lib/bibliography'
+import type { BibliographyEntry } from '~/lib/bibliography'
 import { useDraggable } from '~/lib/use-draggable'
 import { remember, rememberedText } from '~/lib/storage'
 import { translate as t } from '~/lib/i18n'
 
 const props = defineProps<{ session: TextSession }>()
-const emit = defineEmits<{ close: []; add: [] }>()
+const emit = defineEmits<{ close: []; add: []; rename: [entry: BibliographyEntry] }>()
 const state = props.session.state
 
 const root = ref<HTMLElement | null>(null)
@@ -61,10 +61,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', refit))
       <button type="button" class="icon" :aria-label="t('Close')" @click="emit('close')">✕</button>
     </header>
     <ul class="entries" :aria-label="t('Entries')">
-      <li v-for="entry in entries" :key="entry.key" class="entry" data-testid="bibliography-entry">
-        <span class="key">{{ entry.key }}</span>
-        <span class="who">{{ entryLine(entry) }}</span>
+      <li v-for="entry in entries" :key="entry.id" class="entry" data-testid="bibliography-entry">
+        <span class="name">{{ entry.name }}</span>
         <span v-if="entry.title" class="title">{{ entry.title }}</span>
+        <span class="key">{{ entry.key }}</span>
+        <button v-if="canAdd" type="button" class="link rename" :aria-label="t('Rename {name}…', { name: entry.name })" @click="emit('rename', entry)">{{ t('Rename…') }}</button>
       </li>
       <li v-if="entries.length === 0" class="empty">{{ t('This text has no bibliography entries yet.') }}</li>
     </ul>
@@ -152,11 +153,16 @@ header h2 {
 }
 .key {
   color: var(--muted);
+  justify-self: start;
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.who {
+.name {
   font-weight: 600;
+}
+.rename {
+  justify-self: start;
+  font-size: 12px;
 }
 .title {
   color: var(--muted);
