@@ -91,7 +91,8 @@ export interface LengthContext {
 /** A length in user units; `fallback` if it cannot be read. `axis` decides what a percentage is of. */
 export function length(text: string | undefined, ctx: LengthContext, axis: 'x' | 'y' | 'xy', fallback = 0): number {
   if (text === undefined) return fallback
-  const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(px|pt|pc|mm|cm|in|em|ex|%)?\s*$/.exec(text)
+  // trimmed first, with one reading of each digit: the pattern is linear in the value's length (SEC-43)
+  const m = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(px|pt|pc|mm|cm|in|em|ex|%)?$/.exec(text.trim())
   if (!m) return fallback
   const n = Number(m[1])
   switch (m[2]) {

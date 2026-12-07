@@ -76,7 +76,10 @@ async function relayout() {
     svgs.value = laid.list.pages.map((p, i) => pageSvg(p, (id) => imageUrls.get(id), `pg${i}`))
     problem.value = null
   } catch (e) {
-    if (mine === run) problem.value = (e as Error).message
+    if (mine !== run) return
+    // a sentence of its own, in the person's language; the exception is for whoever looks into it (UX-142)
+    console.warn('print preview:', e)
+    problem.value = t('The preview could not be made. Close it and try again; if it happens again, tell whoever runs this server.')
   } finally {
     if (mine === run) busy.value = false
   }

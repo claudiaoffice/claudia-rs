@@ -224,6 +224,7 @@ const lastError = computed(() => {
 
     <AdminPageFooter :changed="settings?.changed.ai ?? null" :busy="busy" :error="error" :cannot-apply="!apply_.canApply" @cancel="cancel" @apply="apply" />
   </div>
+  <AdminPageState v-else :loading="loading" :error="error" />
 </template>
 
 <style scoped>

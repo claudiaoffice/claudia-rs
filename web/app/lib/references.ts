@@ -18,6 +18,20 @@ export interface RefField {
   show: Show
 }
 
+/** How a citation stands in its sentence: in parentheses, "(Victor et al., 2019)", or part of it, "Victor et al.
+ *  (2019)"; what either looks like is the text's citation style's (E9.16, D2186). */
+export type CiteMode = 'paren' | 'text'
+
+/** A citation as stored (the server's `fields`): the ids of the bibliography entries it cites, in order. */
+export interface CiteField {
+  kind: 'cite'
+  entries: string[]
+  mode: CiteMode
+}
+
+/** Any field: a reference or a citation. */
+export type Field = RefField | CiteField
+
 /** What a field reads as now: `ok`, `broken` (what it points at is gone) or `page` (the layout fills in the page). */
 export interface Shown {
   text: string
@@ -104,3 +118,6 @@ export function preview(target: ReferenceTarget, show: Show): string {
       return target.text
   }
 }
+
+/** What a field points at, for following it: a reference's target; nothing for a citation. */
+export const fieldTarget = (field: Field | undefined): string => (field?.kind === 'ref' ? field.target : '')

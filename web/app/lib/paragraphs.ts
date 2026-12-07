@@ -3,7 +3,7 @@
 // `follow` of the command in claudia_composes, so that what the screen shows is what the server holds.
 
 import type { ContentsEntry, Toc } from './contents'
-import { fieldIndex, type RefField, type Shown } from './references'
+import { fieldIndex, type Field, type Shown } from './references'
 
 /** `[length, author, via]`: who wrote this stretch, and whose proposal it came through. */
 /** `length` characters written by `author` through `via`'s proposal, and the language stated for them, when one is
@@ -40,7 +40,7 @@ export interface Paragraph {
   /** A table of contents' lines, derived by the server from the headings. */
   entries?: ContentsEntry[]
   /** The references in the words, one for each U+FFFC of `text`, in order (step H). */
-  fields?: RefField[]
+  fields?: Field[]
   /** What each of them reads as now, derived by the server. */
   shown?: Shown[]
 }
@@ -65,7 +65,7 @@ export type TextEvent =
   | { type: 'labels'; labels: Record<string, Label | null> }
   | { type: 'paragraph_generated'; paragraph: string; generated: Toc | null }
   | { type: 'generated'; paragraph: string; entries: ContentsEntry[] | null }
-  | { type: 'paragraph_fields'; paragraph: string; fields: RefField[] }
+  | { type: 'paragraph_fields'; paragraph: string; fields: Field[] }
   | { type: 'fields'; paragraph: string; fields: Shown[] }
   | { type: 'languages'; paragraph: string; language: string | null; runs: Run[] }
 

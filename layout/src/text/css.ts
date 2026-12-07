@@ -64,9 +64,11 @@ export function parseColor(value: string | undefined): Rgba | null {
     const n = (i: number) => parseInt(h.slice(i, i + 2), 16)
     return { r: n(0), g: n(2), b: n(4), a: h.length === 8 ? n(6) : 255 }
   }
-  const fn = /^(rgba?|hsla?)\(\s*([^)]*)\)$/.exec(v)
+  // no white space of their own around the arguments, which the split drops anyway: the overlap made both patterns
+  // quadratic on a long run of white space (SEC-43)
+  const fn = /^(rgba?|hsla?)\(([^)]*)\)$/.exec(v)
   if (!fn) return null
-  const parts = fn[2]!.split(/\s*[,/]\s*|\s+/).filter(Boolean)
+  const parts = fn[2]!.split(/[\s,/]+/).filter(Boolean)
   if (parts.length < 3) return null
   if (fn[1]!.startsWith('rgb')) return { r: channel(parts[0]!), g: channel(parts[1]!), b: channel(parts[2]!), a: alpha(parts[3]) }
   // hsl → rgb (CSS Color 4, §7.1)
@@ -83,7 +85,7 @@ export function parseColor(value: string | undefined): Rgba | null {
 
 function border(value: string | undefined, em: number): BorderSide | null {
   if (!value || value.trim().toLowerCase() === 'none') return null
-  const m = /^\s*(\S+)\s+(solid|dashed|dotted|double)\s+(.+)$/i.exec(value)
+  const m = /^(\S+)\s+(solid|dashed|dotted|double)\s+(\S.*)$/is.exec(value.trim()) // the colour starts at a non-space (SEC-43)
   if (!m) return null
   const width = cssLengthToMpt(m[1]!, em)
   const color = parseColor(m[3])
@@ -133,7 +135,7 @@ export function paragraphStyleFromCss(css: Css, resolver: FontResolver, fonts: F
     if (!fonts.has(font.face.sha256)) throw new Error(`the font ${font.font.family} must be added to the font set before its style is resolved`)
     const m = fonts.metrics(font.face)
     lineHeight = mulDivRound(m.ascender - m.descender + m.lineGap, size, m.unitsPerEm)
-  } else if (/^(\d+\.?\d*|\.\d+)$/.test(lh)) lineHeight = Math.round(Number(lh) * size)
+  } else if (/^(\d+(?:\.\d*)?|\.\d+)$/.test(lh)) lineHeight = Math.round(Number(lh) * size)
   else lineHeight = cssLengthToMpt(lh, size) ?? Math.round(size * 1.2)
 
   const alignMap: Record<string, TextAlign> = { left: 'left', start: 'left', right: 'right', end: 'right', center: 'center', justify: 'justify' }

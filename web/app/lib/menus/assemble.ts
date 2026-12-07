@@ -179,10 +179,12 @@ export function assembleMenus(input: MenuInput): AssembledMenus {
   const bar = definition.menus.map((menu): Menu => {
     const made = items(menu)
     const why = made.why as Judged | null
-    if (made.items.length || !why || why.enabled) return { label: word(menu.label), items: made.items }
+    // entries left out because the person may only look: the menu says so when she opens it (UX-69)
+    const told = why && !why.enabled && why.reason === 'role' ? { told: () => input.notice(why.why) } : {}
+    if (made.items.length || !why || why.enabled) return { label: word(menu.label), items: made.items, ...told }
     const line = emptyLine(menu.label, why.why, t, input.locale)
     empty[menu.id] = line
-    return { label: word(menu.label), items: [{ label: line, disabled: true }] }
+    return { label: word(menu.label), items: [{ label: line, disabled: true }], ...told }
   })
 
   function context(id: string, own: Handlers = {}): MenuItem[] {

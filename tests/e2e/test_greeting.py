@@ -33,6 +33,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+ENDS_WITH_PARENT = Path(__file__).resolve().parent / "ends_with_parent.py"  # see that file (PROC-93)
 BUILT = ROOT / "web" / ".output" / "public"
 LAUNCHER = ROOT / "scripts" / "start.py"  # what test_computes_grid.py starts: ./start.sh, the server of every app
 #: The apps of the suite, and the document model of the one that also runs alone (a server of one app, D433).
@@ -145,6 +146,7 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, int]
             "--state-dir",
             str(folder / "state"),
         ]
+        command = [sys.executable, str(ENDS_WITH_PARENT), str(os.getpid()), *command]  # gone with this run (PROC-93)
         processes.append(
             subprocess.Popen(
                 command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True

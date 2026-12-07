@@ -82,7 +82,7 @@ async function apply() {
 
     <AdminPageFooter :changed="settings.changed.writing ?? null" :busy="busy" :error="error" @cancel="cancel" @apply="apply" />
   </div>
-  <p v-else-if="error" role="alert">{{ error }}</p>
+  <AdminPageState v-else :loading="loading" :error="error" />
 </template>
 
 <style scoped>

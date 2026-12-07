@@ -24,7 +24,7 @@ const seconds = () => Date.now() / 1000
 const deck = ref<FrozenDeck>(freeze(props.session))
 const show = reactive(new Show(showSlides(deck.value), { from: props.from, now: seconds(), view: props.view, columns: 4 })) as Show
 const now = ref(seconds())
-const root = ref<HTMLElement | null>(null)
+const root = ref<HTMLDialogElement | null>(null)
 const idle = ref(false) // the pointer has not moved for a while: no pill, no cursor
 const fullscreen = ref(false)
 const noteSize = ref(22) // px, the notes' reading size in the presenter view
@@ -109,6 +109,7 @@ onMounted(() => {
   document.addEventListener('fullscreenchange', fullscreenChanged)
   ticking = setInterval(() => (now.value = seconds()), 500)
   wake()
+  root.value?.showModal() // Esc is the show's own key (`apply`): the dialog's own cancel is held back
   root.value?.focus()
   // Best effort, and only where the browser has them: the whole screen for the audience, and no sleeping screen.
   void root.value?.requestFullscreen?.().catch(() => undefined)
@@ -128,18 +129,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
+  <!-- a modal <dialog> (UX-140): the browser keeps the focus in the show and makes the page behind it inert -->
+  <dialog
     ref="root"
     class="show"
     :class="[`view-${show.view}`, { idle }]"
-    role="dialog"
-    aria-modal="true"
     :aria-label="t('Presentation')"
     tabindex="-1"
     data-testid="show"
     :data-view="show.view"
     :data-index="show.index"
     @pointermove="wake"
+    @cancel.prevent
   >
     <div class="sr" aria-live="polite" data-testid="show-announce">{{ announcement }}</div>
 
@@ -250,7 +251,7 @@ onBeforeUnmount(() => {
       </ol>
     </div>
     <div v-else-if="show.typed" class="typed-badge mono" data-testid="show-typed">→ {{ show.typed }}</div>
-  </div>
+  </dialog>
 </template>
 
 <style scoped>
@@ -258,6 +259,14 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 100;
+  /* a <dialog>: none of its own box, the whole window */
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: var(--ink, #1f1a33);

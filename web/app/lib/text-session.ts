@@ -31,11 +31,12 @@ import { NEW_OBJECT_WRAP, nextWrap, wrapOf, wrapParams, type Wrap } from './wrap
 import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/layout'
 import { ProtocolError, type EventName, type LinkLike, type Region, type WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
-import { FIELD_CHAR, fieldIndex, plain, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
+import { FIELD_CHAR, fieldIndex, plain, type CiteMode, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
 import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
 import { translate as t } from './i18n'
+import type { BibliographyEntry } from './bibliography'
 import { levelStyle, sectionOf, sectionsOf, type Section } from './sections'
 
 
@@ -78,6 +79,8 @@ export interface TextState extends BaseState {
   sending: Unwritten | null
   /** The page the text is printed on (D904); `null` until loaded or for a server that does not know pages. */
   page: PageSetupData | null
+  /** The bibliography of the text, in the order its entries were added (E9.15, D2183); empty for an older server. */
+  bibliography: BibliographyEntry[]
   /** The floating objects, by id (a container is one): each hangs from a character of a paragraph (D179). */
   objects: Record<string, VisualObject<ParagraphAnchor>>
   /** The outlines the shapes among the objects are drawn with, by id (the server's `shapes`). */
@@ -145,7 +148,7 @@ export class TextSession extends BaseSession<TextState> {
   private flushQueued = false
 
   constructor(makeLink: () => LinkLike, options: SessionOptions = {}) {
-    super(makeLink, options, { styleModel: null, paragraphs: [], lists: [], schemes: [], proposals: [], selection: null, pending: null, sending: null, page: null, library: [], selectedObject: null, editingObject: null, tables: {}, box: null, glosses: {} })
+    super(makeLink, options, { styleModel: null, paragraphs: [], lists: [], schemes: [], proposals: [], selection: null, pending: null, sending: null, page: null, bibliography: [], library: [], selectedObject: null, editingObject: null, tables: {}, box: null, glosses: {} })
   }
 
   // ------------------------------------------------------------------------------ floating objects (D560)
@@ -416,7 +419,7 @@ export class TextSession extends BaseSession<TextState> {
   // ------------------------------------------------------------------------------ loading
   protected async loadApp() {
     const link = this.need()
-    const [answer, proposals, palette, styleModel, page, objects, images, shapes, tables] = await Promise.all([
+    const [answer, proposals, palette, styleModel, page, objects, images, shapes, tables, bibliography] = await Promise.all([
       link.request<{ styles: StyleView[]; paragraphs: Paragraph[]; lists: ListInfo[]; schemes: SchemeInfo[] }>('paragraphs'),
       link.request<ProposalInfo[]>('proposals'),
       link.request<PaletteEvent>('palette'),
@@ -429,6 +432,8 @@ export class TextSession extends BaseSession<TextState> {
       link.request<ShapeAnswer | TextShape[]>('shapes').then(shapesOf).catch(() => shapesOf([])),
       // an older server has no tables
       link.request<TableInfo[]>('tables').catch(() => []),
+      // an older server has no bibliography
+      link.request('bibliography').then((a) => a.entries).catch((): BibliographyEntry[] => []),
     ])
     // an older server has no language either; the preview then hyphenates nothing and offers no choice
     const language = await link
@@ -437,6 +442,7 @@ export class TextSession extends BaseSession<TextState> {
       .catch(() => undefined)
     const s = this.state
     s.page = page
+    s.bibliography = bibliography
     s.language = language
     s.objects = Object.fromEntries(objects.map((o) => [o.id, o]))
     s.order = { [TEXT_LAYER]: objects.map((o) => o.id).reverse() } // the server lists them back to front (D1754)
@@ -560,6 +566,9 @@ export class TextSession extends BaseSession<TextState> {
       }
       case 'page':
         s.page = data.setup as PageSetupData
+        return true
+      case 'bibliography':
+        s.bibliography = data.entries as BibliographyEntry[]
         return true
       case 'table': {
         withEvent(s.tables, data as unknown as TableEvent)
@@ -1008,6 +1017,25 @@ export class TextSession extends BaseSession<TextState> {
     return this.write('set_page', { setup }).then((done) => done !== false)
   }
 
+  /** Add one BibTeX entry to the bibliography, as one step (E9.15). `null` when it was added; else why not: the
+   *  server's sentence for what is not one entry or a citation key the bibliography has (said where it was typed, so
+   *  it can be put right), or `''` when the failure was told the usual way. */
+  async addBibliographyEntry(bibtex: string): Promise<string | null> {
+    let refusal = ''
+    const told = (error: unknown) => {
+      if (!(error instanceof ProtocolError) || error.code !== 'command_error') return undefined
+      refusal = error.message
+      return false as const
+    }
+    return (await this.write('add_bibliography_entry', { bibtex }, told)) === false ? refusal : null
+  }
+
+  /** Give the bibliography entry `entry` the name `name`, or back its worked-out name for `''` (D2185). A name another
+   *  entry has is told as any refusal is. */
+  renameBibliographyEntry(entry: string, name: string): Promise<boolean> {
+    return this.changed('rename_bibliography_entry', { entry, name })
+  }
+
   // -- references in the chat (E5.20, D551). This replica keeps no objects: they are asked for when a reference needs
   // them, and the names they had when last asked are remembered, so that a reference in the chat shows what the thing
   // is called now.
@@ -1114,6 +1142,22 @@ export class TextSession extends BaseSession<TextState> {
     })
   }
 
+  /** Cite the bibliography entries `entries` (their ids) at the caret, in place of what is selected (E9.16, D2186):
+   *  one step, as typing is; the caret goes after the citation. */
+  insertCitation(entries: string[], mode: CiteMode = 'paren'): Promise<boolean> {
+    if (this.refused() || this.onContents()) return Promise.resolve(false)
+    return this.run(async () => {
+      const r = this.range()
+      if (!r) return false
+      if (!same(r[0], r[1]) && !(await this.replaceText(r[0], r[1], ''))) return false
+      const at = this.state.selection?.focus ?? r[0]
+      const params = { paragraph: at.paragraph, offset: pointOf(this.textOf(at.paragraph), at.offset), entries, mode, base: this.state.revision }
+      if ((await this.attempt('insert_citation', params)) === false) return false
+      this.state.selection = collapsed({ paragraph: at.paragraph, offset: at.offset + 1 })
+      return true
+    })
+  }
+
   /** Make the `index`-th reference of a paragraph show `show` (Show As). */
   setFieldShow(paragraph: string, index: number, show: Show): Promise<boolean> {
     return this.write('set_field', { paragraph: paragraph, index, show }).then((done) => done !== false)
@@ -1125,7 +1169,7 @@ export class TextSession extends BaseSession<TextState> {
     if (!paragraph || paragraph.text[at.offset] !== FIELD_CHAR) return null
     const index = fieldIndex(paragraph.text, at.offset)
     const field = paragraph.fields?.[index]
-    return field ? { paragraph: paragraph.id, index, field, shown: paragraph.shown?.[index] } : null
+    return field?.kind === 'ref' ? { paragraph: paragraph.id, index, field, shown: paragraph.shown?.[index] } : null
   }
 
   // ------------------------------------------------------------------------------ tables of contents (E9.31)

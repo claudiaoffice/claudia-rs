@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A text: the style bar, the page, the proposals above the panel, and the counts along the bottom, inside the
 // document window every app shares (DocumentFrame).
+import { pasteRefusedNotice, readClipboardText } from '~/lib/clipboard'
 import { computed, nextTick, ref, watch } from 'vue'
 import { countWords } from '~/lib/paragraphs'
 import { cycleObject } from '~/lib/descriptions'
@@ -15,7 +16,7 @@ import type { TextSession } from '~/lib/text-session'
 import { hasHeadingStyles, headingsNumbered, type NumberingHost } from '~/lib/numbering'
 import { looksOf, type ContentsHost } from '~/lib/contents'
 import { usePageNumbers } from '~/lib/print/page-numbers'
-import type { Show } from '~/lib/references'
+import type { CiteMode, Show } from '~/lib/references'
 import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
@@ -35,6 +36,8 @@ import { remember, remembered } from '~/lib/storage'
 import DocumentFrame from './DocumentFrame.vue'
 import SearchPanel from './SearchPanel.vue'
 import OutlinePanel from './OutlinePanel.vue'
+import BibliographyPanel from './BibliographyPanel.vue'
+import type { BibliographyEntry } from '~/lib/bibliography'
 import PrintPreview from './PrintPreview.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
 import { textSource } from '~/lib/print/source'
@@ -59,7 +62,7 @@ const { t, locale, choose } = useI18n()
 
 const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 /** composes' own dialogs; the window's (save, share, export, …) are DocumentFrame's. */
-const dialog = ref<null | 'styles' | 'colours' | 'list-start' | 'numbering' | 'contents' | 'image' | 'table' | 'table-options'>(null)
+const dialog = ref<null | 'styles' | 'colours' | 'list-start' | 'numbering' | 'contents' | 'image' | 'table' | 'table-options' | 'bibliography-add' | 'bibliography-rename'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
 const styleToEdit = ref<string | undefined>()
 function editStyle(style: string) {
@@ -158,6 +161,11 @@ const { printing, preview, open: openPrint, close: closePrint} = usePrint(sessio
 const printSource = textSource(session)
 
 const readonly = computed(() => session.readOnly)
+/** All Styles… and Palette… open for someone who may only look too (to read them), and say why nothing in them can be
+ * changed (UX-69). */
+watch(dialog, (open) => {
+  if ((open === 'styles' || open === 'colours') && readonly.value) session.tellLookOnly()
+})
 const words = computed(() => countWords(state.paragraphs))
 const openProposals = computed(() => state.proposals.filter((s) => s.state === 'open').length)
 
@@ -313,14 +321,10 @@ const objectClip = useObjectClipboard({
 
 async function pasteFromClipboard() {
   if (await objectClip.paste()) return
-  let text: string
-  try {
-    text = await navigator.clipboard.readText()
-  } catch {
-    return // no permission, no secure context, or nothing textual on the clipboard — same as a native paste finding nothing
-  }
-  if (text) {
-    session.paste(text)
+  const read = await readClipboardText()
+  if ('refused' in read) return pasteRefusedNotice((text, kind) => session.notice(text, kind)) // (plain HTTP: only Ctrl+V, UX-142)
+  if (read.text) {
+    session.paste(read.text)
     editor.value?.focus()
   }
 }
@@ -335,6 +339,28 @@ const outlineOpen = ref(false)
 function closeOutline() {
   outlineOpen.value = false
   editor.value?.focus()
+}
+/** Tools ▸ Bibliography… (E9.15, D2181): the floating panel of the text's BibTeX entries. */
+const bibliographyOpen = ref(false)
+const bibliographyPanel = ref<InstanceType<typeof BibliographyPanel> | null>(null)
+function closeBibliography() {
+  bibliographyOpen.value = false
+  editor.value?.focus()
+}
+/** The entry Rename… was asked for. */
+const entryToRename = ref<BibliographyEntry | null>(null)
+function renameEntry(entry: BibliographyEntry) {
+  entryToRename.value = entry
+  dialog.value = 'bibliography-rename'
+}
+async function renamedEntry(name: string) {
+  const entry = entryToRename.value
+  if (entry && (await session.renameBibliographyEntry(entry.id, name))) closeBibliographyAdd()
+}
+/** Add Entry… or Rename… closed: the keyboard goes back to the panel they were asked from. */
+function closeBibliographyAdd() {
+  dialog.value = null
+  void nextTick(() => bibliographyPanel.value?.focus())
 }
 /** The actions of the Heading menu that act on a section. */
 const SECTION_ACTIONS = ['edit.move-section-up', 'edit.move-section-down', 'format.promote-heading', 'format.demote-heading'] as const
@@ -525,6 +551,16 @@ const picker = ref<{ x: number; y: number } | null>(null)
 function openPicker() {
   picker.value = editor.value?.caretPoint() ?? { x: 200, y: 200 }
 }
+/** Insert ▸ Citation…: its picker at the caret (E9.16). */
+const citePicker = ref<{ x: number; y: number } | null>(null)
+function openCitePicker() {
+  citePicker.value = editor.value?.caretPoint() ?? { x: 200, y: 200 }
+}
+async function putCitation(entry: string, mode: CiteMode) {
+  citePicker.value = null
+  await session.insertCitation([entry], mode)
+  editor.value?.focus()
+}
 async function putReference(target: string, show: Show) {
   picker.value = null
   await session.insertReference(target, show)
@@ -547,7 +583,7 @@ const refMenuItems = computed<MenuItem[]>(() => {
   const at = refMenu.value
   const paragraph = at && state.paragraphs.find((b) => b.id === at.paragraph)
   const field = paragraph?.fields?.[at!.index]
-  if (!at || !field) return []
+  if (!at || !paragraph || field?.kind !== 'ref') return [] // a citation has no menu of its own yet (E9.16)
   const broken = paragraph.shown?.[at.index]?.state === 'broken'
   return menuOf('reference', {
     ...referenceHandlers(t, { show: field.show, setShow: (s) => void session.setFieldShow(at.paragraph, at.index, s), remove: () => void session.replaceSelection('') }),
@@ -664,6 +700,7 @@ const handlers = computed<Handlers>(() => ({
   'edit.nonbreaking-hyphen': { run: () => session.type('‑'), notNow: () => (typing() ? atCaret() : t('Put the cursor into a text first.')) },
   'insert.contents': { run: () => insertContents(), notNow: atCaret },
   'insert.cross-reference': { run: () => openPicker(), notNow: atCaret },
+  'insert.citation': { run: () => openCitePicker(), notNow: atCaret },
   'insert.table': { run: () => openTableDialog(), notNow: () => (state.box ? t('A table cannot go into a table.') : atCaret()) },
   // a picture, a text box and a shape hang from the caret's character, like a container (E10.16)
   'edit.image': { run: () => (dialog.value = 'image'), notNow: atCaret },
@@ -701,6 +738,7 @@ const handlers = computed<Handlers>(() => ({
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
   ...caretSectionHandlers(),
   'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
+  'tools.bibliography': { run: () => (bibliographyOpen.value ? bibliographyPanel.value?.focus() : (bibliographyOpen.value = true)) },
   // View ▸ Writing (E17.6, D1851): her glasses, on and off, and from gloss to gloss
   'view.writing.spelling': { run: () => void glasses.toggle(SPELLING), checked: () => glasses.wearing(SPELLING) },
   'view.writing.next-gloss': { run: () => void goToGloss(1), notNow: () => (glossViews.value.length ? null : t('Your glasses have left no glosses here.')) },
@@ -814,6 +852,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
+      <BibliographyPanel v-if="bibliographyOpen && !printing" ref="bibliographyPanel" :session="session" @close="closeBibliography" @add="dialog = 'bibliography-add'" @rename="renameEntry" />
       <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @show="editor?.showAt($event)" @go="editor?.goTo($event)" @menu="outlineMenu = $event" />
       <ContextMenu v-if="outlineMenu" :x="outlineMenu.x" :y="outlineMenu.y" :items="outlineMenuItems" :label="t('Heading menu')" @close="outlineMenu = null" />
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
@@ -821,14 +860,17 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ImageImportDialog v-if="dialog === 'image'" :add="addPicture" @close="dialog = null" @inserted="pictureInserted" />
       <StylesDialog v-if="dialog === 'styles'" :host="styleHost" :edit-first="styleToEdit" @close="(dialog = null), (styleToEdit = undefined)" />
       <ReferencePicker v-if="picker" :x="picker.x" :y="picker.y" :targets="(q) => session.referenceTargets(q)" @choose="putReference" @close="(picker = null), editor?.focus()" />
+      <CitationPicker v-if="citePicker" :x="citePicker.x" :y="citePicker.y" :entries="state.bibliography" @choose="putCitation" @close="(citePicker = null), editor?.focus()" />
       <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
       <TextObjectMenu ref="objectMenuHost" :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @turning="turning = $event" @styles="dialog = 'styles'" />
       <ContextMenu v-if="languageMenu" :x="languageMenu.x" :y="languageMenu.y" :items="languageMenuItems" :width="220" :label="languageMenuLabel" @close="closeLanguageMenu" />
       <ContextMenu v-if="textMenu" :x="textMenu.x" :y="textMenu.y" :items="textMenuItems" :label="t('Paragraph menu')" @close="textMenu = null" />
       <GlossPopover v-if="glossOpen && openGlosses.length" :key="glossOpen.ids.join()" :glosses="openGlosses" :x="glossOpen.x" :y="glossOpen.y" :store="glasses" :can-take="state.me.role !== 'viewer'" :keyboard="glossOpen.keyboard" @take="takeAlternative" @act="takeGlossAction" @dismiss="dismissGloss" @close="glossOpen = null" />
-      <ContextMenu v-if="refMenu" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
+      <ContextMenu v-if="refMenu && refMenuItems.length" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
       <ContentsDialog v-if="dialog === 'contents' && contentsHost" :host="contentsHost" :title="t('Table of contents')" @close="dialog = null" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />
+      <AddBibliographyEntryDialog v-if="dialog === 'bibliography-add'" :session="session" @close="closeBibliographyAdd" />
+      <PromptDialog v-if="dialog === 'bibliography-rename' && entryToRename" :title="t('Rename bibliography entry')" :label="t('Name (leave it empty for the one worked out from the entry)')" :ok="t('Rename')" :initial="entryToRename.named ? entryToRename.name : ''" :placeholder="entryToRename.named ? '' : entryToRename.name" @ok="renamedEntry" @close="closeBibliographyAdd" />
       <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="listStart()" @ok="startListAt" @close="dialog = null" />
       <TableDialog v-if="dialog === 'table'" @insert="insertTable" @close="dialog = null" />
       <TableOptionsDialog v-if="dialog === 'table-options' && optionsFor" :session="session" :table="optionsFor.table" :start-column="optionsFor.column" @close="(dialog = null), (optionsFor = null)" />

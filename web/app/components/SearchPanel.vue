@@ -4,6 +4,7 @@
 // how to get to it (`lib/sheet-search-host.ts`). Three ways to say what to find, all compiled by the same server
 // engine: the plain quick field; a builder of parts and conditions that says back in a sentence what it does; and,
 // from the ⋯ menu, the person's own pattern. The words "regular expression" are never on the surface.
+import { vMenuKeys } from '~/lib/menu-keys'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from '~/lib/i18n'
 import {
@@ -490,7 +491,7 @@ watch(() => props.replace, (on) => on && openReplace())
     </header>
 
     <Popover v-if="menu" :x="menu.x" :y="menu.y" :width="230" :label="t('More')" :anchor="menuButton" @close="menu = null">
-      <div class="menu" role="menu">
+      <div v-menu-keys class="menu" role="menu">
         <button type="button" role="menuitem" :disabled="model.mode === 'pattern'" @click="writePattern">{{ t('Write the pattern yourself…') }}</button>
         <button type="button" role="menuitem" @click="startOver">{{ t('Start over') }}</button>
         <div class="sep" />

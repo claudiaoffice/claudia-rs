@@ -13,8 +13,10 @@ export interface ObjectHost {
   readonly bounds: Bounds
   /** Screen pixels per unit. */
   readonly scale: number
-  /** A viewer may look but not change: no gesture begins. */
+  /** A viewer may look but not change: nothing is moved, sized or turned, and nothing is sent. */
   readonly readonly: boolean
+  /** Tell a viewer that she can only look (UX-69): called once a press of hers becomes a drag. */
+  tellLookOnly?(): void
   /** A pointer position as a point of the area. */
   toUnits(event: { clientX: number; clientY: number }): Point
   /** The numbers of an object, or `null` when it is gone. */
@@ -30,8 +32,13 @@ export interface RotatePreview {
   turn: number
 }
 
+/** How far, in screen pixels, a viewer's press moves before it is a drag she is told about (a click only selects). */
+const LOOK_ONLY_DRAG_PX = 4
+
 export function useObjectInteraction(host: ObjectHost) {
   const gesture = ref<Gesture | null>(null)
+  /** A viewer's press: where it began, and whether she was told already (once a press). */
+  let looking: { x: number; y: number; told: boolean } | null = null
   const rotatePreview = ref<RotatePreview | null>(null)
 
   /** A press took hold of `grab` of object `id`. The caller has already selected the object and set pointer capture. */
@@ -39,11 +46,19 @@ export function useObjectInteraction(host: ObjectHost) {
     const subject = host.subject(id)
     if (!subject) return false
     gesture.value = new Gesture(subject, grab, host.toUnits(event), { bounds: host.bounds, scale: host.scale })
+    looking = host.readonly ? { x: event.clientX, y: event.clientY, told: false } : null
     return true
   }
 
   function move(event: { clientX: number; clientY: number; shiftKey?: boolean; altKey?: boolean }): void {
-    if (!gesture.value || host.readonly) return
+    if (!gesture.value) return
+    if (host.readonly) {
+      if (looking && !looking.told && Math.hypot(event.clientX - looking.x, event.clientY - looking.y) >= LOOK_ONLY_DRAG_PX) {
+        looking.told = true
+        host.tellLookOnly?.()
+      }
+      return
+    }
     gesture.value.update(host.toUnits(event), { shift: event.shiftKey, alt: event.altKey })
   }
 
@@ -51,6 +66,7 @@ export function useObjectInteraction(host: ObjectHost) {
    * Resolves to what was sent, or `null` for a click or a drag that changed nothing. */
   async function release(): Promise<Commit | null> {
     const g = gesture.value
+    looking = null
     if (!g) return null
     const change = host.readonly ? null : g.commit()
     if (change) await host.commit(change)
@@ -95,6 +111,7 @@ export function useObjectInteraction(host: ObjectHost) {
   function cancel(): boolean {
     const had = gesture.value !== null || rotatePreview.value !== null
     gesture.value = null
+    looking = null
     rotatePreview.value = null
     return had
   }

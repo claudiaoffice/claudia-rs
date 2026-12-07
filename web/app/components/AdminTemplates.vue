@@ -164,7 +164,7 @@ async function remove() {
       </div>
     </Modal>
   </div>
-  <p v-else-if="error" class="error" role="alert">{{ error }}</p>
+  <AdminPageState v-else :loading="loading" :error="error" />
 </template>
 
 <style scoped>

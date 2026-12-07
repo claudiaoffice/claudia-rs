@@ -702,7 +702,8 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
           @focus="chatFocused = true"
           @blur="chatFocused = false"
         />
-        <button class="send" type="submit" :aria-label="t('send')" :disabled="!draft.trim()">
+        <!-- the caret stays in the box: its hint below would go and move the button away from the click -->
+        <button class="send" type="submit" :aria-label="t('send')" :disabled="!draft.trim()" @mousedown.prevent>
           <svg viewBox="0 0 20 20" width="16" height="16"><path d="M4 10h11m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </button>
       </form>

@@ -548,6 +548,7 @@ const interaction = useObjectInteraction({
   get readonly() {
     return readonlyHere()
   },
+  tellLookOnly: () => props.session.tellLookOnly(), // a viewer's drag (UX-69)
   toUnits: toSheet,
   subject(id) {
     const o = props.session.sheetObject(id)
@@ -586,7 +587,7 @@ function onObjectDown(event: PointerEvent, o: SheetObject) {
   if (props.edit) emit('commit', 'down')
   viewport.value?.focus({ preventScroll: true }) // so Delete and Esc reach `onKey` even if the focus was elsewhere
   selectedObject.value = o.id
-  if (readonlyHere() || containerEditing.value === o.id) return
+  if (containerEditing.value === o.id) return // (a viewer's drag goes on: it is told, and changes nothing)
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   interaction.begin(o.id, 'move', event)
 }
@@ -675,7 +676,6 @@ function openObjectMenu(event: MouseEvent, id: string) {
   const keyboard = byKey(event)
   const rect = viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect()
   objectMenu.value = { id, x: keyboard && rect ? rect.left + 24 : event.clientX, y: keyboard && rect ? rect.top + 12 : event.clientY }
-  if (keyboard) void nextTick(() => document.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus()) // (so that the keyboard goes on in the menu, as on a slide)
 }
 /** The object's menu (D1225) by the definition, run on the object pressed and at the point pressed; a chart on the sheet
  * adds its own (Chart…, D1876, and Move to Slide, D1475). */

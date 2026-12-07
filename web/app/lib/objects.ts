@@ -11,7 +11,7 @@
 import type { ObjectKind } from '@claudia/layout'
 import type { ImageImport } from './images'
 import type { Toc } from './contents'
-import type { RefField } from './references'
+import type { Field } from './references'
 import type { Region } from './protocol'
 
 /** Where an object sits, in the terms of one app. `holder` is its slide, sheet or paragraph. */
@@ -111,7 +111,7 @@ export interface Paragraph {
   /** Set when the words are an agenda (E9.31): its options. Such a paragraph holds no text; its lines are derived. */
   generated?: Toc | null
   /** The references in the words, one for each U+FFFC, in order (step H). */
-  fields?: RefField[]
+  fields?: Field[]
 }
 
 /** The id of the definition `body` points at if it is of `kind` (an image's asset, a chart's definition, a table's

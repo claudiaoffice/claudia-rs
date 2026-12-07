@@ -10,7 +10,11 @@ const B64_VALUE = new Map([...B64].map((c, i) => [c, i]))
 
 /** The bytes of Base64 text (white space ignored, `-` and `_` accepted for `+` and `/`); `null` if it is not Base64. */
 export function fromBase64(text: string): Uint8Array | null {
-  const clean = text.replace(/[\s]/g, '').replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '')
+  const plain = text.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/')
+  // the padding is cut by a loop: `/=+$/` is quadratic on a long run of `=` that does not end the text (SEC-43)
+  let end = plain.length
+  while (end > 0 && plain[end - 1] === '=') end--
+  const clean = plain.slice(0, end)
   if (clean.length % 4 === 1) return null
   const out = new Uint8Array(Math.floor((clean.length * 3) / 4))
   let bits = 0

@@ -6,7 +6,7 @@ import type { Paragraph } from '../paragraphs'
 import type { ContainerDef } from '../containers'
 import { entryWords } from '../contents'
 import { translate as t } from '../i18n'
-import { FIELD_CHAR, partsOf, readAs } from '../references'
+import { FIELD_CHAR, partsOf, readAs, type RefField } from '../references'
 import type { StyleView } from '../style-css'
 import type { TableInfo } from '../tables'
 import type { TextState } from '../text-session'
@@ -71,7 +71,7 @@ function printedWords(b: Paragraph): { text: string; pageRefs?: { at: number; ta
   for (const part of parts) {
     starts.push([part.start, text.length])
     if (part.kind === 'words') text += part.text
-    else if (b.shown?.[part.index]?.state === 'page' && b.fields[part.index]) pageRefs.push({ at: text.length, target: b.fields[part.index]!.target })
+    else if (b.shown?.[part.index]?.state === 'page' && b.fields[part.index]?.kind === 'ref') pageRefs.push({ at: text.length, target: (b.fields[part.index] as RefField).target })
     else text += readAs(FIELD_CHAR, b.shown?.slice(part.index, part.index + 1))
   }
   const at = (offset: number): number => {

@@ -105,6 +105,13 @@ async function confirmAdd() {
 
 const removing = ref<string | null>(null)
 const removeError = ref('')
+/** The administrator whose removal is being asked about (UX-141: it was done at the first click). */
+const toRemove = ref<AdminAccount | null>(null)
+function confirmRemove() {
+  const account = toRemove.value
+  toRemove.value = null
+  if (account) void remove(account)
+}
 async function remove(account: AdminAccount) {
   removing.value = account.name
   removeError.value = ''
@@ -186,8 +193,13 @@ async function reveal() {
   }
 }
 
+/** Asking whether to rotate the secret, in the app's own dialog (not the browser's own question box). */
+const rotating = ref(false)
+function confirmRotate() {
+  rotating.value = false
+  void rotate()
+}
 async function rotate() {
-  if (!confirm(t('Replace the access secret? Anyone using the old one will need the new one — this never signs an administrator out.'))) return
   secretBusy.value = true
   secretError.value = ''
   try {
@@ -260,14 +272,14 @@ async function applyDocs() {
               <button class="btn primary small" type="submit" :disabled="passwordBusy">{{ t('Save') }}</button>
               <button class="btn small" type="button" :disabled="passwordBusy" @click="changingPasswordFor = null">{{ t('Cancel') }}</button>
             </form>
-            <p v-if="passwordError" class="error">{{ passwordError }}</p>
+            <p v-if="passwordError" class="error" role="alert">{{ passwordError }}</p>
           </template>
         </div>
         <button class="btn small" type="button" @click="startPasswordChange(a)">{{ t('Change password') }}</button>
-        <button v-if="!a.you" class="btn small" type="button" :disabled="removing === a.name" @click="remove(a)">{{ t('Remove') }}</button>
+        <button v-if="!a.you" class="btn small" type="button" :aria-label="t('Remove {name}', { name: a.name })" :disabled="removing === a.name" @click="toRemove = a">{{ t('Remove') }}</button>
       </div>
     </div>
-    <p v-if="removeError" class="error">{{ removeError }}</p>
+    <p v-if="removeError" class="error" role="alert">{{ removeError }}</p>
 
     <template v-if="adding">
       <form class="inline-form add-form" @submit.prevent="confirmAdd">
@@ -276,7 +288,7 @@ async function applyDocs() {
         <button class="btn primary small" type="submit" :disabled="addBusy">{{ t('Add') }}</button>
         <button class="btn small" type="button" :disabled="addBusy" @click="adding = false">{{ t('Cancel') }}</button>
       </form>
-      <p v-if="addError" class="error">{{ addError }}</p>
+      <p v-if="addError" class="error" role="alert">{{ addError }}</p>
     </template>
     <button v-else type="button" class="dashed" @click="startAdd">{{ t('+ Add administrator…') }}</button>
 
@@ -294,10 +306,10 @@ async function applyDocs() {
           <span class="value mono">{{ secretVisible && secretValue ? secretValue : '•••••••••••••••••••••' }}</span>
           <button class="btn small" type="button" :disabled="secretBusy" @click="reveal">{{ secretVisible ? t('Hide') : t('Reveal') }}</button>
         </div>
-        <button class="btn danger small" type="button" :disabled="secretBusy" @click="rotate">{{ t('Rotate secret') }}</button>
+        <button class="btn danger small" type="button" :disabled="secretBusy" @click="rotating = true">{{ t('Rotate secret') }}</button>
       </div>
     </div>
-    <p v-if="secretError" class="error">{{ secretError }}</p>
+    <p v-if="secretError" class="error" role="alert">{{ secretError }}</p>
     <p class="hint">{{ t('Whoever knows it may make documents and see their list; nobody signs in here with it. Administrators sign in with their own name and password. Rotating it doesn\'t sign anyone out.') }}</p>
 
     <h2>{{ t('Documents') }}</h2>
@@ -311,11 +323,31 @@ async function applyDocs() {
       </div>
     </div>
 
+    <Modal v-if="toRemove" :title="t('Remove administrator')" :width="460" @close="toRemove = null">
+      <p>{{ t('{name} will no longer be able to sign in to these settings.', { name: toRemove.name }) }}</p>
+      <div class="buttons">
+        <button class="btn danger" type="button" @click="confirmRemove">{{ t('Remove {name}', { name: toRemove.name }) }}</button>
+        <button class="btn" type="button" @click="toRemove = null">{{ t('Cancel') }}</button>
+      </div>
+    </Modal>
+    <Modal v-if="rotating" :title="t('Rotate secret')" :width="460" @close="rotating = false">
+      <p>{{ t('Replace the access secret? Anyone using the old one will need the new one — this never signs an administrator out.') }}</p>
+      <div class="buttons">
+        <button class="btn danger" type="button" @click="confirmRotate">{{ t('Rotate secret') }}</button>
+        <button class="btn" type="button" @click="rotating = false">{{ t('Cancel') }}</button>
+      </div>
+    </Modal>
+
     <AdminPageFooter :changed="settings.changed.max_documents ?? null" :busy="docBusy" :error="docError" @cancel="cancelDocs" @apply="applyDocs" />
   </div>
+  <AdminPageState v-else :loading="loading" :error="loadError" />
 </template>
 
 <style scoped>
+.buttons {
+  display: flex;
+  gap: 10px;
+}
 h1 {
   margin: 0 0 4px;
   font: 500 23px/1.3 var(--font-display);
