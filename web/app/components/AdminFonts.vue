@@ -284,7 +284,7 @@ function menuKey(event: KeyboardEvent) {
     />
     <RemoveCollectionDialog v-if="removing" :collection="removing.collection" :preview="removing.preview" :getting-on="page.getting.on" :changed="removing.changed" @remove="remove" @close="removing = null" />
   </div>
-  <p v-else-if="error" class="error" role="alert">{{ error }}</p>
+  <AdminPageState v-else :loading="loading" :error="error" />
 </template>
 
 <style scoped>
