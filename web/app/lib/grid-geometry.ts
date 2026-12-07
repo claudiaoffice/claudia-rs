@@ -4,6 +4,8 @@
 // jumping once the server answers. `SheetGrid.vue` draws with it; the pointer is read back with the same tables.
 import { computed } from 'vue'
 import { VIEW_COLS, VIEW_ROWS } from './cells'
+import type { CellHit } from './cell-selection'
+import { centredScroll } from './geometry'
 import { buildSizeTable, DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, indexAt, lineStart, type Axis, type SizeTable } from './line-sizes'
 
 /** The width of the row numbers at the left of the grid. */
@@ -37,6 +39,24 @@ export function cellsInView(rows: SizeTable, cols: SizeTable, view: { left: numb
     c0: indexAt(cols, DEFAULT_COL_WIDTH, view.left, VIEW_COLS),
     c1: indexAt(cols, DEFAULT_COL_WIDTH, view.left + view.w - ROW_HEADER_WIDTH, VIEW_COLS),
   }
+}
+
+/** The scroll along one axis that shows a stretch from `start`, `size` long, in `room` pixels scrolled to `scroll`:
+ * the same scroll when all of it is in sight, else just far enough. One larger than the room shows its end. */
+export function scrollToShow(start: number, size: number, scroll: number, room: number): number {
+  return start < scroll ? start : Math.max(scroll, start + size - room)
+}
+/** `scrollToShow`, but one larger than the room shows its start (an object: its top left corner first). */
+export function scrollToShowFromStart(start: number, size: number, scroll: number, room: number): number {
+  return Math.min(start, scrollToShow(start, size, scroll, room))
+}
+
+/** A viewport: how far it is scrolled and how large it is, headers included. */
+export interface ViewBox {
+  left: number
+  top: number
+  w: number
+  h: number
 }
 
 /** What the geometry is read from; each is called inside a `computed`, so it may read refs. */
@@ -93,7 +113,38 @@ export function useGridGeometry(sizes: GridSizes) {
     return null
   }
 
-  return { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear }
+  /** The cell under the point (`px`, `py`) of the viewport, and whether it is on the row numbers or column letters. */
+  function cellAtPoint(px: number, py: number): CellHit {
+    const { left, top } = sizes.scroll()
+    return {
+      row: indexAt(rowTable.value, DEFAULT_ROW_HEIGHT, py - COL_HEADER_HEIGHT + top, VIEW_ROWS),
+      col: indexAt(colTable.value, DEFAULT_COL_WIDTH, px - ROW_HEADER_WIDTH + left, VIEW_COLS),
+      rowHead: px < ROW_HEADER_WIDTH,
+      colHead: py < COL_HEADER_HEIGHT,
+    }
+  }
+
+  const colStart = (col: number) => lineStart(colTable.value, DEFAULT_COL_WIDTH, col)
+  const rowStart = (row: number) => lineStart(rowTable.value, DEFAULT_ROW_HEIGHT, row)
+
+  /** The scroll of `view` that shows cell (`row`, `col`), along the axes asked for. */
+  function scrollToCell(row: number, col: number, view: ViewBox, along: { vertically: boolean; horizontally: boolean }) {
+    return {
+      left: along.horizontally ? scrollToShow(colStart(col), colWidthAt(col), view.left, view.w - ROW_HEADER_WIDTH) : view.left,
+      top: along.vertically ? scrollToShow(rowStart(row), rowHeightAt(row), view.top, view.h - COL_HEADER_HEIGHT) : view.top,
+    }
+  }
+
+  /** The scroll of `view` that puts cell (`row`, `col`) in the middle when it is out of sight (D553); `null` along an
+   * axis where it is in sight already. */
+  function centreOn(row: number, col: number, view: ViewBox) {
+    return {
+      left: centredScroll(colStart(col), colWidthAt(col), view.left, view.w, ROW_HEADER_WIDTH),
+      top: centredScroll(rowStart(row), rowHeightAt(row), view.top, view.h, COL_HEADER_HEIGHT),
+    }
+  }
+
+  return { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear, cellAtPoint, scrollToCell, centreOn }
 }
 
 export type GridGeometry = ReturnType<typeof useGridGeometry>

@@ -8,10 +8,11 @@ import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook } from '~/
 import { cycleObject, objectName, spoken } from '~/lib/descriptions'
 import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf } from '~/lib/grid-a11y'
 import { imageDataUrl } from '~/lib/images'
-import { besideRect, centredScroll, CORNERS, HANDLES, turnCss, type Handle } from '~/lib/geometry'
+import { besideRect, CORNERS, HANDLES, turnCss, type Handle } from '~/lib/geometry'
 import { useObjectInteraction } from '~/lib/object-interaction'
 import { useObjectTurning } from '~/lib/object-turning'
-import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, useGridGeometry } from '~/lib/grid-geometry'
+import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, scrollToShowFromStart, useGridGeometry, type ViewBox } from '~/lib/grid-geometry'
+import { useCellSelectionDrag, type CellHit } from '~/lib/cell-selection'
 import { useLineResize } from '~/lib/line-resize'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
@@ -22,7 +23,6 @@ import { containerView } from '~/lib/containers'
 import {
   DEFAULT_COL_WIDTH,
   DEFAULT_ROW_HEIGHT,
-  indexAt,
   lineStart,
   type Axis,
 } from '~/lib/line-sizes'
@@ -127,7 +127,7 @@ const lineResize = useLineResize({
 const { drag: resizeDrag, tag: dragTag, border: activeBorder } = lineResize
 onBeforeUnmount(lineResize.stop)
 /** Where the rows and columns are drawn, and which are in view (`lib/grid-geometry.ts`). */
-const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear } = useGridGeometry({
+const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear, cellAtPoint, scrollToCell, centreOn } = useGridGeometry({
   rows: () => state.rowHeights[props.sheet],
   cols: () => state.colWidths[props.sheet],
   drag: () => lineResize.liveSizes.value,
@@ -736,36 +736,26 @@ onBeforeUnmount(() => {
 watch(() => [state.generation, props.sheet], load)
 
 // ------------------------------------------------------------------------------ keeping the focus cell in view
+/** The viewport's scroll and size, for the scroll arithmetic of `lib/grid-geometry.ts`. */
+const viewOf = (el: HTMLElement): ViewBox => ({ left: el.scrollLeft, top: el.scrollTop, w: el.clientWidth, h: el.clientHeight })
+function scrollTo(el: HTMLElement, to: { left: number | null; top: number | null }) {
+  if (to.left !== null) el.scrollLeft = to.left
+  if (to.top !== null) el.scrollTop = to.top
+}
+/** Bring a box of the sheet (pixels from the first cell) into view, its top left corner first. */
 function revealBox(x: number, y: number, w: number, h: number) {
   const el = viewport.value
   if (!el) return
-  el.scrollLeft = Math.min(x, Math.max(el.scrollLeft, x + w - (el.clientWidth - HW)))
-  el.scrollTop = Math.min(y, Math.max(el.scrollTop, y + h - (el.clientHeight - HH)))
+  scrollTo(el, { left: scrollToShowFromStart(x, w, el.scrollLeft, el.clientWidth - HW), top: scrollToShowFromStart(y, h, el.scrollTop, el.clientHeight - HH) })
 }
 function reveal(row: number, col: number, vertically: boolean, horizontally: boolean) {
   const el = viewport.value
-  if (!el) return
-  const left = lineStart(colTable.value, W, col)
-  const top = lineStart(rowTable.value, H, row)
-  const colW = colWidthAt(col)
-  const rowH = rowHeightAt(row)
-  if (horizontally) {
-    if (left < el.scrollLeft) el.scrollLeft = left
-    else if (left + colW > el.scrollLeft + el.clientWidth - HW) el.scrollLeft = left + colW - (el.clientWidth - HW)
-  }
-  if (vertically) {
-    if (top < el.scrollTop) el.scrollTop = top
-    else if (top + rowH > el.scrollTop + el.clientHeight - HH) el.scrollTop = top + rowH - (el.clientHeight - HH)
-  }
+  if (el) scrollTo(el, scrollToCell(row, col, viewOf(el), { vertically, horizontally }))
 }
 /** Take the view to a cell, in the middle of the grid when it is out of sight (what following a replay does). */
 function centre(row: number, col: number) {
   const el = viewport.value
-  if (!el) return
-  const left = centredScroll(lineStart(colTable.value, W, col), colWidthAt(col), el.scrollLeft, el.clientWidth, HW)
-  const top = centredScroll(lineStart(rowTable.value, H, row), rowHeightAt(row), el.scrollTop, el.clientHeight, HH)
-  if (left !== null) el.scrollLeft = left
-  if (top !== null) el.scrollTop = top
+  if (el) scrollTo(el, centreOn(row, col, viewOf(el)))
 }
 watch(
   () => [props.sel.row, props.sel.col, props.sel.row2, props.sel.col2],
@@ -791,8 +781,6 @@ watch(
 )
 
 // ------------------------------------------------------------------------------ mouse
-let dragging = false
-
 function stagePoint(event: MouseEvent): { px: number; py: number } | null {
   if (!(event.target as HTMLElement).closest('.stage')) return null
   const stage = viewport.value?.querySelector('.stage')
@@ -801,14 +789,21 @@ function stagePoint(event: MouseEvent): { px: number; py: number } | null {
   return { px: event.clientX - box.left, py: event.clientY - box.top }
 }
 
-function cellAt(event: MouseEvent): { row: number; col: number; rowHead: boolean; colHead: boolean } | null {
+function cellAt(event: MouseEvent): CellHit | null {
   const p = stagePoint(event)
-  if (!p) return null
-  const { px, py } = p
-  const col = indexAt(colTable.value, W, px - HW + scroll.value.left, VIEW_COLS)
-  const row = indexAt(rowTable.value, H, py - HH + scroll.value.top, VIEW_ROWS)
-  return { row, col, rowHead: px < HW, colHead: py < HH }
+  return p ? cellAtPoint(p.px, p.py) : null
 }
+
+/** Selecting cells with the mouse: a press, and the drag after it (`lib/cell-selection.ts`). */
+const cellDrag = useCellSelectionDrag({
+  sel: () => props.sel,
+  select: (next, dragging) => emit('select', next, dragging),
+  cellAt(event) {
+    const box = viewport.value?.getBoundingClientRect()
+    return box ? cellAtPoint(event.clientX - box.left, event.clientY - box.top) : null
+  },
+})
+onBeforeUnmount(cellDrag.stop)
 
 function onDown(event: MouseEvent) {
   if ((event.target as HTMLElement).closest('.editor')) return
@@ -831,36 +826,8 @@ function onDown(event: MouseEvent) {
   if (props.edit && !picking) emit('commit', 'down') // clicking elsewhere keeps what was typed
   if (!picking) viewport.value?.focus()
   event.preventDefault()
-  const { row, col } = hit
-  let next: Sel
-  if (hit.rowHead && hit.colHead) next = { row: 0, col: 0, row2: VIEW_ROWS - 1, col2: VIEW_COLS - 1 }
-  else if (hit.colHead) next = { row: 0, col, row2: VIEW_ROWS - 1, col2: col }
-  else if (hit.rowHead) next = { row, col: 0, row2: row, col2: VIEW_COLS - 1 }
-  else if (event.shiftKey && (!picking || props.anchored)) next = { ...props.sel, row2: row, col2: col }
-  else next = { row, col, row2: row, col2: col }
-  dragging = !hit.rowHead && !hit.colHead
-  emit('select', next, dragging)
-  window.addEventListener('mousemove', onDrag)
-  window.addEventListener('mouseup', onUp)
+  cellDrag.press(hit, event.shiftKey && (!picking || props.anchored))
 }
-
-function onDrag(event: MouseEvent) {
-  if (!dragging) return
-  const stage = viewport.value?.getBoundingClientRect()
-  if (!stage) return
-  const px = event.clientX - stage.left
-  const py = event.clientY - stage.top
-  const col = indexAt(colTable.value, W, px - HW + scroll.value.left, VIEW_COLS)
-  const row = indexAt(rowTable.value, H, py - HH + scroll.value.top, VIEW_ROWS)
-  if (row !== props.sel.row2 || col !== props.sel.col2) emit('select', { ...props.sel, row2: row, col2: col }, true)
-}
-
-function onUp() {
-  dragging = false
-  window.removeEventListener('mousemove', onDrag)
-  window.removeEventListener('mouseup', onUp)
-}
-onBeforeUnmount(onUp)
 
 function onDouble(event: MouseEvent) {
   const hit = cellAt(event)
@@ -874,7 +841,7 @@ watch(range, (view) => emit('view', { ...view }))
 /** Cursor feedback when hovering a resizable border, outside of an actual drag. */
 const hoverAxis = ref<Axis | null>(null)
 function onHeaderHover(event: MouseEvent) {
-  if (resizeDrag.value || dragging) return
+  if (resizeDrag.value || cellDrag.dragging()) return
   const p = stagePoint(event)
   if (p && p.py < HH && p.px >= HW && borderNear('col', p.px) !== null) {
     hoverAxis.value = 'col'
