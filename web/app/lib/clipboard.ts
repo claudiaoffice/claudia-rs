@@ -13,6 +13,8 @@
  * Clipboard API is used instead — `execCommand('paste')` is blocked in every current browser — which is also what
  * makes "paste as plain text" possible at all: the clipboard's own formatting never enters the page.
  */
+import { translate as t } from './i18n'
+import { hintOf } from './shortcuts'
 
 /** The parts of an editable surface this module needs — an `HTMLInputElement`/`HTMLTextAreaElement` satisfies it
  * as-is; a contenteditable element can be adapted to it (see `pasteAsPlainText`). Kept narrow and structural so the
@@ -59,30 +61,65 @@ export function cutSelection(doc: Document = document): boolean {
   }
 }
 
-/** Reads the clipboard as plain text and inserts it at the current selection of `el`, with no formatting carried
- * over — the point of "Paste as plain text" as distinct from the native Ctrl+V. Returns false if the clipboard
- * couldn't be read (no permission, no secure context, nothing textual on it) or `el` isn't an editable surface this
- * module knows how to splice into; the caller shows no error for either case, the same as a native paste that found
- * an empty clipboard. */
-export async function pasteAsPlainText(el: Element | null, doc: Document = document): Promise<boolean> {
-  let text: string
+/** The clipboard as this module uses it: `navigator.clipboard`, which a page on plain HTTP does not have at all. */
+type ClipboardLike = { readText?: () => Promise<string>; writeText?: (text: string) => Promise<void> } | undefined
+const theClipboard = (): ClipboardLike => (typeof navigator === 'undefined' ? undefined : navigator.clipboard)
+
+/** What reading the clipboard gave: its text, or why there was none (UX-142). `unavailable`: the browser has no
+ * clipboard to read for this page (plain HTTP on a LAN, an old browser); `refused`: it has one and said no. */
+export type ClipboardRead = { text: string } | { refused: 'unavailable' | 'refused' }
+
+/** Read the clipboard as plain text, saying why when it cannot: an Edit ▸ Paste that did nothing, with nothing to say
+ * why, was the bug (only Ctrl+V reaches the clipboard then). */
+export async function readClipboardText(clipboard: ClipboardLike = theClipboard()): Promise<ClipboardRead> {
+  if (!clipboard?.readText) return { refused: 'unavailable' }
   try {
-    text = await navigator.clipboard.readText()
+    return { text: await clipboard.readText() }
+  } catch {
+    return { refused: 'refused' }
+  }
+}
+
+/** Put `text` on the clipboard: true once the browser took it, false where it has no clipboard or refused. "Copied" is
+ * said only after true (UX-142: it was said before the write, whatever happened). */
+export async function writeClipboardText(text: string, clipboard: ClipboardLike = theClipboard()): Promise<boolean> {
+  if (!clipboard?.writeText) return false
+  try {
+    await clipboard.writeText(text)
+    return true
   } catch {
     return false
   }
-  if (!text) return false
+}
+
+/** What "Paste as plain text" did: `pasted`; `empty` (nothing textual on the clipboard) and `nowhere` (no field has the
+ * caret) are quiet, as a native paste that finds nothing; `refused` is told to the person. */
+export type PlainPaste = 'pasted' | 'empty' | 'nowhere' | 'refused'
+
+/** Reads the clipboard as plain text and inserts it at the current selection of `el`, with no formatting carried
+ * over — the point of "Paste as plain text" as distinct from the native Ctrl+V. */
+export async function pasteAsPlainText(el: Element | null, doc: Document = document): Promise<PlainPaste> {
+  const read = await readClipboardText()
+  if ('refused' in read) return 'refused'
+  const text = read.text
+  if (!text) return 'empty'
 
   if (isPlainTextField(el)) {
     spliceSelection(el, text)
-    return true
+    return 'pasted'
   }
   if (el instanceof HTMLElement && el.isContentEditable) {
     try {
-      return doc.execCommand('insertText', false, text)
+      return doc.execCommand('insertText', false, text) ? 'pasted' : 'nowhere'
     } catch {
-      return false
+      return 'nowhere'
     }
   }
-  return false
+  return 'nowhere'
+}
+
+/** Tell the person, through `notice` (a session's), that the browser would not let Edit ▸ Paste read the clipboard,
+ * and what does work: the browser's own paste key. */
+export function pasteRefusedNotice(notice: (text: string, kind: 'warning') => void): void {
+  notice(t('Your browser lets only {keys} paste here.', { keys: hintOf('edit.paste') ?? 'Ctrl+V' }), 'warning')
 }

@@ -2,6 +2,7 @@
 // What came out of the alternatives (E6.21, D294–D296; mock computes-alternatives-sheet-and-outcomes): every outcome of
 // a result cell as a dot plot with the median, a threshold to count against, the outcomes as a table, and which input
 // moves the result most. The server runs the alternatives through the calculation (`outcome_table`); this only draws it.
+import { writeClipboardText } from '~/lib/clipboard'
 import { computed, onMounted, ref } from 'vue'
 import { cellLabel, show } from '~/lib/cells'
 import { useI18n } from '~/lib/i18n'
@@ -18,6 +19,7 @@ const combine = ref<'all' | 'pair'>('all')
 const loading = ref(true)
 const threshold = ref('')
 const copied = ref(false)
+const copyFailed = ref(false)
 
 async function load() {
   loading.value = true
@@ -70,8 +72,9 @@ function altOf(input: number, choice: number): string {
 
 async function copy() {
   if (!table.value) return
-  await navigator.clipboard?.writeText(outcomesToTsv(table.value, altOf, result.value, t))
-  copied.value = true
+  // "Copied" only once the browser took it (UX-142); otherwise it says it could not
+  copied.value = await writeClipboardText(outcomesToTsv(table.value, altOf, result.value, t))
+  copyFailed.value = !copied.value
   setTimeout(() => (copied.value = false), 1500)
 }
 
@@ -157,6 +160,7 @@ const PLOT_W = 360
 
         <footer>
           <button type="button" class="btn" @click="copy">{{ copied ? t('Copied') : t('Copy as table') }}</button>
+          <span v-if="copyFailed" class="copyFailed" role="alert">{{ t('The browser did not allow copying.') }}</span>
           <button type="button" class="btn" @click="emit('close')">{{ t('Close') }}</button>
         </footer>
       </template>
@@ -165,6 +169,10 @@ const PLOT_W = 360
 </template>
 
 <style scoped>
+.copyFailed {
+  font-size: 12px;
+  color: var(--bad-text);
+}
 .out {
   display: grid;
   gap: 10px;

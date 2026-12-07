@@ -9,7 +9,7 @@ import { placeSaid } from '~/lib/objects-list'
 import { insertFrame } from '~/lib/geometry'
 import type { PictureImport } from '~/lib/images'
 import type { SlideSession } from '~/lib/slide-session'
-import { pasteAsPlainText } from '~/lib/clipboard'
+import { pasteAsPlainText, pasteRefusedNotice } from '~/lib/clipboard'
 import type { Reason, Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
@@ -378,7 +378,7 @@ async function remove() {
  * native paste finding nowhere to land. */
 async function pasteFromClipboard() {
   if (await canvas.value?.paste()) return // a picture that was cut or copied (D1229)
-  await pasteAsPlainText(document.activeElement)
+  if ((await pasteAsPlainText(document.activeElement)) === 'refused') pasteRefusedNotice((text, kind) => session.notice(text, kind))
 }
 
 // ------------------------------------------------------------------------------ menus (D1644)

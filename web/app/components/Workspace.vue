@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pasteRefusedNotice, readClipboardText } from '~/lib/clipboard'
 import { sheetsScrapbookHost } from '~/lib/scrapbook-sheets'
 import { lookOnly } from '~/lib/replay'
 // A workbook: the formula bar, the grid (or a slide), the sheet tabs, inside the document window every app shares
@@ -545,13 +546,9 @@ async function paste(rows: string[][]) {
  * its bounds), only the source of the text differs: the Clipboard API instead of a browser paste event's data. */
 async function pasteFromClipboard() {
   if (await grid.value?.paste()) return // a picture that was cut or copied (D1229)
-  let text: string
-  try {
-    text = await navigator.clipboard.readText()
-  } catch {
-    return
-  }
-  if (text) await paste(text.split('\n').map((line) => line.split('\t')))
+  const read = await readClipboardText()
+  if ('refused' in read) return pasteRefusedNotice((text, kind) => session.notice(text, kind)) // (plain HTTP: only Ctrl+V, UX-142)
+  if (read.text) await paste(read.text.split('\n').map((line) => line.split('\t')))
 }
 
 // ------------------------------------------------------------------------------ sheets, rows, columns

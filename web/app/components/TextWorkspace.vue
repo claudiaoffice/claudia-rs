@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A text: the style bar, the page, the proposals above the panel, and the counts along the bottom, inside the
 // document window every app shares (DocumentFrame).
+import { pasteRefusedNotice, readClipboardText } from '~/lib/clipboard'
 import { computed, nextTick, ref, watch } from 'vue'
 import { countWords } from '~/lib/paragraphs'
 import { cycleObject } from '~/lib/descriptions'
@@ -274,14 +275,10 @@ const objectClip = useObjectClipboard({
 
 async function pasteFromClipboard() {
   if (await objectClip.paste()) return
-  let text: string
-  try {
-    text = await navigator.clipboard.readText()
-  } catch {
-    return // no permission, no secure context, or nothing textual on the clipboard — same as a native paste finding nothing
-  }
-  if (text) {
-    session.paste(text)
+  const read = await readClipboardText()
+  if ('refused' in read) return pasteRefusedNotice((text, kind) => session.notice(text, kind)) // (plain HTTP: only Ctrl+V, UX-142)
+  if (read.text) {
+    session.paste(read.text)
     editor.value?.focus()
   }
 }
