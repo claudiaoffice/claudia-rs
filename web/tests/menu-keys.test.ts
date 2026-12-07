@@ -1,8 +1,9 @@
 // UX-138: the menus that are not the menu bar said role="menu" but took no arrow key, and the focus fell to the page
 // when they or a popover closed.
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
-import { MenuKeys, menuMove, shouldGiveFocusBack } from '../app/lib/menu-keys'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { DirectiveBinding, VNode } from 'vue'
+import { MenuKeys, giveFocusBack, menuMove, shouldGiveFocusBack, vMenuKeys } from '../app/lib/menu-keys'
 
 const focused: { item: Item | null } = { item: null }
 class Item {
@@ -115,5 +116,100 @@ describe('every menu of the web app that is not the menu bar', () => {
   it('a popover gives the focus back to what had it before', () => {
     const popover = read('Popover')
     expect(popover).toMatch(/giveFocusBack\(/)
+  })
+})
+
+describe('the directive on a menu, and giving the focus back', () => {
+  // a page of fake elements: enough of the DOM for the directive, which no test here could mount
+  class El {
+    tabIndex = -1
+    isConnected = true
+    disabled = false
+    focused = false
+    children: El[] = []
+    listeners = new Map<string, (e: unknown) => void>()
+    constructor(readonly page: { active: unknown }) {}
+    focus() {
+      this.page.active = this
+    }
+    contains(other: unknown): boolean {
+      return other === this || this.children.some((c) => c.contains(other))
+    }
+    closest() {
+      return this
+    }
+    getAttribute() {
+      return null
+    }
+    querySelectorAll() {
+      return this.children
+    }
+    addEventListener(name: string, fn: (e: unknown) => void) {
+      this.listeners.set(name, fn)
+    }
+    removeEventListener(name: string) {
+      this.listeners.delete(name)
+    }
+  }
+  const page = { active: null as unknown }
+  const body = new El(page)
+  const stubPage = () => {
+    vi.stubGlobal('HTMLElement', El)
+    vi.stubGlobal('document', {
+      body,
+      get activeElement() {
+        return page.active
+      },
+    })
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  const hook = (name: 'mounted' | 'beforeUnmount', el: El) =>
+    (vMenuKeys[name] as (el: unknown, b: DirectiveBinding, v: VNode, p: VNode | null) => void)(el, {} as DirectiveBinding, {} as VNode, null)
+
+  it('focuses the first item on opening, walks with the arrows, and gives the focus back when the menu goes', () => {
+    stubPage()
+    const opener = new El(page)
+    opener.focus()
+    const menu = new El(page)
+    const [a, b] = [new El(page), new El(page)]
+    menu.children = [a, b]
+    hook('mounted', menu)
+    expect(page.active).toBe(a)
+
+    let stopped = false
+    const key = (k: string, mods: Record<string, boolean> = {}) =>
+      menu.listeners.get('keydown')!({ key: k, target: page.active, ...mods, preventDefault() {}, stopPropagation() { stopped = true } })
+    key('ArrowDown', { altKey: true })
+    expect(page.active).toBe(a)
+    key('Enter')
+    expect(stopped).toBe(false)
+    key('ArrowDown')
+    expect(page.active).toBe(b)
+    expect(stopped).toBe(true)
+
+    hook('beforeUnmount', menu)
+    expect(page.active).toBe(opener)
+    expect(menu.listeners.size).toBe(0)
+    hook('beforeUnmount', menu) // (a second time: nothing held)
+  })
+
+  it('gives no focus back to an opener that left the page, to the page itself, or where something else took it', () => {
+    stubPage()
+    const going = new El(page)
+    const gone = Object.assign(new El(page), { isConnected: false })
+    page.active = going
+    giveFocusBack(gone as unknown as Element, going as unknown as Element)
+    expect(page.active).toBe(going)
+    giveFocusBack(body as unknown as Element, going as unknown as Element)
+    giveFocusBack(null, going as unknown as Element)
+    expect(page.active).toBe(going)
+
+    const opener = new El(page)
+    const dialog = new El(page)
+    page.active = dialog
+    giveFocusBack(opener as unknown as Element, going as unknown as Element)
+    expect(page.active).toBe(dialog)
   })
 })

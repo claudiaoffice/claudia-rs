@@ -1,6 +1,16 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
-import { isPlainTextField, readClipboardText, spliceSelection, writeClipboardText, type PlainTextField } from '~/lib/clipboard'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  copySelection,
+  cutSelection,
+  isPlainTextField,
+  pasteAsPlainText,
+  pasteRefusedNotice,
+  readClipboardText,
+  spliceSelection,
+  writeClipboardText,
+  type PlainTextField,
+} from '~/lib/clipboard'
 
 function field(value: string, start: number, end: number): PlainTextField & { calls: unknown[] } {
   const calls: unknown[] = []
@@ -93,5 +103,65 @@ describe('the menu Paste of each app and the outcome table copy', () => {
 
   it('the print preview says what went wrong in a sentence of its own, not the raw exception', () => {
     expect(read('PrintPreview')).not.toMatch(/problem\.value = \(e as Error\)\.message/)
+  })
+})
+
+describe('Copy, Cut and Paste as plain text from a menu', () => {
+  const doc = (result: boolean | Error) =>
+    ({
+      execCommand: (..._: unknown[]) => {
+        if (result instanceof Error) throw result
+        return result
+      },
+    }) as unknown as Document
+
+  it('copies and cuts through the browser, and says false where it refuses', () => {
+    expect(copySelection(doc(true))).toBe(true)
+    expect(cutSelection(doc(true))).toBe(true)
+    expect(copySelection(doc(new Error('no')))).toBe(false)
+    expect(cutSelection(doc(new Error('no')))).toBe(false)
+  })
+
+  class FakeElement {
+    isContentEditable = true
+  }
+  const withClipboard = (readText?: () => Promise<string>) => {
+    vi.stubGlobal('navigator', readText ? { clipboard: { readText } } : {})
+    vi.stubGlobal('HTMLElement', FakeElement)
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('is refused where the browser has no clipboard for the page', async () => {
+    withClipboard()
+    expect(await pasteAsPlainText(null, doc(true))).toBe('refused')
+  })
+
+  it('does nothing when the clipboard holds no text', async () => {
+    withClipboard(async () => '')
+    expect(await pasteAsPlainText(null, doc(true))).toBe('empty')
+  })
+
+  it('splices the text into a field', async () => {
+    withClipboard(async () => 'B')
+    const input = Object.assign(field('AC', 1, 1), { tagName: 'INPUT' })
+    expect(await pasteAsPlainText(input as unknown as Element, doc(true))).toBe('pasted')
+    expect(input.value).toBe('ABC')
+  })
+
+  it('inserts the text into editable words, or says nowhere when the browser does not', async () => {
+    withClipboard(async () => 'B')
+    const words = new FakeElement() as unknown as Element
+    expect(await pasteAsPlainText(words, doc(true))).toBe('pasted')
+    expect(await pasteAsPlainText(words, doc(false))).toBe('nowhere')
+    expect(await pasteAsPlainText(words, doc(new Error('no')))).toBe('nowhere')
+    expect(await pasteAsPlainText({} as Element, doc(true))).toBe('nowhere')
+  })
+
+  it('tells the person which key pastes', () => {
+    const said: string[] = []
+    pasteRefusedNotice((text) => said.push(text))
+    expect(said[0]).toMatch(/^Your browser lets only .+ paste here\.$/)
   })
 })
