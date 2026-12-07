@@ -8,12 +8,13 @@ import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook } from '~/
 import { cycleObject, objectName, spoken } from '~/lib/descriptions'
 import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf } from '~/lib/grid-a11y'
 import { imageDataUrl } from '~/lib/images'
-import { besideRect, centredScroll, CORNERS, HANDLES, type Handle } from '~/lib/geometry'
+import { besideRect, centredScroll, CORNERS, HANDLES, turnCss, type Handle } from '~/lib/geometry'
 import { useObjectInteraction } from '~/lib/object-interaction'
+import { useObjectTurning } from '~/lib/object-turning'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
 import { nearestLine, stepFor } from '~/lib/sheet-object-host'
-import { canTurn, degreesText, quarterTurn, SHIFT_STEP, stepTurn } from '~/lib/turning'
+import { canTurn } from '~/lib/turning'
 import type { MenuItem } from './MenuBar.vue'
 import { containerView } from '~/lib/containers'
 import {
@@ -465,7 +466,6 @@ const others = computed(() =>
 function frameOf(o: SheetObject) {
   return interaction.frameOf(o.id) ?? { x: lineStart(colTable.value, W, o.anchor.col), y: lineStart(rowTable.value, H, o.anchor.row), w: o.w, h: o.h }
 }
-const turnCss = (degrees: number) => (degrees ? { transform: `rotate(${degrees}deg)` } : {})
 /** The angle an object is drawn at: the turn being tried by the handle, else its own. */
 const turnOf = (o: SheetObject) => interaction.rotationOf(o.id) ?? o.rotation
 function objectStyle(o: SheetObject) {
@@ -569,8 +569,14 @@ const { rotatePreview } = interaction
 const selected = computed(() => (props.session.sheetObject(selectedObject.value) ?? null))
 const selectedBox = computed(() => (selected.value ? frameOf(selected.value) : null))
 const selectedTurn = computed(() => (selected.value ? turnOf(selected.value) : 0))
-const turnSaid = ref('')
-const turnable = computed(() => !!selected.value && canTurn(selected.value.kind) && !readonlyHere() && !containerEditing.value)
+/** Does object `id` turn at all (a chart does not)? */
+function turnsHere(id: string): boolean {
+  const o = props.session.sheetObject(id)
+  return !!o && canTurn(o.kind)
+}
+/** May the turn handle of object `id` be used now? */
+const handleTurns = (id: string) => turnsHere(id) && !readonlyHere() && !containerEditing.value
+const turnable = computed(() => !!selected.value && handleTurns(selected.value.id))
 const handles = computed<Handle[]>(() => (!selected.value || readonlyHere() || containerEditing.value ? [] : aspectOf(selected.value) !== null ? CORNERS : HANDLES))
 /** The turn handle would be under the column letters at the top: it goes below the object instead. */
 const handleBelow = computed(() => !!selectedBox.value && HH + selectedBox.value.y - scroll.value.top < HH + 44)
@@ -598,68 +604,39 @@ function onHandleDown(event: PointerEvent, handle: Handle) {
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   interaction.begin(o.id, handle, event)
 }
-function onTurnDown(event: PointerEvent) {
-  const o = selected.value
-  if (!o || !turnable.value || event.button !== 0) return
-  event.stopPropagation()
-  event.preventDefault() // the handle takes no focus from the mouse; the grid keeps it, so that Esc reaches it
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  interaction.begin(o.id, 'turn', event)
-}
-/** The arrow keys on the turn handle: a degree, with Shift 15° (the same keys turn it back), Home upright. */
-async function onTurnKey(event: KeyboardEvent) {
-  const o = selected.value
-  if (!o || !turnable.value) return
-  const by: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }
-  let to: number | null = null
-  if (by[event.key] !== undefined) to = stepTurn(o.rotation, by[event.key]! * (event.shiftKey ? SHIFT_STEP : 1))
-  else if (event.key === 'Home') to = 0
-  if (to === null) return
-  event.preventDefault()
-  event.stopPropagation()
-  if (to !== o.rotation && (await props.session.rotateObject(o.id, to))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(props.session.sheetObject(o.id)?.rotation ?? to) })
-}
 function onPointerMove(event: PointerEvent) {
   interaction.move(event)
 }
 /** The release: one change is sent, and what was tried stays on screen until the answer is in. */
 async function onPointerUp() {
-  const change = await interaction.release()
-  if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(change.rotation) })
+  turning.sayReleased(await interaction.release())
 }
 
+/** Turning the selected object: its handle, Format ▸ Rotate and Rotate By… (`lib/object-turning.ts`, the same in all
+ * three apps). Rotate By…'s angles are previews on the sheet until Done. */
+const turning = useObjectTurning(
+  {
+    t,
+    angleOf: (id) => props.session.sheetObject(id)?.rotation ?? null,
+    turns: turnsHere,
+    turnable: handleTurns,
+    get readonly() {
+      return readonlyHere()
+    },
+    tellLookOnly: () => props.session.tellLookOnly(),
+    turn: (id, rotation) => props.session.rotateObject(id, rotation),
+    select: (id) => (selectedObject.value = id),
+    rectOf: (id) => viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect() ?? null,
+    focus: () => viewport.value?.focus({ preventScroll: true }),
+  },
+  interaction,
+)
+const { rotating, said: turnSaid } = turning
+const onTurnDown = (event: PointerEvent) => selected.value && turning.handleDown(event, selected.value.id)
+const onTurnKey = (event: KeyboardEvent) => selected.value && turning.handleKey(event, selected.value.id)
 /** Format ▸ Rotate ▸ Rotate Right 90° / Rotate Left 90° (D1024, D1232): a quarter turn of the selected object. */
-async function quarter(direction: 1 | -1, id: string | null = selectedObject.value) {
-  const o = props.session.sheetObject(id) ?? null
-  if (!o || !canTurn(o.kind)) return
-  if (readonlyHere()) return props.session.tellLookOnly()
-  const to = quarterTurn(o.rotation, direction)
-  if (await props.session.rotateObject(o.id, to)) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(props.session.sheetObject(o.id)?.rotation ?? to) })
-}
-
-/** Rotate by…: the popover, beside the object. Its angles are previews on the sheet until Done. */
-const rotating = ref<{ id: string; x: number; y: number } | null>(null)
-function openRotateBy(id: string | null = selectedObject.value, at?: { x: number; y: number }) {
-  const o = props.session.sheetObject(id) ?? null
-  if (!o || !canTurn(o.kind)) return
-  if (readonlyHere()) return props.session.tellLookOnly()
-  const el = viewport.value?.querySelector(`[data-object="${CSS.escape(o.id)}"]`)
-  const where = at ?? (el ? besideRect(el.getBoundingClientRect(), 264, window.innerWidth) : { x: 160, y: 180 })
-  selectedObject.value = o.id
-  if (!interaction.startRotateBy(o.id)) return
-  rotating.value = { id: o.id, ...where }
-}
-async function doneRotateBy(angle: number) {
-  rotating.value = null
-  const change = await interaction.finishRotateBy(angle)
-  if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(angle) })
-  viewport.value?.focus({ preventScroll: true })
-}
-function cancelRotateBy() {
-  rotating.value = null
-  interaction.cancel()
-  viewport.value?.focus({ preventScroll: true })
-}
+const quarter = (direction: 1 | -1, id: string | null = selectedObject.value) => turning.quarter(direction, id)
+const openRotateBy = (id: string | null = selectedObject.value, at?: { x: number; y: number }) => turning.openRotateBy(id, at)
 
 // ------------------------------------------------------------------------------ the object menu and its clipboard (D1225, D1229)
 /** A right press on an object, or the menu key with one selected: the object is selected and its own menu opens, where
@@ -1076,7 +1053,7 @@ function onKey(event: KeyboardEvent) {
   }
   const mod = event.ctrlKey || event.metaKey
   const arrow = ARROWS[event.key]
-  if (event.key === 'Escape' && interaction.cancel()) {
+  if (event.key === 'Escape' && turning.cancel()) {
     event.preventDefault() // what was being tried is dropped; the object is as it was
     return
   }
@@ -1456,7 +1433,7 @@ defineExpose({
     </div>
     <!-- a grid holds rows only (ARIA): the announcement of a turn lives outside it -->
     <Teleport to="body"><p class="sr" role="status" aria-live="polite">{{ turnSaid }}</p></Teleport>
-    <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="interaction.previewRotateBy" @done="doneRotateBy" @cancel="cancelRotateBy" />
+    <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="turning.previewRotateBy" @done="turning.doneRotateBy" @cancel="turning.cancelRotateBy" />
     <ContextMenu v-if="objectMenu" :x="objectMenu.x" :y="objectMenu.y" :items="objectItems" :label="t('Object menu')" @close="objectMenu = null" />
     <StyleMenu v-if="styleMenu" :host="styleMenu.cells && cellHost ? cellHost : styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="styleMenu = null" @styles="((styleMenu = null), emit('styles'))" />
   </div>
