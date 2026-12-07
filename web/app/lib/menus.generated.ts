@@ -106,6 +106,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'insert.shape.triangle': { chord: { key: '1', code: 'Digit1', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'insert.table': { chord: { key: 'F12', ctrl: true }, owner: 'page' },
   'tools.ask': { chord: { key: 'a', code: 'KeyA', alt: true }, owner: 'page', mac: { key: 'a', code: 'KeyA', ctrl: true, control: true } },
+  'tools.bibliography': { chord: { key: 'o', code: 'KeyO', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'tools.follow': { chord: { key: 'f', code: 'KeyF', ctrl: true, alt: true }, owner: 'page' },
   'tools.merge-cells': { chord: { key: 'g', code: 'KeyG', ctrl: true, shift: true }, owner: 'page' },
   'tools.names': { chord: { key: 'F3', ctrl: true }, owner: 'page' },
@@ -261,6 +262,9 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'tools.ask', label: 'Ask ai…', fits: 'role: anyone · ai: the ai can really answer', kind: 'page' },
           { id: 'edit.search-replace', label: 'Search and Replace…', fits: 'role: anyone', kind: 'page' },
+        ],
+        [
+          { id: 'tools.bibliography', label: 'Bibliography…', fits: 'role: anyone', kind: 'page' },
         ],
       ] },
       { id: 'preferences', label: 'Preferences', sections: [

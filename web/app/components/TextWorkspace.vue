@@ -35,6 +35,7 @@ import { remember, remembered } from '~/lib/storage'
 import DocumentFrame from './DocumentFrame.vue'
 import SearchPanel from './SearchPanel.vue'
 import OutlinePanel from './OutlinePanel.vue'
+import BibliographyPanel from './BibliographyPanel.vue'
 import PrintPreview from './PrintPreview.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
 import { textSource } from '~/lib/print/source'
@@ -56,7 +57,7 @@ const { t, locale, choose } = useI18n()
 
 const frame = ref<InstanceType<typeof DocumentFrame> | null>(null)
 /** composes' own dialogs; the window's (save, share, export, …) are DocumentFrame's. */
-const dialog = ref<null | 'styles' | 'colours' | 'list-start' | 'numbering' | 'contents' | 'image' | 'table' | 'table-options'>(null)
+const dialog = ref<null | 'styles' | 'colours' | 'list-start' | 'numbering' | 'contents' | 'image' | 'table' | 'table-options' | 'bibliography-add'>(null)
 /** Fonts… ▸ Used by: the style whose editor All Styles… opens with (E3.13). */
 const styleToEdit = ref<string | undefined>()
 function editStyle(style: string) {
@@ -296,6 +297,18 @@ const outlineOpen = ref(false)
 function closeOutline() {
   outlineOpen.value = false
   editor.value?.focus()
+}
+/** Tools ▸ Bibliography… (E9.15, D2181): the floating panel of the text's BibTeX entries. */
+const bibliographyOpen = ref(false)
+const bibliographyPanel = ref<InstanceType<typeof BibliographyPanel> | null>(null)
+function closeBibliography() {
+  bibliographyOpen.value = false
+  editor.value?.focus()
+}
+/** Add Entry… closed: the keyboard goes back to the panel it was asked from. */
+function closeBibliographyAdd() {
+  dialog.value = null
+  void nextTick(() => bibliographyPanel.value?.focus())
 }
 /** The actions of the Heading menu that act on a section. */
 const SECTION_ACTIONS = ['edit.move-section-up', 'edit.move-section-down', 'format.promote-heading', 'format.demote-heading'] as const
@@ -654,6 +667,7 @@ const handlers = computed<Handlers>(() => ({
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
   ...caretSectionHandlers(),
   'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
+  'tools.bibliography': { run: () => (bibliographyOpen.value ? bibliographyPanel.value?.focus() : (bibliographyOpen.value = true)) },
   // View ▸ Writing (E17.6, D1851): her glasses, on and off, and from gloss to gloss
   'view.writing.spelling': { run: () => void glasses.toggle(SPELLING), checked: () => glasses.wearing(SPELLING) },
   'view.writing.next-gloss': { run: () => void goToGloss(1), notNow: () => (glossViews.value.length ? null : t('Your glasses have left no glosses here.')) },
@@ -765,6 +779,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
+      <BibliographyPanel v-if="bibliographyOpen && !printing" ref="bibliographyPanel" :session="session" @close="closeBibliography" @add="dialog = 'bibliography-add'" />
       <OutlinePanel v-if="outlineOpen && !printing" :session="session" @close="closeOutline" @show="editor?.showAt($event)" @go="editor?.goTo($event)" @menu="outlineMenu = $event" />
       <ContextMenu v-if="outlineMenu" :x="outlineMenu.x" :y="outlineMenu.y" :items="outlineMenuItems" :label="t('Heading menu')" @close="outlineMenu = null" />
       <ProposalPopover v-if="opened" :id="opened.id" :key="opened.id" :session="session" :x="opened.x" :y="opened.y" @close="closeProposal" @next="pickNext(opened.id)" />
@@ -779,6 +794,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ContextMenu v-if="refMenu" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
       <ContentsDialog v-if="dialog === 'contents' && contentsHost" :host="contentsHost" :title="t('Table of contents')" @close="dialog = null" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />
+      <AddBibliographyEntryDialog v-if="dialog === 'bibliography-add'" :session="session" @close="closeBibliographyAdd" />
       <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="listStart()" @ok="startListAt" @close="dialog = null" />
       <TableDialog v-if="dialog === 'table'" @insert="insertTable" @close="dialog = null" />
       <TableOptionsDialog v-if="dialog === 'table-options' && optionsFor" :session="session" :table="optionsFor.table" :start-column="optionsFor.column" @close="(dialog = null), (optionsFor = null)" />

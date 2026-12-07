@@ -1,11 +1,12 @@
 {
   "protocol": 3,
   "app": "composes",
-  "events": ["branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "glosses", "history", "image", "item", "join", "joined", "labels", "language", "layouts", "left", "lists", "move", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_layout", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "template", "text", "thing_described", "thing_renamed"],
+  "events": ["bibliography", "branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "glosses", "history", "image", "item", "join", "joined", "labels", "language", "layouts", "left", "lists", "move", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_layout", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "template", "text", "thing_described", "thing_renamed"],
   "errors": ["bad_request", "busy", "command_error", "conflict", "forbidden", "held", "internal", "locked", "not_found", "not_saved", "restarted", "sealed", "stale", "too_many", "too_many_tries", "unauthorized", "unavailable", "unknown_method", "unsupported_protocol"],
   "methods": {
     "accept_owner": {"write": false, "params": [{"name": "password", "type": "str", "required": true}]},
     "accept_proposal": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "add_bibliography_entry": {"write": true, "params": [{"name": "bibtex", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "add_container": {"write": true, "params": [{"name": "paragraph", "type": "str", "required": true}, {"name": "offset", "type": "int", "required": true}, {"name": "wrap", "type": "str", "required": false}, {"name": "gap", "type": "int", "required": false}, {"name": "w", "type": "int", "required": true}, {"name": "h", "type": "int", "required": true}, {"name": "type", "type": "str", "required": true}, {"name": "source", "type": "text", "required": true}, {"name": "params", "type": "dict", "required": false}, {"name": "alt", "type": "text", "required": false}, {"name": "fit", "type": "bool", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "add_font": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "files", "type": "list", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "add_font_to_server": {"write": true, "params": [{"name": "family", "type": "str", "required": true}, {"name": "admin", "type": "str", "required": true}, {"name": "licence", "type": "str", "required": true}, {"name": "files", "type": "list", "required": false}, {"name": "base", "type": "revision", "required": false}]},
@@ -22,6 +23,7 @@
     "as_planned": {"write": false, "params": [{"name": "plan", "type": "str", "required": true}, {"name": "method", "type": "str", "required": true}, {"name": "params", "type": "dict", "required": false}]},
     "as_what_if": {"write": false, "params": [{"name": "token", "type": "str", "required": true}, {"name": "method", "type": "str", "required": true}, {"name": "params", "type": "dict", "required": false}]},
     "audit_log": {"write": false, "params": []},
+    "bibliography": {"write": false, "params": []},
     "branches": {"write": false, "params": []},
     "change_password": {"write": false, "params": [{"name": "old_password", "type": "str", "required": true}, {"name": "new_password", "type": "str", "required": true}]},
     "change_role": {"write": false, "params": [{"name": "name", "type": "str", "required": true}, {"name": "role", "type": "str", "required": true}]},
