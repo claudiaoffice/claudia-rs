@@ -2344,6 +2344,7 @@
   "This document has asked for {n} fonts at once. Get the others in a moment.": "[Thîs dôcûmént hàs àskéd fôr {n} fônts àt ôncé. Gét thé ôthérs în à mômént.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
   "This document has no sheet yet.": "[Thîs dôcûmént hàs nô shéét yét.~~~~~~~~~~~~]",
   "This document is on this server already, as “{id}”. It cannot be added a second time.": "[Thîs dôcûmént îs ôn thîs sérvér àlréàdy, às “{id}”. Ît cànnôt bé àddéd à sécônd tîmé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
+  "This document is on this server already. It cannot be added a second time.": "[Thîs dôcûmént îs ôn thîs sérvér àlréàdy. Ît cànnôt bé àddéd à sécônd tîmé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
   "This document may break differently: {fonts}.": "[Thîs dôcûmént mày bréàk dîfféréntly: {fonts}.~~~~~~~~~~~~~~~~~~]",
   "This document was deleted by its owner.": "[Thîs dôcûmént wàs délétéd by îts ôwnér.~~~~~~~~~~~~~~~~]",
   "This does not look like a picture the browser can show.": "[Thîs dôés nôt lôôk lîké à pîctûré thé brôwsér càn shôw.~~~~~~~~~~~~~~~~~~~~~~]",
