@@ -123,7 +123,7 @@ defineExpose({ focus, take, caretOffset })
     <span v-if="marker" class="marker" aria-hidden="true" :style="{ marginRight: `${MARKER_GAP_EM}em` }">{{ marker }}</span
     ><span
       ref="field"
-      class="field"
+      class="words-field"
       contenteditable="plaintext-only"
       role="textbox"
       aria-multiline="true"
@@ -146,19 +146,22 @@ defineExpose({ focus, take, caretOffset })
 .marker {
   user-select: none;
 }
-.field {
+/* not `.field`: app.css styles that for every form field of the app, in small grey text (UX-101) */
+.words-field {
+  font: inherit;
+  color: inherit;
   outline: none;
   white-space: pre-wrap;
   caret-color: currentColor;
 }
-.field :deep(.ref) {
+.words-field :deep(.ref) {
   border-bottom: 0.08em solid var(--iris);
 }
-.field :deep(.ref.broken) {
+.words-field :deep(.ref.broken) {
   color: var(--danger);
   border-bottom-style: dashed;
 }
-.field:empty::before {
+.words-field:empty::before {
   content: '\200b'; /* an empty field keeps a line's height, so the caret shows */
 }
 </style>

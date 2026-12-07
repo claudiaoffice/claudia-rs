@@ -9,7 +9,7 @@ import { placeSaid } from '~/lib/objects-list'
 import { insertFrame } from '~/lib/geometry'
 import type { PictureImport } from '~/lib/images'
 import type { SlideSession } from '~/lib/slide-session'
-import { pasteAsPlainText } from '~/lib/clipboard'
+import { pasteAsPlainText, pasteRefusedNotice } from '~/lib/clipboard'
 import type { Reason, Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
@@ -82,6 +82,11 @@ const EXPORT_FORMATS = [
 ]
 
 const readonly = computed(() => lookOnly(state))
+/** All Styles… and Palette… open for someone who may only look too (to read them), and say why nothing in them can be
+ * changed (UX-69). */
+watch(dialog, (open) => {
+  if ((open === 'styles' || open === 'colours') && readonly.value) session.tellLookOnly()
+})
 
 // ------------------------------------------------------------------------------ the show and the notes (E10.2)
 // Presenting is read-only and local (D340): a viewer may do it too, and it writes nothing to the document.
@@ -378,7 +383,7 @@ async function remove() {
  * native paste finding nowhere to land. */
 async function pasteFromClipboard() {
   if (await canvas.value?.paste()) return // a picture that was cut or copied (D1229)
-  await pasteAsPlainText(document.activeElement)
+  if ((await pasteAsPlainText(document.activeElement)) === 'refused') pasteRefusedNotice((text, kind) => session.notice(text, kind))
 }
 
 // ------------------------------------------------------------------------------ menus (D1644)

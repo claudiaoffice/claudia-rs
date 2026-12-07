@@ -2,6 +2,7 @@
 // A floating panel at a point of the window (a context menu, a picker). It stays inside the window, closes on Escape or a
 // click outside, and never takes the text selection away from the page: only the fields in it take the focus.
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { giveFocusBack } from '~/lib/menu-keys'
 import { placePopover } from '~/lib/popover-placement'
 
 /** `anchor`: the button that opened it; pressing it is not "outside", so that the button can close the panel itself.
@@ -12,6 +13,9 @@ const props = defineProps<{ x: number; y: number; label: string; width?: number;
 const emit = defineEmits<{ close: [] }>()
 
 const box = ref<HTMLElement | null>(null)
+/** What had the focus when the panel opened (read before anything in it takes it): it gets it back when the panel
+ * goes with the focus in it (UX-138). */
+const opener = typeof document === 'undefined' ? null : document.activeElement
 const at = ref<{ left: number; top: number; maxHeight?: number }>({ left: props.x, top: props.y })
 
 async function fit() {
@@ -52,6 +56,7 @@ onMounted(() => {
   window.addEventListener('resize', fit)
 })
 onBeforeUnmount(() => {
+  if (box.value) giveFocusBack(opener, box.value)
   watcher?.disconnect()
   document.removeEventListener('pointerdown', outside, true)
   window.removeEventListener('keydown', key, true)

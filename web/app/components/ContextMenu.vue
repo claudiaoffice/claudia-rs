@@ -3,6 +3,7 @@
 // shape `MenuBar.vue` already uses (so a caller builds its items once and either bar can show them), just offered
 // through `Popover` instead of a fixed dropdown. App-agnostic — knows nothing about slides, cells or paragraphs —
 // so composes and computes can reuse it for their own objects the same way `SlideCanvas.vue` does for creates'.
+import { vMenuKeys } from '~/lib/menu-keys'
 import { ref } from 'vue'
 import type { MenuItem } from './MenuBar.vue'
 import { useI18n } from '~/lib/i18n'
@@ -18,7 +19,15 @@ const emit = defineEmits<{ close: [] }>()
 const open = ref<number | null>(null)
 
 function choose(item: MenuItem, index?: number) {
-  if (item.disabled || item.separator) return
+  if (item.separator) return
+  if (item.disabled) {
+    if (item.id) {
+      // a greyed entry of the menus, clicked anyway: it says why it cannot be chosen now, and runs nothing (UX-69)
+      emit('close')
+      item.action?.()
+    }
+    return
+  }
   if (item.items) {
     open.value = open.value === index ? null : (index ?? null)
     return
@@ -30,7 +39,7 @@ function choose(item: MenuItem, index?: number) {
 
 <template>
   <Popover :x="x" :y="y" :width="width ?? 200" :label="label ?? t('Object menu')" @close="emit('close')">
-    <ul class="menu" role="menu" :aria-label="label ?? t('Object menu')">
+    <ul v-menu-keys class="menu" role="menu" :aria-label="label ?? t('Object menu')">
       <template v-for="(item, i) in items" :key="i">
         <li v-if="item.separator" class="sep" role="separator" />
         <li v-else role="none" :title="item.why">
@@ -41,17 +50,17 @@ function choose(item: MenuItem, index?: number) {
             :aria-haspopup="item.items ? 'menu' : undefined"
             :aria-expanded="item.items ? open === i : undefined"
             :aria-description="item.why"
-            :disabled="item.disabled"
+            :aria-disabled="item.disabled || undefined"
             @click="choose(item, i)"
           >
             <span><span class="tick" aria-hidden="true">{{ item.checked ? '✓' : '' }}</span>{{ item.label }}<span v-if="item.items" aria-hidden="true"> ▸</span></span>
             <kbd v-if="hintOf(item.id) ?? item.hint">{{ hintOf(item.id) ?? item.hint }}</kbd>
           </button>
-          <ul v-if="item.items && open === i" class="sub" role="menu" :aria-label="item.label">
+          <ul v-if="item.items && open === i" v-menu-keys class="sub" role="menu" :aria-label="item.label">
             <template v-for="(sub, j) in item.items" :key="j">
               <li v-if="sub.separator" class="sep" role="separator" />
               <li v-else role="none">
-                <button type="button" :role="sub.checked !== undefined ? 'menuitemradio' : 'menuitem'" :aria-checked="sub.checked" :disabled="sub.disabled" @click="choose(sub)">
+                <button type="button" :role="sub.checked !== undefined ? 'menuitemradio' : 'menuitem'" :aria-checked="sub.checked" :aria-disabled="sub.disabled || undefined" @click="choose(sub)">
                   <span><span class="tick" aria-hidden="true">{{ sub.checked ? '✓' : '' }}</span>{{ sub.label }}</span>
                   <kbd v-if="hintOf(sub.id) ?? sub.hint">{{ hintOf(sub.id) ?? sub.hint }}</kbd>
                 </button>
@@ -82,11 +91,11 @@ function choose(item: MenuItem, index?: number) {
   padding: 6px 10px;
   border-radius: 6px;
 }
-.menu button:hover:not(:disabled) {
+.menu button:hover:not([aria-disabled='true']) {
   background: var(--mist);
   color: var(--ink); /* `--mist` stays light in dark mode by design, same as MenuBar.vue's own `.drop button` */
 }
-.menu button:disabled {
+.menu button[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;
 }

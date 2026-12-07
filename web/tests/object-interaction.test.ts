@@ -108,6 +108,30 @@ describe('a viewer', () => {
     expect(commit).not.toHaveBeenCalled()
     expect(interaction.startRotateBy('o1')).toBe(false)
   })
+
+  // UX-69: dragging, resizing or turning an object said nothing to someone who may only look
+  it('is told once, as soon as a press becomes a drag, that she can only look', async () => {
+    const tellLookOnly = vi.fn()
+    const { interaction } = setup({}, { readonly: true, tellLookOnly })
+    interaction.begin('o1', 'se', { clientX: 400, clientY: 300 })
+    interaction.move({ clientX: 401, clientY: 301 }) // (a hand that shakes is still a click)
+    expect(tellLookOnly).not.toHaveBeenCalled()
+    interaction.move({ clientX: 430, clientY: 320 })
+    interaction.move({ clientX: 460, clientY: 340 })
+    expect(tellLookOnly).toHaveBeenCalledTimes(1)
+    await interaction.release()
+    interaction.begin('o1', 'move', { clientX: 150, clientY: 150 })
+    interaction.move({ clientX: 200, clientY: 150 })
+    expect(tellLookOnly).toHaveBeenCalledTimes(2) // the next drag is told again
+  })
+
+  it('is not told for a click, which only selects', async () => {
+    const tellLookOnly = vi.fn()
+    const { interaction } = setup({}, { readonly: true, tellLookOnly })
+    interaction.begin('o1', 'move', { clientX: 150, clientY: 150 })
+    await interaction.release()
+    expect(tellLookOnly).not.toHaveBeenCalled()
+  })
 })
 
 describe('the answer to a commit', () => {

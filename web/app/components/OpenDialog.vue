@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMenuKeys } from '~/lib/menu-keys'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { Link, socketUrl } from '~/lib/protocol'
 import { appOfAddress, appOfFileName, appOfServer, fetchDocsListing, filterByTag, filterListed, openSession, openableFor, placeUpload, saveDetails, deleteFromServer, sendFile, startPageAction, tagCounts, type AnySession, type Listed, type Upload, type Uploaded } from '~/lib/open'
@@ -1033,7 +1034,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
                     >×</button>
                   </div>
                   <DocDetails v-if="e.origin === origin" :description="e.description" :tags="e.tags" :active="tagFilter" :words="searchWords" :hint="false" @tag="toggleTag" />
-                  <div v-if="menuFor === 'mine ' + keyOf(e)" class="collection-menu" role="menu" @click.stop @keydown.escape="menuFor = null">
+                  <div v-if="menuFor === 'mine ' + keyOf(e)" v-menu-keys class="collection-menu" role="menu" @click.stop @keydown.escape="menuFor = null">
                     <button v-for="c in collections" :key="c.name" type="button" role="menuitemcheckbox" :aria-checked="isInKey(c.name, keyOf(e))" @click="toggleKey(c.name, keyOf(e))">
                       <span class="tick" aria-hidden="true">{{ isInKey(c.name, keyOf(e)) ? '✓' : '' }}</span>{{ c.name }}
                     </button>
@@ -1097,7 +1098,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
                     </button>
                   </div>
                   <DocDetails :description="d.description" :tags="d.tags" :active="tagFilter" :words="searchWords" @tag="toggleTag" />
-                  <div v-if="menuFor === 'place ' + placeKey(d)" class="collection-menu" role="menu" @click.stop @keydown.escape="menuFor = null">
+                  <div v-if="menuFor === 'place ' + placeKey(d)" v-menu-keys class="collection-menu" role="menu" @click.stop @keydown.escape="menuFor = null">
                     <button v-for="c in collections" :key="c.name" type="button" role="menuitemcheckbox" :aria-checked="isInKey(c.name, placeKey(d))" @click="toggleKey(c.name, placeKey(d))">
                       <span class="tick" aria-hidden="true">{{ isInKey(c.name, placeKey(d)) ? '✓' : '' }}</span>{{ c.name }}
                     </button>

@@ -62,6 +62,7 @@ async function apply() {
     <div class="card">
       <div v-for="row in [['xelatex', settings.typeset_diagnosis.xelatex], ['pdftocairo', settings.typeset_diagnosis.pdftocairo]] as const" :key="row[0]" class="program">
         <span class="dot" :class="{ bad: !row[1]?.ok }" aria-hidden="true" />
+        <span class="sr-only">{{ row[1]?.ok ? t('found') : t('not found') }}</span>
         <span class="name">{{ row[0] }}</span>
         <span class="detail">{{ row[1]?.detail }}</span>
       </div>
@@ -91,6 +92,7 @@ async function apply() {
 
     <AdminPageFooter :changed="settings.changed.typeset ?? null" :busy="busy" :error="error" @cancel="cancel" @apply="apply" />
   </div>
+  <AdminPageState v-else :loading="loading" :error="error" />
 </template>
 
 <style scoped>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A text: the style bar, the page, the proposals above the panel, and the counts along the bottom, inside the
 // document window every app shares (DocumentFrame).
+import { pasteRefusedNotice, readClipboardText } from '~/lib/clipboard'
 import { computed, nextTick, ref, watch } from 'vue'
 import { countWords } from '~/lib/paragraphs'
 import { cycleObject } from '~/lib/descriptions'
@@ -151,6 +152,11 @@ const { printing, preview, open: openPrint, close: closePrint} = usePrint(sessio
 const printSource = textSource(session)
 
 const readonly = computed(() => session.readOnly)
+/** All Styles… and Palette… open for someone who may only look too (to read them), and say why nothing in them can be
+ * changed (UX-69). */
+watch(dialog, (open) => {
+  if ((open === 'styles' || open === 'colours') && readonly.value) session.tellLookOnly()
+})
 const words = computed(() => countWords(state.paragraphs))
 const openProposals = computed(() => state.proposals.filter((s) => s.state === 'open').length)
 
@@ -276,14 +282,10 @@ const objectClip = useObjectClipboard({
 
 async function pasteFromClipboard() {
   if (await objectClip.paste()) return
-  let text: string
-  try {
-    text = await navigator.clipboard.readText()
-  } catch {
-    return // no permission, no secure context, or nothing textual on the clipboard — same as a native paste finding nothing
-  }
-  if (text) {
-    session.paste(text)
+  const read = await readClipboardText()
+  if ('refused' in read) return pasteRefusedNotice((text, kind) => session.notice(text, kind)) // (plain HTTP: only Ctrl+V, UX-142)
+  if (read.text) {
+    session.paste(read.text)
     editor.value?.focus()
   }
 }

@@ -103,6 +103,7 @@ async function apply() {
 
     <AdminPageFooter :changed="settings.changed.security ?? null" :busy="busy" :error="error" @cancel="cancel" @apply="apply" />
   </div>
+  <AdminPageState v-else :loading="loading" :error="error" />
 </template>
 
 <style scoped>

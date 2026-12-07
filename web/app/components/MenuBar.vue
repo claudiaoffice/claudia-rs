@@ -7,6 +7,7 @@
 // `aria-activedescendant`, not by moving real focus into a floating panel. That keeps Escape trivial (focus was never
 // anywhere else) and keeps one `keydown` listener on the bar doing all of the work, for the bar and for one level of
 // submenu (`items`, used by "Paste as", "Row" and "Column" — D130).
+import { AltAlone } from '~/lib/alt-alone'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from '~/lib/i18n'
 import { hintOf } from '~/lib/shortcuts'
@@ -35,6 +36,8 @@ export interface MenuItem {
 export interface Menu {
   label: string
   items: MenuItem[]
+  /** What to say the first time the menu opens: entries were left out of it because the person may only look (UX-69). */
+  told?: () => void
 }
 
 const props = defineProps<{ menus: Menu[] }>()
@@ -80,7 +83,15 @@ function titleId(i: number) {
 }
 
 function choose(item: MenuItem) {
-  if (item.disabled || item.separator) return
+  if (item.separator) return
+  if (item.disabled) {
+    if (item.id) {
+      // a greyed entry of the menus, clicked anyway: it says why it cannot be chosen now, and runs nothing (UX-69)
+      close()
+      item.action?.()
+    }
+    return
+  }
   if (item.items) {
     // A click on a flyout parent (Manage, Paste as, Row, Column) opens its own submenu — the same thing hovering it
     // does below — rather than doing nothing, which the owner's 2026-11-06 report read as the submenu being gone.
@@ -103,7 +114,14 @@ function enterItem(item: MenuItem) {
   activeSub.value = item.items ? 0 : null
 }
 
+/** The menus that said, once, why entries were left out of them. */
+const toldOnce = new Set<string>()
 function open(i: number, { focusFirst = false }: { focusFirst?: boolean } = {}) {
+  const menu = props.menus[i]
+  if (menu?.told && !toldOnce.has(menu.label)) {
+    toldOnce.add(menu.label)
+    menu.told()
+  }
   if (openIndex.value !== i) frozen.value = props.menus[i] ?? null
   openIndex.value = i
   focused.value = i
@@ -252,19 +270,23 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-// Alt or F10 anywhere on the page moves focus to the bar without opening it (panel D: "Reach the bar").
-let altAlone = false
+// Alt or F10 anywhere on the page moves focus to the bar without opening it (panel D: "Reach the bar"). Alt held
+// through a drag (no snapping) is not a lone Alt (UX-139).
+const altAlone = new AltAlone()
+const notAlone = () => altAlone.other()
+const draggedWithAlt = (event: PointerEvent) => {
+  if (event.buttons) altAlone.other()
+}
 function onWindowKeydown(event: KeyboardEvent) {
   if (event.key === 'F10' && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
     event.preventDefault()
     titleRefs.value[focused.value]?.focus()
     return
   }
-  altAlone = event.key === 'Alt'
+  altAlone.keydown(event)
 }
 function onWindowKeyup(event: KeyboardEvent) {
-  if (event.key === 'Alt' && altAlone) titleRefs.value[focused.value]?.focus()
-  altAlone = false
+  if (altAlone.keyup(event)) titleRefs.value[focused.value]?.focus()
 }
 
 function outside(event: MouseEvent) {
@@ -274,11 +296,17 @@ onMounted(() => {
   window.addEventListener('mousedown', outside)
   window.addEventListener('keydown', onWindowKeydown)
   window.addEventListener('keyup', onWindowKeyup)
+  window.addEventListener('pointerdown', notAlone, { capture: true })
+  window.addEventListener('pointermove', draggedWithAlt, { capture: true })
+  window.addEventListener('wheel', notAlone, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('mousedown', outside)
   window.removeEventListener('keydown', onWindowKeydown)
   window.removeEventListener('keyup', onWindowKeyup)
+  window.removeEventListener('pointerdown', notAlone, { capture: true })
+  window.removeEventListener('pointermove', draggedWithAlt, { capture: true })
+  window.removeEventListener('wheel', notAlone, { capture: true })
   clearTimeout(typeaheadTimer)
 })
 </script>
@@ -316,7 +344,7 @@ onBeforeUnmount(() => {
                 :aria-checked="item.checked"
                 :aria-haspopup="item.items ? 'menu' : undefined"
                 :aria-expanded="item.items ? activeTop === item : undefined"
-                :disabled="item.disabled"
+                :aria-disabled="item.disabled || undefined"
                 :class="{ active: activeTop === item }"
                 tabindex="-1"
                 @click="choose(item)"
@@ -335,7 +363,7 @@ onBeforeUnmount(() => {
                       type="button"
                       :role="sub.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'"
                       :aria-checked="sub.checked"
-                      :disabled="sub.disabled"
+                      :aria-disabled="sub.disabled || undefined"
                       :class="{ active: activeSubItem === sub }"
                       tabindex="-1"
                       @click="choose(sub)"
@@ -435,12 +463,12 @@ onBeforeUnmount(() => {
   padding: 6px 10px;
   border-radius: 6px;
 }
-.drop button:hover:not(:disabled),
-.drop button.active:not(:disabled) {
+.drop button:hover:not([aria-disabled='true']),
+.drop button.active:not([aria-disabled='true']) {
   background: var(--mist);
   color: var(--ink); /* same dark-mode fix as .title above */
 }
-.drop button:disabled {
+.drop button[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;
 }
