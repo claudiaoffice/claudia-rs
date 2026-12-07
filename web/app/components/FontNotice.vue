@@ -54,7 +54,7 @@ function dismiss() {
   align-items: center;
   padding: 6px 12px;
   background: color-mix(in srgb, var(--apricot) 28%, var(--surface));
-  color: var(--ink);
+  color: var(--text);
   font-size: 13px;
 }
 .said {
