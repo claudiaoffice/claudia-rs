@@ -126,6 +126,11 @@ watch(edit, (now) => {
 const headerMenu = ref<{ axis: Axis; index: number; x: number; y: number } | null>(null)
 
 const readonly = computed(() => lookOnly(state))
+/** All Styles… and Palette… open for someone who may only look too (to read them), and say why nothing in them can be
+ * changed (UX-69). */
+watch(dialog, (open) => {
+  if ((open === 'styles' || open === 'colours') && readonly.value) session.tellLookOnly()
+})
 const b = computed(() => bounds(sel.value))
 const sheetNames = computed(() => visibleNames(state.names, state.activeSheet))
 /** The Name Box shows the name of the cells that are selected when they are exactly a name's (E6.5), else their address. */

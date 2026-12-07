@@ -150,6 +150,11 @@ const { printing, preview, open: openPrint, close: closePrint} = usePrint(sessio
 const printSource = textSource(session)
 
 const readonly = computed(() => session.readOnly)
+/** All Styles… and Palette… open for someone who may only look too (to read them), and say why nothing in them can be
+ * changed (UX-69). */
+watch(dialog, (open) => {
+  if ((open === 'styles' || open === 'colours') && readonly.value) session.tellLookOnly()
+})
 const words = computed(() => countWords(state.paragraphs))
 const openProposals = computed(() => state.proposals.filter((s) => s.state === 'open').length)
 

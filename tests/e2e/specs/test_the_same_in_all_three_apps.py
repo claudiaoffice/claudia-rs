@@ -198,10 +198,19 @@ def _try_to_change_a_colour(vera: Person) -> None:
 
 
 def _drag_a_handle(person: Person) -> None:
-    """A selected object shows handles to scale it; for a viewer it may show none, and then there is nothing to drag."""
+    """A selected object shows handles to scale it. A viewer's shows none: she drags its corner instead, where the
+    handle would be (a drag tells her; a click that only selects does not, the owner, 2026-12-07)."""
     handle = person.page.locator("[data-handle=se]")
     if handle.count():
         drag_by(person, handle.first, 40, 20)
+        return
+    box = person.page.locator(OBJECTS[person.app]).first.bounding_box()
+    assert box, "the object is not on the screen"
+    x, y = box["x"] + box["width"] - 3, box["y"] + box["height"] - 3
+    person.page.mouse.move(x, y)
+    person.page.mouse.down()
+    person.page.mouse.move(x + 40, y + 20, steps=10)
+    person.page.mouse.up()
 
 
 def _tries_on_an_object(vera: Person) -> dict[str, Callable[[], None]]:

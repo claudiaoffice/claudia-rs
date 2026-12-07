@@ -65,6 +65,14 @@ describe('an open menu', () => {
     expect(focused.item?.name).toBe('A')
   })
 
+  it('passes by an entry greyed with aria-disabled too', () => {
+    const items = ['A', 'B', 'C'].map((n) => Object.assign(new Item(n), { getAttribute: (a: string) => (a === 'aria-disabled' && n === 'B' ? 'true' : null) }))
+    const keys = new MenuKeys(() => items)
+    keys.open()
+    keys.key('ArrowDown', items[0]!)
+    expect(focused.item?.name).toBe('C')
+  })
+
   it('leaves Enter and letters to the item', () => {
     const { items, keys } = menu('A', 'B')
     keys.open()

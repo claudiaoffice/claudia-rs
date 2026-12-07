@@ -133,6 +133,7 @@ const interaction = useObjectInteraction({
   get readonly() {
     return readonly.value
   },
+  tellLookOnly: () => session.tellLookOnly(), // a viewer's drag (UX-69)
   toUnits(event) {
     const r = layer.value!.getBoundingClientRect()
     return { x: event.clientX - r.left, y: event.clientY - r.top }
@@ -341,7 +342,14 @@ async function onKey(event: KeyboardEvent, id: string) {
     session.selectObject(null)
     return emit('leave')
   }
-  if (readonly.value) return
+  if (readonly.value) {
+    // a viewer's Delete or arrow: nothing changes, and she is told why (UX-69)
+    if (['Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault()
+      session.tellLookOnly()
+    }
+    return
+  }
   if (event.key === 'Delete' || event.key === 'Backspace') {
     event.preventDefault()
     return void session.removeObject(id)
@@ -365,7 +373,7 @@ async function onKey(event: KeyboardEvent, id: string) {
 function onDown(event: PointerEvent, id: string) {
   select(id, event)
   if (editing.value !== id) event.preventDefault() // a press is the object's: the browser puts no caret into it, and the text's caret stays
-  if (event.button !== 0 || readonly.value || editing.value === id) return
+  if (event.button !== 0 || editing.value === id) return // (a viewer's drag goes on: it is told, and changes nothing)
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   interaction.begin(id, 'move', event)
 }

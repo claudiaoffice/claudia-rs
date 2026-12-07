@@ -19,7 +19,15 @@ const emit = defineEmits<{ close: [] }>()
 const open = ref<number | null>(null)
 
 function choose(item: MenuItem, index?: number) {
-  if (item.disabled || item.separator) return
+  if (item.separator) return
+  if (item.disabled) {
+    if (item.id) {
+      // a greyed entry of the menus, clicked anyway: it says why it cannot be chosen now, and runs nothing (UX-69)
+      emit('close')
+      item.action?.()
+    }
+    return
+  }
   if (item.items) {
     open.value = open.value === index ? null : (index ?? null)
     return
@@ -42,7 +50,7 @@ function choose(item: MenuItem, index?: number) {
             :aria-haspopup="item.items ? 'menu' : undefined"
             :aria-expanded="item.items ? open === i : undefined"
             :aria-description="item.why"
-            :disabled="item.disabled"
+            :aria-disabled="item.disabled || undefined"
             @click="choose(item, i)"
           >
             <span><span class="tick" aria-hidden="true">{{ item.checked ? '✓' : '' }}</span>{{ item.label }}<span v-if="item.items" aria-hidden="true"> ▸</span></span>
@@ -52,7 +60,7 @@ function choose(item: MenuItem, index?: number) {
             <template v-for="(sub, j) in item.items" :key="j">
               <li v-if="sub.separator" class="sep" role="separator" />
               <li v-else role="none">
-                <button type="button" :role="sub.checked !== undefined ? 'menuitemradio' : 'menuitem'" :aria-checked="sub.checked" :disabled="sub.disabled" @click="choose(sub)">
+                <button type="button" :role="sub.checked !== undefined ? 'menuitemradio' : 'menuitem'" :aria-checked="sub.checked" :aria-disabled="sub.disabled || undefined" @click="choose(sub)">
                   <span><span class="tick" aria-hidden="true">{{ sub.checked ? '✓' : '' }}</span>{{ sub.label }}</span>
                   <kbd v-if="hintOf(sub.id) ?? sub.hint">{{ hintOf(sub.id) ?? sub.hint }}</kbd>
                 </button>
@@ -83,11 +91,11 @@ function choose(item: MenuItem, index?: number) {
   padding: 6px 10px;
   border-radius: 6px;
 }
-.menu button:hover:not(:disabled) {
+.menu button:hover:not([aria-disabled='true']) {
   background: var(--mist);
   color: var(--ink); /* `--mist` stays light in dark mode by design, same as MenuBar.vue's own `.drop button` */
 }
-.menu button:disabled {
+.menu button[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;
 }

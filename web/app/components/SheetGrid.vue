@@ -548,6 +548,7 @@ const interaction = useObjectInteraction({
   get readonly() {
     return readonlyHere()
   },
+  tellLookOnly: () => props.session.tellLookOnly(), // a viewer's drag (UX-69)
   toUnits: toSheet,
   subject(id) {
     const o = props.session.sheetObject(id)
@@ -586,7 +587,7 @@ function onObjectDown(event: PointerEvent, o: SheetObject) {
   if (props.edit) emit('commit', 'down')
   viewport.value?.focus({ preventScroll: true }) // so Delete and Esc reach `onKey` even if the focus was elsewhere
   selectedObject.value = o.id
-  if (readonlyHere() || containerEditing.value === o.id) return
+  if (containerEditing.value === o.id) return // (a viewer's drag goes on: it is told, and changes nothing)
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   interaction.begin(o.id, 'move', event)
 }

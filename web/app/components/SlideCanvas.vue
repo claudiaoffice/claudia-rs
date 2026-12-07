@@ -336,6 +336,7 @@ const interaction = useObjectInteraction({
   get readonly() {
     return readonly.value
   },
+  tellLookOnly: () => session.tellLookOnly(), // a viewer's drag (UX-69)
   toUnits: (event) => point(event),
   subject(id) {
     if (id === SELECTION) {
@@ -1000,7 +1001,7 @@ async function onKey(event: KeyboardEvent) {
     if (o.kind === 'group') return void goInside(o.id, lastPressed)
     return void beginEdit()
   }
-  if (readonly.value) return
+  if (readonly.value) return tellIfAChange(event)
   if (event.key === 'Delete' || event.key === 'Backspace') {
     event.preventDefault()
     return void session.removeObject(o.id)
@@ -1013,9 +1014,16 @@ async function onKey(event: KeyboardEvent) {
   }
 }
 
+/** A viewer's Delete or arrow on what is selected: nothing changes, and she is told why (UX-69). */
+function tellIfAChange(event: KeyboardEvent) {
+  if (event.key !== 'Delete' && event.key !== 'Backspace' && !nudgeOf(event)) return
+  event.preventDefault()
+  session.tellLookOnly()
+}
+
 /** Delete and the arrows for a selection of several: one step each, the selection kept on the slide as a whole. */
 async function onKeySeveral(event: KeyboardEvent) {
-  if (readonly.value) return
+  if (readonly.value) return tellIfAChange(event)
   if (event.key === 'Delete' || event.key === 'Backspace') {
     event.preventDefault()
     return void session.removeObjects(state.selection)

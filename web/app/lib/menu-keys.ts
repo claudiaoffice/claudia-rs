@@ -12,6 +12,8 @@ import type { ObjectDirective } from 'vue'
 /** An item as the keys see it: a button of the menu. */
 export interface MenuItemLike {
   disabled?: boolean
+  /** A greyed entry of the menus is `aria-disabled` (a click on it says why, UX-69): the keys pass it by too. */
+  getAttribute?(name: string): string | null
   tabIndex: number
   focus: (options?: FocusOptions) => void
 }
@@ -38,7 +40,7 @@ export class MenuKeys<T extends MenuItemLike> {
   constructor(private readonly items: () => T[]) {}
 
   private usable(): T[] {
-    return this.items().filter((item) => !item.disabled)
+    return this.items().filter((item) => !item.disabled && item.getAttribute?.('aria-disabled') !== 'true')
   }
 
   /** The menu opened: its first usable item takes the focus and is the one in the Tab order. */

@@ -82,6 +82,11 @@ const EXPORT_FORMATS = [
 ]
 
 const readonly = computed(() => lookOnly(state))
+/** All Styles… and Palette… open for someone who may only look too (to read them), and say why nothing in them can be
+ * changed (UX-69). */
+watch(dialog, (open) => {
+  if ((open === 'styles' || open === 'colours') && readonly.value) session.tellLookOnly()
+})
 
 // ------------------------------------------------------------------------------ the show and the notes (E10.2)
 // Presenting is read-only and local (D340): a viewer may do it too, and it writes nothing to the document.
