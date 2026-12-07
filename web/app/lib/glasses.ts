@@ -26,6 +26,16 @@ export interface WireGloss {
   language: string | null
   degree: number | null
   alternatives: boolean
+  /** the step taking it is, for a gloss whose remedy is no other word: the paragraph gloss's "Set its language to
+   *  English" (E17.7), sent as the menu would send it; `null` for the others */
+  action?: GlossAction | null
+}
+
+/** What taking a gloss does when it is a step rather than a word (E17.7). */
+export interface GlossAction {
+  label: { template: string; params: Record<string, string | number> }
+  method: string
+  params: Record<string, unknown>
 }
 
 /** The glosses of one paragraph, as the server last sent them, with the text they were read from. */

@@ -241,6 +241,7 @@ export function followSpan(span: Span, ev: TextEvent): Span {
     case 'generated':
     case 'paragraph_fields':
     case 'fields':
+    case 'languages':
       return span
   }
 }
