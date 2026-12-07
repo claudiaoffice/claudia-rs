@@ -1,4 +1,4 @@
-"""What every end-to-end test shares: running a part of them (PROC-83, PROC-85), and a clock on every test (PROC-85).
+"""What every end-to-end test shares: running a part of them (PROC-83, PROC-92), and a clock on every test (PROC-92).
 
 CI runs the tests in **blocks** side by side, each about ten minutes, grouped by risk (``blocks.py``):
 ``CLAUDIA_E2E_BLOCK=charts-kinds`` keeps that block's files (``./run-e2e.sh specs --block charts-kinds``). A test file
@@ -7,7 +7,7 @@ that no block names is refused while a block is chosen, so a new file cannot sli
 ``CLAUDIA_E2E_SHARD=2/3`` keeps the second of three shards (``--shard 2/3``), on its own or within a block. A file
 stays whole, in one shard; the files are dealt out largest first, each to the shard that has the fewest tests so far.
 Both run after ``-m`` and the Firefox filter of ``specs/conftest.py`` have taken out what this run does not run:
-before PROC-85 the shards counted those too, and Firefox's two shards took 60+ and 28 minutes.
+before PROC-92 the shards counted those too, and Firefox's two shards took 60+ and 28 minutes.
 
 The clock (``CLAUDIA_E2E_CLOCK=1``, which ``./run-e2e.sh`` sets): a line per test with the time of day, the minutes
 since the run began, the seconds the test took and how it ended; a heading and a total per file; and at the end the

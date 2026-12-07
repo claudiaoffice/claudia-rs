@@ -1,4 +1,4 @@
-"""The blocks the end-to-end tests run in on CI: each about ten minutes, grouped by risk (PROC-85).
+"""The blocks the end-to-end tests run in on CI: each about ten minutes, grouped by risk (PROC-92).
 
 Two shards of whole files ran past 45 minutes (Chromium) and 60 minutes (Firefox) on 2026-12-06, and a cancelled job
 left no word of where the time went. The tests now run in named blocks side by side, one CI job each, in both
