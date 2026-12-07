@@ -135,6 +135,37 @@ describe('from a session to the layout library', () => {
     )
     expect(doc.paragraphs[0]).toMatchObject({ text: 'see 2.1 on page .', pageRefs: [{ at: 16, target: 'h' }] })
   })
+  it('passes the language a paragraph states and the words that state their own, where they print (E17.7, D1858)', () => {
+    const F = '\ufffc'
+    // "see 2.1 on page ." with "on page" stated in English and the paragraph in French
+    const doc = textDocument(
+      text({
+        paragraphs: [
+          { id: 'b0', style: 'body', text: 'Hallo', runs: [[5, null, null]] },
+          {
+            id: 'b1',
+            style: 'body',
+            text: `see ${F} on page ${F}.`,
+            language: 'fr',
+            runs: [[6, null, null], [7, null, null, 'en-GB'], [1, null, null, 'en-GB'], [2, null, null, 'zxx']],
+            fields: [{ kind: 'ref', target: 'h', show: 'number' }, { kind: 'ref', target: 'h', show: 'page' }],
+            shown: [{ text: '2.1', state: 'ok' }, { text: '', state: 'page' }],
+          },
+        ],
+      }),
+    )
+    expect(doc.paragraphs[0]).not.toHaveProperty('language')
+    expect(doc.paragraphs[0]).not.toHaveProperty('wordLanguages')
+    // the field before them reads as three characters, so the words move by two; the page reference reads as nothing yet
+    expect(doc.paragraphs[1]).toMatchObject({
+      text: 'see 2.1 on page .',
+      language: 'fr',
+      wordLanguages: [
+        { start: 8, end: 16, language: 'en-GB' },
+        { start: 16, end: 17, language: 'zxx' },
+      ],
+    })
+  })
   it('passes the heading level the server gave each style, so the layout keeps headings with their text (E9.22)', () => {
     const style = (id: string, heading?: number | null) => ({ id, name: id, purpose: '', based_on: null, css: {}, computed: {}, resolved: {}, to_name: false, kind: 'paragraph', heading })
     const doc = textDocument(text({ styles: { chapter: style('chapter', 1), body: style('body', null), old: style('old') } }))

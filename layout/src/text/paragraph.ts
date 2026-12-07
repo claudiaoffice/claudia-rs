@@ -108,6 +108,9 @@ export interface SlotSource {
  *  can keep out stretches no word fits in, and answers a source; without it every line is as wide as the paragraph. */
 export interface ParagraphOptions {
   hyphenator?: Hyphenator | null
+  /** stretches of the text (`[start, end)`, offsets of `text`) whose words the patterns do not break: words stated in
+   *  another language than their paragraph's (E17.7, D1858). A soft hyphen typed into them still breaks them. */
+  noHyphenation?: readonly (readonly [number, number])[]
   slots?: (widest: number) => SlotSource
 }
 
@@ -222,6 +225,8 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
   const justify = style.align === 'justify'
   const hyphens = style.hyphens ?? 'manual'
   const hyphenator = hyphens === 'auto' ? (options.hyphenator ?? null) : null
+  const kept = options.noHyphenation ?? []
+  const unbroken = (from: number, to: number) => kept.some(([s, e]) => from < e && s < to)
 
   // line box: CSS half-leading around the font's ascender and descender
   const asc = toMpt(metrics.ascender)
@@ -322,6 +327,7 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
         for (const m of word.text.matchAll(LETTERS)) {
           const letters = m[0]
           if ([...letters].length < HYPHENATION.minWord) continue
+          if (unbroken(word.src[m.index]!, word.src[m.index + letters.length]!)) continue
           for (const p of hyphenator.points(letters)) {
             const before = [...letters.slice(0, p)].length
             const after = [...letters.slice(p)].length

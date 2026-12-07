@@ -159,6 +159,27 @@ describe('hyphenation', () => {
     }
   })
 
+  it('leaves the words of a stretch stated in another language unbroken (E17.7, D1858)', () => {
+    const de = hyphenatorFor('de')
+    const style = paragraphStyle(inter, 10000, { align: 'justify', hyphens: 'auto' })
+    const free = layoutParagraph(fonts, style, LONG, 120000, { hyphenator: de })
+    const broken = free.lines.filter((l) => l.hyphenated).map((l) => /(\p{L}+)-$/u.exec(l.text)![1]! + /^\p{L}+/u.exec(LONG.slice(l.end))![0])
+    expect(broken.length).toBeGreaterThan(0)
+    // each word broken before, stated in another language: none of them is broken now, and every character is kept
+    const stretches = broken.map((w) => [LONG.indexOf(w), LONG.indexOf(w) + w.length] as const)
+    const kept = layoutParagraph(fonts, style, LONG, 120000, { hyphenator: de, noHyphenation: stretches })
+    for (const l of kept.lines.filter((x) => x.hyphenated)) {
+      const at = l.end
+      expect(stretches.some(([s, e]) => s < at && at < e)).toBe(false)
+    }
+    // every character kept (a word too long for the line is still cut where it must be, without a hyphen)
+    expect(kept.lines.map((l) => (l.hyphenated ? l.text.slice(0, -1) : l.text)).join('').replace(/\s/g, '')).toBe(LONG.replace(/\s/g, ''))
+    // the whole paragraph stated: nothing broken by the patterns; a soft hyphen typed in still breaks
+    expect(layoutParagraph(fonts, style, LONG, 120000, { hyphenator: de, noHyphenation: [[0, LONG.length]] }).lines.some((l) => l.hyphenated)).toBe(false)
+    const soft = 'Zucker Zu\u00adcker\u00adbä\u00adcke\u00adrei'
+    expect(layoutParagraph(fonts, paragraphStyle(carlito, 12000, { hyphens: 'auto' }), soft, 60000, { hyphenator: de, noHyphenation: [[0, soft.length]] }).lines.some((l) => l.hyphenated)).toBe(true)
+  })
+
   it('hyphenates only with hyphens: auto and patterns', () => {
     const de = hyphenatorFor('de')
     const manual = layoutParagraph(fonts, paragraphStyle(inter, 10000, { align: 'justify' }), LONG, 120000, { hyphenator: de })

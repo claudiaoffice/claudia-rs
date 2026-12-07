@@ -5,10 +5,9 @@
 // a paragraph, the paragraph's for a few words. The lists differ from server to server, so they are popovers of the
 // page and not entries of the menu definition (D300).
 import type { MenuItem } from '../components/MenuBar.vue'
-import { languageName, type LanguageData } from './language-data'
+import { languageName, NO_LANGUAGE, type LanguageData } from './language-data'
 
-/** Stated for words that are never checked (D1843): not the same as nothing stated. */
-export const NO_LANGUAGE = 'zxx'
+export { NO_LANGUAGE }
 
 export type LanguageTarget = 'document' | 'paragraph' | 'words'
 

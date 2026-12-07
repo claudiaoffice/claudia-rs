@@ -1,6 +1,9 @@
 // The language data of the server (E17.9, D1852): which languages its writing tools have and where the words come
 // from, as Help ▸ About ▸ Data and licences shows it. Read from `GET /api/languages`.
 
+/** Stated for words that are never checked nor hyphenated (D1843): not the same as nothing stated. */
+export const NO_LANGUAGE = 'zxx'
+
 export interface LanguageSource {
   source: string
   url: string

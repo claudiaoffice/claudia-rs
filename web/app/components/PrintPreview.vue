@@ -15,8 +15,9 @@ import { pdfOfPages, type PrintPages, type PrintSource } from '~/lib/print/sourc
 import { saveBlob } from '~/lib/download'
 import { currentShell } from '~/lib/shell-bridge'
 import { useI18n } from '~/lib/i18n'
+import { languageName } from '~/lib/language-data'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const props = defineProps<{ source: PrintSource }>()
 const emit = defineEmits<{ close: [] }>()
@@ -290,7 +291,7 @@ const noteText = computed(() => [
       n.kind === 'font'
         ? t('“{requested}” is not on this server; the preview and the PDF use {used} for it.', { requested: n.requested ?? '', used: n.used ?? '' })
         : n.kind === 'hyphenation'
-          ? t('Not hyphenated: {reason}.', { reason: reasonText(n, t) })
+          ? t('Not hyphenated: {reason}.', { reason: reasonText(n, t, (tag) => languageName(tag, locale.value)) })
           : n.kind === 'sheet'
             ? t('Sheet: {reason}.', { reason: reasonText(n, t) })
             : n.partial
