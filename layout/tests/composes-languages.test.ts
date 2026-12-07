@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { layoutText, type TextDocument, type TextParagraph, type TextStyle } from '../src/apps/composes'
 import { walk, type GlyphRun } from '../src/display/list'
+import { writePdf } from '../src/pdf/writer'
 import type { FontSet } from '../src/fonts/fontset'
 import type { FontResolver } from '../src/fonts/resolve'
 import { here } from './helpers'
@@ -104,5 +105,12 @@ describe('the language a paragraph states, in print', () => {
     const target = { id: 't', style: 'body', text: 'Ziel' }
     const referring = { ...plain, text: ' ' + GERMAN_WORDS, pageRefs: [{ at: 0, target: 't' }], wordLanguages: words.map((w) => ({ ...w, start: w.start + 1, end: w.end + 1 })) }
     expect(hyphenatedLines(text([referring, target]), { hyphenator: de })).toEqual([])
+  })
+
+  it('keeps the document’s language in the PDF, whatever its paragraphs state (D1858)', () => {
+    const doc = text([{ id: 'a', style: 'body', text: GERMAN_WORDS }, { id: 'b', style: 'body', text: ENGLISH_WORDS, language: 'en-GB' }])
+    const out = layoutText(doc, fonts, resolver, { hyphenator: de, hyphenators: new Map([['en-GB', en]]) })
+    const pdf = new TextDecoder('latin1').decode(writePdf(out.list.pages, fonts, () => undefined, { title: 'Brief', lang: 'de' }, { compress: false }))
+    expect(pdf.match(/\/Lang \(([^)]*)\)/g)).toEqual(['/Lang (de)'])
   })
 })
