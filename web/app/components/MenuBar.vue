@@ -7,6 +7,7 @@
 // `aria-activedescendant`, not by moving real focus into a floating panel. That keeps Escape trivial (focus was never
 // anywhere else) and keeps one `keydown` listener on the bar doing all of the work, for the bar and for one level of
 // submenu (`items`, used by "Paste as", "Row" and "Column" — D130).
+import { AltAlone } from '~/lib/alt-alone'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from '~/lib/i18n'
 import { hintOf } from '~/lib/shortcuts'
@@ -252,19 +253,23 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-// Alt or F10 anywhere on the page moves focus to the bar without opening it (panel D: "Reach the bar").
-let altAlone = false
+// Alt or F10 anywhere on the page moves focus to the bar without opening it (panel D: "Reach the bar"). Alt held
+// through a drag (no snapping) is not a lone Alt (UX-139).
+const altAlone = new AltAlone()
+const notAlone = () => altAlone.other()
+const draggedWithAlt = (event: PointerEvent) => {
+  if (event.buttons) altAlone.other()
+}
 function onWindowKeydown(event: KeyboardEvent) {
   if (event.key === 'F10' && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
     event.preventDefault()
     titleRefs.value[focused.value]?.focus()
     return
   }
-  altAlone = event.key === 'Alt'
+  altAlone.keydown(event)
 }
 function onWindowKeyup(event: KeyboardEvent) {
-  if (event.key === 'Alt' && altAlone) titleRefs.value[focused.value]?.focus()
-  altAlone = false
+  if (altAlone.keyup(event)) titleRefs.value[focused.value]?.focus()
 }
 
 function outside(event: MouseEvent) {
@@ -274,11 +279,17 @@ onMounted(() => {
   window.addEventListener('mousedown', outside)
   window.addEventListener('keydown', onWindowKeydown)
   window.addEventListener('keyup', onWindowKeyup)
+  window.addEventListener('pointerdown', notAlone, { capture: true })
+  window.addEventListener('pointermove', draggedWithAlt, { capture: true })
+  window.addEventListener('wheel', notAlone, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('mousedown', outside)
   window.removeEventListener('keydown', onWindowKeydown)
   window.removeEventListener('keyup', onWindowKeyup)
+  window.removeEventListener('pointerdown', notAlone, { capture: true })
+  window.removeEventListener('pointermove', draggedWithAlt, { capture: true })
+  window.removeEventListener('wheel', notAlone, { capture: true })
   clearTimeout(typeaheadTimer)
 })
 </script>
