@@ -2344,7 +2344,6 @@
   "This document has asked for {n} fonts at once. Get the others in a moment.": "Dieses Dokument hat {n} Schriften auf einmal verlangt. Holen Sie die übrigen gleich danach.",
   "This document has no sheet yet.": "Dieses Dokument hat noch kein Blatt.",
   "This document is on this server already, as “{id}”. It cannot be added a second time.": "Dieses Dokument ist auf diesem Server bereits vorhanden, als „{id}“. Es kann nicht ein zweites Mal hinzugefügt werden.",
-  "This document is on this server already. It cannot be added a second time.": "Dieses Dokument ist auf diesem Server bereits vorhanden. Es kann nicht ein zweites Mal hinzugefügt werden.",
   "This document may break differently: {fonts}.": "Dieses Dokument kann anders umbrechen: {fonts}.",
   "This document was deleted by its owner.": "Dieses Dokument wurde von seinem Eigentümer gelöscht.",
   "This does not look like a picture the browser can show.": "Das sieht nicht nach einem Bild aus, das der Browser anzeigen kann.",
