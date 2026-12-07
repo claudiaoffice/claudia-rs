@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from conftest import Person, World, eventually
+from live import hello_params
 from pytest_bdd import given, parsers, scenarios, then, when
 from test_my_role_and_delete import ben_opens, confirm_password, my_role
 
@@ -18,18 +19,30 @@ scenarios("../../../claudiaoffice-log/specs/document-file/private-notes-dialogs.
 DIALOG = ".modal"
 NOTES_BOX = "[data-testid=private-notes-go]"
 
-_ASK = """async ([doc, user, password, method, params]) => {
+_ASK = """async ([doc, hello, method, params]) => {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
   const socket = new WebSocket(`${scheme}://${location.host}/api/docs/${encodeURIComponent(doc)}/ws`)
   const answers = new Map()
-  const answered = (id) => new Promise((resolve) => {
-    const look = () => (answers.has(id) ? resolve(answers.get(id)) : setTimeout(look, 20))
+  let closed = null
+  const answered = (id) => new Promise((resolve, reject) => {
+    const until = Date.now() + 15000
+    const look = () => {
+      if (answers.has(id)) resolve(answers.get(id))
+      else if (closed !== null) reject(new Error(`the socket closed (${closed}) before answer ${id}`))
+      else if (Date.now() > until) reject(new Error(`no answer ${id} in 15 s`))
+      else setTimeout(look, 20)
+    }
     look()
   })
   socket.onmessage = (frame) => { const m = JSON.parse(frame.data); if (m.id !== undefined) answers.set(m.id, m) }
-  await new Promise((resolve) => { socket.onopen = resolve })
-  socket.send(JSON.stringify({ id: 1, method: 'hello', params: { user, password } }))
-  await answered(1)
+  socket.onclose = (event) => { closed = event.code }
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve
+    socket.onerror = () => reject(new Error('no socket'))
+  })
+  socket.send(JSON.stringify({ id: 1, method: 'hello', params: hello }))
+  const welcome = await answered(1)
+  if (!welcome.ok) { socket.close(); return welcome }
   socket.send(JSON.stringify({ id: 2, method, params }))
   const answer = await answered(2)
   socket.close()
@@ -41,7 +54,7 @@ def ask(person: Person, method: str, params: dict | None = None) -> dict:
     """``method`` asked by ``person`` through a connection of her own, as the scrapbook panel will ask it."""
     if not person.page.url.startswith(person.url):
         person.page.goto(person.url + "/" + person.query, wait_until="domcontentloaded")
-    args = [person.document, person.name.lower(), person.password, method, params or {}]
+    args = [person.document, hello_params(person.name.lower(), person.password), method, params or {}]
     answer = person.page.evaluate(_ASK, args)
     assert answer.get("ok"), answer
     return answer["result"]
