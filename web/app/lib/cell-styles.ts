@@ -33,7 +33,6 @@ export interface Origin {
 
 /** The style a cell has until somebody chooses another (computes' `DEFAULT_CELL_STYLE`). */
 export const DEFAULT_CELL_STYLE = DEFAULT_STYLE.computes
-export const CELL_SLOTS: readonly CellSlot[] = ['box', 'words']
 
 const covers = ([r0, c0, r1, c1]: Area, row: number, col: number) => r0 <= row && row <= r1 && c0 <= col && col <= c1
 

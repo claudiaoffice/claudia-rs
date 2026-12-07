@@ -14,7 +14,15 @@ import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, w
 import { facetCss, scaleCss } from '~/lib/slide-style'
 import type { SlideObject } from '~/lib/slide-session'
 
-const props = withDefaults(defineProps<{ deck: FrozenDeck; slide: string; margin?: number; scale?: number; bare?: boolean }>(), { margin: 0, scale: undefined, bare: false })
+// `testid` and `objClass` tell a thumbnail of the editor (UX-132) from the show's slide: what looks for the show's slide
+// or for the objects of the slide being edited does not find a thumbnail's
+const props = withDefaults(defineProps<{ deck: FrozenDeck; slide: string; margin?: number; scale?: number; bare?: boolean; testid?: string; objClass?: string }>(), {
+  margin: 0,
+  scale: undefined,
+  bare: false,
+  testid: 'show-slide',
+  objClass: 'obj',
+})
 
 const box = ref<HTMLElement | null>(null)
 const size = ref({ w: SLIDE_W, h: SLIDE_H })
@@ -65,8 +73,8 @@ function pictureSrc(o: SlideObject): string {
 
 <template>
   <div ref="box" class="fit">
-    <div class="page" :class="{ bare }" data-testid="show-slide" :data-slide="slide" :style="{ width: px(SLIDE_W), height: px(SLIDE_H) }">
-      <div v-for="o in objects" :key="o.id" class="obj" :class="o.kind" :style="boxStyle(o)">
+    <div class="page" :class="{ bare }" :data-testid="testid" :data-slide="slide" :style="{ width: px(SLIDE_W), height: px(SLIDE_H) }">
+      <div v-for="o in objects" :key="o.id" :class="[objClass, o.kind]" :style="boxStyle(o)">
         <img v-if="o.kind === 'image' && o.ref" class="picture" :class="{ fill: fillsItsFrame(o) }" :src="pictureSrc(o)" alt="" draggable="false" >
         <template v-else-if="o.kind !== 'image'">
           <svg v-if="outline(o)" class="shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -101,7 +109,8 @@ function pictureSrc(o: SlideObject): string {
 .page.bare {
   background: transparent;
 }
-.obj {
+.obj,
+.thumb-obj {
   position: absolute;
 }
 .shape {

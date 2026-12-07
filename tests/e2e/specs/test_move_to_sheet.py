@@ -431,8 +431,12 @@ def _still_described(world: World, scene: Scene) -> None:
     obj, _ = object_called(ann, scene.chart)
     _equal(obj["style"], scene.style)
     _equal(ask(ann, "thing_details", id=obj["id"])["description"], DESCRIPTION)
-    label = ann.page.locator(f"[data-object={obj['id']}]").get_attribute("aria-label") or ""
-    assert DESCRIPTION in label, label
+    # what a screen reader hears of it says it: its name, and its description (UX-126: no longer in its name)
+    said = ann.page.locator(f"[data-object={obj['id']}]").evaluate(
+        """e => [e.getAttribute('aria-label') || '', ...(e.getAttribute('aria-describedby') || '').split(' ')
+                 .filter(Boolean).map(id => document.getElementById(id)?.textContent || '')].join(' ')"""
+    )
+    assert DESCRIPTION in said, said
 
 
 # ------------------------------------------------------------------------------ the slide's other things

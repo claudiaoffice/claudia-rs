@@ -166,6 +166,17 @@ describe('opening', () => {
     expect(session.state.entries).toEqual([])
   })
 
+  it('lists no half a step when a command comes without what the history shows of it (E3.2)', async () => {
+    const link = new FakeServer('computes', { welcome: WELCOME })
+    server(link)
+    const session = new Session(() => link, { retryDelays: [0], storage: memoryStorage() })
+    await session.open()
+    const before = session.state.entries.length
+    link.push('command', { type: 'command', revision: 'main:9' })
+    expect(session.state.revision).toBe('main:9')
+    expect(session.state.entries).toHaveLength(before)
+  })
+
   it('reports a refused handshake and stays closed', async () => {
     const link = new FakeServer('computes', { welcome: WELCOME })
     link.failConnect = new ProtocolError('unauthorized', 'missing or wrong credentials')
@@ -235,6 +246,50 @@ describe('cells', () => {
     link.push('cells', { sheet: 's1', positions: [[0, 0]], cells: [[0, 0, { t: 'text', v: 'Thing' }], [1, 1, null]] })
     expect(session.cell('s1', 0, 0)).toEqual({ t: 'text', v: 'Thing' })
     expect(session.cell('s1', 1, 1)).toBeNull()
+  })
+
+  // E11.6 (debt review 2026-12-06, Q5): the grid used to drop a failed load without a word, so the cells stayed blank
+  // and nothing said why. Now the person is told once; scrolling, which loads again, does not repeat it.
+  it('tells the person once when what is in view cannot be loaded', async () => {
+    const { session, link } = await opened()
+    link.on('cell_styles', { revision: 'main:3', ranges: [] }) // only the cells fail
+    link.on('cells', () => {
+      throw new ProtocolError('internal', 'the cells are not there')
+    })
+    await session.loadView('s1', 0, 10, 0, 5)
+    expect(session.state.notice).toMatchObject({ kind: 'warning', text: 'Part of the sheet could not be loaded. Scroll to try again.' })
+    session.state.notice = null
+    await session.loadView('s1', 0, 10, 0, 5)
+    expect(session.state.notice).toBeNull()
+  })
+
+  it('tells again after a load worked in between', async () => {
+    const { session, link } = await opened()
+    link.on('cell_styles', { revision: 'main:3', ranges: [] })
+    let fail = true
+    const cells = link.handlers.cells!
+    link.on('cells', (params: unknown) => {
+      if (fail) throw new ProtocolError('internal', 'the cells are not there')
+      return cells(params)
+    })
+    await session.loadView('s1', 0, 10, 0, 5)
+    session.state.notice = null
+    fail = false
+    await session.loadView('s1', 0, 10, 0, 5)
+    fail = true
+    await session.loadView('s1', 5000, 5010, 0, 5) // another chunk, not loaded yet
+    expect(session.state.notice?.text).toBe('Part of the sheet could not be loaded. Scroll to try again.')
+  })
+
+  it('says nothing about a failed load while the connection is not open: the window says that already', async () => {
+    const { session, link } = await opened()
+    link.on('cell_styles', { revision: 'main:3', ranges: [] }) // only the cells fail
+    link.on('cells', () => {
+      throw new ProtocolError('internal', 'the cells are not there')
+    })
+    session.state.status = 'reconnecting'
+    await session.loadView('s1', 0, 10, 0, 5)
+    expect(session.state.notice).toBeNull()
   })
 
   it('reloads the window when rows or columns moved', async () => {
@@ -779,6 +834,68 @@ describe('losing the connection', () => {
     await session.settled()
     expect(session.state.status).toBe('open')
     expect(second.count('sheets')).toBe(1)
+  })
+
+  it('says that the document was restarted, and connects again, when its process on the server died (D1886)', async () => {
+    const first = new FakeServer('computes', { welcome: WELCOME })
+    const second = new FakeServer('computes', { welcome: WELCOME })
+    server(first)
+    server(second)
+    const links = [first, second]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    first.drop(4512)
+    expect(session.state.status).toBe('reconnecting')
+    expect(session.state.notice).toMatchObject({ kind: 'warning', text: 'The document was restarted on the server. Everything that was saved is there; your last change may not have been.' })
+    await session.settled()
+    expect(session.state.status).toBe('open')
+    expect(second.count('sheets')).toBe(1)
+  })
+
+  it('keeps trying while the document is being started again', async () => {
+    const first = new FakeServer('computes', { welcome: WELCOME })
+    const restarting = new FakeServer('computes', { welcome: WELCOME })
+    const second = new FakeServer('computes', { welcome: WELCOME })
+    server(first)
+    server(second)
+    restarting.failConnect = new ProtocolError('restarted', 'plan had to be started again: connect again')
+    const links = [first, restarting, second]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    first.drop(4512)
+    await session.settled()
+    expect(session.state.status).toBe('open')
+  })
+
+  it('tries again when the document had to be started again while it opened', async () => {
+    const restarting = new FakeServer('computes', { welcome: WELCOME })
+    const ready = new FakeServer('computes', { welcome: WELCOME })
+    server(ready)
+    restarting.failConnect = new ProtocolError('restarted', 'plan had to be started again: connect again')
+    const links = [restarting, ready]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    await session.settled()
+    expect(session.state.status).toBe('open')
+    expect(ready.count('sheets')).toBe(1)
+  })
+
+  it('stops, and says why, when the server holds the document closed (D1886)', async () => {
+    const first = new FakeServer('computes', { welcome: WELCOME })
+    const held = new FakeServer('computes', { welcome: WELCOME })
+    server(first)
+    held.failConnect = new ProtocolError('held', 'this document cannot be opened right now; the administrator has been told')
+    const links = [first, held]
+    const session = new Session(() => links.shift()!, { retryDelays: [0] })
+    await session.open()
+    first.drop(4512)
+    await session.settled()
+    expect(session.state.status).toBe('closed')
+    expect(session.state.error).toBe('this document cannot be opened right now; the administrator has been told')
+    const { session: other, link } = await opened()
+    link.drop(4513)
+    expect(other.state.status).toBe('closed')
+    expect(other.state.error).toBe('This document cannot be opened right now; the administrator has been told.')
   })
 
   it('does not retry when the server refused us', async () => {

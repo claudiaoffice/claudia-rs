@@ -71,7 +71,7 @@ const tagOf = (s: { bold: boolean; italic: boolean; code?: boolean }) => (s.bold
   font-weight: 650;
 }
 .summary code {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: 0.92em;
 }
 .chips {
@@ -103,7 +103,7 @@ const tagOf = (s: { bold: boolean; italic: boolean; code?: boolean }) => (s.bold
   color: #fff;
 }
 .chip.hit {
-  outline: 2px solid var(--amber, #e6a23c);
+  outline: 2px solid var(--apricot);
   outline-offset: 0;
 }
 .more {

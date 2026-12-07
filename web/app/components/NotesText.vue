@@ -72,7 +72,7 @@ const lines = computed(() => (props.flow ? parseHelp(props.notes) : parseNotes(p
   font-style: italic;
 }
 .c {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: 0.92em;
 }
 .l {
@@ -101,7 +101,7 @@ const lines = computed(() => (props.flow ? parseHelp(props.notes) : parseNotes(p
   opacity: 0.85;
 }
 .fenced {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: 0.92em;
 }
 </style>

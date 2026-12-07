@@ -2,7 +2,7 @@
   "protocol": 3,
   "app": "composes",
   "events": ["branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "glosses", "history", "image", "item", "join", "joined", "labels", "language", "languages", "layouts", "left", "lists", "move", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_layout", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "template", "text", "thing_described", "thing_renamed"],
-  "errors": ["bad_request", "busy", "command_error", "conflict", "forbidden", "internal", "locked", "not_found", "not_saved", "sealed", "stale", "too_many", "too_many_tries", "unauthorized", "unavailable", "unknown_method"],
+  "errors": ["bad_request", "busy", "command_error", "conflict", "forbidden", "held", "internal", "locked", "not_found", "not_saved", "restarted", "sealed", "stale", "too_many", "too_many_tries", "unauthorized", "unavailable", "unknown_method", "unsupported_protocol"],
   "methods": {
     "accept_owner": {"write": false, "params": [{"name": "password", "type": "str", "required": true}]},
     "accept_proposal": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},

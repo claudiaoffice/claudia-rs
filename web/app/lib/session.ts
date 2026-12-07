@@ -2,13 +2,14 @@
 // The connection, history, chat and the rest that every app has live in BaseSession.
 import { BaseSession, type BaseState, type ExportedFile, type ExportOptions, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
-import { ProtocolError, type LinkLike, type Region, type WireData } from './protocol'
+import { ProtocolError, type EventName, type LinkLike, type Region, type WireData } from './protocol'
 import { holderOf, firstFocus } from './replay'
 import { freeSheetName, type Thing } from './chat-references'
 import { MAX_COLS, MAX_ROWS, type Content } from './cells'
 import type { CellRange } from './cell-styles'
 import type { NumberFormatDef } from './number-format'
 import type { ImageAsset } from './images'
+import type { ClippedTree } from './object-clipboard'
 import { othersOn, paintingOrder, pointer, type CellAnchor, type ObjectsEvent, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget, type VisualObject } from './objects'
 import type { Frame } from './geometry'
 import type { Shown } from './references'
@@ -193,9 +194,9 @@ export class Session extends BaseSession<State> implements SlideHost {
   /** Showing a slide, and selecting, moving and putting objects on it, as creates does (E6.31, D1473). */
   private readonly slide = new SlideActions({
     state: this.state,
-    write: (method, params) => this.write(method, params),
+    write: (...call) => this.write(...call),
     lockObjects: (ids, holder) => this.lockObjects(ids, holder),
-    changed: (method, params) => this.changed(method, params),
+    changed: (...call) => this.changed(...call),
   })
   /** An export of the workbook, with the pictures of the charts the format has no chart for, or Excel's newer charts
    * want for a program that cannot draw them (E6.33 #607, D1942): the server draws no chart, so the window does, also
@@ -452,7 +453,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     return this.slide.ungroup(id)
   }
 
-  paste(objects: readonly { object: WireData; members: WireData[] }[]): Promise<string[] | null> {
+  paste(objects: readonly ClippedTree[]): Promise<string[] | null> {
     return this.slide.paste(objects)
   }
 
@@ -588,6 +589,24 @@ export class Session extends BaseSession<State> implements SlideHost {
     return found
   }
 
+  /** Whether the person has been told that a load failed, since the last one that worked: scrolling loads again, and
+   * one notice for a run of failures is enough. */
+  private loadFailureTold = false
+
+  /** Load what the grid shows of `sheet` (its cells in this window, its row and column sizes, its styles). A failure
+   * is told to the person once, not dropped: the cells would stay blank with nothing to say why (E11.6). While the
+   * connection is not open the window already says so, and nothing more is said. */
+  async loadView(sheet: string, row0: number, row1: number, col0: number, col1: number): Promise<void> {
+    const loads = await Promise.allSettled([this.ensure(sheet, row0, row1, col0, col1), this.ensureSizes(sheet), this.ensureCellStyles(sheet)])
+    if (loads.every((load) => load.status === 'fulfilled')) {
+      this.loadFailureTold = false
+      return
+    }
+    if (this.loadFailureTold || this.state.status !== 'open') return
+    this.loadFailureTold = true
+    this.notice(t('Part of the sheet could not be loaded. Scroll to try again.'), 'warning')
+  }
+
   /** Load the parts of the sheet that cover this window, unless they are here already. */
   async ensure(sheet: string, row0: number, row1: number, col0: number, col1: number): Promise<void> {
     const jobs: Promise<void>[] = []
@@ -652,7 +671,7 @@ export class Session extends BaseSession<State> implements SlideHost {
     if (info) Object.assign(info, { rows: Math.max(info.rows, rows), cols: Math.max(info.cols, cols) })
   }
 
-  protected onAppEvent(name: string, data: WireData): boolean {
+  protected onAppEvent(name: EventName, data: WireData): boolean {
     const s = this.state
     switch (name) {
       case 'cells': {
@@ -699,7 +718,6 @@ export class Session extends BaseSession<State> implements SlideHost {
         return true
       }
       case 'tabs':
-      case 'sheets': // (a server from before slides)
         this.track(this.reload())
         this.refollow()
         return true

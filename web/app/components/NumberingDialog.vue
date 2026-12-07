@@ -215,7 +215,7 @@ async function remove() {
   font-size: 12px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--ink-soft);
+  color: var(--muted);
   margin: 0 0 6px;
 }
 .list {
@@ -245,7 +245,7 @@ async function remove() {
 .count,
 .kind {
   font-size: 12px;
-  color: var(--ink-soft);
+  color: var(--muted);
 }
 .editor-pane {
   display: grid;
@@ -270,7 +270,7 @@ async function remove() {
 .levels thead th {
   font-size: 11px;
   text-transform: uppercase;
-  color: var(--ink-soft);
+  color: var(--muted);
 }
 .affix {
   width: 6em;

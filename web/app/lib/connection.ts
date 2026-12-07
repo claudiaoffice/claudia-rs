@@ -35,10 +35,12 @@ export function statusWord(status: ConnectionStatus): string {
   }
 }
 
-/** The health button's own `aria-label` — spoken on focus, before anyone opens the tooltip. */
+/** The health button's own `aria-label` — spoken on focus, before anyone opens the tooltip. One whole sentence per
+ * state, so each is translated as a sentence rather than with an English word put into it (E11.6). */
 export function indicatorLabel(label: string, status: ConnectionStatus): string {
-  const word = status === 'open' ? 'healthy' : status === 'reconnecting' || status === 'connecting' ? 'reconnecting' : 'offline'
-  return t('Connection to {label}: {word}. Show details.', { label, word })
+  if (status === 'open') return t('Connection to {label}: healthy. Show details.', { label })
+  if (status === 'reconnecting' || status === 'connecting') return t('Connection to {label}: reconnecting. Show details.', { label })
+  return t('Connection to {label}: offline. Show details.', { label })
 }
 
 /** Whether "Manage this server…" should be a live link right now, rather than an inert, dimmed one — true only

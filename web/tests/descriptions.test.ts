@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MAX_DESCRIPTION, describeParams, descriptionProblem, isDescribed, objectName, pictureAlt, type Describable } from '~/lib/descriptions'
+import { MAX_DESCRIPTION, describeParams, descriptionProblem, isDescribed, objectName, pictureAlt, spoken, type Describable } from '~/lib/descriptions'
 
 const body = (extra: Partial<Describable> = {}): Describable => ({ kind: 'text', description: '', decorative: false, imported: null, ...extra })
 const picture = (extra: Partial<Describable> = {}) => body({ kind: 'image', description: 'two cyclists', ...extra })
@@ -94,5 +94,20 @@ describe('describeShortcut', () => {
     def.run()
     expect(run).toHaveBeenCalledOnce()
     expect(def.enabled!()).toBe(true)
+  })
+})
+
+describe('spoken: an object read by its own name, its description as its description (UX-126)', () => {
+  it('is read by the name it goes by, and described by its description', () => {
+    expect(spoken(picture(), 'Figure 1', 'Picture: two cyclists')).toEqual({ name: 'Figure 1', description: 'two cyclists' })
+  })
+
+  it('says what it is while it has no name yet, and then has no description of its own', () => {
+    expect(spoken(picture(), '', 'Picture: two cyclists')).toEqual({ name: 'Picture: two cyclists', description: '' })
+    expect(spoken(picture(), undefined, 'Picture: two cyclists')).toEqual({ name: 'Picture: two cyclists', description: '' })
+  })
+
+  it('reads a decoration as one, whatever its name', () => {
+    expect(spoken(picture({ decorative: true, description: '' }), 'Figure 1', 'Picture (decorative)')).toEqual({ name: 'Picture (decorative)', description: '' })
   })
 })

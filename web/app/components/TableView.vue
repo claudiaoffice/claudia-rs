@@ -409,7 +409,7 @@ caption {
 }
 .chip {
   border: 1px solid var(--line);
-  background: var(--panel, transparent);
+  background: transparent;
   border-radius: 999px;
   padding: 1px 8px;
   font-size: 0.85em;

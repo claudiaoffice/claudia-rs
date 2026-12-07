@@ -351,6 +351,9 @@ function attachShell() {
   bridge.onAction(onShellAction)
   // A file dropped on the window that the web view keeps from the page comes from the shell instead (D505: WebKitGTK).
   bridge.onFileOffered((file) => void takeFile(file))
+  bridge.onFileOfferFailed((name, why) => {
+    refusal.value = why === 'too-large' ? t('{name} is too large to be dropped here.', { name }) : t('{name} did not arrive whole. Drop it again.', { name })
+  })
   bridge.onConnectFailed((_code, message) => {
     connectPending.value = false
     connectError.value = message
@@ -489,9 +492,11 @@ async function enter(session: AnySession, announce = true) {
     const hidden = imported.losses.reduce((sum, loss) => sum + loss.count, 0)
     session.notice(
       imported.kept
-        ? hidden
-          ? t('{name} is here. {count} things it holds are not shown, and stay in the kept file.', { name: imported.name, count: hidden })
-          : t('{name} is here, and kept inside the document for Download.', { name: imported.name })
+        ? hidden === 1
+          ? t('{name} is here. One thing it holds is not shown, and stays in the kept file.', { name: imported.name })
+          : hidden
+            ? t('{name} is here. {count} things it holds are not shown, and stay in the kept file.', { name: imported.name, count: hidden })
+            : t('{name} is here, and kept inside the document for Download.', { name: imported.name })
         : t('{name} is here. The file was not kept: Download writes a new one.', { name: imported.name }),
     )
   }

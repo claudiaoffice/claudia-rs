@@ -5,7 +5,7 @@
 // (under the menus), the main area (default), `side-top` (above the panel's tabs), `footer`, and `overlay` (its own
 // dialogs and popovers). The menus are the app's, assembled from the one definition (`lib/menus/`, D1644): the frame
 // draws them, reports their states to a native shell, runs what the shell asks, and listens for their keys.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { BaseSession } from '~/lib/base-session'
 import type { Thing } from '~/lib/chat-references'
 import type { FrameDialog } from '~/lib/menus/window-handlers'
@@ -65,6 +65,15 @@ const hasScrapbook = computed(() => state.me.role !== 'viewer')
 /** Where the floating panels open (D1120): over History & Chat, from under the toolbar to the status bar. The frame
  * measures where its main part is and says so to them (`--float-top`, `--float-bottom`). */
 const floatAt = ref({ top: 126, bottom: 36 })
+/** The one button of the screen shown while the document cannot be worked on (waiting, closed). It takes the focus
+ * when that screen comes up, so the keyboard is not left on the document behind it (E11.6). */
+const goneAction = ref<HTMLButtonElement | null>(null)
+watch(
+  () => state.status,
+  (status) => {
+    if (status === 'waiting' || status === 'closed') void nextTick(() => goneAction.value?.focus())
+  },
+)
 
 /** F6 / Shift+F6: on to the next (or back to the previous) part of the window (WCAG 2.1.2, 2.4.1). */
 function moveBetweenRegions(backwards: boolean) {
@@ -317,20 +326,20 @@ const noticeSaid = useNoticeSaid(() => state.notice)
     </div>
     <p class="sr-only" role="status" data-testid="notice-said">{{ noticeSaid }}</p>
 
-    <div v-if="state.status === 'waiting'" class="gone" role="alertdialog" data-testid="waiting-for-an-editor">
+    <div v-if="state.status === 'waiting'" class="gone" role="alertdialog" aria-modal="true" aria-labelledby="gone-title" aria-describedby="gone-said" data-testid="waiting-for-an-editor">
       <div>
-        <h2>{{ state.doc || t('This document') }}</h2>
-        <p>{{ state.error }}</p>
+        <h2 id="gone-title">{{ state.doc || t('This document') }}</h2>
+        <p id="gone-said">{{ state.error }}</p>
         <p class="trying">{{ t('Trying again every few seconds…') }}</p>
-        <button class="btn" type="button" @click="emit('leave')">{{ t('Close') }}</button>
+        <button ref="goneAction" class="btn" type="button" @click="emit('leave')">{{ t('Close') }}</button>
       </div>
     </div>
 
-    <div v-if="state.status === 'closed'" class="gone" role="alertdialog">
+    <div v-if="state.status === 'closed'" class="gone" role="alertdialog" aria-modal="true" aria-labelledby="gone-title" aria-describedby="gone-said">
       <div>
-        <h2>{{ t('You are not connected any more') }}</h2>
-        <p>{{ state.error || t('The connection was closed.') }}</p>
-        <button class="btn primary" type="button" @click="emit('leave')">{{ t('Back to the documents') }}</button>
+        <h2 id="gone-title">{{ t('You are not connected any more') }}</h2>
+        <p id="gone-said">{{ state.error || t('The connection was closed.') }}</p>
+        <button ref="goneAction" class="btn primary" type="button" @click="emit('leave')">{{ t('Back to the documents') }}</button>
       </div>
     </div>
   </div>
@@ -417,7 +426,9 @@ const noticeSaid = useNoticeSaid(() => state.notice)
   z-index: 70;
   display: grid;
   place-items: center;
-  background: rgb(247 243 236 / 92%);
+  /* the page of the current scheme, so the words on it (`--text`) stay readable in dark mode as well (E11.6) */
+  background: color-mix(in srgb, var(--page) 92%, transparent);
+  color: var(--text);
   text-align: center;
 }
 .gone .trying {

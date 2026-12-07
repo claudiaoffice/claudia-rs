@@ -27,6 +27,8 @@ from typing import Any
 from hashing import lower_hashing_cost
 from websockets.sync.client import ClientConnection, connect
 
+from claudia_server.protocol import PROTOCOL_VERSION
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 START_SECONDS = 90.0
 PASSWORD = "Correct-Horse-9"
@@ -90,7 +92,17 @@ class Session:
         return frame["result"]
 
     def hello(self, user: str = "ann", password: str = PASSWORD, **extra: Any) -> dict:
-        return self.ok("hello", user=user, password=password, **extra)
+        return self.ok("hello", **hello_params(user, password, **extra))
+
+    def knock(self, user: str = "ann", password: str = PASSWORD, **extra: Any) -> dict:
+        """The whole answer to a ``hello`` that may be refused: refused for its own reason, not for a missing
+        protocol version (D2163)."""
+        return self.call("hello", **hello_params(user, password, **extra))
+
+
+def hello_params(user: str, password: str, **extra: Any) -> dict[str, Any]:
+    """What a current client says in its ``hello``: who it is, and the protocol version it speaks (D2163)."""
+    return {"user": user, "password": password, "protocol": PROTOCOL_VERSION, **extra}
 
 
 def _http(url: str, body: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, Any]:

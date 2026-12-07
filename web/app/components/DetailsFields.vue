@@ -150,7 +150,7 @@ function onKey(event: KeyboardEvent) {
 textarea {
   width: 100%;
   resize: vertical;
-  font: 13px/1.4 var(--mono, ui-monospace, monospace);
+  font: 13px/1.4 var(--font-mono);
   border: 1px solid var(--line-field);
   border-radius: 9px;
   padding: 8px 10px;

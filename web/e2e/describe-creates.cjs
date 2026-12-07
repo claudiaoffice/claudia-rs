@@ -49,7 +49,11 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     assert.equal(await page.locator('dialog button[type=submit]').isDisabled(), true, 'a picture that is not decoration needs words')
     await page.fill('dialog textarea', 'the logo of the club')
     await page.click('dialog button[type=submit]')
-    await page.waitForFunction(() => document.querySelector('.obj.image')?.getAttribute('aria-label') === 'Picture: the logo of the club')
+    // read by its own name, its description as its description (UX-126)
+    await page.waitForFunction(() => {
+      const e = document.querySelector('[data-testid=slide] .obj.image')
+      return !!e?.getAttribute('aria-label') && document.getElementById(e.getAttribute('aria-describedby') ?? '')?.textContent === 'the logo of the club'
+    })
 
     await page.keyboard.press('Control+Alt+d')
     await page.waitForSelector('dialog[open] textarea')
