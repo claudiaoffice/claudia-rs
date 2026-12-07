@@ -250,3 +250,38 @@ describe('list items', () => {
     }
   })
 })
+
+describe('stated languages (E17.7, D1843)', () => {
+  it('keep runs of one author apart when their languages differ, and carry them through cuts', () => {
+    const runs: Run[] = [[4, 'ann', null], [3, 'ann', null, 'en']]
+    expect(normalizeRuns(runs)).toEqual(runs)
+    expect(normalizeRuns([[2, 'ann', null, 'en'], [1, 'ann', null, 'en']])).toEqual([[3, 'ann', null, 'en']])
+    expect(sliceRuns(runs, 3, 6)).toEqual([[1, 'ann', null], [2, 'ann', null, 'en']])
+  })
+
+  it('apply the languages event: the paragraph’s own and its words’', () => {
+    const paragraphs = [paragraph('b1', 'say take care')]
+    const ev: TextEvent = { type: 'languages', paragraph: 'b1', language: 'de', runs: [[4, 'ann', null], [9, 'ann', null, 'en']] }
+    expect(applyEvent(paragraphs, ev)).toBe(true)
+    expect(paragraphs[0]!.language).toBe('de')
+    expect(paragraphs[0]!.runs).toEqual([[4, 'ann', null], [9, 'ann', null, 'en']])
+    applyEvent(paragraphs, { type: 'languages', paragraph: 'b1', language: null, runs: [[13, 'ann', null]] })
+    expect(paragraphs[0]!.language).toBeUndefined()
+  })
+
+  it('refuse a languages event whose runs do not fit the text, so the replica asks again', () => {
+    const paragraphs = [paragraph('b1', 'abc')]
+    expect(applyEvent(paragraphs, { type: 'languages', paragraph: 'b1', language: 'en', runs: [[5, 'ann', null]] })).toBe(false)
+  })
+
+  it('a split paragraph’s rest starts in its language', () => {
+    const paragraphs: Paragraph[] = [{ ...paragraph('b1', 'one two'), language: 'en' }]
+    applyEvent(paragraphs, { type: 'split', paragraph: 'b1', offset: 3, new_id: 'b2', style: 'body' })
+    expect(paragraphs[1]!.language).toBe('en')
+  })
+
+  it('turn the server’s code points into units and back with their language', () => {
+    expect(runsToUnits('😀ab', [[1, 'ann', null, 'en'], [2, 'ann', null]])).toEqual([[2, 'ann', null, 'en'], [2, 'ann', null]])
+    expect(runsToPoints('😀ab', [[2, 'ann', null, 'en'], [2, 'ann', null]])).toEqual([[1, 'ann', null, 'en'], [2, 'ann', null]])
+  })
+})

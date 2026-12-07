@@ -1,7 +1,7 @@
 {
   "protocol": 3,
   "app": "composes",
-  "events": ["bibliography", "branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "glosses", "history", "image", "item", "join", "joined", "labels", "language", "layouts", "left", "lists", "move", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_layout", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "template", "text", "thing_described", "thing_renamed"],
+  "events": ["bibliography", "branch", "cell_styles", "cells", "chart", "chat", "checkpoint", "command", "container", "ephemeral", "fields", "font_pins", "fonts_getting", "generated", "glosses", "history", "image", "item", "join", "joined", "labels", "language", "languages", "layouts", "left", "lists", "move", "names", "objects", "page", "palette", "paragraph_fields", "paragraph_generated", "pivots", "print_setup", "proposals", "random", "rebuilt", "redacted", "render_result", "restore_proposed", "restore_resolved", "schemes", "shape", "sizes", "slide_layout", "slide_notes", "slide_time", "slides", "split", "stale", "structure", "style", "styles", "table", "tabs", "template", "text", "thing_described", "thing_renamed"],
   "errors": ["bad_request", "busy", "command_error", "conflict", "forbidden", "held", "internal", "locked", "not_found", "not_saved", "restarted", "sealed", "stale", "too_many", "too_many_tries", "unauthorized", "unavailable", "unknown_method", "unsupported_protocol"],
   "methods": {
     "accept_owner": {"write": false, "params": [{"name": "password", "type": "str", "required": true}]},
@@ -173,6 +173,7 @@
     "set_locale": {"write": false, "params": [{"name": "locale", "type": "str", "required": true}]},
     "set_object_style": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "style", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}, {"name": "slide", "type": "str", "required": false}]},
     "set_page": {"write": true, "params": [{"name": "setup", "type": "dict", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "set_paragraph_language": {"write": true, "params": [{"name": "paragraphs", "type": "list", "required": true}, {"name": "language", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "set_paragraph_style": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "style", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_restore_policy": {"write": true, "params": [{"name": "policy", "type": "str", "required": true}]},
     "set_role": {"write": true, "params": [{"name": "role", "type": "str", "required": true}, {"name": "colour", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
@@ -180,6 +181,7 @@
     "set_style_numbering": {"write": true, "params": [{"name": "style", "type": "str", "required": true}, {"name": "numbering", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "set_table_options": {"write": true, "params": [{"name": "table", "type": "str", "required": true}, {"name": "options", "type": "dict", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_text": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "text", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "set_words_language": {"write": true, "params": [{"name": "ranges", "type": "list", "required": true}, {"name": "language", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "set_wrap": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "wrap", "type": "str", "required": true}, {"name": "gap", "type": "int", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "shapes": {"write": false, "params": []},
     "snapshot": {"write": false, "params": []},

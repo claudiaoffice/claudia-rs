@@ -22,6 +22,12 @@ describe('the reasons of the print notes (D1708)', () => {
     expect(reasonText({ kind: 'sheet', reason: '“{sheet}” has nothing to print', values: VALUES }, german)).toContain('„Costs“')
   })
 
+  it('names the language a hyphenation note is about, when told how (E17.7)', () => {
+    const note = { kind: 'hyphenation' as const, reason: 'there are no hyphenation patterns for {language}' as const, values: { language: 'fr' } }
+    expect(reasonText(note, createTranslator({}), (tag) => (tag === 'fr' ? 'French' : tag))).toBe('there are no hyphenation patterns for French')
+    expect(reasonText(note, createTranslator({}))).toBe('there are no hyphenation patterns for fr')
+  })
+
   it('says a note without a reason as nothing', () => {
     expect(reasonText({ kind: 'object' }, createTranslator({}))).toBe('')
   })

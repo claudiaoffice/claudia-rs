@@ -62,6 +62,12 @@ export interface TextParagraph {
   /** The page references in the words (step I): the page the paragraph `target` starts on goes in at `at` of `text`
    *  (offsets of `text` as given, in order). Found here, in at most three passes. */
   pageRefs?: readonly { at: number; target: string }[] | null
+  /** The language stated for the paragraph (E17.7, D1858): it is hyphenated and shaped by it; `zxx`, no language, is
+   *  not hyphenated at all. None: the text's. */
+  language?: string | null
+  /** The words that state a language of their own (offsets of `text` as given): those in another language than the
+   *  paragraph's are not broken by its patterns (D1858). Hyphenating each by its own patterns is a later story. */
+  wordLanguages?: readonly { start: number; end: number; language: string }[] | null
 }
 /** A table of contents as the layout draws it. */
 export interface TextContents {
@@ -102,9 +108,19 @@ export interface TextDocument {
   schemes?: readonly SchemeGeometry[]
 }
 
-/** What laying out a text needs besides its fonts: the hyphenation patterns of its language, if the caller has them. */
+/** What laying out a text needs besides its fonts: the hyphenation patterns of its language, if the caller has them,
+ *  and those of the languages its paragraphs state, by the tag as stated (a tag missing there has none). */
 export interface TextLayoutOptions {
   hyphenator?: Hyphenator | null
+  hyphenators?: ReadonlyMap<string, Hyphenator | null>
+}
+
+/** Stated for words that are never checked nor hyphenated (D1843). */
+const NO_LANGUAGE = 'zxx'
+
+/** Whether two tags are the same language for hyphenating (`de-CH` words in a `de` paragraph are broken as it is). */
+function sameLanguage(a: string, b: string): boolean {
+  return a.toLowerCase().split('-')[0] === b.toLowerCase().split('-')[0]
 }
 
 export interface TextPages {
@@ -183,6 +199,17 @@ function withPages(paragraph: TextParagraph, known: ReadonlyMap<string, number> 
     from = ref.at
   }
   return out + paragraph.text.slice(from)
+}
+
+/** The stretches of {@link withPages}'s words the patterns leave alone: the words stated in another language than the
+ *  paragraph's (D1858), moved past the page numbers filled in before them. */
+function noHyphenationOf(paragraph: TextParagraph, language: string | null, known: ReadonlyMap<string, number> | null): [number, number][] {
+  const other = (paragraph.wordLanguages ?? []).filter((w) => w.start < w.end && !(language && sameLanguage(w.language, language)))
+  if (!other.length) return []
+  const refs = paragraph.pageRefs ?? []
+  const added = (offset: number, inclusive: boolean) =>
+    refs.reduce((n, r) => (r.at < offset || (inclusive && r.at === offset) ? n + String(known?.get(r.target) ?? '000').length : n), 0)
+  return other.map((w) => [w.start + added(w.start, true), w.end + added(w.end, false)])
 }
 
 /** Where each flow block starts: the page (from 0), and the top of its first line on it, in page coordinates. */
@@ -322,7 +349,17 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
   // ---- the flow
   const hyphenator = options.hyphenator ?? null
   const paragraphOptions = { hyphenator }
-  let wantsHyphens = false
+  /** the patterns a paragraph that states `language` is broken by (D1858): none for no language */
+  const hyphenatorOf = (language: string | null | undefined): Hyphenator | null => {
+    if (!language) return hyphenator
+    if (language === NO_LANGUAGE) return null
+    if (options.hyphenators?.has(language)) return options.hyphenators.get(language) ?? null
+    return doc.language && language.toLowerCase() === doc.language.toLowerCase() ? hyphenator : null
+  }
+  /** what the notes say of hyphenation: the languages without patterns, and whether a text with none wants it */
+  const unhyphenated = new Set<string>()
+  let unstated = false
+  const used = new Set<string>(hyphenator ? [hyphenator.id] : [])
   const lists = doc.lists ?? []
   const schemes = doc.schemes ?? []
   /** The objects text gives way to, each where the text with the ones before it in place put it (D1061, D1703). */
@@ -393,8 +430,13 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
       const item = itemGeometry(doc.paragraphs, index, lists, schemes)
       const em = r.style.size
       const start = around?.get(flowIndex)
+      // a paragraph's stated language: what it is shaped and hyphenated by; no language is shaped by none (D1858)
+      const own = b.language ?? null
+      const shaped: ParagraphStyle = { ...r.style }
+      if (own === NO_LANGUAGE) delete shaped.language
+      else if (own) shaped.language = own
       const style: ParagraphStyle = {
-        ...r.style,
+        ...shaped,
         // beside an object a page break is where the rows say (D1062), so there is no room for widow and orphan control
         ...(start ? { orphans: 1, widows: 1 } : {}),
         keepWithNext: keepsWithNext(b.style, styles),
@@ -402,7 +444,14 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
         ...(item ? { indentLeft: r.style.indentLeft + Math.round(item.pad * em) } : {}),
         ...(item && item.gap !== null ? { spaceAfter: Math.round(item.gap * em) } : {}),
       }
-      if (style.hyphens === 'auto' && b.text) wantsHyphens = true
+      const language = own ?? doc.language ?? null
+      const patterns = hyphenatorOf(own)
+      if (style.hyphens === 'auto' && b.text) {
+        if (patterns) used.add(patterns.id)
+        else if (!language) unstated = true
+        else if (language !== NO_LANGUAGE) unhyphenated.add(language)
+      }
+      const ownOptions: ParagraphOptions = { hyphenator: patterns, noHyphenation: noHyphenationOf(b, language, known) }
       const inset = insets(r.decoration)
       const width = box.w - inset.left - inset.right
       const marker = !b.label?.marker
@@ -415,7 +464,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
       if (!start) {
         // no object reaches it: laid out once and kept, however often the text round the objects is laid out again
         let laid = unwrapped.get(key)
-        if (!laid) unwrapped.set(key, (laid = layoutParagraph(fonts, style, words, width, paragraphOptions)))
+        if (!laid) unwrapped.set(key, (laid = layoutParagraph(fonts, style, words, width, ownOptions)))
         return [{ id: b.id, layout: laid, decoration: r.decoration, ...(marker ? { marker } : {}) }]
       }
       // one that objects reach is laid out again only when it starts elsewhere, or an object was placed on a page it
@@ -428,7 +477,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
       const read: [number, number][] = []
       let made: Rows | null = null
       const options: ParagraphOptions = {
-        hyphenator,
+        ...ownOptions,
         slots: (widest) => {
           made = new Rows({
             start,
@@ -572,12 +621,8 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
     if (!settled) notes.push({ kind: 'wrap', reason: 'the text round the objects did not settle in six passes; a line may be a page off' })
   }
   const { blocks, origins } = built
-  if (wantsHyphens && !hyphenator) {
-    notes.push({
-      kind: 'hyphenation',
-      ...(doc.language ? { reason: 'there are no hyphenation patterns for {language}', values: { language: doc.language } } : { reason: 'the text has no language set' }),
-    })
-  }
+  if (unstated) notes.push({ kind: 'hyphenation', reason: 'the text has no language set' })
+  for (const language of unhyphenated) notes.push({ kind: 'hyphenation', reason: 'there are no hyphenation patterns for {language}', values: { language } })
   const pages: DisplayPage[] = flowItems(fonts, flow, blocks, geometry)
   contentsItems(fonts, sheet, flow, blocks, origins, pageOf, starts, pages, box)
 
@@ -611,7 +656,7 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
   }
 
   return {
-    list: { layoutVersion: LAYOUT_VERSION, shaper: fonts.shaperId, ...(hyphenator ? { hyphenation: hyphenator.id } : {}), pages },
+    list: { layoutVersion: LAYOUT_VERSION, shaper: fonts.shaperId, ...(used.size ? { hyphenation: [...used].join(' ') } : {}), pages },
     pageOf,
     outline,
     geometry,

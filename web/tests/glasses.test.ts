@@ -4,11 +4,13 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import {
+  actionOf,
   dismissalOf,
   glassesKey,
   glassesOf,
   glossesAt,
   glossesToDraw,
+  isParagraphGloss,
   nextGloss,
   noteOf,
   readKept,
@@ -98,6 +100,28 @@ describe('what a gloss says', () => {
   it('names what a dismissal names, in the server’s units', () => {
     const [g] = viewsOf(frame('b1', '😀 Adress', [wire(2, 8, 'Adress')]))
     expect(dismissalOf(g!)).toEqual({ glasses: 'spelling', paragraph: 'b1', start: 2, end: 8, words: 'Adress' })
+  })
+})
+
+describe('the paragraph gloss (E17.7)', () => {
+  const t = (template: string, params?: Record<string, string | number>) => template.replace(/\{(\w+)\}/g, (_, k: string) => String(params?.[k]))
+  const whole = wire(0, 13, 'the house is', {
+    kind: 'language',
+    language: 'en',
+    alternatives: false,
+    note: { template: 'This paragraph seems to be {language}', params: { language: 'en' } },
+    action: { label: { template: 'Set its language to {language}', params: { language: 'en' } }, method: 'set_paragraph_language', params: { paragraphs: ['b1'], language: 'en' } },
+  })
+
+  it('says its step in her language, and a word’s gloss has none', () => {
+    expect(actionOf(whole, t, 'en')).toBe('Set its language to English')
+    expect(actionOf(wire(0, 6, 'Adress'), t, 'en')).toBeNull()
+    expect(isParagraphGloss(whole)).toBe(true)
+  })
+
+  it('comes after the gloss of the word it is opened at', () => {
+    const views = viewsOf(frame('b1', 'the house is', [whole, wire(4, 9, 'house')]))
+    expect(glossesAt(views, { paragraph: 'b1', offset: 5 }).map((g) => g.kind)).toEqual(['misspelled', 'language'])
   })
 })
 

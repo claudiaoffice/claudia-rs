@@ -44,7 +44,10 @@ import { textSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 import type { MenuItem } from './MenuBar.vue'
 import { composesScrapbookHost } from '~/lib/scrapbook-composes'
-import { SPELLING, glossesAt, glassesOf, glossesToDraw, nextGloss, type GlossView } from '~/lib/glasses'
+import { SPELLING, actionOf, glossesAt, glassesOf, glossesToDraw, nextGloss, type GlossView } from '~/lib/glasses'
+import { loadLanguageData, type LanguageData } from '~/lib/language-data'
+import { NO_LANGUAGE, documentChoices, installedChoices, languageItems, type LanguageChoice, type LanguageTarget } from '~/lib/language-menu'
+import { printAssets } from '~/lib/print/assets'
 import GlossPopover from './GlossPopover.vue'
 
 const props = defineProps<{ session: TextSession }>()
@@ -77,7 +80,7 @@ const editor = ref<{
   goTo: (target: string) => void
   showAt: (target: string) => boolean
   syncCaret: () => void
-  glossPoint: (id: string) => { x: number; y: number } | null
+  glossPoint: (id: string, paragraph?: string) => { x: number; y: number } | null
 } | null>(null)
 
 // ------------------------------------------------------------------------------ her glasses (E17.6, E17.3)
@@ -111,7 +114,7 @@ async function goToGloss(dir: 1 | -1) {
   editor.value?.scrollToParagraph(gloss.paragraph)
   editor.value?.focus()
   await nextTick()
-  const at = editor.value?.glossPoint(gloss.id)
+  const at = editor.value?.glossPoint(gloss.id, gloss.paragraph)
   if (at) openGloss({ id: gloss.id, ...at }, true)
 }
 /** Take an alternative: her own edit of those words, a step in the history like her typing (D1840). */
@@ -119,6 +122,12 @@ async function takeAlternative(gloss: GlossView, words: string) {
   glossOpen.value = null
   session.setSelection({ paragraph: gloss.paragraph, offset: gloss.start }, { paragraph: gloss.paragraph, offset: gloss.end })
   await session.replaceSelection(words)
+  editor.value?.focus()
+}
+/** Take a gloss whose remedy is a step (E17.7): "Set its language to English", one step in the history. */
+async function takeGlossAction(gloss: GlossView) {
+  glossOpen.value = null
+  await session.takeGlossAction(gloss)
   editor.value?.focus()
 }
 async function dismissGloss(gloss: GlossView) {
@@ -129,7 +138,7 @@ async function dismissGloss(gloss: GlossView) {
 /** The spelling gloss at the caret, for the context menu (Shift+F10 opens it with the alternatives first, D1851). */
 const glossAtCaret = computed(() => {
   const at = session.range()?.[0]
-  return at ? (glossesAt(glossViews.value, at).find((g) => g.glasses === SPELLING) ?? null) : null
+  return at ? (glossesAt(glossViews.value, at).find((g) => g.glasses === SPELLING) ?? null) : null // a word's before its paragraph's
 })
 
 // What the scrapbook needs of the text (E16.7, D1108): the words selected, a place's paragraph, going there.
@@ -213,6 +222,36 @@ async function resetPalette() {
 
 function closeStyleMenu() {
   styleMenu.value = null
+  editor.value?.focus()
+}
+
+// ------------------------------------------------------------------------------ Format ▸ Language (E17.7, D1858)
+/** The short list of Format ▸ Language: for the document, the paragraph or the words, at the caret or the press. */
+const languageMenu = ref<{ x: number; y: number; target: LanguageTarget; choices: LanguageChoice[] } | null>(null)
+let languageData: Promise<LanguageData | 'failed'> | null = null
+async function openLanguageMenu(target: LanguageTarget, at = editor.value?.caretPoint() ?? { x: 80, y: 120 }) {
+  if (!state.box) editor.value?.syncCaret() // a caret in a box of a table stays there
+  const choices =
+    target === 'document'
+      ? documentChoices((await printAssets()).languages, state.language ?? null, locale.value)
+      : installedChoices(await (languageData ??= loadLanguageData()), locale.value)
+  if (languageData && (await languageData) === 'failed') languageData = null // asked again next time
+  languageMenu.value = { ...at, target, choices }
+}
+const languageMenuItems = computed(() => {
+  const open = languageMenu.value
+  if (!open) return []
+  const current = { document: () => state.language ?? null, paragraph: () => session.paragraphLanguage(), words: () => session.wordsLanguage() }[open.target]()
+  const choose = (tag: string | null) => {
+    if (open.target === 'document') void session.setLanguage(tag)
+    else if (open.target === 'paragraph') void session.setParagraphLanguage(tag)
+    else void session.setWordsLanguage(tag)
+  }
+  return languageItems(open.target, open.choices, current, choose, t)
+})
+const languageMenuLabel = computed(() => ({ document: t('Language of the document'), paragraph: t('Language of this paragraph'), words: t('Language of these words') })[languageMenu.value?.target ?? 'words'])
+function closeLanguageMenu() {
+  languageMenu.value = null
   editor.value?.focus()
 }
 
@@ -622,6 +661,10 @@ const shape = (id: string): Handler => ({
   notNow: () => (state.library.some((s) => s.id === id) ? null : t('This server offers no such shape.')),
 })
 const styles = () => Object.values(state.styles)
+/** The words of a table's boxes have no language of their own yet (E17.7): the document's is theirs. */
+function noLanguageHere(): string | null {
+  return state.box ? t('The words in a table take the language of the document.') : atCaret()
+}
 /** What hangs from the caret, or goes in at it, needs a caret. */
 function atCaret(): string | null {
   return state.selection ? null : t('Put the cursor into a text first.')
@@ -688,6 +731,10 @@ const handlers = computed<Handlers>(() => ({
   },
   'format.all-numbering': { run: () => (dialog.value = 'numbering') },
   'format.colours': { run: () => (dialog.value = 'colours') },
+  'format.language.document': { run: () => void openLanguageMenu('document') },
+  'format.language.paragraph': { run: () => void openLanguageMenu('paragraph'), notNow: noLanguageHere },
+  'format.language.words': { run: () => void openLanguageMenu('words'), notNow: noLanguageHere },
+  'format.language.none': { run: () => void session.setWordsLanguage(NO_LANGUAGE), notNow: noLanguageHere },
   'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
   ...caretSectionHandlers(),
   'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
@@ -730,13 +777,15 @@ const textMenuItems = computed<MenuItem[]>(() => {
   if (!at) return []
   const style = state.styles[session.currentStyle() ?? '']
   const kind = session.currentItem() ? 'list' : style?.heading !== null && style?.heading !== undefined ? 'heading' : 'paragraph'
-  const own = menuOf(kind, { 'format.apply-style': { run: () => openStyleMenu(at, 'apply') } })
+  const own = menuOf(kind, { 'format.apply-style': { run: () => openStyleMenu(at, 'apply') }, 'format.language.words': { run: () => void openLanguageMenu('words', at), notNow: noLanguageHere } })
   const gloss = glossOfMenu.value
   if (!gloss) return own
   // a glossed word: its alternatives first, then Dismiss here, then the paragraph's own entries (D1851)
   const found = glasses.state.alternatives[gloss.id]
   const words = Array.isArray(found) ? found : []
   const choices: MenuItem[] = state.me.role === 'viewer' ? [] : words.map((word) => ({ label: word, action: () => void takeAlternative(gloss, word) }))
+  const step = state.me.role === 'viewer' ? null : actionOf(gloss, t, locale.value)
+  if (step) choices.push({ label: step, action: () => void takeGlossAction(gloss) })
   if (found === 'loading') choices.push({ label: t('Looking for alternatives…'), disabled: true })
   return [...choices, { label: t('Dismiss here'), action: () => void dismissGloss(gloss) }, { label: '', separator: true }, ...own]
 })
@@ -814,8 +863,9 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <CitationPicker v-if="citePicker" :x="citePicker.x" :y="citePicker.y" :entries="state.bibliography" @choose="putCitation" @close="(citePicker = null), editor?.focus()" />
       <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
       <TextObjectMenu ref="objectMenuHost" :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @turning="turning = $event" @styles="dialog = 'styles'" />
+      <ContextMenu v-if="languageMenu" :x="languageMenu.x" :y="languageMenu.y" :items="languageMenuItems" :width="220" :label="languageMenuLabel" @close="closeLanguageMenu" />
       <ContextMenu v-if="textMenu" :x="textMenu.x" :y="textMenu.y" :items="textMenuItems" :label="t('Paragraph menu')" @close="textMenu = null" />
-      <GlossPopover v-if="glossOpen && openGlosses.length" :key="glossOpen.ids.join()" :glosses="openGlosses" :x="glossOpen.x" :y="glossOpen.y" :store="glasses" :can-take="state.me.role !== 'viewer'" :keyboard="glossOpen.keyboard" @take="takeAlternative" @dismiss="dismissGloss" @close="glossOpen = null" />
+      <GlossPopover v-if="glossOpen && openGlosses.length" :key="glossOpen.ids.join()" :glosses="openGlosses" :x="glossOpen.x" :y="glossOpen.y" :store="glasses" :can-take="state.me.role !== 'viewer'" :keyboard="glossOpen.keyboard" @take="takeAlternative" @act="takeGlossAction" @dismiss="dismissGloss" @close="glossOpen = null" />
       <ContextMenu v-if="refMenu && refMenuItems.length" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
       <ContentsDialog v-if="dialog === 'contents' && contentsHost" :host="contentsHost" :title="t('Table of contents')" @close="dialog = null" />
       <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />
