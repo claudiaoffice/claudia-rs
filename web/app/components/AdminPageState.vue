@@ -11,8 +11,9 @@ defineProps<{ loading: boolean; error: string }>()
 </script>
 
 <template>
-  <p v-if="loading" class="busy" role="status">{{ t('Loading…') }}</p>
-  <p v-else-if="error" class="error" role="alert">{{ error }}</p>
+  <!-- the status region is there before its words (UX-90): only what it says changes -->
+  <p class="busy" role="status">{{ loading ? t('Loading…') : '' }}</p>
+  <p v-if="!loading && error" class="error" role="alert">{{ error }}</p>
 </template>
 
 <style scoped>

@@ -19,8 +19,8 @@ describe('every server settings page', () => {
 
   it('the busy line is a status and the error an alert', () => {
     const state = templateOf(read('AdminPageState'))
-    expect(state).toMatch(/v-if="loading"[^>]*role="status"/)
-    expect(state).toMatch(/v-else-if="error"[^>]*role="alert"/)
+    expect(state).toMatch(/<p class="busy" role="status">\{\{ loading \? t\('Loading…'\) : '' \}\}<\/p>/)
+    expect(state).toMatch(/v-if="!loading && error"[^>]*role="alert"/)
   })
 })
 
