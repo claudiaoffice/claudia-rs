@@ -23,6 +23,14 @@ describe('the words of a box while they are edited', () => {
     expect(classes.filter((c) => globalClasses.has(c))).toEqual([])
   })
 
+  // Taiga #890: app.css's `.field` also made the editable part a block (`display: grid`). Without it the part was
+  // inline: an empty box's editor was a line with no width (the e2e journeys could not see it to type into), and a
+  // press in the box beside the words missed it, so its blur ended the writing.
+  it('fill the width of their box, an empty box too, with a list marker standing before the first line', () => {
+    expect(style).toMatch(/\.words-field \{[^}]*display: block;/)
+    expect(style).toMatch(/\.marker \{[^}]*float: left;/)
+  })
+
   it('take the font and the colour of the box they are in', () => {
     expect(style).toMatch(/\.words-field \{[^}]*font: inherit;/)
     expect(style).toMatch(/\.words-field \{[^}]*color: inherit;/)

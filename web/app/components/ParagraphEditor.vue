@@ -143,11 +143,15 @@ defineExpose({ focus, take, caretOffset })
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
+/* floated, so that the words fill the box beside it and wrap under it, as `ParagraphWords` draws them inline */
 .marker {
+  float: left;
   user-select: none;
 }
 /* not `.field`: app.css styles that for every form field of the app, in small grey text (UX-101) */
 .words-field {
+  /* a block across the box: an empty one can be seen and pressed, and a press beside the words stays in it (Taiga #890) */
+  display: block;
   font: inherit;
   color: inherit;
   outline: none;
