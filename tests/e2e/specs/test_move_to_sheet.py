@@ -41,7 +41,7 @@ from claudia_computes.testing import chart_definition
 scenarios("../../../claudiaoffice-log/specs/computes/move-to-sheet.feature")
 
 PLOT = ".js-plotly-plot"
-MOST_TABS = 40  # the menu has fewer places for the focus than this
+MOST_TABS = 40  # the menu has fewer entries than this
 MOVED = "Move to sheet"
 DESCRIPTION = "Sales by region"
 
@@ -546,10 +546,12 @@ def _by_keyboard(world: World) -> None:
     world.ann.page.wait_for_selector(f"{CHART_ON_SLIDE}.selected")
     keyboard.press("ContextMenu")
     world.ann.page.wait_for_selector(OBJECT_MENU)
-    for _ in range(MOST_TABS):
+    for _ in range(MOST_TABS):  # Down, not Tab: Tab leaves a menu (its entries rove, UX-138)
         if "Move to Sheet" in (world.ann.page.evaluate("document.activeElement.textContent") or "").strip()[:20]:
             break
-        keyboard.press("Tab")
+        keyboard.press("ArrowDown")
+    else:
+        raise AssertionError('the keys never came to "Move to Sheet" in the menu')
     keyboard.press("Enter")
 
 

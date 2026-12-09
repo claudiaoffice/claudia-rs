@@ -51,7 +51,7 @@ from things import insert_picture
 scenarios("../../../claudiaoffice-log/specs/computes/chart-editing.feature")
 
 TITLE = "Title (optional)"
-MOST_TABS = 40  # the menu has fewer places for the focus than this
+MOST_TABS = 40  # the menu has fewer entries than this
 
 
 @pytest.fixture
@@ -261,10 +261,12 @@ def _by_keyboard(world: World) -> None:
             "el => el.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))"
         )
         ann.page.wait_for_selector(OBJECT_MENU)
-    for _ in range(MOST_TABS):
+    for _ in range(MOST_TABS):  # Down, not Tab: Tab leaves a menu (its entries rove, UX-138)
         if (ann.page.evaluate("document.activeElement.textContent") or "").strip().startswith("Chart…"):
             break
-        ann.page.keyboard.press("Tab")
+        ann.page.keyboard.press("ArrowDown")
+    else:
+        raise AssertionError('the keys never came to "Chart…" in the menu')
     ann.page.keyboard.press("Enter")
 
 

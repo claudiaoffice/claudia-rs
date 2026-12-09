@@ -58,9 +58,11 @@ def open_menu(person: Person, title: str) -> None:
     person.page.wait_for_selector(".menus .drop")
 
 
-# A menu's lines: `—` for a separator, `(off)` after a greyed entry; `{words}` is where an entry keeps its words
+# A menu's lines: `—` for a separator, `(off)` after a greyed entry (aria-disabled since UX-69); `{words}` is where an
+# entry keeps its words
 LINES = """els => els.map(li => li.classList.contains('sep') ? '—'
-  : li.querySelector('{words}').textContent.trim() + (li.querySelector('button').disabled ? ' (off)' : ''))"""
+  : li.querySelector('{words}').textContent.trim()
+    + (li.querySelector('button').getAttribute('aria-disabled') === 'true' ? ' (off)' : ''))"""
 
 
 def shown(person: Person) -> list[str]:
