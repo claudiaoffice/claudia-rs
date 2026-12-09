@@ -213,6 +213,24 @@ export interface DocumentsInUse {
   most_open: number | null
 }
 
+/** How the AI server of the local model is (E3.15 S8, D1970, D1973), for the AI page. */
+export interface AiServerStatus {
+  state: 'not_started' | 'starting' | 'ready' | 'failed' | 'stopped' | 'held'
+  /** Its ends in the last five minutes; three hold it down. */
+  ends: number
+  pid: number | null
+  since: string | null
+  /** The seconds it has run: while it starts, how long the model has been loading. */
+  seconds: number | null
+  /** Why the model cannot be loaded (`failed`). */
+  sentence: string | null
+  /** The questions it has: the one it answers and those that wait. */
+  questions: number
+  /** For how many seconds it has been answering the present question; `null` while it answers none. */
+  answering: number | null
+  window: number | null
+}
+
 export type AdminApi = ReturnType<typeof createAdminApi>
 
 /** What Add fonts… sends to make a collection (E3.13 f, D1041). */
@@ -292,6 +310,9 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => 
       call('PUT', '/settings/access-secret', { access_secret: accessSecret }, token),
     rotateAccessSecret: (token: string): Promise<ServerSettingsView & { access_secret: string }> =>
       call('POST', '/settings/access-secret/rotate', undefined, token),
+    /** The AI server of the local model (E3.15 S8); `null` where the local model does not run in one. */
+    aiServer: (token: string): Promise<{ server: AiServerStatus | null }> => call('GET', '/ai/server', undefined, token),
+    startAiServerAgain: (token: string): Promise<{ server: AiServerStatus }> => call('POST', '/ai/server/start-again', undefined, token),
     setAi: (token: string, settings: AiRequest): Promise<ServerSettingsView> => call('PUT', '/settings/ai', settings, token),
     setSecurity: (token: string, settings: SecuritySettings): Promise<ServerSettingsView> => call('PUT', '/settings/security', settings, token),
     setWriting: (token: string, settings: WritingSettings): Promise<ServerSettingsView> => call('PUT', '/settings/writing', settings, token),

@@ -1,6 +1,9 @@
 // The AI page of the server settings (E7.11): what Apply needs, what it sends, and the words of a failure. The server
 // puts its sentences for the administrator in English; the page says them in the person's language by the cause.
-import { translate as t } from './i18n'
+import type { AiServerStatus } from './admin-api'
+import { translate } from './i18n'
+
+const t = translate
 
 export const PROVIDERS = ['stand-in', 'local', 'claude'] as const
 export type Provider = (typeof PROVIDERS)[number]
@@ -96,5 +99,48 @@ export function claudePayload(form: AiForm, saved: { max_tokens: number }) {
     ...(form.key.trim() ? { key: form.key.trim() } : {}),
     ...(form.removeKey && !form.key.trim() ? { remove_key: true } : {}),
     ...(form.confirmed ? { confirm: true } : {}),
+  }
+}
+
+/** What the AI page says of the AI server (E3.15 S8; mock e3-15-s8-documents-2-ai-server-states): a heading, the lines
+ *  under it, and its colour. */
+export function aiServerWords(
+  status: AiServerStatus,
+  t: (msgid: string, vars?: Record<string, string | number>) => string = translate,
+): { head: string; lines: string[]; tone: 'busy' | 'good' | 'quiet' | 'bad' } {
+  switch (status.state) {
+    case 'starting': {
+      const seconds = status.seconds ?? 0
+      const so_far = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+      return { head: t('Starting the model · {time} so far', { time: so_far }), lines: [t('The AI server is loading the model into memory. A large model takes a few minutes.')], tone: 'busy' }
+    }
+    case 'ready': {
+      const answering = status.answering === null ? 0 : 1
+      const waiting = Math.max(0, status.questions - answering)
+      return {
+        head: answering || waiting ? t('Ready · answering {a}, {w} waiting', { a: answering, w: waiting }) : t('Ready'),
+        lines: [t('The AI server answers @ai in every document.')],
+        tone: 'good',
+      }
+    }
+    case 'failed':
+      return { head: t('The model cannot be loaded'), lines: [status.sentence ?? ''], tone: 'bad' }
+    case 'held':
+      return {
+        head: t('Held down · ended 3 times in 5 minutes'),
+        lines: [t('It does not start by itself again: every question would load the model only to see it end.')],
+        tone: 'bad',
+      }
+    case 'stopped':
+      return {
+        head: t('Stopped · starts with the next question'),
+        lines: [
+          status.ends > 1 ? t('It ended {n} times in the last 5 minutes.', { n: status.ends }) : t('It ended.'),
+          t('Its memory is free again; nothing is lost.'),
+        ],
+        tone: 'quiet',
+      }
+    default:
+      return { head: t('Not started · starts with the first question'), lines: [], tone: 'quiet' }
   }
 }

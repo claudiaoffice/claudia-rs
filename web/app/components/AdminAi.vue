@@ -135,6 +135,7 @@ const lastError = computed(() => {
       <strong>{{ ai.answering.label }}</strong>
       <span v-if="ai.answering.remote" class="remote">{{ t('remote') }}</span>
     </p>
+    <AdminAiServer v-if="ai.provider === 'local'" :token="token" />
     <p v-if="lastError" class="lastError" role="alert" data-testid="ai-last-error">
       <strong>{{ t('Last error') }} · {{ clock(lastError.when) }}</strong>
       <span>{{ lastError.text }}</span>
