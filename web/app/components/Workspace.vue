@@ -35,7 +35,7 @@ import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, frameScrapbook, windowHandlers } from '~/lib/menus/window-handlers'
+import { notYet, documentWindowHandlers } from '~/lib/menus/window-handlers'
 import { canTurn } from '~/lib/turning'
 import { currentFunctionAt } from '~/lib/formula-help'
 import { useI18n } from '~/lib/i18n'
@@ -54,6 +54,7 @@ import { marksFor, NO_MARKS, sheetSearchHost } from '~/lib/sheet-search-host'
 import { marksFor as slideMarksFor } from '~/lib/slide-search-host'
 import { coversWindow, tabMarks, windowAround, type Reach, type Window } from '~/lib/follow'
 import { useTheme } from '~/lib/theme'
+import { resetPalette } from '~/lib/palette-reset'
 import { usePrint } from '~/lib/print/use-print'
 import { sheetSource } from '~/lib/print/source'
 import type { Axis } from '~/lib/line-sizes'
@@ -67,7 +68,7 @@ const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
 
 const session = props.session
 const state = session.state
-const { dark, toggle: toggleDark } = useTheme()
+const theme = useTheme()
 // `t` stays this bare (never `i18n.t`): `scripts/extract_i18n.py`'s own regex only recognises an unqualified
 // `t(...)` call (`obj.t(...)` is deliberately excluded, the same way `format(...)` is) -- see its docstring.
 const { t, locale, choose } = useI18n()
@@ -889,12 +890,6 @@ watch(following, (now) => {
 onBeforeUnmount(() => window.removeEventListener('keydown', onFollowKey))
 const marks = computed(() => tabMarks(state.trace))
 
-/** Put the colours the document started with back, as the server itself states them. */
-async function resetPalette() {
-  const started = state.palette?.builtin ?? []
-  if (started.length && (await session.replacePalette(started))) dialog.value = null
-}
-
 // Row/column header menu (mockup 1): SheetGrid.vue already made sure the selection covers the header that was pressed,
 // so `b` (above) is the right range for what its entries do (the definition's `row-header` and `column-header`).
 function openHeaderMenu(axis: Axis, index: number, x: number, y: number) {
@@ -1026,10 +1021,6 @@ async function moveToSheet(object: string) {
 // ------------------------------------------------------------------------------ menus (D1644)
 // The menus and context menus are the definition's (`menus.generated.ts`); what is true now says what fits (`fits/`),
 // and these handlers say what each entry does here.
-function ask(text: string) {
-  frame.value?.ask(text)
-}
-
 /** Does any cell that has been loaded hold a random number or an alternative, or depend on one? (E6.21–E6.23) */
 const randomNumbers = computed(() => {
   void state.generation
@@ -1047,23 +1038,7 @@ function selectionNow(): Thing[] {
 
 const lists = (): Handler => ({ run: () => {}, notNow: () => t('Cells hold no lists') })
 const handlers = computed<Handlers>(() => ({
-  ...windowHandlers({
-    t,
-    open: (name) => frame.value?.openDialog(name),
-    leave: (opts) => emit('leave', opts),
-    print: openPrint,
-    history: { undo: () => session.undo(), redo: () => session.redo(), undoLabel: () => (state.canUndo ? state.undoLabel : ''), redoLabel: () => (state.canRedo ? state.redoLabel : '') },
-    paste: () => void pasteFromClipboard(),
-    search: () => openSearch(),
-    panel: { open: () => frame.value?.isPanelOpen() ?? true, toggle: () => frame.value?.togglePanel() },
-    scrapbook: frameScrapbook(() => frame.value),
-    replay: { start: () => frame.value?.replayHistory(), notNow: () => (state.entries.length > 0 && state.status === 'open' ? null : t('There is no history to replay yet.')) },
-    back: () => session.goBack(),
-    theme: { on: dark, toggle: toggleDark },
-    ask,
-    help: (mode) => frame.value?.openHelp(mode),
-    language: { current: () => locale.value, choose },
-  }),
+  ...documentWindowHandlers({ t, frame: () => frame.value, session, leave: (opts) => emit('leave', opts), print: openPrint, paste: () => void pasteFromClipboard(), search: () => openSearch(), theme, locale, choose }),
   'format.describe': { run: () => openDescribe() },
   'format.apply-named-style': {
     label: () => t('Apply style “{name}”', { name: namedStyle.value?.name ?? '' }),
@@ -1448,7 +1423,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
         @use-word="noteUseWord"
       />
       <StylesDialog v-if="dialog === 'styles'" :host="cellHost" :edit-first="styleToEdit" @close="(dialog = null), (styleToEdit = undefined)" />
-      <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette" />
+      <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette(session, () => (dialog = null))" />
       <LineSizeDialog
         v-if="dialog === 'row-size' || dialog === 'col-size'"
         :session="session"

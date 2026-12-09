@@ -78,6 +78,72 @@ export function frameScrapbook(
   }
 }
 
+/** What a document frame (`DocumentFrame.vue`) lets the app's menus do: its own dialogs, the panel, help, the chat and
+ * the scrapbook. */
+export interface FrameApi {
+  openDialog(name: FrameDialog): unknown
+  isPanelOpen(): boolean
+  togglePanel(): void
+  replayHistory(): void
+  openHelp(mode?: 'how-to' | 'docs'): void
+  ask(text?: string): void
+  isScrapbookOpen(): boolean
+  toggleScrapbook(): void
+  jot(): Promise<void>
+  pinToSelection(): Promise<void>
+}
+
+/** A document window: its frame, its session, and what stays the app's own. */
+export interface DocumentWindow {
+  t: Translate
+  /** The frame, once it is mounted. */
+  frame: () => FrameApi | null | undefined
+  session: {
+    undo(): unknown
+    redo(): unknown
+    goBack(): void
+    state: { canUndo: boolean; undoLabel: string; canRedo: boolean; redoLabel: string; entries: readonly unknown[]; status: string }
+  }
+  leave: (opts?: { startFresh?: boolean }) => void
+  print: () => void
+  paste: () => void
+  search: () => void
+  /** `useTheme()`'s. */
+  theme: { dark: () => boolean; toggle: () => void }
+  /** `useI18n()`'s. */
+  locale: { value: string }
+  choose: (tag: string) => unknown
+}
+
+/** The window's entries of a document frame, the same in the three apps: the frame's dialogs, panel and help, the
+ * session's history, and the app's own closing, printing, pasting and searching. */
+export function documentWindowHandlers(w: DocumentWindow): Handlers {
+  const { t, frame, session } = w
+  const state = session.state
+  return windowHandlers({
+    t,
+    open: (name) => void frame()?.openDialog(name),
+    leave: w.leave,
+    print: w.print,
+    history: {
+      undo: () => void session.undo(),
+      redo: () => void session.redo(),
+      undoLabel: () => (state.canUndo ? state.undoLabel : ''),
+      redoLabel: () => (state.canRedo ? state.redoLabel : ''),
+    },
+    paste: w.paste,
+    search: w.search,
+    panel: { open: () => frame()?.isPanelOpen() ?? true, toggle: () => frame()?.togglePanel() },
+    scrapbook: frameScrapbook(frame),
+    replay: { start: () => frame()?.replayHistory(), notNow: () => (state.entries.length > 0 && state.status === 'open' ? null : t('There is no history to replay yet.')) },
+    back: () => session.goBack(),
+    theme: { on: w.theme.dark, toggle: w.theme.toggle },
+    ask: (text) => frame()?.ask(text),
+    help: (mode) => frame()?.openHelp(mode),
+    language: { current: () => w.locale.value, choose: (tag) => void w.choose(tag) },
+  })
+}
+
 export function windowHandlers(c: WindowContext): Handlers {
   const { t } = c
   const dialog = (name: FrameDialog): Handler => ({ run: () => c.open(name) })
