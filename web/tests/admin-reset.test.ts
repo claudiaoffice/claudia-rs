@@ -1,4 +1,4 @@
-// The reset note on Access & documents ▸ Administrators (D1375): the date and the names in the person's language.
+// The reset note on Access ▸ Administrators (D1375): the date and the names in the person's language.
 import { describe, expect, it } from 'vitest'
 import { resetNoteWords } from '../app/lib/admin-reset'
 

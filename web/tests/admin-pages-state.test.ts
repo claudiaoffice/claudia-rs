@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 const read = (name: string) => readFileSync(new URL(`../app/components/${name}.vue`, import.meta.url), 'utf8')
 const templateOf = (source: string) => source.slice(source.indexOf('<template>'), source.lastIndexOf('</template>'))
 
-const PAGES = ['AdminTypesetting', 'AdminSecurity', 'AdminAi', 'AdminWriting', 'AdminAccessDocuments', 'AdminFonts', 'AdminTemplates']
+const PAGES = ['AdminTypesetting', 'AdminSecurity', 'AdminAi', 'AdminWriting', 'AdminAccessDocuments', 'AdminDocuments', 'AdminFonts', 'AdminTemplates']
 
 describe('every server settings page', () => {
   it.each(PAGES)('%s: says that it loads, and why it could not, in place of its content', (name) => {
@@ -24,7 +24,7 @@ describe('every server settings page', () => {
   })
 })
 
-describe('Access & documents', () => {
+describe('Access', () => {
   const source = read('AdminAccessDocuments')
   const template = templateOf(source)
 

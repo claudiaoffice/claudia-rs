@@ -331,14 +331,14 @@ def name_with_new_code(site, name):
     assert status == 200
 
 
-@when(parsers.parse('"{name}" opens Access & documents'))
+@when(parsers.parse('"{name}" opens Access'))
 def opens_access(visit, name):
     visit.open()
     visit.page.fill("input[autocomplete=username]", name)
     visit.page.fill("input[type=password]", PASSWORD)
     visit.page.click("button:text-is('Sign in')")
-    visit.page.click("nav >> text=Access & documents")
-    visit.page.wait_for_selector("h1:text-is('Access & documents')")
+    visit.page.click("nav >> text=\"Access\"")
+    visit.page.wait_for_selector("h1:text-is('Access')")
 
 
 @when("she presses Dismiss")
@@ -524,8 +524,8 @@ def told_to_rotate(visit):
 def note_gone(visit):
     visit.page.wait_for_selector("[data-testid=reset-note]", state="detached")
     visit.page.reload()
-    visit.page.click("nav >> text=Access & documents")
-    visit.page.wait_for_selector("h1:text-is('Access & documents')")
+    visit.page.click("nav >> text=\"Access\"")
+    visit.page.wait_for_selector("h1:text-is('Access')")
     assert visit.page.locator("[data-testid=reset-note]").count() == 0
 
 

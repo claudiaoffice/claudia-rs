@@ -147,6 +147,10 @@ export interface DetectorsView {
 
 export interface ServerSettingsView {
   max_documents: number
+  /** The most documents open at once (D1888). */
+  most_open_documents: number
+  /** How the supervisor watches the document processes (D1886). */
+  processes: ProcessSettings
   /** The server's own name (D1060); `null` while nobody named it, and a document's history says "this server". */
   name: string | null
   access_secret_set: boolean
@@ -159,6 +163,54 @@ export interface ServerSettingsView {
   writing: WritingSettings
   detectors: DetectorsView
   changed: Record<string, Changed>
+}
+
+/** How the supervisor watches the document processes (D1886): when a document that does not answer is logged and
+ *  stopped, and the most memory its process may take (`0`: no limit). */
+export interface ProcessSettings {
+  stall_log_seconds: number
+  stall_kill_seconds: number
+  memory_mib: number
+}
+
+/** Server settings ▸ Documents, what the server keeps (E3.15 S8): by app, the largest, the free disk (`null` for a
+ *  server keeping its documents in memory). */
+export interface DocumentsKept {
+  documents: number
+  max_documents: number
+  bytes: number
+  apps: { app: string; documents: number; bytes: number; modified: string | null }[]
+  largest: { app: string; id: string; bytes: number }[]
+  disk: { free: number; total: number } | null
+}
+
+/** One open document's process (E3.15 S8): `memory` is `null` where the system does not say it. */
+export interface RunningDocument {
+  app: string
+  id: string
+  people: number
+  state: 'running' | 'starting' | 'idle'
+  idle_seconds: number | null
+  memory: number | null
+  /** How often its process died in the last five minutes; three hold it closed (D1886). */
+  deaths: number
+}
+
+export interface HeldDocument {
+  app: string
+  id: string
+  since: string
+  last_end: string
+}
+
+/** Server settings ▸ Documents, what runs now (E3.15 S8). `separate` is false on a server whose documents run in
+ *  its own process: it has no processes to list. */
+export interface DocumentsInUse {
+  separate: boolean
+  documents: RunningDocument[]
+  held: HeldDocument[]
+  memory: number | null
+  most_open: number | null
 }
 
 export type AdminApi = ReturnType<typeof createAdminApi>
@@ -226,6 +278,15 @@ export function createAdminApi(fetchImpl: typeof fetch = fetch, language: () => 
     setServerName: (token: string, name: string): Promise<ServerSettingsView> => call('PUT', '/settings/name', { name }, token),
     setMaxDocuments: (token: string, maxDocuments: number): Promise<ServerSettingsView> =>
       call('PUT', '/settings/max-documents', { max_documents: maxDocuments }, token),
+    setMostOpenDocuments: (token: string, mostOpen: number): Promise<ServerSettingsView> =>
+      call('PUT', '/settings/most-open-documents', { most_open_documents: mostOpen }, token),
+    setProcesses: (token: string, processes: ProcessSettings): Promise<ServerSettingsView> => call('PUT', '/settings/processes', processes, token),
+
+    // Server settings ▸ Documents (E3.15 S8): what is kept, what runs now, and opening a document held closed again.
+    documentsKept: (token: string): Promise<DocumentsKept> => call('GET', '/documents/kept', undefined, token),
+    documentsInUse: (token: string): Promise<DocumentsInUse> => call('GET', '/documents/in-use', undefined, token),
+    reopenDocument: (token: string, app: string, id: string): Promise<void> =>
+      call('POST', `/documents/held/${encodeURIComponent(app)}/${encodeURIComponent(id)}/reopen`, undefined, token),
     revealAccessSecret: (token: string): Promise<{ access_secret: string | null }> => call('GET', '/settings/access-secret', undefined, token),
     putAccessSecret: (token: string, accessSecret: string | null): Promise<ServerSettingsView> =>
       call('PUT', '/settings/access-secret', { access_secret: accessSecret }, token),
