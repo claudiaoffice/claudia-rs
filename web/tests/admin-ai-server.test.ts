@@ -1,7 +1,8 @@
 // The AI page's AI server (E3.15 S8, #894; specs/server/documents-page.feature): what it asks the server, and what it
 // says in each of the AI server's states.
 import { describe, expect, it } from 'vitest'
-import { aiServerWords } from '~/lib/admin-ai'
+import { readFileSync } from 'node:fs'
+import { aiServerChanged, aiServerWords } from '~/lib/admin-ai'
 import { createAdminApi, type AiServerStatus } from '~/lib/admin-api'
 
 const t = (msgid: string, vars: Record<string, string | number> = {}) =>
@@ -47,5 +48,21 @@ describe('the AI server on the AI page', () => {
   it('says why the model cannot be loaded, and that a server not started yet starts with the first question', () => {
     expect(aiServerWords(status({ state: 'failed', sentence: 'no GPU' }), t).lines).toEqual(['no GPU'])
     expect(aiServerWords(status({ state: 'not_started', pid: null }), t).head).toBe('Not started · starts with the first question')
+  })
+})
+
+describe('the last error follows the AI server', () => {
+  it('is read again when the AI server changes its state or ends again, not on the first read', () => {
+    expect(aiServerChanged(null, status({}))).toBe(false)
+    expect(aiServerChanged(status({}), status({ questions: 2, answering: 1 }))).toBe(false)
+    expect(aiServerChanged(status({}), status({ state: 'stopped', ends: 1 }))).toBe(true)
+    expect(aiServerChanged(status({ state: 'stopped', ends: 1 }), status({ state: 'stopped', ends: 2 }))).toBe(true)
+  })
+
+  it('the AI page reads it again without touching what is being edited, and gives Claude\'s advice for Claude only', () => {
+    const page = readFileSync(new URL('../app/components/AdminAi.vue', import.meta.url), 'utf8')
+    expect(page).toMatch(/<AdminAiServer [^>]*@changed="readLastError"/)
+    expect(page).toMatch(/settings\.value\.ai = \{ \.\.\.settings\.value\.ai, answering: s\.ai\.answering, last_error: s\.ai\.last_error \}/)
+    expect(page).toMatch(/<template v-if="lastError\.provider === 'claude'">\s*<span class="hint">\{\{ failureHint/)
   })
 })

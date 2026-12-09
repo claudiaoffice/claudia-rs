@@ -144,3 +144,10 @@ export function aiServerWords(
       return { head: t('Not started · starts with the first question'), lines: [], tone: 'quiet' }
   }
 }
+
+/** Whether the AI server changed in a way the page's last error may follow: its state, or how often it ended. The
+ *  first read is no change. */
+export function aiServerChanged(before: AiServerStatus | null, now: AiServerStatus | null): boolean {
+  if (!before || !now) return false
+  return before.state !== now.state || before.ends !== now.ends
+}

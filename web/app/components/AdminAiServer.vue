@@ -5,7 +5,7 @@
 // Nothing shows where the local model does not run in an AI server (Claude, the stand-in, a server of one process).
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { adminApi, AdminApiError, type AiServerStatus } from '~/lib/admin-api'
-import { aiServerWords } from '~/lib/admin-ai'
+import { aiServerChanged, aiServerWords } from '~/lib/admin-ai'
 import { READ_EVERY_MS } from '~/lib/admin-documents'
 import { clock } from '~/lib/people'
 import { useI18n } from '~/lib/i18n'
@@ -13,6 +13,8 @@ import { useI18n } from '~/lib/i18n'
 const { t } = useI18n()
 
 const props = defineProps<{ token: string }>()
+/** The AI server's state or its count of ends changed since the last read: the page reads its last error again. */
+const emit = defineEmits<{ changed: [] }>()
 
 const server = ref<AiServerStatus | null>(null)
 const busy = ref(false)
@@ -21,10 +23,16 @@ const words = computed(() => (server.value ? aiServerWords(server.value, t) : nu
 
 async function read() {
   try {
-    server.value = (await adminApi.aiServer(props.token)).server
+    take((await adminApi.aiServer(props.token)).server)
   } catch {
     // the page says for itself when the server cannot be reached
   }
+}
+
+function take(now: AiServerStatus | null) {
+  const before = server.value
+  server.value = now
+  if (aiServerChanged(before, now)) emit('changed')
 }
 
 let timer: ReturnType<typeof setInterval> | undefined
@@ -45,7 +53,7 @@ async function startAgain() {
   busy.value = true
   error.value = ''
   try {
-    server.value = (await adminApi.startAiServerAgain(props.token)).server
+    take((await adminApi.startAiServerAgain(props.token)).server)
   } catch (e) {
     error.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
   } finally {
