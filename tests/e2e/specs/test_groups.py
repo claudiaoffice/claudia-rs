@@ -177,7 +177,7 @@ def _moved_as_one(world, scene, first, second, units, direction):
             assert abs(x - was_x - dx * units) < 2 and abs(y - was_y - dy * units) < 2, (name, (x, y), (was_x, was_y))
 
     eventually(moved)
-    assert len(history(ann)) - scene["entries"] == 1, history(ann)
+    eventually(lambda: equal(len(history(ann)) - scene["entries"], 1))
 
 
 @when("I press Delete")
@@ -188,7 +188,7 @@ def _delete(world):
 @then(parsers.parse('only "{name}" is left on the slide, and the history has one entry for it'))
 def _only_left(world, scene, name):
     eventually(lambda: equal(front_first(world.ann), [name]))
-    assert len(history(world.ann)) - scene["entries"] == 1, history(world.ann)
+    eventually(lambda: equal(len(history(world.ann)) - scene["entries"], 1))
 
 
 @when("I undo")
