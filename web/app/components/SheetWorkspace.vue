@@ -17,7 +17,8 @@ import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, documentWindowHandlers } from '~/lib/menus/window-handlers'
+import { documentWindowHandlers } from '~/lib/menus/window-handlers'
+import { workspaceObjectHandlers } from '~/lib/menus/object-handlers'
 import { canTurn } from '~/lib/turning'
 import { useI18n } from '~/lib/i18n'
 import { objectStyleHost } from '~/lib/object-style-host'
@@ -30,8 +31,8 @@ import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { selectionAnnouncement } from '~/lib/grid-a11y'
 import { hintOf, searchShortcuts } from '~/lib/shortcuts'
 import { placeSaid } from '~/lib/objects-list'
-import type { PreviewAnswer, SearchMatch } from '~/lib/search'
 import { marksFor, NO_MARKS, sheetSearchHost } from '~/lib/sheet-search-host'
+import { useSearch } from '~/lib/use-search'
 import { marksFor as slideMarksFor } from '~/lib/slide-search-host'
 import { coversWindow, tabMarks, windowAround, type Reach, type Window } from '~/lib/follow'
 import { useTheme } from '~/lib/theme'
@@ -466,10 +467,16 @@ const activeHost = computed(() => (objectSelected.value ? styleHost : cellHost))
 // ------------------------------------------------------------------------------ Search & replace (E5.15)
 // The panel is one component for the three apps; this is the sheet's side of it: where it can look, how a match is
 // named and gone to, and the marks the grid draws for what it found.
-const searchOpen = ref(false)
-const searchReplace = ref(false)
-const searchPanel = ref<{ focus: () => void; openReplace: () => void } | null>(null)
-const searchView = ref<{ matches: SearchMatch[]; current: number | null; preview: PreviewAnswer | null }>({ matches: [], current: null, preview: null })
+const search = useSearch(
+  () => !readonly.value,
+  () => grid.value?.focus(),
+  () => {
+    if (!chartPanel.value?.isChanged()) chartOpen.value = false
+  },
+)
+const searchOpen = search.open
+const searchView = search.view
+const openSearch = (replace = false) => search.openSearch(replace)
 const searchHost = sheetSearchHost({
   session,
   selection: () => sel.value,
@@ -493,18 +500,6 @@ watch(
 async function goToCell(sheet: string, row: number, col: number) {
   if (sheet !== state.activeSheet || !sheetShown.value) await pickTab(sheet, 'sheet')
   sel.value = single(row, col)
-}
-function openSearch(replace = false) {
-  if (!chartPanel.value?.isChanged()) chartOpen.value = false
-  searchOpen.value = true
-  searchReplace.value = replace && !readonly.value
-  void nextTick(() => (replace && !readonly.value ? searchPanel.value?.openReplace() : searchPanel.value?.focus()))
-}
-function closeSearch() {
-  searchOpen.value = false
-  searchReplace.value = false
-  searchView.value = { matches: [], current: null, preview: null }
-  grid.value?.focus()
 }
 const searchMarks = computed(() =>
   searchOpen.value && state.activeSheet
@@ -707,10 +702,12 @@ async function removeFromSlide() {
   if (state.selected && (await session.removeObject(state.selected))) canvas.value?.focus()
 }
 
-/** Insert ▸ Container ▸ …: a container of the chosen type where the selection starts (D560), ready to be written in. */
+/** Insert ▸ Container ▸ …: a container of the chosen type where the selection starts (D560), or on the slide on show,
+ * ready to be written in. */
 async function addContainer(type: string) {
   const id = await session.addContainer(type, { row: b.value.r0, col: b.value.c0, w: NEW_OBJECT_CAP.w, h: NEW_OBJECT_CAP.h })
   if (!id) return
+  if (state.activeSlide) return canvas.value?.focus()
   grid.value?.selectObject(id)
   grid.value?.focus()
 }
@@ -764,7 +761,22 @@ function selectionNow(): Thing[] {
 const lists = (): Handler => ({ run: () => {}, notNow: () => t('Cells hold no lists') })
 const handlers = computed<Handlers>(() => ({
   ...documentWindowHandlers({ t, frame: () => frame.value, session, leave: (opts) => emit('leave', opts), print: openPrint, paste: () => void pasteFromClipboard(), search: () => openSearch(), theme, locale, choose }),
-  'format.describe': { run: () => openDescribe() },
+  ...workspaceObjectHandlers(
+    t,
+    { describe: openDescribe, editText: () => grid.value?.editText(), styleMenu: (mode) => grid.value?.openStyleMenu(undefined, mode), styleNotNow: styleable, rotateBy: () => grid.value?.openRotateBy(), remove: () => void removeObject() },
+    {
+      reference: () => void frame.value?.referenceThing(thingInFocus() ?? ''),
+      // references come to sheets with their text boxes
+      goToTarget: { run: () => {}, here: () => false },
+      step: stepObject,
+      insertImage: () => (dialog.value = 'image'),
+      // a text box and a shape go on a slide, as with its tool bar (UX-134)
+      insertTextBox: { run: () => void addSlideText(), notNow: onSlideOnly },
+      insertContainer: (kind) => void addContainer(kind),
+      dialog: (name) => (dialog.value = name),
+      // computes tracks no per-cell authorship yet: no `authors`
+    },
+  ),
   'format.apply-named-style': {
     label: () => t('Apply style “{name}”', { name: namedStyle.value?.name ?? '' }),
     run: () => {
@@ -772,27 +784,16 @@ const handlers = computed<Handlers>(() => ({
       if (at) void session.applyNamedStyle(at.sheet, at.row, at.col)
     },
   },
-  'edit.reference': { run: () => void frame.value?.referenceThing(thingInFocus() ?? '') },
-  // references come to sheets with their text boxes
-  'edit.go-to-target': { run: () => {}, notNow: () => t('There is no reference here.') },
   ...referenceHandlers(t, null),
-  'edit.select-next-object': { run: () => stepObject(1) },
-  'edit.select-previous-object': { run: () => stepObject(-1) },
   'edit.rename-sheet': { run: () => askRename(), notNow: () => (shownTab.value ? null : t('Show a sheet first.')) },
   'edit.row-delete': { run: () => void structure('row', false) },
   'edit.column-delete': { run: () => void structure('col', false) },
-  'edit.image': { run: () => (dialog.value = 'image') },
-  // a text box and a shape go on a slide, as with its tool bar (UX-134)
-  'edit.text-box': { run: () => void addSlideText(), notNow: onSlideOnly },
   ...Object.fromEntries(
     ['circle', 'rectangle', 'triangle'].map((id) => [
       `insert.shape.${id}`,
       { run: () => void addSlideShape(id), notNow: () => onSlideOnly() ?? (state.library.some((s) => s.id === id) ? null : t('This server offers no such shape.')) },
     ]),
   ),
-  'edit.edit-text': { run: () => grid.value?.editText() },
-  'edit.delete': { run: () => void removeObject() },
-  ...Object.fromEntries(['latex', 'mermaid', 'typst'].map((type) => [`insert.container.${type}`, { run: () => void addContainer(type) }])),
   'edit.chart': { run: openChartPanel },
   'edit.new-sheet': { run: () => (dialog.value = 'sheet') },
   'edit.row-insert-above': { run: () => void structure('row', true) },
@@ -802,14 +803,8 @@ const handlers = computed<Handlers>(() => ({
   // a row or column header's own (its menu runs them on the header pressed)
   'edit.row-height': { run: () => (dialog.value = 'row-size') },
   'edit.column-width': { run: () => (dialog.value = 'col-size') },
-  'format.apply-style': { run: () => grid.value?.openStyleMenu(undefined, 'apply'), notNow: styleable },
-  'format.look': { run: () => grid.value?.openStyleMenu(), notNow: styleable },
   'format.clear-cell-style': { run: () => void cellHost.clear?.() },
-  'format.all-styles': { run: () => (dialog.value = 'styles') },
-  'format.rotate-by': { run: () => grid.value?.openRotateBy() },
   ...Object.fromEntries(['bulleted-list', 'numbered-list', 'list-continue', 'list-start', 'list-indent', 'list-outdent', 'number-headings', 'all-numbering'].map((id) => [`format.${id}`, lists()])),
-  'format.colours': { run: () => (dialog.value = 'colours') },
-  'view.authors': notYet(t), // computes tracks no per-cell authorship yet
   'tools.random': { run: () => openRandom() },
   'tools.resample': { run: () => void resample() },
   'tools.outcomes': { run: () => openOutcomes(cellMenu.value ?? undefined), checked: () => outcomes.value !== null },
@@ -1027,12 +1022,12 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     </template>
     <template #overlay>
       <SearchPanel
-        v-if="searchOpen"
-        ref="searchPanel"
+        v-if="search.open.value"
+        :ref="(panel) => (search.panel.value = panel as never)"
         :host="searchHost"
-        :replace="searchReplace"
-        @close="closeSearch"
-        @view="searchView = $event"
+        :replace="search.replace.value"
+        @close="search.closeSearch()"
+        @view="search.view.value = $event"
         @help="frame?.openHelp('how-to', searchHost.helpTopic)"
       />
       <ChartPanel

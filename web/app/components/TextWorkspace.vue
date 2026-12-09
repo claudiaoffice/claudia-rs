@@ -21,6 +21,7 @@ import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
 import { notYet, documentWindowHandlers } from '~/lib/menus/window-handlers'
+import { workspaceObjectHandlers } from '~/lib/menus/object-handlers'
 import { canTurn } from '~/lib/turning'
 import { searchShortcuts } from '~/lib/shortcuts'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
@@ -82,6 +83,7 @@ const editor = ref<{
   showAt: (target: string) => boolean
   syncCaret: () => void
   glossPoint: (id: string, paragraph?: string) => { x: number; y: number } | null
+  openRotateBy: (id?: string | null, at?: { x: number; y: number }) => void
 } | null>(null)
 
 // ------------------------------------------------------------------------------ her glasses (E17.6, E17.3)
@@ -440,8 +442,6 @@ const extraShortcuts = [
 // ------------------------------------------------------------------------------ tables (E9.32)
 /** Where the menu of an object or a table is open (D1225, D1224), and a turn being tried from its Rotate By…. */
 const objectMenu = ref<{ id: string; x: number; y: number } | null>(null)
-const turning = ref<{ id: string; turn: number } | null>(null)
-const objectMenuHost = ref<{ quarter: (direction: 1 | -1) => Promise<void>; openRotateBy: () => void } | null>(null)
 
 /** The table whose options are open, and the column the caret was in. */
 const optionsFor = ref<{ table: string; column?: string } | null>(null)
@@ -642,44 +642,48 @@ function atCaret(): string | null {
 }
 const handlers = computed<Handlers>(() => ({
   ...documentWindowHandlers({ t, frame: () => frame.value, session, leave: (opts) => emit('leave', opts), print: openPrint, paste: () => void pasteFromClipboard(), search: () => openSearch(), theme, locale, choose }),
-  'format.describe': { run: () => openDescribe() },
-  // the paragraph with the caret (D554), or the object selected
-  'edit.reference': { run: () => void frame.value?.referenceThing(state.selectedObject ?? state.selection?.focus.paragraph ?? '') },
-  'edit.go-to-target': { run: () => goToTarget(), notNow: () => (referenceAtCaret() ? null : t('There is no reference here.')) },
+  ...workspaceObjectHandlers(
+    t,
+    {
+      describe: openDescribe,
+      editText: () => void (state.selectedObject && (state.editingObject = state.selectedObject)),
+      styleMenu: (mode) => openStyleMenu(undefined, mode),
+      rotateBy: () => editor.value?.openRotateBy(),
+      remove: () => void (state.selectedObject && session.removeObject(state.selectedObject)),
+    },
+    {
+      // the paragraph with the caret (D554), or the object selected
+      reference: () => void frame.value?.referenceThing(state.selectedObject ?? state.selection?.focus.paragraph ?? ''),
+      goToTarget: { run: goToTarget, here: () => !!referenceAtCaret() },
+      step: (step) => void stepObject(step),
+      // a picture, a text box and a shape hang from the caret's character, like a container (E10.16)
+      insertImage: { run: () => (dialog.value = 'image'), notNow: atCaret },
+      insertTextBox: { run: () => void addTextBox(), notNow: atCaret },
+      insertContainer: (kind) => void addContainer(kind),
+      dialog: (name) => (dialog.value = name),
+      authors: { on: () => authors.value, toggle: () => (authors.value = !authors.value) },
+    },
+  ),
   ...referenceHandlers(t, null),
-  'edit.edit-text': { run: () => void (state.selectedObject && (state.editingObject = state.selectedObject)) },
-  'edit.select-next-object': { run: () => void stepObject(1) },
-  'edit.select-previous-object': { run: () => void stepObject(-1) },
-  'edit.delete': { run: () => void (state.selectedObject && session.removeObject(state.selectedObject)) },
   // where a word may never break (D912, as in Word and LibreOffice): a key without an entry ("Keys without entry")
   'edit.nonbreaking-hyphen': { run: () => session.type('‑'), notNow: () => (typing() ? atCaret() : t('Put the cursor into a text first.')) },
   'insert.contents': { run: () => insertContents(), notNow: atCaret },
   'insert.cross-reference': { run: () => openPicker(), notNow: atCaret },
   'insert.citation': { run: () => openCitePicker(), notNow: atCaret },
   'insert.table': { run: () => openTableDialog(), notNow: () => (state.box ? t('A table cannot go into a table.') : atCaret()) },
-  // a picture, a text box and a shape hang from the caret's character, like a container (E10.16)
-  'edit.image': { run: () => (dialog.value = 'image'), notNow: atCaret },
-  'edit.text-box': { run: () => void addTextBox(), notNow: atCaret },
   'insert.shape.circle': shape('circle'),
   'insert.shape.rectangle': shape('rectangle'),
   'insert.shape.triangle': shape('triangle'),
-  ...Object.fromEntries(['latex', 'mermaid', 'typst'].map((type) => [`insert.container.${type}`, { run: () => void addContainer(type) }])),
-  'format.apply-style': { run: () => openStyleMenu(undefined, 'apply') },
-  'format.look': { run: () => openStyleMenu() },
-  'format.all-styles': { run: () => (dialog.value = 'styles') },
-  'format.rotate-by': { run: () => objectMenuHost.value?.openRotateBy() },
   // the object's own (D1064): the key and a native shell go on to the next mode
   'format.wrap-text': {
     run: () => void cycleWrap(),
     label: () => (currentWrap.value ? t('Wrap Text: {mode}', { mode: wrapLabel(currentWrap.value) }) : t('Wrap Text…')),
   },
   ...lists.handlers,
-  'format.colours': { run: () => (dialog.value = 'colours') },
   'format.language.document': { run: () => void openLanguageMenu('document') },
   'format.language.paragraph': { run: () => void openLanguageMenu('paragraph'), notNow: noLanguageHere },
   'format.language.words': { run: () => void openLanguageMenu('words'), notNow: noLanguageHere },
   'format.language.none': { run: () => void session.setWordsLanguage(NO_LANGUAGE), notNow: noLanguageHere },
-  'view.authors': { run: () => (authors.value = !authors.value), checked: () => authors.value },
   ...caretSectionHandlers(),
   'view.outline': { run: () => (outlineOpen.value ? closeOutline() : (outlineOpen.value = true)), checked: () => outlineOpen.value },
   'tools.bibliography': { run: () => (bibliographyOpen.value ? bibliographyPanel.value?.focus() : (bibliographyOpen.value = true)) },
@@ -774,7 +778,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <StyleBar v-if="!printing" data-region="toolbar" :session="session" :view="view" :authors="authors" @view="view = $event" @authors="authors = $event" @styled="editor?.focus()" @look="openStyleMenu" />
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
-    <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :glosses="glossViews" :pages="pageNumbers" :turning="turning" @gloss="openGloss($event)" @proposal="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
+    <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :glosses="glossViews" :pages="pageNumbers" @gloss="openGloss($event)" @proposal="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
     <template #footer>
       <footer v-if="!printing" class="foot">
         <div class="stats mono" aria-live="polite">
@@ -806,7 +810,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <ReferencePicker v-if="picker" :x="picker.x" :y="picker.y" :targets="(q) => session.referenceTargets(q)" @choose="putReference" @close="(picker = null), editor?.focus()" />
       <CitationPicker v-if="citePicker" :x="citePicker.x" :y="citePicker.y" :entries="state.bibliography" @choose="putCitation" @close="(citePicker = null), editor?.focus()" />
       <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
-      <TextObjectMenu ref="objectMenuHost" :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @turning="turning = $event" @styles="dialog = 'styles'" />
+      <TextObjectMenu :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @rotate-by="(at) => editor?.openRotateBy(at.id, at)" @styles="dialog = 'styles'" />
       <ContextMenu v-if="languageMenu" :x="languageMenu.x" :y="languageMenu.y" :items="languageMenuItems" :width="220" :label="languageMenuLabel" @close="closeLanguageMenu" />
       <ContextMenu v-if="textMenu" :x="textMenu.x" :y="textMenu.y" :items="textMenuItems" :label="t('Paragraph menu')" @close="textMenu = null" />
       <GlossPopover v-if="glossOpen && openGlosses.length" :key="glossOpen.ids.join()" :glosses="openGlosses" :x="glossOpen.x" :y="glossOpen.y" :store="glasses" :can-take="state.me.role !== 'viewer'" :keyboard="glossOpen.keyboard" @take="takeAlternative" @act="takeGlossAction" @dismiss="dismissGloss" @close="glossOpen = null" />

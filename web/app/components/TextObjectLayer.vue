@@ -43,8 +43,6 @@ const props = defineProps<{
   spotOf: (place: Place, moved?: string) => Spot | null
   /** The place of the text nearest a point of the screen (`TextEditor.vue`'s `placeAt`): where a dropped object hangs. */
   placeAt: (x: number, y: number) => Place | null
-  /** A turn being tried from Rotate By…, drawn but not sent until Done. */
-  turning?: { id: string; turn: number } | null
 }>()
 const emit = defineEmits<{ leave: []; menu: [at: { id: string; x: number; y: number }] }>()
 const { t } = useI18n()
@@ -104,9 +102,7 @@ function geometryOf(o: (typeof state.objects)[string]): Geometry | null {
 
 /** The angle an object is drawn at: the turn being tried by the handle or by Rotate By…, else its own. */
 function rotationOf(id: string): number {
-  const o = state.objects[id]
-  if (props.turning?.id === id) return props.turning.turn
-  return interaction.rotationOf(id) ?? o?.rotation ?? 0
+  return interaction.rotationOf(id) ?? state.objects[id]?.rotation ?? 0
 }
 /** A picture and a shape with a fixed aspect keep their proportions when sized (the server refuses anything else, so
  * the screen must not offer it); a container and a text box are free. */
@@ -382,8 +378,8 @@ function onHandle(event: PointerEvent, id: string, handle: Handle) {
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   interaction.begin(id, handle, event)
 }
-/** The turn handle: its press and its keys (`lib/object-turning.ts`, the same in all three apps). Format ▸ Rotate and
- * Rotate By… are `TextObjectMenu.vue`'s. */
+/** Turning an object of this layer: the turn handle's press and keys, and Rotate By…, which the menus open through
+ * `TextEditor.vue` (`lib/object-turning.ts`, the same in all three apps). */
 const turnHandle = useObjectTurning(
   {
     t,
@@ -403,6 +399,14 @@ const turnHandle = useObjectTurning(
 )
 /** What a screen reader is told after a turn. */
 const turnSaid = turnHandle.said
+const { rotating } = turnHandle
+const { rotatePreview } = interaction
+defineExpose({
+  /** Is object `id` drawn in this layer (behind the words, or over them)? */
+  holds: mine,
+  /** Format ▸ Rotate By…: the popover for object `id`, beside it unless a place is given. */
+  openRotateBy: turnHandle.openRotateBy,
+})
 async function onUp() {
   turnHandle.sayReleased(await interaction.release())
 }
@@ -433,6 +437,9 @@ const turnable = (id: string) => !!state.objects[id] && canTurn(state.objects[id
     :data-testid="behind ? 'object-layer-behind' : 'object-layer'"
   >
     <p class="sr" role="status" aria-live="polite">{{ turnSaid }}</p>
+    <Teleport to="body">
+      <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="turnHandle.previewRotateBy" @done="turnHandle.doneRotateBy" @cancel="turnHandle.cancelRotateBy" />
+    </Teleport>
     <div
       v-for="p in placed"
       :key="p.id"

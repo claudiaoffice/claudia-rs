@@ -1,6 +1,6 @@
-// The panel's side of Search & replace in a workspace (E5.15, D281), the same in text and slides: whether it is open,
+// The panel's side of Search & replace in a workspace (E5.15, D281), the same in the three apps: whether it is open,
 // whether it opened with Replace showing, the panel to talk to and what the document should draw for what it found.
-// The sheet has its own wiring (it draws on a grid); this is for the apps whose documents draw marks in text or on slides.
+// How the marks are drawn (in text, on slides, on a grid) is each workspace's.
 import { nextTick, ref } from 'vue'
 import type { PreviewAnswer, SearchMatch } from './search'
 
@@ -18,8 +18,9 @@ interface PanelHandle {
 
 const NOTHING: SearchView = { matches: [], current: null, preview: null }
 
-/** `canReplace` says whether this person may write; `afterClose` gives the focus back to the document. */
-export function useSearch(canReplace: () => boolean, afterClose: () => void) {
+/** `canReplace` says whether this person may write; `afterClose` gives the focus back to the document; `beforeOpen` makes
+ *  room for the panel (the sheet closes a chart panel that holds no changes). */
+export function useSearch(canReplace: () => boolean, afterClose: () => void, beforeOpen?: () => void) {
   const open = ref(false)
   const replace = ref(false)
   const panel = ref<PanelHandle | null>(null)
@@ -28,6 +29,7 @@ export function useSearch(canReplace: () => boolean, afterClose: () => void) {
   /** Open the panel (Edit ▸ Search & Replace…, Ctrl+F; Ctrl+H with `withReplace`), starting from `seed`, the text that
    *  was selected in the document, if there is one. */
   function openSearch(withReplace = false, seed = '') {
+    beforeOpen?.()
     open.value = true
     replace.value = withReplace && canReplace()
     void nextTick(() => {

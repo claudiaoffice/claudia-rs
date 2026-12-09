@@ -21,11 +21,12 @@ export default defineConfig({
     //
     // 2026-11-24 (CODE-36): raised to what the tests reach now, rounded down (90.2 / 87.1 / 86.2 / 91.5).
     // 2026-12-06 (E11.6): raised to what the tests reach now, rounded down (90.8 / 87.3 / 88.4 / 92.3).
+    // 2026-12-09 (E11.10): raised to what the tests reach now, rounded down (91.8 / 87.7 / 89.7 / 93.3).
     coverage: {
       provider: 'v8',
       include: ['app/lib/**'],
       reporter: ['text-summary'],
-      thresholds: { statements: 90, branches: 87, functions: 88, lines: 92 },
+      thresholds: { statements: 91, branches: 87, functions: 89, lines: 93 },
     },
   },
 })
