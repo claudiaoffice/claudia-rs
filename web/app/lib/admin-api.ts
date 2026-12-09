@@ -184,7 +184,7 @@ export interface DocumentsKept {
   disk: { free: number; total: number } | null
 }
 
-/** One open document's process (E3.15 S8): `memory` is `null` where the system does not say it. */
+/** One open document's process (E3.15 S8): `memory` is the bytes it and its workers hold in RAM. */
 export interface RunningDocument {
   app: string
   id: string
