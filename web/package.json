@@ -23,6 +23,7 @@
     "e2e:creates-styles": "node e2e/creates-styles.cjs",
     "e2e:present": "node e2e/present.cjs",
     "e2e:pointing": "node e2e/pointing.cjs",
+    "e2e:resize": "node e2e/resize.cjs",
     "e2e:search": "node e2e/search.cjs",
     "e2e:resilience": "node e2e/resilience.cjs",
     "e2e:passwords": "node e2e/passwords.cjs",
