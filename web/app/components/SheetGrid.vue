@@ -11,6 +11,7 @@ import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, scrollToShowFromStart, useGridGeom
 import { useCellSelectionDrag, type CellHit } from '~/lib/cell-selection'
 import { useLineResize } from '~/lib/line-resize'
 import { gridKeyAction } from '~/lib/grid-keys'
+import type { EditState } from '~/lib/sheet-context'
 import type { ContextMenuOf } from '~/lib/menus/assemble'
 import {
   DEFAULT_COL_WIDTH,
@@ -36,13 +37,7 @@ import type { Session } from '~/lib/session'
 import type { StyleHost } from '~/lib/style-host'
 
 /** The cell being edited (on which sheet), what is typed so far and where the caret stands in it. */
-export interface EditState {
-  sheet: string
-  row: number
-  col: number
-  text: string
-  caret: number
-}
+export type { EditState } from '~/lib/sheet-context'
 
 const props = defineProps<{
   session: Session

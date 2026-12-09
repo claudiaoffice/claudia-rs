@@ -89,7 +89,7 @@ describe('writing the clipboard', () => {
 describe('the menu Paste of each app and the outcome table copy', () => {
   const read = (name: string) => readFileSync(new URL(`../app/components/${name}.vue`, import.meta.url), 'utf8')
 
-  it.each(['TextWorkspace', 'Workspace', 'SlideWorkspace'])('%s: tells the person when the browser would not let it paste', (name) => {
+  it.each(['TextWorkspace', 'SheetWorkspace', 'SlideWorkspace'])('%s: tells the person when the browser would not let it paste', (name) => {
     const source = read(name)
     expect(source).not.toContain('navigator.clipboard.readText')
     expect(source).toMatch(/pasteRefusedNotice\(/)

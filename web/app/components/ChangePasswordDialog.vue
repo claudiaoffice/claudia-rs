@@ -19,7 +19,7 @@ const problem = ref('')
 async function change() {
   busy.value = true
   problem.value = ''
-  const answer = await props.session.changePassword(current.value, fresh.value)
+  const answer = await props.session.account.changePassword(current.value, fresh.value)
   busy.value = false
   if (answer === true) emit('changed')
   else problem.value = answer

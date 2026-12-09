@@ -154,7 +154,7 @@ export function dispatch(defs: ShortcutDef[], event: KeyLike, typing = false): S
 
 /**
  * Wires `defs()` to the window's `keydown`, replacing the three near-identical `onWindowKey` handlers that
- * `TextWorkspace.vue`, `Workspace.vue` and `DocumentFrame.vue` each had of their own (D122). Call it once from a
+ * `TextWorkspace.vue`, `SheetWorkspace.vue` and `DocumentFrame.vue` each had of their own (D122). Call it once from a
  * workspace's `<script setup>`; it attaches on mount and detaches on unmount.
  */
 export function installWindowShortcuts(defs: () => ShortcutDef[]): void {

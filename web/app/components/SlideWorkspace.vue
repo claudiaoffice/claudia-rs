@@ -14,18 +14,19 @@ import type { Reason, Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, frameScrapbook, windowHandlers } from '~/lib/menus/window-handlers'
+import { notYet, documentWindowHandlers } from '~/lib/menus/window-handlers'
 import { turns } from '~/lib/groups'
 import { useI18n } from '~/lib/i18n'
 import { objectStyleHost, type ObjectStyling } from '~/lib/object-style-host'
 import { hintOf, searchShortcuts } from '~/lib/shortcuts'
 import { looksOf, type ContentsHost } from '~/lib/contents'
 import type { Show } from '~/lib/references'
-import { hasHeadingStyles, headingsNumbered, type NumberingHost } from '~/lib/numbering'
 import { useGrid } from '~/lib/grid'
 import { marksFor, slideSearchHost } from '~/lib/slide-search-host'
 import { useSearch } from '~/lib/use-search'
 import { useTheme } from '~/lib/theme'
+import { resetPalette } from '~/lib/palette-reset'
+import { listFormatting } from '~/lib/list-formatting'
 import { presentShortcuts } from '~/lib/present-keys'
 import { useNotesShown } from '~/lib/show-prefs'
 import { formatTime } from '~/lib/show-time'
@@ -54,7 +55,7 @@ const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
 
 const session = props.session
 const state = session.state
-const { dark, toggle: toggleDark } = useTheme()
+const theme = useTheme()
 // `t` stays this bare (never `i18n.t`): `scripts/extract_i18n.py`'s own regex only recognises an unqualified
 // `t(...)` call (`obj.t(...)` is deliberately excluded, the same way `format(...)` is) -- see its docstring.
 const { t, locale, choose } = useI18n()
@@ -179,17 +180,17 @@ const styleHost = objectStyleHost(styling)
 const labelHost = objectStyleHost(styling, 'label')
 const selectedKind = computed(() => (state.selected ? state.objects[state.selected]?.kind : undefined))
 
-/** What the numbering manager works with (E9.22): the presentation's books, and the session's requests. */
-const numberingHost = computed<NumberingHost>(() => ({
-  schemes: state.schemes,
-  lists: state.lists,
-  styles: Object.values(state.styles),
-  readOnly: readonly.value,
-  newScheme: (like, name) => session.newScheme(like, name),
-  changeScheme: (scheme) => session.changeScheme(scheme),
-  resetScheme: (scheme) => session.resetScheme(scheme),
-  removeScheme: (scheme) => session.removeScheme(scheme),
-}))
+/** Format ▸ the lists (E9.22): the list of the selected box. */
+const lists = listFormatting({
+  t,
+  session,
+  books: state,
+  scheme: () => session.selectedScheme(),
+  item: () => session.selectedItem(),
+  readonly: () => readonly.value,
+  open: (name) => (dialog.value = name),
+  close: () => (dialog.value = null),
+})
 
 // ------------------------------------------------------------------------------ references (step H)
 /** Insert ▸ Cross-Reference…: the picker at the selected box (its words are taken first when they are being edited). */
@@ -242,20 +243,6 @@ function insertAgenda() {
   else void session.insertAgenda()
 }
 
-const listStart = () => String(state.lists.find((l) => l.id === session.selectedItem()?.list)?.start ?? 1)
-function startListAt(value: string) {
-  const start = Number.parseInt(value, 10)
-  if (Number.isInteger(start) && start >= 1 && start <= 999999) {
-    void session.startAt(start)
-    dialog.value = null
-  }
-}
-
-/** Put the colours the document started with back, as the server itself states them (no second copy to drift). */
-async function resetPalette() {
-  const started = state.palette?.builtin ?? []
-  if (started.length && (await session.replacePalette(started))) dialog.value = null
-}
 const here = computed(() => state.slides.findIndex((s) => s.id === state.activeSlide))
 
 // ------------------------------------------------------------------------------ the layout editor (E10.27)
@@ -431,23 +418,7 @@ const shape = (id: string): Handler => ({
   notNow: () => (state.library.some((s) => s.id === id) ? null : t('This server offers no such shape.')),
 })
 const handlers = computed<Handlers>(() => ({
-  ...windowHandlers({
-    t,
-    open: (name) => frame.value?.openDialog(name),
-    leave: (opts) => emit('leave', opts),
-    print: openPrint,
-    history: { undo: () => session.undo(), redo: () => session.redo(), undoLabel: () => (state.canUndo ? state.undoLabel : ''), redoLabel: () => (state.canRedo ? state.redoLabel : '') },
-    paste: () => void pasteFromClipboard(),
-    search: () => openSearch(),
-    panel: { open: () => frame.value?.isPanelOpen() ?? true, toggle: () => frame.value?.togglePanel() },
-    scrapbook: frameScrapbook(() => frame.value),
-    replay: { start: () => frame.value?.replayHistory(), notNow: () => (state.entries.length > 0 && state.status === 'open' ? null : t('There is no history to replay yet.')) },
-    back: () => session.goBack(),
-    theme: { on: dark, toggle: toggleDark },
-    ask: (text) => frame.value?.ask(text),
-    help: (mode) => frame.value?.openHelp(mode),
-    language: { current: () => locale.value, choose },
-  }),
+  ...documentWindowHandlers({ t, frame: () => frame.value, session, leave: (opts) => emit('leave', opts), print: openPrint, paste: () => void pasteFromClipboard(), search: () => openSearch(), theme, locale, choose }),
   'format.describe': { run: () => canvas.value?.openDescribe(), notNow: oneOnly },
   'edit.select-all-objects': { run: () => void canvas.value?.selectAll() },
   'edit.select-next-object': { run: () => void canvas.value?.stepObject(1) },
@@ -489,18 +460,7 @@ const handlers = computed<Handlers>(() => ({
   },
   // offered to editors, as the rest of Arrange; a viewer opens the list by a right press or Shift+F10 (no grips)
   'format.objects-here': { run: () => void canvas.value?.objectsHere(), notNow: oneOnly },
-  'format.bulleted-list': { run: () => void session.makeList('bullets'), checked: () => session.selectedScheme() === 'bullets' },
-  'format.numbered-list': { run: () => void session.makeList('numbers'), checked: () => session.selectedScheme() === 'numbers' },
-  'format.list-continue': { run: () => void session.continueList(), notNow: () => (session.canContinue() ? null : t('There is no list before this one to go on from.')) },
-  'format.list-start': { run: () => (dialog.value = 'list-start') },
-  'format.list-indent': { run: () => void session.indent(1) },
-  'format.list-outdent': { run: () => void session.indent(-1) },
-  'format.number-headings': {
-    run: () => void session.numberHeadings(!headingsNumbered(Object.values(state.styles))),
-    checked: () => headingsNumbered(Object.values(state.styles)),
-    notNow: () => (hasHeadingStyles(Object.values(state.styles)) ? null : t('No style gives a heading level here.')),
-  },
-  'format.all-numbering': { run: () => (dialog.value = 'numbering') },
+  ...lists.handlers,
   'format.colours': { run: () => (dialog.value = 'colours') },
   'view.authors': notYet(t), // creates tracks no per-object authorship yet
   'view.grid': { run: () => toggleGrid(), checked: () => gridShown.value },
@@ -630,10 +590,10 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <UpdateLayoutDialog v-if="dialog === 'update-preview' && updatePreview" :session="session" :preview="updatePreview" @close="previewClosed(false)" @updated="previewClosed(true)" />
       <NewLayoutDialog v-if="dialog === 'name-layout' && offer" :session="session" naming @close="dialog = null" @made="layoutMade" />
       <NewLayoutDialog v-if="dialog === 'new-layout'" :session="session" :copy-of="builtIn?.id" @close="(dialog = null), (builtIn = null)" @made="layoutMade" />
-      <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.selectedScheme() ?? undefined" @close="dialog = null" />
-      <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="listStart()" @ok="startListAt" @close="dialog = null" />
+      <NumberingDialog v-if="dialog === 'numbering'" :host="lists.numberingHost()" :initial="session.selectedScheme() ?? undefined" @close="dialog = null" />
+      <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="lists.listStart()" @ok="lists.startListAt" @close="dialog = null" />
       <ContextMenu v-if="tabMenu" :x="tabMenu.x" :y="tabMenu.y" :items="tabMenuItems" :label="t('Slide menu')" @close="tabMenu = null" />
-      <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette" />
+      <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette(session, () => (dialog = null))" />
     </template>
     <template #footer>
       <!-- a thumbnail of each slide (UX-132); the tabs below are how a keyboard or a screen reader goes to one -->
