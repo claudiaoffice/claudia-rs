@@ -17,6 +17,7 @@ import { useI18n } from '~/lib/i18n'
 import { imageDataUrl } from '~/lib/images'
 import { DEFAULT_COL_WIDTH as W, DEFAULT_ROW_HEIGHT as H, lineStart } from '~/lib/line-sizes'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
+import { objectHandlers } from '~/lib/menus/object-handlers'
 import { nameTagInside } from '~/lib/name-tag'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
 import { useObjectInteraction } from '~/lib/object-interaction'
@@ -321,14 +322,15 @@ const objectItems = computed<MenuItem[]>(() => {
   const o = at ? props.session.sheetObject(at.id) : null
   if (!at || !o) return []
   const items = props.menuOf('object', {
-    'format.describe': { run: () => emit('describe') },
-    'edit.edit-text': { run: () => beginContainerEdit(o) },
-    'format.apply-style': { run: () => emit('style-menu', { x: at.x, y: at.y }) },
-    'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
-    'edit.delete': { run: () => void removeSelected() },
-    // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the grid does
-    'edit.cut': { run: () => void clip.cut(), notNow: () => pictureOnly(o.kind) },
-    'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
+    ...objectHandlers(t, {
+      describe: () => emit('describe'),
+      editText: () => beginContainerEdit(o),
+      styleMenu: () => emit('style-menu', { x: at.x, y: at.y }),
+      rotateBy: () => openRotateBy(o.id, { x: at.x, y: at.y }),
+      remove: () => void removeSelected(),
+      // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the grid does
+      clip: { cut: () => void clip.cut(), copy: () => void clip.copy(), picturesOnly: () => o.kind },
+    }),
   })
   if (o.kind !== 'chart') return items
   const chart = props.menuOf('chart', {
@@ -337,9 +339,6 @@ const objectItems = computed<MenuItem[]>(() => {
   })
   return joinedMenus(items, chart)
 })
-function pictureOnly(kind: string): string | null {
-  return kind === 'image' ? null : t('Only a picture can be cut or copied.')
-}
 async function removeSelected() {
   const id = selectedObject.value
   selectedObject.value = null

@@ -21,6 +21,7 @@ import { wrapOf } from '~/lib/wrap'
 import { floatStyle, measureFloats, takesRoom, type Hung, type WrapFloat, type WrapPage } from '~/lib/wrap-flow'
 import { pointer } from '~/lib/objects'
 import TableView from './TableView.vue'
+import TextObjectLayer from './TextObjectLayer.vue'
 import { backPastContents, beforeLast, endOfText, pastContents, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
 
 const { t } = useI18n()
@@ -34,8 +35,6 @@ const props = defineProps<{
   /** The glosses her glasses left (E17.6): drawn in each pair's own kind of mark, hers alone (D1840, D1851). */
   glosses?: GlossView[]
   pages?: ReadonlyMap<string, number> | null
-  /** A turn being tried from Rotate By… (nothing is sent until Done): the object is drawn at this angle meanwhile. */
-  turning?: { id: string; turn: number } | null
 }>()
 const emit = defineEmits<{
   proposal: [id: string]
@@ -1076,13 +1075,22 @@ function onGlossLeave() {
 }
 onBeforeUnmount(onGlossLeave)
 
-defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, showAt, syncCaret, glossPoint })
+/** The two layers of objects, behind the words and over them: Rotate By… opens in the one that draws its object. */
+const behindLayer = ref<InstanceType<typeof TextObjectLayer> | null>(null)
+const overLayer = ref<InstanceType<typeof TextObjectLayer> | null>(null)
+/** Format ▸ Rotate By… for object `id` (the selected one), beside it unless a place is given. */
+function openRotateBy(id: string | null = props.session.state.selectedObject, at?: { x: number; y: number }) {
+  const layer = [behindLayer.value, overLayer.value].find((l) => id && l?.holds(id))
+  layer?.openRotateBy(id, at)
+}
+
+defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, showAt, syncCaret, glossPoint, openRotateBy })
 </script>
 
 <template>
   <div ref="scroller" class="scroller" :class="view" data-testid="text-scroller" @contextmenu.capture="onContextMenu" @pointerdown.capture="letGoOfObject" @focusin="letGoOfObject">
     <div class="sheet" :style="pageCss">
-      <TextObjectLayer behind :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
+      <TextObjectLayer ref="behindLayer" behind :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" @menu="emit('object-menu', $event)" @leave="focus()" />
       <div
         :key="renderKey"
         ref="root"
@@ -1217,7 +1225,7 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
         <!-- below the end of the text, and below the lowest object: a click there writes at the end (D1782); the keys get there too, so it is hidden from a screen reader -->
         <div v-if="!session.readOnly" ref="endStrip" class="after-end" :style="{ marginTop: `${endRoom}px` }" data-skip contenteditable="false" aria-hidden="true" data-testid="after-end" @mousedown.prevent="writeAtEnd" />
       </div>
-      <TextObjectLayer :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" :turning="turning" @menu="emit('object-menu', $event)" @leave="focus()" />
+      <TextObjectLayer ref="overLayer" :session="session" :host="root" :tick="layoutTick + wrapVersion" :spot-of="spotOf" :place-at="placeAt" @menu="emit('object-menu', $event)" @leave="focus()" />
       <!-- her pinned notes, beside their paragraphs: from her own scrapbook, for her eyes only (E16.7, D1108) -->
       <ScrapbookFlags v-if="session.state.me.role !== 'viewer'" :session="session" :host="root" :tick="layoutTick + wrapVersion" :alive="pinAlive" />
       <!-- her glosses' ticks in the margin: a stop for Alt+F7 and the screen reader each, hers alone (E17.6, D1851) -->

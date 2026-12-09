@@ -24,6 +24,7 @@ import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/tu
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
+import { objectHandlers } from '~/lib/menus/object-handlers'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { colorOf } from '~/lib/people'
 import { thingKindLabel } from '~/lib/chat-references'
@@ -589,19 +590,21 @@ const contextItems = computed<MenuItem[]>(() => {
   const all = at.ids ?? (several.value.length && state.selection.includes(o.id) ? [...state.selection] : null)
   const oneOnly = () => oneObjectOnly(!!all, t)
   const items = props.menuOf('object', {
-    'format.describe': { run: () => openDescribe(o.id), notNow: oneOnly },
-    'edit.edit-text': { run: () => void beginEdit(o.id), notNow: oneOnly },
-    'format.apply-style': { run: () => (styleMenu.value = { x: at.x, y: at.y }), notNow: () => oneOnly() ?? (o.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null) },
-    'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
+    ...objectHandlers(t, {
+      describe: { run: () => openDescribe(o.id), notNow: oneOnly },
+      editText: { run: () => void beginEdit(o.id), notNow: oneOnly },
+      styleMenu: () => (styleMenu.value = { x: at.x, y: at.y }),
+      styleNotNow: () => oneOnly() ?? (o.kind === 'group' ? t('A group has no style of its own; its objects keep theirs.') : null),
+      rotateBy: () => openRotateBy(o.id, { x: at.x, y: at.y }),
+      remove: () => void (all ? session.removeObjects(all) : session.removeObject(o.id)),
+      // any object goes onto the clipboard, several and a group too (D1751)
+      clip: { cut: () => void clip.cut(), copy: () => void clip.copy() },
+    }),
     'format.bring-to-front': { run: () => void session.restackObjects(all ?? [o.id], 'front') },
     'format.send-to-back': { run: () => void session.restackObjects(all ?? [o.id], 'back') },
     'format.objects-here': { run: () => openObjectsHere(at.x, at.y, o.id), notNow: oneOnly },
-    'edit.delete': { run: () => void (all ? session.removeObjects(all) : session.removeObject(o.id)) },
     'format.group': { run: () => void session.group(all ?? [o.id]) },
     'format.ungroup': { run: () => void session.ungroup(o.id) },
-    // any object goes onto the clipboard, several and a group too (D1751)
-    'edit.cut': { run: () => void clip.cut() },
-    'edit.copy': { run: () => void clip.copy() },
     'edit.release-from-grid': { run: () => void session.setSnap?.(o.id, false) },
   })
   if (o.kind !== 'chart' || all || !isOnSlide(state.objects[o.id])) return items

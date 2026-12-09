@@ -2103,6 +2103,20 @@ describe('slides among the sheets (E6.31, D1471, D1473)', () => {
     expect(link.last('add_image')).toMatchObject({ sheet: 's1', row: 1, col: 2 })
   })
 
+  it('puts a new container on the slide on show, not on the sheet behind it', async () => {
+    const { session, link } = await withASlide()
+    session.state.containerTypes = [{ type: 'latex', title: 'LaTeX', example: 'x^2' }]
+    link.handlers.add_container = () => ({ revision: 'main:4', object: 'o9', container: 'r9' })
+    await session.addContainer('latex', { row: 3, col: 2, w: 420, h: 240 })
+    expect(link.last('add_container')).toMatchObject({ sheet: 's1', row: 3, col: 2 })
+    await session.showSlide('p1')
+    expect(await session.addContainer('latex', { row: 3, col: 2, w: 420, h: 240 })).toBe('o9')
+    const sent = link.last('add_container')
+    expect(sent).toMatchObject({ slide: 'p1', type: 'latex', fit: true })
+    expect(sent).not.toHaveProperty('sheet')
+    expect(session.state.selected).toBe('o9')
+  })
+
   it('keeps working with a server from before slides: the tabs are its sheets', async () => {
     const { session } = await opened()
     expect(session.state.tabs).toEqual([{ kind: 'sheet', id: 's1', name: 'Budget' }])

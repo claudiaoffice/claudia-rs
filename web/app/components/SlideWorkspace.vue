@@ -14,7 +14,8 @@ import type { Reason, Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, documentWindowHandlers } from '~/lib/menus/window-handlers'
+import { documentWindowHandlers } from '~/lib/menus/window-handlers'
+import { workspaceObjectHandlers } from '~/lib/menus/object-handlers'
 import { turns } from '~/lib/groups'
 import { useI18n } from '~/lib/i18n'
 import { objectStyleHost, type ObjectStyling } from '~/lib/object-style-host'
@@ -419,31 +420,38 @@ const shape = (id: string): Handler => ({
 })
 const handlers = computed<Handlers>(() => ({
   ...documentWindowHandlers({ t, frame: () => frame.value, session, leave: (opts) => emit('leave', opts), print: openPrint, paste: () => void pasteFromClipboard(), search: () => openSearch(), theme, locale, choose }),
-  'format.describe': { run: () => canvas.value?.openDescribe(), notNow: oneOnly },
+  ...workspaceObjectHandlers(
+    t,
+    {
+      describe: { run: () => canvas.value?.openDescribe(), notNow: oneOnly },
+      editText: { run: () => void canvas.value?.beginEdit(), notNow: oneOnly },
+      styleMenu: (mode) => canvas.value?.openStyleMenu(undefined, mode),
+      styleNotNow,
+      rotateBy: () => canvas.value?.openRotateBy(),
+      remove: () => void remove(),
+    },
+    {
+      reference: { run: () => void frame.value?.referenceThing(state.selected ?? state.activeSlide), notNow: oneOnly },
+      goToTarget: { run: () => void goToTarget(), here: () => !!(state.selected && session.referenceIn(state.selected)) },
+      step: (step) => void canvas.value?.stepObject(step),
+      insertImage: () => (showImageDialog.value = true),
+      insertTextBox: () => void addText(),
+      insertContainer: (kind) => void addContainer(kind),
+      dialog: (name) => (dialog.value = name),
+      // creates tracks no per-object authorship yet: no `authors`
+    },
+  ),
   'edit.select-all-objects': { run: () => void canvas.value?.selectAll() },
-  'edit.select-next-object': { run: () => void canvas.value?.stepObject(1) },
-  'edit.select-previous-object': { run: () => void canvas.value?.stepObject(-1) },
-  'edit.reference': { run: () => void frame.value?.referenceThing(state.selected ?? state.activeSlide), notNow: oneOnly },
-  'edit.go-to-target': { run: () => void goToTarget(), notNow: () => (state.selected && session.referenceIn(state.selected) ? null : t('There is no reference here.')) },
   ...referenceHandlers(t, null),
   'edit.rename-slide': { run: () => askRename(), notNow: onSlide },
   'edit.delete-slide': { run: () => void session.removeSlide(), notNow: onSlide },
-  'edit.edit-text': { run: () => void canvas.value?.beginEdit(), notNow: oneOnly },
-  'edit.delete': { run: () => void remove() },
   'edit.release-from-grid': { run: () => void (state.selected && session.setSnap?.(state.selected, false)) },
   'insert.cross-reference': { run: () => void openPicker() },
   'insert.contents': { run: () => insertAgenda(), notNow: onSlide },
-  'edit.image': { run: () => (showImageDialog.value = true) },
-  'edit.text-box': { run: () => void addText() },
   'insert.shape.circle': shape('circle'),
   'insert.shape.rectangle': shape('rectangle'),
   'insert.shape.triangle': shape('triangle'),
-  ...Object.fromEntries(['latex', 'mermaid', 'typst'].map((type) => [`insert.container.${type}`, { run: () => void addContainer(type) }])),
   'edit.new-slide': { run: () => void session.addSlide() },
-  'format.apply-style': { run: () => canvas.value?.openStyleMenu(undefined, 'apply'), notNow: styleNotNow },
-  'format.look': { run: () => canvas.value?.openStyleMenu(), notNow: styleNotNow },
-  'format.all-styles': { run: () => (dialog.value = 'styles') },
-  'format.rotate-by': { run: () => canvas.value?.openRotateBy() },
   'format.group': { run: () => void session.group(state.selection), why: { role: t('Only editors and owners can group or arrange objects.') } },
   'format.ungroup': { run: () => void (state.selected && session.ungroup(state.selected)), why: { role: t('Only editors and owners can group or arrange objects.') } },
   'format.bring-to-front': {
@@ -461,8 +469,6 @@ const handlers = computed<Handlers>(() => ({
   // offered to editors, as the rest of Arrange; a viewer opens the list by a right press or Shift+F10 (no grips)
   'format.objects-here': { run: () => void canvas.value?.objectsHere(), notNow: oneOnly },
   ...lists.handlers,
-  'format.colours': { run: () => (dialog.value = 'colours') },
-  'view.authors': notYet(t), // creates tracks no per-object authorship yet
   'view.grid': { run: () => toggleGrid(), checked: () => gridShown.value },
   'view.speaker-notes': { run: () => toggleNotes(), checked: () => notesShown.value },
   'view.present-here': { run: () => present('here'), notNow: () => (state.slides.length ? null : t('There is no slide to show.')) },
