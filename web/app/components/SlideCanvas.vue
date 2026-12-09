@@ -10,16 +10,17 @@ import { viewTints } from '~/lib/replay-tint'
 // believed until the server says so: while the pointer is down the frame is a preview here, committed on pointer up.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
-import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, nudgeOf, toSlide, type Frame, type Handle } from '~/lib/geometry'
+import { CORNERS, GRID_SIZE, HANDLES, SLIDE_BOUNDS, SLIDE_H, SLIDE_W, besideRect, insertFrame, fitScale, moveFrame, nudgeOf, toSlide, turnCss, type Frame, type Handle } from '~/lib/geometry'
 import { gridOf } from '~/lib/object-gestures'
 import { useObjectInteraction } from '~/lib/object-interaction'
+import { useObjectTurning } from '~/lib/object-turning'
 import { cycleObject, objectName, spoken } from '~/lib/descriptions'
 import { keysAreTheirs } from '~/lib/key-owner'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } from '~/lib/groups'
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
-import { boxAround, canTurn, degreesText, liesWithin, moveTurned, outlineBox, quarterTurn, stepTurn, SHIFT_STEP } from '~/lib/turning'
+import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/turning'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
@@ -235,7 +236,6 @@ function frameOf(o: SlideObject): Frame {
 function rotationOf(o: SlideObject): number {
   return interaction.rotationOf(o.id) ?? o.rotation
 }
-const turnCss = (degrees: number) => (degrees ? { transform: `rotate(${degrees}deg)` } : {})
 function boxStyle(o: SlideObject) {
   const f = frameOf(o)
   return { left: px(f.x), top: px(f.y), width: px(f.w), height: px(f.h), ...turnCss(rotationOf(o)) }
@@ -358,8 +358,6 @@ const interaction = useObjectInteraction({
 })
 /** A turn being tried from Rotate By… (open to Done): a ref, so the template unwraps it. */
 const { rotatePreview } = interaction
-/** What a screen reader is told about a turn: the angle it has now. */
-const turnSaid = ref('')
 
 const selected = computed(() => (slideObject(state.selected) ?? null))
 
@@ -447,10 +445,11 @@ function keepsAspect(group: string): boolean {
   })
 }
 /** The turn handle is for an object that turns (not a chart), when it can be changed and is not being written in. */
-const turnable = computed(() => {
-  const o = selected.value
+function handleTurns(id: string): boolean {
+  const o = slideObject(id)
   return !!o && turnsNow(o) && !readonly.value && !editing.value && !containerEditing.value
-})
+}
+const turnable = computed(() => !!selected.value && handleTurns(selected.value.id))
 const selectedTurn = computed(() => (selected.value ? rotationOf(selected.value) : 0))
 /** Where the name chip sits: the top-left corner of the selected object's outline (D1752). */
 const nameChipAt = computed(() => (selectedFrame.value ? outlineBox(selectedFrame.value, selectedTurn.value) : null))
@@ -530,71 +529,38 @@ async function onPointerUp() {
   pressedInSelection = null
   const change = await interaction.release()
   if (pressed && !change) return void session.select(pressed)
-  if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(change.rotation) })
+  turning.sayReleased(change)
 }
 
 // ------------------------------------------------------------------------------ turning (D1021, D1024)
-function onTurnDown(event: PointerEvent) {
-  const o = selected.value
-  if (!o || !turnable.value || event.button !== 0) return
-  event.stopPropagation()
-  event.preventDefault() // the handle keeps no focus of its own from the mouse; the slide keeps it, so Esc reaches it
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  interaction.begin(o.id, 'turn', event)
-}
-/** Esc: drop the turn or drag that is being tried, and the object is as it was. */
-function cancelTurn(): boolean {
-  rotating.value = null
-  return interaction.cancel()
-}
-
-/** The arrow keys on the handle: a degree, with Shift 15° (and the same keys turn it back). */
-async function onTurnKey(event: KeyboardEvent) {
-  const o = selected.value
-  if (!o || !turnable.value) return
-  const by: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }
-  let to: number | null = null
-  if (by[event.key] !== undefined) to = stepTurn(o.rotation, by[event.key]! * (event.shiftKey ? SHIFT_STEP : 1))
-  else if (event.key === 'Home') to = 0
-  if (to === null) return
-  event.preventDefault()
-  event.stopPropagation()
-  if (to !== o.rotation && (await turnTo(o.id, to))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(slideObject(o.id)?.rotation ?? to) })
-}
-
-/** Format ▸ Rotate ▸ Rotate Right 90° / Rotate Left 90°, and the same two in the context menu. */
-async function quarter(direction: 1 | -1, id: string | null = state.selected) {
-  const o = slideObject(id) ?? null
-  if (!o || !turnsNow(o)) return
-  if (readonly.value) return session.tellLookOnly()
-  if (await turnTo(o.id, quarterTurn(o.rotation, direction))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(slideObject(o.id)?.rotation ?? 0) })
-}
-
-/** Rotate By…: the popover, beside the object. Its angles are previews on the slide until Done. */
-const rotating = ref<{ id: string; x: number; y: number } | null>(null)
-function openRotateBy(id: string | null = state.selected, at?: { x: number; y: number }) {
-  const o = slideObject(id) ?? null
-  if (!o || !turnsNow(o)) return
-  if (readonly.value) return session.tellLookOnly()
-  const el = area.value?.querySelector(`[data-id="${CSS.escape(o.id)}"]`)
-  const where = at ?? (el ? besideRect(el.getBoundingClientRect(), 264, window.innerWidth) : { x: 120, y: 160 })
-  session.select(o.id)
-  if (!interaction.startRotateBy(o.id)) return
-  rotating.value = { id: o.id, ...where }
-}
-function previewTurn(angle: number) {
-  if (rotating.value) interaction.previewRotateBy(angle)
-}
-async function doneRotateBy(angle: number) {
-  rotating.value = null
-  const change = await interaction.finishRotateBy(angle)
-  if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(angle) })
-  area.value?.focus({ preventScroll: true })
-}
-function cancelRotateBy() {
-  cancelTurn()
-  area.value?.focus({ preventScroll: true })
-}
+/** Turning the selected object: its handle, Format ▸ Rotate (in the context menu too) and Rotate By…
+ * (`lib/object-turning.ts`, the same in all three apps). Rotate By…'s angles are previews on the slide until Done. */
+const turning = useObjectTurning(
+  {
+    t,
+    angleOf: (id) => slideObject(id)?.rotation ?? null,
+    turns: (id) => {
+      const o = slideObject(id)
+      return !!o && turnsNow(o)
+    },
+    turnable: handleTurns,
+    get readonly() {
+      return readonly.value
+    },
+    tellLookOnly: () => session.tellLookOnly(),
+    turn: turnTo,
+    select: (id) => session.select(id),
+    rectOf: (id) => area.value?.querySelector(`[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect() ?? null,
+    focus: () => area.value?.focus({ preventScroll: true }),
+  },
+  interaction,
+)
+/** What a screen reader is told about a turn, and the Rotate By… popover that is open. */
+const { said: turnSaid, rotating } = turning
+const onTurnDown = (event: PointerEvent) => selected.value && turning.handleDown(event, selected.value.id)
+const onTurnKey = (event: KeyboardEvent) => selected.value && turning.handleKey(event, selected.value.id)
+const quarter = (direction: 1 | -1, id: string | null = state.selected) => turning.quarter(direction, id)
+const openRotateBy = (id: string | null = state.selected, at?: { x: number; y: number }) => turning.openRotateBy(id, at)
 
 /** A press on the slide itself, not on an object: a frame is drawn from there (D1745); let go where it began, nothing is
  * selected any more. */
@@ -976,7 +942,7 @@ async function onKey(event: KeyboardEvent) {
   if (editing.value || containerEditing.value) return
   if (keysAreTheirs(event.target as HTMLElement)) return // a dialog or a popover on the slide (Name & describe…, Rotate by…) has its own keys: Backspace edits the name, the arrows move its cursor (UX-78)
   if (event.key === 'Escape') {
-    if (cancelTurn()) return
+    if (turning.cancel()) return
     if (inside.value.length) return void comeOut()
     return void session.select(null)
   }
@@ -1167,7 +1133,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
 
     <p class="way" data-testid="way" role="status">{{ insideOf ? way : '' }}</p>
     <p class="sr" role="status" aria-live="polite">{{ turnSaid }}</p>
-    <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="previewTurn" @done="doneRotateBy" @cancel="cancelRotateBy" />
+    <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="turning.previewRotateBy" @done="turning.doneRotateBy" @cancel="turning.cancelRotateBy" />
     <ObjectsList
       v-if="objectsHere"
       :x="objectsHere.x"
