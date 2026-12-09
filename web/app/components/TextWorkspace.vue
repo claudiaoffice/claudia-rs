@@ -13,7 +13,6 @@ import { NEW_OBJECT_WRAP, wrapAnnouncement, wrapLabel, wrapOf } from '~/lib/wrap
 import { toMarkdown } from '~/lib/markdown'
 import { textStyleHost } from '~/lib/text-style-host'
 import type { TextSession } from '~/lib/text-session'
-import { hasHeadingStyles, headingsNumbered, type NumberingHost } from '~/lib/numbering'
 import { looksOf, type ContentsHost } from '~/lib/contents'
 import { usePageNumbers } from '~/lib/print/page-numbers'
 import type { CiteMode, Show } from '~/lib/references'
@@ -21,7 +20,7 @@ import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, frameScrapbook, windowHandlers } from '~/lib/menus/window-handlers'
+import { notYet, documentWindowHandlers } from '~/lib/menus/window-handlers'
 import { canTurn } from '~/lib/turning'
 import { searchShortcuts } from '~/lib/shortcuts'
 import { useNameAndDescribe } from '~/lib/use-name-and-describe'
@@ -32,6 +31,8 @@ import { useSearch } from '~/lib/use-search'
 import { stepTarget } from '~/lib/sections'
 import { useI18n } from '~/lib/i18n'
 import { useTheme } from '~/lib/theme'
+import { resetPalette } from '~/lib/palette-reset'
+import { listFormatting } from '~/lib/list-formatting'
 import { remember, remembered } from '~/lib/storage'
 import DocumentFrame from './DocumentFrame.vue'
 import SearchPanel from './SearchPanel.vue'
@@ -55,7 +56,7 @@ const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
 
 const session = props.session
 const state = session.state
-const { dark, toggle: toggleDark } = useTheme()
+const theme = useTheme()
 // `t` stays this bare (never `i18n.t`): `scripts/extract_i18n.py`'s own regex only recognises an unqualified
 // `t(...)` call (`obj.t(...)` is deliberately excluded, the same way `format(...)` is) -- see its docstring.
 const { t, locale, choose } = useI18n()
@@ -210,14 +211,6 @@ const exportFormats = [
 function openStyleMenu(at = editor.value?.caretPoint() ?? { x: 80, y: 120 }, mode: 'edit' | 'apply' = 'edit') {
   if (!state.box) editor.value?.syncCaret() // a caret in a box of a table stays there
   styleMenu.value = { ...at, mode }
-}
-
-/** Put the colours the document started with back: a real `replace_palette`, in the history like any edit.
- *
- * The set comes from the server's own `palette` answer, so there is no second copy of the nine roles to drift. */
-async function resetPalette() {
-  const started = state.palette?.builtin ?? []
-  if (started.length && (await session.replacePalette(started))) dialog.value = null
 }
 
 function closeStyleMenu() {
@@ -515,35 +508,18 @@ async function runTable(action: TableAction) {
   }
 }
 
-function makeList(scheme: 'bullets' | 'numbers') {
-  void session.makeList(scheme)
-  editor.value?.focus()
-}
-
-/** The kind of list the caret is in, if it is one of the two the menu names. */
-const currentKind = () => (['bullets', 'numbers'] as const).find((kind) => kind === session.currentScheme()) ?? null
-
-function startListAt(value: string) {
-  const start = Number.parseInt(value, 10)
-  if (Number.isInteger(start) && start >= 1 && start <= 999999) {
-    void session.startAt(start)
-    dialog.value = null
-    editor.value?.focus()
-  }
-}
-const listStart = () => String(state.lists.find((l) => l.id === session.currentItem()?.list)?.start ?? 1)
-
-/** What the numbering manager works with (E9.22): the text's books, and the session's requests. */
-const numberingHost = computed<NumberingHost>(() => ({
-  schemes: state.schemes,
-  lists: state.lists,
-  styles: Object.values(state.styles),
-  readOnly: readonly.value,
-  newScheme: (like, name) => session.newScheme(like, name),
-  changeScheme: (scheme) => session.changeScheme(scheme),
-  resetScheme: (scheme) => session.resetScheme(scheme),
-  removeScheme: (scheme) => session.removeScheme(scheme),
-}))
+/** Format ▸ the lists (E9.22): the caret's list, and the keyboard back to the text after. */
+const lists = listFormatting({
+  t,
+  session,
+  books: state,
+  scheme: () => session.currentScheme(),
+  item: () => session.currentItem(),
+  readonly: () => readonly.value,
+  open: (name) => (dialog.value = name),
+  close: () => (dialog.value = null),
+  refocus: () => editor.value?.focus(),
+})
 
 // ------------------------------------------------------------------------------ references (step H)
 /** Insert ▸ Cross-Reference…: the picker at the caret. */
@@ -623,10 +599,6 @@ function insertContents() {
 // ------------------------------------------------------------------------------ menus (D1644)
 // The menus and context menus are the definition's (`menus.generated.ts`); what is true now says what fits (`fits/`),
 // and these handlers say what each entry does here.
-function ask(text: string) {
-  frame.value?.ask(text)
-}
-
 /** What is selected, for what fits (D1601): the boxes of a table the caret is in, an object, or the text at the caret. */
 /** Edit ▸ Select Next / Previous Object (D1740, D1743): the text's one stack, front first; an object behind the text is
  * reached too. Wraps round; the object is brought into view and takes the keys. */
@@ -660,7 +632,6 @@ const shape = (id: string): Handler => ({
   run: () => void addShape(id),
   notNow: () => (state.library.some((s) => s.id === id) ? null : t('This server offers no such shape.')),
 })
-const styles = () => Object.values(state.styles)
 /** The words of a table's boxes have no language of their own yet (E17.7): the document's is theirs. */
 function noLanguageHere(): string | null {
   return state.box ? t('The words in a table take the language of the document.') : atCaret()
@@ -670,23 +641,7 @@ function atCaret(): string | null {
   return state.selection ? null : t('Put the cursor into a text first.')
 }
 const handlers = computed<Handlers>(() => ({
-  ...windowHandlers({
-    t,
-    open: (name) => frame.value?.openDialog(name),
-    leave: (opts) => emit('leave', opts),
-    print: openPrint,
-    history: { undo: () => session.undo(), redo: () => session.redo(), undoLabel: () => (state.canUndo ? state.undoLabel : ''), redoLabel: () => (state.canRedo ? state.redoLabel : '') },
-    paste: () => void pasteFromClipboard(),
-    search: () => openSearch(),
-    panel: { open: () => frame.value?.isPanelOpen() ?? true, toggle: () => frame.value?.togglePanel() },
-    scrapbook: frameScrapbook(() => frame.value),
-    replay: { start: () => frame.value?.replayHistory(), notNow: () => (state.entries.length > 0 && state.status === 'open' ? null : t('There is no history to replay yet.')) },
-    back: () => session.goBack(),
-    theme: { on: dark, toggle: toggleDark },
-    ask,
-    help: (mode) => frame.value?.openHelp(mode),
-    language: { current: () => locale.value, choose },
-  }),
+  ...documentWindowHandlers({ t, frame: () => frame.value, session, leave: (opts) => emit('leave', opts), print: openPrint, paste: () => void pasteFromClipboard(), search: () => openSearch(), theme, locale, choose }),
   'format.describe': { run: () => openDescribe() },
   // the paragraph with the caret (D554), or the object selected
   'edit.reference': { run: () => void frame.value?.referenceThing(state.selectedObject ?? state.selection?.focus.paragraph ?? '') },
@@ -718,18 +673,7 @@ const handlers = computed<Handlers>(() => ({
     run: () => void cycleWrap(),
     label: () => (currentWrap.value ? t('Wrap Text: {mode}', { mode: wrapLabel(currentWrap.value) }) : t('Wrap Text…')),
   },
-  'format.bulleted-list': { run: () => makeList('bullets'), checked: () => currentKind() === 'bullets' },
-  'format.numbered-list': { run: () => makeList('numbers'), checked: () => currentKind() === 'numbers' },
-  'format.list-continue': { run: () => void session.continueList(), notNow: () => (session.canContinue() ? null : t('There is no list before this one to go on from.')) },
-  'format.list-start': { run: () => (dialog.value = 'list-start') },
-  'format.list-indent': { run: () => void session.indent(1) },
-  'format.list-outdent': { run: () => void session.indent(-1) },
-  'format.number-headings': {
-    run: () => void session.numberHeadings(!headingsNumbered(styles())),
-    checked: () => headingsNumbered(styles()),
-    notNow: () => (hasHeadingStyles(styles()) ? null : t('No style gives a heading level here.')),
-  },
-  'format.all-numbering': { run: () => (dialog.value = 'numbering') },
+  ...lists.handlers,
   'format.colours': { run: () => (dialog.value = 'colours') },
   'format.language.document': { run: () => void openLanguageMenu('document') },
   'format.language.paragraph': { run: () => void openLanguageMenu('paragraph'), notNow: noLanguageHere },
@@ -868,13 +812,13 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <GlossPopover v-if="glossOpen && openGlosses.length" :key="glossOpen.ids.join()" :glosses="openGlosses" :x="glossOpen.x" :y="glossOpen.y" :store="glasses" :can-take="state.me.role !== 'viewer'" :keyboard="glossOpen.keyboard" @take="takeAlternative" @act="takeGlossAction" @dismiss="dismissGloss" @close="glossOpen = null" />
       <ContextMenu v-if="refMenu && refMenuItems.length" :x="refMenu.x" :y="refMenu.y" :items="refMenuItems" :width="260" :label="t('Reference menu')" @close="refMenu = null" />
       <ContentsDialog v-if="dialog === 'contents' && contentsHost" :host="contentsHost" :title="t('Table of contents')" @close="dialog = null" />
-      <NumberingDialog v-if="dialog === 'numbering'" :host="numberingHost" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />
+      <NumberingDialog v-if="dialog === 'numbering'" :host="lists.numberingHost()" :initial="session.currentScheme() ?? undefined" @close="dialog = null" />
       <AddBibliographyEntryDialog v-if="dialog === 'bibliography-add'" :session="session" @close="closeBibliographyAdd" />
       <PromptDialog v-if="dialog === 'bibliography-rename' && entryToRename" :title="t('Rename bibliography entry')" :label="t('Name (leave it empty for the one worked out from the entry)')" :ok="t('Rename')" :initial="entryToRename.named ? entryToRename.name : ''" :placeholder="entryToRename.named ? '' : entryToRename.name" @ok="renamedEntry" @close="closeBibliographyAdd" />
-      <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="listStart()" @ok="startListAt" @close="dialog = null" />
+      <PromptDialog v-if="dialog === 'list-start'" :title="t('Start numbering at')" :label="t('First number')" :ok="t('Start')" required :initial="lists.listStart()" @ok="lists.startListAt" @close="dialog = null" />
       <TableDialog v-if="dialog === 'table'" @insert="insertTable" @close="dialog = null" />
       <TableOptionsDialog v-if="dialog === 'table-options' && optionsFor" :session="session" :table="optionsFor.table" :start-column="optionsFor.column" @close="(dialog = null), (optionsFor = null)" />
-      <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette" />
+      <PaletteDialog v-if="dialog === 'colours'" :host="styleHost" :builtin="state.palette?.builtin ?? []" @close="dialog = null" @reset="resetPalette(session, () => (dialog = null))" />
     </template>
   </DocumentFrame>
 </template>

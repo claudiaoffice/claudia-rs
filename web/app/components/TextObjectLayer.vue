@@ -22,7 +22,8 @@ import { columnOf, floatBox, neighbour } from '~/lib/text-object-layer'
 import type { Frame, Handle } from '~/lib/geometry'
 import { CORNERS, HANDLES, NUDGE, NUDGE_FINE } from '~/lib/geometry'
 import { useObjectInteraction } from '~/lib/object-interaction'
-import { canTurn, degreesText, stepTurn } from '~/lib/turning'
+import { useObjectTurning } from '~/lib/object-turning'
+import { canTurn } from '~/lib/turning'
 import { stepsFor, type Place, type Spot } from '~/lib/text-object-host'
 import { lookOf, type ObjectLook } from '~/lib/text-object-look'
 import { useI18n } from '~/lib/i18n'
@@ -56,8 +57,6 @@ const editing = computed({
   get: () => state.editingObject,
   set: (id: string | null) => (state.editingObject = id),
 })
-/** What a screen reader is told after a turn. */
-const turnSaid = ref('')
 const readonly = computed(() => state.me.role === 'viewer')
 
 /** Is Ctrl held? Then an object behind the words can be taken hold of (D1063). */
@@ -383,27 +382,29 @@ function onHandle(event: PointerEvent, id: string, handle: Handle) {
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   interaction.begin(id, handle, event)
 }
-function onTurnDown(event: PointerEvent, id: string) {
-  if (event.button !== 0 || readonly.value) return
-  event.stopPropagation()
-  event.preventDefault() // the handle takes no focus from the mouse: the object keeps it, so Esc reaches it
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  interaction.begin(id, 'turn', event)
-}
-/** The arrow keys on the turn handle: a degree, Shift 15° (the handle is a slider for a screen reader). */
-async function onTurnKey(event: KeyboardEvent, id: string) {
-  const o = state.objects[id]
-  if (!o || readonly.value) return
-  const by: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }
-  const to = by[event.key] !== undefined ? stepTurn(o.rotation, by[event.key]! * (event.shiftKey ? 15 : 1)) : event.key === 'Home' ? 0 : null
-  if (to === null) return
-  event.preventDefault()
-  event.stopPropagation()
-  if (to !== o.rotation && (await session.rotateObject(id, to))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(state.objects[id]?.rotation ?? to) })
-}
+/** The turn handle: its press and its keys (`lib/object-turning.ts`, the same in all three apps). Format ▸ Rotate and
+ * Rotate By… are `TextObjectMenu.vue`'s. */
+const turnHandle = useObjectTurning(
+  {
+    t,
+    angleOf: (id) => state.objects[id]?.rotation ?? null,
+    turns: (id) => turnable(id),
+    turnable: (id) => turnable(id) && !readonly.value,
+    get readonly() {
+      return readonly.value
+    },
+    tellLookOnly: () => session.tellLookOnly(),
+    turn: (id, rotation) => session.rotateObject(id, rotation),
+    select: (id) => select(id),
+    rectOf: (id) => layer.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect() ?? null,
+    focus: () => state.selectedObject && focusObject(state.selectedObject),
+  },
+  interaction,
+)
+/** What a screen reader is told after a turn. */
+const turnSaid = turnHandle.said
 async function onUp() {
-  const change = await interaction.release()
-  if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(change.rotation) })
+  turnHandle.sayReleased(await interaction.release())
 }
 
 /** The right button: the object is selected and its menu opens where it was pressed, and nothing below it (the words,
@@ -491,8 +492,8 @@ const turnable = (id: string) => !!state.objects[id] && canTurn(state.objects[id
         :turning="interaction.turningNow(p.id)"
         :below="handleBelow(p)"
         @handle="(e, h) => onHandle(e, p.id, h)"
-        @turn-down="(e) => onTurnDown(e, p.id)"
-        @turn-key="(e) => onTurnKey(e, p.id)"
+        @turn-down="(e) => turnHandle.handleDown(e, p.id)"
+        @turn-key="(e) => turnHandle.handleKey(e, p.id)"
       />
     </div>
     <!-- what colleagues have selected: their colour and name (D1223) -->

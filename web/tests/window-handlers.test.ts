@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFINITIONS } from '~/lib/menus.generated'
 import { handlerGaps } from '~/lib/menus/assemble'
-import { windowHandlers, type WindowContext } from '~/lib/menus/window-handlers'
+import { documentWindowHandlers, windowHandlers, type DocumentWindow, type FrameApi, type WindowContext } from '~/lib/menus/window-handlers'
 
 const t = (msgid: string, vars: Record<string, string | number> = {}) =>
   msgid.replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? `{${name}}`))
@@ -78,3 +78,98 @@ function collect(app: (typeof DEFINITIONS)['composes']): Set<string> {
   }
   return ids
 }
+
+describe('the window entries of a document frame [must not break: E11.9]', () => {
+  // The three workspaces built these from their frame by hand, three times; now one builder does it for all.
+  function frame(over: Partial<FrameApi> = {}): FrameApi {
+    return {
+      openDialog: vi.fn(),
+      isPanelOpen: () => false,
+      togglePanel: vi.fn(),
+      replayHistory: vi.fn(),
+      openHelp: vi.fn(),
+      ask: vi.fn(),
+      isScrapbookOpen: () => true,
+      toggleScrapbook: vi.fn(),
+      jot: vi.fn(async () => {}),
+      pinToSelection: vi.fn(async () => {}),
+      ...over,
+    }
+  }
+  const state = () => ({ canUndo: true, undoLabel: 'Add Row', canRedo: false, redoLabel: 'Remove Row', entries: [{}], status: 'open' })
+  function window(over: Partial<DocumentWindow> = {}): DocumentWindow & { shown: FrameApi } {
+    const shown = frame()
+    return {
+      t,
+      frame: () => shown,
+      session: { undo: vi.fn(), redo: vi.fn(), goBack: vi.fn(), state: state() },
+      leave: vi.fn(),
+      print: vi.fn(),
+      paste: vi.fn(),
+      search: vi.fn(),
+      theme: { dark: () => true, toggle: vi.fn() },
+      locale: { value: 'de' },
+      choose: vi.fn(),
+      shown,
+      ...over,
+    }
+  }
+
+  it('opens the frame’s dialogs, panel, help, chat and scrapbook', () => {
+    const w = window()
+    const handlers = documentWindowHandlers(w)
+    handlers['file.download']!.run()
+    handlers['view.panel']!.run()
+    handlers['help.docs']!.run()
+    handlers['tools.ask']!.run()
+    handlers['edit.jot']!.run()
+    handlers['view.replay']!.run()
+    expect(w.shown.openDialog).toHaveBeenCalledWith('download')
+    expect(w.shown.togglePanel).toHaveBeenCalled()
+    expect(w.shown.openHelp).toHaveBeenCalledWith('docs')
+    expect(w.shown.ask).toHaveBeenCalledWith('@ai ')
+    expect(w.shown.jot).toHaveBeenCalled()
+    expect(w.shown.replayHistory).toHaveBeenCalled()
+    expect([handlers['view.panel']!.checked!(), handlers['view.scrapbook']!.checked!()]).toEqual([false, true])
+  })
+
+  it('undoes and redoes in the session and names only what can be undone or redone now', () => {
+    const w = window()
+    const handlers = documentWindowHandlers(w)
+    handlers['edit.undo']!.run()
+    handlers['view.back']!.run()
+    expect(w.session.undo).toHaveBeenCalled()
+    expect(w.session.goBack).toHaveBeenCalled()
+    expect([handlers['edit.undo']!.label!(), handlers['edit.redo']!.label!()]).toEqual(['Undo Add Row', 'Redo'])
+  })
+
+  it('leaves the app’s own: closing, printing, pasting and searching; the theme and the language', () => {
+    const w = window()
+    const handlers = documentWindowHandlers(w)
+    handlers['file.new']!.run()
+    handlers['file.print']!.run()
+    handlers['edit.paste']!.run()
+    handlers['edit.search-replace']!.run()
+    handlers['view.dark']!.run()
+    handlers['config.language.en']!.run()
+    expect(w.leave).toHaveBeenCalledWith({ startFresh: true })
+    expect([w.print, w.paste, w.search, w.theme.toggle].every((f) => (f as ReturnType<typeof vi.fn>).mock.calls.length === 1)).toBe(true)
+    expect(w.choose).toHaveBeenCalledWith('en')
+    expect([handlers['view.dark']!.checked!(), handlers['config.language.de']!.checked!()]).toEqual([true, true])
+  })
+
+  it('offers Replay… only once there is history and the document is open', () => {
+    expect(documentWindowHandlers(window())['view.replay']!.notNow!()).toBeNull()
+    const empty = window({ session: { undo: vi.fn(), redo: vi.fn(), goBack: vi.fn(), state: { ...state(), entries: [] } } })
+    expect(documentWindowHandlers(empty)['view.replay']!.notNow!()).toBe('There is no history to replay yet.')
+    const closed = window({ session: { undo: vi.fn(), redo: vi.fn(), goBack: vi.fn(), state: { ...state(), status: 'closed' } } })
+    expect(documentWindowHandlers(closed)['view.replay']!.notNow!()).toBe('There is no history to replay yet.')
+  })
+
+  it('takes the panel for open while the frame is not there yet', () => {
+    const handlers = documentWindowHandlers(window({ frame: () => null }))
+    expect(handlers['view.panel']!.checked!()).toBe(true)
+    expect(handlers['view.scrapbook']!.checked!()).toBe(false)
+    expect(() => handlers['file.download']!.run()).not.toThrow()
+  })
+})

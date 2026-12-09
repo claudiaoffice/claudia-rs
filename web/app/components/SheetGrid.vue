@@ -1,34 +1,23 @@
 <script setup lang="ts">
-import { pointer } from '~/lib/objects'
 import { cellAnchor, parseCellAnchor } from '~/lib/view-anchor'
 import { usePointed } from '~/lib/pointed'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { cellLabel, columnName, inputOf, showFormatted, VIEW_COLS, VIEW_ROWS } from '~/lib/cells'
 import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook } from '~/lib/cell-styles'
-import { cycleObject, objectName, spoken } from '~/lib/descriptions'
 import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf } from '~/lib/grid-a11y'
-import { imageDataUrl } from '~/lib/images'
-import { besideRect, centredScroll, CORNERS, HANDLES, type Handle } from '~/lib/geometry'
-import { useObjectInteraction } from '~/lib/object-interaction'
-import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
-import { pictureOf as clippedImport, useObjectClipboard } from '~/lib/object-clipboard'
-import { nearestLine, stepFor } from '~/lib/sheet-object-host'
-import { canTurn, degreesText, quarterTurn, SHIFT_STEP, stepTurn } from '~/lib/turning'
-import type { MenuItem } from './MenuBar.vue'
-import { containerView } from '~/lib/containers'
+import { besideRect } from '~/lib/geometry'
+import SheetObjectLayer from './SheetObjectLayer.vue'
+import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, scrollToShowFromStart, useGridGeometry, type ViewBox } from '~/lib/grid-geometry'
+import { useCellSelectionDrag, type CellHit } from '~/lib/cell-selection'
+import { useLineResize } from '~/lib/line-resize'
+import { gridKeyAction } from '~/lib/grid-keys'
+import type { EditState } from '~/lib/sheet-context'
+import type { ContextMenuOf } from '~/lib/menus/assemble'
 import {
-  buildSizeTable,
   DEFAULT_COL_WIDTH,
   DEFAULT_ROW_HEIGHT,
-  formatPercent,
-  indexAt,
-  lineRange,
   lineStart,
-  percentChange,
-  proportionalResize,
-  SIZE_LIMITS,
   type Axis,
-  type SizeTable,
 } from '~/lib/line-sizes'
 import { NO_MARKS, type SearchMarks } from '~/lib/sheet-search-host'
 import { purposeVar, tableBoxes, type NameInfo, type TableBox } from '~/lib/names'
@@ -44,17 +33,11 @@ import { ROLE_SHAPE, roleAt, type Role } from '~/lib/follow'
 import { REFERENCE_COLORS, referencesIn } from '~/lib/pointing'
 import { viewTints } from '~/lib/replay-tint'
 import { bounds, parseTsv, toTsv, type Sel } from '~/lib/selection'
-import type { Session, SheetObject } from '~/lib/session'
+import type { Session } from '~/lib/session'
 import type { StyleHost } from '~/lib/style-host'
 
 /** The cell being edited (on which sheet), what is typed so far and where the caret stands in it. */
-export interface EditState {
-  sheet: string
-  row: number
-  col: number
-  text: string
-  caret: number
-}
+export type { EditState } from '~/lib/sheet-context'
 
 const props = defineProps<{
   session: Session
@@ -107,13 +90,11 @@ const emit = defineEmits<{
 
 const W = DEFAULT_COL_WIDTH // a column's width when it has no size of its own
 const H = DEFAULT_ROW_HEIGHT // a row's height when it has no size of its own
-const HW = 52 // width of the row numbers
-const HH = 26 // height of the column letters
-const BORDER = 4 // px on either side of a header's line between two lines that still counts as "on" it, for dragging
+const HW = ROW_HEADER_WIDTH
+const HH = COL_HEADER_HEIGHT
 
 const viewport = ref<HTMLElement | null>(null)
 usePointed(props.session.state, viewport, (id) => `[data-object="${CSS.escape(id)}"]`)
-const editor = ref<HTMLInputElement | null>(null)
 const scroll = ref({ left: 0, top: 0 })
 const size = ref({ w: 800, h: 600 })
 let observer: ResizeObserver | null = null
@@ -122,51 +103,24 @@ const state = props.session.state
 const { t } = useI18n()
 
 // ------------------------------------------------------------------------------ row heights and column widths
-// Sparse, like the server's own storage (D135): most lines are `H`/`W`, a few have their own size. While a border
-// is being dragged (`resizeDrag`, below), the line(s) it affects are shown at their live, not-yet-sent size, so the
-// grid reflows as the mouse moves instead of jumping once the server answers.
-const dragPairs = computed<[number, number][]>(() => {
-  const d = resizeDrag.value
-  if (!d) return []
-  const committed = (i: number) => (d.axis === 'col' ? props.session.colWidth(props.sheet, i) : props.session.rowHeight(props.sheet, i))
-  return proportionalResize(d.lines, committed, d.first, d.to, SIZE_LIMITS[d.axis])
+/** Dragging a border in the headers resizes its row or column, or the whole lines selected (`lib/line-resize.ts`, D135). */
+const lineResize = useLineResize({
+  sel: () => props.sel,
+  sizeOf: (axis, line) => (axis === 'col' ? props.session.colWidth(props.sheet, line) : props.session.rowHeight(props.sheet, line)),
+  resize: (axis, sizes) => props.session.resizeLines(props.sheet, axis, sizes),
+  borderAt: (axis, line) => borderAt(axis, line),
 })
-const liveRowHeights = computed<Map<number, number>>(() => {
-  const base = state.rowHeights[props.sheet]
-  if (resizeDrag.value?.axis !== 'row') return base ?? new Map()
-  const merged = new Map(base ?? [])
-  for (const [i, h] of dragPairs.value) merged.set(i, h)
-  return merged
+const { drag: resizeDrag, tag: dragTag, border: activeBorder } = lineResize
+onBeforeUnmount(lineResize.stop)
+/** Where the rows and columns are drawn, and which are in view (`lib/grid-geometry.ts`). */
+const grid = useGridGeometry({
+  rows: () => state.rowHeights[props.sheet],
+  cols: () => state.colWidths[props.sheet],
+  drag: () => lineResize.liveSizes.value,
+  scroll: () => scroll.value,
+  size: () => size.value,
 })
-const liveColWidths = computed<Map<number, number>>(() => {
-  const base = state.colWidths[props.sheet]
-  if (resizeDrag.value?.axis !== 'col') return base ?? new Map()
-  const merged = new Map(base ?? [])
-  for (const [i, w] of dragPairs.value) merged.set(i, w)
-  return merged
-})
-const rowTable = computed<SizeTable>(() => buildSizeTable(liveRowHeights.value, H))
-const colTable = computed<SizeTable>(() => buildSizeTable(liveColWidths.value, W))
-
-function rowHeightAt(row: number): number {
-  return liveRowHeights.value.get(row) ?? H
-}
-function colWidthAt(col: number): number {
-  return liveColWidths.value.get(col) ?? W
-}
-
-const totalW = computed(() => HW + lineStart(colTable.value, W, VIEW_COLS))
-const totalH = computed(() => HH + lineStart(rowTable.value, H, VIEW_ROWS))
-
-const range = computed(() => ({
-  r0: indexAt(rowTable.value, H, scroll.value.top, VIEW_ROWS),
-  r1: indexAt(rowTable.value, H, scroll.value.top + size.value.h - HH, VIEW_ROWS),
-  c0: indexAt(colTable.value, W, scroll.value.left, VIEW_COLS),
-  c1: indexAt(colTable.value, W, scroll.value.left + size.value.w - HW, VIEW_COLS),
-}))
-
-const x = (col: number) => HW + lineStart(colTable.value, W, col) - scroll.value.left
-const y = (row: number) => HH + lineStart(rowTable.value, H, row) - scroll.value.top
+const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear, cellAtPoint, scrollToCell, centreOn } = grid
 
 const editHere = computed(() => props.edit !== null && props.edit.sheet === props.sheet)
 
@@ -434,292 +388,15 @@ const replayClass = (id: string) => {
 }
 
 // ------------------------------------------------------------------------------ floating objects (images)
-/** The object selected on this sheet. Selecting it locks it, as in the other apps (D1223): a colleague who has it
- * locked keeps it, and the person is told; letting go shows the others my cells again. */
+/** The object selected on this sheet; the layer over the cells draws, moves, turns and menus the objects
+ * (`SheetObjectLayer.vue`), the grid passes it the keys and the right button. */
 const selectedObject = ref<string | null>(null)
-watch(selectedObject, async (id) => {
-  if (!(await props.session.lockObject(id, props.sheet)) && selectedObject.value === id) selectedObject.value = null
-})
-/** Another sheet shown, or the grid gone: the object of this one is let go of. */
-watch(() => props.sheet, () => (selectedObject.value = null))
-onBeforeUnmount(() => {
-  if (selectedObject.value !== null) void props.session.lockObject(null)
-})
-
-const objects = computed(() => props.session.sheetObjects(props.sheet))
-/** A selected object that somebody removed is no longer selected, nor locked. */
-watch(objects, (list, before) => {
-  const id = selectedObject.value
-  if (id !== null && before.some((o) => o.id === id) && !list.some((o) => o.id === id)) selectedObject.value = null
-})
-/** What colleagues have selected on this sheet (D1223), and the object each is on. */
-const others = computed(() =>
-  props.session.selectedByOthers(props.sheet).flatMap((other) => {
-    const object = props.session.sheetObject(other.id)
-    return object ? [{ other, object }] : []
-  }),
-)
-
-/** The frame an object is drawn in: the preview of the gesture under way, else its own (sheet pixels from the first cell,
- * without the headers or the scroll), and the angle it is drawn at. */
-function frameOf(o: SheetObject) {
-  return interaction.frameOf(o.id) ?? { x: lineStart(colTable.value, W, o.anchor.col), y: lineStart(rowTable.value, H, o.anchor.row), w: o.w, h: o.h }
-}
-const turnCss = (degrees: number) => (degrees ? { transform: `rotate(${degrees}deg)` } : {})
-/** The angle an object is drawn at: the turn being tried by the handle, else its own. */
-const turnOf = (o: SheetObject) => interaction.rotationOf(o.id) ?? o.rotation
-function objectStyle(o: SheetObject) {
-  const f = frameOf(o)
-  return { left: `${HW + f.x - scroll.value.left}px`, top: `${HH + f.y - scroll.value.top}px`, width: `${f.w}px`, height: `${f.h}px`, ...turnCss(turnOf(o)) }
-}
-/** A colleague's selection of an object: the object's box, with her name inside its top edge where above it would be
- * under the column letters (UX-86). */
-function otherStyle(o: SheetObject) {
-  const inside = nameTagInside(frameOf(o).y - scroll.value.top)
-  return inside === null ? objectStyle(o) : { ...objectStyle(o), '--tag-top': `${inside}px` }
-}
-/** What a screen reader says for an object on the sheet: its kind and description, or that it is decoration. */
-/** What a screen reader reads an object by: its own name, its description as its description (UX-126). */
-const read = (o: SheetObject) => spoken(o, props.session.nameOf(o.id) ?? o.name, objectName(o))
-const nameOf = (o: SheetObject) => read(o).name
-/** Step the selection through the floating objects from the keyboard (Ctrl+Alt+PageDown / PageUp), keeping it in view. */
-function stepObject(step: 1 | -1) {
-  const id = cycleObject(objects.value.map((o) => o.id).reverse(), selectedObject.value, step) // front first (D1740)
-  selectedObject.value = id
-  if (id !== null) void nextTick(() => viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
-}
-/** Select an object and bring it into view, as much of it as the grid has room for, its top left corner first. */
-function showObject(id: string) {
-  const o = props.session.sheetObject(id)
-  if (o) {
-    const { x, y, w, h } = frameOf(o)
-    revealBox(x, y, w, h)
-  }
-  selectedObject.value = id
-}
-/** What a container shows (D560), and the one whose text is being written, which has an editor of its own. */
-const faceOf = (o: SheetObject) => containerView(state, o, imageDataUrl)
-const containerEditing = ref<string | null>(null)
-function beginContainerEdit(o: SheetObject | undefined) {
-  if (!o || o.kind !== 'container' || containerEditing.value) return
-  if (state.me.role === 'viewer') return props.session.tellLookOnly()
-  selectedObject.value = o.id
-  containerEditing.value = o.id
-}
-async function commitContainer(o: SheetObject, text: string) {
-  containerEditing.value = null
-  viewport.value?.focus()
-  const definition = pointer(o, 'container')
-  if (definition) await props.session.setContainerSource(definition, text)
-}
-function cancelContainer() {
-  containerEditing.value = null
-  viewport.value?.focus()
-}
-function pictureSrc(o: SheetObject): string | null {
-  const image = pointer(o, 'image')
-  const asset = image ? state.images[image] : null
-  return asset ? imageDataUrl(asset) : null
-}
-
-// ------------------------------------------------------------------------------ the pointer: select, drag, size, turn (D1221)
-/** A pointer position as a point of the sheet: pixels from the first cell, without the headers or the scroll. */
-function toSheet(event: { clientX: number; clientY: number }) {
-  const box = viewport.value?.querySelector('.stage')?.getBoundingClientRect()
-  return { x: event.clientX - (box?.left ?? 0) - HW + scroll.value.left, y: event.clientY - (box?.top ?? 0) - HH + scroll.value.top }
-}
-/** The cell an object's top-left corner at (x, y) belongs to: the nearest one. */
-const cornerCell = (px: number, py: number) => ({ row: nearestLine(rowTable.value, H, py, VIEW_ROWS), col: nearestLine(colTable.value, W, px, VIEW_COLS) })
-const readonlyHere = () => state.me.role === 'viewer'
-/** A picture keeps its own proportions; the server refuses another size (`claudia_core.ObjectModel._check_size`). */
-function aspectOf(o: SheetObject): number | null {
-  const image = pointer(o, 'image')
-  const asset = image ? state.images[image] : null
-  return asset ? asset.width / asset.height : null
-}
-
-/** What a press and a drag do is `lib/object-interaction.ts`'s, the same in all three apps; this is what computes tells it
- * about its sheet. A move is a new anchor cell, a resize is a size (and the cell, when a top or left handle was used). */
-const interaction = useObjectInteraction({
-  get bounds() {
-    return { w: lineStart(colTable.value, W, VIEW_COLS), h: lineStart(rowTable.value, H, VIEW_ROWS) }
-  },
-  scale: 1,
-  get readonly() {
-    return readonlyHere()
-  },
-  tellLookOnly: () => props.session.tellLookOnly(), // a viewer's drag (UX-69)
-  toUnits: toSheet,
-  subject(id) {
-    const o = props.session.sheetObject(id)
-    return o ? { id, frame: frameOf(o), rotation: o.rotation, aspect: aspectOf(o), grid: null } : null
-  },
-  async commit(change) {
-    const o = props.session.sheetObject(change.id)
-    if (!o) return
-    const start = { x: lineStart(colTable.value, W, o.anchor.col), y: lineStart(rowTable.value, H, o.anchor.row), w: o.w, h: o.h }
-    const step = stepFor(change, { start, anchor: { row: o.anchor.row, col: o.anchor.col }, cellAt: cornerCell })
-    if (!step) return
-    if (step.kind === 'move') return props.session.moveObject(o.id, step.row, step.col)
-    if (step.kind === 'resize') return props.session.resizeObject(o.id, { row: step.row, col: step.col, w: step.w, h: step.h })
-    return props.session.rotateObject(o.id, step.rotation)
-  },
-})
-const { rotatePreview } = interaction
-const selected = computed(() => (props.session.sheetObject(selectedObject.value) ?? null))
-const selectedBox = computed(() => (selected.value ? frameOf(selected.value) : null))
-const selectedTurn = computed(() => (selected.value ? turnOf(selected.value) : 0))
-const turnSaid = ref('')
-const turnable = computed(() => !!selected.value && canTurn(selected.value.kind) && !readonlyHere() && !containerEditing.value)
-const handles = computed<Handle[]>(() => (!selected.value || readonlyHere() || containerEditing.value ? [] : aspectOf(selected.value) !== null ? CORNERS : HANDLES))
-/** The turn handle would be under the column letters at the top: it goes below the object instead. */
-const handleBelow = computed(() => !!selectedBox.value && HH + selectedBox.value.y - scroll.value.top < HH + 44)
-const mineStyle = computed(() => {
-  const f = selectedBox.value
-  return f ? { left: `${HW + f.x - scroll.value.left}px`, top: `${HH + f.y - scroll.value.top}px`, width: `${f.w}px`, height: `${f.h}px`, ...turnCss(selectedTurn.value) } : {}
-})
-
-/** The press is the object's: it is selected, nothing below it (a cell, a header) gets it, and dragging moves it. `mousedown`
- * is stopped as well, since the grid's own cell selection listens to that one. */
-function onObjectDown(event: PointerEvent, o: SheetObject) {
-  if (event.button !== 0) return // another button only selects (its menu is the grid's `onHeaderContext`)
-  event.stopPropagation()
-  if (props.edit) emit('commit', 'down')
-  viewport.value?.focus({ preventScroll: true }) // so Delete and Esc reach `onKey` even if the focus was elsewhere
-  selectedObject.value = o.id
-  if (containerEditing.value === o.id) return // (a viewer's drag goes on: it is told, and changes nothing)
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  interaction.begin(o.id, 'move', event)
-}
-function onHandleDown(event: PointerEvent, handle: Handle) {
-  const o = selected.value
-  if (!o || event.button !== 0) return
-  event.stopPropagation()
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  interaction.begin(o.id, handle, event)
-}
-function onTurnDown(event: PointerEvent) {
-  const o = selected.value
-  if (!o || !turnable.value || event.button !== 0) return
-  event.stopPropagation()
-  event.preventDefault() // the handle takes no focus from the mouse; the grid keeps it, so that Esc reaches it
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  interaction.begin(o.id, 'turn', event)
-}
-/** The arrow keys on the turn handle: a degree, with Shift 15° (the same keys turn it back), Home upright. */
-async function onTurnKey(event: KeyboardEvent) {
-  const o = selected.value
-  if (!o || !turnable.value) return
-  const by: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }
-  let to: number | null = null
-  if (by[event.key] !== undefined) to = stepTurn(o.rotation, by[event.key]! * (event.shiftKey ? SHIFT_STEP : 1))
-  else if (event.key === 'Home') to = 0
-  if (to === null) return
-  event.preventDefault()
-  event.stopPropagation()
-  if (to !== o.rotation && (await props.session.rotateObject(o.id, to))) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(props.session.sheetObject(o.id)?.rotation ?? to) })
-}
-function onPointerMove(event: PointerEvent) {
-  interaction.move(event)
-}
-/** The release: one change is sent, and what was tried stays on screen until the answer is in. */
-async function onPointerUp() {
-  const change = await interaction.release()
-  if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(change.rotation) })
-}
-
-/** Format ▸ Rotate ▸ Rotate Right 90° / Rotate Left 90° (D1024, D1232): a quarter turn of the selected object. */
-async function quarter(direction: 1 | -1, id: string | null = selectedObject.value) {
-  const o = props.session.sheetObject(id) ?? null
-  if (!o || !canTurn(o.kind)) return
-  if (readonlyHere()) return props.session.tellLookOnly()
-  const to = quarterTurn(o.rotation, direction)
-  if (await props.session.rotateObject(o.id, to)) turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(props.session.sheetObject(o.id)?.rotation ?? to) })
-}
-
-/** Rotate by…: the popover, beside the object. Its angles are previews on the sheet until Done. */
-const rotating = ref<{ id: string; x: number; y: number } | null>(null)
-function openRotateBy(id: string | null = selectedObject.value, at?: { x: number; y: number }) {
-  const o = props.session.sheetObject(id) ?? null
-  if (!o || !canTurn(o.kind)) return
-  if (readonlyHere()) return props.session.tellLookOnly()
-  const el = viewport.value?.querySelector(`[data-object="${CSS.escape(o.id)}"]`)
-  const where = at ?? (el ? besideRect(el.getBoundingClientRect(), 264, window.innerWidth) : { x: 160, y: 180 })
-  selectedObject.value = o.id
-  if (!interaction.startRotateBy(o.id)) return
-  rotating.value = { id: o.id, ...where }
-}
-async function doneRotateBy(angle: number) {
-  rotating.value = null
-  const change = await interaction.finishRotateBy(angle)
-  if (change?.kind === 'rotate') turnSaid.value = t('Turned to {degrees}', { degrees: degreesText(angle) })
-  viewport.value?.focus({ preventScroll: true })
-}
-function cancelRotateBy() {
-  rotating.value = null
-  interaction.cancel()
-  viewport.value?.focus({ preventScroll: true })
-}
-
-// ------------------------------------------------------------------------------ the object menu and its clipboard (D1225, D1229)
-/** A right press on an object, or the menu key with one selected: the object is selected and its own menu opens, where
- * the cell menu (or the browser's) would have. Called from `onHeaderContext`, which sees the event first. */
-const objectMenu = ref<{ x: number; y: number; id: string } | null>(null)
+const objectLayer = ref<InstanceType<typeof SheetObjectLayer> | null>(null)
+/** Where the layer's popovers go: in the grid, outside its stage, so that a press in them selects no cells. */
+const popovers = ref<HTMLElement | null>(null)
 /** Whether the menu key asked for a menu: Firefox says it at the corner of the window, Chromium in the middle of the grid
  * with no button. */
 const byKey = (event: MouseEvent) => event.button === -1 || (event.clientX === 0 && event.clientY === 0)
-function openObjectMenu(event: MouseEvent, id: string) {
-  event.preventDefault()
-  event.stopPropagation()
-  if (props.edit) emit('commit', 'down')
-  selectedObject.value = id
-  const keyboard = byKey(event)
-  const rect = viewport.value?.querySelector(`[data-object="${CSS.escape(id)}"]`)?.getBoundingClientRect()
-  objectMenu.value = { id, x: keyboard && rect ? rect.left + 24 : event.clientX, y: keyboard && rect ? rect.top + 12 : event.clientY }
-}
-/** The object's menu (D1225) by the definition, run on the object pressed and at the point pressed; a chart on the sheet
- * adds its own (Chart…, D1876, and Move to Slide, D1475). */
-const objectItems = computed<MenuItem[]>(() => {
-  const at = objectMenu.value
-  const o = at ? props.session.sheetObject(at.id) : null
-  if (!at || !o) return []
-  const items = props.menuOf('object', {
-    'format.describe': { run: () => emit('describe') },
-    'edit.edit-text': { run: () => beginContainerEdit(o) },
-    'format.apply-style': { run: () => openStyleMenu({ x: at.x, y: at.y }) },
-    'format.rotate-by': { run: () => openRotateBy(o.id, { x: at.x, y: at.y }) },
-    'edit.delete': { run: () => void removeSelected() },
-    // only a picture goes onto the clipboard (D1229): the workbook's rule does not say so, so the grid does
-    'edit.cut': { run: () => void clip.cut(), notNow: () => pictureOnly(o.kind) },
-    'edit.copy': { run: () => void clip.copy(), notNow: () => pictureOnly(o.kind) },
-  })
-  if (o.kind !== 'chart') return items
-  const chart = props.menuOf('chart', {
-    'edit.change-chart': { run: () => emit('change-chart', o.id) },
-    'edit.move-to-slide': { run: () => emit('move-to-slide', o.id) },
-  })
-  return joinedMenus(items, chart)
-})
-function pictureOnly(kind: string): string | null {
-  return kind === 'image' ? null : t('Only a picture can be cut or copied.')
-}
-async function removeSelected() {
-  const id = selectedObject.value
-  selectedObject.value = null
-  if (id) await props.session.removeObject(id)
-}
-
-/** Cut, Copy and Paste of a picture (D1229): one module for the three apps; a paste goes to the cell selected. */
-const clip = useObjectClipboard({
-  selected: () => (selected.value ? { id: selected.value.id, body: selected.value, asset: selected.value.ref ? state.images[selected.value.ref] : undefined } : null),
-  readonly: readonlyHere,
-  remove: (id) => props.session.removeObject(id),
-  add: async (c) => {
-    const at = bounds(props.sel)
-    const id = await props.session.addImage(clippedImport(c), { row: at.r0, col: at.c0, w: c.w, h: c.h })
-    if (id) selectedObject.value = id
-  },
-})
 
 /** Grid lines for the rows and columns currently in view, at their own (possibly resized) positions — a plain
  * repeating background, as it was before D135, can only draw lines evenly spaced apart. */
@@ -793,36 +470,26 @@ onBeforeUnmount(() => {
 watch(() => [state.generation, props.sheet], load)
 
 // ------------------------------------------------------------------------------ keeping the focus cell in view
+/** The viewport's scroll and size, for the scroll arithmetic of `lib/grid-geometry.ts`. */
+const viewOf = (el: HTMLElement): ViewBox => ({ left: el.scrollLeft, top: el.scrollTop, w: el.clientWidth, h: el.clientHeight })
+function scrollTo(el: HTMLElement, to: { left: number | null; top: number | null }) {
+  if (to.left !== null) el.scrollLeft = to.left
+  if (to.top !== null) el.scrollTop = to.top
+}
+/** Bring a box of the sheet (pixels from the first cell) into view, its top left corner first. */
 function revealBox(x: number, y: number, w: number, h: number) {
   const el = viewport.value
   if (!el) return
-  el.scrollLeft = Math.min(x, Math.max(el.scrollLeft, x + w - (el.clientWidth - HW)))
-  el.scrollTop = Math.min(y, Math.max(el.scrollTop, y + h - (el.clientHeight - HH)))
+  scrollTo(el, { left: scrollToShowFromStart(x, w, el.scrollLeft, el.clientWidth - HW), top: scrollToShowFromStart(y, h, el.scrollTop, el.clientHeight - HH) })
 }
 function reveal(row: number, col: number, vertically: boolean, horizontally: boolean) {
   const el = viewport.value
-  if (!el) return
-  const left = lineStart(colTable.value, W, col)
-  const top = lineStart(rowTable.value, H, row)
-  const colW = colWidthAt(col)
-  const rowH = rowHeightAt(row)
-  if (horizontally) {
-    if (left < el.scrollLeft) el.scrollLeft = left
-    else if (left + colW > el.scrollLeft + el.clientWidth - HW) el.scrollLeft = left + colW - (el.clientWidth - HW)
-  }
-  if (vertically) {
-    if (top < el.scrollTop) el.scrollTop = top
-    else if (top + rowH > el.scrollTop + el.clientHeight - HH) el.scrollTop = top + rowH - (el.clientHeight - HH)
-  }
+  if (el) scrollTo(el, scrollToCell(row, col, viewOf(el), { vertically, horizontally }))
 }
 /** Take the view to a cell, in the middle of the grid when it is out of sight (what following a replay does). */
 function centre(row: number, col: number) {
   const el = viewport.value
-  if (!el) return
-  const left = centredScroll(lineStart(colTable.value, W, col), colWidthAt(col), el.scrollLeft, el.clientWidth, HW)
-  const top = centredScroll(lineStart(rowTable.value, H, row), rowHeightAt(row), el.scrollTop, el.clientHeight, HH)
-  if (left !== null) el.scrollLeft = left
-  if (top !== null) el.scrollTop = top
+  if (el) scrollTo(el, centreOn(row, col, viewOf(el)))
 }
 watch(
   () => [props.sel.row, props.sel.col, props.sel.row2, props.sel.col2],
@@ -834,22 +501,7 @@ watch(
   },
 )
 
-watch(
-  editHere,
-  async (editing) => {
-    if (!editing) return
-    await nextTick()
-    const input = editor.value
-    if (input) {
-      input.focus()
-      input.setSelectionRange(input.value.length, input.value.length)
-    }
-  },
-)
-
 // ------------------------------------------------------------------------------ mouse
-let dragging = false
-
 function stagePoint(event: MouseEvent): { px: number; py: number } | null {
   if (!(event.target as HTMLElement).closest('.stage')) return null
   const stage = viewport.value?.querySelector('.stage')
@@ -858,33 +510,21 @@ function stagePoint(event: MouseEvent): { px: number; py: number } | null {
   return { px: event.clientX - box.left, py: event.clientY - box.top }
 }
 
-function cellAt(event: MouseEvent): { row: number; col: number; rowHead: boolean; colHead: boolean } | null {
+function cellAt(event: MouseEvent): CellHit | null {
   const p = stagePoint(event)
-  if (!p) return null
-  const { px, py } = p
-  const col = indexAt(colTable.value, W, px - HW + scroll.value.left, VIEW_COLS)
-  const row = indexAt(rowTable.value, H, py - HH + scroll.value.top, VIEW_ROWS)
-  return { row, col, rowHead: px < HW, colHead: py < HH }
+  return p ? cellAtPoint(p.px, p.py) : null
 }
 
-/** The column whose right border is within `BORDER` px of screen position `px` in the header strip, if any. */
-function colBorderNear(px: number): number | null {
-  const near = indexAt(colTable.value, W, px - HW + scroll.value.left, VIEW_COLS)
-  for (const c of [near - 1, near]) {
-    if (c < 0 || c >= VIEW_COLS) continue
-    if (Math.abs(px - (x(c) + colWidthAt(c))) <= BORDER) return c
-  }
-  return null
-}
-/** Same as `colBorderNear`, for a row's bottom border in the row-number strip. */
-function rowBorderNear(py: number): number | null {
-  const near = indexAt(rowTable.value, H, py - HH + scroll.value.top, VIEW_ROWS)
-  for (const r of [near - 1, near]) {
-    if (r < 0 || r >= VIEW_ROWS) continue
-    if (Math.abs(py - (y(r) + rowHeightAt(r))) <= BORDER) return r
-  }
-  return null
-}
+/** Selecting cells with the mouse: a press, and the drag after it (`lib/cell-selection.ts`). */
+const cellDrag = useCellSelectionDrag({
+  sel: () => props.sel,
+  select: (next, dragging) => emit('select', next, dragging),
+  cellAt(event) {
+    const box = viewport.value?.getBoundingClientRect()
+    return box ? cellAtPoint(event.clientX - box.left, event.clientY - box.top) : null
+  },
+})
+onBeforeUnmount(cellDrag.stop)
 
 function onDown(event: MouseEvent) {
   if ((event.target as HTMLElement).closest('.editor')) return
@@ -892,12 +532,12 @@ function onDown(event: MouseEvent) {
   const p = stagePoint(event)
   if (p) {
     if (p.py < HH && p.px >= HW) {
-      const c = colBorderNear(p.px)
-      if (c !== null) return startResizeDrag('col', c, event)
+      const c = borderNear('col', p.px)
+      if (c !== null) return lineResize.start('col', c, event)
     }
     if (p.px < HW && p.py >= HH) {
-      const r = rowBorderNear(p.py)
-      if (r !== null) return startResizeDrag('row', r, event)
+      const r = borderNear('row', p.py)
+      if (r !== null) return lineResize.start('row', r, event)
     }
   }
   const hit = cellAt(event)
@@ -907,36 +547,8 @@ function onDown(event: MouseEvent) {
   if (props.edit && !picking) emit('commit', 'down') // clicking elsewhere keeps what was typed
   if (!picking) viewport.value?.focus()
   event.preventDefault()
-  const { row, col } = hit
-  let next: Sel
-  if (hit.rowHead && hit.colHead) next = { row: 0, col: 0, row2: VIEW_ROWS - 1, col2: VIEW_COLS - 1 }
-  else if (hit.colHead) next = { row: 0, col, row2: VIEW_ROWS - 1, col2: col }
-  else if (hit.rowHead) next = { row, col: 0, row2: row, col2: VIEW_COLS - 1 }
-  else if (event.shiftKey && (!picking || props.anchored)) next = { ...props.sel, row2: row, col2: col }
-  else next = { row, col, row2: row, col2: col }
-  dragging = !hit.rowHead && !hit.colHead
-  emit('select', next, dragging)
-  window.addEventListener('mousemove', onDrag)
-  window.addEventListener('mouseup', onUp)
+  cellDrag.press(hit, event.shiftKey && (!picking || props.anchored))
 }
-
-function onDrag(event: MouseEvent) {
-  if (!dragging) return
-  const stage = viewport.value?.getBoundingClientRect()
-  if (!stage) return
-  const px = event.clientX - stage.left
-  const py = event.clientY - stage.top
-  const col = indexAt(colTable.value, W, px - HW + scroll.value.left, VIEW_COLS)
-  const row = indexAt(rowTable.value, H, py - HH + scroll.value.top, VIEW_ROWS)
-  if (row !== props.sel.row2 || col !== props.sel.col2) emit('select', { ...props.sel, row2: row, col2: col }, true)
-}
-
-function onUp() {
-  dragging = false
-  window.removeEventListener('mousemove', onDrag)
-  window.removeEventListener('mouseup', onUp)
-}
-onBeforeUnmount(onUp)
 
 function onDouble(event: MouseEvent) {
   const hit = cellAt(event)
@@ -944,89 +556,17 @@ function onDouble(event: MouseEvent) {
 }
 
 // ------------------------------------------------------------------------------ resizing rows and columns (D135)
-// The rule agreed over the mockups (round 2): dragging the border that follows the top-most/left-most line of a
-// multi-line selection scales every other selected line by the same percentage; any other border — including that
-// same border with only one line selected — resizes just the one line it belongs to. `first`/`lines` below already
-// encode which of those this drag is.
-interface ResizeDrag {
-  axis: Axis
-  first: number
-  lines: number[]
-  startSize: number
-  startClient: number
-  to: number
-}
-const resizeDrag = ref<ResizeDrag | null>(null)
-
-// The cells in view, for following a computation (E6.23). Here, after `resizeDrag`, which `range` reads when it is first
-// worked out (a watch does that at once); the first report is in `onMounted`.
+// The cells in view, for following a computation (E6.23); the first report is in `onMounted`.
 watch(range, (view) => emit('view', { ...view }))
-
-function dragTarget(axis: Axis, index: number): { first: number; lines: number[] } {
-  const b = bounds(props.sel)
-  const whole = axis === 'col' ? props.sel.row === 0 && props.sel.row2 === VIEW_ROWS - 1 : props.sel.col === 0 && props.sel.col2 === VIEW_COLS - 1
-  const lo = axis === 'col' ? b.c0 : b.r0
-  const hi = axis === 'col' ? b.c1 : b.r1
-  if (whole && index === lo && hi > lo) return { first: lo, lines: lineRange(lo, hi) }
-  return { first: index, lines: [index] }
-}
-
-function startResizeDrag(axis: Axis, index: number, event: MouseEvent) {
-  event.preventDefault()
-  const target = dragTarget(axis, index)
-  const startSize = axis === 'col' ? props.session.colWidth(props.sheet, target.first) : props.session.rowHeight(props.sheet, target.first)
-  resizeDrag.value = { axis, first: target.first, lines: target.lines, startSize, startClient: axis === 'col' ? event.clientX : event.clientY, to: startSize }
-  window.addEventListener('mousemove', onResizeMove)
-  window.addEventListener('mouseup', onResizeUp)
-}
-
-function onResizeMove(event: MouseEvent) {
-  const d = resizeDrag.value
-  if (!d) return
-  const client = d.axis === 'col' ? event.clientX : event.clientY
-  const limits = SIZE_LIMITS[d.axis]
-  d.to = Math.min(limits.hi, Math.max(limits.lo, d.startSize + (client - d.startClient)))
-}
-
-async function onResizeUp() {
-  window.removeEventListener('mousemove', onResizeMove)
-  window.removeEventListener('mouseup', onResizeUp)
-  const d = resizeDrag.value
-  if (!d) return
-  const changed = Math.round(d.to) !== Math.round(d.startSize)
-  const pairs = dragPairs.value
-  resizeDrag.value = null
-  if (changed) await props.session.resizeLines(props.sheet, d.axis, pairs)
-}
-onBeforeUnmount(() => {
-  window.removeEventListener('mousemove', onResizeMove)
-  window.removeEventListener('mouseup', onResizeUp)
-})
-
-/** The live "144 px · +50%" readout beside the dragged border (mockups 3/4). */
-const dragTag = computed(() => {
-  const d = resizeDrag.value
-  if (!d) return null
-  const text = `${Math.round(d.to)} px · ${formatPercent(percentChange(d.startSize, d.to))}`
-  if (d.axis === 'col') return { left: x(d.first) + colWidthAt(d.first), top: HH + 8, text }
-  return { left: HW + 8, top: y(d.first) + rowHeightAt(d.first), text }
-})
-/** The border being dragged, highlighted at its live position (on top of the ordinary grid line, which already
- * moved there too). */
-const activeBorder = computed(() => {
-  const d = resizeDrag.value
-  if (!d) return null
-  return d.axis === 'col' ? { axis: 'col' as const, pos: x(d.first) + colWidthAt(d.first) } : { axis: 'row' as const, pos: y(d.first) + rowHeightAt(d.first) }
-})
 
 /** Cursor feedback when hovering a resizable border, outside of an actual drag. */
 const hoverAxis = ref<Axis | null>(null)
 function onHeaderHover(event: MouseEvent) {
-  if (resizeDrag.value || dragging) return
+  if (resizeDrag.value || cellDrag.dragging()) return
   const p = stagePoint(event)
-  if (p && p.py < HH && p.px >= HW && colBorderNear(p.px) !== null) {
+  if (p && p.py < HH && p.px >= HW && borderNear('col', p.px) !== null) {
     hoverAxis.value = 'col'
-  } else if (p && p.px < HW && p.py >= HH && rowBorderNear(p.py) !== null) {
+  } else if (p && p.px < HW && p.py >= HH && borderNear('row', p.py) !== null) {
     hoverAxis.value = 'row'
   } else {
     hoverAxis.value = null
@@ -1038,8 +578,8 @@ function onHeaderContext(event: MouseEvent) {
   if (event.shiftKey && event.clientX !== 0) return // Shift + right button: the browser's own menu, as in TextEditor.vue
   // An object is above the cells: a right press on it is its own, and never reaches the cell menu (D1222).
   const hitObject = (event.target as HTMLElement).closest<HTMLElement>('[data-object]')
-  if (hitObject && viewport.value?.contains(hitObject)) return openObjectMenu(event, hitObject.dataset.object!)
-  if (selectedObject.value && byKey(event)) return openObjectMenu(event, selectedObject.value)
+  if (hitObject && viewport.value?.contains(hitObject)) return objectLayer.value?.openMenu(event, hitObject.dataset.object!, byKey(event))
+  if (selectedObject.value && byKey(event)) return objectLayer.value?.openMenu(event, selectedObject.value, true)
   const hit = cellAt(event)
   if (hit && !hit.rowHead && !hit.colHead) {
     // A cell (E6.21–E6.23, mock computes-random-alternatives-follow-menus): outcomes, follow, resample, the clipboard.
@@ -1065,91 +605,21 @@ function onHeaderContext(event: MouseEvent) {
 }
 
 // ------------------------------------------------------------------------------ keyboard
-const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
-
+/** The keys of the grid (`lib/grid-keys.ts`), after those of a selected object; while a cell is typed in, its field
+ * (`CellEditor.vue`) has them. */
 function onKey(event: KeyboardEvent) {
-  if (props.edit || containerEditing.value) return
+  if (props.edit) return
   if ((event.target as HTMLElement).closest('[role=dialog]')) return // a popover in the grid (Rotate by…) has its own keys: Enter there submits
-  if ((event.key === 'Enter' || event.key === 'F2') && selectedObject.value && props.session.sheetObject(selectedObject.value)?.kind === 'container') {
-    event.preventDefault()
-    return beginContainerEdit(props.session.sheetObject(selectedObject.value))
-  }
-  const mod = event.ctrlKey || event.metaKey
-  const arrow = ARROWS[event.key]
-  if (event.key === 'Escape' && interaction.cancel()) {
-    event.preventDefault() // what was being tried is dropped; the object is as it was
-    return
-  }
-  if (arrow && selected.value && !mod) {
-    // the object is what the keys move: one cell, five with Shift (the anchor is a cell)
-    event.preventDefault()
-    if (!readonlyHere()) {
-      const o = selected.value
-      const step = event.shiftKey ? 5 : 1
-      const row = Math.max(0, Math.min(VIEW_ROWS - 1, o.anchor.row + arrow[0] * step))
-      const col = Math.max(0, Math.min(VIEW_COLS - 1, o.anchor.col + arrow[1] * step))
-      if (row !== o.anchor.row || col !== o.anchor.col) void props.session.moveObject(o.id, row, col)
-    }
-    return
-  }
-  if (arrow) {
-    event.preventDefault()
-    emit('move', arrow[0], arrow[1], event.shiftKey, mod)
-  } else if (event.key === 'Tab') {
-    event.preventDefault()
-    emit('move', 0, event.shiftKey ? -1 : 1, false, false)
-  } else if (event.key === 'Enter') {
-    event.preventDefault()
-    if (event.shiftKey) emit('move', -1, 0, false, false)
-    else emit('beginEdit')
-  } else if (event.key === 'F2') {
-    event.preventDefault()
-    emit('beginEdit')
-  } else if (event.key === 'PageDown' || event.key === 'PageUp') {
-    event.preventDefault()
-    const rows = Math.max(1, Math.floor((size.value.h - HH) / H) - 1)
-    emit('move', event.key === 'PageDown' ? rows : -rows, 0, event.shiftKey, false)
-  } else if (event.key === 'Home') {
-    event.preventDefault()
-    emit('move', 0, -VIEW_COLS, event.shiftKey, false)
-  } else if (event.key === 'Escape' && selectedObject.value) {
-    event.preventDefault()
-    selectedObject.value = null
-  } else if (event.key === 'Delete' || event.key === 'Backspace') {
-    event.preventDefault()
-    if (selectedObject.value) void removeSelected()
-    else emit('clear')
-  } else if (mod && event.key.toLowerCase() === 'a') {
-    event.preventDefault()
-    emit('selectAll')
-  } else if (!mod && !event.altKey && event.key.length === 1) {
-    event.preventDefault()
-    emit('type', event.key)
-  }
-}
-
-function reportCaret(event: Event) {
-  const position = (event.target as HTMLInputElement).selectionStart
-  if (position !== null) emit('caret', position)
-}
-
-function onEditorInput(event: Event) {
-  emit('update:editText', (event.target as HTMLInputElement).value)
-  reportCaret(event)
-}
-
-function onEditorKey(event: KeyboardEvent) {
-  event.stopPropagation()
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    emit('commit', event.shiftKey ? 'up' : 'down')
-  } else if (event.key === 'Tab') {
-    event.preventDefault()
-    emit('commit', event.shiftKey ? 'left' : 'right')
-  } else if (event.key === 'Escape') {
-    event.preventDefault()
-    emit('cancel')
-  }
+  if (objectLayer.value?.onKey(event)) return // the selected object's keys come first
+  const pageRows = Math.max(1, Math.floor((size.value.h - HH) / H) - 1)
+  const action = gridKeyAction(event, pageRows)
+  if (!action) return
+  event.preventDefault()
+  if (action.kind === 'move') emit('move', action.rows, action.cols, action.extend, action.jump)
+  else if (action.kind === 'edit') emit('beginEdit')
+  else if (action.kind === 'clear') emit('clear')
+  else if (action.kind === 'selectAll') emit('selectAll')
+  else emit('type', action.text)
 }
 
 // ------------------------------------------------------------------------------ clipboard
@@ -1252,14 +722,14 @@ defineExpose({
   centre,
   focus: () => viewport.value?.focus(),
   selectObject: (id: string) => (selectedObject.value = id),
-  showObject,
-  openRotateBy,
-  quarter,
+  showObject: (id: string) => objectLayer.value?.showObject(id),
+  openRotateBy: (id?: string | null, at?: { x: number; y: number }) => objectLayer.value?.openRotateBy(id, at),
+  quarter: (direction: 1 | -1, id?: string | null) => objectLayer.value?.quarter(direction, id),
   /** Paste a picture that was cut or copied (false: there is none, the cells are pasted instead). */
-  paste: () => clip.paste(),
+  paste: async () => (await objectLayer.value?.paste()) ?? false,
   /** Edit Text: write in the object selected, where it holds words (a container). */
-  editText: () => beginContainerEdit(props.session.sheetObject(selectedObject.value)),
-  stepObject,
+  editText: () => objectLayer.value?.editText(),
+  stepObject: (step: 1 | -1) => objectLayer.value?.stepObject(step),
   openStyleMenu,
   /** What the Format menu ticks and disables itself by. */
   selectedObject: () => selectedObject.value,
@@ -1281,9 +751,6 @@ defineExpose({
     @scroll.passive="onScroll"
     @mousedown="onDown"
     @mousemove.passive="onHeaderHover"
-    @pointermove="onPointerMove"
-    @pointerup="onPointerUp"
-    @pointercancel="interaction.cancel()"
     @dblclick="onDouble"
     @contextmenu.capture="onHeaderContext"
     @keydown="onKey"
@@ -1383,46 +850,26 @@ defineExpose({
         <div class="active" :class="{ picking: edit && pointing }" :style="activeStyle" />
         <div v-for="r in referenced" :key="r.key" class="reference" :style="{ ...r.style, '--color': r.color }" />
 
-        <div
-          v-for="o in objects"
-          :key="o.id"
-          class="object"
-          :class="[{ selected: o.id === selectedObject }, replayClass(o.id)]"
-          :data-object="o.id"
-          :data-thing="o.id"
-          :style="objectStyle(o)"
-          :role="o.decorative ? 'presentation' : 'img'"
-          :aria-label="o.decorative ? undefined : nameOf(o)"
-          :aria-describedby="read(o).description ? `described-${o.id}` : undefined"
-          :aria-hidden="o.decorative ? 'true' : undefined"
-          @pointerdown="onObjectDown($event, o)"
-          @mousedown.stop
-          @dblclick.stop="beginContainerEdit(o)"
-        >
-          <span v-if="read(o).description" :id="`described-${o.id}`" class="sr-only">{{ read(o).description }}</span>
-          <template v-if="o.kind === 'container' && faceOf(o)">
-            <ContainerEditor
-              v-if="containerEditing === o.id"
-              :text="faceOf(o)!.definition.source"
-              :label="faceOf(o)!.label"
-              :turn="turnOf(o)"
-              @commit="commitContainer(o, $event)"
-              @cancel="cancelContainer"
-            />
-            <ContainerFace v-else :src="faceOf(o)!.src" :status="faceOf(o)!.status" :label="faceOf(o)!.label" />
-          </template>
-          <ChartView v-else-if="o.kind === 'chart' && o.ref" :session="session" :chart-id="o.ref" :width="o.w" :height="o.h" />
-          <img v-else-if="pictureSrc(o)" :src="pictureSrc(o)!" :alt="''" draggable="false" >
-        </div>
-
-        <!-- what colleagues have selected: their colour and name (D1223) -->
-        <OtherOnObject v-for="{ other, object } in others" :key="`${other.user}:${other.id}`" :other="other" :color="colorOf(state, other.user)" :style="otherStyle(object)" />
-
-        <!-- my selection: the handles, drawn once for the three apps (the outline is the object's own) -->
-        <!-- the handles are the object's: their mousedown, which follows the pointerdown, is no cell selection either -->
-        <div v-if="selected && selectedBox" class="mine" data-testid="object-frame" :style="mineStyle" @mousedown.stop>
-          <ObjectFrame :handles="handles" :turnable="turnable" :turn="selectedTurn" :turning="interaction.turningNow(selected.id)" :below="handleBelow" @handle="onHandleDown" @turn-down="onTurnDown" @turn-key="onTurnKey" />
-        </div>
+        <SheetObjectLayer
+          ref="objectLayer"
+          v-model:selected="selectedObject"
+          :session="session"
+          :sheet="sheet"
+          :sel="sel"
+          :editing="edit !== null"
+          :grid="grid"
+          :scroll="scroll"
+          :tint-of="replayClass"
+          :menu-of="menuOf"
+          :popovers="popovers"
+          @commit="emit('commit', 'down')"
+          @focus="viewport?.focus({ preventScroll: true })"
+          @reveal="(b) => revealBox(b.x, b.y, b.w, b.h)"
+          @describe="emit('describe')"
+          @style-menu="openStyleMenu"
+          @change-chart="(id) => emit('change-chart', id)"
+          @move-to-slide="(id) => emit('move-to-slide', id)"
+        />
 
         <div v-for="b in replayBoxes" :key="b.id" class="replay-box" :class="b.tint" :style="b.style" data-testid="replay-tint" />
         <div v-for="o in outlines" :key="o.id" class="outline" :class="{ locked: o.locked, ai: o.ai, 'tag-inside': o.tagInside }" :style="o.style">
@@ -1432,21 +879,15 @@ defineExpose({
         <div v-if="activeBorder" class="active-border" :class="activeBorder.axis" :style="activeBorder.axis === 'col' ? { left: `${activeBorder.pos}px` } : { top: `${activeBorder.pos}px` }" />
         <div v-if="dragTag" class="size-tag" :style="{ left: `${dragTag.left}px`, top: `${dragTag.top}px` }">{{ dragTag.text }}</div>
 
-        <input
+        <CellEditor
           v-if="editHere"
-          ref="editor"
-          data-editing
-          class="editor mono"
+          :text="edit!.text"
           :style="editorStyle"
-          :value="edit!.text"
-          spellcheck="false"
-          autocomplete="off"
-          :aria-label="t('editing cell')"
-          @input="onEditorInput"
-          @keyup="reportCaret"
-          @click="reportCaret"
-          @keydown="onEditorKey"
-        >
+          @typed="(text) => emit('update:editText', text)"
+          @caret="(position) => emit('caret', position)"
+          @commit="(to) => emit('commit', to)"
+          @cancel="emit('cancel')"
+        />
 
         <div class="colheads" role="row" aria-rowindex="1">
           <div v-for="h in colHeads" :key="h.c" class="colhead" :class="{ on: h.on }" role="columnheader" :aria-colindex="colIndexOf(h.c)" :style="{ left: `${h.left - HW}px`, width: `${h.width}px` }">{{ h.name }}</div>
@@ -1454,10 +895,8 @@ defineExpose({
         <div class="corner" aria-hidden="true" />
       </div>
     </div>
-    <!-- a grid holds rows only (ARIA): the announcement of a turn lives outside it -->
-    <Teleport to="body"><p class="sr" role="status" aria-live="polite">{{ turnSaid }}</p></Teleport>
-    <RotatePopover v-if="rotating && rotatePreview" :x="rotating.x" :y="rotating.y" :rotation="rotatePreview.from" @preview="interaction.previewRotateBy" @done="doneRotateBy" @cancel="cancelRotateBy" />
-    <ContextMenu v-if="objectMenu" :x="objectMenu.x" :y="objectMenu.y" :items="objectItems" :label="t('Object menu')" @close="objectMenu = null" />
+    <!-- the object layer's popovers (Rotate By…, the object menu) -->
+    <div ref="popovers" class="popovers" />
     <StyleMenu v-if="styleMenu" :host="styleMenu.cells && cellHost ? cellHost : styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="styleMenu = null" @styles="((styleMenu = null), emit('styles'))" />
   </div>
 </template>
@@ -1756,35 +1195,8 @@ defineExpose({
   background: color-mix(in srgb, var(--color) 8%, transparent);
   pointer-events: none;
 }
-.mine {
-  position: absolute;
-  pointer-events: none;
-  z-index: 3;
-}
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-.object {
-  position: absolute;
-  overflow: hidden;
-  cursor: grab;
-  touch-action: none;
-  outline: 2px solid transparent;
-}
-.object.selected {
-  outline-color: var(--app);
-}
-.object img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  user-select: none;
+.popovers {
+  display: contents;
 }
 .outline {
   position: absolute;
@@ -1842,16 +1254,6 @@ defineExpose({
   white-space: nowrap;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
-}
-.editor {
-  position: absolute;
-  z-index: 3;
-  border: 2px solid var(--app);
-  background: var(--surface);
-  padding: 0 6px;
-  font-size: 13px;
-  outline: none;
-  user-select: text;
 }
 .gridrow {
   height: 0; /* a row is only a name for its cells for a screen reader: they are placed by the stage, not by it */

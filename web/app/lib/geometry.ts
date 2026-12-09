@@ -151,6 +151,9 @@ export function insertFrame(kind: FramedKind, aspect: number | null, index: numb
   }
 }
 
+/** The style that draws a frame turned `degrees` clockwise about its centre; an upright frame gets none. */
+export const turnCss = (degrees: number): { transform?: string } => (degrees ? { transform: `rotate(${degrees}deg)` } : {})
+
 /** Where a popover `width` pixels wide goes beside a selected object's on-screen `rect`: to its right, top-aligned,
  *  or to its left when the right would leave the window — so that the object it styles stays in view. */
 export function besideRect(rect: { left: number; top: number; right: number }, width: number, viewport: number, gap = 12): Point {

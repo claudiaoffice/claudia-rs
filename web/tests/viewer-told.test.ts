@@ -76,15 +76,15 @@ describe('the menu bar', () => {
 })
 
 describe('the dialogs and the objects of the three apps', () => {
-  it.each(['TextWorkspace', 'Workspace', 'SlideWorkspace'])('%s: All Styles… and Palette… say it when a viewer opens them', (name) => {
+  it.each(['TextWorkspace', 'SheetWorkspace', 'SlideWorkspace'])('%s: All Styles… and Palette… say it when a viewer opens them', (name) => {
     expect(read(name)).toMatch(/if \(\(open === 'styles' \|\| open === 'colours'\) && readonly\.value\) session\.tellLookOnly\(\)/)
   })
 
-  it.each(['SlideCanvas', 'TextObjectLayer', 'SheetGrid'])('%s: a viewer\'s drag on an object is told (the interaction tells once it is a drag)', (name) => {
+  it.each(['SlideCanvas', 'TextObjectLayer', 'SheetObjectLayer'])('%s: a viewer\'s drag on an object is told (the interaction tells once it is a drag)', (name) => {
     expect(read(name)).toMatch(/tellLookOnly: \(\) => (props\.)?session\.tellLookOnly\(\)/)
   })
 
-  it.each(['TextObjectLayer', 'SheetGrid'])('%s: a viewer\'s press on an object begins the gesture, so that a drag is heard', (name) => {
+  it.each(['TextObjectLayer', 'SheetObjectLayer'])('%s: a viewer\'s press on an object begins the gesture, so that a drag is heard', (name) => {
     const source = read(name)
     expect(source).not.toMatch(/readonly\.value \|\| editing\.value === id\) return/)
     expect(source).not.toMatch(/if \(readonlyHere\(\) \|\| containerEditing\.value === o\.id\) return/)

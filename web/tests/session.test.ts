@@ -975,7 +975,7 @@ describe('the Manage menu (leaving, handing over ownership, deleting, exporting)
     ]
     const session = new Session(() => link)
     await session.open()
-    expect(await session.roster()).toEqual([
+    expect(await session.account.roster()).toEqual([
       { user: 'ann', role: 'owner' },
       { user: 'ben', role: 'editor' },
     ])
@@ -987,7 +987,7 @@ describe('the Manage menu (leaving, handing over ownership, deleting, exporting)
     link.handlers.leave = () => ({ left: true })
     const session = new Session(() => link)
     await session.open()
-    expect(await session.leave('Correct-Horse-9')).toBe(true)
+    expect(await session.account.leave('Correct-Horse-9')).toBe(true)
     expect(session.state.status).toBe('open')
   })
 
@@ -999,7 +999,7 @@ describe('the Manage menu (leaving, handing over ownership, deleting, exporting)
     }
     const session = new Session(() => link)
     await session.open()
-    expect(await session.leave('wrong')).toBe(false)
+    expect(await session.account.leave('wrong')).toBe(false)
     expect(session.state.notice?.text).toBe('that is not your current password')
   })
 
@@ -1016,9 +1016,9 @@ describe('the Manage menu (leaving, handing over ownership, deleting, exporting)
     }
     const session = new Session(() => link)
     await session.open()
-    expect(await session.changePassword('Correct-Horse-9', 'Blue-Kettle-77')).toBe(true)
+    expect(await session.account.changePassword('Correct-Horse-9', 'Blue-Kettle-77')).toBe(true)
     expect(asked[0]).toEqual({ old_password: 'Correct-Horse-9', new_password: 'Blue-Kettle-77' })
-    expect(await session.changePassword('wrong', 'Blue-Kettle-77')).toBe('that is not your current password')
+    expect(await session.account.changePassword('wrong', 'Blue-Kettle-77')).toBe('that is not your current password')
     expect(session.state.notice).toBeNull() // the dialog says it, not a toast behind it
   })
 
@@ -1028,7 +1028,7 @@ describe('the Manage menu (leaving, handing over ownership, deleting, exporting)
     link.handlers.propose_owner = (p) => ({ proposed: p.name })
     const session = new Session(() => link)
     await session.open()
-    expect(await session.proposeOwner('ben', 'Correct-Horse-9')).toBe(true)
+    expect(await session.account.proposeOwner('ben', 'Correct-Horse-9')).toBe(true)
     expect(link.calls.at(-1)).toMatchObject({ method: 'propose_owner', params: { name: 'ben', password: 'Correct-Horse-9' } })
   })
 
@@ -1041,7 +1041,7 @@ describe('the Manage menu (leaving, handing over ownership, deleting, exporting)
     const links = [first, second]
     const session = new Session(() => links.shift()!)
     await session.open()
-    expect(await session.acceptOwner('Battery-Staple-7')).toBe(true)
+    expect(await session.account.acceptOwner('Battery-Staple-7')).toBe(true)
     expect(session.state.status).toBe('open')
     expect(second.count('sheets')).toBe(1)
   })
@@ -1318,9 +1318,9 @@ describe('the Manage menu (leaving, handing over ownership, deleting, exporting)
     const { session, link } = await opened()
     link.handlers.change_role = (p: any) => ({ user: p.name, role: p.role, renewed: true })
     link.handlers.remove_person = (p: any) => ({ user: p.name })
-    expect(await session.changeRole('ben', 'viewer')).toEqual({ user: 'ben', role: 'viewer', renewed: true })
+    expect(await session.account.changeRole('ben', 'viewer')).toEqual({ user: 'ben', role: 'viewer', renewed: true })
     expect(link.last('change_role')).toEqual({ name: 'ben', role: 'viewer' })
-    expect(await session.removePerson('ben')).toBe(true)
+    expect(await session.account.removePerson('ben')).toBe(true)
     expect(link.last('remove_person')).toEqual({ name: 'ben' })
   })
 
