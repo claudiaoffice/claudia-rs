@@ -5,30 +5,12 @@ import { lookOnly } from '~/lib/replay'
 // A workbook: the formula bar, the grid (or a slide), the sheet tabs, inside the document window every app shares
 // (DocumentFrame).
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { cellLabel, inputOf, rangeLabel, parseCell, show, VIEW_COLS, VIEW_ROWS } from '~/lib/cells'
-import {
-  applyCompletion,
-  blockerOf,
-  completionsAt,
-  didYouMean,
-  guessHeader,
-  nameAt,
-  nameBoxAction,
-  replaceWord,
-  visibleNames,
-  withPurpose,
-  type Completion,
-  type NameBoxAction,
-  type NameDraft,
-  type NameInfo,
-  type NameRegion,
-  type Purpose,
-} from '~/lib/names'
-import { queryOfFormula } from '~/lib/sql'
-import { pivotAt, roleAt, roleLabel, valueIndexFor } from '~/lib/pivots'
+import { inputOf, rangeLabel, parseCell, VIEW_COLS, VIEW_ROWS } from '~/lib/cells'
+import { nameAt, nameBoxAction, visibleNames, type NameInfo } from '~/lib/names'
+import { roleAt, roleLabel } from '~/lib/pivots'
 import { pointTo, refOf, sheetPrefix, slotAt } from '~/lib/pointing'
 import { bounds, jump, move, single, summarize, type Sel } from '~/lib/selection'
-import type { ChartShownAs, Session } from '~/lib/session'
+import type { Session } from '~/lib/session'
 import { NEW_OBJECT_CAP, pictureSize, type PictureImport } from '~/lib/images'
 import { insertFrame } from '~/lib/geometry'
 import type { Thing } from '~/lib/fits/facts'
@@ -37,7 +19,6 @@ import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
 import { notYet, documentWindowHandlers } from '~/lib/menus/window-handlers'
 import { canTurn } from '~/lib/turning'
-import { currentFunctionAt } from '~/lib/formula-help'
 import { useI18n } from '~/lib/i18n'
 import { objectStyleHost } from '~/lib/object-style-host'
 import { cellStyleHost } from '~/lib/cell-style-host'
@@ -54,6 +35,12 @@ import { marksFor, NO_MARKS, sheetSearchHost } from '~/lib/sheet-search-host'
 import { marksFor as slideMarksFor } from '~/lib/slide-search-host'
 import { coversWindow, tabMarks, windowAround, type Reach, type Window } from '~/lib/follow'
 import { useTheme } from '~/lib/theme'
+import type { EditState, SheetContext } from '~/lib/sheet-context'
+import { useFormulaCompletion, useFormulaHelp } from '~/lib/formula-bar'
+import { useNameDefining } from '~/lib/name-defining'
+import { useQueryNotes } from '~/lib/query-notes'
+import { useSheetPivots } from '~/lib/sheet-pivots'
+import { useSheetCharts, type ChartPanelApi } from '~/lib/sheet-charts'
 import { resetPalette } from '~/lib/palette-reset'
 import { usePrint } from '~/lib/print/use-print'
 import { sheetSource } from '~/lib/print/source'
@@ -61,7 +48,6 @@ import type { Axis } from '~/lib/line-sizes'
 import DocumentFrame from './DocumentFrame.vue'
 import PrintPreview from './PrintPreview.vue'
 import SearchPanel from './SearchPanel.vue'
-import type { EditState } from './SheetGrid.vue'
 
 const props = defineProps<{ session: Session }>()
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
@@ -235,237 +221,39 @@ async function selectName(name: NameInfo) {
   sel.value = { row: g.row0, col: g.col0, row2: g.row1, col2: g.col1 }
 }
 
-// ------------------------------------------------------------------------------ completing names and columns (E6.5, mock 5)
-// While a formula is typed, the names (and, after `Table[`, the columns) that fit what is typed are listed under the
-// formula bar. Tab takes the marked one, the arrows move the mark, Esc closes the list; Enter still ends the edit, so a
-// formula can always be finished without the list in the way.
-const completion = computed(() => (edit.value ? completionsAt(edit.value.text, edit.value.caret, sheetNames.value, edit.value.sheet) : null))
-const choice = ref(0)
-const closed = ref(false) // Esc closed the list for what is typed so far
-watch(completion, (now, before) => {
-  choice.value = 0
-  if (!now || now.from !== before?.from) closed.value = false
-})
-const completing = computed(() => (completion.value && !closed.value ? completion.value : null))
-
-function takeCompletion(item?: Completion) {
-  const found = completion.value
-  const e = edit.value
-  const picked = item ?? found?.items[choice.value]
-  if (!found || !e || !picked) return
-  const next = applyCompletion(e.text, e.caret, found, picked)
-  e.text = next.text
-  e.caret = next.caret
+// ------------------------------------------------------------------------------ the formula bar: completing names and columns (E6.5, mock 5), and the function's help (E13.5)
+const sheet: SheetContext = { t, session, sel, edit, readonly: () => readonly.value, grid: () => grid.value }
+const { completing, choice, take: takeCompletion } = useFormulaCompletion(edit, () => sheetNames.value, (caret) => {
   pointed.value = false
-  void nextTick(() => putCaret(next.caret))
-}
-function onCompletionKey(event: KeyboardEvent) {
-  const open = completing.value
-  if (!open) return
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    choice.value = (choice.value + (event.key === 'ArrowDown' ? 1 : open.items.length - 1)) % open.items.length
-  } else if (event.key === 'Tab' && !event.shiftKey) {
-    takeCompletion()
-  } else if (event.key === 'Escape') {
-    closed.value = true
-  } else {
-    return
-  }
-  event.preventDefault()
-  event.stopPropagation()
-}
-watch(completing, (now) => {
-  if (now) window.addEventListener('keydown', onCompletionKey, true)
-  else window.removeEventListener('keydown', onCompletionKey, true)
+  void nextTick(() => putCaret(caret))
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onCompletionKey, true))
+const { help: formulaHelp, example: formulaExample } = useFormulaHelp(edit, session)
 
 // ------------------------------------------------------------------------------ names, tables and queries (E6.5)
-const defining = ref<{ x: number; y: number; name: string; existing: NameInfo | null; region: NameRegion; refersTo: string; headerGuess: boolean } | null>(null)
-const tableMenu = ref<{ table: NameInfo; offset: number; x: number; y: number } | null>(null)
-const sqlEditor = ref<{ row: number; col: number; x: number; y: number; query: string; resultName: string } | null>(null)
-const note = ref<{ x: number; y: number; row: number; col: number; kind: 'spill' | 'blocked' | 'sql'; from: string; detail: string } | null>(null)
-
+const { defining, tableMenu, scopeName, open: openDefine, define, openTableMenu, pickPurpose } = useNameDefining(sheet, () =>
+  document.querySelector<HTMLInputElement>('input[aria-label="cell"]')?.getBoundingClientRect(),
+)
+const { sqlEditor, note, view: noteView, openSql, noteFor, selectBlocker: noteSelectBlocker, useWord: noteUseWord, copyValues: noteCopyValues } = useQueryNotes(sheet, (text) =>
+  navigator.clipboard.writeText(text),
+)
 const sheetName = (id: string) => state.sheets.find((s) => s.id === id)?.name ?? ''
-const scopeName = (scope: string | null) => (scope === null ? t('Workbook') : sheetName(scope) || t('Sheet'))
-
-function openDefine(action: Extract<NameBoxAction, { kind: 'define' | 'redefine' }>) {
-  if (readonly.value) return session.tellLookOnly()
-  const box = document.querySelector<HTMLInputElement>('input[aria-label="cell"]')?.getBoundingClientRect()
-  const region: NameRegion = { sheet: state.activeSheet, row0: b.value.r0, col0: b.value.c0, row1: b.value.r1, col1: b.value.c1 }
-  const rows = Math.min(2, b.value.r1 - b.value.r0 + 1)
-  const kinds: (string | null)[][] = []
-  const texts: string[][] = []
-  for (let r = 0; r < rows; r++) {
-    kinds.push([])
-    texts.push([])
-    for (let c = b.value.c0; c <= b.value.c1; c++) {
-      const one = session.cell(state.activeSheet, b.value.r0 + r, c)
-      kinds[r]!.push(one?.t ?? null)
-      texts[r]!.push(one === null ? '' : String(one.v))
-    }
-  }
-  defining.value = {
-    x: box?.left ?? 12,
-    y: (box?.bottom ?? 80) + 6,
-    name: action.kind === 'define' ? action.name : action.name.name,
-    existing: action.kind === 'redefine' ? action.name : null,
-    region,
-    refersTo: `${sheetName(state.activeSheet)}!${rangeLabel(region.row0, region.col0, region.row1, region.col1)}`,
-    headerGuess: guessHeader(kinds, texts),
-  }
-}
-
-async function define(draft: NameDraft) {
-  if (await session.defineName(draft)) {
-    defining.value = null
-    grid.value?.focus()
-  }
-}
-
-function openTableMenu(table: NameInfo, offset: number, x: number, y: number) {
-  tableMenu.value = { table, offset, x, y }
-}
-async function pickPurpose(offset: number | null, purpose: Purpose) {
-  const open = tableMenu.value
-  tableMenu.value = null
-  if (open) await session.defineName(withPurpose(open.table, offset, purpose))
-}
 
 // ------------------------------------------------------------------------------ pivot tables (E6.30, D624)
-// A pivot table is a name with a place (`state.pivots`); the entries of Tools that work on one are off while the cursor
-// is not in one. The field panel floats like Search & replace; the dialogs are made on demand.
-const pivotHere = computed(() => (!sheetShown.value ? null : pivotAt(state.pivots, state.activeSheet, sel.value.row, sel.value.col)))
-const pivotPanelName = ref<string | null>(null)
-const panelPivot = computed(() => state.pivots.find((p) => p.name === pivotPanelName.value) ?? null)
-const pivotValue = ref<{ name: string; index: number } | null>(null)
-const pivotSqlName = ref<string | null>(null)
-const pivotDeleteName = ref<string | null>(null)
-const pivotMembersOf = ref<{ name: string; field: string } | null>(null)
-watch(panelPivot, (now) => {
-  if (now === null) pivotPanelName.value = null // deleted, here or by somebody else
-})
-
-function openPivotNew() {
-  if (readonly.value) return session.tellLookOnly()
-  dialog.value = 'pivot-new'
-}
-async function pivotCreated(name: string, sheet: string) {
-  if (sheet !== state.activeSheet || !sheetShown.value) await pickTab(sheet, 'sheet')
-  pivotPanelName.value = name
-}
-/** Pivot Fields: shows the panel for the pivot the cursor is in, or hides it. */
-function togglePivotFields() {
-  if (panelPivot.value) {
-    pivotPanelName.value = null
-    return grid.value?.focus()
-  }
-  if (!pivotHere.value) return session.notice(t('Put the cursor in a pivot table first.'), 'warning')
-  pivotPanelName.value = pivotHere.value.name
-}
-function openPivotValue(index?: number) {
-  const pivot = pivotHere.value ?? panelPivot.value
-  if (!pivot || readonly.value) return
-  let at = index
-  if (at === undefined) {
-    const g = pivot.region
-    const texts: string[] = []
-    if (g && pivotHere.value) for (let r = 0; r < pivot.header_rows; r++) texts.push(String(session.cell(state.activeSheet, g.row0 + r, sel.value.col)?.v ?? ''))
-    at = valueIndexFor(pivot, texts) ?? undefined
-  }
-  if (at === undefined) return session.notice(t('This pivot table has no value field yet. Put a field into Values.'), 'warning')
-  pivotValue.value = { name: pivot.name, index: at }
-}
-function openPivotSql() {
-  const pivot = pivotHere.value ?? panelPivot.value
-  if (pivot) pivotSqlName.value = pivot.name
-}
-function openPivotDelete() {
-  const pivot = pivotHere.value
-  if (pivot && !readonly.value) pivotDeleteName.value = pivot.name
-}
-
-/** The cell the SQL editor writes to: the active cell, or the cell of the query that fills it when it is a part of a
- * result — with what is already in it. */
-function openSql(at?: { row: number; col: number }) {
-  if (readonly.value) return session.tellLookOnly()
-  let row = at?.row ?? sel.value.row
-  let col = at?.col ?? sel.value.col
-  const here = session.cell(state.activeSheet, row, col)
-  if (here?.spill && here.from) [row, col] = here.from
-  const content = session.cell(state.activeSheet, row, col)
-  const place = grid.value?.anchorPoint(row, col)
-  const owned = state.names.find((n) => n.anchor?.sheet === state.activeSheet && n.anchor.row === row && n.anchor.col === col)
-  note.value = null
-  sqlEditor.value = {
-    row,
-    col,
-    x: place?.x ?? 120,
-    y: place?.y ?? 140,
-    query: queryOfFormula(content?.f) ?? '',
-    resultName: owned?.name ?? '',
-  }
-}
-
-/** What to say about the active cell when it is a part of a query result or a query's failure (mock 5). */
-function noteFor(row: number, col: number) {
-  const content = session.cell(state.activeSheet, row, col)
-  note.value = null
-  if (!content || edit.value) return
-  const place = grid.value?.anchorPoint(row, col)
-  if (!place) return
-  const kind = content.spill ? 'spill' : content.t === 'error' && content.v === '#SPILL!' ? 'blocked' : content.t === 'error' && content.v === '#SQL!' ? 'sql' : null
-  if (kind === null) return
-  const from = content.from ? cellLabel(content.from[0], content.from[1]) : cellLabel(row, col)
-  note.value = { ...place, row, col, kind, from, detail: content.d ?? '' }
-}
-watch([() => sel.value.row, () => sel.value.col, () => state.activeSheet], ([row, col]) => noteFor(row, col))
-const noteView = computed(() => {
-  const n = note.value
-  if (!n) return null
-  if (n.kind === 'spill') return { kind: 'spill' as const, from: n.from }
-  if (n.kind === 'blocked') {
-    const blocker = blockerOf(n.detail, parseCell)
-    return { kind: 'blocked' as const, detail: n.detail, blocker: blocker ? cellLabel(blocker[0], blocker[1]) : null }
-  }
-  return { kind: 'sql' as const, detail: n.detail, mend: didYouMean(n.detail, state.names) }
-})
-function noteSelectBlocker() {
-  const found = blockerOf(note.value?.detail ?? '', parseCell)
-  note.value = null
-  if (found) sel.value = single(found[0], found[1])
-  grid.value?.focus()
-}
-async function noteUseWord() {
-  const n = note.value
-  const mend = noteView.value?.kind === 'sql' ? noteView.value.mend : null
-  const query = n ? queryOfFormula(session.cell(state.activeSheet, n.row, n.col)?.f) : null
-  note.value = null
-  if (!n || !mend || query === null) return
-  const owned = state.names.find((x) => x.anchor?.sheet === state.activeSheet && x.anchor.row === n.row && x.anchor.col === n.col)
-  await session.defineSql(state.activeSheet, n.row, n.col, replaceWord(query, mend.wrong, mend.right), owned?.name ?? null)
-}
-/** Copy the whole result a spilled cell belongs to as tab-separated values (what a paste elsewhere takes). */
-async function noteCopyValues() {
-  const n = note.value
-  note.value = null
-  const owner = n ? session.cell(state.activeSheet, n.row, n.col)?.from : undefined
-  const name = owner ? state.names.find((x) => x.anchor?.row === owner[0] && x.anchor.col === owner[1] && x.anchor.sheet === state.activeSheet) : undefined
-  const g = name?.region
-  if (!g) return session.notice(t('This result has no name to take its cells from: select them and copy (Ctrl+C).'), 'info')
-  const rows: string[] = []
-  for (let r = g.row0; r <= Math.min(g.row1, g.row0 + 10_000); r++) {
-    const line: string[] = []
-    for (let c = g.col0; c <= g.col1; c++) line.push(show(session.cell(g.sheet, r, c)))
-    rows.push(line.join('\t'))
-  }
-  try {
-    await navigator.clipboard.writeText(rows.join('\n'))
-    session.notice(t('Copied the result as values.'), 'info')
-  } catch {
-    session.notice(t('The browser did not allow copying.'), 'warning')
-  }
-}
+const {
+  here: pivotHere,
+  panelName: pivotPanelName,
+  panel: panelPivot,
+  value: pivotValue,
+  sqlOf: pivotSqlName,
+  deleting: pivotDeleteName,
+  membersOf: pivotMembersOf,
+  openNew: openPivotNew,
+  created: pivotCreated,
+  toggleFields: togglePivotFields,
+  openValue: openPivotValue,
+  openSql: openPivotSql,
+  openDelete: openPivotDelete,
+} = useSheetPivots({ ...sheet, sheetShown: () => sheetShown.value, openNew: () => (dialog.value = 'pivot-new'), showSheet: (id) => pickTab(id, 'sheet') })
 
 // ------------------------------------------------------------------------------ editing
 async function beginEdit(initial?: string) {
@@ -509,25 +297,6 @@ function updateText(text: string) {
 function moveCaret(position: number) {
   if (edit.value) edit.value.caret = position
 }
-
-// ------------------------------------------------------------------------------ in-context function help (E13.5)
-// While a formula is typed, the formula bar shows the signature and a short example of the function the caret is
-// inside of — the one piece of "help in context" this iteration builds; "Help on this" and hovering a menu item
-// wait for the action manifest itself (E5.1), which is not built yet.
-const currentFunctionName = computed(() => (edit.value ? currentFunctionAt(edit.value.text, edit.value.caret) : null))
-const formulaHelp = ref<{ signature: string; help: string } | null>(null)
-watch(currentFunctionName, async (name) => {
-  if (!name) {
-    formulaHelp.value = null
-    return
-  }
-  const found = await session.functionHelp(name)
-  if (currentFunctionName.value !== name) return // the caret moved again before the server answered
-  formulaHelp.value = found === false ? null : found
-})
-/** The help text's first worked example (after the blank line that separates it from the description), if there
- * is one — core functions (`IF`, `XLOOKUP`, ...) have no `Example`s to draw one from, only the description. */
-const formulaExample = computed(() => formulaHelp.value?.help.split('\n\n')[1]?.split('\n')[0] ?? '')
 
 async function clearSelection() {
   if (readonly.value) return session.tellLookOnly()
@@ -954,69 +723,25 @@ function imageInserted(id: string) {
 }
 
 // ------------------------------------------------------------------------------ charts (E6.6)
-const CHART_HEIGHT = 300 // pixels; a chart has no aspect of its own to keep, so this default is just a size
-const CHART_WIDTH = 480
-
-/** Anchor a new chart's floating object at the current selection's top-left cell — same corner as the data it
- * charts, same precedent as `anchorForImage`; moving it off the data afterwards is a drag away. */
-function anchorForChart() {
-  return { row: b.value.r0, col: b.value.c0, w: CHART_WIDTH, h: CHART_HEIGHT }
-}
-
-// Insert ▸ Chart… opens a panel beside the sheet (D1865); another panel closes it unless the person changed something.
-const chartOpen = ref(false)
-const chartPanel = ref<{ isChanged: () => boolean; focus: () => void; stay: () => void } | null>(null)
-/** The chart the panel changes (D1876), `null` for a new one. There is one panel: it stays with what somebody changed. */
-const chartChanged = ref<{ object: string; chart: string } | null>(null)
-function openChartPanel() {
-  showChartPanel(null)
-}
-/** "Chart…" of a chart: the panel, filled in. */
-function changeChart(object: string) {
-  const chart = state.objects[object]?.ref
-  if (chart) showChartPanel({ object, chart })
-}
-function showChartPanel(change: { object: string; chart: string } | null) {
-  if (chartOpen.value && chartChanged.value?.object === change?.object) return chartPanel.value?.focus()
-  if (chartOpen.value && chartPanel.value?.isChanged()) return chartPanel.value.stay()
-  chartChanged.value = change
-  chartOpen.value = true
-}
-function closeChartPanel() {
-  chartOpen.value = false
-  if (state.activeSlide) return canvas.value?.focus()
-  grid.value?.focus()
-}
-
-/** Insert ▸ Chart… made a chart (E6.31, D1475): a new slide is shown with nothing selected on it, a chart on the slide
- * shown or on the sheet is selected. */
-async function chartInserted(made: { object: string; slide: string | null }, showAs: ChartShownAs) {
-  chartOpen.value = false
-  if (showAs === 'slide' && made.slide) return pickTab(made.slide, 'slide')
-  if (showAs === 'on_slide') {
-    await session.select(made.object)
-    return canvas.value?.focus()
-  }
-  grid.value?.selectObject(made.object)
-  grid.value?.focus()
-}
-
-/** The object menu's "Move to Slide" (E6.31, D1475): the chart goes onto a new slide, which is shown. */
-async function moveToSlide(object: string) {
-  const slide = await session.moveToSlide(object)
-  if (slide) await pickTab(slide, 'slide')
-}
-
-/** The object menu's "Move to Sheet" (UX-119, D1869): the sheet is shown with the chart selected and in view. */
-async function moveToSheet(object: string) {
-  const sheet = await session.moveToSheet(object)
-  if (!sheet) return
-  await session.select(null) // (it is let go of as an object of the slide, which may be gone already)
-  await pickTab(sheet, 'sheet')
-  await nextTick() // (the grid takes the place of the slide)
-  grid.value?.showObject(object)
-  grid.value?.focus()
-}
+const chartPanel = ref<ChartPanelApi | null>(null)
+const {
+  open: chartOpen,
+  changed: chartChanged,
+  anchor: anchorForChart,
+  openNew: openChartPanel,
+  change: changeChart,
+  close: closeChartPanel,
+  inserted: chartInserted,
+  moveToSlide,
+  moveToSheet,
+} = useSheetCharts({
+  ...sheet,
+  panel: () => chartPanel.value,
+  refocus: () => (state.activeSlide ? canvas.value?.focus() : grid.value?.focus()),
+  focusSlide: () => canvas.value?.focus(),
+  showTab: pickTab,
+  drawn: nextTick,
+})
 
 // ------------------------------------------------------------------------------ menus (D1644)
 // The menus and context menus are the definition's (`menus.generated.ts`); what is true now says what fits (`fits/`),

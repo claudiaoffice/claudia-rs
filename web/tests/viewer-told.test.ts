@@ -76,7 +76,7 @@ describe('the menu bar', () => {
 })
 
 describe('the dialogs and the objects of the three apps', () => {
-  it.each(['TextWorkspace', 'Workspace', 'SlideWorkspace'])('%s: All Styles… and Palette… say it when a viewer opens them', (name) => {
+  it.each(['TextWorkspace', 'SheetWorkspace', 'SlideWorkspace'])('%s: All Styles… and Palette… say it when a viewer opens them', (name) => {
     expect(read(name)).toMatch(/if \(\(open === 'styles' \|\| open === 'colours'\) && readonly\.value\) session\.tellLookOnly\(\)/)
   })
 

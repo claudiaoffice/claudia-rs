@@ -51,6 +51,6 @@ watchEffect(() => {
   <AdminApp v-if="isAdmin" />
   <TextWorkspace v-else-if="session && isText(session)" :session="session as TextSession" @leave="leave" />
   <SlideWorkspace v-else-if="session && isSlides(session)" :session="session as SlideSession" @leave="leave" />
-  <Workspace v-else-if="session" :session="session as Session" @leave="leave" />
+  <SheetWorkspace v-else-if="session" :session="session as Session" @leave="leave" />
   <OpenDialog v-else :start-fresh="startFresh" @opened="(s: AnySession) => (session = s)" />
 </template>

@@ -133,7 +133,7 @@ const LITERALS_ALLOWED: Record<string, number> = {
   'TextEditor.vue': 2,
   'TextObjectLayer.vue': 6,
   'ToggleSwitch.vue': 2,
-  'Workspace.vue': 5,
+  'SheetWorkspace.vue': 5,
 }
 
 const COLOUR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/gi
