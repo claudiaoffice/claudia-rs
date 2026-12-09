@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { cellAnchor, parseCellAnchor } from '~/lib/view-anchor'
 import { usePointed } from '~/lib/pointed'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { cellLabel, columnName, inputOf, showFormatted, VIEW_COLS, VIEW_ROWS } from '~/lib/cells'
 import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook } from '~/lib/cell-styles'
 import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf } from '~/lib/grid-a11y'
@@ -10,6 +10,7 @@ import SheetObjectLayer from './SheetObjectLayer.vue'
 import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, scrollToShowFromStart, useGridGeometry, type ViewBox } from '~/lib/grid-geometry'
 import { useCellSelectionDrag, type CellHit } from '~/lib/cell-selection'
 import { useLineResize } from '~/lib/line-resize'
+import { gridKeyAction } from '~/lib/grid-keys'
 import type { ContextMenuOf } from '~/lib/menus/assemble'
 import {
   DEFAULT_COL_WIDTH,
@@ -99,7 +100,6 @@ const HH = COL_HEADER_HEIGHT
 
 const viewport = ref<HTMLElement | null>(null)
 usePointed(props.session.state, viewport, (id) => `[data-object="${CSS.escape(id)}"]`)
-const editor = ref<HTMLInputElement | null>(null)
 const scroll = ref({ left: 0, top: 0 })
 const size = ref({ w: 800, h: 600 })
 let observer: ResizeObserver | null = null
@@ -506,19 +506,6 @@ watch(
   },
 )
 
-watch(
-  editHere,
-  async (editing) => {
-    if (!editing) return
-    await nextTick()
-    const input = editor.value
-    if (input) {
-      input.focus()
-      input.setSelectionRange(input.value.length, input.value.length)
-    }
-  },
-)
-
 // ------------------------------------------------------------------------------ mouse
 function stagePoint(event: MouseEvent): { px: number; py: number } | null {
   if (!(event.target as HTMLElement).closest('.stage')) return null
@@ -623,68 +610,21 @@ function onHeaderContext(event: MouseEvent) {
 }
 
 // ------------------------------------------------------------------------------ keyboard
-const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
-
+/** The keys of the grid (`lib/grid-keys.ts`), after those of a selected object; while a cell is typed in, its field
+ * (`CellEditor.vue`) has them. */
 function onKey(event: KeyboardEvent) {
   if (props.edit) return
   if ((event.target as HTMLElement).closest('[role=dialog]')) return // a popover in the grid (Rotate by…) has its own keys: Enter there submits
   if (objectLayer.value?.onKey(event)) return // the selected object's keys come first
-  const mod = event.ctrlKey || event.metaKey
-  const arrow = ARROWS[event.key]
-  if (arrow) {
-    event.preventDefault()
-    emit('move', arrow[0], arrow[1], event.shiftKey, mod)
-  } else if (event.key === 'Tab') {
-    event.preventDefault()
-    emit('move', 0, event.shiftKey ? -1 : 1, false, false)
-  } else if (event.key === 'Enter') {
-    event.preventDefault()
-    if (event.shiftKey) emit('move', -1, 0, false, false)
-    else emit('beginEdit')
-  } else if (event.key === 'F2') {
-    event.preventDefault()
-    emit('beginEdit')
-  } else if (event.key === 'PageDown' || event.key === 'PageUp') {
-    event.preventDefault()
-    const rows = Math.max(1, Math.floor((size.value.h - HH) / H) - 1)
-    emit('move', event.key === 'PageDown' ? rows : -rows, 0, event.shiftKey, false)
-  } else if (event.key === 'Home') {
-    event.preventDefault()
-    emit('move', 0, -VIEW_COLS, event.shiftKey, false)
-  } else if (event.key === 'Delete' || event.key === 'Backspace') {
-    event.preventDefault()
-    emit('clear')
-  } else if (mod && event.key.toLowerCase() === 'a') {
-    event.preventDefault()
-    emit('selectAll')
-  } else if (!mod && !event.altKey && event.key.length === 1) {
-    event.preventDefault()
-    emit('type', event.key)
-  }
-}
-
-function reportCaret(event: Event) {
-  const position = (event.target as HTMLInputElement).selectionStart
-  if (position !== null) emit('caret', position)
-}
-
-function onEditorInput(event: Event) {
-  emit('update:editText', (event.target as HTMLInputElement).value)
-  reportCaret(event)
-}
-
-function onEditorKey(event: KeyboardEvent) {
-  event.stopPropagation()
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    emit('commit', event.shiftKey ? 'up' : 'down')
-  } else if (event.key === 'Tab') {
-    event.preventDefault()
-    emit('commit', event.shiftKey ? 'left' : 'right')
-  } else if (event.key === 'Escape') {
-    event.preventDefault()
-    emit('cancel')
-  }
+  const pageRows = Math.max(1, Math.floor((size.value.h - HH) / H) - 1)
+  const action = gridKeyAction(event, pageRows)
+  if (!action) return
+  event.preventDefault()
+  if (action.kind === 'move') emit('move', action.rows, action.cols, action.extend, action.jump)
+  else if (action.kind === 'edit') emit('beginEdit')
+  else if (action.kind === 'clear') emit('clear')
+  else if (action.kind === 'selectAll') emit('selectAll')
+  else emit('type', action.text)
 }
 
 // ------------------------------------------------------------------------------ clipboard
@@ -944,21 +884,15 @@ defineExpose({
         <div v-if="activeBorder" class="active-border" :class="activeBorder.axis" :style="activeBorder.axis === 'col' ? { left: `${activeBorder.pos}px` } : { top: `${activeBorder.pos}px` }" />
         <div v-if="dragTag" class="size-tag" :style="{ left: `${dragTag.left}px`, top: `${dragTag.top}px` }">{{ dragTag.text }}</div>
 
-        <input
+        <CellEditor
           v-if="editHere"
-          ref="editor"
-          data-editing
-          class="editor mono"
+          :text="edit!.text"
           :style="editorStyle"
-          :value="edit!.text"
-          spellcheck="false"
-          autocomplete="off"
-          :aria-label="t('editing cell')"
-          @input="onEditorInput"
-          @keyup="reportCaret"
-          @click="reportCaret"
-          @keydown="onEditorKey"
-        >
+          @typed="(text) => emit('update:editText', text)"
+          @caret="(position) => emit('caret', position)"
+          @commit="(to) => emit('commit', to)"
+          @cancel="emit('cancel')"
+        />
 
         <div class="colheads" role="row" aria-rowindex="1">
           <div v-for="h in colHeads" :key="h.c" class="colhead" :class="{ on: h.on }" role="columnheader" :aria-colindex="colIndexOf(h.c)" :style="{ left: `${h.left - HW}px`, width: `${h.width}px` }">{{ h.name }}</div>
@@ -1325,16 +1259,6 @@ defineExpose({
   white-space: nowrap;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
-}
-.editor {
-  position: absolute;
-  z-index: 3;
-  border: 2px solid var(--app);
-  background: var(--surface);
-  padding: 0 6px;
-  font-size: 13px;
-  outline: none;
-  user-select: text;
 }
 .gridrow {
   height: 0; /* a row is only a name for its cells for a screen reader: they are placed by the stage, not by it */
