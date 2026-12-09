@@ -4,7 +4,7 @@
 // a name for the screen reader ("Spelling gloss: “Adress” is not a German word"); focusing or pressing it opens the
 // gloss. Only she sees them: they are drawn from the glosses her own window was sent.
 import { computed } from 'vue'
-import { noteOf, type GlossView } from '~/lib/glasses'
+import { isParagraphGloss, noteOf, type GlossView } from '~/lib/glasses'
 import { useI18n } from '~/lib/i18n'
 
 const props = defineProps<{
@@ -32,7 +32,8 @@ const ticks = computed(() => {
   const left = host.offsetLeft - 18
   const seen = new Set<number>()
   return props.glosses.flatMap((g) => {
-    const el = host.querySelector<HTMLElement>(`[data-gloss="${CSS.escape(g.id)}"]`)
+    // a word's gloss beside its line; a paragraph's (E17.7) along the whole paragraph
+    const el = isParagraphGloss(g) ? host.querySelector<HTMLElement>(`[data-paragraph="${CSS.escape(g.paragraph)}"]`) : host.querySelector<HTMLElement>(`[data-gloss="${CSS.escape(g.id)}"]`)
     if (!el) return []
     const r = el.getBoundingClientRect()
     const top = Math.round(r.top - top0)

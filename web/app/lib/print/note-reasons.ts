@@ -7,7 +7,7 @@ import { translate } from '../i18n'
 
 type Say = (msgid: string, vars?: Record<string, string | number>) => string
 
-const SAID: Record<NoteReason, (t: Say, v: NoteValues) => string> = {
+const SAID: Record<NoteReason, (t: Say, v: NoteValues, name: (tag: string) => string) => string> = {
   'its outline is missing': (t) => t('its outline is missing'),
   'its outline cannot be read': (t) => t('its outline cannot be read'),
   'its picture is missing': (t) => t('its picture is missing'),
@@ -32,7 +32,8 @@ const SAID: Record<NoteReason, (t: Say, v: NoteValues) => string> = {
   'some of its style rules are not understood': (t) => t('some of its style rules are not understood'),
   'outlined text is drawn filled': (t) => t('outlined text is drawn filled'),
   'it is nested too deeply to draw completely': (t) => t('it is nested too deeply to draw completely'),
-  'there are no hyphenation patterns for {language}': (t, v) => t('there are no hyphenation patterns for {language}', { ...v }),
+  'there are no hyphenation patterns for {language}': (t, v, name) =>
+    t('there are no hyphenation patterns for {language}', { ...v, ...(typeof v.language === 'string' ? { language: name(v.language) } : {}) }),
   'the text has no language set': (t) => t('the text has no language set'),
   'the presentation has no language set': (t) => t('the presentation has no language set'),
   'there is nothing to print': (t) => t('there is nothing to print'),
@@ -44,7 +45,8 @@ const SAID: Record<NoteReason, (t: Say, v: NoteValues) => string> = {
   'the text round the objects did not settle in six passes; a line may be a page off': (t) => t('the text round the objects did not settle in six passes; a line may be a page off'),
 }
 
-/** The reason of a note in the reader's language (`say`: the translator; the App Language's by default). */
-export function reasonText(note: Pick<Note, 'reason' | 'values'>, say: Say = translate): string {
-  return note.reason ? SAID[note.reason](say, note.values ?? {}) : ''
+/** The reason of a note in the reader's language (`say`: the translator; the App Language's by default). `name` names
+ *  a language its tag stands for ("German" for `de`, E17.7); the tag itself by default. */
+export function reasonText(note: Pick<Note, 'reason' | 'values'>, say: Say = translate, name: (tag: string) => string = (tag) => tag): string {
+  return note.reason ? SAID[note.reason](say, note.values ?? {}, name) : ''
 }

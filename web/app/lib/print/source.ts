@@ -39,6 +39,7 @@ import { readAs, type Shown } from '../references'
 import { CONTENTS, DEFAULT_SHEET_PRINT_DATA, describeSheets, layoutPrint, SCALES, scaleId, withScale, type Contents, type PrintedTabs, type SheetPrintData } from './sheet'
 
 import { translate as t } from '../i18n'
+import { NO_LANGUAGE } from '../language-data'
 /** A picture the document holds, as the server sends it: `data` is base64. */
 export interface PrintImage {
   id: string
@@ -187,8 +188,14 @@ export function textSource(session: TextSession): PrintSource {
     async layOut(shared) {
       const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const doc = textDocument({ ...(frozen.value?.content ?? live()), page: page(), language: language() }, tables)
-      const [hyphenator] = await Promise.all([assets.hyphenator(doc.language), assets.ensure(fontsNeeded(doc, assets.resolver))])
-      return layoutText(doc, assets.fonts, assets.resolver, { hyphenator })
+      // the patterns of the text's language, and of each language a paragraph states (E17.7, D1858)
+      const stated = [...new Set(doc.paragraphs.map((p) => p.language).filter((l): l is string => !!l && l !== NO_LANGUAGE))]
+      const [hyphenator, found] = await Promise.all([
+        assets.hyphenator(doc.language),
+        Promise.all(stated.map(async (l) => [l, await assets.hyphenator(l)] as const)),
+        assets.ensure(fontsNeeded(doc, assets.resolver)),
+      ])
+      return layoutText(doc, assets.fonts, assets.resolver, { hyphenator, hyphenators: new Map(found) })
     },
     status: (pages, page) => describe(page, pages.list.pages.length),
     producer: 'claudia composes',

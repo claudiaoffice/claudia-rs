@@ -273,4 +273,4 @@ describe('a table in a composes text', () => {
   })
 })
 
-const GOLDEN = '864ff9f352c0427cd21293d86bd8b085f3889b515fdee112fba370f6992633a7'
+const GOLDEN = '3c3adc1b097c2db9344129cf4ec3033916b08c9499dbcd273f2259698268bc03'

@@ -229,6 +229,7 @@ export const COMPUTES_EVENTS = [
   "joined",
   "labels",
   "language",
+  "languages",
   "layouts",
   "left",
   "lists",
@@ -439,6 +440,7 @@ export interface ComposesMethods {
   set_locale: { locale: string }
   set_object_style: { id: string; style: string; base?: string | null; slide?: string | null }
   set_page: { setup: object; base?: string | null }
+  set_paragraph_language: { paragraphs: readonly unknown[]; language?: string | null; base?: string | null }
   set_paragraph_style: { id: string; style: string; base?: string | null }
   set_restore_policy: { policy: string }
   set_role: { role: string; colour: string; base?: string | null }
@@ -446,6 +448,7 @@ export interface ComposesMethods {
   set_style_numbering: { style: string; numbering?: string | null; base?: string | null }
   set_table_options: { table: string; options: object; base?: string | null }
   set_text: { id: string; text: string; base?: string | null }
+  set_words_language: { ranges: readonly unknown[]; language?: string | null; base?: string | null }
   set_wrap: { id: string; wrap: string; gap?: number | null; base?: string | null }
   shapes: Record<string, never>
   snapshot: Record<string, never>
@@ -508,6 +511,7 @@ export const COMPOSES_EVENTS = [
   "joined",
   "labels",
   "language",
+  "languages",
   "layouts",
   "left",
   "lists",
@@ -765,6 +769,7 @@ export const CREATES_EVENTS = [
   "joined",
   "labels",
   "language",
+  "languages",
   "layouts",
   "left",
   "lists",

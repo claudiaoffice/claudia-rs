@@ -141,7 +141,7 @@ export interface DisplayList {
   /** the layout rules' version, the shaping engine and the fonts used (by face id → file hash) */
   layoutVersion: string
   shaper: string
-  /** the hyphenation patterns used (their id: the SHA-256 the server lists them by), if any */
+  /** the hyphenation patterns used (their ids: the SHA-256 the server lists them by, the text's first, space between), if any */
   hyphenation?: string
   pages: DisplayPage[]
 }

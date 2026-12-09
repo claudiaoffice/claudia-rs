@@ -23,26 +23,67 @@ export function fromBase64(data: string): Uint8Array {
   return out
 }
 
-/** A paragraph as the layout library reads it; a table of contents (E9.31) with its entries, whose pages the layout
- *  finds (step F). */
+/** A paragraph as the layout library reads it, with the language it states and its words that state one of their own
+ *  (E17.7, D1858); a table of contents (E9.31) with its entries, whose pages the layout finds (step F). */
 function printedParagraph(b: Paragraph): TextDocument['paragraphs'][number] {
-  if (!b.generated) return { id: b.id, style: b.style, ...printedWords(b), item: b.item ?? null, label: b.label ? { marker: b.label.marker } : null }
+  if (!b.generated) {
+    const { text, pageRefs, at } = printedWords(b)
+    const wordLanguages = statedWords(b.runs, at)
+    return {
+      id: b.id,
+      style: b.style,
+      text,
+      ...(pageRefs ? { pageRefs } : {}),
+      item: b.item ?? null,
+      label: b.label ? { marker: b.label.marker } : null,
+      ...(b.language ? { language: b.language } : {}),
+      ...(wordLanguages.length ? { wordLanguages } : {}),
+    }
+  }
   const entries = (b.entries ?? []).map((e) => ({ target: e.target, words: entryWords(e), style: e.style }))
   return { id: b.id, style: b.style, text: '', contents: { entries, places: b.generated.places, leader: b.generated.leader } }
 }
 
+/** The stretches of a paragraph whose runs state a language (offsets of its words as they print, `at`). */
+function statedWords(runs: Paragraph['runs'], at: (offset: number) => number): { start: number; end: number; language: string }[] {
+  const out: { start: number; end: number; language: string }[] = []
+  let offset = 0
+  for (const [length, , , language] of runs) {
+    const start = offset
+    offset += length
+    if (!language || !length) continue
+    const last = out.at(-1)
+    if (last && last.language === language && last.end === at(start)) last.end = at(offset)
+    else out.push({ start: at(start), end: at(offset), language })
+  }
+  return out
+}
+
 /** A paragraph's words as they print: each reference as what it reads as (step H), and a page reference left for the
- *  layout to fill in (`pageRefs`, step I). */
-function printedWords(b: Paragraph): { text: string; pageRefs?: { at: number; target: string }[] } {
-  if (!b.fields?.length) return { text: b.text }
+ *  layout to fill in (`pageRefs`, step I); `at` gives where an offset of the paragraph's text is in them. */
+function printedWords(b: Paragraph): { text: string; pageRefs?: { at: number; target: string }[]; at: (offset: number) => number } {
+  if (!b.fields?.length) return { text: b.text, at: (offset) => offset }
   let text = ''
   const pageRefs: { at: number; target: string }[] = []
-  for (const part of partsOf(b.text)) {
+  /** where each part of the paragraph's text starts, there and in print */
+  const starts: [number, number][] = []
+  const parts = partsOf(b.text)
+  for (const part of parts) {
+    starts.push([part.start, text.length])
     if (part.kind === 'words') text += part.text
     else if (b.shown?.[part.index]?.state === 'page' && b.fields[part.index]?.kind === 'ref') pageRefs.push({ at: text.length, target: (b.fields[part.index] as RefField).target })
     else text += readAs(FIELD_CHAR, b.shown?.slice(part.index, part.index + 1))
   }
-  return pageRefs.length ? { text, pageRefs } : { text }
+  const at = (offset: number): number => {
+    for (let i = starts.length - 1; i >= 0; i--) {
+      const [from, to] = starts[i]!
+      if (offset < from) continue
+      // inside words: as far in; at or after a reference: past what it reads as
+      return parts[i]!.kind === 'words' ? to + (offset - from) : offset === from ? to : (starts[i + 1]?.[1] ?? text.length)
+    }
+    return offset
+  }
+  return pageRefs.length ? { text, pageRefs, at } : { text, at }
 }
 
 /** The pictures a document holds as the layout library reads them: an SVG picture is drawn from its text (D914), the

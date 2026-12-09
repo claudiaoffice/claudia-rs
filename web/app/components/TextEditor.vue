@@ -12,7 +12,7 @@ import { headingAttrs, paragraphCss, semanticTag } from '~/lib/style-css'
 import type { TextSession } from '~/lib/text-session'
 import { FIELD_CHAR, fieldIndex, fieldTarget, partsOf, type Shown } from '~/lib/references'
 import type { TextMark } from '~/lib/text-search-host'
-import type { GlossView } from '~/lib/glasses'
+import { isParagraphGloss, type GlossView } from '~/lib/glasses'
 import { useI18n } from '~/lib/i18n'
 import { usePointed } from '~/lib/pointed'
 import { columnOf, letsGoOfObject } from '~/lib/text-object-layer'
@@ -129,7 +129,7 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
     cuts.add(clamp(h.start, len))
     cuts.add(clamp(h.end, len))
   }
-  const glossed = (props.glosses ?? []).filter((g) => g.paragraph === paragraph.id)
+  const glossed = (props.glosses ?? []).filter((g) => g.paragraph === paragraph.id && !isParagraphGloss(g)) // a paragraph's has its tick
   for (const g of glossed) {
     cuts.add(clamp(g.start, len))
     cuts.add(clamp(g.end, len))
@@ -1046,10 +1046,10 @@ function pinAlive(pin: { element: string; quote: string | null }): boolean {
   return !!found && (pin.quote === null || found.text.includes(pin.quote))
 }
 
-/** Where a gloss's words are on the screen, for its popover: below the start of its first piece; `null` when it is not
- * drawn. */
-function glossPoint(id: string): { x: number; y: number } | null {
-  const el = root.value?.querySelector<HTMLElement>(`[data-gloss="${CSS.escape(id)}"]`)
+/** Where a gloss's words are on the screen, for its popover: below the start of its first piece, or of its paragraph
+ * for a gloss over all of it (E17.7); `null` when it is not drawn. */
+function glossPoint(id: string, paragraph?: string): { x: number; y: number } | null {
+  const el = root.value?.querySelector<HTMLElement>(`[data-gloss="${CSS.escape(id)}"]`) ?? (paragraph ? paragraphEl(paragraph) : null)
   if (!el) return null
   const r = el.getBoundingClientRect()
   return { x: r.left, y: r.bottom + 4 }
