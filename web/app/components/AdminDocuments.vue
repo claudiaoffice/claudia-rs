@@ -211,7 +211,7 @@ async function saveLimits() {
     <section :aria-label="t('In use now')">
       <div class="heading">
         <h2>{{ t('In use now') }}</h2>
-        <span v-if="inUse?.separate" class="muted small" role="status">{{ t('Updated every 5 seconds · {time}', { time: readAt }) }}</span>
+        <span class="muted small" role="status">{{ inUse?.separate ? t('Updated every 5 seconds · {time}', { time: readAt }) : '' }}</span>
       </div>
 
       <p v-if="inUse && !inUse.separate" class="summary" data-testid="one-process">{{ t('This server runs every document in its own process; there is nothing to watch here.') }}</p>
@@ -398,7 +398,7 @@ hr {
   text-align: right;
 }
 td.warn {
-  color: var(--apricot-text, var(--apricot));
+  color: var(--text);
   font-weight: 600;
 }
 .largest {

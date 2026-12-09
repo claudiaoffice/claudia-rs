@@ -337,7 +337,7 @@ def opens_access(visit, name):
     visit.page.fill("input[autocomplete=username]", name)
     visit.page.fill("input[type=password]", PASSWORD)
     visit.page.click("button:text-is('Sign in')")
-    visit.page.click("nav >> text=\"Access\"")
+    visit.page.click('nav >> text="Access"')
     visit.page.wait_for_selector("h1:text-is('Access')")
 
 
@@ -524,7 +524,7 @@ def told_to_rotate(visit):
 def note_gone(visit):
     visit.page.wait_for_selector("[data-testid=reset-note]", state="detached")
     visit.page.reload()
-    visit.page.click("nav >> text=\"Access\"")
+    visit.page.click('nav >> text="Access"')
     visit.page.wait_for_selector("h1:text-is('Access')")
     assert visit.page.locator("[data-testid=reset-note]").count() == 0
 

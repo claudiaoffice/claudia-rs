@@ -55,22 +55,25 @@ async function startAgain() {
 </script>
 
 <template>
-  <section v-if="server && words" class="ai-server" :class="words.tone" :aria-label="t('AI server')" data-testid="ai-server" role="status">
-    <p class="head">{{ words.head }}</p>
-    <p v-for="line in words.lines" :key="line" class="line">{{ line }}</p>
-    <dl v-if="server.pid !== null">
-      <dt>{{ t('AI server') }}</dt>
-      <dd>
-        {{ t('pid {pid} · since {time}', { pid: server.pid, time: server.since ? clock(server.since) : '' }) }}
-        <template v-if="server.window"> · {{ t('window {n} tokens', { n: server.window }) }}</template>
-      </dd>
-    </dl>
-    <div v-if="server.state === 'held'" class="again">
-      <button class="btn primary" type="button" :disabled="busy" @click="startAgain">{{ t('Start again') }}</button>
-      <span class="hint">{{ t('Saving this page starts it again too.') }}</span>
-    </div>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-  </section>
+  <!-- the status region is there before its words (UX-90): only what it shows changes -->
+  <div role="status">
+    <section v-if="server && words" class="ai-server" :class="words.tone" :aria-label="t('AI server')" data-testid="ai-server">
+      <p class="head">{{ words.head }}</p>
+      <p v-for="line in words.lines" :key="line" class="line">{{ line }}</p>
+      <dl v-if="server.pid !== null">
+        <dt>{{ t('AI server') }}</dt>
+        <dd>
+          {{ t('pid {pid} · since {time}', { pid: server.pid, time: server.since ? clock(server.since) : '' }) }}
+          <template v-if="server.window"> · {{ t('window {n} tokens', { n: server.window }) }}</template>
+        </dd>
+      </dl>
+      <div v-if="server.state === 'held'" class="again">
+        <button class="btn primary" type="button" :disabled="busy" @click="startAgain">{{ t('Start again') }}</button>
+        <span class="hint">{{ t('Saving this page starts it again too.') }}</span>
+      </div>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+    </section>
+  </div>
 </template>
 
 <style scoped>
