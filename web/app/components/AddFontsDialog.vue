@@ -168,7 +168,7 @@ async function add() {
           </span>
         </label>
         <p v-if="mayGo === 'this-server' && !accessSecretSet" class="caution">
-          {{ t('This server has no access secret, so everyone who can reach it counts as its people. Set one under Access & documents.') }}
+          {{ t('This server has no access secret, so everyone who can reach it counts as its people. Set one under Access.') }}
         </p>
       </fieldset>
 

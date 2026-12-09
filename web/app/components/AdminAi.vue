@@ -119,6 +119,17 @@ function replaceKey() {
   form.value.removeKey = true
 }
 
+/** The AI server changed its state (E3.15 S8): what answers and the last error are read again, and nothing the
+ *  administrator is editing on the page is touched. */
+async function readLastError() {
+  try {
+    const s = await adminApi.getSettings(props.token)
+    if (settings.value) settings.value.ai = { ...settings.value.ai, answering: s.ai.answering, last_error: s.ai.last_error }
+  } catch {
+    // the next change tries again
+  }
+}
+
 const lastError = computed(() => {
   const e = ai.value?.last_error
   return e ? { ...e, text: failureSentence(e.reason, { model: ai.value!.claude.model, seconds: ai.value!.timeout }, e.sentence) } : null
@@ -135,11 +146,14 @@ const lastError = computed(() => {
       <strong>{{ ai.answering.label }}</strong>
       <span v-if="ai.answering.remote" class="remote">{{ t('remote') }}</span>
     </p>
+    <AdminAiServer v-if="ai.provider === 'local'" :token="token" @changed="readLastError" />
     <p v-if="lastError" class="lastError" role="alert" data-testid="ai-last-error">
       <strong>{{ t('Last error') }} · {{ clock(lastError.when) }}</strong>
       <span>{{ lastError.text }}</span>
-      <span class="hint">{{ failureHint(lastError.reason) }}</span>
-      <span class="hint">{{ t('The administrator decides: add credit, or choose another provider.') }}</span>
+      <template v-if="lastError.provider === 'claude'">
+        <span class="hint">{{ failureHint(lastError.reason) }}</span>
+        <span class="hint">{{ t('The administrator decides: add credit, or choose another provider.') }}</span>
+      </template>
     </p>
     <p v-else class="lead" data-testid="ai-last-error">{{ t('Last error: none') }}</p>
 

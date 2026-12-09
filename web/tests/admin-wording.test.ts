@@ -27,7 +27,7 @@ describe('naming the first administrator (FirstAdminSetup.vue)', () => {
   })
 })
 
-describe('Access & documents (AdminAccessDocuments.vue)', () => {
+describe('Access (AdminAccessDocuments.vue)', () => {
   const said = texts('AdminAccessDocuments.vue')
 
   it('does not call the access secret a recovery key', () => {

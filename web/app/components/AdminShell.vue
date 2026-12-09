@@ -6,9 +6,10 @@ const { t } = useI18n()
 // The dark sidebar shared by the server settings pages (E3.11; canvas note s3): "these pages now live on
 // the server, not in your Preferences — reached the same way whether it's your own box or someone else's." Same
 // components as the client; the dark sidebar and the server's name are the only things that say so.
-type Page = 'ai' | 'typeset' | 'fonts' | 'templates' | 'writing' | 'security' | 'access'
-/** `nameNotice`: what to say while the server has no name of its own (`lib/server-name.ts`, D1060), else `null`. */
-defineProps<{ label: string; host: string; signedInAs: string; active: Page; nameNotice: string | null }>()
+type Page = 'ai' | 'typeset' | 'fonts' | 'templates' | 'writing' | 'security' | 'access' | 'documents'
+/** `nameNotice`: what to say while the server has no name of its own (`lib/server-name.ts`, D1060), else `null`.
+ *  `held`: how many documents are held closed (E3.15 S8), a count on the Documents item from any page. */
+withDefaults(defineProps<{ label: string; host: string; signedInAs: string; active: Page; nameNotice: string | null; held?: number }>(), { held: 0 })
 const emit = defineEmits<{ navigate: [page: Page]; signOut: []; close: [] }>()
 
 const pages: { id: Page; name: string }[] = [
@@ -18,7 +19,8 @@ const pages: { id: Page; name: string }[] = [
   { id: 'templates', get name() { return t('Templates') } },
   { id: 'writing', get name() { return t('Writing tools') } },
   { id: 'security', get name() { return t('Security') } },
-  { id: 'access', get name() { return t('Access & documents') } },
+  { id: 'access', get name() { return t('Access') } },
+  { id: 'documents', get name() { return t('Documents') } },
 ]
 </script>
 
@@ -51,8 +53,10 @@ const pages: { id: Page; name: string }[] = [
               <svg v-else-if="p.id === 'typeset'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5h10l-6.2 7L17 19H7" /></svg>
               <svg v-else-if="p.id === 'writing'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" /><path d="M13 7l4 4" /></svg>
               <svg v-else-if="p.id === 'security'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /></svg>
+              <svg v-else-if="p.id === 'documents'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4M10 12h5M10 16h5" /></svg>
               <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="3.2" /><path d="M10.3 12.7L18 5M15.5 7.5l2 2M18 5l2 2" /></svg>
               <span>{{ p.name }}</span>
+              <span v-if="p.id === 'documents' && held" class="count" :aria-label="t('{n} held closed', { n: held })" data-testid="held-count">{{ held }}</span>
             </button>
           </li>
         </ul>
@@ -74,6 +78,17 @@ const pages: { id: Page; name: string }[] = [
 </template>
 
 <style scoped>
+.count {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--rose);
+  color: var(--paper);
+  font: 600 11px/18px var(--font-ui);
+  text-align: center;
+}
 .shell {
   height: 100%;
   display: flex;

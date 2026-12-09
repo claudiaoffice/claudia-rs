@@ -1,9 +1,8 @@
 <script setup lang="ts">
-// Server settings — Access & documents. The server's name, who may configure this server, who may create or list
-// documents, and how many it holds. The name, administrators, the access secret and the document cap are independent
-// backend calls
-// (admin_api.py has a separate route for each), so each acts the moment its own button is pressed — only the
-// document cap behaves like a draft, which is what the shared Cancel/Apply footer governs.
+// Server settings — Access. The server's name, who may configure this server, and who may create or list documents.
+// The name, administrators and the access secret are independent backend calls (admin_api.py has a separate route for
+// each), so each acts the moment its own button is pressed. How many documents the server holds moved to the
+// Documents page (E3.15 S8).
 import { computed, onMounted, ref } from 'vue'
 import { adminApi, AdminApiError, type AdminAccount, type ResetNote, type ServerSettingsView } from '~/lib/admin-api'
 import { resetNoteWords } from '~/lib/admin-reset'
@@ -40,7 +39,6 @@ async function loadAll() {
     settings.value = s
     admins.value = a
     resetNote.value = r
-    maxDocuments.value = s.max_documents
     serverName.value = s.name ?? ''
   } catch (e) {
     loadError.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
@@ -214,31 +212,12 @@ async function rotate() {
   }
 }
 
-// ---- documents
-const maxDocuments = ref(1000)
-const docBusy = ref(false)
-const docError = ref('')
-function cancelDocs() {
-  if (settings.value) maxDocuments.value = settings.value.max_documents
-  docError.value = ''
-}
-async function applyDocs() {
-  docBusy.value = true
-  docError.value = ''
-  try {
-    settings.value = await adminApi.setMaxDocuments(props.token, maxDocuments.value)
-  } catch (e) {
-    docError.value = e instanceof AdminApiError ? e.message : t('Could not reach the server.')
-  } finally {
-    docBusy.value = false
-  }
-}
 </script>
 
 <template>
   <div v-if="!loading && settings">
-    <h1>{{ t('Access & documents') }}</h1>
-    <p class="lead">{{ t('Who may change these settings, who may create or list documents, and how many this server holds.') }}</p>
+    <h1>{{ t('Access') }}</h1>
+    <p class="lead">{{ t('Who may change these settings, and who may create or list documents.') }}</p>
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
 
     <h2>{{ t('Name of this server') }}</h2>
@@ -312,17 +291,6 @@ async function applyDocs() {
     <p v-if="secretError" class="error" role="alert">{{ secretError }}</p>
     <p class="hint">{{ t('Whoever knows it may make documents and see their list; nobody signs in here with it. Administrators sign in with their own name and password. Rotating it doesn\'t sign anyone out.') }}</p>
 
-    <h2>{{ t('Documents') }}</h2>
-    <div class="card">
-      <div class="secret-row">
-        <div class="desc">
-          <div class="title">{{ t('Maximum documents') }}</div>
-          <div class="sub">{{ t('A request beyond this number is refused before anything is written.') }}</div>
-        </div>
-        <input v-model.number="maxDocuments" type="number" min="1" class="mono narrow" >
-      </div>
-    </div>
-
     <Modal v-if="toRemove" :title="t('Remove administrator')" :width="460" @close="toRemove = null">
       <p>{{ t('{name} will no longer be able to sign in to these settings.', { name: toRemove.name }) }}</p>
       <div class="buttons">
@@ -338,7 +306,6 @@ async function applyDocs() {
       </div>
     </Modal>
 
-    <AdminPageFooter :changed="settings.changed.max_documents ?? null" :busy="docBusy" :error="docError" @cancel="cancelDocs" @apply="applyDocs" />
   </div>
   <AdminPageState v-else :loading="loading" :error="loadError" />
 </template>
@@ -518,16 +485,6 @@ h2 {
 }
 .mono {
   font-family: var(--font-mono);
-}
-.narrow {
-  width: 84px;
-  flex: none;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line-field);
-  background: var(--surface);
-  color: var(--text);
-  text-align: right;
 }
 .btn.small {
   padding: 5px 11px;
