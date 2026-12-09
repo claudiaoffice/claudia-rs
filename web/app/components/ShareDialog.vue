@@ -26,7 +26,7 @@ async function makeKey() {
 async function add() {
   busy.value = true
   const who = name.value.trim()
-  if (await props.session.addUser(who, password.value, role.value)) {
+  if (await props.session.account.addUser(who, password.value, role.value)) {
     added.value.push(`${who} (${role.value})`)
     name.value = ''
     password.value = ''
@@ -45,7 +45,7 @@ const renewing = ref(false)
 
 async function loadPeople() {
   if (!isOwner) return
-  const roster = await props.session.roster()
+  const roster = await props.session.account.roster()
   if (roster !== false) people.value = roster
 }
 
@@ -59,7 +59,7 @@ async function pick(person: Who, event: Event) {
     pending.value = { kind: 'lower', person }
     return
   }
-  await props.session.changeRole(person.user, target)
+  await props.session.account.changeRole(person.user, target)
   await loadPeople()
 }
 
@@ -67,8 +67,8 @@ async function confirm() {
   const current = pending.value
   if (!current) return
   renewing.value = true
-  if (current.kind === 'lower') await props.session.changeRole(current.person.user, 'viewer')
-  else await props.session.removePerson(current.person.user)
+  if (current.kind === 'lower') await props.session.account.changeRole(current.person.user, 'viewer')
+  else await props.session.account.removePerson(current.person.user)
   renewing.value = false
   pending.value = null
   await loadPeople()

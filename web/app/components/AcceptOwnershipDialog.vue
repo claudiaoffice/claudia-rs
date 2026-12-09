@@ -17,7 +17,7 @@ const accepted = ref(false)
 
 async function accept() {
   busy.value = true
-  if (await props.session.acceptOwner(password.value)) accepted.value = true
+  if (await props.session.account.acceptOwner(password.value)) accepted.value = true
   busy.value = false
 }
 </script>

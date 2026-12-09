@@ -19,7 +19,7 @@ const hasNotes = computed(() => props.session.state.me.role !== 'viewer')
 
 async function leave() {
   busy.value = true
-  if (await props.session.leave(password.value)) emit('left')
+  if (await props.session.account.leave(password.value)) emit('left')
   busy.value = false
 }
 

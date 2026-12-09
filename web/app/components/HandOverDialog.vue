@@ -19,14 +19,14 @@ const busy = ref(false)
 const proposed = ref<string | null>(null)
 
 onMounted(async () => {
-  const roster = await props.session.roster()
+  const roster = await props.session.account.roster()
   if (roster !== false) editors.value = roster.filter((p) => p.role === 'editor').map((p) => p.user)
   loaded.value = true
 })
 
 async function propose() {
   busy.value = true
-  if (await props.session.proposeOwner(chosen.value, password.value)) proposed.value = chosen.value
+  if (await props.session.account.proposeOwner(chosen.value, password.value)) proposed.value = chosen.value
   busy.value = false
 }
 </script>
