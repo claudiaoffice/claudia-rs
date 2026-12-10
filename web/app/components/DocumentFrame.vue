@@ -307,6 +307,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
     <ShortcutsDialog v-if="dialog === 'shortcuts'" :groups="listing" :others="otherKeys" :extra="shortcutNotes" @close="dialog = null" />
     <AboutDialog v-if="dialog === 'about'" :app="app" @close="dialog = null" />
     <AiConsentDialog v-if="dialog === 'ai'" :session="session" @close="dialog = null" />
+    <SigningDialog v-if="dialog === 'signing'" @close="dialog = null" />
     <FontsDialog v-if="dialog === 'fonts'" :session="session" @close="dialog = null" @edit-style="(style) => ((dialog = null), emit('editStyle', style))" />
     <OpenDialog
       v-if="dialog === 'open' || dialog === 'open-file'"
