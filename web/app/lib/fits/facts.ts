@@ -34,6 +34,8 @@ export interface Facts {
     /** A place a reference in the chat took you from, to go back to (View ▸ Back Where I Was). */
     backPlace: boolean
     slides: number
+    /** The place of the slide shown among the slides, from 0; -1 when none is shown (Move Slide, D2222). */
+    slideHere: number
     /** Objects where I am: on the slide shown (D1745). */
     objectsHere: number
   }
