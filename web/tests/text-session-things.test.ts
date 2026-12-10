@@ -85,6 +85,17 @@ describe('paragraphs as things (D554)', () => {
     ])
   })
 
+  it('offers a paragraph with a name worked out with its first words, and says whether it is in sight', async () => {
+    const { link, session } = await opened()
+    link.push('thing_renamed', { type: 'thing_renamed', id: 'b5', name: 'Paragraph 3' })
+    session.setSightProvider(() => ['b5'])
+    const offered = await session.thingsToReference()
+    expect(offered.find((t) => t.id === 'b5')).toEqual({ id: 'b5', name: 'Paragraph 3', kind: 'paragraph', generic: { words: 'Plain text here.', inSight: true } })
+    session.setSightProvider(() => [])
+    expect((await session.thingsToReference()).find((t) => t.id === 'b5')?.generic?.inSight).toBe(false)
+    expect((await session.thingsToReference()).find((t) => t.id === 'b2')?.generic).toBeUndefined()
+  })
+
   it('names a paragraph that is pointed at for the first time, and then knows that name', async () => {
     const { link, session } = await opened()
     const thing = await session.thingToReference('b1')

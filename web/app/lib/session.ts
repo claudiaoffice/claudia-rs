@@ -1,6 +1,7 @@
 // One person's view of one workbook: the replica the screen draws, kept up to date from the server's events.
 // The connection, history, chat and the rest that every app has live in BaseSession.
-import { BaseSession, type BaseState, type ExportedFile, type ExportOptions, type SessionOptions } from './base-session'
+import { BaseSession, refusedInWords, type BaseState, type ExportedFile, type ExportOptions, type SessionOptions } from './base-session'
+import type { Refused } from './name-and-describe'
 import { translate as t } from './i18n'
 import { ProtocolError, type EventName, type LinkLike, type Region, type WireData } from './protocol'
 import { holderOf, firstFocus } from './replay'
@@ -998,10 +999,11 @@ export class Session extends BaseSession<State> implements SlideHost {
   }
 
   /** Name cells that have no name and describe them, one step in the history (D1317): the id they have from then on, or
-   * `false` after telling the person why not. */
-  async nameAndDescribeRange(range: NameRegion, name: string, description: string): Promise<string | false> {
-    const done = await this.write('name_and_describe_range', { range, name, description })
-    return done === false ? false : (done.id as string)
+   * `false` after telling the person why not; a name the server refuses comes back as its sentence, for the dialog. */
+  async nameAndDescribeRange(range: NameRegion, name: string, description: string): Promise<string | false | Refused> {
+    const done = await this.write('name_and_describe_range', { range, name, description }, refusedInWords)
+    if (done === false) return false
+    return 'refused' in done ? { refused: String(done.refused) } : (done.id as string)
   }
 
   /** Call a name something else; the formulas that use it are rewritten. */

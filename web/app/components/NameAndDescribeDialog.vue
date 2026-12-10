@@ -7,11 +7,14 @@
 import { computed, ref } from 'vue'
 import { MAX_DESCRIPTION } from '~/lib/descriptions'
 import { useI18n } from '~/lib/i18n'
-import { checkNameAndDescribe, type NameAndDescribeForm, type ThingDetails } from '~/lib/name-and-describe'
+import { checkNameAndDescribe, type NameAndDescribeForm, type TakenNames, type ThingDetails } from '~/lib/name-and-describe'
+import type { NameRefusal } from '~/lib/use-name-and-describe'
 
 const { t } = useI18n()
 
-const props = defineProps<{ details: ThingDetails }>()
+// `taken`: the names in use, refused as she types; `refused`: the server's refusal of the name she saved, shown while the
+// field still says that name (her entry stays, D1304).
+const props = defineProps<{ details: ThingDetails; taken?: TakenNames; refused?: NameRefusal | null }>()
 const emit = defineEmits<{ close: []; save: [form: NameAndDescribeForm] }>()
 
 // Ticking "Decorative" greys the words out rather than deleting them, so unticking brings back what was typed.
@@ -20,8 +23,9 @@ const text = ref(props.details.decorative ? '' : props.details.description)
 const decorative = ref(props.details.decorative)
 
 const needsName = computed(() => props.details.id === '')
-const problems = computed(() => checkNameAndDescribe(props.details, { name: name.value, description: text.value, decorative: decorative.value }))
-const blocked = computed(() => problems.value.name !== null || problems.value.description !== null || (needsName.value && name.value.trim() === ''))
+const problems = computed(() => checkNameAndDescribe(props.details, { name: name.value, description: text.value, decorative: decorative.value }, props.taken))
+const nameProblem = computed(() => problems.value.name ?? (props.refused?.name === name.value ? props.refused.sentence : null))
+const blocked = computed(() => nameProblem.value !== null || problems.value.description !== null || (needsName.value && name.value.trim() === ''))
 const counter = computed(() => t('{count} of {max} characters', { count: text.value.length, max: MAX_DESCRIPTION }))
 
 function submit() {
@@ -39,14 +43,14 @@ function submit() {
           v-model="name"
           type="text"
           :readonly="details.name_fixed"
-          :aria-invalid="problems.name !== null"
+          :aria-invalid="nameProblem !== null"
           :aria-required="needsName"
           aria-describedby="name-note name-problem"
           autofocus
         >
       </label>
       <p id="name-note" class="note">{{ details.name_fixed ? t('A heading is called by its words.') : needsName ? t('Cells need a name before they can be described.') : '' }}</p>
-      <p id="name-problem" class="error" role="alert">{{ problems.name ?? '' }}</p>
+      <p id="name-problem" class="error" role="alert">{{ nameProblem ?? '' }}</p>
       <label class="field">
         {{ t('Description (read aloud to someone who cannot see it)') }}
         <textarea

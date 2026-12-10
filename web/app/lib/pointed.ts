@@ -10,7 +10,8 @@ export function reducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-/** Mark the element `selector(id)` finds inside `root` whenever a reference points at a thing, and bring it into view. */
+/** Mark the element `selector(id)` finds inside `root` whenever a reference points at a thing, and bring it into view.
+ * The mark goes after a moment, or, for a deleted thing shown in a replay (`lasting`), when the reference lets go. */
 export function usePointed(state: Pick<BaseState, 'pointed'>, root: Ref<HTMLElement | null>, selector: (id: string) => string): void {
   let marked: HTMLElement | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -30,7 +31,7 @@ export function usePointed(state: Pick<BaseState, 'pointed'>, root: Ref<HTMLElem
       marked = el
       el.classList.add(POINTED_CLASS)
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' })
-      timer = setTimeout(clear, POINT_MS)
+      if (!pointed.lasting) timer = setTimeout(clear, POINT_MS)
     },
   )
   onBeforeUnmount(clear)

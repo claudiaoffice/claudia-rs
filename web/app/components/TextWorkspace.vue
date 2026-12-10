@@ -809,7 +809,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
       <StylesDialog v-if="dialog === 'styles'" :host="styleHost" :edit-first="styleToEdit" @close="(dialog = null), (styleToEdit = undefined)" />
       <ReferencePicker v-if="picker" :x="picker.x" :y="picker.y" :targets="(q) => session.referenceTargets(q)" @choose="putReference" @close="(picker = null), editor?.focus()" />
       <CitationPicker v-if="citePicker" :x="citePicker.x" :y="citePicker.y" :entries="state.bibliography" @choose="putCitation" @close="(citePicker = null), editor?.focus()" />
-      <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
+      <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" :taken="nameDialog.taken.value" :refused="nameDialog.refused.value" @save="nameDialog.save" @close="nameDialog.close" />
       <TextObjectMenu :session="session" :menu="objectMenu" :menu-of="menuOf" :clipboard="objectClip" @close="objectMenu = null" @rotate-by="(at) => editor?.openRotateBy(at.id, at)" @styles="dialog = 'styles'" />
       <ContextMenu v-if="languageMenu" :x="languageMenu.x" :y="languageMenu.y" :items="languageMenuItems" :width="220" :label="languageMenuLabel" @close="closeLanguageMenu" />
       <ContextMenu v-if="textMenu" :x="textMenu.x" :y="textMenu.y" :items="textMenuItems" :label="t('Paragraph menu')" @close="textMenu = null" />
