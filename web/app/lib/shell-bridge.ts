@@ -67,6 +67,36 @@ export type SaveOutcome = { kind: 'saved'; path: string } | { kind: 'opened'; pa
  * computer's viewer for PDFs, which prints, D502). */
 export type FilePurpose = 'save' | 'print'
 
+/** What the page may ask of the shell about signing (E2.14). No request carries a key file or a passphrase: the shell
+ * asks for those in windows of its own, which the server does not serve (D2209). */
+export type SigningAsk =
+  | { type: 'signing_status' }
+  | { type: 'signing_import' }
+  | { type: 'signing_create'; name: string; email: string }
+  | { type: 'signing_turn'; on: boolean }
+
+/** What the page may know of the device's signing key (D2209): what the dialog shows, and the public key a document
+ * gets (D2207, base64). */
+export interface SigningKey {
+  fingerprint: string
+  short: string
+  /** ISO 8601. */
+  created: string
+  userIds: string[]
+  publicKey: string
+}
+
+/** The shell's answer to a signing request: what became of it, and how signing stands now. */
+export interface SigningState {
+  outcome: 'done' | 'cancelled' | 'refused' | 'failed'
+  problem?: string
+  message?: string
+  on: boolean
+  key?: SigningKey
+}
+
+const SIGNING_OUTCOMES: readonly string[] = ['done', 'cancelled', 'refused', 'failed']
+
 /** The extensions of an `<input accept>` value (`.docx,.odt,image/png` gives `docx`, `odt`): what the shell's dialog
  * offers. A MIME type is left out (a shell's dialog filters by extension), and so is anything that is not a short
  * word. */
@@ -187,6 +217,7 @@ export class ShellBridge {
 
   private sink: MessageSink
   private transfers = new Map<string, Transfer>()
+  private signingAsked = new Map<string, (state: SigningState) => void>()
   private requests = 0
   private handlers = new Set<ActionHandler>()
   private offerHandlers = new Set<(file: File) => void>()
@@ -223,6 +254,33 @@ export class ShellBridge {
    * one from a menu item at all, and saves a download to some folder without asking. */
   get handlesFiles(): boolean {
     return this.ready && this.capabilities.includes('files')
+  }
+
+  /** Does the shell keep a signing key on this device (E2.14)? Only a desktop app can: a browser tab never says so. */
+  get canSign(): boolean {
+    return this.ready && this.capabilities.includes('signing')
+  }
+
+  /** Ask the shell about signing; resolves with its answer. Rejects at once where the shell cannot sign. */
+  signing(ask: SigningAsk): Promise<SigningState> {
+    if (!this.canSign) return Promise.reject(new Error('signing needs the desktop app'))
+    const request = this.nextRequest()
+    return new Promise<SigningState>((resolve) => {
+      this.signingAsked.set(request, resolve)
+      this.sink.post({ ...ask, request })
+    })
+  }
+
+  private signingAnswer(message: ShellMessage): void {
+    const resolve = typeof message.request === 'string' ? this.signingAsked.get(message.request) : undefined
+    if (!resolve || !SIGNING_OUTCOMES.includes(String(message.outcome))) return
+    this.signingAsked.delete(message.request as string)
+    const state: SigningState = { outcome: message.outcome as SigningState['outcome'], on: message.on === true }
+    if (typeof message.problem === 'string') state.problem = message.problem
+    if (typeof message.message === 'string') state.message = message.message
+    const key = signingKeyOf(message.key)
+    if (key) state.key = key
+    resolve(state)
   }
 
   private nextRequest(): string {
@@ -352,6 +410,8 @@ export class ShellBridge {
       for (const handler of this.failureHandlers) handler(String(message.code), message.message)
     } else if (['file_result', 'file_chunk', 'file_done', 'offer_file'].includes(String(message.type))) {
       this.fileMessage(message)
+    } else if (message.type === 'signing_state') {
+      this.signingAnswer(message)
     } else if (message.type === 'error') {
       this.lastError = `${message.code}: ${message.message}`
       console.warn('[claudia shell]', this.lastError)
@@ -474,4 +534,20 @@ export function createShellBridge(
     bridge.detach = () => {}
   }
   return bridge
+}
+
+/** The key of a `signing_state`, or `undefined` if it is not one: what a shell sends is checked, not trusted. */
+function signingKeyOf(value: unknown): SigningKey | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const key = value as Record<string, unknown>
+  const texts = ['fingerprint', 'short', 'created', 'public_key'].every((field) => typeof key[field] === 'string')
+  const ids = Array.isArray(key.user_ids) && key.user_ids.every((id) => typeof id === 'string')
+  if (!texts || !ids) return undefined
+  return {
+    fingerprint: key.fingerprint as string,
+    short: key.short as string,
+    created: key.created as string,
+    userIds: [...(key.user_ids as string[])],
+    publicKey: key.public_key as string,
+  }
 }

@@ -221,7 +221,7 @@ describe('the print preview of the three apps (UX-103, D1760, agreed with the ow
         Format: [],
         View: ['view.dark'],
         Tools: [],
-        Preferences: ['config.shortcuts', 'config.ai', 'config.language.en', 'config.language.de'],
+        Preferences: ['config.shortcuts', 'config.ai', 'config.signing', 'config.language.en', 'config.language.de'],
         Help: ['tools.ask', 'help.how-to', 'help.docs', 'help.about'],
       })
     })

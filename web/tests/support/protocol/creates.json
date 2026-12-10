@@ -151,6 +151,7 @@
     "set_print_setup": {"write": true, "effect": "print", "params": [{"name": "setup", "type": "dict", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_restore_policy": {"write": true, "effect": "shared", "params": [{"name": "policy", "type": "str", "required": true}]},
     "set_role": {"write": true, "effect": "command", "params": [{"name": "role", "type": "str", "required": true}, {"name": "colour", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "set_signing_key": {"write": false, "effect": "people", "params": [{"name": "key", "type": "str", "required": true}]},
     "set_slide_layout": {"write": true, "effect": "command", "params": [{"name": "slide", "type": "str", "required": true}, {"name": "layout", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_slide_notes": {"write": true, "effect": "command", "params": [{"name": "slide", "type": "str", "required": true}, {"name": "notes", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_slide_time": {"write": true, "effect": "command", "params": [{"name": "slide", "type": "str", "required": true}, {"name": "seconds", "type": "int", "required": false}, {"name": "base", "type": "revision", "required": false}]},
