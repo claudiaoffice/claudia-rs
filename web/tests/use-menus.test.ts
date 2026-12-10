@@ -30,6 +30,7 @@ describe("what is true now", () => {
       randomNumbers: false,
       backPlace: false,
       slides: 0,
+      slideHere: -1,
       objectsHere: 0,
     });
   });

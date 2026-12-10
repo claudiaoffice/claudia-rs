@@ -625,6 +625,7 @@ export interface CreatesMethods {
   mark_placeholder: { id: string; purpose: string; base?: string | null }
   move_object: { id: string; x: number; y: number; base?: string | null; slide?: string | null }
   move_objects: { moves: readonly unknown[]; base?: string | null }
+  move_slide: { slide: string; at: number; base?: string | null }
   name_and_describe: { id: string; name: string; description: string; decorative?: boolean; base?: string | null }
   name_layout: { layout: string; name: string; purpose: string; base?: string | null }
   name_thing: { id: string; base?: string | null }

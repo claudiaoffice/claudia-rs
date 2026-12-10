@@ -31,7 +31,7 @@ function facts(over: Partial<Facts> = {}): Facts {
     client: 'web',
     ai: true,
     tools: new Set(['latex', 'mermaid', 'typst']),
-    document: { undo: false, redo: false, references: false, randomNumbers: false, backPlace: false, slides: 1, objectsHere: 0 },
+    document: { undo: false, redo: false, references: false, randomNumbers: false, backPlace: false, slides: 1, slideHere: 0, objectsHere: 0 },
     selection: [],
     ...over,
   }
@@ -172,13 +172,24 @@ describe('judging an entry', () => {
   })
 
   it('reads the document: undo, redo, references, random numbers, a place to go back to, slides', () => {
-    const doc = { undo: true, redo: false, references: true, randomNumbers: false, backPlace: true, slides: 2, objectsHere: 3 }
+    const doc = { undo: true, redo: false, references: true, randomNumbers: false, backPlace: true, slides: 2, slideHere: 0, objectsHere: 3 }
     expect(verdict('document: something to undo', { document: doc }).enabled).toBe(true)
     expect(verdict('document: something to redo', { document: doc }).enabled).toBe(false)
     expect(verdict('document: has something to refer to · document: a place to go back to', { document: doc }).enabled).toBe(true)
     expect(verdict('document: has more than one slide', { document: { ...doc, slides: 1 } }).enabled).toBe(false)
     expect(verdict('document: has objects here', { document: doc }).enabled).toBe(true)
     expect(verdict('document: has objects here', { document: { ...doc, objectsHere: 0 } }).why).toBe('There are no objects here.')
+  })
+
+  it('knows where the slide shown is: Move Slide is not offered where it would change nothing (E10.1, D2202)', () => {
+    const doc = { undo: false, redo: false, references: false, randomNumbers: false, backPlace: false, slides: 3, slideHere: 0, objectsHere: 0 }
+    const first = 'document: the slide you are on is not the first'
+    const last = 'document: the slide you are on is not the last'
+    expect(verdict(first, { document: doc })).toMatchObject({ enabled: false, reason: 'document', why: 'This is the first slide already.' })
+    expect(verdict(last, { document: doc }).enabled).toBe(true)
+    expect(verdict(first, { document: { ...doc, slideHere: 2 } }).enabled).toBe(true)
+    expect(verdict(last, { document: { ...doc, slideHere: 2 } })).toMatchObject({ enabled: false, why: 'This is the last slide already.' })
+    expect(verdict(last, { document: { ...doc, slideHere: -1 } }).enabled).toBe(false) // no slide shown
   })
 })
 

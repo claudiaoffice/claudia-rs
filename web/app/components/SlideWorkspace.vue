@@ -31,6 +31,7 @@ import { listFormatting } from '~/lib/list-formatting'
 import { presentShortcuts } from '~/lib/present-keys'
 import { useNotesShown } from '~/lib/show-prefs'
 import { formatTime } from '~/lib/show-time'
+import { dropPlace, gapAt } from '~/lib/slide-order'
 import DocumentFrame from './DocumentFrame.vue'
 import SlideCanvas from './SlideCanvas.vue'
 import ImageImportDialog from './ImageImportDialog.vue'
@@ -445,6 +446,10 @@ const handlers = computed<Handlers>(() => ({
   ...referenceHandlers(t, null),
   'edit.rename-slide': { run: () => askRename(), notNow: onSlide },
   'edit.delete-slide': { run: () => void session.removeSlide(), notNow: onSlide },
+  'edit.move-slide-left': { run: () => void session.moveSlide(state.activeSlide, 'left'), notNow: onSlide },
+  'edit.move-slide-right': { run: () => void session.moveSlide(state.activeSlide, 'right'), notNow: onSlide },
+  'edit.move-slide-to-start': { run: () => void session.moveSlide(state.activeSlide, 'start'), notNow: onSlide },
+  'edit.move-slide-to-end': { run: () => void session.moveSlide(state.activeSlide, 'end'), notNow: onSlide },
   'edit.release-from-grid': { run: () => void (state.selected && session.setSnap?.(state.selected, false)) },
   'insert.cross-reference': { run: () => void openPicker() },
   'insert.contents': { run: () => insertAgenda(), notNow: onSlide },
@@ -487,11 +492,32 @@ const handlers = computed<Handlers>(() => ({
 
 const menus = useMenus('creates', {
   handlers: () => handlers.value,
-  facts: () => windowFacts(state, { selection: selectionNow(), slides: state.slides.length, objectsHere: count.value, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
+  facts: () => windowFacts(state, { selection: selectionNow(), slides: state.slides.length, slideHere: here.value, objectsHere: count.value, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */
 const menuOf: ContextMenuOf = (id, own) => menus.value.context(id, own)
+
+/** Dragging a slide tab along the row (D2202): the slide dragged and the gap the mark is in (-1: none yet). */
+const tabDrag = ref<{ slide: string; gap: number } | null>(null)
+function tabDragStart(event: DragEvent, slide: string) {
+  tabDrag.value = { slide, gap: -1 }
+  event.dataTransfer?.setData('text/plain', slide)
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+function tabDragOver(event: DragEvent, index: number) {
+  if (!tabDrag.value) return
+  event.preventDefault()
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  tabDrag.value.gap = gapAt(event.clientX, box.left, box.width, index)
+}
+function tabDrop() {
+  const drag = tabDrag.value
+  tabDrag.value = null
+  if (!drag || drag.gap < 0) return
+  const at = dropPlace(state.slides.findIndex((s) => s.id === drag.slide), drag.gap)
+  if (at !== null) void session.moveSlide(drag.slide, at)
+}
 
 /** A right press on a slide's tab: the slide is shown, and its menu opens, the same as the slide's own (D1619). */
 const tabMenu = ref<{ x: number; y: number; id: string } | null>(null)
@@ -641,8 +667,13 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
             role="tab"
             :data-thing="s.id"
             :aria-selected="s.id === state.activeSlide"
-            :class="{ on: s.id === state.activeSlide }"
+            :class="{ on: s.id === state.activeSlide, 'drop-before': tabDrag?.gap === i, 'drop-after': tabDrag?.gap === i + 1 && i === state.slides.length - 1 }"
             :title="readonly ? undefined : t('Double-click to rename')"
+            :draggable="!readonly"
+            @dragstart="tabDragStart($event, s.id)"
+            @dragover="tabDragOver($event, i)"
+            @drop.prevent="tabDrop()"
+            @dragend="tabDrag = null"
             @click="session.showSlide(s.id)"
             @dblclick="askRename(s.id)"
             @keydown.delete.prevent="!readonly && session.removeSlide(s.id)"
@@ -752,6 +783,12 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   font-weight: 500;
   box-shadow: inset 0 -2px 0 var(--app);
   border-radius: 8px 8px 0 0;
+}
+.tabs button.drop-before {
+  box-shadow: inset 3px 0 0 var(--app); /* where the dragged slide goes (D2202) */
+}
+.tabs button.drop-after {
+  box-shadow: inset -3px 0 0 var(--app);
 }
 .add {
   font-size: 18px;
