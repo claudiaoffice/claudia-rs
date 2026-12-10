@@ -9,6 +9,7 @@ import { DEFAULT_AI_MODE, readAiMode, storeAiMode, type AiMode, type ModeStorage
 import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
+import { EFFECTS } from './protocol.generated'
 import { closeMessage, HELD_CLOSE, NOT_SAVED_CLOSE, ProtocolError, RESTARTED_CLOSE, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Result, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords, previewWords } from './fits/conditions'
@@ -383,12 +384,6 @@ export interface SealedFile {
   data: string
   parts: string[]
 }
-
-/** What still goes out while the print preview is open (D1762): how the document prints and its language are a step
- * for everybody (D917), and belong to printing. */
-const PRINT_CHANGES: ReadonlySet<string> = new Set(['set_page', 'set_print_page', 'set_sheet_print', 'set_print_setup', 'set_language'])
-/** Requests that change the document without being a `write`: moves through the history and its restores (D1762). */
-const HISTORY_MOVES: ReadonlySet<string> = new Set(['undo', 'redo', 'propose_restore', 'propose_restore_step', 'propose_switch', 'answer_restore', 'discard_side_history', 'redact'])
 
 export abstract class BaseSession<S extends BaseState = BaseState> {
   readonly state: S
@@ -1404,11 +1399,12 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   /** Refuse, while the print preview is open, a request that would change the document and does not belong to
-   *  printing, and tell her so; `true` when refused. Nothing is sent. A composes edit that goes out as an `attempt`
-   *  carries the revision it is based on, which makes it a change too. */
-  private refusedInPreview(method: string, params: object, change: boolean): boolean {
-    if (!this.printPreviewOpen || PRINT_CHANGES.has(method)) return false
-    if (!change && !('base' in params) && !HISTORY_MOVES.has(method)) return false
+   *  printing, and tell her so; `true` when refused. Nothing is sent. The method's effect says which (D1762, D2026):
+   *  a command and a move through the history are refused; a print change, the chat and everything else go out. */
+  private refusedInPreview(method: string): boolean {
+    if (!this.printPreviewOpen) return false
+    const effect = EFFECTS[method]
+    if (effect !== 'command' && effect !== 'history') return false
     this.notice(previewWords(t), 'warning')
     return true
   }
@@ -1438,7 +1434,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    *  - a request that fails is told to her, once, here, and the answer is `false`.
    *  Reads that a session makes for itself (`link.request`) carry no policy and say nothing when they fail. */
   private async call([method, params = {}]: Call, change: boolean, told?: Told): Promise<WireData | false> {
-    if (this.refusedInPreview(method, params, change) || (change && this.refused())) return false
+    if (this.refusedInPreview(method) || (change && this.refused())) return false
     // (a change goes out with the revision it is based on: every method that changes the document takes `base`)
     const sent = (change ? [method, { ...params, base: this.state.revision }] : [method, params]) as Call
     const send = async (): Promise<WireData | false> => {

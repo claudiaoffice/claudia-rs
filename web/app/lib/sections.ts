@@ -152,3 +152,11 @@ function chain(outer: readonly (number | undefined)[], i: number): number[] {
   for (let at = outer[i]; at !== undefined; at = outer[at]) found.push(at)
   return found
 }
+
+/** Whether the outline's row of `heading`, its move or new level done (the server answered), takes the keyboard back:
+ * only from nowhere (the page itself, after the rows were drawn again) or from itself. Anywhere else (the text, where
+ * Enter put the caret meanwhile; another row; the filter) the keyboard stays where the person took it (UX-147).
+ * `activeRow` is the heading of the row the keyboard is on, if it is on one. */
+export function stepTakesKeysBack(active: unknown, body: unknown, activeRow: string | undefined, heading: string): boolean {
+  return active === null || active === body || activeRow === heading
+}
