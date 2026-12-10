@@ -21,7 +21,7 @@ import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } fr
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/turning'
-import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, referenceBox, type AlignTo, type Edge, type Placed } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, movesPreview, referenceBox, type AlignTo, type Arrangement, type Axis, type Edge, type Move, type Placed } from '~/lib/arrange'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
@@ -399,14 +399,19 @@ const pinned = ref<string | null>(null)
 const alignSaid = ref('')
 const anchorId = computed(() => anchorOf(state.selection, pinned.value))
 /** The bar shows over a selection of several, in creates, to a person who may change the slide. */
-const arranging = computed(() => !!session.alignMany && several.value.length > 1 && !readonly.value && !editing.value)
+const arranging = computed(() => !!session.alignMany && !!session.distributeMany && several.value.length > 1 && !readonly.value && !editing.value)
 const arrangeAt = computed(() => (arranging.value ? selectionBox() : null))
+/** Whether distributing keeps a fixed gap, and the gap in slide units (D2503); else it spaces evenly. */
+const gapFixed = ref(false)
+const gapSize = ref(20)
 const arrangeBar = ref<{ $el: HTMLElement } | null>(null)
 /** The bar's size on screen, measured once it is drawn, so that it can be kept on the slide. */
 const barSize = ref({ w: 0, h: 0 })
 watch(
-  () => arrangeBar.value?.$el,
-  (el) => {
+  // measured again when the gap field comes or goes, which makes the bar wider or narrower
+  () => [arrangeBar.value?.$el, gapFixed.value] as const,
+  async ([el]) => {
+    await nextTick()
     if (el) barSize.value = { w: el.offsetWidth, h: el.offsetHeight }
   },
 )
@@ -430,23 +435,30 @@ const EDGE_SAID: Record<Edge, () => string> = {
 function placedObjects(): Placed[] {
   return chosen.value.map((o) => ({ id: o.id, box: outlineBox(slideFrame(o), o.rotation), at: { x: o.anchor.x, y: o.anchor.y } }))
 }
-/** Line the selection up at `edge`: one step, or nothing at all if a colleague holds one of the objects (D2501). */
 /** What the selection lines up with: the anchor's box, the box around it, or the slide. */
 function referenceOf(placed: Placed[]): Frame {
   return referenceBox(alignTo.value, placed, anchorId.value, { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H })
 }
 
+function distributeMovesOf(placed: Placed[], axis: Axis): Move[] {
+  const slide = { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H }
+  return distributeMoves(placed, axis, gapFixed.value ? gapSize.value : null, alignTo.value, anchorId.value, slide)
+}
+
 /** The button of the bar pointed at or focused; its result shows as ghosts until it is left. */
-const previewEdge = ref<Edge | null>(null)
-const alignPreviewed = computed(() => {
-  if (!arranging.value || !previewEdge.value) return null
+const previewed = ref<Arrangement | null>(null)
+const arrangePreview = computed(() => {
+  const what = previewed.value
+  if (!arranging.value || !what) return null
   const placed = placedObjects()
-  return alignPreview(placed, previewEdge.value, referenceOf(placed))
+  if ('edge' in what) return alignPreview(placed, what.edge, referenceOf(placed))
+  return movesPreview(placed, distributeMovesOf(placed, what.axis))
 })
 watch(arrangeAt, (box) => {
-  if (!box) previewEdge.value = null
+  if (!box) previewed.value = null
 })
 
+/** Line the selection up at `edge`: one step, or nothing at all if a colleague holds one of the objects (D2501). */
 async function alignSelection(edge: Edge) {
   const placed = placedObjects()
   const reference = referenceOf(placed)
@@ -457,6 +469,23 @@ async function alignSelection(edge: Edge) {
     return
   }
   alignSaid.value = (await session.alignMany!(moves, edge)) ? t('{count} objects aligned at {edge} {at}', vars) : ''
+}
+
+const AXIS_SAID: Record<Axis, () => string> = {
+  across: () => t('horizontally'),
+  down: () => t('vertically'),
+}
+/** Space the selection out along `axis` (D2503): one step, or nothing at all if a colleague holds one (D2501). */
+async function distributeSelection(axis: Axis) {
+  const placed = placedObjects()
+  const moves = distributeMovesOf(placed, axis)
+  const gap = gapFixed.value ? gapSize.value : null
+  const vars = { count: placed.length, axis: AXIS_SAID[axis](), spacing: gap === null ? t('evenly') : t('{gap} apart', { gap }) }
+  if (!moves.length) {
+    alignSaid.value = t('{count} objects are distributed {axis}, {spacing} already', vars)
+    return
+  }
+  alignSaid.value = (await session.distributeMany!(moves, axis, gap)) ? t('{count} objects distributed {axis}, {spacing}', vars) : ''
 }
 watch(
   () => state.selection.length,
@@ -1215,15 +1244,20 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
         ref="arrangeBar"
         :style="arrangeStyle"
         :to="alignTo"
+        :fixed="gapFixed"
+        :gap="gapSize"
         :said="alignSaid"
         @to="(to) => (alignTo = to)"
+        @fixed="(fixed) => (gapFixed = fixed)"
+        @gap="(gap) => (gapSize = gap)"
         @align="alignSelection"
-        @preview="(edge) => (previewEdge = edge)"
+        @distribute="distributeSelection"
+        @preview="(what) => (previewed = what)"
       />
       <!-- the preview: where the objects will go, dashed, and the line they meet at; nothing has moved yet (E10.37) -->
-      <template v-if="alignPreviewed">
+      <template v-if="arrangePreview">
         <div
-          v-for="g in alignPreviewed.ghosts"
+          v-for="g in arrangePreview.ghosts"
           :key="`ghost:${g.id}`"
           class="ghost"
           data-testid="align-ghost"
@@ -1232,11 +1266,12 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
           :style="{ left: px(g.box.x), top: px(g.box.y), width: px(g.box.w), height: px(g.box.h) }"
         />
         <div
+          v-if="arrangePreview.line"
           class="ghost-line"
-          :class="alignPreviewed.line.across ? 'across' : 'down'"
+          :class="arrangePreview.line.across ? 'across' : 'down'"
           data-testid="align-line"
           aria-hidden="true"
-          :style="alignPreviewed.line.across ? { top: px(alignPreviewed.line.at) } : { left: px(alignPreviewed.line.at) }"
+          :style="arrangePreview.line.across ? { top: px(arrangePreview.line.at) } : { left: px(arrangePreview.line.at) }"
         />
       </template>
       <!-- the object of the row pointed at in the Objects here list, drawn over what covers it (D1742) -->

@@ -82,19 +82,70 @@ export function alignMoves(placed: readonly Placed[], edge: Edge, reference: Fra
  *  bottoms, down it for the others. In slide units. */
 export interface Preview {
   ghosts: { id: string; box: Frame }[]
-  line: { across: boolean; at: number }
+  /** The line aligned objects meet at; none for a distribution. */
+  line: { across: boolean; at: number } | null
+}
+
+/** The ghosts of `moves`: where the outline of each object moved will lie. */
+export function movesPreview(placed: readonly Placed[], moves: readonly Move[]): Preview {
+  const ghosts = moves.map((m) => {
+    const p = placed.find((q) => q.id === m.id)!
+    return { id: m.id, box: { ...p.box, x: p.box.x + m.x - p.at.x, y: p.box.y + m.y - p.at.y } }
+  })
+  return { ghosts, line: null }
 }
 
 /** The preview of aligning `placed` at `edge` of `reference`; the same moves as `alignMoves`, so what is shown is what a
  *  click does. */
 export function alignPreview(placed: readonly Placed[], edge: Edge, reference: Frame): Preview {
-  const line = alignedAt(edge, reference)
-  const down = HORIZONTAL.has(edge)
-  const ghosts = alignMoves(placed, edge, reference).map((m) => {
-    const p = placed.find((q) => q.id === m.id)!
-    return { id: m.id, box: { ...p.box, x: p.box.x + m.x - p.at.x, y: p.box.y + m.y - p.at.y } }
+  const { ghosts } = movesPreview(placed, alignMoves(placed, edge, reference))
+  return { ghosts, line: { across: !HORIZONTAL.has(edge), at: alignedAt(edge, reference) } }
+}
+
+/** The direction a selection is distributed in: left to right, or top to bottom. */
+export type Axis = 'across' | 'down'
+
+/** The directions in the order the arrange bar shows them. */
+export const AXES: readonly Axis[] = ['across', 'down']
+
+/** What a button of the arrange bar does: align at an edge, or distribute in a direction. */
+export type Arrangement = { edge: Edge } | { axis: Axis }
+
+/** The moves that space the objects out along `axis` (D2503), in the order they lie there (by their left or top edge).
+ *  `gap` null spaces them evenly: the outer objects stay, or go to the slide's edges relative to the slide. A fixed
+ *  `gap` in slide units keeps the anchor (relative to the anchor), the first object (the selection), or centres the
+ *  row on the slide. Gaps are whole units, the first ones a unit wider where the room does not divide evenly. */
+export function distributeMoves(placed: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, slide: Frame): Move[] {
+  if (placed.length < 2) return []
+  const across = axis === 'across'
+  const start = (b: Frame) => (across ? b.x : b.y)
+  const size = (b: Frame) => (across ? b.w : b.h)
+  const row = [...placed].sort((p, q) => start(p.box) - start(q.box))
+  const sizes = row.reduce((sum, p) => sum + size(p.box), 0)
+  const gaps = row.slice(1).map(() => gap ?? 0)
+  let first: number
+  if (gap === null) {
+    const from = to === 'slide' ? start(slide) : start(row[0]!.box)
+    const until = to === 'slide' ? start(slide) + size(slide) : start(row.at(-1)!.box) + size(row.at(-1)!.box)
+    const room = until - from - sizes
+    const each = Math.floor(room / gaps.length)
+    const wider = room - each * gaps.length
+    gaps.forEach((_, i) => (gaps[i] = each + (i < wider ? 1 : 0)))
+    first = from
+  } else if (to === 'slide') {
+    first = start(slide) + Math.floor((size(slide) - sizes - gap * gaps.length) / 2)
+  } else {
+    // the object that stays: the anchor, or the first; the first then lies as far before it as the row needs
+    const k = to === 'anchor' ? Math.max(0, row.findIndex((p) => p.id === anchor)) : 0
+    first = start(row[k]!.box) - row.slice(0, k).reduce((sum, p) => sum + size(p.box) + gap, 0)
+  }
+  let at = first
+  return row.flatMap((p, i) => {
+    const by = at - start(p.box)
+    at += size(p.box) + (gaps[i] ?? 0)
+    if (by === 0) return []
+    return [{ id: p.id, x: p.at.x + (across ? by : 0), y: p.at.y + (across ? 0 : by) }]
   })
-  return { ghosts, line: { across: !down, at: line } }
 }
 
 /** Where the arrange bar lies, in screen pixels on the slide: above the selection's box when there is room, else below

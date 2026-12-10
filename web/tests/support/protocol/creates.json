@@ -45,6 +45,7 @@
     "deviate": {"write": true, "params": [{"name": "parent", "type": "str", "required": true}, {"name": "targets", "type": "list", "required": true}, {"name": "slot", "type": "str", "required": false}, {"name": "set", "type": "dict", "required": false}, {"name": "text", "type": "text", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "deviate_object_style": {"write": true, "params": [{"name": "parent", "type": "str", "required": true}, {"name": "objects", "type": "list", "required": true}, {"name": "set", "type": "dict", "required": false}, {"name": "text", "type": "text", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "discard_side_history": {"write": true, "params": []},
+    "distribute_objects": {"write": true, "params": [{"name": "moves", "type": "list", "required": true}, {"name": "axis", "type": "str", "required": true}, {"name": "gap", "type": "int", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "download_claudia": {"write": false, "params": [{"name": "password", "type": "str", "required": true}]},
     "drop_object": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "on", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "export_claudia": {"write": false, "params": [{"name": "include_history", "type": "bool", "required": false}]},

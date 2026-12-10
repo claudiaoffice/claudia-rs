@@ -7,7 +7,7 @@ import type { BaseSession, BaseState } from './base-session'
 import type { ChartFigures } from './charts'
 import type { ContentsEntry } from './contents'
 import type { Frame } from './geometry'
-import type { Edge, Move } from './arrange'
+import type { Axis, Edge, Move } from './arrange'
 import type { Shown } from './references'
 import type { Call, WireData } from './protocol'
 import type { ClippedTree } from './object-clipboard'
@@ -118,6 +118,7 @@ export interface SlideHost
   // creates only
   /** Align several objects as one step named for `edge` (E10.37); refused whole if somebody else holds one (D2501). */
   alignMany?(moves: readonly Move[], edge: Edge): Promise<boolean>
+  distributeMany?(moves: readonly Move[], axis: Axis, gap: number | null): Promise<boolean>
   markOf?(id: string): { marker: string; indent: number } | null
   agendaOf?(id: string): ContentsEntry[] | null
   setSnap?(id: string, snap: boolean): Promise<boolean>
@@ -233,6 +234,11 @@ export class SlideActions {
 
   async alignMany(moves: readonly Move[], edge: Edge): Promise<boolean> {
     return this.port.changed('align_objects', { moves: moves.map(({ id, x, y }) => ({ id, x, y })), edge })
+  }
+
+  async distributeMany(moves: readonly Move[], axis: Axis, gap: number | null): Promise<boolean> {
+    const spaced = moves.map(({ id, x, y }) => ({ id, x, y }))
+    return this.port.changed('distribute_objects', gap === null ? { moves: spaced, axis } : { moves: spaced, axis, gap })
   }
 
   async resize(id: string, frame: Frame): Promise<boolean> {

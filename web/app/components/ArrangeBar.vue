@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // The arrange bar (E10.37): it floats above the objects selected on a slide and lines them up with the anchor, the
-// selection or the slide. A toolbar: Tab reaches it once, the arrow keys move between its controls (BITV). Pointing at a
-// button or focusing it asks for a preview of what it does; nothing moves until a click or Enter.
+// selection or the slide, or spaces them out (D2503). A toolbar: Tab reaches it once, the arrow keys move between its
+// controls (BITV). Pointing at a button or focusing it asks for a preview of what it does; nothing moves until a click
+// or Enter.
 import { ref, watch } from 'vue'
-import { ALIGN_TO, EDGES, type AlignTo, type Edge } from '~/lib/arrange'
+import { ALIGN_TO, AXES, EDGES, type AlignTo, type Arrangement, type Axis, type Edge } from '~/lib/arrange'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
@@ -11,10 +12,20 @@ const { t } = useI18n()
 const props = defineProps<{
   /** What the objects line up with. */
   to: AlignTo
-  /** What the last alignment came to, for a screen reader (the bar's live region). */
+  /** Whether distributing keeps a fixed gap, and the gap in slide units; else it spaces evenly. */
+  fixed: boolean
+  gap: number
+  /** What the last arrangement came to, for a screen reader (the bar's live region). */
   said: string
 }>()
-const emit = defineEmits<{ align: [edge: Edge]; to: [to: AlignTo]; preview: [edge: Edge | null] }>()
+const emit = defineEmits<{
+  align: [edge: Edge]
+  distribute: [axis: Axis]
+  to: [to: AlignTo]
+  fixed: [fixed: boolean]
+  gap: [gap: number]
+  preview: [arrangement: Arrangement | null]
+}>()
 
 const NAMES: Record<Edge, () => string> = {
   left: () => t('Align left edges'),
@@ -23,6 +34,10 @@ const NAMES: Record<Edge, () => string> = {
   top: () => t('Align tops'),
   middle: () => t('Align middles'),
   bottom: () => t('Align bottoms'),
+}
+const AXIS_NAMES: Record<Axis, () => string> = {
+  across: () => t('Distribute horizontally'),
+  down: () => t('Distribute vertically'),
 }
 const TARGETS: Record<AlignTo, () => string> = {
   anchor: () => t('to the anchor'),
@@ -38,44 +53,71 @@ const ICONS: Record<Edge, string> = {
   middle: 'M2 10h16M5 4h3v12H5zM12 6.5h3v7h-3z',
   bottom: 'M2 17h16M5 6h3v9H5zM12 9h3v6h-3z',
 }
+/** The icon of each direction: the outer lines that stay, and a box spaced between them. */
+const AXIS_ICONS: Record<Axis, string> = {
+  across: 'M3 3v14M17 3v14M8.5 6h3v8h-3z',
+  down: 'M3 3h14M3 17h14M6 8.5h8v3H6z',
+}
+/** The largest gap the field takes: the slide's width. */
+const MAX_GAP = 1600
 
-/** The control that Tab reaches: the one used last (a roving tabindex). */
-const current = ref(0)
-const controls = ref<HTMLElement[]>([])
+function spacing(): string {
+  return props.fixed ? t('{gap} apart', { gap: props.gap }) : t('evenly')
+}
 
 function tooltip(edge: Edge): string {
   return t('{action} {target}', { action: NAMES[edge](), target: TARGETS[props.to]() })
 }
 
-/** The button pointed at, and the one focused: a preview shows the first, else the second (the same on focus as on hover). */
-const hovered = ref<Edge | null>(null)
-const focused = ref<Edge | null>(null)
-watch([hovered, focused], ([h, f]) => emit('preview', h ?? f))
+function axisTooltip(axis: Axis): string {
+  return t('{action} {target}, {spacing}', { action: AXIS_NAMES[axis](), target: TARGETS[props.to](), spacing: spacing() })
+}
+
+/** The control that Tab reaches: the one used last (a roving tabindex), counted among the bar's controls. */
+const current = ref(0)
+const bar = ref<HTMLElement | null>(null)
+
+function controls(): HTMLElement[] {
+  return Array.from(bar.value?.querySelectorAll<HTMLElement>('.control') ?? [])
+}
+
+function onFocus(event: FocusEvent) {
+  const at = controls().indexOf(event.target as HTMLElement)
+  if (at >= 0) current.value = at
+}
 
 function onKey(event: KeyboardEvent) {
-  const last = controls.value.length - 1
+  // in the gap field the arrows and Home and End are the field's: they move its caret and change its number
+  if (event.target instanceof HTMLInputElement) return
+  const all = controls()
+  const last = all.length - 1
   const step: Record<string, number> = { ArrowRight: current.value + 1, ArrowLeft: current.value - 1, Home: 0, End: last }
   if (!(event.key in step)) return
   event.preventDefault()
   current.value = Math.min(Math.max(step[event.key]!, 0), last)
-  controls.value[current.value]?.focus()
+  all[current.value]?.focus()
 }
 
-function remember(index: number, el: unknown) {
-  if (el instanceof HTMLElement) controls.value[index] = el
+function onGap(event: Event) {
+  const gap = Math.round(Number((event.target as HTMLInputElement).value))
+  if (Number.isFinite(gap)) emit('gap', Math.min(Math.max(gap, 0), MAX_GAP))
 }
+
+/** The button pointed at, and the one focused: a preview shows the first, else the second (the same on focus as on
+ *  hover). */
+const hovered = ref<Arrangement | null>(null)
+const focused = ref<Arrangement | null>(null)
+watch([hovered, focused], ([h, f]) => emit('preview', h ?? f))
 </script>
 
 <template>
-  <div class="arrange" role="toolbar" :aria-label="t('Arrange')" data-testid="arrange-bar" @keydown="onKey" @pointerdown.stop>
+  <div ref="bar" class="arrange" role="toolbar" :aria-label="t('Arrange')" data-testid="arrange-bar" @keydown="onKey" @focusin="onFocus" @pointerdown.stop>
     <select
-      :ref="(el) => remember(0, el)"
-      class="to"
+      class="to control"
       :value="to"
       :tabindex="current === 0 ? 0 : -1"
       :aria-label="t('Align relative to')"
       data-testid="arrange-to"
-      @focus="current = 0"
       @change="emit('to', ($event.target as HTMLSelectElement).value as AlignTo)"
     >
       <option v-for="c in ALIGN_TO" :key="c" :value="c">{{ TARGETS[c]() }}</option>
@@ -83,21 +125,63 @@ function remember(index: number, el: unknown) {
     <button
       v-for="(edge, i) in EDGES"
       :key="edge"
-      :ref="(el) => remember(i + 1, el)"
       type="button"
-      class="icon"
+      class="icon control"
       :tabindex="current === i + 1 ? 0 : -1"
       :title="tooltip(edge)"
       :aria-label="tooltip(edge)"
       :data-edge="edge"
-      @focus="(current = i + 1), (focused = edge)"
+      @focus="focused = { edge }"
       @blur="focused = null"
-      @pointerenter="hovered = edge"
+      @pointerenter="hovered = { edge }"
       @pointerleave="hovered = null"
       @click="emit('align', edge)"
     >
       <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path :d="ICONS[edge]" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>
     </button>
+    <span class="rule" aria-hidden="true" />
+    <button
+      v-for="(axis, i) in AXES"
+      :key="axis"
+      type="button"
+      class="icon control"
+      :tabindex="current === EDGES.length + 1 + i ? 0 : -1"
+      :title="axisTooltip(axis)"
+      :aria-label="axisTooltip(axis)"
+      :data-axis="axis"
+      @focus="focused = { axis }"
+      @blur="focused = null"
+      @pointerenter="hovered = { axis }"
+      @pointerleave="hovered = null"
+      @click="emit('distribute', axis)"
+    >
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path :d="AXIS_ICONS[axis]" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>
+    </button>
+    <select
+      class="spacing control"
+      :value="fixed ? 'fixed' : 'even'"
+      :tabindex="current === EDGES.length + AXES.length + 1 ? 0 : -1"
+      :aria-label="t('Spacing')"
+      data-testid="arrange-spacing"
+      @change="emit('fixed', ($event.target as HTMLSelectElement).value === 'fixed')"
+    >
+      <option value="even">{{ t('evenly') }}</option>
+      <option value="fixed">{{ t('fixed gap') }}</option>
+    </select>
+    <input
+      v-if="fixed"
+      class="gap control"
+      type="number"
+      min="0"
+      :max="MAX_GAP"
+      step="1"
+      inputmode="numeric"
+      :value="gap"
+      :tabindex="current === EDGES.length + AXES.length + 2 ? 0 : -1"
+      :aria-label="t('Gap in slide units')"
+      data-testid="arrange-gap"
+      @change="onGap"
+    >
     <span class="sr-only" role="status" data-testid="arrange-said">{{ said }}</span>
   </div>
 </template>
@@ -116,14 +200,31 @@ function remember(index: number, el: unknown) {
   box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 14%, transparent);
   white-space: nowrap;
 }
-.to {
+.to,
+.spacing,
+.gap {
   height: 28px;
-  margin-right: 4px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--paper);
   color: var(--ink);
   font: 13px var(--font-ui);
+}
+.to {
+  margin-right: 4px;
+}
+.spacing {
+  margin-left: 2px;
+}
+.gap {
+  width: 64px;
+  padding: 0 4px;
+}
+.rule {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--line);
 }
 .icon {
   width: 30px;

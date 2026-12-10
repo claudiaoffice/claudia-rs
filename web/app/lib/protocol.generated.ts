@@ -54,6 +54,7 @@ export interface ComputesMethods {
   deviate: { parent: string; targets: readonly unknown[]; slot?: string | null; set?: object | null; text?: string | null; base?: string | null }
   deviate_object_style: { parent: string; objects: readonly unknown[]; set?: object | null; text?: string | null; base?: string | null }
   discard_side_history: Record<string, never>
+  distribute_objects: { moves: readonly unknown[]; axis: string; gap?: number | null; base?: string | null }
   download_claudia: { password: string }
   drop_object: { id: string; on: string; base?: string | null }
   export_claudia: { include_history?: boolean }
@@ -317,6 +318,7 @@ export interface ComposesMethods {
   deviate_object_style: { parent: string; objects: readonly unknown[]; set?: object | null; text?: string | null; base?: string | null }
   deviate_style: { parent: string; paragraphs: readonly unknown[]; set?: object | null; text?: string | null; base?: string | null }
   discard_side_history: Record<string, never>
+  distribute_objects: { moves: readonly unknown[]; axis: string; gap?: number | null; base?: string | null }
   download_claudia: { password: string }
   drop_object: { id: string; on: string; base?: string | null }
   export_choices: Record<string, never>
@@ -596,6 +598,7 @@ export interface CreatesMethods {
   deviate: { parent: string; targets: readonly unknown[]; slot?: string | null; set?: object | null; text?: string | null; base?: string | null }
   deviate_object_style: { parent: string; objects: readonly unknown[]; set?: object | null; text?: string | null; base?: string | null }
   discard_side_history: Record<string, never>
+  distribute_objects: { moves: readonly unknown[]; axis: string; gap?: number | null; base?: string | null }
   download_claudia: { password: string }
   drop_object: { id: string; on: string; base?: string | null }
   export_claudia: { include_history?: boolean }

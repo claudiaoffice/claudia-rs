@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, referenceBox, type Placed } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, movesPreview, referenceBox, type Placed } from '~/lib/arrange'
 
 // The shapes of the spec (specs/creates/arrange-bar.feature): three boxes 200 wide and 150 high.
 const heat: Placed = { id: 'heat', box: { x: 100, y: 200, w: 200, h: 150 }, at: { x: 100, y: 200 } }
@@ -103,6 +103,72 @@ describe('the preview: ghosts where the objects will go, before anything moves',
     const preview = alignPreview([heat], 'top', { x: 0, y: 200, w: 10, h: 10 })
     expect(preview.ghosts).toEqual([])
     expect(preview.line).toEqual({ across: true, at: 200 })
+  })
+})
+
+describe('distributing (D2503)', () => {
+  // three boxes 200 wide in a row, the middle one too far left: the gaps are 50 and 150
+  const a: Placed = { id: 'a', box: { x: 100, y: 200, w: 200, h: 150 }, at: { x: 100, y: 200 } }
+  const b: Placed = { id: 'b', box: { x: 350, y: 300, w: 200, h: 150 }, at: { x: 350, y: 300 } }
+  const c: Placed = { id: 'c', box: { x: 700, y: 100, w: 200, h: 150 }, at: { x: 700, y: 100 } }
+
+  it('[must not break: E10.37] evenly: the outer objects stay and the gaps between come out the same', () => {
+    expect(distributeMoves([c, a, b], 'across', null, 'selection', null, slide)).toEqual([{ id: 'b', x: 400, y: 300 }])
+  })
+
+  it('goes by where the objects lie, not by the order they were picked', () => {
+    expect(distributeMoves([b, c, a], 'across', null, 'anchor', 'a', slide)).toEqual([{ id: 'b', x: 400, y: 300 }])
+  })
+
+  it('down: by the top edges, and only up or down', () => {
+    // tops 100, 200 and 300, each 150 high: from 100 to 450, so the gaps are -50 each, as they are now
+    expect(distributeMoves([a, b, c], 'down', null, 'selection', null, slide)).toEqual([])
+    const d: Placed = { id: 'd', box: { x: 0, y: 260, w: 10, h: 40 }, at: { x: 0, y: 260 } }
+    const e: Placed = { id: 'e', box: { x: 0, y: 500, w: 10, h: 40 }, at: { x: 0, y: 500 } }
+    const f: Placed = { id: 'f', box: { x: 0, y: 0, w: 10, h: 40 }, at: { x: 0, y: 0 } }
+    expect(distributeMoves([d, e, f], 'down', null, 'selection', null, slide)).toEqual([{ id: 'd', x: 0, y: 250 }])
+  })
+
+  it('evenly relative to the slide: the outer objects go to its edges', () => {
+    expect(distributeMoves([a, b, c], 'across', null, 'slide', null, slide)).toEqual([
+      { id: 'a', x: 0, y: 200 },
+      { id: 'b', x: 700, y: 300 },
+      { id: 'c', x: 1400, y: 100 },
+    ])
+  })
+
+  it('makes the first gaps one unit wider when the room does not divide evenly', () => {
+    const narrow: Placed = { ...c, box: { ...c.box, x: 701 }, at: { x: 701, y: 100 } }
+    // from 100 to 901, 201 left for two gaps: 101 and 100
+    expect(distributeMoves([a, b, narrow], 'across', null, 'selection', null, slide)).toEqual([{ id: 'b', x: 401, y: 300 }])
+  })
+
+  it('with a fixed gap, relative to the selection, the first stays and the others follow it', () => {
+    expect(distributeMoves([a, b, c], 'across', 20, 'selection', null, slide)).toEqual([
+      { id: 'b', x: 320, y: 300 },
+      { id: 'c', x: 540, y: 100 },
+    ])
+  })
+
+  it('with a fixed gap, relative to the anchor, the anchor stays and the others line up before and after it', () => {
+    expect(distributeMoves([a, b, c], 'across', 20, 'anchor', 'b', slide)).toEqual([
+      { id: 'a', x: 130, y: 200 },
+      { id: 'c', x: 570, y: 100 },
+    ])
+  })
+
+  it('with a fixed gap, relative to the slide, the row is centred on it', () => {
+    // 3 × 200 + 2 × 20 = 640 wide, from 480 to 1120
+    expect(distributeMoves([a, b, c], 'across', 20, 'slide', null, slide)).toEqual([
+      { id: 'a', x: 480, y: 200 },
+      { id: 'b', x: 700, y: 300 },
+      { id: 'c', x: 920, y: 100 },
+    ])
+  })
+
+  it('shows the same ghosts as any move, and no line', () => {
+    const moves = distributeMoves([a, b, c], 'across', null, 'selection', null, slide)
+    expect(movesPreview([a, b, c], moves)).toEqual({ ghosts: [{ id: 'b', box: { x: 400, y: 300, w: 200, h: 150 } }], line: null })
   })
 })
 

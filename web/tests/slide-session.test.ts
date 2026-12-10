@@ -108,6 +108,7 @@ function server(link: FakeServer, objects: any[] = []) {
     remove_objects: () => ({ revision: 'main:2' }),
     move_objects: () => ({ revision: 'main:2' }),
     align_objects: () => ({ revision: 'main:2' }),
+    distribute_objects: () => ({ revision: 'main:2' }),
     group_objects: () => ({ group: 'g1', revision: 'main:2' }),
     ungroup_object: () => ({ revision: 'main:3' }),
     drop_object: (p: any) => (p.on === 'g1' ? { group: null, joined: 'g1', revision: 'main:2' } : { group: 'g2', joined: null, revision: 'main:2' }),
@@ -511,6 +512,14 @@ describe('several objects at once (E10.34, D1745)', () => {
     const { link, session } = await opened([text('a'), text('b')])
     expect(await session.alignMany([{ id: 'a', x: 10, y: 20 }], 'top')).toBe(true)
     expect(link.last('align_objects')).toEqual({ moves: [{ id: 'a', x: 10, y: 20 }], edge: 'top', base: 'main:0' })
+  })
+
+  it('distributes the selection as one request that names the direction, and the gap if it is fixed (E10.37)', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    expect(await session.distributeMany([{ id: 'a', x: 10, y: 20 }], 'across', null)).toBe(true)
+    expect(link.last('distribute_objects')).toEqual({ moves: [{ id: 'a', x: 10, y: 20 }], axis: 'across', base: 'main:0' })
+    expect(await session.distributeMany([{ id: 'a', x: 10, y: 40 }], 'down', 20)).toBe(true)
+    expect(link.last('distribute_objects')).toEqual({ moves: [{ id: 'a', x: 10, y: 40 }], axis: 'down', gap: 20, base: 'main:0' })
   })
 })
 
