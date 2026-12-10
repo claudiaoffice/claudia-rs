@@ -131,7 +131,7 @@ async function setGap(text: string) {
 <template>
   <div class="object-menu-host">
     <ContextMenu v-if="shown" :x="shown.x" :y="shown.y" :items="items" :label="state.objects[shown.id]?.kind === 'table' ? t('Table menu') : t('Object menu')" @close="closeMenu" />
-    <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
+    <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" :taken="nameDialog.taken.value" :refused="nameDialog.refused.value" @save="nameDialog.save" @close="nameDialog.close" />
     <StyleMenu v-if="styling" :host="styleHost" :x="styling.x" :y="styling.y" @close="styling = null" @styles="((styling = null), emit('styles'))" />
     <PromptDialog
       v-if="gapping"

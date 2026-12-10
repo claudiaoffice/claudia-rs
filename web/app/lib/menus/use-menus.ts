@@ -43,6 +43,8 @@ export interface AppFacts {
   references?: boolean
   randomNumbers?: boolean
   slides?: number
+  /** The place of the slide shown, from 0; -1 or left out when none is shown. */
+  slideHere?: number
   /** How many objects lie where I am: on the slide shown (D1745). */
   objectsHere?: number
   /** In one of the desktop apps (the shell is there), not a browser tab. */
@@ -68,6 +70,7 @@ export function windowFacts(state: BaseState, own: AppFacts): Facts {
       randomNumbers: own.randomNumbers ?? false,
       backPlace: !!state.wayBack,
       slides: own.slides ?? 0,
+      slideHere: own.slideHere ?? -1,
       objectsHere: own.objectsHere ?? 0,
     },
     selection: own.selection,
