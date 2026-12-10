@@ -6,9 +6,8 @@
 // the drop. Where the panel was left is kept for this document in this browser.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { TextSession } from '~/lib/text-session'
-import { dropTargets, outlineRows, sectionOf, stepTarget, type OutlineRow } from '~/lib/sections'
+import { dropTargets, outlineRows, sectionOf, stepTakesKeysBack, stepTarget, type OutlineRow } from '~/lib/sections'
 import { useDraggable } from '~/lib/use-draggable'
-import { shouldGiveFocusBack } from '~/lib/menu-keys'
 import { colorOf, initial, inkOn } from '~/lib/people'
 import { remember, rememberedText } from '~/lib/storage'
 import { translate as t } from '~/lib/i18n'
@@ -142,10 +141,16 @@ async function relevel(heading: string, by: 1 | -1) {
   takeKeysBack(heading)
 }
 
-/** Once a step is done (the server answered), its row takes the keyboard again — unless something took it meanwhile:
- * Enter pressed while the step was on its way has put the caret in the text, and it stays there (UX-147). */
+/** Once a step is done (the server answered), its row takes the keyboard again, unless the person took it elsewhere
+ * meanwhile (`stepTakesKeysBack`): asked when the row is focused, not before. */
 function takeKeysBack(heading: string) {
-  if (root.value && shouldGiveFocusBack(document.activeElement, root.value, document.body)) focusRow(heading)
+  void nextTick(() => {
+    const active = document.activeElement
+    const onRow = active instanceof HTMLElement && list.value?.contains(active) ? active.closest<HTMLElement>('[data-heading]')?.dataset.heading : undefined
+    if (!list.value || !stepTakesKeysBack(active, document.body, onRow, heading)) return
+    chosen.value = heading
+    ;[...list.value.querySelectorAll<HTMLElement>('[data-heading]')].find((el) => el.dataset.heading === heading)?.focus()
+  })
 }
 function openMenu(event: MouseEvent, row: OutlineRow) {
   chosen.value = row.heading
