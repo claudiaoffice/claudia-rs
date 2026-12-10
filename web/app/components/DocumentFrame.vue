@@ -243,6 +243,14 @@ shell.onAction((id, target) => void props.menus.run(id, target === 'on' || targe
 onBeforeUnmount(() => shell.detach())
 // again once the shell has said welcome: a report before it reaches nobody
 watch(() => [props.menus.states, props.menus.empty, shell.ready] as const, ([states, empty]) => shell.reportStates(states, empty), { immediate: true })
+// E2.14, D2207: the document gets my public key once the desktop app can sign and the session is open, whichever comes
+// last (a reload that ran before the shell's welcome found no shell to ask)
+watch(
+  () => shell.canSign && state.status === 'open',
+  (ready) => {
+    if (ready) void props.session.giveSigningKey()
+  },
+)
 
 // A notice goes away by itself.
 let timer: ReturnType<typeof setTimeout> | undefined
