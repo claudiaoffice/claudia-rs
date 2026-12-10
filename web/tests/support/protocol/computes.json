@@ -158,6 +158,7 @@
     "set_restore_policy": {"write": true, "params": [{"name": "policy", "type": "str", "required": true}]},
     "set_role": {"write": true, "params": [{"name": "role", "type": "str", "required": true}, {"name": "colour", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "set_sheet_print": {"write": true, "params": [{"name": "sheet", "type": "str", "required": true}, {"name": "setup", "type": "dict", "required": true}, {"name": "base", "type": "revision", "required": false}]},
+    "set_signing_key": {"write": false, "params": [{"name": "key", "type": "str", "required": true}]},
     "set_style_numbering": {"write": true, "params": [{"name": "style", "type": "str", "required": true}, {"name": "numbering", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "set_text": {"write": true, "params": [{"name": "id", "type": "str", "required": true}, {"name": "text", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "shapes": {"write": false, "params": []},
