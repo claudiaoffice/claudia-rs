@@ -46,6 +46,9 @@ export interface Thing {
   /** Offered, but without a name yet (a paragraph, D554): picking it names it first (`thingToReference`), and `name`
    * is only what the list shows until then. */
   unnamed?: boolean
+  /** A paragraph whose name was worked out ("Paragraph 12"), not given (Q5 of the names review): it is shown with its
+   * first words, offered while it is in sight, and found anywhere by typing. */
+  generic?: { words: string; inSight: boolean }
 }
 
 /** A message, cut into plain text and references. */
@@ -119,18 +122,45 @@ export function hashAt(text: string, caret: number): Hash | null {
   return { start, query }
 }
 
-/** The things a query offers: names that start with it, then those that contain it; each group by name. */
+/** How many characters of a paragraph's words the list shows after a name that was worked out. */
+const WORDS_SHOWN = 40
+
+/** Is this a paragraph's name the app worked out ("Paragraph 12", in the person's language or in English), not one a
+ * person gave? The server knows every language it speaks (`is_generic_name`); a name worked out in a third language
+ * is offered here as if it were given, which costs a line in the list and nothing else. */
+export function isWorkedOutName(name: string): boolean {
+  const labels = new Set(['Paragraph', t('Paragraph')].map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  return new RegExp(`^(?:${[...labels].join('|')}) \\d+$`).test(name)
+}
+
+/** The first words of a paragraph as the list shows them after its worked-out name. */
+export function firstWords(text: string): string {
+  const words = text.replace(/\s+/g, ' ').trim()
+  return words.length > WORDS_SHOWN ? `${words.slice(0, WORDS_SHOWN).trimEnd()}…` : words
+}
+
+const byName = (a: Thing, b: Thing) => nameKey(a.name).localeCompare(nameKey(b.name), undefined, { numeric: true })
+
+/** The things a query offers. With nothing typed: everything with a name a person gave (and every heading), by name,
+ * then the paragraphs in sight in the order of the text. With a query, the whole document: names that start with it,
+ * then those that contain it, each group by name, then the paragraphs whose first words contain it (Q5 of the names
+ * review: a list of hundreds of "Paragraph n" would be no help). */
 export function matches(things: readonly Thing[], query: string, limit = MAX_LIST): Thing[] {
   const wanted = nameKey(query)
-  const byName = (a: Thing, b: Thing) => nameKey(a.name).localeCompare(nameKey(b.name), undefined, { numeric: true })
+  if (!wanted) {
+    const given = things.filter((thing) => !thing.generic).sort(byName)
+    return [...given, ...things.filter((thing) => thing.generic?.inSight)].slice(0, limit)
+  }
   const starts: Thing[] = []
   const contains: Thing[] = []
+  const saying: Thing[] = []
   for (const thing of things) {
     const key = nameKey(thing.name)
     if (key.startsWith(wanted)) starts.push(thing)
     else if (key.includes(wanted)) contains.push(thing)
+    else if (thing.generic && nameKey(thing.generic.words).includes(wanted)) saying.push(thing)
   }
-  return [...starts.sort(byName), ...contains.sort(byName)].slice(0, limit)
+  return [...starts.sort(byName), ...contains.sort(byName), ...saying].slice(0, limit)
 }
 
 /** The text with a reference to `thing` written at `caret`, a space before it unless there is one (or the text starts there)

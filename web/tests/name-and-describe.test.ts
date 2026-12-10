@@ -37,6 +37,19 @@ describe('checkNameAndDescribe', () => {
     expect(checkNameAndDescribe(range, form({ name: 'B2' })).name).toMatch(/is a cell/)
     expect(checkNameAndDescribe(range, form({ name: 'Costs' })).name).toBeNull()
   })
+  it('refuses a name another thing has as the server does, saying what has it', () => {
+    const taken = new Map([['intro', { kind: 'text' as const, name: 'Intro' }]])
+    expect(checkNameAndDescribe(thing({ kind: 'image', name: 'Picture 1' }), form({ name: ' intro ' }), taken).name).toBe('There is already a text box called “Intro”')
+    expect(checkNameAndDescribe(thing({ kind: 'image', name: 'Picture 1' }), form({ name: 'Logo' }), taken).name).toBeNull()
+  })
+  it('does not count the own name of a thing as taken', () => {
+    const taken = new Map([['intro', { kind: 'text' as const, name: 'Intro' }]])
+    expect(checkNameAndDescribe(thing({ kind: 'text', name: 'Intro' }), form({ name: 'INTRO' }), taken).name).toBeNull()
+  })
+  it('keeps a range that has no name from taking the name of a sheet', () => {
+    const taken = new Map([['sheet1', { kind: 'sheet' as const, name: 'Sheet1' }]])
+    expect(checkNameAndDescribe(unnamedRangeDetails(), form({ name: 'Sheet1' }), taken).name).toBe('There is already a sheet called “Sheet1”')
+  })
   it('needs words or the tick for a picture, and no words with the tick', () => {
     const picture = thing({ kind: 'image', drawn: true, name: 'Logo' })
     expect(checkNameAndDescribe(picture, form({ name: 'Logo' })).description).toMatch(/Describe the picture/)
