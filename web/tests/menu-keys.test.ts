@@ -101,7 +101,7 @@ describe('the focus when a menu or a popover goes', () => {
 
 describe('every menu of the web app that is not the menu bar', () => {
   const read = (name: string) => readFileSync(new URL(`../app/components/${name}.vue`, import.meta.url), 'utf8')
-  const menus = ['ContextMenu', 'ScrapbookPanel', 'SearchPanel', 'OpenDialog', 'AdminFonts']
+  const menus = ['ContextMenu', 'ScrapbookPanel', 'SearchPanel', 'DocumentList', 'AdminFonts']
 
   it.each(menus)('%s: each role="menu" has the keys', (name) => {
     const tags = [...read(name).matchAll(/<(?:ul|div)\b[^>]*role="menu"[^>]*>/g)].map((m) => m[0])
