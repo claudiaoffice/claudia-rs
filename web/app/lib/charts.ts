@@ -138,8 +138,8 @@ export interface ChartFigures {
 
 /** Whether a sheet's changed positions could change a chart's own figure: same sheet, and at least one
  * position inside its range. Used to decide whether a `cells` push event invalidates a cached figure (session's
- * own `onAppEvent`), mirroring how `claudia_server.apps.computes.methods`'s `chart_figure` docstring tells a client when to
- * ask again. */
+ * own `onAppEvent`), mirroring how the `chart_figure` docstring (`claudia_server/apps/computes/charts.py`) tells a
+ * client when to ask again. */
 export function rangeTouchedBy(range: ChartRange, sheet: string, positions: [number, number][]): boolean {
   if (range.first.sheet !== sheet) return false
   const { first, last } = range
