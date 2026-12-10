@@ -9,7 +9,7 @@ import { currentShell } from '~/lib/shell-bridge'
 import { SigningControl, signingView, type SigningView } from '~/lib/signing'
 
 const { t } = useI18n()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; signed: [] }>()
 
 const shell = currentShell()
 const control = shell ? new SigningControl(shell, currentLocale()) : null
@@ -19,14 +19,18 @@ const name = ref('')
 const email = ref('')
 const creating = ref(false)
 
-async function step(run: () => Promise<SigningView> | SigningView) {
+/** Run one step of the dialog. `changes`: it may turn signing on, and then the open document gets the public key now,
+ * not only the next time it opens (D2207); asking how things stand when the dialog opens changes nothing. */
+async function step(run: () => Promise<SigningView> | SigningView, changes = true) {
   busy.value = true
+  const wasOn = view.value.on
   view.value = await run()
   busy.value = false
+  if (changes && !wasOn && view.value.on) emit('signed')
 }
 
 onMounted(() => {
-  if (control) void step(() => control.start())
+  if (control) void step(() => control.start(), false)
 })
 
 function toggle(event: Event) {
