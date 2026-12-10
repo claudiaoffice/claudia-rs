@@ -13,6 +13,7 @@
     "add_sheet": {"write": true, "params": [{"name": "name", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "add_user": {"write": false, "params": [{"name": "name", "type": "str", "required": true}, {"name": "password", "type": "str", "required": true}, {"name": "role", "type": "str", "required": false}]},
     "ai_consent": {"write": false, "params": []},
+    "align_objects": {"write": true, "params": [{"name": "moves", "type": "list", "required": true}, {"name": "edge", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "answer_restore": {"write": true, "params": [{"name": "agree", "type": "bool", "required": true}]},
     "apply_named_style": {"write": true, "params": [{"name": "sheet", "type": "str", "required": true}, {"name": "row", "type": "int", "required": true}, {"name": "col", "type": "int", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "apply_style": {"write": true, "params": [{"name": "targets", "type": "list", "required": true}, {"name": "style", "type": "str", "required": true}, {"name": "slot", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},

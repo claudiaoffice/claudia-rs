@@ -15,6 +15,10 @@ describe('whose a key is: the slide or the grid behind it, or the thing it was t
     expect(keysAreTheirs(pressedOn('[role=dialog]'))).toBe(true)
   })
 
+  it('belongs to a toolbar on the slide, whose arrows move between its buttons (the arrange bar, E10.37)', () => {
+    expect(keysAreTheirs(pressedOn('[role=toolbar]'))).toBe(true)
+  })
+
   it('belongs to a field that is typed into, wherever it is', () => {
     expect(keysAreTheirs(pressedOn('input:not([type=checkbox])'))).toBe(true)
     expect(keysAreTheirs(pressedOn('textarea'))).toBe(true)

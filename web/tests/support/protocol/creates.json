@@ -14,6 +14,7 @@
     "add_slide": {"write": true, "params": [{"name": "base", "type": "revision", "required": false}]},
     "add_user": {"write": false, "params": [{"name": "name", "type": "str", "required": true}, {"name": "password", "type": "str", "required": true}, {"name": "role", "type": "str", "required": false}]},
     "ai_consent": {"write": false, "params": []},
+    "align_objects": {"write": true, "params": [{"name": "moves", "type": "list", "required": true}, {"name": "edge", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "answer_restore": {"write": true, "params": [{"name": "agree", "type": "bool", "required": true}]},
     "apply_style": {"write": true, "params": [{"name": "targets", "type": "list", "required": true}, {"name": "style", "type": "str", "required": true}, {"name": "slot", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "as_of": {"write": false, "params": [{"name": "revision", "type": "revision", "required": true}, {"name": "method", "type": "str", "required": true}, {"name": "params", "type": "dict", "required": false}]},

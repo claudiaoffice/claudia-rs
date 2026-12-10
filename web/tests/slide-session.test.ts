@@ -107,6 +107,7 @@ function server(link: FakeServer, objects: any[] = []) {
     remove_object: () => ({ revision: 'main:2' }),
     remove_objects: () => ({ revision: 'main:2' }),
     move_objects: () => ({ revision: 'main:2' }),
+    align_objects: () => ({ revision: 'main:2' }),
     group_objects: () => ({ group: 'g1', revision: 'main:2' }),
     ungroup_object: () => ({ revision: 'main:3' }),
     drop_object: (p: any) => (p.on === 'g1' ? { group: null, joined: 'g1', revision: 'main:2' } : { group: 'g2', joined: null, revision: 'main:2' }),
@@ -505,6 +506,11 @@ describe('several objects at once (E10.34, D1745)', () => {
     expect(link.last('remove_objects')).toEqual({ ids: ['a', 'b'], base: 'main:0' })
     expect(await session.restackObjects(['a', 'b'], 'back')).toBe(true)
     expect(link.last('restack_objects')).toEqual({ ids: ['a', 'b'], to: 'back', base: 'main:0' })
+  })
+  it('aligns the selection as one request that names the edge (E10.37)', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    expect(await session.alignMany([{ id: 'a', x: 10, y: 20 }], 'top')).toBe(true)
+    expect(link.last('align_objects')).toEqual({ moves: [{ id: 'a', x: 10, y: 20 }], edge: 'top', base: 'main:0' })
   })
 })
 

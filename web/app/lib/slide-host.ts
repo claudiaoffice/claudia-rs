@@ -7,6 +7,7 @@ import type { BaseSession, BaseState } from './base-session'
 import type { ChartFigures } from './charts'
 import type { ContentsEntry } from './contents'
 import type { Frame } from './geometry'
+import type { Edge, Move } from './arrange'
 import type { Shown } from './references'
 import type { Call, WireData } from './protocol'
 import type { ClippedTree } from './object-clipboard'
@@ -115,6 +116,8 @@ export interface SlideHost
   applyStyle(targets: StyleTarget[], style: string, slot: string): Promise<boolean>
   deviateStyle(parent: string, targets: StyleTarget[], slot: string, edit: CssEdit): Promise<boolean>
   // creates only
+  /** Align several objects as one step named for `edge` (E10.37); refused whole if somebody else holds one (D2501). */
+  alignMany?(moves: readonly Move[], edge: Edge): Promise<boolean>
   markOf?(id: string): { marker: string; indent: number } | null
   agendaOf?(id: string): ContentsEntry[] | null
   setSnap?(id: string, snap: boolean): Promise<boolean>
@@ -226,6 +229,10 @@ export class SlideActions {
 
   async moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
     return this.port.changed('move_objects', { moves: moves.map(({ id, x, y }) => ({ id, x, y })) })
+  }
+
+  async alignMany(moves: readonly Move[], edge: Edge): Promise<boolean> {
+    return this.port.changed('align_objects', { moves: moves.map(({ id, x, y }) => ({ id, x, y })), edge })
   }
 
   async resize(id: string, frame: Frame): Promise<boolean> {

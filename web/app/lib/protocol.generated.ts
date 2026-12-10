@@ -16,6 +16,7 @@ export interface ComputesMethods {
   add_sheet: { name: string; base?: string | null }
   add_user: { name: string; password: string; role?: string }
   ai_consent: Record<string, never>
+  align_objects: { moves: readonly unknown[]; edge: string; base?: string | null }
   answer_restore: { agree: boolean }
   apply_named_style: { sheet: string; row: number; col: number; base?: string | null }
   apply_style: { targets: readonly unknown[]; style: string; slot?: string | null; base?: string | null }
@@ -284,6 +285,7 @@ export interface ComposesMethods {
   add_table: { paragraph: string; offset: number; wrap?: string | null; gap?: number | null; rows?: number | null; cols?: number | null; cells?: readonly unknown[] | null; header_rows?: number; look?: string | null; w?: number | null; base?: string | null }
   add_user: { name: string; password: string; role?: string }
   ai_consent: Record<string, never>
+  align_objects: { moves: readonly unknown[]; edge: string; base?: string | null }
   answer_restore: { agree: boolean }
   apply_style: { targets: readonly unknown[]; style: string; slot?: string | null; base?: string | null }
   as_of: { revision: string; method: string; params?: object }
@@ -563,6 +565,7 @@ export interface CreatesMethods {
   add_slide: { base?: string | null }
   add_user: { name: string; password: string; role?: string }
   ai_consent: Record<string, never>
+  align_objects: { moves: readonly unknown[]; edge: string; base?: string | null }
   answer_restore: { agree: boolean }
   apply_style: { targets: readonly unknown[]; style: string; slot?: string | null; base?: string | null }
   as_of: { revision: string; method: string; params?: object }

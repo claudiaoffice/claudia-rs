@@ -21,6 +21,7 @@ import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } fr
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/turning'
+import { alignMoves, alignedAt, anchorOf, referenceBox, type AlignTo, type Edge, type Placed } from '~/lib/arrange'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
@@ -388,6 +389,49 @@ function selectFree(ids: string[]): Promise<void> {
   }
   return session.selectMany(ids.filter((id) => !held.has(id)))
 }
+
+// ------------------------------------------------------------------------------ the arrange bar (E10.37)
+/** What the objects line up with, chosen in the bar; it stays while the window is open. */
+const alignTo = ref<AlignTo>('anchor')
+/** The object the pin was moved to; while it is selected it is the anchor, else the object picked last (D2502). */
+const pinned = ref<string | null>(null)
+/** What the last alignment came to, for a screen reader. */
+const alignSaid = ref('')
+const anchorId = computed(() => anchorOf(state.selection, pinned.value))
+/** The bar shows over a selection of several, in creates, to a person who may change the slide. */
+const arranging = computed(() => !!session.alignMany && several.value.length > 1 && !readonly.value && !editing.value)
+const arrangeAt = computed(() => (arranging.value ? selectionBox() : null))
+/** The bar lies below the selection when there is no room for it above. */
+const arrangeBelow = computed(() => !!arrangeAt.value && arrangeAt.value.y * scale.value < 60)
+const EDGE_SAID: Record<Edge, () => string> = {
+  left: () => t('left'),
+  centre: () => t('centre'),
+  right: () => t('right'),
+  top: () => t('top'),
+  middle: () => t('middle'),
+  bottom: () => t('bottom'),
+}
+function placedObjects(): Placed[] {
+  return chosen.value.map((o) => ({ id: o.id, box: outlineBox(slideFrame(o), o.rotation), at: { x: o.anchor.x, y: o.anchor.y } }))
+}
+/** Line the selection up at `edge`: one step, or nothing at all if a colleague holds one of the objects (D2501). */
+async function alignSelection(edge: Edge) {
+  const placed = placedObjects()
+  const reference = referenceBox(alignTo.value, placed, anchorId.value, { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H })
+  const moves = alignMoves(placed, edge, reference)
+  const vars = { count: placed.length, edge: EDGE_SAID[edge](), at: alignedAt(edge, reference) }
+  if (!moves.length) {
+    alignSaid.value = t('{count} objects are aligned at {edge} {at} already', vars)
+    return
+  }
+  alignSaid.value = (await session.alignMany!(moves, edge)) ? t('{count} objects aligned at {edge} {at}', vars) : ''
+}
+watch(
+  () => state.selection.length,
+  (count) => {
+    if (count === 0) pinned.value = null
+  },
+)
 function nameOf(id: string): string {
   const o = slideObject(id)
   return o ? o.name || label(o) : id
@@ -1113,6 +1157,36 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       <div v-for="o in several" :key="`several:${o.id}`" class="mine several" data-testid="selected-frame" :style="boxStyle(o)">
         <ObjectFrame :handles="[]" :turnable="false" :turn="rotationOf(o)" :turning="false" :below="false" />
       </div>
+      <!-- the anchor's pin, named in words; a press on another object's pin makes that one the anchor (D2502) -->
+      <template v-if="arranging && alignTo === 'anchor'">
+        <button
+          v-for="o in several"
+          :key="`pin:${o.id}`"
+          type="button"
+          class="pin"
+          :class="{ anchor: o.id === anchorId }"
+          data-testid="anchor-pin"
+          :data-id="o.id"
+          :aria-pressed="o.id === anchorId"
+          :aria-label="o.id === anchorId ? t('{name} is the anchor', { name: nameOf(o.id) }) : t('Make {name} the anchor', { name: nameOf(o.id) })"
+          :title="o.id === anchorId ? t('The anchor: the others line up with it') : t('Make this the anchor')"
+          :style="{ left: px(outlineBox(slideFrame(o), o.rotation).x), top: px(outlineBox(slideFrame(o), o.rotation).y) }"
+          @pointerdown.stop
+          @click="pinned = o.id"
+        >
+          <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M6 1.5a2.5 2.5 0 0 1 1 4.8V10L6 11 5 10V6.3a2.5 2.5 0 0 1 1-4.8z" fill="currentColor" /></svg>
+          <span v-if="o.id === anchorId">{{ t('Anchor') }}</span>
+        </button>
+      </template>
+      <ArrangeBar
+        v-if="arrangeAt"
+        :class="{ below: arrangeBelow }"
+        :style="{ left: px(arrangeAt.x), top: px(arrangeBelow ? arrangeAt.y + arrangeAt.h : arrangeAt.y) }"
+        :to="alignTo"
+        :said="alignSaid"
+        @to="(to) => (alignTo = to)"
+        @align="alignSelection"
+      />
       <!-- the object of the row pointed at in the Objects here list, drawn over what covers it (D1742) -->
       <div
         v-for="o in listOutlines"
@@ -1327,6 +1401,30 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   z-index: 4;
   border: 2px dashed var(--iris); /* 5.9:1 on white (1.4.11) */
   pointer-events: none;
+}
+.pin {
+  position: absolute;
+  z-index: 5;
+  transform: translate(-6px, calc(-100% - 4px));
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--iris);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--iris);
+  font: 600 11px var(--font-ui);
+  white-space: nowrap;
+}
+.pin.anchor {
+  background: var(--iris);
+  color: var(--paper); /* on --iris, 5.9:1 (1.4.3) */
+}
+:deep(.arrange.below) {
+  transform: translateY(30px);
 }
 .name-chip {
   position: absolute;

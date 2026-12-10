@@ -7,6 +7,7 @@ import type { Thing } from './chat-references'
 import { BaseSession, type BaseState, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
+import type { Edge, Move } from './arrange'
 import type { ImageAsset } from './images'
 import type { ClippedTree } from './object-clipboard'
 import { othersOn, stackOrder, type ObjectsEvent, type SlideAnchor, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
@@ -796,6 +797,10 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
 
   moveMany(moves: readonly { id: string; x: number; y: number }[]): Promise<boolean> {
     return this.slide.moveMany(moves)
+  }
+
+  alignMany(moves: readonly Move[], edge: Edge): Promise<boolean> {
+    return this.slide.alignMany(moves, edge)
   }
 
   group(ids: readonly string[]): Promise<string | null> {
