@@ -498,7 +498,7 @@ const menus = useMenus('creates', {
 /** A context menu of this window: what fits the thing pressed, by the definition. */
 const menuOf: ContextMenuOf = (id, own) => menus.value.context(id, own)
 
-/** Dragging a slide tab along the row (D2202): the slide dragged and the gap the mark is in (-1: none yet). */
+/** Dragging a slide tab along the row (D2222): the slide dragged and the gap the mark is in (-1: none yet). */
 const tabDrag = ref<{ slide: string; gap: number } | null>(null)
 function tabDragStart(event: DragEvent, slide: string) {
   tabDrag.value = { slide, gap: -1 }
@@ -785,7 +785,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
   border-radius: 8px 8px 0 0;
 }
 .tabs button.drop-before {
-  box-shadow: inset 3px 0 0 var(--app); /* where the dragged slide goes (D2202) */
+  box-shadow: inset 3px 0 0 var(--app); /* where the dragged slide goes (D2222) */
 }
 .tabs button.drop-after {
   box-shadow: inset -3px 0 0 var(--app);

@@ -790,7 +790,7 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return true
   }
 
-  /** Edit ▸ Move Slide Left, Right, to Start, to End, and dragging a slide tab (E10.1, D2202): put a slide at another
+  /** Edit ▸ Move Slide Left, Right, to Start, to End, and dragging a slide tab (E10.1, D2222): put a slide at another
    *  place, in one step that Undo takes back. `to` is a place (from 0) or a direction; a slide that is there already is
    *  not asked for, nor an unknown one. The slide shown stays shown. */
   async moveSlide(slide: string, to: number | 'left' | 'right' | 'start' | 'end'): Promise<boolean> {

@@ -1,4 +1,4 @@
-// Dragging a slide tab along the row (E10.1, D2202): where the mark between two tabs is, and where the slide goes.
+// Dragging a slide tab along the row (E10.1, D2222): where the mark between two tabs is, and where the slide goes.
 
 /** The gap a pointer at `x` over a tab that spans `left` to `left + width` stands for: before the tab (`index`) in its
  *  left half, after it (`index + 1`) in its right half. Gaps are numbered from 0 (before the first tab). */

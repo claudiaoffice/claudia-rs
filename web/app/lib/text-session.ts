@@ -32,7 +32,7 @@ import { DEFAULT_STYLE, type PageSetupData, type TextObject } from '@claudia/lay
 import { ProtocolError, type EventName, type LinkLike, type Region, type WireData } from './protocol'
 import type { ListInfo, SchemeInfo } from './numbering'
 import { FIELD_CHAR, fieldIndex, plain, type CiteMode, type ReferenceTarget, type RefField, type Show, type Shown } from './references'
-import { MAX_NAME, type Thing, type ThingKind } from './chat-references'
+import { MAX_NAME, firstWords, isWorkedOutName, type Thing, type ThingKind } from './chat-references'
 import { headingLevel, styleUses, type CssEdit, type StyleView } from './style-css'
 import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, withEvent } from './tables'
 import { translate as t } from './i18n'
@@ -1066,14 +1066,27 @@ export class TextSession extends BaseSession<TextState> {
       return name ? [{ id: b.id, name, kind: this.paragraphKind(b) }] : []
     })
   }
-  /** What `#` offers in a text: the named objects, every named paragraph, and, still to be named when picked, the
-   * headings (the outline of the text) and the paragraph the caret is in. */
+  /** Who tells which paragraphs are in sight (the editor), so that `#` offers those of them whose names were worked
+   * out; `null`: every paragraph counts as in sight. */
+  private sightProvider: (() => readonly string[]) | null = null
+  setSightProvider(provider: (() => readonly string[]) | null): void {
+    this.sightProvider = provider
+  }
+  /** What `#` offers in a text: the named objects, every named paragraph (one whose name was worked out with its first
+   * words and whether it is in sight, Q5 of the names review), and, still to be named when picked, the headings (the
+   * outline of the text) and the paragraph the caret is in. */
   protected override async inView(): Promise<Thing[]> {
     const s = this.state
     const objects = (await this.floating()).filter((o) => o.name).map((o) => ({ id: o.id, name: s.renamed[o.id] ?? o.name!, kind: o.kind }))
-    const named = this.things()
-    const known = new Set(named.map((t) => t.id))
+    const sight = this.sightProvider ? new Set(this.sightProvider()) : null
     const caret = s.selection?.focus.paragraph
+    const text = new Map(s.paragraphs.map((b) => [b.id, b.text]))
+    const named = this.things().map((thing): Thing => {
+      if (thing.kind === 'heading' || !isWorkedOutName(thing.name)) return thing
+      const inSight = sight === null || sight.has(thing.id) || thing.id === caret
+      return { ...thing, generic: { words: firstWords(text.get(thing.id) ?? ''), inSight } }
+    })
+    const known = new Set(named.map((t) => t.id))
     const offered = s.paragraphs.flatMap((b): Thing[] => {
       if (known.has(b.id)) return []
       const kind = this.paragraphKind(b)

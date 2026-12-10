@@ -1,5 +1,5 @@
 """The order of the slides, and taking a slide away: the steps of
-``claudiaoffice-log/specs/creates/slide-order.feature`` (E10.1, D2201, D2202; D1536 for removing).
+``claudiaoffice-log/specs/creates/slide-order.feature`` (E10.1, D2221, D2222; D1536 for removing).
 
 The four slides come from a presentation file, as a person would bring one: each named, and on "Problem" a text box and
 speaker notes, so that Delete Slide has something to take away and undo something to bring back. The order is read from
@@ -25,7 +25,7 @@ scenarios("../../../claudiaoffice-log/specs/creates/slide-order.feature")
 
 #: What is on "Problem" besides its name (the Delete Slide scenario).
 PROBLEM_NOTES = "Say what it costs us each month."
-#: The keys of the feature in the names Playwright gives them (D2202).
+#: The keys of the feature in the names Playwright gives them (D2222).
 KEY_NAMES = {"Ctrl": "Control", "Left": "ArrowLeft", "Right": "ArrowRight"}
 
 

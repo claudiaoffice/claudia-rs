@@ -1532,7 +1532,8 @@ describe('names, tables and queries (E6.5)', () => {
     link.handlers.name_and_describe_range = () => {
       throw new ProtocolError('command_error', 'somebody else has that name')
     }
-    expect(await session.nameAndDescribeRange(region, 'Costs', '')).toBe(false)
+    expect(await session.nameAndDescribeRange(region, 'Costs', '')).toEqual({ refused: 'somebody else has that name' })
+    expect(session.state.notice).toBeNull() // the dialog says it, where she typed the name
   })
   it('says why a name was refused and answers false', async () => {
     const { session, link } = await opened()

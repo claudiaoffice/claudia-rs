@@ -181,7 +181,7 @@ describe('judging an entry', () => {
     expect(verdict('document: has objects here', { document: { ...doc, objectsHere: 0 } }).why).toBe('There are no objects here.')
   })
 
-  it('knows where the slide shown is: Move Slide is not offered where it would change nothing (E10.1, D2202)', () => {
+  it('knows where the slide shown is: Move Slide is not offered where it would change nothing (E10.1, D2222)', () => {
     const doc = { undo: false, redo: false, references: false, randomNumbers: false, backPlace: false, slides: 3, slideHere: 0, objectsHere: 0 }
     const first = 'document: the slide you are on is not the first'
     const last = 'document: the slide you are on is not the last'

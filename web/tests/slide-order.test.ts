@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dropPlace, gapAt } from '~/lib/slide-order'
 
-describe('dragging a slide tab (E10.1, D2202)', () => {
+describe('dragging a slide tab (E10.1, D2222)', () => {
   it('marks the gap before a tab in its left half and after it in its right half', () => {
     expect(gapAt(105, 100, 40, 2)).toBe(2)
     expect(gapAt(135, 100, 40, 2)).toBe(3)
