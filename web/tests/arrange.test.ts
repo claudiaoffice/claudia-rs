@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { alignMoves, alignedAt, anchorOf, barPlace, referenceBox, type Placed } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, referenceBox, type Placed } from '~/lib/arrange'
 
 // The shapes of the spec (specs/creates/arrange-bar.feature): three boxes 200 wide and 150 high.
 const heat: Placed = { id: 'heat', box: { x: 100, y: 200, w: 200, h: 150 }, at: { x: 100, y: 200 } }
@@ -74,6 +74,35 @@ describe('aligning', () => {
   it('rounds a centre on an odd width to whole units', () => {
     const odd: Placed = { id: 'odd', box: { x: 0, y: 0, w: 101, h: 10 }, at: { x: 0, y: 0 } }
     expect(alignMoves([odd], 'centre', { x: 0, y: 0, w: 200, h: 10 })).toEqual([{ id: 'odd', x: 50, y: 0 }])
+  })
+})
+
+describe('the preview: ghosts where the objects will go, before anything moves', () => {
+  it('shows a ghost for each object that will move, where its outline will lie', () => {
+    const preview = alignPreview([heat, rail, solar], 'top', heat.box)
+    expect(preview.ghosts).toEqual([
+      { id: 'rail', box: { x: 400, y: 200, w: 200, h: 150 } },
+      { id: 'solar', box: { x: 700, y: 200, w: 200, h: 150 } },
+    ])
+  })
+
+  it('agrees with the moves that a click makes', () => {
+    const placed = [heat, rail, solar]
+    for (const edge of ['left', 'centre', 'right', 'top', 'middle', 'bottom'] as const) {
+      const moved = alignMoves(placed, edge, rail.box).map((m) => m.id)
+      expect(alignPreview(placed, edge, rail.box).ghosts.map((g) => g.id)).toEqual(moved)
+    }
+  })
+
+  it('draws the line they meet at: across the slide for tops, middles and bottoms, down it for the others', () => {
+    expect(alignPreview([heat, rail], 'top', heat.box).line).toEqual({ across: true, at: 200 })
+    expect(alignPreview([heat, rail], 'centre', rail.box).line).toEqual({ across: false, at: 500 })
+  })
+
+  it('shows no ghost where everything lies there already, but still the line', () => {
+    const preview = alignPreview([heat], 'top', { x: 0, y: 200, w: 10, h: 10 })
+    expect(preview.ghosts).toEqual([])
+    expect(preview.line).toEqual({ across: true, at: 200 })
   })
 })
 

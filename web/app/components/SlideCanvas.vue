@@ -21,7 +21,7 @@ import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } fr
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/turning'
-import { alignMoves, alignedAt, anchorOf, barPlace, referenceBox, type AlignTo, type Edge, type Placed } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, referenceBox, type AlignTo, type Edge, type Placed } from '~/lib/arrange'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
@@ -431,9 +431,25 @@ function placedObjects(): Placed[] {
   return chosen.value.map((o) => ({ id: o.id, box: outlineBox(slideFrame(o), o.rotation), at: { x: o.anchor.x, y: o.anchor.y } }))
 }
 /** Line the selection up at `edge`: one step, or nothing at all if a colleague holds one of the objects (D2501). */
+/** What the selection lines up with: the anchor's box, the box around it, or the slide. */
+function referenceOf(placed: Placed[]): Frame {
+  return referenceBox(alignTo.value, placed, anchorId.value, { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H })
+}
+
+/** The button of the bar pointed at or focused; its result shows as ghosts until it is left. */
+const previewEdge = ref<Edge | null>(null)
+const alignPreviewed = computed(() => {
+  if (!arranging.value || !previewEdge.value) return null
+  const placed = placedObjects()
+  return alignPreview(placed, previewEdge.value, referenceOf(placed))
+})
+watch(arrangeAt, (box) => {
+  if (!box) previewEdge.value = null
+})
+
 async function alignSelection(edge: Edge) {
   const placed = placedObjects()
-  const reference = referenceBox(alignTo.value, placed, anchorId.value, { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H })
+  const reference = referenceOf(placed)
   const moves = alignMoves(placed, edge, reference)
   const vars = { count: placed.length, edge: EDGE_SAID[edge](), at: alignedAt(edge, reference) }
   if (!moves.length) {
@@ -1202,7 +1218,27 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
         :said="alignSaid"
         @to="(to) => (alignTo = to)"
         @align="alignSelection"
+        @preview="(edge) => (previewEdge = edge)"
       />
+      <!-- the preview: where the objects will go, dashed, and the line they meet at; nothing has moved yet (E10.37) -->
+      <template v-if="alignPreviewed">
+        <div
+          v-for="g in alignPreviewed.ghosts"
+          :key="`ghost:${g.id}`"
+          class="ghost"
+          data-testid="align-ghost"
+          :data-id="g.id"
+          aria-hidden="true"
+          :style="{ left: px(g.box.x), top: px(g.box.y), width: px(g.box.w), height: px(g.box.h) }"
+        />
+        <div
+          class="ghost-line"
+          :class="alignPreviewed.line.across ? 'across' : 'down'"
+          data-testid="align-line"
+          aria-hidden="true"
+          :style="alignPreviewed.line.across ? { top: px(alignPreviewed.line.at) } : { left: px(alignPreviewed.line.at) }"
+        />
+      </template>
       <!-- the object of the row pointed at in the Objects here list, drawn over what covers it (D1742) -->
       <div
         v-for="o in listOutlines"
@@ -1434,6 +1470,28 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   color: var(--iris);
   font: 600 11px var(--font-ui);
   white-space: nowrap;
+}
+.ghost {
+  position: absolute;
+  z-index: 4;
+  border: 1.5px dashed var(--iris);
+  background: color-mix(in srgb, var(--iris) 6%, transparent);
+  pointer-events: none;
+}
+.ghost-line {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+}
+.ghost-line.across {
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--iris);
+}
+.ghost-line.down {
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--iris);
 }
 .pin.anchor {
   background: var(--iris);

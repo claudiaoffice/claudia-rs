@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The arrange bar (E10.37): it floats above the objects selected on a slide and lines them up with the anchor, the
-// selection or the slide. A toolbar: Tab reaches it once, the arrow keys move between its controls (BITV).
-import { ref } from 'vue'
+// selection or the slide. A toolbar: Tab reaches it once, the arrow keys move between its controls (BITV). Pointing at a
+// button or focusing it asks for a preview of what it does; nothing moves until a click or Enter.
+import { ref, watch } from 'vue'
 import { ALIGN_TO, EDGES, type AlignTo, type Edge } from '~/lib/arrange'
 import { useI18n } from '~/lib/i18n'
 
@@ -13,7 +14,7 @@ const props = defineProps<{
   /** What the last alignment came to, for a screen reader (the bar's live region). */
   said: string
 }>()
-const emit = defineEmits<{ align: [edge: Edge]; to: [to: AlignTo] }>()
+const emit = defineEmits<{ align: [edge: Edge]; to: [to: AlignTo]; preview: [edge: Edge | null] }>()
 
 const NAMES: Record<Edge, () => string> = {
   left: () => t('Align left edges'),
@@ -45,6 +46,11 @@ const controls = ref<HTMLElement[]>([])
 function tooltip(edge: Edge): string {
   return t('{action} {target}', { action: NAMES[edge](), target: TARGETS[props.to]() })
 }
+
+/** The button pointed at, and the one focused: a preview shows the first, else the second (the same on focus as on hover). */
+const hovered = ref<Edge | null>(null)
+const focused = ref<Edge | null>(null)
+watch([hovered, focused], ([h, f]) => emit('preview', h ?? f))
 
 function onKey(event: KeyboardEvent) {
   const last = controls.value.length - 1
@@ -84,7 +90,10 @@ function remember(index: number, el: unknown) {
       :title="tooltip(edge)"
       :aria-label="tooltip(edge)"
       :data-edge="edge"
-      @focus="current = i + 1"
+      @focus="(current = i + 1), (focused = edge)"
+      @blur="focused = null"
+      @pointerenter="hovered = edge"
+      @pointerleave="hovered = null"
       @click="emit('align', edge)"
     >
       <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path :d="ICONS[edge]" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>

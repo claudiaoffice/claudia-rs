@@ -77,6 +77,26 @@ export function alignMoves(placed: readonly Placed[], edge: Edge, reference: Fra
   })
 }
 
+/** What hovering or focusing a button of the bar shows before anything moves: a ghost where each object that would move
+ *  will lie (the upright box around its outline), and the line they meet at, `across` the slide for tops, middles and
+ *  bottoms, down it for the others. In slide units. */
+export interface Preview {
+  ghosts: { id: string; box: Frame }[]
+  line: { across: boolean; at: number }
+}
+
+/** The preview of aligning `placed` at `edge` of `reference`; the same moves as `alignMoves`, so what is shown is what a
+ *  click does. */
+export function alignPreview(placed: readonly Placed[], edge: Edge, reference: Frame): Preview {
+  const line = alignedAt(edge, reference)
+  const down = HORIZONTAL.has(edge)
+  const ghosts = alignMoves(placed, edge, reference).map((m) => {
+    const p = placed.find((q) => q.id === m.id)!
+    return { id: m.id, box: { ...p.box, x: p.box.x + m.x - p.at.x, y: p.box.y + m.y - p.at.y } }
+  })
+  return { ghosts, line: { across: !down, at: line } }
+}
+
 /** Where the arrange bar lies, in screen pixels on the slide: above the selection's box when there is room, else below
  *  it, else over its top; never past the right edge. The slide clips what lies outside it, so the bar stays on it.
  *  `box` is the selection's box in screen pixels, `gap` the room kept between the two (for the anchor's pin). */
