@@ -25,6 +25,7 @@ export type FrameDialog =
   | 'open'
   | 'open-file'
   | 'ai'
+  | 'signing'
   | 'fonts'
 
 /** What the shared entries need from the window they are in. */
@@ -193,6 +194,7 @@ export function windowHandlers(c: WindowContext): Handlers {
     'tools.ask': { run: () => c.ask('@ai ') },
     'config.shortcuts': dialog('shortcuts'),
     'config.ai': dialog('ai'),
+    'config.signing': dialog('signing'),
     ...languages,
     'help.how-to': { run: () => c.help('how-to') },
     'help.docs': { run: () => c.help('docs') },

@@ -243,6 +243,14 @@ shell.onAction((id, target) => void props.menus.run(id, target === 'on' || targe
 onBeforeUnmount(() => shell.detach())
 // again once the shell has said welcome: a report before it reaches nobody
 watch(() => [props.menus.states, props.menus.empty, shell.ready] as const, ([states, empty]) => shell.reportStates(states, empty), { immediate: true })
+// E2.14, D2207: the document gets my public key once the desktop app can sign and the session is open, whichever comes
+// last (a reload that ran before the shell's welcome found no shell to ask)
+watch(
+  () => shell.canSign && state.status === 'open',
+  (ready) => {
+    if (ready) void props.session.giveSigningKey()
+  },
+)
 
 // A notice goes away by itself.
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -307,6 +315,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
     <ShortcutsDialog v-if="dialog === 'shortcuts'" :groups="listing" :others="otherKeys" :extra="shortcutNotes" @close="dialog = null" />
     <AboutDialog v-if="dialog === 'about'" :app="app" @close="dialog = null" />
     <AiConsentDialog v-if="dialog === 'ai'" :session="session" @close="dialog = null" />
+    <SigningDialog v-if="dialog === 'signing'" @close="dialog = null" @signed="session.giveSigningKey()" />
     <FontsDialog v-if="dialog === 'fonts'" :session="session" @close="dialog = null" @edit-style="(style) => ((dialog = null), emit('editStyle', style))" />
     <OpenDialog
       v-if="dialog === 'open' || dialog === 'open-file'"
