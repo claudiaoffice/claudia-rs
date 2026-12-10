@@ -1,5 +1,6 @@
 // Fonts for the tests: the starter set of claudia-fonts (packages/claudia-fonts/src/claudia_fonts/starter.lock.json),
-// fetched once into layout/.fonts by tests/setup.ts and checked by SHA-256. No font file is committed (D93).
+// fetched once into layout/.fonts by tests/setup.ts and checked by SHA-256; a file with no URL of its own (Selawik) is
+// copied from the files claudia-fonts ships in its `builtin` folder, which are committed since D500.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Hyphenator } from '../src/text/hyphenate'
