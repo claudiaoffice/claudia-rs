@@ -252,6 +252,7 @@ export const EFFECTS: Readonly<Record<string, Effect>> = {
   set_wrap: "command",
   shapes: "view",
   sheets: "view",
+  size_objects: "command",
   sizes: "view",
   slide: "view",
   slides: "view",
@@ -453,6 +454,7 @@ export interface ComputesMethods {
   set_text: { id: string; text: string; base?: string | null }
   shapes: Record<string, never>
   sheets: Record<string, never>
+  size_objects: { sizes: readonly unknown[]; measure: string; base?: string | null }
   sizes: { sheet: string }
   slide: { slide: string }
   snapshot: Record<string, never>
@@ -741,6 +743,7 @@ export interface ComposesMethods {
   set_words_language: { ranges: readonly unknown[]; language?: string | null; base?: string | null }
   set_wrap: { id: string; wrap: string; gap?: number | null; base?: string | null }
   shapes: Record<string, never>
+  size_objects: { sizes: readonly unknown[]; measure: string; base?: string | null }
   snapshot: Record<string, never>
   sort_rows: { table: string; column: string; descending?: boolean; base?: string | null }
   split_cell: { table: string; row: string; col: string; base?: string | null }
@@ -999,6 +1002,7 @@ export interface CreatesMethods {
   set_style_numbering: { style: string; numbering?: string | null; base?: string | null }
   set_text: { id: string; text: string; base?: string | null }
   shapes: Record<string, never>
+  size_objects: { sizes: readonly unknown[]; measure: string; base?: string | null }
   slide: { slide: string }
   slides: Record<string, never>
   snapshot: Record<string, never>

@@ -3,7 +3,7 @@
  * arithmetic on upright boxes, so the arrange bar, its preview and the tests agree; the server applies the moves as
  * one step (`align_objects`).
  */
-import { boxAround } from './turning'
+import { boxAround, outlineBox } from './turning'
 import type { Frame, Point } from './geometry'
 
 /** The edge or centre line a selection is aligned at. */
@@ -108,8 +108,56 @@ export type Axis = 'across' | 'down'
 /** The directions in the order the arrange bar shows them. */
 export const AXES: readonly Axis[] = ['across', 'down']
 
-/** What a button of the arrange bar does: align at an edge, or distribute in a direction. */
-export type Arrangement = { edge: Edge } | { axis: Axis }
+/** What *Same …* makes the objects alike in. */
+export type Measure = 'width' | 'height' | 'size'
+
+/** The measures in the order the arrange bar shows them. */
+export const MEASURES: readonly Measure[] = ['width', 'height', 'size']
+
+/** What a button of the arrange bar does: align at an edge, distribute in a direction, or make alike in a measure. */
+export type Arrangement = { edge: Edge } | { axis: Axis } | { measure: Measure }
+
+/** A selected object as sizing sees it: its own frame on the slide (not its turned outline), its turn, and the
+ *  proportions it keeps (width over height), if it keeps any. */
+export interface Sized {
+  id: string
+  frame: Frame
+  rotation: number
+  aspect: number | null
+}
+
+/** A new size for an object, its top-left corner kept, as `size_objects` takes it. */
+export interface Resize {
+  id: string
+  w: number
+  h: number
+}
+
+/** The new sizes that make the objects alike in `measure` (D2504): as the anchor, or relative to the selection or the
+ *  slide as the widest width and the tallest height. An object that keeps its proportions takes the width asked (the
+ *  height, for the same height) and the other follows. An object already that size is left out. */
+export function sizeResizes(sized: readonly Sized[], measure: Measure, to: AlignTo, anchor: string | null): Resize[] {
+  const model = to === 'anchor' ? sized.find((o) => o.id === anchor)?.frame : undefined
+  const w = model?.w ?? Math.max(...sized.map((o) => o.frame.w))
+  const h = model?.h ?? Math.max(...sized.map((o) => o.frame.h))
+  return sized.flatMap((o) => {
+    let size = { w: measure === 'height' ? o.frame.w : w, h: measure === 'width' ? o.frame.h : h }
+    if (o.aspect) {
+      size = measure === 'height' ? { w: Math.max(1, Math.round(h * o.aspect)), h } : { w, h: Math.max(1, Math.round(w / o.aspect)) }
+    }
+    if (size.w === o.frame.w && size.h === o.frame.h) return []
+    return [{ id: o.id, ...size }]
+  })
+}
+
+/** The ghosts of `resizes`: the box around each resized object's outline, its top-left corner kept. */
+export function sizePreview(sized: readonly Sized[], resizes: readonly Resize[]): Preview {
+  const ghosts = resizes.map((r) => {
+    const o = sized.find((q) => q.id === r.id)!
+    return { id: r.id, box: outlineBox({ ...o.frame, w: r.w, h: r.h }, o.rotation) }
+  })
+  return { ghosts, line: null }
+}
 
 /** The moves that space the objects out along `axis` (D2503), in the order they lie there (by their left or top edge).
  *  `gap` null spaces them evenly: the outer objects stay, or go to the slide's edges relative to the slide. A fixed

@@ -21,7 +21,7 @@ import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } fr
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from '~/components/document/ObjectsList.vue'
 import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/turning'
-import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, movesPreview, referenceBox, type AlignTo, type Arrangement, type Axis, type Edge, type Move, type Placed } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, movesPreview, referenceBox, sizePreview, sizeResizes, type AlignTo, type Arrangement, type Axis, type Edge, type Measure, type Move, type Placed, type Sized } from '~/lib/arrange'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
@@ -399,7 +399,7 @@ const pinned = ref<string | null>(null)
 const alignSaid = ref('')
 const anchorId = computed(() => anchorOf(state.selection, pinned.value))
 /** The bar shows over a selection of several, in creates, to a person who may change the slide. */
-const arranging = computed(() => !!session.alignMany && !!session.distributeMany && several.value.length > 1 && !readonly.value && !editing.value)
+const arranging = computed(() => !!session.alignMany && !!session.distributeMany && !!session.sizeMany && several.value.length > 1 && !readonly.value && !editing.value)
 const arrangeAt = computed(() => (arranging.value ? selectionBox() : null))
 /** Whether distributing keeps a fixed gap, and the gap in slide units (D2503); else it spaces evenly. */
 const gapFixed = ref(false)
@@ -432,6 +432,10 @@ const EDGE_SAID: Record<Edge, () => string> = {
   middle: () => t('middle'),
   bottom: () => t('bottom'),
 }
+/** The selection as sizing sees it: each object's own frame, its turn and the proportions it keeps (D2504). */
+function sizedObjects(): Sized[] {
+  return chosen.value.map((o) => ({ id: o.id, frame: slideFrame(o), rotation: o.rotation, aspect: aspectOf(o) }))
+}
 function placedObjects(): Placed[] {
   return chosen.value.map((o) => ({ id: o.id, box: outlineBox(slideFrame(o), o.rotation), at: { x: o.anchor.x, y: o.anchor.y } }))
 }
@@ -452,6 +456,10 @@ const arrangePreview = computed(() => {
   if (!arranging.value || !what) return null
   const placed = placedObjects()
   if ('edge' in what) return alignPreview(placed, what.edge, referenceOf(placed))
+  if ('measure' in what) {
+    const sized = sizedObjects()
+    return sizePreview(sized, sizeResizes(sized, what.measure, alignTo.value, anchorId.value))
+  }
   return movesPreview(placed, distributeMovesOf(placed, what.axis))
 })
 watch(arrangeAt, (box) => {
@@ -469,6 +477,34 @@ async function alignSelection(edge: Edge) {
     return
   }
   alignSaid.value = (await session.alignMany!(moves, edge)) ? t('{count} objects aligned at {edge} {at}', vars) : ''
+}
+
+/** What making the selection alike came to, for a screen reader: a sentence for each measure, as languages put the
+ *  measure in different places. */
+const SIZED_SAID: Record<Measure, { done: (count: number) => string; already: (count: number) => string }> = {
+  width: {
+    done: (count) => t('{count} objects made the same width', { count }),
+    already: (count) => t('{count} objects have the same width already', { count }),
+  },
+  height: {
+    done: (count) => t('{count} objects made the same height', { count }),
+    already: (count) => t('{count} objects have the same height already', { count }),
+  },
+  size: {
+    done: (count) => t('{count} objects made the same size', { count }),
+    already: (count) => t('{count} objects have the same size already', { count }),
+  },
+}
+/** Make the selection the same width, height or size (D2504): one step, or nothing if a colleague holds one (D2501). */
+async function sizeSelection(measure: Measure) {
+  const sized = sizedObjects()
+  const resizes = sizeResizes(sized, measure, alignTo.value, anchorId.value)
+  const said = SIZED_SAID[measure]
+  if (!resizes.length) {
+    alignSaid.value = said.already(sized.length)
+    return
+  }
+  alignSaid.value = (await session.sizeMany!(resizes, measure)) ? said.done(sized.length) : ''
 }
 
 const AXIS_SAID: Record<Axis, () => string> = {
@@ -1252,6 +1288,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
         @gap="(gap) => (gapSize = gap)"
         @align="alignSelection"
         @distribute="distributeSelection"
+        @size="sizeSelection"
         @preview="(what) => (previewed = what)"
       />
       <!-- the preview: where the objects will go, dashed, and the line they meet at; nothing has moved yet (E10.37) -->

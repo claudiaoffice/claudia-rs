@@ -186,6 +186,7 @@
     "set_words_language": {"write": true, "effect": "command", "params": [{"name": "ranges", "type": "list", "required": true}, {"name": "language", "type": "str", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "set_wrap": {"write": true, "effect": "command", "params": [{"name": "id", "type": "str", "required": true}, {"name": "wrap", "type": "str", "required": true}, {"name": "gap", "type": "int", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "shapes": {"write": false, "effect": "view", "params": []},
+    "size_objects": {"write": true, "effect": "command", "params": [{"name": "sizes", "type": "list", "required": true}, {"name": "measure", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "snapshot": {"write": false, "effect": "view", "params": []},
     "sort_rows": {"write": true, "effect": "command", "params": [{"name": "table", "type": "str", "required": true}, {"name": "column", "type": "str", "required": true}, {"name": "descending", "type": "bool", "required": false}, {"name": "base", "type": "revision", "required": false}]},
     "split_cell": {"write": true, "effect": "command", "params": [{"name": "table", "type": "str", "required": true}, {"name": "row", "type": "str", "required": true}, {"name": "col", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},

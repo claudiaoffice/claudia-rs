@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // The arrange bar (E10.37): it floats above the objects selected on a slide and lines them up with the anchor, the
-// selection or the slide, or spaces them out (D2503). A toolbar: Tab reaches it once, the arrow keys move between its
+// selection or the slide, makes them the same width, height or size (D2504), or spaces them out (D2503). A toolbar: Tab reaches it once, the arrow keys move between its
 // controls (BITV). Pointing at a button or focusing it asks for a preview of what it does; nothing moves until a click
 // or Enter.
 import { ref, watch } from 'vue'
-import { ALIGN_TO, AXES, EDGES, type AlignTo, type Arrangement, type Axis, type Edge } from '~/lib/arrange'
+import { ALIGN_TO, AXES, EDGES, MEASURES, type AlignTo, type Arrangement, type Axis, type Edge, type Measure } from '~/lib/arrange'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
@@ -21,6 +21,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   align: [edge: Edge]
   distribute: [axis: Axis]
+  size: [measure: Measure]
   to: [to: AlignTo]
   fixed: [fixed: boolean]
   gap: [gap: number]
@@ -39,6 +40,11 @@ const AXIS_NAMES: Record<Axis, () => string> = {
   across: () => t('Distribute horizontally'),
   down: () => t('Distribute vertically'),
 }
+const MEASURE_NAMES: Record<Measure, () => string> = {
+  width: () => t('Same width'),
+  height: () => t('Same height'),
+  size: () => t('Same size'),
+}
 const TARGETS: Record<AlignTo, () => string> = {
   anchor: () => t('to the anchor'),
   selection: () => t('to the selection'),
@@ -52,6 +58,12 @@ const ICONS: Record<Edge, string> = {
   top: 'M2 3h16M5 5h3v9H5zM12 5h3v6h-3z',
   middle: 'M2 10h16M5 4h3v12H5zM12 6.5h3v7h-3z',
   bottom: 'M2 17h16M5 6h3v9H5zM12 9h3v6h-3z',
+}
+/** The icon of each measure: the boxes alike in it, and the line that measures it. */
+const MEASURE_ICONS: Record<Measure, string> = {
+  width: 'M2 3v4M18 3v4M2 5h16M4 10h12v3H4zM4 15h12v3H4z',
+  height: 'M3 2h4M3 18h4M5 2v16M9 4h3v12H9zM15 4h3v12h-3z',
+  size: 'M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z',
 }
 /** The icon of each direction: the outer lines that stay, and a box spaced between them. */
 const AXIS_ICONS: Record<Axis, string> = {
@@ -67,6 +79,11 @@ function spacing(): string {
 
 function tooltip(edge: Edge): string {
   return t('{action} {target}', { action: NAMES[edge](), target: TARGETS[props.to]() })
+}
+
+function measureTooltip(measure: Measure): string {
+  const model = props.to === 'anchor' ? t('as the anchor') : t('as the largest')
+  return t('{action} {target}', { action: MEASURE_NAMES[measure](), target: model })
 }
 
 function axisTooltip(axis: Axis): string {
@@ -141,11 +158,29 @@ watch([hovered, focused], ([h, f]) => emit('preview', h ?? f))
     </button>
     <span class="rule" aria-hidden="true" />
     <button
+      v-for="(measure, i) in MEASURES"
+      :key="measure"
+      type="button"
+      class="icon control"
+      :tabindex="current === EDGES.length + 1 + i ? 0 : -1"
+      :title="measureTooltip(measure)"
+      :aria-label="measureTooltip(measure)"
+      :data-measure="measure"
+      @focus="focused = { measure }"
+      @blur="focused = null"
+      @pointerenter="hovered = { measure }"
+      @pointerleave="hovered = null"
+      @click="emit('size', measure)"
+    >
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path :d="MEASURE_ICONS[measure]" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>
+    </button>
+    <span class="rule" aria-hidden="true" />
+    <button
       v-for="(axis, i) in AXES"
       :key="axis"
       type="button"
       class="icon control"
-      :tabindex="current === EDGES.length + 1 + i ? 0 : -1"
+      :tabindex="current === EDGES.length + MEASURES.length + 1 + i ? 0 : -1"
       :title="axisTooltip(axis)"
       :aria-label="axisTooltip(axis)"
       :data-axis="axis"
@@ -160,7 +195,7 @@ watch([hovered, focused], ([h, f]) => emit('preview', h ?? f))
     <select
       class="spacing control"
       :value="fixed ? 'fixed' : 'even'"
-      :tabindex="current === EDGES.length + AXES.length + 1 ? 0 : -1"
+      :tabindex="current === EDGES.length + MEASURES.length + AXES.length + 1 ? 0 : -1"
       :aria-label="t('Spacing')"
       data-testid="arrange-spacing"
       @change="emit('fixed', ($event.target as HTMLSelectElement).value === 'fixed')"
@@ -177,7 +212,7 @@ watch([hovered, focused], ([h, f]) => emit('preview', h ?? f))
       step="1"
       inputmode="numeric"
       :value="gap"
-      :tabindex="current === EDGES.length + AXES.length + 2 ? 0 : -1"
+      :tabindex="current === EDGES.length + MEASURES.length + AXES.length + 2 ? 0 : -1"
       :aria-label="t('Gap in slide units')"
       data-testid="arrange-gap"
       @change="onGap"

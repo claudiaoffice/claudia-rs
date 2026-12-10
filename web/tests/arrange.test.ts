@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, movesPreview, referenceBox, type Placed } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, movesPreview, referenceBox, sizePreview, sizeResizes, type Placed, type Sized } from '~/lib/arrange'
 
 // The shapes of the spec (specs/creates/arrange-bar.feature): three boxes 200 wide and 150 high.
 const heat: Placed = { id: 'heat', box: { x: 100, y: 200, w: 200, h: 150 }, at: { x: 100, y: 200 } }
@@ -169,6 +169,52 @@ describe('distributing (D2503)', () => {
   it('shows the same ghosts as any move, and no line', () => {
     const moves = distributeMoves([a, b, c], 'across', null, 'selection', null, slide)
     expect(movesPreview([a, b, c], moves)).toEqual({ ghosts: [{ id: 'b', box: { x: 400, y: 300, w: 200, h: 150 } }], line: null })
+  })
+})
+
+describe('same width, height or size (D2504)', () => {
+  const wide: Sized = { id: 'wide', frame: { x: 100, y: 100, w: 400, h: 100 }, rotation: 0, aspect: null }
+  const tall: Sized = { id: 'tall', frame: { x: 600, y: 100, w: 100, h: 300 }, rotation: 0, aspect: null }
+  const small: Sized = { id: 'small', frame: { x: 800, y: 100, w: 50, h: 50 }, rotation: 0, aspect: null }
+
+  it('[must not break: E10.37] gives the others the anchor\'s width, and the anchor keeps its own', () => {
+    expect(sizeResizes([wide, tall, small], 'width', 'anchor', 'tall')).toEqual([
+      { id: 'wide', w: 100, h: 100 },
+      { id: 'small', w: 100, h: 50 },
+    ])
+  })
+
+  it('gives the height, or both', () => {
+    expect(sizeResizes([wide, tall], 'height', 'anchor', 'tall')).toEqual([{ id: 'wide', w: 400, h: 300 }])
+    expect(sizeResizes([wide, small], 'size', 'anchor', 'wide')).toEqual([{ id: 'small', w: 400, h: 100 }])
+  })
+
+  it('relative to the selection or the slide: the widest width and the tallest height, each on its own', () => {
+    const largest = [
+      { id: 'wide', w: 400, h: 300 },
+      { id: 'tall', w: 400, h: 300 },
+      { id: 'small', w: 400, h: 300 },
+    ]
+    expect(sizeResizes([wide, tall, small], 'size', 'selection', 'small')).toEqual(largest)
+    expect(sizeResizes([wide, tall, small], 'size', 'slide', 'small')).toEqual(largest)
+  })
+
+  it('lets a picture keep its proportions: it takes the width asked, or the height for the same height', () => {
+    const photo: Sized = { id: 'photo', frame: { x: 0, y: 0, w: 200, h: 100 }, rotation: 0, aspect: 2 }
+    expect(sizeResizes([photo, tall], 'width', 'anchor', 'tall')).toEqual([{ id: 'photo', w: 100, h: 50 }])
+    expect(sizeResizes([photo, tall], 'height', 'anchor', 'tall')).toEqual([{ id: 'photo', w: 600, h: 300 }])
+    expect(sizeResizes([photo, tall], 'size', 'anchor', 'tall')).toEqual([{ id: 'photo', w: 100, h: 50 }])
+  })
+
+  it('shows a ghost where each resized object will lie, its top-left corner kept', () => {
+    const resizes = sizeResizes([wide, tall], 'height', 'anchor', 'tall')
+    expect(sizePreview([wide, tall], resizes)).toEqual({ ghosts: [{ id: 'wide', box: { x: 100, y: 100, w: 400, h: 300 } }], line: null })
+  })
+
+  it('draws a turned object\'s ghost around its turned outline', () => {
+    const turned: Sized = { ...small, rotation: 90 }
+    const ghost = sizePreview([turned], [{ id: 'small', w: 100, h: 50 }]).ghosts[0]!.box
+    expect([ghost.w, ghost.h]).toEqual([50, 100])
   })
 })
 

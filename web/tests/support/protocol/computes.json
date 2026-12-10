@@ -164,6 +164,7 @@
     "set_text": {"write": true, "effect": "command", "params": [{"name": "id", "type": "str", "required": true}, {"name": "text", "type": "text", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "shapes": {"write": false, "effect": "view", "params": []},
     "sheets": {"write": false, "effect": "view", "params": []},
+    "size_objects": {"write": true, "effect": "command", "params": [{"name": "sizes", "type": "list", "required": true}, {"name": "measure", "type": "str", "required": true}, {"name": "base", "type": "revision", "required": false}]},
     "sizes": {"write": false, "effect": "view", "params": [{"name": "sheet", "type": "str", "required": true}]},
     "slide": {"write": false, "effect": "view", "params": [{"name": "slide", "type": "str", "required": true}]},
     "snapshot": {"write": false, "effect": "view", "params": []},
