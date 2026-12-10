@@ -1,7 +1,7 @@
 // Her glasses in a text (E17.6, E17.3; D1840, D1841, D1842, D1851, D1857): which glosses are drawn, in which units,
 // from gloss to gloss, what a gloss says, and where her choice is kept.
-import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
+import { componentSource } from './support/components'
 import { reactive } from 'vue'
 import {
   actionOf,
@@ -244,7 +244,7 @@ describe('the glasses of a window', () => {
   })
 })
 
-const source = (name: string) => readFileSync(new URL(`../app/components/${name}`, import.meta.url), 'utf8')
+const source = (name: string) => componentSource(name)
 
 describe('what is not hers (D1857)', () => {
   it('leaves the browser’s own spell checker off in a text, its tables and its text boxes, glasses on or off', () => {

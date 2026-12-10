@@ -5,10 +5,10 @@
 // the window to about the dialog's own height. What stops it is saying that the rows never stretch.
 //
 // This reads the stylesheet and does not draw it: the stretching only happens in WebKitGTK, which no test here runs.
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { componentSource } from './support/components'
 
-const source = readFileSync(new URL('../app/components/Modal.vue', import.meta.url), 'utf8')
+const source = componentSource('Modal')
 const style = source.slice(source.indexOf('<style')).replace(/<style[^>]*>/, '').replace(/\/\*[\s\S]*?\*\//g, '')
 
 /** The declarations of the first rule whose selector is exactly `selector`, as a map of property to value. */

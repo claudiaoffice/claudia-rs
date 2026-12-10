@@ -37,7 +37,7 @@ from lxml import etree
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
 from pptx import Presentation
-from pptx.util import Inches
+from pptx.util import Emu, Inches
 from pytest_bdd import given, parsers, scenarios, then, when
 from things import FIRST_CELL, OBJECTS, PICTURE, insert
 
@@ -148,9 +148,10 @@ def name_in_dialog(person: Person) -> str:
 
 
 def save_name(person: Person, new: str) -> None:
-    """In the open dialog: the name ``new``, Save. Whether the dialog closes is the caller's question."""
+    """In the open dialog: the name ``new``, and Enter, which saves (a click would wait for a Save that a name somebody
+    has keeps off). Whether the dialog closes is the caller's question."""
     person.page.fill(NAME, new)
-    person.page.click(f"{DIALOG} button[type=submit]")
+    person.page.press(NAME, "Enter")
 
 
 def rename(person: Person, new: str) -> None:
@@ -312,6 +313,12 @@ def select_object(person: Person, index: int = 0) -> None:
     person.page.locator(OBJECTS[person.app]).nth(index).click()
 
 
+def select_picture(person: Person) -> None:
+    """Click the picture of the page: its place among the objects is not the same in every app."""
+    person.page.keyboard.press("Escape")
+    person.page.locator(OBJECTS[person.app]).filter(has=person.page.locator("img")).first.click()
+
+
 def select_range(person: Person, rows_down: int = 2) -> None:
     """Select A1 and the ``rows_down`` cells below it."""
     person.page.locator(".viewport").click(position=FIRST_CELL)
@@ -344,8 +351,10 @@ def docx_file(paragraphs: list[str], bookmark: tuple[int, str] | None = None) ->
 
 
 def pptx_file(picture_names: list[str]) -> bytes:
-    """A presentation of two slides without names; slide 1 holds pictures named ``picture_names`` ('' for none)."""
+    """A presentation of two slides without names; slide 1 holds pictures named ``picture_names`` ('' for none). It is
+    16:9, as claudia's slides are: a 4:3 deck loses its pictures on import (CODE-180), which is not what this tests."""
     presentation = Presentation()
+    presentation.slide_width, presentation.slide_height = Emu(12192000), Emu(6858000)
     blank = presentation.slide_layouts[6]
     first = presentation.slides.add_slide(blank)
     presentation.slides.add_slide(blank)
@@ -644,7 +653,7 @@ def _same_dialog(scene):
         assert from_context == from_menu, f"{app}: {from_context} from the object's menu, {from_menu} from the menu bar"
 
 
-@given(parsers.parse('a text called "{name}" and a picture'))
+@given(parsers.parse('a text box called "{name}" and a picture'))
 def _text_and_picture(world, scene, request, name):
     for app in apps_of(request):
         if app in TEXT_BOX_APPS:
@@ -658,7 +667,7 @@ def _text_and_picture(world, scene, request, name):
 @when(parsers.parse('I give the picture the name "{name}" and save'))
 def _give_taken_name(scene, name):
     for person in scene.desks.values():
-        select_object(person, 1)
+        select_picture(person)
         open_name_and_describe(person)
         save_name(person, name)
 

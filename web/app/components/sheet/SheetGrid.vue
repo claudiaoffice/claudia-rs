@@ -1,0 +1,1306 @@
+<script setup lang="ts">
+import { cellAnchor, parseCellAnchor } from '~/lib/view-anchor'
+import { usePointed } from '~/lib/pointed'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { cellLabel, columnName, inputOf, showFormatted, VIEW_COLS, VIEW_ROWS } from '~/lib/cells'
+import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook } from '~/lib/cell-styles'
+import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf } from '~/lib/grid-a11y'
+import { besideRect } from '~/lib/geometry'
+import SheetObjectLayer from '~/components/sheet/SheetObjectLayer.vue'
+import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, scrollToShowFromStart, useGridGeometry, type ViewBox } from '~/lib/grid-geometry'
+import { useCellSelectionDrag, type CellHit } from '~/lib/cell-selection'
+import { useLineResize } from '~/lib/line-resize'
+import { gridKeyAction } from '~/lib/grid-keys'
+import type { EditState } from '~/lib/sheet-context'
+import type { ContextMenuOf } from '~/lib/menus/assemble'
+import {
+  DEFAULT_COL_WIDTH,
+  DEFAULT_ROW_HEIGHT,
+  lineStart,
+  type Axis,
+} from '~/lib/line-sizes'
+import { NO_MARKS, type SearchMarks } from '~/lib/sheet-search-host'
+import { purposeVar, tableBoxes, type NameInfo, type TableBox } from '~/lib/names'
+import { pivotBoxes } from '~/lib/pivots'
+import { objectStyleHost } from '~/lib/object-style-host'
+import { useI18n } from '~/lib/i18n'
+import { currentLocale } from '~/lib/locale'
+import { formatCodeOf, inkOf, symbolsFor } from '~/lib/number-format'
+import { chipsOf, dotFractions, outcomeCaption, type Alt, type Summary } from '~/lib/outcomes'
+import { colorOf, inkOn } from '~/lib/people'
+import { nameTagInside } from '~/lib/name-tag'
+import { ROLE_SHAPE, roleAt, type Role } from '~/lib/follow'
+import { REFERENCE_COLORS, referencesIn } from '~/lib/pointing'
+import { viewTints } from '~/lib/replay-tint'
+import { bounds, parseTsv, toTsv, type Sel } from '~/lib/selection'
+import type { Session } from '~/lib/session'
+import type { StyleHost } from '~/lib/style-host'
+
+/** The cell being edited (on which sheet), what is typed so far and where the caret stands in it. */
+export type { EditState } from '~/lib/sheet-context'
+
+const props = defineProps<{
+  session: Session
+  sheet: string
+  sel: Sel
+  edit: EditState | null
+  /** Typing a formula where a picked reference fits: a click picks cells instead of ending the edit. */
+  pointing: boolean
+  /** The last pick is the selection, so shift+click may extend it. */
+  anchored: boolean
+  /** The selected cells as a style host (`lib/cell-style-host.ts`): what the popover styles with no object selected. */
+  cellHost?: StyleHost
+  /** What a search found on this sheet, and what a replacement would show (`lib/search.ts`, E5.15). */
+  marks?: SearchMarks
+  /** The window's context menus, by the definition (D1644): an object's here. */
+  menuOf: ContextMenuOf
+}>()
+const emit = defineEmits<{
+  /** Asks the workspace to open the all-styles dialog, which owns the modal layer. */
+  styles: []
+  select: [sel: Sel, dragging: boolean]
+  move: [dr: number, dc: number, extend: boolean, jump: boolean]
+  type: [text: string]
+  beginEdit: []
+  'update:editText': [text: string]
+  caret: [position: number]
+  commit: [dir: 'down' | 'up' | 'right' | 'left']
+  cancel: []
+  clear: []
+  paste: [rows: string[][]]
+  selectAll: []
+  /** A row or column header was right-clicked: open its menu (insert/delete/resize, mockup 1) at this point. */
+  headerMenu: [axis: Axis, index: number, x: number, y: number]
+  /** A floating object was selected (true) or let go of (false): the menus style it instead of the cells (D209). */
+  object: [selected: boolean]
+  /** Name & describe… was chosen for the selected object: the workspace owns the dialog. */
+  describe: []
+  /** "Move to Slide" was chosen for this chart (E6.31): the workspace moves it and shows the new slide. */
+  'move-to-slide': [object: string]
+  /** "Chart…" was chosen for this chart (E6.33, D1876): the workspace opens the panel on it. */
+  'change-chart': [object: string]
+  /** The purpose chip on a table's header was pressed (mock 2): open the purpose menu for that column at this point. */
+  tableMenu: [table: NameInfo, offset: number, x: number, y: number]
+  /** A cell was right-clicked (and selected, unless it is in the selection already): open its menu at this point; `row`
+   * and `col` are the cell pressed. */
+  cellMenu: [x: number, y: number, row: number, col: number]
+  /** The cells in view changed (scrolling, resizing): what a followed computation has to cover (E6.23). */
+  view: [view: { r0: number; r1: number; c0: number; c1: number }]
+}>()
+
+const W = DEFAULT_COL_WIDTH // a column's width when it has no size of its own
+const H = DEFAULT_ROW_HEIGHT // a row's height when it has no size of its own
+const HW = ROW_HEADER_WIDTH
+const HH = COL_HEADER_HEIGHT
+
+const viewport = ref<HTMLElement | null>(null)
+usePointed(props.session.state, viewport, (id) => `[data-object="${CSS.escape(id)}"]`)
+const scroll = ref({ left: 0, top: 0 })
+const size = ref({ w: 800, h: 600 })
+let observer: ResizeObserver | null = null
+
+const state = props.session.state
+const { t } = useI18n()
+
+// ------------------------------------------------------------------------------ row heights and column widths
+/** Dragging a border in the headers resizes its row or column, or the whole lines selected (`lib/line-resize.ts`, D135). */
+const lineResize = useLineResize({
+  sel: () => props.sel,
+  sizeOf: (axis, line) => (axis === 'col' ? props.session.colWidth(props.sheet, line) : props.session.rowHeight(props.sheet, line)),
+  resize: (axis, sizes) => props.session.resizeLines(props.sheet, axis, sizes),
+  borderAt: (axis, line) => borderAt(axis, line),
+})
+const { drag: resizeDrag, tag: dragTag, border: activeBorder } = lineResize
+onBeforeUnmount(lineResize.stop)
+/** Where the rows and columns are drawn, and which are in view (`lib/grid-geometry.ts`). */
+const grid = useGridGeometry({
+  rows: () => state.rowHeights[props.sheet],
+  cols: () => state.colWidths[props.sheet],
+  drag: () => lineResize.liveSizes.value,
+  scroll: () => scroll.value,
+  size: () => size.value,
+})
+const { rowTable, colTable, rowHeightAt, colWidthAt, totalW, totalH, range, x, y, borderAt, borderNear, cellAtPoint, scrollToCell, centreOn } = grid
+
+const editHere = computed(() => props.edit !== null && props.edit.sheet === props.sheet)
+
+// ------------------------------------------------------------------------------ tables (E6.5, mock 2)
+/** What is drawn under the cells of each table in view: the tint of each column's purpose, the header, the frame and
+ * the ghost row that says a table grows when something is typed below it. */
+const tables = computed(() => tableBoxes(state.names, props.sheet, range.value))
+/** What a pivot table's cells are (E6.30, mock 1): its headers, the labels, the totals. Shape and weight as well as
+ * colour — a header is bold, a total has a rule above it — so that nothing rests on colour alone (BITV). */
+const pivotParts = computed(() => pivotBoxes(state.pivots, props.sheet, range.value))
+const headCells = computed(() => {
+  const keys = new Set<number>()
+  for (const t of tables.value) if (t.kind === 'head') keys.add(t.r0 * 100_000 + t.c0)
+  // headers and totals of a pivot table are set in bold too (E6.30): the weight says what they are, not only the tint
+  for (const p of pivotParts.value) {
+    if (p.role === 'label' || p.role === 'value') continue
+    for (let r = p.r0; r <= p.r1; r++) for (let c = p.c0; c <= p.c1; c++) keys.add(r * 100_000 + c)
+  }
+  return keys
+})
+function tableStyle(t: TableBox): Record<string, string> {
+  const style: Record<string, string> = box(t.r0, t.c0, t.r1, t.c1)
+  if (t.kind === 'column' || t.kind === 'head') style['--tint'] = purposeVar(t.purpose)
+  return style
+}
+function onChip(event: MouseEvent, t: TableBox) {
+  event.stopPropagation() // (the grid's own mousedown would move the selection)
+  emit('tableMenu', t.table, t.offset, event.clientX, event.clientY)
+}
+
+/** The cells on screen as they are drawn (E6.13, D307): the filled ones with their words, and every one whose box
+ * paints something — a background or a border, empty cells included, so a styled column shows to its last row.
+ * Only the window is looked at, against only the style ranges that meet it: the number of elements and the work
+ * are bounded by the screen, never by the sheet or by how many cells a style covers. */
+const painted = computed(() => {
+  void state.generation
+  const { r0, r1, c0, c1 } = range.value
+  const ranges = within(props.session.cellStyles(props.sheet), r0, c0, r1, c1)
+  const styles = state.styles
+  const facets = state.styleModel?.facets
+  const looks = new Map<string, CellLook>() // a screen has a handful of combinations; work each out once
+  const codes = new Map<string, string | null>() // the number format of each words style on screen (D378)
+  const codeOf = (words: string) => {
+    if (!codes.has(words)) codes.set(words, formatCodeOf(styles, state.numberFormats, words))
+    return codes.get(words)!
+  }
+  const symbols = symbolsFor(currentLocale())
+  const lookOf = (box: string, words: string, kind?: string) => {
+    const id = `${box}|${words}|${kind ?? ''}`
+    let look = looks.get(id)
+    if (!look) looks.set(id, (look = cellLook(styles, facets, box, words, kind)))
+    return look
+  }
+  type Drawn = { key: number; row: number; col: number; left: number; top: number; width: number; height: number }
+  const boxes: (Drawn & { css: Record<string, string> })[] = []
+  const texts: (Drawn & {
+    text: string
+    /** The colour the cell's number format asks for (`[Red]`), if any (D378). */
+    ink: string | null
+    kind: string
+    look: CellLook
+    spill: boolean
+    head: boolean
+    /** The alternatives of an input cell, as the chips drawn in it (E6.21). */
+    chips: string[]
+    /** What came out of a result of alternatives: its dots, and a caption for a screen reader (E6.21). */
+    out: { dots: number[]; caption: string } | null
+    /** The part the cell plays in the computation that is followed, and whether it is dimmed instead (E6.23). */
+    role: Role | null
+    dim: boolean
+  })[] = []
+  const heads = headCells.value
+  const trace = state.trace // only the cells of this sheet are in it: another sheet's trace lights none of these
+  const followed = trace !== null && trace.sheet === props.sheet
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const content = props.session.cell(props.sheet, r, c)
+      const box = ranges.length ? styleAt(ranges, r, c, 'box').style : DEFAULT_CELL_STYLE
+      const words = ranges.length ? styleAt(ranges, r, c, 'words').style : DEFAULT_CELL_STYLE
+      const look = lookOf(box, words, content?.t)
+      const at = { key: r * 100_000 + c, row: r, col: c, left: x(c), top: y(r), width: colWidthAt(c), height: rowHeightAt(r) }
+      if (!look.plain) boxes.push({ ...at, css: look.box })
+      if (content === null || (editHere.value && props.edit!.row === r && props.edit!.col === c)) continue
+      const role = followed ? roleAt(trace, r, c) : null
+      const shown = showFormatted(content, codeOf(words), symbols)
+      texts.push({
+        ...at,
+        text: props.marks?.after.get(at.key) ?? shown.text,
+        ink: inkOf(shown.colour),
+        kind: content.t,
+        look,
+        spill: content.spill === true,
+        head: heads.has(at.key),
+        chips: content.alts ? chipsOf(content.alts as Alt[]) : [],
+        out: content.out ? outcomeOf(content.out) : null,
+        role,
+        dim: followed && role === null,
+      })
+    }
+  }
+  return { boxes, texts }
+})
+
+/** The cells a search marks in the window: a band and an underline (never colour alone), a corner for a hit inside a
+ * formula, a heavier frame for the one being looked at, and a lock for a cell a replacement would have to skip. */
+const found = computed(() => {
+  const marks = props.marks ?? NO_MARKS
+  const { r0, r1, c0, c1 } = range.value
+  const out: { key: number; style: Record<string, string>; current: boolean; formula: boolean; blocked: string | null; changes: boolean }[] = []
+  const keys = new Set<number>([...marks.cells.keys(), ...marks.blocked.keys()])
+  for (const key of keys) {
+    const r = Math.floor(key / 100_000)
+    const c = key % 100_000
+    if (r < r0 || r > r1 || c < c0 || c > c1) continue
+    const mark = marks.cells.get(key)
+    out.push({
+      key,
+      style: { left: `${x(c)}px`, top: `${y(r)}px`, width: `${colWidthAt(c)}px`, height: `${rowHeightAt(r)}px` },
+      current: mark?.current === true,
+      formula: mark?.formula === true,
+      blocked: marks.blocked.get(key) ?? null,
+      changes: marks.after.has(key),
+    })
+  }
+  return out
+})
+/** The dots under the median of a result cell, and what a screen reader hears of them. */
+function outcomeOf(summary: Summary): { dots: number[]; caption: string } {
+  return { dots: dotFractions(summary.points), caption: outcomeCaption(summary, t) }
+}
+/** What a screen reader hears of a cell's part in the computation (the shape and bar say it to the eye, BITV). */
+function roleLabel(role: Role): string {
+  if (role === 'input') return t('Input of the computation')
+  return role === 'calc' ? t('Calculation step') : t('Result of the computation')
+}
+
+const PADDING = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left']
+
+/** A drawn cell's own CSS: where it is, its words, and the padding its box gives them. An error keeps the grid's
+ * own colour for it. */
+function textStyle(cell: { left: number; top: number; width: number; height: number; kind: string; look: CellLook; ink?: string | null }) {
+  const words: Record<string, string> = cell.kind === 'error' ? { ...cell.look.words, color: '' } : { ...cell.look.words }
+  if (cell.ink) words.color = cell.ink
+  for (const side of PADDING) if (cell.look.box[side]) words[side] = cell.look.box[side]!
+  return { ...words, left: `${cell.left}px`, top: `${cell.top}px`, width: `${cell.width}px`, height: `${cell.height}px` }
+}
+
+// ------------------------------------------------------------------------------ the grid's structure for a screen reader (UX-02)
+// The cells are drawn by hand and only those on screen are elements, so the structure is said in ARIA: the size of the
+// whole sheet, the row and column each drawn element sits in, and — since the focus stays on the grid itself —
+// `aria-activedescendant` naming the cell the person is in. That cell is always drawn, empty or not, or there would be
+// nothing to name. Words for it are `lib/grid-a11y.ts`'s; this is only where they are put.
+const gridId = useId()
+const idOf = (row: number, col: number) => cellDomId(gridId, row, col)
+
+/** The active cell's name: where it is, what is in it, and what the eye gets from colour, shape or dots. */
+const activeName = computed(() => {
+  void state.generation
+  const { row, col } = props.sel
+  const ref = cellLabel(row, col)
+  const content = props.session.cell(props.sheet, row, col)
+  if (content === null) return cellName(null, ref)
+  const trace = state.trace
+  const role = trace !== null && trace.sheet === props.sheet ? roleAt(trace, row, col) : null
+  const ranges = props.session.cellStyles(props.sheet)
+  const words = ranges.length ? styleAt(ranges, row, col, 'words').style : DEFAULT_CELL_STYLE
+  const code = formatCodeOf(state.styles, state.numberFormats, words)
+  return cellName({
+    ref,
+    text: props.marks?.after.get(row * 100_000 + col) ?? showFormatted(content, code, symbolsFor(currentLocale())).text,
+    kind: content.t,
+    formula: content.f !== undefined && content.spill !== true,
+    spill: content.spill === true,
+    error: content.t === 'error' ? (content.d ?? '') : null,
+    alternatives: content.alts ? chipsOf(content.alts as Alt[]) : [],
+    outcome: content.out ? outcomeCaption(content.out, t) : null,
+    role: role ? roleLabel(role) : null,
+  })
+})
+
+/** The drawn rows: each with the cells that have something in them, and — in the active cell's row, when that cell is
+ * empty — a blank one, so the active cell is always an element. */
+const gridRows = computed(() => {
+  const { r0, r1, c0, c1 } = range.value
+  const byRow = new Map<number, typeof painted.value.texts>()
+  for (const cell of painted.value.texts) {
+    const list = byRow.get(cell.row)
+    if (list) list.push(cell)
+    else byRow.set(cell.row, [cell])
+  }
+  const { row: ar, col: ac } = props.sel
+  const activeInView = ar >= r0 && ar <= r1 && ac >= c0 && ac <= c1
+  const b = bounds(props.sel)
+  const rows = []
+  for (let r = r0; r <= r1; r++) {
+    const cells = byRow.get(r) ?? []
+    const blank = activeInView && r === ar && !cells.some((c) => c.col === ac) ? { col: ac, left: x(ac), top: y(ar), width: colWidthAt(ac), height: rowHeightAt(ar) } : null
+    rows.push({ r, top: y(r), height: rowHeightAt(r), on: r >= b.r0 && r <= b.r1, cells, blank })
+  }
+  return rows
+})
+const inSelection = (row: number, col: number) => {
+  const b = bounds(props.sel)
+  return row >= b.r0 && row <= b.r1 && col >= b.c0 && col <= b.c1
+}
+/** The cell `aria-activedescendant` names: only one that is drawn, and not while the editor has taken the focus. */
+const activeDescendant = computed(() => {
+  if (editHere.value) return undefined
+  const row = gridRows.value.find((r) => r.r === props.sel.row)
+  if (!row) return undefined
+  const drawn = row.blank !== null || row.cells.some((c) => c.col === props.sel.col)
+  return drawn ? idOf(props.sel.row, props.sel.col) : undefined
+})
+
+const colHeads = computed(() => {
+  const b = bounds(props.sel)
+  const out = []
+  for (let c = range.value.c0; c <= range.value.c1; c++) out.push({ c, left: x(c), width: colWidthAt(c), name: columnName(c), on: c >= b.c0 && c <= b.c1 })
+  return out
+})
+
+const box = (r0: number, c0: number, r1: number, c1: number) => ({
+  left: `${x(c0)}px`,
+  top: `${y(r0)}px`,
+  width: `${lineStart(colTable.value, W, c1 + 1) - lineStart(colTable.value, W, c0)}px`,
+  height: `${lineStart(rowTable.value, H, r1 + 1) - lineStart(rowTable.value, H, r0)}px`,
+})
+
+const selectionStyle = computed(() => {
+  const b = bounds(props.sel)
+  return box(b.r0, b.c0, b.r1, b.c1)
+})
+const activeStyle = computed(() => box(props.sel.row, props.sel.col, props.sel.row, props.sel.col))
+
+const outlines = computed(() => {
+  const out: { id: string; style: Record<string, string>; name: string; locked: boolean; ai: boolean; tagInside: boolean }[] = []
+  for (const [user, hold] of Object.entries(state.presence)) {
+    if (user === state.me.user) continue
+    const color = colorOf(state, user)
+    hold.regions.forEach((region, i) => {
+      if (region.kind !== 'cells' || region.range.first.sheet !== props.sheet) return
+      const { first, last } = region.range
+      const inside = nameTagInside(y(first.row) - HH)
+      out.push({
+        id: `${user}:${i}`,
+        name: user,
+        locked: hold.locked,
+        ai: user.toLowerCase() === 'ai',
+        tagInside: inside !== null,
+        style: { ...box(first.row, first.col, last.row, last.col), '--who': color, '--who-ink': inkOn(color), '--tag-down': `${inside ?? 0}px` },
+      })
+    })
+  }
+  return out
+})
+
+/** The places a replay marks on this sheet: what the step on show changed, and what changed after it (D553). */
+const tints = computed(() => viewTints(state))
+const replayBoxes = computed(() =>
+  tints.value.cells(props.sheet).map((c, i) => ({ id: `${c.tint}:${i}`, tint: c.tint, style: box(c.r0, c.c0, c.r1, c.c1) })),
+)
+const replayClass = (id: string) => {
+  const tint = tints.value.object(id)
+  return tint && `replay-${tint}`
+}
+
+// ------------------------------------------------------------------------------ floating objects (images)
+/** The object selected on this sheet; the layer over the cells draws, moves, turns and menus the objects
+ * (`SheetObjectLayer.vue`), the grid passes it the keys and the right button. */
+const selectedObject = ref<string | null>(null)
+const objectLayer = ref<InstanceType<typeof SheetObjectLayer> | null>(null)
+/** Where the layer's popovers go: in the grid, outside its stage, so that a press in them selects no cells. */
+const popovers = ref<HTMLElement | null>(null)
+/** Whether the menu key asked for a menu: Firefox says it at the corner of the window, Chromium in the middle of the grid
+ * with no button. */
+const byKey = (event: MouseEvent) => event.button === -1 || (event.clientX === 0 && event.clientY === 0)
+
+/** Grid lines for the rows and columns currently in view, at their own (possibly resized) positions — a plain
+ * repeating background, as it was before D135, can only draw lines evenly spaced apart. */
+const rowLines = computed(() => {
+  const out: { key: number; top: number }[] = []
+  const { r0, r1 } = range.value
+  for (let r = r0; r <= r1; r++) out.push({ key: r, top: y(r) + rowHeightAt(r) })
+  return out
+})
+const colLines = computed(() => {
+  const out: { key: number; left: number }[] = []
+  const { c0, c1 } = range.value
+  for (let c = c0; c <= c1; c++) out.push({ key: c, left: x(c) + colWidthAt(c) })
+  return out
+})
+
+/** The cells the formula being typed refers to, outlined in the colour its reference has in the text. */
+const referenced = computed(() => {
+  if (!props.edit) return []
+  const wanted = (name: string | null) =>
+    name === null ? props.edit!.sheet : state.sheets.find((s) => s.name.toLowerCase() === name.toLowerCase())?.id
+  const last = { row: VIEW_ROWS - 1, col: VIEW_COLS - 1 }
+  return referencesIn(props.edit.text).flatMap((ref, i) =>
+    wanted(ref.sheet) === props.sheet && ref.r0 <= last.row && ref.c0 <= last.col
+      ? [{ key: i, color: REFERENCE_COLORS[i % REFERENCE_COLORS.length]!, style: box(ref.r0, ref.c0, Math.min(ref.r1, last.row), Math.min(ref.c1, last.col)) }]
+      : [],
+  )
+})
+
+const editorStyle = computed(() => {
+  if (!props.edit) return {}
+  const width = Math.max(colWidthAt(props.edit.col), Math.min(360, props.edit.text.length * 8 + 28))
+  return { left: `${x(props.edit.col)}px`, top: `${y(props.edit.row)}px`, width: `${width}px`, height: `${rowHeightAt(props.edit.row)}px` }
+})
+
+// ------------------------------------------------------------------------------ loading what is in view
+let pending = 0
+
+function load() {
+  cancelAnimationFrame(pending)
+  pending = requestAnimationFrame(() => {
+    const { r0, r1, c0, c1 } = range.value
+    void props.session.loadView(props.sheet, r0, r1, c0, c1)
+  })
+}
+
+function onScroll() {
+  const el = viewport.value
+  if (!el) return
+  scroll.value = { left: el.scrollLeft, top: el.scrollTop }
+  load()
+}
+
+function measure() {
+  const el = viewport.value
+  if (el) size.value = { w: el.clientWidth, h: el.clientHeight }
+  load()
+}
+
+onMounted(() => {
+  measure()
+  emit('view', { ...range.value })
+  observer = new ResizeObserver(measure)
+  if (viewport.value) observer.observe(viewport.value)
+  viewport.value?.focus()
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  cancelAnimationFrame(pending)
+})
+watch(() => [state.generation, props.sheet], load)
+
+// ------------------------------------------------------------------------------ keeping the focus cell in view
+/** The viewport's scroll and size, for the scroll arithmetic of `lib/grid-geometry.ts`. */
+const viewOf = (el: HTMLElement): ViewBox => ({ left: el.scrollLeft, top: el.scrollTop, w: el.clientWidth, h: el.clientHeight })
+function scrollTo(el: HTMLElement, to: { left: number | null; top: number | null }) {
+  if (to.left !== null) el.scrollLeft = to.left
+  if (to.top !== null) el.scrollTop = to.top
+}
+/** Bring a box of the sheet (pixels from the first cell) into view, its top left corner first. */
+function revealBox(x: number, y: number, w: number, h: number) {
+  const el = viewport.value
+  if (!el) return
+  scrollTo(el, { left: scrollToShowFromStart(x, w, el.scrollLeft, el.clientWidth - HW), top: scrollToShowFromStart(y, h, el.scrollTop, el.clientHeight - HH) })
+}
+function reveal(row: number, col: number, vertically: boolean, horizontally: boolean) {
+  const el = viewport.value
+  if (el) scrollTo(el, scrollToCell(row, col, viewOf(el), { vertically, horizontally }))
+}
+/** Take the view to a cell, in the middle of the grid when it is out of sight (what following a replay does). */
+function centre(row: number, col: number) {
+  const el = viewport.value
+  if (el) scrollTo(el, centreOn(row, col, viewOf(el)))
+}
+watch(
+  () => [props.sel.row, props.sel.col, props.sel.row2, props.sel.col2],
+  ([row, col, row2, col2]) => {
+    // a whole column (or row) was picked at its header: the view stays where it is instead of running to its far end
+    const wholeColumn = row === 0 && row2 === VIEW_ROWS - 1
+    const wholeRow = col === 0 && col2 === VIEW_COLS - 1
+    reveal(row2!, col2!, !wholeColumn, !wholeRow)
+  },
+)
+
+// ------------------------------------------------------------------------------ mouse
+function stagePoint(event: MouseEvent): { px: number; py: number } | null {
+  if (!(event.target as HTMLElement).closest('.stage')) return null
+  const stage = viewport.value?.querySelector('.stage')
+  if (!stage) return null
+  const box = stage.getBoundingClientRect()
+  return { px: event.clientX - box.left, py: event.clientY - box.top }
+}
+
+function cellAt(event: MouseEvent): CellHit | null {
+  const p = stagePoint(event)
+  return p ? cellAtPoint(p.px, p.py) : null
+}
+
+/** Selecting cells with the mouse: a press, and the drag after it (`lib/cell-selection.ts`). */
+const cellDrag = useCellSelectionDrag({
+  sel: () => props.sel,
+  select: (next, dragging) => emit('select', next, dragging),
+  cellAt(event) {
+    const box = viewport.value?.getBoundingClientRect()
+    return box ? cellAtPoint(event.clientX - box.left, event.clientY - box.top) : null
+  },
+})
+onBeforeUnmount(cellDrag.stop)
+
+function onDown(event: MouseEvent) {
+  if ((event.target as HTMLElement).closest('.editor')) return
+  if (event.button !== 0) return
+  const p = stagePoint(event)
+  if (p) {
+    if (p.py < HH && p.px >= HW) {
+      const c = borderNear('col', p.px)
+      if (c !== null) return lineResize.start('col', c, event)
+    }
+    if (p.px < HW && p.py >= HH) {
+      const r = borderNear('row', p.py)
+      if (r !== null) return lineResize.start('row', r, event)
+    }
+  }
+  const hit = cellAt(event)
+  if (!hit) return
+  selectedObject.value = null
+  const picking = props.edit !== null && props.pointing // (then the focus stays in the text being typed)
+  if (props.edit && !picking) emit('commit', 'down') // clicking elsewhere keeps what was typed
+  if (!picking) viewport.value?.focus()
+  event.preventDefault()
+  cellDrag.press(hit, event.shiftKey && (!picking || props.anchored))
+}
+
+function onDouble(event: MouseEvent) {
+  const hit = cellAt(event)
+  if (hit && !hit.rowHead && !hit.colHead) emit('beginEdit')
+}
+
+// ------------------------------------------------------------------------------ resizing rows and columns (D135)
+// The cells in view, for following a computation (E6.23); the first report is in `onMounted`.
+watch(range, (view) => emit('view', { ...view }))
+
+/** Cursor feedback when hovering a resizable border, outside of an actual drag. */
+const hoverAxis = ref<Axis | null>(null)
+function onHeaderHover(event: MouseEvent) {
+  if (resizeDrag.value || cellDrag.dragging()) return
+  const p = stagePoint(event)
+  if (p && p.py < HH && p.px >= HW && borderNear('col', p.px) !== null) {
+    hoverAxis.value = 'col'
+  } else if (p && p.px < HW && p.py >= HH && borderNear('row', p.py) !== null) {
+    hoverAxis.value = 'row'
+  } else {
+    hoverAxis.value = null
+  }
+}
+
+// ------------------------------------------------------------------------------ the row/column header menu
+function onHeaderContext(event: MouseEvent) {
+  if (event.shiftKey && event.clientX !== 0) return // Shift + right button: the browser's own menu, as in TextEditor.vue
+  // An object is above the cells: a right press on it is its own, and never reaches the cell menu (D1222).
+  const hitObject = (event.target as HTMLElement).closest<HTMLElement>('[data-object]')
+  if (hitObject && viewport.value?.contains(hitObject)) return objectLayer.value?.openMenu(event, hitObject.dataset.object!, byKey(event))
+  if (selectedObject.value && byKey(event)) return objectLayer.value?.openMenu(event, selectedObject.value, true)
+  const hit = cellAt(event)
+  if (hit && !hit.rowHead && !hit.colHead) {
+    // A cell (E6.21–E6.23, mock computes-random-alternatives-follow-menus): outcomes, follow, resample, the clipboard.
+    event.preventDefault()
+    const at = bounds(props.sel)
+    const inside = hit.row >= at.r0 && hit.row <= at.r1 && hit.col >= at.c0 && hit.col <= at.c1
+    if (!inside) emit('select', { row: hit.row, col: hit.col, row2: hit.row, col2: hit.col }, false)
+    emit('cellMenu', event.clientX, event.clientY, hit.row, hit.col)
+    return
+  }
+  if (!hit || hit.rowHead === hit.colHead) return // the corner has no menu
+  event.preventDefault()
+  const axis: Axis = hit.colHead ? 'col' : 'row'
+  const index = axis === 'col' ? hit.col : hit.row
+  const b = bounds(props.sel)
+  const whole = axis === 'col' ? props.sel.row === 0 && props.sel.row2 === VIEW_ROWS - 1 : props.sel.col === 0 && props.sel.col2 === VIEW_COLS - 1
+  const within = whole && (axis === 'col' ? index >= b.c0 && index <= b.c1 : index >= b.r0 && index <= b.r1)
+  if (!within) {
+    const next: Sel = axis === 'col' ? { row: 0, col: index, row2: VIEW_ROWS - 1, col2: index } : { row: index, col: 0, row2: index, col2: VIEW_COLS - 1 }
+    emit('select', next, false)
+  }
+  emit('headerMenu', axis, index, event.clientX, event.clientY)
+}
+
+// ------------------------------------------------------------------------------ keyboard
+/** The keys of the grid (`lib/grid-keys.ts`), after those of a selected object; while a cell is typed in, its field
+ * (`CellEditor.vue`) has them. */
+function onKey(event: KeyboardEvent) {
+  if (props.edit) return
+  if ((event.target as HTMLElement).closest('[role=dialog]')) return // a popover in the grid (Rotate by…) has its own keys: Enter there submits
+  if (objectLayer.value?.onKey(event)) return // the selected object's keys come first
+  const pageRows = Math.max(1, Math.floor((size.value.h - HH) / H) - 1)
+  const action = gridKeyAction(event, pageRows)
+  if (!action) return
+  event.preventDefault()
+  if (action.kind === 'move') emit('move', action.rows, action.cols, action.extend, action.jump)
+  else if (action.kind === 'edit') emit('beginEdit')
+  else if (action.kind === 'clear') emit('clear')
+  else if (action.kind === 'selectAll') emit('selectAll')
+  else emit('type', action.text)
+}
+
+// ------------------------------------------------------------------------------ clipboard
+function onCopy(event: ClipboardEvent) {
+  if (props.edit) return
+  const b = bounds(props.sel)
+  if ((b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1) > 50_000) return
+  const rows: string[][] = []
+  for (let r = b.r0; r <= b.r1; r++) {
+    const row: string[] = []
+    for (let c = b.c0; c <= b.c1; c++) row.push(inputOf(props.session.cell(props.sheet, r, c)))
+    rows.push(row)
+  }
+  event.clipboardData?.setData('text/plain', toTsv(rows))
+  event.preventDefault()
+}
+
+function onPaste(event: ClipboardEvent) {
+  if (props.edit) return
+  const text = event.clipboardData?.getData('text/plain')
+  if (!text) return
+  event.preventDefault()
+  emit('paste', parseTsv(text))
+}
+
+// ------------------------------------------------------------------------------ the style menu (E9.7, D203)
+/** A floating object's own look: its fill, its border. The same menu composes and creates use — what it styles is
+ * whatever `objectStyleHost` says is selected, which here is this grid's own `selectedObject`. */
+const styleMenu = ref<{ x: number; y: number; mode?: 'edit' | 'apply'; cells: boolean } | null>(null)
+watch(selectedObject, (id) => emit('object', id !== null))
+const styleHost = objectStyleHost({
+  get readOnly() {
+    return props.session.readOnly
+  },
+  get styles() {
+    return props.session.styleViews()
+  },
+  get roles() {
+    return props.session.state.palette?.roles ?? []
+  },
+  get readings() {
+    return props.session.state.palette?.readings ?? []
+  },
+  get selected() {
+    const id = selectedObject.value
+    return id ? props.session.sheetObject(id) ?? null : null
+  },
+  get model() {
+    return props.session.state.styleModel
+  },
+  get bodies() {
+    return props.session.bodies()
+  },
+  applyStyle: (targets, style, slot) => props.session.applyStyle(targets, style, slot),
+  changeStyle: (style, edit) => props.session.changeStyle(style, edit),
+  deviateStyle: (parent, targets, slot, edit) => props.session.deviateStyle(parent, targets, slot, edit),
+  renameStyle: (style, name) => props.session.renameStyle(style, name),
+  checkCss: (text) => props.session.checkCss(text),
+  setRole: (role, colour) => props.session.setRole(role, colour),
+})
+
+/** Format ▸ Edit this style…, Apply style…, Shift+F10: beside the selected object, so it stays in view — or, with no
+ * object selected, beside the selected cells, styling them (`computes-cell-style-popover.svg`). */
+function openStyleMenu(at?: { x: number; y: number }, mode: 'edit' | 'apply' = 'edit') {
+  const cells = !selectedObject.value
+  if (cells && !props.cellHost) return
+  const el = cells ? viewport.value?.querySelector('.selection') : viewport.value?.querySelector(`[data-object="${CSS.escape(selectedObject.value!)}"]`)
+  const where = at ?? (el ? besideRect(el.getBoundingClientRect(), mode === 'apply' ? 280 : 360, window.innerWidth) : { x: 160, y: 180 })
+  styleMenu.value = { ...where, mode, cells }
+}
+
+/** Where a popover about a cell goes: just under it, in window coordinates; `null` while the cell is not in view. */
+function anchorPoint(row: number, col: number): { x: number; y: number } | null {
+  const el = viewport.value
+  if (!el) return null
+  const { r0, r1, c0, c1 } = range.value
+  if (row < r0 || row > r1 || col < c0 || col > c1) return null
+  const at = el.getBoundingClientRect()
+  return { x: at.left + x(col), y: at.top + y(row) + rowHeightAt(row) + 4 }
+}
+
+/** The cell at the top left of what is in sight: where the person was, for "Back where I was" (D1312). */
+function viewAnchor(): string {
+  return cellAnchor(range.value.r0, range.value.c0)
+}
+/** Scroll so that the cell an anchor names is at the top left again. */
+function scrollToAnchor(anchor: string) {
+  const at = parseCellAnchor(anchor)
+  const el = viewport.value
+  if (!at || !el) return
+  el.scrollLeft = lineStart(colTable.value, W, at.col)
+  el.scrollTop = lineStart(rowTable.value, H, at.row)
+}
+
+defineExpose({
+  viewAnchor,
+  scrollToAnchor,
+  anchorPoint,
+  /** Bring a cell into sight, in the middle of the grid if it was out of it (a replay shows what a step touched, D551). */
+  centre,
+  focus: () => viewport.value?.focus(),
+  selectObject: (id: string) => (selectedObject.value = id),
+  showObject: (id: string) => objectLayer.value?.showObject(id),
+  openRotateBy: (id?: string | null, at?: { x: number; y: number }) => objectLayer.value?.openRotateBy(id, at),
+  quarter: (direction: 1 | -1, id?: string | null) => objectLayer.value?.quarter(direction, id),
+  /** Paste a picture that was cut or copied (false: there is none, the cells are pasted instead). */
+  paste: async () => (await objectLayer.value?.paste()) ?? false,
+  /** Edit Text: write in the object selected, where it holds words (a container). */
+  editText: () => objectLayer.value?.editText(),
+  stepObject: (step: 1 | -1) => objectLayer.value?.stepObject(step),
+  openStyleMenu,
+  /** What the Format menu ticks and disables itself by. */
+  selectedObject: () => selectedObject.value,
+})
+</script>
+
+<template>
+  <div
+    ref="viewport"
+    class="viewport"
+    :class="{ 'resize-col': hoverAxis === 'col' || resizeDrag?.axis === 'col', 'resize-row': hoverAxis === 'row' || resizeDrag?.axis === 'row' }"
+    tabindex="0"
+    role="grid"
+    :aria-label="t('Sheet {name}', { name: sheet })"
+    :aria-rowcount="ariaRowCount(VIEW_ROWS)"
+    :aria-colcount="ariaColCount(VIEW_COLS)"
+    aria-multiselectable="true"
+    :aria-activedescendant="activeDescendant"
+    @scroll.passive="onScroll"
+    @mousedown="onDown"
+    @mousemove.passive="onHeaderHover"
+    @dblclick="onDouble"
+    @contextmenu.capture="onHeaderContext"
+    @keydown="onKey"
+    @copy="onCopy"
+    @paste="onPaste"
+  >
+    <div class="canvas" :style="{ width: `${totalW}px`, height: `${totalH}px` }">
+      <div class="stage" :style="{ width: `${size.w}px`, height: `${size.h}px` }">
+        <div
+          v-for="tb in tables"
+          :key="tb.key"
+          class="table"
+          :class="[tb.kind, tb.kind === 'frame' || tb.kind === 'ghost' ? `purpose-${tb.purpose}` : '']"
+          :style="tableStyle(tb)"
+          :data-table="tb.table.name"
+          aria-hidden="true"
+        >
+          <span v-if="tb.kind === 'ghost'" class="ghost-label">{{ t('type here to add a row') }}</span>
+        </div>
+        <div v-for="pb in pivotParts" :key="pb.key" class="pivotpart" :class="`role-${pb.role}`" :style="box(pb.r0, pb.c0, pb.r1, pb.c1)" :data-pivot-role="pb.role" aria-hidden="true" />
+        <div v-for="rl in rowLines" :key="`r${rl.key}`" class="gridline horiz" :style="{ top: `${rl.top}px` }" />
+        <div v-for="cl in colLines" :key="`c${cl.key}`" class="gridline vert" :style="{ left: `${cl.left}px` }" />
+        <div
+          v-for="b in painted.boxes"
+          :key="`b${b.key}`"
+          class="cellbox"
+          :style="{ ...b.css, left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` }"
+        />
+        <div v-for="row in gridRows" :key="`row${row.r}`" class="gridrow" role="row" :aria-rowindex="rowIndexOf(row.r)">
+          <div class="rowhead" :class="{ on: row.on }" role="rowheader" aria-colindex="1" :style="{ top: `${row.top}px`, height: `${row.height}px` }">{{ row.r + 1 }}</div>
+          <div
+            v-for="cell in row.cells"
+            :id="idOf(cell.row, cell.col)"
+            :key="cell.key"
+            class="cell"
+            role="gridcell"
+            :aria-colindex="colIndexOf(cell.col)"
+            :aria-selected="inSelection(cell.row, cell.col)"
+            :aria-label="cell.row === sel.row && cell.col === sel.col ? activeName : undefined"
+            :class="[
+              cell.kind,
+              cell.look.align,
+              cell.look.valign,
+              { wrap: cell.look.wrap, spill: cell.spill, head: cell.head, alts: cell.chips.length > 0, dim: cell.dim },
+              cell.role ? `lit lit-${cell.role}` : '',
+            ]"
+            :style="textStyle(cell)"
+            :data-role="cell.role ?? undefined"
+            :title="cell.role ? roleLabel(cell.role) : undefined"
+          >
+            <span v-if="cell.role" class="mark" :class="ROLE_SHAPE[cell.role]" aria-hidden="true" />
+            <span v-if="cell.chips.length" class="chips" role="list">
+              <span v-for="(chip, i) in cell.chips" :key="i" class="alt" role="listitem">{{ chip }}</span>
+            </span>
+            <template v-else-if="cell.out">
+              <span class="words"><span class="approx" aria-hidden="true">≈ </span>{{ cell.text }}</span>
+              <span class="strip" role="img" :aria-label="cell.out.caption">
+                <span v-for="(f, i) in cell.out.dots" :key="i" class="dot" :style="{ left: `${f * 100}%` }" />
+              </span>
+            </template>
+            <span v-else class="words">{{ cell.text }}</span>
+          </div>
+          <div
+            v-if="row.blank"
+            :id="idOf(row.r, row.blank.col)"
+            class="cell blank"
+            role="gridcell"
+            :aria-colindex="colIndexOf(row.blank.col)"
+            :aria-selected="true"
+            :aria-label="activeName"
+            :style="{ left: `${row.blank.left}px`, top: `${row.blank.top}px`, width: `${row.blank.width}px`, height: `${row.blank.height}px` }"
+          />
+        </div>
+
+        <template v-for="tb in tables" :key="`chip-${tb.key}`">
+          <button
+            v-if="tb.kind === 'head' && tb.table.kind === 'range'"
+            type="button"
+            class="chip"
+            :style="{ left: `${x(tb.c0) + colWidthAt(tb.c0) - 20}px`, top: `${y(tb.r0) + 5}px` }"
+            :title="t('{name} · {purpose} — change what this column is for', { name: tb.table.name, purpose: tb.purpose })"
+            :aria-label="t('purpose of {name} column {n}', { name: tb.table.name, n: tb.offset + 1 })"
+            @mousedown.stop.prevent
+            @click="onChip($event, tb)"
+          >▾</button>
+        </template>
+
+        <div
+          v-for="f in found"
+          :key="`f${f.key}`"
+          class="found"
+          :class="{ current: f.current, formula: f.formula, blocked: f.blocked !== null, changes: f.changes }"
+          :style="f.style"
+          :data-search-mark="f.current ? 'current' : 'match'"
+        />
+        <div class="selection" :class="{ picking: edit && pointing }" :style="selectionStyle" />
+        <div class="active" :class="{ picking: edit && pointing }" :style="activeStyle" />
+        <div v-for="r in referenced" :key="r.key" class="reference" :style="{ ...r.style, '--color': r.color }" />
+
+        <SheetObjectLayer
+          ref="objectLayer"
+          v-model:selected="selectedObject"
+          :session="session"
+          :sheet="sheet"
+          :sel="sel"
+          :editing="edit !== null"
+          :grid="grid"
+          :scroll="scroll"
+          :tint-of="replayClass"
+          :menu-of="menuOf"
+          :popovers="popovers"
+          @commit="emit('commit', 'down')"
+          @focus="viewport?.focus({ preventScroll: true })"
+          @reveal="(b) => revealBox(b.x, b.y, b.w, b.h)"
+          @describe="emit('describe')"
+          @style-menu="openStyleMenu"
+          @change-chart="(id) => emit('change-chart', id)"
+          @move-to-slide="(id) => emit('move-to-slide', id)"
+        />
+
+        <div v-for="b in replayBoxes" :key="b.id" class="replay-box" :class="b.tint" :style="b.style" data-testid="replay-tint" />
+        <div v-for="o in outlines" :key="o.id" class="outline" :class="{ locked: o.locked, ai: o.ai, 'tag-inside': o.tagInside }" :style="o.style">
+          <span class="tag">{{ o.name }}<template v-if="o.locked"> {{ t('· editing') }}</template></span>
+        </div>
+
+        <div v-if="activeBorder" class="active-border" :class="activeBorder.axis" :style="activeBorder.axis === 'col' ? { left: `${activeBorder.pos}px` } : { top: `${activeBorder.pos}px` }" />
+        <div v-if="dragTag" class="size-tag" :style="{ left: `${dragTag.left}px`, top: `${dragTag.top}px` }">{{ dragTag.text }}</div>
+
+        <CellEditor
+          v-if="editHere"
+          :text="edit!.text"
+          :style="editorStyle"
+          @typed="(text) => emit('update:editText', text)"
+          @caret="(position) => emit('caret', position)"
+          @commit="(to) => emit('commit', to)"
+          @cancel="emit('cancel')"
+        />
+
+        <div class="colheads" role="row" aria-rowindex="1">
+          <div v-for="h in colHeads" :key="h.c" class="colhead" :class="{ on: h.on }" role="columnheader" :aria-colindex="colIndexOf(h.c)" :style="{ left: `${h.left - HW}px`, width: `${h.width}px` }">{{ h.name }}</div>
+        </div>
+        <div class="corner" aria-hidden="true" />
+      </div>
+    </div>
+    <!-- the object layer's popovers (Rotate By…, the object menu) -->
+    <div ref="popovers" class="popovers" />
+    <StyleMenu v-if="styleMenu" :host="styleMenu.cells && cellHost ? cellHost : styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" @close="styleMenu = null" @styles="((styleMenu = null), emit('styles'))" />
+  </div>
+</template>
+
+<style scoped>
+.viewport {
+  position: relative;
+  overflow: auto;
+  background: var(--surface);
+  outline: none;
+  min-height: 0;
+  min-width: 0;
+}
+.viewport.resize-col {
+  cursor: col-resize;
+}
+.viewport.resize-row {
+  cursor: row-resize;
+}
+.canvas {
+  position: relative;
+}
+.stage {
+  position: sticky;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  font-size: 13px;
+  user-select: none;
+}
+.gridline {
+  position: absolute;
+  background: var(--line);
+}
+.gridline.horiz {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.gridline.vert {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.cell {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 0 7px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.cell .words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+/* Vertical alignment and wrapping come from the cell's box (CSS_VERSION 3, D307). */
+.cell.top {
+  align-items: flex-start;
+  padding-top: 4px;
+}
+.cell.bottom {
+  align-items: flex-end;
+  padding-bottom: 4px;
+}
+.cell.wrap .words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cell.right {
+  text-align: right;
+}
+.cell.center {
+  text-align: center;
+}
+.cell.justify {
+  text-align: justify;
+}
+.cell.bool,
+.cell.error {
+  font-weight: 500;
+}
+/* Alternatives (E6.21, mocks computes-alternatives-*): an input cell with several values shows each as a chip. */
+.cell.alts {
+  gap: 3px;
+}
+.cell .chips {
+  display: flex;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+}
+.cell .alt {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--apricot) 80%, var(--ink));
+  border-radius: 9px;
+  background: var(--purpose-input);
+  color: var(--ink);
+  font-size: 0.85em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+/* A result of alternatives: the median, and under it one dot for each outcome (thinned), from least to greatest. */
+.cell .approx {
+  color: var(--muted);
+}
+.cell .strip {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 2px;
+  height: 4px;
+  pointer-events: none;
+}
+.cell .strip .dot {
+  position: absolute;
+  top: 0;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--app-text);
+}
+/* Following a computation (E6.23, mocks computes-follow-computation-*): the connected cells light up with the part
+ * they play — a bar at the left, a shape and a tint — and every other cell dims. Shape and bar, not colour alone
+ * (BITV); the dimmed text keeps better than 4.5:1 on both surfaces. Nothing is drawn between cells. */
+.cell.lit {
+  --role: var(--iris);
+  background: color-mix(in srgb, var(--role) 18%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--role);
+  padding-left: 12px;
+}
+.cell.lit-input {
+  --role: var(--apricot);
+}
+.cell.lit-calc {
+  --role: var(--iris);
+}
+.cell.lit-output {
+  --role: var(--teal);
+}
+.cell.dim {
+  opacity: 0.72;
+}
+.cell .mark {
+  position: absolute;
+  left: 4px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  background: var(--role);
+  pointer-events: none;
+}
+.cell .mark.dot {
+  border-radius: 50%;
+}
+.cell .mark.diamond {
+  transform: rotate(45deg) scale(0.85);
+}
+/* A cell's box: its background and borders, under the words and the selection. */
+.cellbox {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.cell.error {
+  color: var(--rose);
+}
+.cell.head {
+  font-weight: 600;
+}
+.cell.spill {
+  cursor: default; /* part of a query result: not typed into (it is not stored) */
+}
+.table {
+  position: absolute;
+  pointer-events: none;
+}
+.table.column,
+.table.head {
+  background: var(--tint);
+}
+.table.head {
+  background: color-mix(in srgb, var(--tint) 100%, var(--ink) 6%);
+  border-bottom: 2px solid color-mix(in srgb, var(--app) 55%, transparent);
+}
+.table.frame {
+  border: 1.5px solid color-mix(in srgb, var(--iris) 70%, transparent);
+  border-radius: 2px;
+}
+.table.frame.purpose-result {
+  border-color: color-mix(in srgb, var(--teal) 80%, transparent);
+}
+.pivotpart {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.pivotpart.role-corner,
+.pivotpart.role-field,
+.pivotpart.role-header {
+  background: color-mix(in srgb, var(--purpose-result) 100%, var(--ink) 8%);
+}
+.pivotpart.role-corner {
+  border-bottom: 2px solid color-mix(in srgb, var(--teal) 55%, transparent);
+}
+.pivotpart.role-label {
+  background: color-mix(in srgb, var(--purpose-result) 70%, transparent);
+}
+.pivotpart.role-total {
+  background: color-mix(in srgb, var(--purpose-result) 100%, var(--ink) 14%);
+  border-top: 1.5px solid color-mix(in srgb, var(--teal) 70%, transparent);
+}
+.table.ghost {
+  border: 1px dashed var(--line-field);
+  background: color-mix(in srgb, var(--mist) 35%, transparent);
+}
+.ghost-label {
+  display: block;
+  padding: 0 8px;
+  line-height: 24px;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.chip {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+  z-index: 3;
+}
+.chip:hover {
+  background: color-mix(in srgb, var(--app) 18%, transparent);
+  color: var(--text);
+}
+.selection {
+  position: absolute;
+  background: color-mix(in srgb, var(--app) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app) 60%, transparent);
+  pointer-events: none;
+}
+.active {
+  position: absolute;
+  border: 2px solid var(--app);
+  pointer-events: none;
+}
+.selection.picking,
+.active.picking {
+  border-style: dashed;
+}
+.found {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--purpose-input) 55%, transparent);
+  border-bottom: 3px solid var(--app);
+}
+.found.current {
+  border: 2px solid var(--ink);
+  background: color-mix(in srgb, var(--purpose-input) 80%, transparent);
+}
+.found.formula::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top: 8px solid var(--app);
+  border-left: 8px solid transparent;
+}
+.found.blocked {
+  background: repeating-linear-gradient(135deg, transparent 0 4px, var(--faint) 4px 8px);
+  border-bottom-style: dashed;
+}
+.found.changes {
+  background: color-mix(in srgb, var(--app) 22%, transparent);
+}
+.reference {
+  position: absolute;
+  border: 2px solid var(--color);
+  background: color-mix(in srgb, var(--color) 8%, transparent);
+  pointer-events: none;
+}
+.popovers {
+  display: contents;
+}
+.outline {
+  position: absolute;
+  border: 2px solid var(--who);
+  pointer-events: none;
+}
+.outline.locked {
+  background: color-mix(in srgb, var(--who) 14%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--who) 25%, transparent);
+}
+.outline .tag {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  background: var(--who);
+  color: var(--who-ink);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px 6px 6px 0;
+  white-space: nowrap;
+}
+.outline.tag-inside .tag {
+  top: var(--tag-down);
+  bottom: auto;
+  border-radius: 0 6px 6px 6px;
+}
+.active-border {
+  position: absolute;
+  background: var(--app);
+  pointer-events: none;
+  z-index: 4;
+}
+.active-border.col {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+.active-border.row {
+  left: 0;
+  right: 0;
+  height: 2px;
+}
+.size-tag {
+  position: absolute;
+  z-index: 5;
+  background: var(--app);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.gridrow {
+  height: 0; /* a row is only a name for its cells for a screen reader: they are placed by the stage, not by it */
+}
+.colheads {
+  z-index: 3;
+  position: absolute;
+  top: 0;
+  left: 52px;
+  right: 0;
+  height: 26px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.colhead,
+.rowhead,
+.corner {
+  position: absolute;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.colhead {
+  top: 0;
+  height: 26px;
+}
+.rowhead {
+  z-index: 2; /* above the cells that scroll beneath it, below the corner and the column letters */
+  left: 0;
+  width: 52px;
+  pointer-events: none;
+}
+.colhead.on,
+.rowhead.on {
+  background: var(--mist);
+  color: var(--ink);
+  font-weight: 500;
+}
+.corner {
+  z-index: 4;
+  left: 0;
+  top: 0;
+  width: 52px;
+  height: 26px;
+}
+</style>

@@ -5,14 +5,14 @@
 // an object stays quiet (the owner, 2026-12-07).
 //
 // This reads the components and does not mount them: no test here mounts a component (the e2e journeys do).
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { Facts } from '~/lib/fits/facts'
 import { DEFAULT_POLICY } from '~/lib/fits/policy'
 import { assembleMenus } from '~/lib/menus/assemble'
 import type { AppDef } from '~/lib/menus.generated'
+import { componentSource } from './support/components'
 
-const read = (name: string) => readFileSync(new URL(`../app/components/${name}.vue`, import.meta.url), 'utf8')
+const read = (name: string) => componentSource(name)
 
 describe.each(['MenuBar', 'ContextMenu'])('%s', (name) => {
   const source = read(name)

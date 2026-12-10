@@ -72,6 +72,30 @@ describe('what the list offers', () => {
   })
 })
 
+describe('the list in a long text (D1312, Q5 of the names review)', () => {
+  const worked = (id: string, n: number, words: string, inSight: boolean): Thing => ({ id, name: `Paragraph ${n}`, kind: 'paragraph', generic: { words, inSight } })
+  const text: Thing[] = [
+    worked('b1', 1, 'Both parties keep a copy', false),
+    worked('b11', 11, 'The terms apply from the day', true),
+    worked('b12', 12, 'Payment is due', true),
+    { id: 'b40', name: 'Terms', kind: 'paragraph' },
+    worked('b9', 9, 'Notices are sent in writing', true),
+    { id: 'b2', name: 'Introduction', kind: 'heading' },
+    worked('b300', 300, 'determined by the court', false),
+  ]
+  it('offers what a person named and the headings first, then the paragraphs in sight in the order of the text', () => {
+    expect(matches(text, '').map((t) => t.name)).toEqual(['Introduction', 'Terms', 'Paragraph 11', 'Paragraph 12', 'Paragraph 9'])
+  })
+  it('makes room for the named things before the paragraphs in sight', () => {
+    expect(matches(text, '', 3).map((t) => t.name)).toEqual(['Introduction', 'Terms', 'Paragraph 11'])
+  })
+  it('searches the whole text when she types, by name and then by the first words', () => {
+    expect(matches(text, 'ter').map((t) => t.name)).toEqual(['Terms', 'Paragraph 11', 'Paragraph 300'])
+    expect(matches(text, 'court').map((t) => t.name)).toEqual(['Paragraph 300'])
+    expect(matches(text, 'paragraph 30').map((t) => t.name)).toEqual(['Paragraph 300'])
+  })
+})
+
 describe('picking a thing', () => {
   it('puts the reference where the #… was, and the caret behind it and the space that follows', () => {
     const typed = 'look at #fig now'
