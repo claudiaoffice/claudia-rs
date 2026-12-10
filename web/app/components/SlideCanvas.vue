@@ -1166,7 +1166,7 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
     />
     <ContextMenu v-if="contextMenu" :x="contextMenu.x" :y="contextMenu.y" :items="contextItems" :label="contextMenu.id ? t('Object menu') : t('Slide menu')" @close="closeContextMenu" />
     <StyleMenu v-if="styleMenu" :host="styleHost" :x="styleMenu.x" :y="styleMenu.y" :mode="styleMenu.mode" :properties="pictureProperties" @close="styleMenu = null" @styles="((styleMenu = null), emit('styles'))" />
-    <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" @save="nameDialog.save" @close="nameDialog.close" />
+    <NameAndDescribeDialog v-if="nameDialog.details.value" :details="nameDialog.details.value" :taken="nameDialog.taken.value" :refused="nameDialog.refused.value" @save="nameDialog.save" @close="nameDialog.close" />
     <ImagePropertiesDialog v-if="propertiesObject" :session="session" :object="propertiesObject" @close="propertiesFor = null" />
   </div>
 </template>

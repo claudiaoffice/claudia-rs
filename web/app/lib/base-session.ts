@@ -14,12 +14,12 @@ import { closeMessage, HELD_CLOSE, NOT_SAVED_CLOSE, ProtocolError, RESTARTED_CLO
 import { lookOnlyWords, previewWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
-import type { Thing } from './chat-references'
+import { nameKey, type Thing } from './chat-references'
 import type { FontFileCheck } from './add-font'
 import { fontGettingOf, NOTHING_CHECKED, type FontGetting, type FontsInDocument } from './fonts-in-document'
 import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
 import { browserFaces } from './font-faces'
-import type { ThingDetails } from './name-and-describe'
+import type { Refused, TakenNames, ThingDetails } from './name-and-describe'
 import type { SchemeInfo } from './numbering'
 import type { Toc } from './contents'
 import type { Deleted, DeleteHow, StyleDeletion } from './style-deletion'
@@ -175,6 +175,8 @@ export interface ReplayState {
 export interface Pointed {
   id: string
   holder: string | null
+  /** Marked until the replay it is shown in ends, not for a moment: a deleted thing, in the last moment it was there. */
+  lasting?: boolean
 }
 export const POINT_MS = 3000
 
@@ -232,6 +234,9 @@ export interface ObjectLayerState {
 /** What a change says of a failure it has its own words for (`BaseSession.write`): the answer in its place (`false`: not changed, and said by the caller), or `undefined`
  *  when the failure is nothing special and is told to the person as any other. */
 type Told = (error: unknown) => WireData | false | undefined
+
+/** A `Told` for a change the server refuses with a sentence that belongs where she made it (a dialog), not in a notice. */
+export const refusedInWords: Told = (error) => (error instanceof ProtocolError && error.code === 'command_error' ? { refused: error.message } : undefined)
 
 /** Where `add_image` puts a picture, in the app's own terms (a cell, a slide, a place in the text) and with its size:
  *  its parameters without the picture's own. */
@@ -926,9 +931,10 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   proposeRestoreStep(): Promise<boolean> {
     return this.replayer.proposeRestoreStep()
   }
-  /** Back to the present. */
-  endReplay(): Promise<void> {
-    return this.replayer.end()
+  /** Back to the present, where a deleted thing that a reference marked in the replay is not. */
+  async endReplay(): Promise<void> {
+    await this.replayer.end()
+    if (this.state.pointed?.lasting) this.state.pointed = null
   }
 
   // ------------------------------------------------------------------------------ redacting (E3.14, D720–D728)
@@ -1152,9 +1158,16 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   /** The one dialog of Name & describe… (D1317): name and description together, one step in the history, so one Undo
-   * takes both back. The server refuses a name somebody else has with a sentence that is shown here. */
-  async nameAndDescribe(params: { id: string; name: string; description: string; decorative: boolean }): Promise<boolean> {
-    return this.changed('name_and_describe', { ...params })
+   * takes both back. The server refuses a name somebody else has with a sentence, which the dialog shows. */
+  async nameAndDescribe(params: { id: string; name: string; description: string; decorative: boolean }): Promise<boolean | Refused> {
+    const done = await this.write('name_and_describe', { ...params }, refusedInWords)
+    return done === false ? false : 'refused' in done ? { refused: String(done.refused) } : true
+  }
+
+  /** The names in use in the document, as far as this view knows them (`things`): what Name & describe… refuses as
+   * she types (D550: one namespace, compared by `nameKey`). */
+  namesInUse(): TakenNames {
+    return new Map(this.things().filter((thing) => !thing.unnamed).map((thing) => [nameKey(thing.name), { kind: thing.kind, name: thing.name }]))
   }
 
   /** Name everything that has no name (a document from before names) in one step of the history; how many were named. */
@@ -1215,6 +1228,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     if (!seen.revision) return this.notice(t('There is nothing like that in this document.'), 'warning')
     if (this.state.replay) await this.replayer.goNear(seen.revision)
     else await this.startReplay(seen.revision)
+    if (this.state.replay) this.state.pointed = { id, holder: this.holderOf(id), lasting: true }
     this.notice(t('That was deleted. This is the last moment it was there.'))
   }
 

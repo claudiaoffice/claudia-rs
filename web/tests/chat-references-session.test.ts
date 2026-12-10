@@ -113,6 +113,13 @@ describe('going to what a reference points at', () => {
     expect(state.replay).toMatchObject({ revision: 'main:2' })
     expect(state.notice!.text).toMatch(/last moment/i)
   })
+  it('marks the deleted thing in the replay for as long as the replay shows it, and lets go of the mark when it ends', async () => {
+    const { session, state } = await opened()
+    await session.goToThing('gone')
+    expect(state.pointed).toEqual({ id: 'gone', holder: null, lasting: true })
+    await session.endReplay()
+    expect(state.pointed).toBeNull()
+  })
   it('says so when the thing never was here', async () => {
     const { link, session, state } = await opened()
     link.on('thing_last_seen', { present: false, revision: null })

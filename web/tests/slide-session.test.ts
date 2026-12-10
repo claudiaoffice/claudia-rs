@@ -290,13 +290,13 @@ describe('renaming a slide (D550)', () => {
     expect(refusal).toEqual({ code: 'unauthorized', message: 'sign in as an administrator first' })
     expect(session.state.notice).toBeNull()
   })
-  it('says no, with the server\'s words, when it refuses a name', async () => {
+  it('says no, with the server\'s words, when it refuses a name: for the dialog to show, not as a notice', async () => {
     const { link, session } = await opened()
     link.handlers.name_and_describe = () => {
       throw new ProtocolError('command_error', 'somebody else has that name')
     }
-    expect(await session.nameAndDescribe({ id: 't1', name: 'Title', description: '', decorative: false })).toBe(false)
-    expect(session.state.notice?.text).toMatch(/somebody else/)
+    expect(await session.nameAndDescribe({ id: 't1', name: 'Title', description: '', decorative: false })).toEqual({ refused: 'somebody else has that name' })
+    expect(session.state.notice).toBeNull()
   })
   it('labels a slide by its name, or by its place while it has none', async () => {
     const { link, session } = await opened()

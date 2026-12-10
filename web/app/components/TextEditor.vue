@@ -550,6 +550,7 @@ let watcher: ResizeObserver | null = null
 onMounted(() => {
   document.addEventListener('selectionchange', onSelectionChange)
   props.session.setAnchorProvider(firstVisibleParagraph)
+  props.session.setSightProvider(visibleParagraphs)
   if (typeof ResizeObserver === 'undefined') return
   watcher = new ResizeObserver(() => layoutTick.value++)
   if (root.value) watcher.observe(root.value)
@@ -558,6 +559,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', onSelectionChange)
   props.session.setAnchorProvider(null)
+  props.session.setSightProvider(null)
   watcher?.disconnect()
 })
 watch(
@@ -991,6 +993,18 @@ function chipOf(paragraph: Paragraph): string {
 /** Show a paragraph (a search found something in an object that hangs from it) without moving the caret. */
 function scrollToParagraph(id: string) {
   paragraphEl(id)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
+
+/** The paragraphs in sight, in the order of the text: what `#` in the chat offers of those with worked-out names. */
+function visibleParagraphs(): string[] {
+  const sight = scroller.value?.getBoundingClientRect()
+  if (!sight) return []
+  const seen: string[] = []
+  for (const el of root.value?.querySelectorAll<HTMLElement>('[data-paragraph]') ?? []) {
+    const box = el.getBoundingClientRect()
+    if (box.bottom > sight.top && box.top < sight.bottom && el.dataset.paragraph) seen.push(el.dataset.paragraph)
+  }
+  return seen
 }
 
 /** The paragraph at the top of what is in sight: where the person was, for "Back where I was" (D1312). */

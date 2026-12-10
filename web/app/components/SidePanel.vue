@@ -671,7 +671,7 @@ const isAi = (user: string) => user.toLowerCase() === 'ai'
             :aria-selected="i === active"
             :class="{ on: i === active }"
             @mousedown.prevent="pickOption(i)"
-          ><span class="kind">{{ thingKindLabel(thing.kind) }}</span><span class="nm">{{ thing.name }}</span></li>
+          ><span class="kind">{{ thingKindLabel(thing.kind) }}</span><span class="nm">{{ thing.name }}</span><span v-if="thing.generic" class="words"> · {{ thing.generic.words }}</span></li>
           <li
             v-if="offerNaming"
             :id="optionId(matching.length)"
@@ -1380,15 +1380,26 @@ time {
   color: #fff;
   box-shadow: inset 3px 0 0 var(--apricot); /* not only a colour (BITV) */
 }
+.chatReferenceList .kind,
+.chatReferenceList .words {
+  color: rgb(230 224 245 / 70%);
+}
 .chatReferenceList .kind {
   flex: 0 0 4.5em;
-  color: rgb(230 224 245 / 70%);
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-.chatReferenceList li.on .kind {
+.chatReferenceList li.on .kind,
+.chatReferenceList li.on .words {
   color: rgb(255 255 255 / 85%);
+}
+/* the first words after a name that was worked out ("Paragraph 12 · Payment is due…"): what a person recognises */
+.chatReferenceList .words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chatReferenceList .naming {
   margin-top: 2px;
