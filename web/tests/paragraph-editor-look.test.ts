@@ -6,8 +6,9 @@
 // This reads the files and does not mount the component: no test here mounts a component (the e2e journeys do).
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { componentSource } from './support/components'
 
-const editor = readFileSync(new URL('../app/components/ParagraphEditor.vue', import.meta.url), 'utf8')
+const editor = componentSource('ParagraphEditor')
 const appCss = readFileSync(new URL('../app/assets/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const template = editor.slice(editor.indexOf('<template>'), editor.lastIndexOf('</template>'))
 const style = editor.slice(editor.indexOf('<style'), editor.lastIndexOf('</style>'))

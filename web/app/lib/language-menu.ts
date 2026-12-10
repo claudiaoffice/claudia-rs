@@ -4,7 +4,7 @@
 // list starts with the choice of stating nothing, so that the next one out decides again: the document's language for
 // a paragraph, the paragraph's for a few words. The lists differ from server to server, so they are popovers of the
 // page and not entries of the menu definition (D300).
-import type { MenuItem } from '../components/MenuBar.vue'
+import type { MenuItem } from '../components/document/MenuBar.vue'
 import { languageName, NO_LANGUAGE, type LanguageData } from './language-data'
 
 export { NO_LANGUAGE }
