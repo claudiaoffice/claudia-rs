@@ -3,7 +3,7 @@
 // for its own people (*This server*), with a licence in words that says where it came from, and the document stops
 // keeping it. The administrator's sign-in is asked when this tab has none; the server refuses everyone else (D151).
 import { onMounted, ref } from 'vue'
-import AdminSignIn from './AdminSignIn.vue'
+import AdminSignIn from '~/components/admin/AdminSignIn.vue'
 import { canSignInHere, licenceNote } from '~/lib/add-font'
 import { useAdminSession } from '~/lib/admin-session'
 import type { BaseSession } from '~/lib/base-session'

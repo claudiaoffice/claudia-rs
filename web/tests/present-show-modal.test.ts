@@ -3,10 +3,10 @@
 // browser keeps the focus inside and makes the page behind it inert. Esc stays the show's own key.
 //
 // This reads the component and does not mount it: no test here mounts a component (the e2e journeys do).
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { componentSource } from './support/components'
 
-const source = readFileSync(new URL('../app/components/PresentShow.vue', import.meta.url), 'utf8')
+const source = componentSource('PresentShow')
 const template = source.slice(source.indexOf('<template>'), source.lastIndexOf('</template>'))
 const script = source.slice(source.indexOf('<script'), source.indexOf('</script>'))
 const rootTag = template.match(/<(\w+)\s[^>]*ref="root"[^>]*>/)

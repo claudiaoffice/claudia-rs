@@ -20,8 +20,8 @@ import { nearestParagraph } from '~/lib/text-object-host'
 import { wrapOf } from '~/lib/wrap'
 import { floatStyle, measureFloats, takesRoom, type Hung, type WrapFloat, type WrapPage } from '~/lib/wrap-flow'
 import { pointer } from '~/lib/objects'
-import TableView from './TableView.vue'
-import TextObjectLayer from './TextObjectLayer.vue'
+import TableView from '~/components/text/TableView.vue'
+import TextObjectLayer from '~/components/text/TextObjectLayer.vue'
 import { backPastContents, beforeLast, endOfText, pastContents, pastTable, tableAbove, tableBelow, type Landing, type PathParagraph } from '~/lib/text-path'
 
 const { t } = useI18n()

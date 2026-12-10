@@ -46,9 +46,9 @@ import { resetPalette } from '~/lib/palette-reset'
 import { usePrint } from '~/lib/print/use-print'
 import { sheetSource } from '~/lib/print/source'
 import type { Axis } from '~/lib/line-sizes'
-import DocumentFrame from './DocumentFrame.vue'
-import PrintPreview from './PrintPreview.vue'
-import SearchPanel from './SearchPanel.vue'
+import DocumentFrame from '~/components/document/DocumentFrame.vue'
+import PrintPreview from '~/components/document/PrintPreview.vue'
+import SearchPanel from '~/components/document/SearchPanel.vue'
 
 const props = defineProps<{ session: Session }>()
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()

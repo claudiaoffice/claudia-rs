@@ -6,7 +6,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { PLAN_CHIPS, formatTime, parseTime, stepTime } from '~/lib/show-time'
 import type { SlideSession } from '~/lib/slide-session'
-import Popover from './Popover.vue'
+import Popover from '~/components/ui/Popover.vue'
 
 const props = defineProps<{ session: SlideSession; hint?: string; t: (msgid: string, vars?: Record<string, string | number>) => string }>()
 const { t } = props

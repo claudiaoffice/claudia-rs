@@ -12,8 +12,8 @@ import { wordsOf } from '~/lib/objects'
 import { Show, changesSince, showAction } from '~/lib/show'
 import { formatTime } from '~/lib/show-time'
 import type { SlideSession } from '~/lib/slide-session'
-import NotesText from './NotesText.vue'
-import SlideView from './SlideView.vue'
+import NotesText from '~/components/ui/NotesText.vue'
+import SlideView from '~/components/slide/SlideView.vue'
 
 type Translate = (msgid: string, vars?: Record<string, string | number>) => string
 const props = defineProps<{ session: SlideSession; from: number; view: 'audience' | 'presenter'; t: Translate }>()

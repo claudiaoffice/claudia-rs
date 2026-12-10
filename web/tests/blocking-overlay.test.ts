@@ -4,10 +4,10 @@
 // screen reader heard an alert with no title and the keyboard stayed behind it.
 //
 // This reads the component and does not mount it: no test here mounts a component (the e2e journeys do).
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { componentSource } from './support/components'
 
-const source = readFileSync(new URL('../app/components/DocumentFrame.vue', import.meta.url), 'utf8')
+const source = componentSource('DocumentFrame')
 const template = source.slice(source.indexOf('<template>'), source.indexOf('<style'))
 /** The stylesheet, from the end of its opening tag, without its comments. */
 const style = source.slice(source.indexOf('>', source.indexOf('<style')) + 1).replace(/\/\*[\s\S]*?\*\//g, '')

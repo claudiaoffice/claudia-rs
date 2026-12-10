@@ -3,10 +3,10 @@
 // browser's confirm(); its errors were not said to a screen reader; Typesetting told found from not found by colour only.
 //
 // This reads the components and does not mount them: no test here mounts a component (the e2e journeys do).
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { componentSource } from './support/components'
 
-const read = (name: string) => readFileSync(new URL(`../app/components/${name}.vue`, import.meta.url), 'utf8')
+const read = (name: string) => componentSource(name)
 const templateOf = (source: string) => source.slice(source.indexOf('<template>'), source.lastIndexOf('</template>'))
 
 const PAGES = ['AdminTypesetting', 'AdminSecurity', 'AdminAi', 'AdminWriting', 'AdminAccessDocuments', 'AdminDocuments', 'AdminFonts', 'AdminTemplates']

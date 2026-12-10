@@ -2,8 +2,9 @@
 // not part of the history (glossary: Exit record, History). Read from the component's source, as nothing mounts it here.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { componentSource } from './support/components'
 
-const source = readFileSync(new URL('../app/components/PrintPreview.vue', import.meta.url), 'utf8')
+const source = componentSource('PrintPreview')
 
 /** The English text of the note under the preview's buttons. */
 function recordedNote(): string {

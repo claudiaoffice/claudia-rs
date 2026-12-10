@@ -9,8 +9,8 @@ import { SLIDE_H, SLIDE_W } from '~/lib/geometry'
 import { afterObjects, outlined, previewSaid, slideSaid, type Preview } from '~/lib/layout-preview'
 import type { SlideSession } from '~/lib/slide-session'
 import { useI18n } from '~/lib/i18n'
-import Modal from './Modal.vue'
-import SlideView from './SlideView.vue'
+import Modal from '~/components/ui/Modal.vue'
+import SlideView from '~/components/slide/SlideView.vue'
 
 const props = defineProps<{ session: SlideSession; preview: Preview }>()
 const emit = defineEmits<{ close: []; updated: [] }>()

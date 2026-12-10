@@ -3,8 +3,9 @@
 // component's source, as nothing mounts it here.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { componentSource } from './support/components'
 
-const source = readFileSync(new URL('../app/components/StyleSpec.vue', import.meta.url), 'utf8')
+const source = componentSource('StyleSpec')
 const appCss = readFileSync(new URL('../app/assets/app.css', import.meta.url), 'utf8')
 
 /** The classes of the `<label>` that holds the select marked `testid`. */

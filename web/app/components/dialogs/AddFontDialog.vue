@@ -5,7 +5,7 @@
 // step of its own) or to the server, which asks for the administrator's sign-in when this tab has none; the server
 // refuses everyone else. What the dialog says is `lib/add-font.ts`'s.
 import { computed, onMounted, ref, watch } from 'vue'
-import AdminSignIn from './AdminSignIn.vue'
+import AdminSignIn from '~/components/admin/AdminSignIn.vue'
 import {
   addable,
   canSignInHere,

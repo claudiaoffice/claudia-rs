@@ -8,7 +8,7 @@ import { cellLabel, show } from '~/lib/cells'
 import { useI18n } from '~/lib/i18n'
 import { altText, canPair, dotFractions, inputNames, outcomesToTsv, shadeOf, shareBelow, stat, tornado, type Alt, type OutcomeTable } from '~/lib/outcomes'
 import type { Session } from '~/lib/session'
-import Popover from './Popover.vue'
+import Popover from '~/components/ui/Popover.vue'
 
 const props = defineProps<{ session: Session; sheet: string; row: number; col: number; x: number; y: number }>()
 const emit = defineEmits<{ close: [] }>()

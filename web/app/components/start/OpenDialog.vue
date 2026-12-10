@@ -19,7 +19,7 @@ import { useLoginWait } from '~/lib/login-wait'
 import { useTheme } from '~/lib/theme'
 import type { AdminStatus } from '~/lib/admin-api'
 import { remember, rememberedText } from '~/lib/storage'
-import Modal from './Modal.vue'
+import Modal from '~/components/ui/Modal.vue'
 
 const { t, locale, choose: chooseLanguage } = useI18n()
 const { dark, toggle: toggleDark } = useTheme()

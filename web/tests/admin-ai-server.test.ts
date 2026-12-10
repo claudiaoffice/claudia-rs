@@ -1,9 +1,9 @@
 // The AI page's AI server (E3.15 S8, #894; specs/server/documents-page.feature): what it asks the server, and what it
 // says in each of the AI server's states.
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
 import { aiServerChanged, aiServerWords } from '~/lib/admin-ai'
 import { createAdminApi, type AiServerStatus } from '~/lib/admin-api'
+import { componentSource } from './support/components'
 
 const t = (msgid: string, vars: Record<string, string | number> = {}) =>
   msgid.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key] ?? `{${key}}`))
@@ -60,7 +60,7 @@ describe('the last error follows the AI server', () => {
   })
 
   it('the AI page reads it again without touching what is being edited, and gives Claude\'s advice for Claude only', () => {
-    const page = readFileSync(new URL('../app/components/AdminAi.vue', import.meta.url), 'utf8')
+    const page = componentSource('AdminAi')
     expect(page).toMatch(/<AdminAiServer [^>]*@changed="readLastError"/)
     expect(page).toMatch(/settings\.value\.ai = \{ \.\.\.settings\.value\.ai, answering: s\.ai\.answering, last_error: s\.ai\.last_error \}/)
     expect(page).toMatch(/<template v-if="lastError\.provider === 'claude'">\s*<span class="hint">\{\{ failureHint/)

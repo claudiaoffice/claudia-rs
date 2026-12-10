@@ -7,7 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import { copySaid, nameRefused } from '~/lib/layout-editor'
 import type { SlideSession } from '~/lib/slide-session'
 import { useI18n } from '~/lib/i18n'
-import Modal from './Modal.vue'
+import Modal from '~/components/ui/Modal.vue'
 
 const props = defineProps<{ session: SlideSession; copyOf?: string; naming?: boolean }>()
 const emit = defineEmits<{ close: []; made: [] }>()

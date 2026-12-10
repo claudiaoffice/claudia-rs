@@ -12,7 +12,7 @@ import type { TextSession } from '~/lib/text-session'
 import { pointer } from '~/lib/objects'
 import { wrapLabel, wrapOf, MAX_WRAP_GAP, DEFAULT_WRAP_GAP, WRAPS } from '~/lib/wrap'
 import { useI18n } from '~/lib/i18n'
-import type { MenuItem } from './MenuBar.vue'
+import type { MenuItem } from '~/components/document/MenuBar.vue'
 
 const { t } = useI18n()
 const props = defineProps<{

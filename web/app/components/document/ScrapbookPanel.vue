@@ -25,7 +25,7 @@ import {
 } from '~/lib/scrapbook'
 import { scrapbookOf } from '~/lib/scrapbook-store'
 import { useDraggable } from '~/lib/use-draggable'
-import Popover from './Popover.vue'
+import Popover from '~/components/ui/Popover.vue'
 
 const props = defineProps<{ session: BaseSession; host: ScrapbookHost | null }>()
 const emit = defineEmits<{ close: [] }>()

@@ -20,7 +20,7 @@ import { useNoticeSaid } from '~/lib/notice-said'
 import type { ScrapbookHost, ScrapbookPin } from '~/lib/scrapbook'
 import { panels } from '~/lib/floating-panels'
 import { scrapbookOf } from '~/lib/scrapbook-store'
-import type { ExportFormatOption } from './ExportFormatDialog.vue'
+import type { ExportFormatOption } from '~/components/dialogs/ExportFormatDialog.vue'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()

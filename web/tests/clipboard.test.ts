@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { componentSource } from './support/components'
 import {
   copySelection,
   cutSelection,
@@ -87,7 +87,7 @@ describe('writing the clipboard', () => {
 })
 
 describe('the menu Paste of each app and the outcome table copy', () => {
-  const read = (name: string) => readFileSync(new URL(`../app/components/${name}.vue`, import.meta.url), 'utf8')
+  const read = (name: string) => componentSource(name)
 
   it.each(['TextWorkspace', 'SheetWorkspace', 'SlideWorkspace'])('%s: tells the person when the browser would not let it paste', (name) => {
     const source = read(name)

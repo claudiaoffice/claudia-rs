@@ -38,7 +38,7 @@ import {
 } from '~/lib/search'
 import { panels } from '~/lib/floating-panels'
 import { useDraggable } from '~/lib/use-draggable'
-import Popover from './Popover.vue'
+import Popover from '~/components/ui/Popover.vue'
 
 const props = defineProps<{
   host: SearchHost

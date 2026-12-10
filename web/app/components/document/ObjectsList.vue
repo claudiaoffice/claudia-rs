@@ -7,7 +7,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { movedRow } from '~/lib/objects-list'
 import { chordOf, matches } from '~/lib/shortcuts'
 import { useI18n } from '~/lib/i18n'
-import NameField from './NameField.vue'
+import NameField from '~/components/document/NameField.vue'
 
 const { t } = useI18n()
 

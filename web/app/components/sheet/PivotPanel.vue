@@ -31,7 +31,7 @@ import {
   type Placed,
   type Zone,
 } from '~/lib/pivots'
-import type { MenuItem } from './MenuBar.vue'
+import type { MenuItem } from '~/components/document/MenuBar.vue'
 import type { Session } from '~/lib/session'
 
 const { t } = useI18n()

@@ -2,7 +2,7 @@
 // A built-in layout is not changed (E10.27, mock D): Edit this layout… on a slide that follows one, or choosing one in
 // the strip, says so in words and offers New layout…, which makes a layout of one's own from it.
 import { useI18n } from '~/lib/i18n'
-import Modal from './Modal.vue'
+import Modal from '~/components/ui/Modal.vue'
 
 defineProps<{ name: string }>()
 const emit = defineEmits<{ close: []; copy: [] }>()

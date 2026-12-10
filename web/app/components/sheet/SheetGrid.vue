@@ -6,7 +6,7 @@ import { cellLabel, columnName, inputOf, showFormatted, VIEW_COLS, VIEW_ROWS } f
 import { cellLook, DEFAULT_CELL_STYLE, styleAt, within, type CellLook } from '~/lib/cell-styles'
 import { ariaColCount, ariaRowCount, cellDomId, cellName, colIndexOf, rowIndexOf } from '~/lib/grid-a11y'
 import { besideRect } from '~/lib/geometry'
-import SheetObjectLayer from './SheetObjectLayer.vue'
+import SheetObjectLayer from '~/components/sheet/SheetObjectLayer.vue'
 import { COL_HEADER_HEIGHT, ROW_HEADER_WIDTH, scrollToShowFromStart, useGridGeometry, type ViewBox } from '~/lib/grid-geometry'
 import { useCellSelectionDrag, type CellHit } from '~/lib/cell-selection'
 import { useLineResize } from '~/lib/line-resize'

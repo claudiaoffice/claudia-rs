@@ -28,7 +28,7 @@ import { bounds, type Sel } from '~/lib/selection'
 import type { Session, SheetObject } from '~/lib/session'
 import { nearestLine, stepFor } from '~/lib/sheet-object-host'
 import { canTurn } from '~/lib/turning'
-import type { MenuItem } from './MenuBar.vue'
+import type { MenuItem } from '~/components/document/MenuBar.vue'
 
 const props = defineProps<{
   session: Session

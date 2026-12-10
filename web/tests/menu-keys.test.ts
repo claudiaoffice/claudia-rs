@@ -1,9 +1,9 @@
 // UX-138: the menus that are not the menu bar said role="menu" but took no arrow key, and the focus fell to the page
 // when they or a popover closed.
-import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DirectiveBinding, VNode } from 'vue'
 import { MenuKeys, giveFocusBack, menuMove, shouldGiveFocusBack, vMenuKeys } from '../app/lib/menu-keys'
+import { componentSource } from './support/components'
 
 const focused: { item: Item | null } = { item: null }
 class Item {
@@ -100,7 +100,7 @@ describe('the focus when a menu or a popover goes', () => {
 })
 
 describe('every menu of the web app that is not the menu bar', () => {
-  const read = (name: string) => readFileSync(new URL(`../app/components/${name}.vue`, import.meta.url), 'utf8')
+  const read = (name: string) => componentSource(name)
   const menus = ['ContextMenu', 'ScrapbookPanel', 'SearchPanel', 'DocumentList', 'AdminFonts']
 
   it.each(menus)('%s: each role="menu" has the keys', (name) => {

@@ -5,7 +5,7 @@
 // so composes and computes can reuse it for their own objects the same way `SlideCanvas.vue` does for creates'.
 import { vMenuKeys } from '~/lib/menu-keys'
 import { ref } from 'vue'
-import type { MenuItem } from './MenuBar.vue'
+import type { MenuItem } from '~/components/document/MenuBar.vue'
 import { useI18n } from '~/lib/i18n'
 import { hintOf } from '~/lib/shortcuts'
 

@@ -17,7 +17,7 @@ import {
 } from '~/lib/random-generator'
 import type { RandomPreview, Session } from '~/lib/session'
 import { stat } from '~/lib/outcomes'
-import Modal from './Modal.vue'
+import Modal from '~/components/ui/Modal.vue'
 
 const props = defineProps<{ session: Session; /** The cell the formula goes into, "B3". */ target: string; readonly: boolean }>()
 const emit = defineEmits<{ close: []; insert: [formula: string] }>()

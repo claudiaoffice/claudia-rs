@@ -3,7 +3,7 @@
 // computes only) and the "how do I" topics (E13.1/E13.3, every app). A third kind, the ai, already
 // exists as the chat on the other tab (Help ▸ "Ask ai" opens it directly) and is not duplicated here.
 import { computed, nextTick, ref, watch } from 'vue'
-import NotesText from './NotesText.vue'
+import NotesText from '~/components/ui/NotesText.vue'
 import { useI18n } from '~/lib/i18n'
 import type { BaseSession, HelpTopic, HelpTopicSummary } from '~/lib/base-session'
 import type { FunctionHelp, FunctionSummary } from '~/lib/session'

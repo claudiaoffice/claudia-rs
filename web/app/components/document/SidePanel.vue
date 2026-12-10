@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import ChatInput from './ChatInput.vue'
+import ChatInput from '~/components/document/ChatInput.vue'
 import { clock, colorOf, dayAndClock, inkOn } from '~/lib/people'
 import { useI18n } from '~/lib/i18n'
 import type { BaseSession, ChatMessage, Step } from '~/lib/base-session'
@@ -24,8 +24,8 @@ import {
   togglingMessage,
   type Picked,
 } from '~/lib/redaction'
-import ContextMenu from './ContextMenu.vue'
-import type { MenuItem } from './MenuBar.vue'
+import ContextMenu from '~/components/ui/ContextMenu.vue'
+import type { MenuItem } from '~/components/document/MenuBar.vue'
 
 const props = defineProps<{ session: BaseSession }>()
 /** `redact`: the person asked to redact what is picked (E3.14); the window opens the dialog for it. */
