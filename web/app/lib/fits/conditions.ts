@@ -133,6 +133,20 @@ const LIST: readonly Condition[] = [
     plain: (t) => t('when there is more than one slide'),
   },
   {
+    words: 'document: the slide you are on is not the first',
+    reason: 'document',
+    holds: (f) => f.document.slideHere > 0,
+    why: (t) => t('This is the first slide already.'),
+    plain: (t) => t('when the slide you are on is not the first'),
+  },
+  {
+    words: 'document: the slide you are on is not the last',
+    reason: 'document',
+    holds: (f) => f.document.slideHere >= 0 && f.document.slideHere < f.document.slides - 1,
+    why: (t) => t('This is the last slide already.'),
+    plain: (t) => t('when the slide you are on is not the last'),
+  },
+  {
     words: 'document: has objects here',
     reason: 'document',
     holds: (f) => f.document.objectsHere > 0,

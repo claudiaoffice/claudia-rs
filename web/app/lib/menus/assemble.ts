@@ -3,7 +3,7 @@
 // with nothing left collapse, and a menu with nothing left is one greyed line saying why (D1603). An entry is judged
 // again when it runs, so an open menu that went stale, a shell's action and a key all get the notice of D1604 instead.
 // Plain data and functions, no Vue: `use-menus.ts` gives it the live facts.
-import type { Menu, MenuItem } from '../../components/MenuBar.vue'
+import type { Menu, MenuItem } from '../../components/document/MenuBar.vue'
 import type { Translate } from '../fits/conditions'
 import { REASONS, type Facts, type Reason } from '../fits/facts'
 import { judge } from '../fits/judge'

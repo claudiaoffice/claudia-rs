@@ -1,9 +1,9 @@
 // Server settings ▸ Documents (E3.15 S8, #893; specs/server/documents-page.feature): what the page asks the server,
 // and the words and numbers it shows for what runs now.
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { createAdminApi, type DocumentsInUse, type RunningDocument } from '~/lib/admin-api'
 import { heldCount, lastEndWords, limitsChanged, memoryShare, stateWords } from '~/lib/admin-documents'
+import { componentSource } from './support/components'
 
 const t = (msgid: string, vars: Record<string, string | number> = {}) =>
   msgid.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key] ?? `{${key}}`))
@@ -91,7 +91,7 @@ describe('the limits', () => {
 })
 
 describe('the page', () => {
-  const source = readFileSync(new URL('../app/components/AdminDocuments.vue', import.meta.url), 'utf8')
+  const source = componentSource('AdminDocuments')
 
   it('reads what runs again only while it is shown, and stops when it is left', () => {
     expect(source).toMatch(/document\.visibilityState === 'visible'/)

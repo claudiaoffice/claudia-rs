@@ -1,8 +1,9 @@
 // UX-04's acceptance: a test reads `tokens.css` and checks the text colours against the grounds they appear on, so the
 // next change to the palette cannot slip below WCAG 2.1 AA (BITV 2.0, 1.4.3 and 1.4.11) unnoticed.
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { contrastRatio, mix, parseHex, type Rgb } from './contrast'
+import { componentFiles, componentSource } from './support/components'
 
 // Comments are cut out first: the ones above a rule would otherwise count as part of its selector.
 const css = readFileSync(new URL('../app/assets/tokens.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -139,10 +140,9 @@ const LITERALS_ALLOWED: Record<string, number> = {
 const COLOUR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/gi
 
 function literalsInStyles(): Record<string, number> {
-  const dir = new URL('../app/components/', import.meta.url)
   const found: Record<string, number> = {}
-  for (const name of readdirSync(dir).filter((n) => n.endsWith('.vue')).sort()) {
-    const styles = [...readFileSync(new URL(name, dir), 'utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!)
+  for (const [name, path] of [...componentFiles()].sort(([a], [b]) => a.localeCompare(b))) {
+    const styles = [...readFileSync(path, 'utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!)
     const count = styles.join('\n').replace(/\/\*[\s\S]*?\*\//g, '').match(COLOUR_LITERAL)?.length ?? 0
     if (count) found[name] = count
   }
@@ -157,7 +157,7 @@ describe('colours in the components', () => {
 
 /** A declaration of the rule `selector` in the `<style>` of the component `file`. */
 function declaration(file: string, selector: string, property: string): string {
-  const source = readFileSync(new URL(`../app/components/${file}`, import.meta.url), 'utf8')
+  const source = componentSource(file)
   // The first rule of a style follows the markup, so a rule's selector is the last line before its brace.
   const rule = source.split('}').find((block) => block.split('{')[0]!.trim().split('\n').at(-1)!.trim() === selector)
   const found = rule?.match(new RegExp(`(?:^|[\\s;{])${property}:\\s*([^;]+);`))

@@ -42,6 +42,14 @@ describe('a session whose print preview is open', () => {
     expect(sent(link)).toEqual([])
   })
 
+  it('refuses taking back a proposal to restore: the server calls it a move through the history (D2026)', async () => {
+    // the hand-kept list of history moves had left it out, so it went out from behind the preview
+    const { link, session } = await opened()
+    session.openPrintPreview()
+    expect(await session.withdrawRestore()).toBe(false)
+    expect(sent(link)).toEqual([])
+  })
+
   it('still sends what belongs to printing: the page setup, the language and the record of a print', async () => {
     const { link, session } = await opened()
     session.openPrintPreview()

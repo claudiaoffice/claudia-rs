@@ -2,6 +2,7 @@
 // views themselves draw the past from the same read requests they always make, answered "as of" a step
 // (`BaseSession.replayAt`); this module is only the logic of the playhead, so it is tested without a window.
 import type { ChatMessage, Step } from './base-session'
+import { EFFECTS } from './protocol.generated'
 import { ProtocolError, type Call, type CloseHandler, type DeclaredMethod, type ParamsOf, type Result, type UntypedCall, type EventHandler, type LinkLike, type Region } from './protocol'
 
 /** Which rows the history shows, and so which the wheel visits: the changes, the conversation, or both. */
@@ -148,39 +149,6 @@ export const LIVE_REQUESTS: ReadonlySet<string> = new Set([
   'withdraw_restore',
 ])
 
-/** What a view reads the document with; asked "as of" a step while replaying. The same list the server answers (`VIEW_READS`). */
-export const VIEW_READS: ReadonlySet<string> = new Set([
-  'snapshot',
-  'palette',
-  'styles',
-  'style_model',
-  'style_uses',
-  'images',
-  'containers',
-  'container_types',
-  'shapes',
-  'print_setup',
-  'slides',
-  'slide',
-  'sheets',
-  'cells',
-  'sizes',
-  'charts',
-  'charts',
-  'chart_figure',
-  'names',
-  'number_formats',
-  'cell_styles',
-  'cell_style_at',
-  'outcome_table',
-  'random_state',
-  'objects',
-  'paragraphs',
-  'page',
-  'look',
-  'proposals',
-])
-
 /** A link whose reads of the document are answered for a document other than the live one, while the conversation
  * stays live and anything that would change the document is refused before it leaves the page. */
 abstract class LookingLink implements LinkLike {
@@ -198,7 +166,8 @@ abstract class LookingLink implements LinkLike {
   async request(...call: Call): Promise<unknown> {
     const [method, params = {}] = call
     if (LIVE_REQUESTS.has(method)) return this.inner.request(...call)
-    if (VIEW_READS.has(method)) return this.inner.request(...this.looked(method, params))
+    // what a view reads the document with is asked for the other document: the methods whose effect is a view (D2026)
+    if (EFFECTS[method] === 'view') return this.inner.request(...this.looked(method, params))
     throw new ProtocolError('forbidden', method)
   }
   onEvent(handler: EventHandler) {

@@ -9,6 +9,7 @@ import { DEFAULT_AI_MODE, readAiMode, storeAiMode, type AiMode, type ModeStorage
 import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
+import { EFFECTS } from './protocol.generated'
 import { currentShell } from './shell-bridge'
 import { giveSigningKey, type Handover } from './signing-handover'
 import { closeMessage, HELD_CLOSE, NOT_SAVED_CLOSE, ProtocolError, RESTARTED_CLOSE, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Result, type Welcome, type WireData } from './protocol'
@@ -16,12 +17,12 @@ import { closeMessage, HELD_CLOSE, NOT_SAVED_CLOSE, ProtocolError, RESTARTED_CLO
 import { lookOnlyWords, previewWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
-import type { Thing } from './chat-references'
+import { nameKey, type Thing } from './chat-references'
 import type { FontFileCheck } from './add-font'
 import { fontGettingOf, NOTHING_CHECKED, type FontGetting, type FontsInDocument } from './fonts-in-document'
 import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
 import { browserFaces } from './font-faces'
-import type { ThingDetails } from './name-and-describe'
+import type { Refused, TakenNames, ThingDetails } from './name-and-describe'
 import type { SchemeInfo } from './numbering'
 import type { Toc } from './contents'
 import type { Deleted, DeleteHow, StyleDeletion } from './style-deletion'
@@ -177,6 +178,8 @@ export interface ReplayState {
 export interface Pointed {
   id: string
   holder: string | null
+  /** Marked until the replay it is shown in ends, not for a moment: a deleted thing, in the last moment it was there. */
+  lasting?: boolean
 }
 export const POINT_MS = 3000
 
@@ -234,6 +237,9 @@ export interface ObjectLayerState {
 /** What a change says of a failure it has its own words for (`BaseSession.write`): the answer in its place (`false`: not changed, and said by the caller), or `undefined`
  *  when the failure is nothing special and is told to the person as any other. */
 type Told = (error: unknown) => WireData | false | undefined
+
+/** A `Told` for a change the server refuses with a sentence that belongs where she made it (a dialog), not in a notice. */
+export const refusedInWords: Told = (error) => (error instanceof ProtocolError && error.code === 'command_error' ? { refused: error.message } : undefined)
 
 /** Where `add_image` puts a picture, in the app's own terms (a cell, a slide, a place in the text) and with its size:
  *  its parameters without the picture's own. */
@@ -380,12 +386,6 @@ export interface SealedFile {
   data: string
   parts: string[]
 }
-
-/** What still goes out while the print preview is open (D1762): how the document prints and its language are a step
- * for everybody (D917), and belong to printing. */
-const PRINT_CHANGES: ReadonlySet<string> = new Set(['set_page', 'set_print_page', 'set_sheet_print', 'set_print_setup', 'set_language'])
-/** Requests that change the document without being a `write`: moves through the history and its restores (D1762). */
-const HISTORY_MOVES: ReadonlySet<string> = new Set(['undo', 'redo', 'propose_restore', 'propose_restore_step', 'propose_switch', 'answer_restore', 'discard_side_history', 'redact'])
 
 export abstract class BaseSession<S extends BaseState = BaseState> {
   readonly state: S
@@ -939,9 +939,10 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   proposeRestoreStep(): Promise<boolean> {
     return this.replayer.proposeRestoreStep()
   }
-  /** Back to the present. */
-  endReplay(): Promise<void> {
-    return this.replayer.end()
+  /** Back to the present, where a deleted thing that a reference marked in the replay is not. */
+  async endReplay(): Promise<void> {
+    await this.replayer.end()
+    if (this.state.pointed?.lasting) this.state.pointed = null
   }
 
   // ------------------------------------------------------------------------------ redacting (E3.14, D720–D728)
@@ -1165,9 +1166,16 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   /** The one dialog of Name & describe… (D1317): name and description together, one step in the history, so one Undo
-   * takes both back. The server refuses a name somebody else has with a sentence that is shown here. */
-  async nameAndDescribe(params: { id: string; name: string; description: string; decorative: boolean }): Promise<boolean> {
-    return this.changed('name_and_describe', { ...params })
+   * takes both back. The server refuses a name somebody else has with a sentence, which the dialog shows. */
+  async nameAndDescribe(params: { id: string; name: string; description: string; decorative: boolean }): Promise<boolean | Refused> {
+    const done = await this.write('name_and_describe', { ...params }, refusedInWords)
+    return done === false ? false : 'refused' in done ? { refused: String(done.refused) } : true
+  }
+
+  /** The names in use in the document, as far as this view knows them (`things`): what Name & describe… refuses as
+   * she types (D550: one namespace, compared by `nameKey`). */
+  namesInUse(): TakenNames {
+    return new Map(this.things().filter((thing) => !thing.unnamed).map((thing) => [nameKey(thing.name), { kind: thing.kind, name: thing.name }]))
   }
 
   /** Name everything that has no name (a document from before names) in one step of the history; how many were named. */
@@ -1228,6 +1236,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     if (!seen.revision) return this.notice(t('There is nothing like that in this document.'), 'warning')
     if (this.state.replay) await this.replayer.goNear(seen.revision)
     else await this.startReplay(seen.revision)
+    if (this.state.replay) this.state.pointed = { id, holder: this.holderOf(id), lasting: true }
     this.notice(t('That was deleted. This is the last moment it was there.'))
   }
 
@@ -1403,11 +1412,12 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
   }
 
   /** Refuse, while the print preview is open, a request that would change the document and does not belong to
-   *  printing, and tell her so; `true` when refused. Nothing is sent. A composes edit that goes out as an `attempt`
-   *  carries the revision it is based on, which makes it a change too. */
-  private refusedInPreview(method: string, params: object, change: boolean): boolean {
-    if (!this.printPreviewOpen || PRINT_CHANGES.has(method)) return false
-    if (!change && !('base' in params) && !HISTORY_MOVES.has(method)) return false
+   *  printing, and tell her so; `true` when refused. Nothing is sent. The method's effect says which (D1762, D2026):
+   *  a command and a move through the history are refused; a print change, the chat and everything else go out. */
+  private refusedInPreview(method: string): boolean {
+    if (!this.printPreviewOpen) return false
+    const effect = EFFECTS[method]
+    if (effect !== 'command' && effect !== 'history') return false
     this.notice(previewWords(t), 'warning')
     return true
   }
@@ -1437,7 +1447,7 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
    *  - a request that fails is told to her, once, here, and the answer is `false`.
    *  Reads that a session makes for itself (`link.request`) carry no policy and say nothing when they fail. */
   private async call([method, params = {}]: Call, change: boolean, told?: Told): Promise<WireData | false> {
-    if (this.refusedInPreview(method, params, change) || (change && this.refused())) return false
+    if (this.refusedInPreview(method) || (change && this.refused())) return false
     // (a change goes out with the revision it is based on: every method that changes the document takes `base`)
     const sent = (change ? [method, { ...params, base: this.state.revision }] : [method, params]) as Call
     const send = async (): Promise<WireData | false> => {

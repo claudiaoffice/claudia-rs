@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import type { MenuItem } from '~/components/MenuBar.vue'
+import type { MenuItem } from '~/components/document/MenuBar.vue'
 import type { Facts } from '~/lib/fits/facts'
 import { DEFAULT_POLICY, policyFromAddress, type FitPolicy } from '~/lib/fits/policy'
 import { assembleMenus, handlerGaps, joinedMenus, type Handlers } from '~/lib/menus/assemble'

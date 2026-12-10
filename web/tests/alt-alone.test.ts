@@ -1,8 +1,8 @@
 // UX-139: letting go of Alt after turning or moving an object with Alt held (no snapping) moved the focus to the menu
 // bar, so the next arrow key walked the menus instead of nudging the object.
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { AltAlone } from '../app/lib/alt-alone'
+import { componentSource } from './support/components'
 
 const alt = { key: 'Alt', repeat: false }
 const held = { key: 'Alt', repeat: true }
@@ -48,7 +48,7 @@ describe('a lone Alt', () => {
 })
 
 describe('the menu bar', () => {
-  const source = readFileSync(new URL('../app/components/MenuBar.vue', import.meta.url), 'utf8')
+  const source = componentSource('MenuBar')
 
   it('hears the pointer and the wheel of the whole page, before anything below can stop them', () => {
     for (const kind of ['pointerdown', 'pointermove', 'wheel'])

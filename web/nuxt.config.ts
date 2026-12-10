@@ -26,5 +26,9 @@ export default defineNuxtConfig({
       link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
     },
   },
+  // CODE-39: the components are grouped in folders by app and purpose (`sheet/`, `text/`, `slide/`, `start/`,
+  // `admin/`, `dialogs/`, `document/`, `styles/`, `ui/`). A component keeps its own name wherever it sits: a folder
+  // says where it belongs, and moving it to another must not rename it in every template that uses it.
+  components: [{ path: '~/components', pathPrefix: false }],
   typescript: { strict: true },
 })
