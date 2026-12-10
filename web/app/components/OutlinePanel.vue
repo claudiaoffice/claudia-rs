@@ -8,6 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { TextSession } from '~/lib/text-session'
 import { dropTargets, outlineRows, sectionOf, stepTarget, type OutlineRow } from '~/lib/sections'
 import { useDraggable } from '~/lib/use-draggable'
+import { shouldGiveFocusBack } from '~/lib/menu-keys'
 import { colorOf, initial, inkOn } from '~/lib/people'
 import { remember, rememberedText } from '~/lib/storage'
 import { translate as t } from '~/lib/i18n'
@@ -131,14 +132,20 @@ async function move(heading: string, before: string | null) {
   chosen.value = heading
   await props.session.moveSection(heading, before)
   await nextTick()
-  focusRow(heading)
+  takeKeysBack(heading)
 }
 
 /** Promote (`-1`) or demote (`1`) the heading (D1984), keeping it chosen. */
 async function relevel(heading: string, by: 1 | -1) {
   await props.session.changeHeadingLevel(heading, by)
   await nextTick()
-  focusRow(heading)
+  takeKeysBack(heading)
+}
+
+/** Once a step is done (the server answered), its row takes the keyboard again — unless something took it meanwhile:
+ * Enter pressed while the step was on its way has put the caret in the text, and it stays there (UX-147). */
+function takeKeysBack(heading: string) {
+  if (root.value && shouldGiveFocusBack(document.activeElement, root.value, document.body)) focusRow(heading)
 }
 function openMenu(event: MouseEvent, row: OutlineRow) {
   chosen.value = row.heading
