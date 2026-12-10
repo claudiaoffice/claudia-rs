@@ -231,4 +231,13 @@ describe('the link of a replay', () => {
     await expect(past.request('set_text', {})).rejects.toMatchObject({ code: 'forbidden' })
     expect(link.calls).toHaveLength(2)
   })
+
+  it('asks for the past every read the server calls a view, and no other read (D2026)', async () => {
+    const link = fake()
+    const past = new PastLink(link, () => 'main:2')
+    await past.request('tabs').catch(() => {}) // a view the hand-kept list had left out
+    expect(link.calls[0]).toMatchObject({ method: 'as_of', params: { method: 'tabs' } })
+    await expect(past.request('audit_log')).rejects.toMatchObject({ code: 'forbidden' }) // a read, not a view
+    expect(link.calls).toHaveLength(1)
+  })
 })
