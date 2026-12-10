@@ -21,7 +21,7 @@ import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } fr
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from './ObjectsList.vue'
 import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/turning'
-import { alignMoves, alignedAt, anchorOf, referenceBox, type AlignTo, type Edge, type Placed } from '~/lib/arrange'
+import { alignMoves, alignedAt, anchorOf, barPlace, referenceBox, type AlignTo, type Edge, type Placed } from '~/lib/arrange'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
@@ -401,8 +401,24 @@ const anchorId = computed(() => anchorOf(state.selection, pinned.value))
 /** The bar shows over a selection of several, in creates, to a person who may change the slide. */
 const arranging = computed(() => !!session.alignMany && several.value.length > 1 && !readonly.value && !editing.value)
 const arrangeAt = computed(() => (arranging.value ? selectionBox() : null))
-/** The bar lies below the selection when there is no room for it above. */
-const arrangeBelow = computed(() => !!arrangeAt.value && arrangeAt.value.y * scale.value < 60)
+const arrangeBar = ref<{ $el: HTMLElement } | null>(null)
+/** The bar's size on screen, measured once it is drawn, so that it can be kept on the slide. */
+const barSize = ref({ w: 0, h: 0 })
+watch(
+  () => arrangeBar.value?.$el,
+  (el) => {
+    if (el) barSize.value = { w: el.offsetWidth, h: el.offsetHeight }
+  },
+)
+/** Room above the selection for the bar: the anchor's pin lies there too. */
+const BAR_GAP = 30
+const arrangeStyle = computed(() => {
+  const box = arrangeAt.value
+  if (!box) return {}
+  const s = scale.value
+  const at = barPlace({ x: box.x * s, y: box.y * s, w: box.w * s, h: box.h * s }, { w: SLIDE_W * s, h: SLIDE_H * s }, barSize.value, BAR_GAP)
+  return { left: `${at.left}px`, top: `${at.top}px` }
+})
 const EDGE_SAID: Record<Edge, () => string> = {
   left: () => t('left'),
   centre: () => t('centre'),
@@ -1180,8 +1196,8 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
       </template>
       <ArrangeBar
         v-if="arrangeAt"
-        :class="{ below: arrangeBelow }"
-        :style="{ left: px(arrangeAt.x), top: px(arrangeBelow ? arrangeAt.y + arrangeAt.h : arrangeAt.y) }"
+        ref="arrangeBar"
+        :style="arrangeStyle"
         :to="alignTo"
         :said="alignSaid"
         @to="(to) => (alignTo = to)"
@@ -1422,9 +1438,6 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
 .pin.anchor {
   background: var(--iris);
   color: var(--paper); /* on --iris, 5.9:1 (1.4.3) */
-}
-:deep(.arrange.below) {
-  transform: translateY(30px);
 }
 .name-chip {
   position: absolute;

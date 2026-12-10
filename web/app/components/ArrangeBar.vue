@@ -97,7 +97,6 @@ function remember(index: number, el: unknown) {
 .arrange {
   position: absolute;
   z-index: 6;
-  transform: translateY(calc(-100% - 30px));
   display: flex;
   align-items: center;
   gap: 2px;

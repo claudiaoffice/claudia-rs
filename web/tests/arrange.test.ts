@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { alignMoves, alignedAt, anchorOf, referenceBox, type Placed } from '~/lib/arrange'
+import { alignMoves, alignedAt, anchorOf, barPlace, referenceBox, type Placed } from '~/lib/arrange'
 
 // The shapes of the spec (specs/creates/arrange-bar.feature): three boxes 200 wide and 150 high.
 const heat: Placed = { id: 'heat', box: { x: 100, y: 200, w: 200, h: 150 }, at: { x: 100, y: 200 } }
@@ -83,5 +83,26 @@ describe('the line the objects were aligned at, to be said', () => {
     expect(alignedAt('right', heat.box)).toBe(300)
     expect(alignedAt('middle', heat.box)).toBe(275)
     expect(alignedAt('centre', slide)).toBe(800)
+  })
+})
+
+describe('where the bar lies, in screen pixels, always within the slide (the slide clips what lies outside it)', () => {
+  const slidePx = { w: 480, h: 270 }
+  const bar = { w: 300, h: 36 }
+
+  it('lies above the selection when there is room', () => {
+    expect(barPlace({ x: 100, y: 120, w: 100, h: 50 }, slidePx, bar, 8)).toEqual({ left: 100, top: 76 })
+  })
+
+  it('lies below the selection when there is no room above', () => {
+    expect(barPlace({ x: 100, y: 20, w: 100, h: 50 }, slidePx, bar, 8)).toEqual({ left: 100, top: 78 })
+  })
+
+  it('lies over the top of the selection when there is room neither above nor below', () => {
+    expect(barPlace({ x: 100, y: 20, w: 100, h: 230 }, slidePx, bar, 8)).toEqual({ left: 100, top: 28 })
+  })
+
+  it('is kept from running off the right edge', () => {
+    expect(barPlace({ x: 400, y: 120, w: 60, h: 50 }, slidePx, bar, 8)).toEqual({ left: 180, top: 76 })
   })
 })

@@ -76,3 +76,13 @@ export function alignMoves(placed: readonly Placed[], edge: Edge, reference: Fra
     return [{ id: p.id, x: p.at.x + (across ? by : 0), y: p.at.y + (across ? 0 : by) }]
   })
 }
+
+/** Where the arrange bar lies, in screen pixels on the slide: above the selection's box when there is room, else below
+ *  it, else over its top; never past the right edge. The slide clips what lies outside it, so the bar stays on it.
+ *  `box` is the selection's box in screen pixels, `gap` the room kept between the two (for the anchor's pin). */
+export function barPlace(box: Frame, slide: { w: number; h: number }, bar: { w: number; h: number }, gap: number): { left: number; top: number } {
+  const above = box.y - gap - bar.h
+  const below = box.y + box.h + gap
+  const top = above >= 0 ? above : below + bar.h <= slide.h ? below : box.y + gap
+  return { left: Math.max(0, Math.min(box.x, slide.w - bar.w)), top }
+}
