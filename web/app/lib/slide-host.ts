@@ -7,7 +7,7 @@ import type { BaseSession, BaseState } from './base-session'
 import type { ChartFigures } from './charts'
 import type { ContentsEntry } from './contents'
 import type { Frame } from './geometry'
-import type { Axis, Edge, Measure, Move, Reach, Reframe, Resize } from './arrange'
+import type { Axis, Edge, Measure, Move, Reframe, Resize } from './arrange'
 import type { Shown } from './references'
 import type { Call, WireData } from './protocol'
 import type { ClippedTree } from './object-clipboard'
@@ -121,11 +121,20 @@ export interface SlideHost
   // creates only
   /** Align several objects as one step named for `edge` (E10.37); refused whole if somebody else holds one (D2501). */
   alignMany?(moves: readonly Move[], edge: Edge): Promise<boolean>
+  /** Space several objects out along `axis`, evenly (`gap` null) or `gap` apart, as one step (D2503). */
   distributeMany?(moves: readonly Move[], axis: Axis, gap: number | null): Promise<boolean>
+  /** Make several objects the same width, height or size as one step (D2504). */
   sizeMany?(sizes: readonly Resize[], measure: Measure): Promise<boolean>
-  shiftMany?(step: 'stack' | 'dock', moves: readonly Move[], axis: Axis): Promise<boolean>
+  /** Stack a row of objects edge to edge as one step, `row` holding every one of them (D2505). */
+  stackMany?(row: readonly Move[], axis: Axis): Promise<boolean>
+  /** Dock several objects to the anchor as one step (D2506). */
+  dockMany?(moves: readonly Move[], axis: Axis): Promise<boolean>
+  /** Swap two objects as one step (D2508). */
   swapMany?(moves: readonly Move[]): Promise<boolean>
-  reachMany?(reach: Reach, frames: readonly Reframe[], axis: Axis): Promise<boolean>
+  /** Fill several objects up to the anchor as one step (D2507). */
+  fillMany?(frames: readonly Reframe[], axis: Axis): Promise<boolean>
+  /** Stretch several objects to the anchor's far edge as one step (D2507). */
+  stretchMany?(frames: readonly Reframe[], axis: Axis): Promise<boolean>
   markOf?(id: string): { marker: string; indent: number } | null
   agendaOf?(id: string): ContentsEntry[] | null
   setSnap?(id: string, snap: boolean): Promise<boolean>
@@ -239,34 +248,45 @@ export class SlideActions {
     return this.port.changed('move_objects', { moves: moves.map(({ id, x, y }) => ({ id, x, y })) })
   }
 
+  /** Align the objects at `edge` as one step (E10.37); refused whole if somebody else holds one (D2501). */
   async alignMany(moves: readonly Move[], edge: Edge): Promise<boolean> {
-    return this.port.changed('align_objects', { moves: moves.map(({ id, x, y }) => ({ id, x, y })), edge })
+    return this.port.changed('align_objects', { moves: wireMoves(moves), edge })
   }
 
+  /** Space the objects out along `axis`, evenly (`gap` null) or `gap` apart, as one step (D2503). */
   async distributeMany(moves: readonly Move[], axis: Axis, gap: number | null): Promise<boolean> {
-    const spaced = moves.map(({ id, x, y }) => ({ id, x, y }))
+    const spaced = wireMoves(moves)
     return this.port.changed('distribute_objects', gap === null ? { moves: spaced, axis } : { moves: spaced, axis, gap })
   }
 
+  /** Make the objects the same width, height or size as one step (D2504). */
   async sizeMany(sizes: readonly Resize[], measure: Measure): Promise<boolean> {
     return this.port.changed('size_objects', { sizes: sizes.map(({ id, w, h }) => ({ id, w, h })), measure })
   }
 
-  /** Stack or dock the objects along `axis` (D2505, D2506). */
-  async shiftMany(step: 'stack' | 'dock', moves: readonly Move[], axis: Axis): Promise<boolean> {
-    const params = { moves: moves.map(({ id, x, y }) => ({ id, x, y })), axis }
-    return step === 'stack' ? this.port.changed('stack_objects', params) : this.port.changed('dock_objects', params)
+  /** Stack the objects edge to edge along `axis` as one step (D2505): `row` is every object of the row. */
+  async stackMany(row: readonly Move[], axis: Axis): Promise<boolean> {
+    return this.port.changed('stack_objects', { moves: wireMoves(row), axis })
   }
 
-  /** Swap two objects (D2508). */
+  /** Dock the objects to the anchor along `axis` as one step (D2506). */
+  async dockMany(moves: readonly Move[], axis: Axis): Promise<boolean> {
+    return this.port.changed('dock_objects', { moves: wireMoves(moves), axis })
+  }
+
+  /** Swap two objects as one step (D2508). */
   async swapMany(moves: readonly Move[]): Promise<boolean> {
-    return this.port.changed('swap_objects', { moves: moves.map(({ id, x, y }) => ({ id, x, y })) })
+    return this.port.changed('swap_objects', { moves: wireMoves(moves) })
   }
 
-  /** Fill or stretch the objects up to the anchor along `axis` (D2507). */
-  async reachMany(reach: Reach, frames: readonly Reframe[], axis: Axis): Promise<boolean> {
-    const params = { frames: frames.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })), axis }
-    return reach === 'fill' ? this.port.changed('fill_objects', params) : this.port.changed('stretch_objects', params)
+  /** Fill the objects up to the anchor along `axis` as one step (D2507). */
+  async fillMany(frames: readonly Reframe[], axis: Axis): Promise<boolean> {
+    return this.port.changed('fill_objects', { frames: wireFrames(frames), axis })
+  }
+
+  /** Stretch the objects to the anchor's far edge along `axis` as one step (D2507). */
+  async stretchMany(frames: readonly Reframe[], axis: Axis): Promise<boolean> {
+    return this.port.changed('stretch_objects', { frames: wireFrames(frames), axis })
   }
 
   async resize(id: string, frame: Frame): Promise<boolean> {
@@ -286,4 +306,14 @@ export class SlideActions {
 /** The same ids in the same order. */
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i])
+}
+
+/** The moves as the server takes them: each object's id and the new place of its anchor, nothing else. */
+function wireMoves(moves: readonly Move[]): { id: string; x: number; y: number }[] {
+  return moves.map(({ id, x, y }) => ({ id, x, y }))
+}
+
+/** The new frames as `fill_objects` and `stretch_objects` take them. */
+function wireFrames(frames: readonly Reframe[]): Reframe[] {
+  return frames.map(({ id, x, y, w, h }) => ({ id, x, y, w, h }))
 }

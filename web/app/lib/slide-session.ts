@@ -7,7 +7,7 @@ import type { Thing } from './chat-references'
 import { BaseSession, type BaseState, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
-import { contentArea, type Axis, type Edge, type Measure, type Move, type Reach, type Reframe, type Resize } from './arrange'
+import { contentArea, type Axis, type Edge, type Measure, type Move, type Reframe, type Resize } from './arrange'
 import { outlineBox } from './turning'
 import type { ImageAsset } from './images'
 import type { ClippedTree } from './object-clipboard'
@@ -820,28 +820,44 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
     return this.slide.moveMany(moves)
   }
 
+  /** Align the objects at `edge` as one step (E10.37); refused whole if somebody else holds one (D2501). */
   alignMany(moves: readonly Move[], edge: Edge): Promise<boolean> {
     return this.slide.alignMany(moves, edge)
   }
 
+  /** Space the objects out along `axis`, evenly (`gap` null) or `gap` apart, as one step (D2503). */
   distributeMany(moves: readonly Move[], axis: Axis, gap: number | null): Promise<boolean> {
     return this.slide.distributeMany(moves, axis, gap)
   }
 
+  /** Make the objects the same width, height or size as one step (D2504). */
   sizeMany(sizes: readonly Resize[], measure: Measure): Promise<boolean> {
     return this.slide.sizeMany(sizes, measure)
   }
 
-  shiftMany(step: 'stack' | 'dock', moves: readonly Move[], axis: Axis): Promise<boolean> {
-    return this.slide.shiftMany(step, moves, axis)
+  /** Stack a row of objects edge to edge as one step, `row` holding every one of them (D2505). */
+  stackMany(row: readonly Move[], axis: Axis): Promise<boolean> {
+    return this.slide.stackMany(row, axis)
   }
 
+  /** Dock the objects to the anchor as one step (D2506). */
+  dockMany(moves: readonly Move[], axis: Axis): Promise<boolean> {
+    return this.slide.dockMany(moves, axis)
+  }
+
+  /** Swap two objects as one step (D2508). */
   swapMany(moves: readonly Move[]): Promise<boolean> {
     return this.slide.swapMany(moves)
   }
 
-  reachMany(reach: Reach, frames: readonly Reframe[], axis: Axis): Promise<boolean> {
-    return this.slide.reachMany(reach, frames, axis)
+  /** Fill the objects up to the anchor as one step (D2507). */
+  fillMany(frames: readonly Reframe[], axis: Axis): Promise<boolean> {
+    return this.slide.fillMany(frames, axis)
+  }
+
+  /** Stretch the objects to the anchor's far edge as one step (D2507). */
+  stretchMany(frames: readonly Reframe[], axis: Axis): Promise<boolean> {
+    return this.slide.stretchMany(frames, axis)
   }
 
   group(ids: readonly string[]): Promise<string | null> {

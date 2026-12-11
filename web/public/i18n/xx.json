@@ -3970,6 +3970,7 @@
   "{name} is already at the back": "[{name} îs àlréàdy àt thé bàck~~~~~~~~~~~~]",
   "{name} is already in front": "[{name} îs àlréàdy în frônt~~~~~~~~~~]",
   "{name} is held by {user} and is not selected.": "[{name} îs héld by {user} ànd îs nôt séléctéd.~~~~~~~~~~~~~~~~~~]",
+  "{name} is held by {user}, so nothing was arranged.": "[{name} îs héld by {user}, sô nôthîng wàs àrràngéd.~~~~~~~~~~~~~~~~~~~~]",
   "{name} is here, and kept inside the document for Download.": "[{name} îs héré, ànd képt însîdé thé dôcûmént fôr Dôwnlôàd.~~~~~~~~~~~~~~~~~~~~~~~]",
   "{name} is here. One thing it holds is not shown, and stays in the kept file.": "[{name} îs héré. Ôné thîng ît hôlds îs nôt shôwn, ànd stàys în thé képt fîlé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
   "{name} is here. The file was not kept: Download writes a new one.": "[{name} îs héré. Thé fîlé wàs nôt képt: Dôwnlôàd wrîtés à néw ôné.~~~~~~~~~~~~~~~~~~~~~~~~~~]",
