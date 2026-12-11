@@ -18,6 +18,7 @@ export interface ActionKey {
 export const KEYS: Readonly<Record<string, ActionKey>> = {
   'config.ai': { chord: { key: 'e', code: 'KeyE', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'config.shortcuts': { chord: { key: '?', ctrl: true, shift: true }, owner: 'page' },
+  'config.signing': { chord: { key: 's', code: 'KeyS', ctrl: true, shift: true }, owner: 'page' },
   'edit.chart': { chord: { key: 'c', code: 'KeyC', ctrl: true, alt: true }, owner: 'page' },
   'edit.clear': { chord: { key: 'Delete' }, owner: 'view' },
   'edit.column-delete': { chord: { key: '_', ctrl: true, shift: true, alt: true }, owner: 'page' },
@@ -284,6 +285,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { id: 'config.ai', label: 'AI…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'config.signing', label: 'Signing…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }] },
         ],
       ] },
@@ -497,6 +499,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { id: 'config.ai', label: 'AI…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'config.signing', label: 'Signing…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }] },
         ],
       ] },
@@ -725,6 +728,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
         [
           { id: 'config.shortcuts', label: 'Shortcuts', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { id: 'config.ai', label: 'AI…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
+          { id: 'config.signing', label: 'Signing…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
           { label: 'App Language', items: [{ id: 'config.language.en', label: 'English', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }, { id: 'config.language.de', label: 'Deutsch', fits: 'role: anyone · preview: also in the print preview', kind: 'page', checkable: true }] },
         ],
       ] },

@@ -1,8 +1,8 @@
 // E13.5's "in context" help for computes: while a formula is typed, the formula bar shows the signature and a
 // short example of the function the caret is inside of — not autocomplete, and not every name that could still
 // become a function (so `=SU` shows nothing yet; `=SUM(` does). `currentFunctionAt` finds that enclosing function
-// purely from the text, with no knowledge of what functions exist; the caller (`functionHelp`, computes.py's
-// `function_help`) is what says whether the name is real.
+// purely from the text, with no knowledge of what functions exist; the caller (`functionHelp`, the server's
+// `function_help` in `apps/computes/functions.py`) is what says whether the name is real.
 
 const NAME = /[A-Z][A-Z0-9_.]*$/i
 

@@ -10,6 +10,8 @@ import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
 import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
 import { EFFECTS } from './protocol.generated'
+import { currentShell } from './shell-bridge'
+import { giveSigningKey, type Handover } from './signing-handover'
 import { closeMessage, HELD_CLOSE, NOT_SAVED_CLOSE, ProtocolError, RESTARTED_CLOSE, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Result, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords, previewWords } from './fits/conditions'
@@ -629,6 +631,17 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     const last = entries.at(-1)
     if (last) s.revision = last.revision
     else if (!reads) s.revision = (await link.request('ping')).revision ?? s.revision
+    void this.giveSigningKey() // E2.14: not waited for; a desktop app that is slow to answer never holds the document up
+  }
+
+  /** Give this document my public key if signing is on in the desktop app (E2.14, D2207); never throws. The document
+   *  keeps the first key it gets for me: the same again changes nothing, another is refused (`taken`, #916). */
+  async giveSigningKey(): Promise<Handover> {
+    const link = this.link // the live server, also while looking at the past or a preview (`need()` gives those)
+    if (!link) return 'off'
+    const handed = await giveSigningKey(currentShell(), (method, params) => link.request(method, params))
+    if (handed === 'taken') console.warn('[claudia signing] this document holds another signing key for you')
+    return handed
   }
 
   /** What a request answers, or `null` where this server does not know it (an older server, an app without it). */

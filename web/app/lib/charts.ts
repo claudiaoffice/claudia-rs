@@ -46,7 +46,7 @@ export interface Subplot {
   axis_titles: Record<string, string | null>
 }
 
-/** What `insertChart` and `preview_figure` take: the id and format are the server's to assign (`computes.py`). */
+/** What `insertChart` and `preview_figure` take: the id and format are the server's to assign (`apps/computes`). */
 export interface ChartDraft {
   title: string
   legend: boolean
@@ -138,8 +138,8 @@ export interface ChartFigures {
 
 /** Whether a sheet's changed positions could change a chart's own figure: same sheet, and at least one
  * position inside its range. Used to decide whether a `cells` push event invalidates a cached figure (session's
- * own `onAppEvent`), mirroring how `claudia_server.computes`'s `chart_figure` docstring tells a client when to
- * ask again. */
+ * own `onAppEvent`), mirroring how the `chart_figure` docstring (`claudia_server/apps/computes/charts.py`) tells a
+ * client when to ask again. */
 export function rangeTouchedBy(range: ChartRange, sheet: string, positions: [number, number][]): boolean {
   if (range.first.sheet !== sheet) return false
   const { first, last } = range

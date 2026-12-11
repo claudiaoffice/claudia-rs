@@ -242,6 +242,7 @@ export const EFFECTS: Readonly<Record<string, Effect>> = {
   set_restore_policy: "shared",
   set_role: "command",
   set_sheet_print: "print",
+  set_signing_key: "people",
   set_slide_layout: "command",
   set_slide_notes: "command",
   set_slide_time: "command",
@@ -457,6 +458,7 @@ export interface ComputesMethods {
   set_restore_policy: { policy: string }
   set_role: { role: string; colour: string; base?: string | null }
   set_sheet_print: { sheet: string; setup: object; base?: string | null }
+  set_signing_key: { key: string }
   set_style_numbering: { style: string; numbering?: string | null; base?: string | null }
   set_text: { id: string; text: string; base?: string | null }
   shapes: Record<string, never>
@@ -503,6 +505,7 @@ export interface ComputesResults {
   history: { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
   log: { revision: string; author: string | null; origin: "do" | "undo" | "redo"; time: string; label: string; summary: string; of: string | null; kind: string; redacted: boolean; original?: { when: string; who: string | null; what: string; said: boolean }[] }[]
   ping: { revision: string | null; branch: string }
+  set_signing_key: { kept: boolean }
 }
 
 /** The events computes sends. */
@@ -748,6 +751,7 @@ export interface ComposesMethods {
   set_paragraph_style: { id: string; style: string; base?: string | null }
   set_restore_policy: { policy: string }
   set_role: { role: string; colour: string; base?: string | null }
+  set_signing_key: { key: string }
   set_style: { paragraph: string; style: string; base?: string | null }
   set_style_numbering: { style: string; numbering?: string | null; base?: string | null }
   set_table_options: { table: string; options: object; base?: string | null }
@@ -793,6 +797,7 @@ export interface ComposesResults {
   history: { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
   log: { revision: string; author: string | null; origin: "do" | "undo" | "redo"; time: string; label: string; summary: string; of: string | null; kind: string; redacted: boolean; original?: { when: string; who: string | null; what: string; said: boolean }[] }[]
   ping: { revision: string | null; branch: string }
+  set_signing_key: { kept: boolean }
 }
 
 /** The events composes sends. */
@@ -1012,6 +1017,7 @@ export interface CreatesMethods {
   set_print_setup: { setup: object; base?: string | null }
   set_restore_policy: { policy: string }
   set_role: { role: string; colour: string; base?: string | null }
+  set_signing_key: { key: string }
   set_slide_layout: { slide: string; layout: string; base?: string | null }
   set_slide_notes: { slide: string; notes: string; base?: string | null }
   set_slide_time: { slide: string; seconds?: number | null; base?: string | null }
@@ -1060,6 +1066,7 @@ export interface CreatesResults {
   history: { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
   log: { revision: string; author: string | null; origin: "do" | "undo" | "redo"; time: string; label: string; summary: string; of: string | null; kind: string; redacted: boolean; original?: { when: string; who: string | null; what: string; said: boolean }[] }[]
   ping: { revision: string | null; branch: string }
+  set_signing_key: { kept: boolean }
 }
 
 /** The events creates sends. */
