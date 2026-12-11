@@ -21,7 +21,7 @@ import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } fr
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from '~/components/document/ObjectsList.vue'
 import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/turning'
-import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, dockMoves, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, type AlignTo, type Arrangement, type Axis, type Edge, type Fitted, type Measure, type Move, type Placed, type Sized, type Step } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, areaOf, barPlace, distributeMoves, dockMoves, gridAlignMoves, gridAlignPreview, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, type AlignTo, type Arrangement, type Axis, type Edge, type Fitted, type Measure, type Move, type Placed, type Sized, type Step } from '~/lib/arrange'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
@@ -446,20 +446,26 @@ function fittedObjects(): Fitted[] {
 function placedObjects(): Placed[] {
   return chosen.value.map((o) => ({ id: o.id, box: outlineBox(slideFrame(o), o.rotation), at: { x: o.anchor.x, y: o.anchor.y } }))
 }
-/** What the selection lines up with: the anchor's box, the box around it, or the slide. */
+const SLIDE_BOX: Frame = { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H }
+/** The content area of the slide shown (D2509): the box around its layout's placeholders; `null` without any. */
+const contentBox = computed(() => session.contentAreaOf?.(state.activeSlide) ?? null)
+/** The area the commands go by: the content area relative to it, else the slide. */
+const areaNow = () => areaOf(alignTo.value, SLIDE_BOX, contentBox.value)
+/** The content area, outlined while the objects line up with it, so that it is plain where it lies. */
+const contentShown = computed(() => (arranging.value && alignTo.value === 'content' ? contentBox.value : null))
+/** What the selection lines up with: the anchor's box, the box around it, the slide or the content area. */
 function referenceOf(placed: Placed[]): Frame {
-  return referenceBox(alignTo.value, placed, anchorId.value, { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H })
+  return referenceBox(alignTo.value, placed, anchorId.value, areaNow())
 }
 
 /** The moves of stacking or docking along `axis` (D2505, D2506). */
 function shiftMovesOf(placed: Placed[], step: 'stack' | 'dock', axis: Axis): Move[] {
   if (step === 'dock') return dockMoves(placed, axis, anchorId.value)
-  return stackMoves(placed, axis, alignTo.value, anchorId.value, { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H })
+  return stackMoves(placed, axis, alignTo.value, anchorId.value, areaNow())
 }
 
 function distributeMovesOf(placed: Placed[], axis: Axis): Move[] {
-  const slide = { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H }
-  return distributeMoves(placed, axis, gapFixed.value ? gapSize.value : null, alignTo.value, anchorId.value, slide)
+  return distributeMoves(placed, axis, gapFixed.value ? gapSize.value : null, alignTo.value, anchorId.value, areaNow())
 }
 
 /** The button of the bar pointed at or focused; its result shows as ghosts until it is left. */
@@ -468,7 +474,10 @@ const arrangePreview = computed(() => {
   const what = previewed.value
   if (!arranging.value || !what) return null
   const placed = placedObjects()
-  if ('edge' in what) return alignPreview(placed, what.edge, referenceOf(placed))
+  if ('edge' in what) {
+    if (alignTo.value === 'grid') return gridAlignPreview(placed, what.edge, GRID_SIZE, SLIDE_BOX)
+    return alignPreview(placed, what.edge, referenceOf(placed))
+  }
   if ('measure' in what) {
     const sized = sizedObjects()
     return sizePreview(sized, sizeResizes(sized, what.measure, alignTo.value, anchorId.value))
@@ -494,6 +503,7 @@ watch(arrangeAt, (box) => {
 /** Line the selection up at `edge`: one step, or nothing at all if a colleague holds one of the objects (D2501). */
 async function alignSelection(edge: Edge) {
   const placed = placedObjects()
+  if (alignTo.value === 'grid') return alignToGrid(placed, edge)
   const reference = referenceOf(placed)
   const moves = alignMoves(placed, edge, reference)
   const vars = { count: placed.length, edge: EDGE_SAID[edge](), at: alignedAt(edge, reference) }
@@ -502,6 +512,17 @@ async function alignSelection(edge: Edge) {
     return
   }
   alignSaid.value = (await session.alignMany!(moves, edge)) ? t('{count} objects aligned at {edge} {at}', vars) : ''
+}
+
+/** Line each object up at `edge` with the grid line nearest to it (D2510): one step, as `alignSelection`. */
+async function alignToGrid(placed: Placed[], edge: Edge) {
+  const moves = gridAlignMoves(placed, edge, GRID_SIZE, SLIDE_BOX)
+  const vars = { count: placed.length, edge: EDGE_SAID[edge]() }
+  if (!moves.length) {
+    alignSaid.value = t('{count} objects are aligned at {edge} on the grid already', vars)
+    return
+  }
+  alignSaid.value = (await session.alignMany!(moves, edge)) ? t('{count} objects aligned at {edge} on the grid', vars) : ''
 }
 
 /** What making the selection alike came to, for a screen reader: a sentence for each measure, as languages put the
@@ -1367,6 +1388,14 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
         @swap="swapSelection"
         @preview="(what) => (previewed = what)"
       />
+      <!-- the content area the objects line up with, while they do (D2509) -->
+      <div
+        v-if="contentShown"
+        class="content-area"
+        data-testid="content-area"
+        aria-hidden="true"
+        :style="{ left: px(contentShown.x), top: px(contentShown.y), width: px(contentShown.w), height: px(contentShown.h) }"
+      />
       <!-- the preview: where the objects will go, dashed, and the line they meet at; nothing has moved yet (E10.37) -->
       <template v-if="arrangePreview">
         <div
@@ -1624,6 +1653,12 @@ defineExpose({ selectAll, stepObject, objectsHere: objectsHereOfSelected, descri
   z-index: 4;
   border: 1.5px dashed var(--iris);
   background: color-mix(in srgb, var(--iris) 6%, transparent);
+  pointer-events: none;
+}
+.content-area {
+  position: absolute;
+  z-index: 3;
+  outline: 1px dashed var(--iris);
   pointer-events: none;
 }
 .ghost-line {

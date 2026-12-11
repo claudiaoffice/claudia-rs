@@ -60,6 +60,8 @@ const TARGETS: Record<AlignTo, () => string> = {
   anchor: () => t('to the anchor'),
   selection: () => t('to the selection'),
   slide: () => t('to the slide'),
+  content: () => t('to the content area'),
+  grid: () => t('to the grid'),
 }
 /** The icon of each edge: the line it aligns at, and two boxes against it. */
 const ICONS: Record<Edge, string> = {
@@ -117,7 +119,9 @@ function swapTooltip(): string {
 }
 
 function axisTooltip(axis: Axis): string {
-  return t('{action} {target}, {spacing}', { action: AXIS_NAMES[axis](), target: TARGETS[props.to](), spacing: spacing() })
+  // relative to the grid a distribution goes by the selection (D2510), and is named so
+  const target = TARGETS[props.to === 'grid' ? 'selection' : props.to]()
+  return t('{action} {target}, {spacing}', { action: AXIS_NAMES[axis](), target, spacing: spacing() })
 }
 
 /** The control that Tab reaches: the one used last (a roving tabindex), counted among the bar's controls. */

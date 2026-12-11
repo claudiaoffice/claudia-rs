@@ -12,11 +12,27 @@ export type Edge = 'left' | 'centre' | 'right' | 'top' | 'middle' | 'bottom'
 /** The edges in the order the arrange bar shows them. */
 export const EDGES: readonly Edge[] = ['left', 'centre', 'right', 'top', 'middle', 'bottom']
 
-/** What the objects line up with: the anchor, the box around the selection, or the slide. */
-export type AlignTo = 'anchor' | 'selection' | 'slide'
+/** What the objects line up with: the anchor, the box around the selection, the slide, the content area (D2509) or the
+ *  grid (D2510). */
+export type AlignTo = 'anchor' | 'selection' | 'slide' | 'content' | 'grid'
 
 /** The choices of "relative to", in the order the bar offers them. */
-export const ALIGN_TO: readonly AlignTo[] = ['anchor', 'selection', 'slide']
+export const ALIGN_TO: readonly AlignTo[] = ['anchor', 'selection', 'slide', 'content', 'grid']
+
+/** Whether `to` is a fixed area (the slide or the content area) rather than something the selection itself gives. */
+const isArea = (to: AlignTo) => to === 'slide' || to === 'content'
+
+/** The content area of a slide (D2509): the box around the placeholders of its layout, given as the upright boxes
+ *  around their outlines; `null` for a layout without any. */
+export function contentArea(placeholders: readonly Frame[]): Frame | null {
+  return placeholders.length ? boxAround(placeholders) : null
+}
+
+/** The area the commands go by: the content area relative to it (the slide when the layout has none), else the
+ *  slide. */
+export function areaOf(to: AlignTo, slide: Frame, content: Frame | null): Frame {
+  return to === 'content' ? (content ?? slide) : slide
+}
 
 /** A selected object as arranging sees it: the upright box around its outline, and the place its anchor holds. */
 export interface Placed {
@@ -39,9 +55,11 @@ export function anchorOf(selection: readonly string[], pinned: string | null): s
   return selection.at(-1) ?? null
 }
 
-/** The box the objects line up with. One object alone has nothing to line up with but the slide. */
-export function referenceBox(to: AlignTo, placed: readonly Placed[], anchor: string | null, slide: Frame): Frame {
-  if (placed.length < 2 || to === 'slide') return slide
+/** The box the objects line up with; `area` is the slide, or the content area (`areaOf`). One object alone has nothing
+ *  to line up with but the area. Relative to the grid each object has its own line (`gridAlignMoves`); here the grid
+ *  counts as the selection. */
+export function referenceBox(to: AlignTo, placed: readonly Placed[], anchor: string | null, area: Frame): Frame {
+  if (placed.length < 2 || isArea(to)) return area
   if (to === 'selection') return boxAround(placed.map((p) => p.box))
   return placed.find((p) => p.id === anchor)?.box ?? boxAround(placed.map((p) => p.box))
 }
@@ -77,6 +95,26 @@ export function alignMoves(placed: readonly Placed[], edge: Edge, reference: Fra
   })
 }
 
+/** The moves that put `edge` of each object on the grid line nearest to it (D2510): every object its own line, `grid`
+ *  units apart from the slide's top-left corner. Halfway between two lines goes to the later one, as a drag snaps
+ *  (E10.15). Where the nearest line would put the object off the slide, the line on the other side is taken; an object
+ *  on a line already is left out. */
+export function gridAlignMoves(placed: readonly Placed[], edge: Edge, grid: number, slide: Frame): Move[] {
+  const across = HORIZONTAL.has(edge)
+  return placed.flatMap((p) => {
+    const at = alignedAt(edge, p.box)
+    const before = Math.floor(at / grid) * grid
+    if (before === at) return []
+    const after = before + grid
+    const [start, size, from, until] = across ? [p.box.x, p.box.w, slide.x, slide.x + slide.w] : [p.box.y, p.box.h, slide.y, slide.y + slide.h]
+    for (const line of at - before < after - at ? [before, after] : [after, before]) {
+      const by = line - at
+      if (start + by >= from && start + by + size <= until) return [{ id: p.id, x: p.at.x + (across ? by : 0), y: p.at.y + (across ? 0 : by) }]
+    }
+    return []
+  })
+}
+
 /** What hovering or focusing a button of the bar shows before anything moves: a ghost where each object that would move
  *  will lie (the upright box around its outline), and the line they meet at, `across` the slide for tops, middles and
  *  bottoms, down it for the others. In slide units. */
@@ -100,6 +138,12 @@ export function movesPreview(placed: readonly Placed[], moves: readonly Move[]):
 export function alignPreview(placed: readonly Placed[], edge: Edge, reference: Frame): Preview {
   const { ghosts } = movesPreview(placed, alignMoves(placed, edge, reference))
   return { ghosts, line: { across: !HORIZONTAL.has(edge), at: alignedAt(edge, reference) } }
+}
+
+/** The preview of aligning `placed` at `edge` to the grid: the same moves as `gridAlignMoves`, and no one line, as each
+ *  object has its own. */
+export function gridAlignPreview(placed: readonly Placed[], edge: Edge, grid: number, slide: Frame): Preview {
+  return movesPreview(placed, gridAlignMoves(placed, edge, grid, slide))
 }
 
 /** The direction a selection is distributed in: left to right, or top to bottom. */
@@ -167,20 +211,21 @@ export function sizePreview(sized: readonly Sized[], resizes: readonly Resize[])
 }
 
 /** The moves that space the objects out along `axis` (D2503), in the order they lie there (by their left or top edge).
- *  `gap` null spaces them evenly: the outer objects stay, or go to the slide's edges relative to the slide. A fixed
- *  `gap` in slide units keeps the anchor (relative to the anchor), the first object (the selection), or centres the
- *  row on the slide. Gaps are whole units, the first ones a unit wider where the room does not divide evenly. */
-export function distributeMoves(placed: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, slide: Frame): Move[] {
+ *  `gap` null spaces them evenly: the outer objects stay, or go to the edges of `area` relative to the slide or the
+ *  content area. A fixed `gap` in slide units keeps the anchor (relative to the anchor), the first object (the
+ *  selection, and the grid), or centres the row in `area`. Gaps are whole units, the first ones a unit wider where the room does not divide evenly. */
+export function distributeMoves(placed: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, area: Frame): Move[] {
   if (placed.length < 2) return []
   const { start } = along(axis)
-  return rowMoves([...placed].sort((p, q) => start(p.box) - start(q.box)), axis, gap, to, anchor, slide)
+  return rowMoves([...placed].sort((p, q) => start(p.box) - start(q.box)), axis, gap, to, anchor, area)
 }
 
 /** The moves that put the objects edge to edge along `axis` (D2505) in the order given, which is the order they were
- *  picked: the anchor stays (relative to the anchor), the first picked (the selection), or the row is centred on the
- *  slide. A row that would run off the slide is moved back onto it, as far as it fits. */
-export function stackMoves(picked: readonly Placed[], axis: Axis, to: AlignTo, anchor: string | null, slide: Frame): Move[] {
-  return picked.length < 2 ? [] : rowMoves(picked, axis, 0, to, anchor, slide, true)
+ *  picked: the anchor stays (relative to the anchor), the first picked (the selection, and the grid), or the row is
+ *  centred in `area` (the slide, or the content area). A row that would run out of `area` is moved back into it, as far
+ *  as it fits. */
+export function stackMoves(picked: readonly Placed[], axis: Axis, to: AlignTo, anchor: string | null, area: Frame): Move[] {
+  return picked.length < 2 ? [] : rowMoves(picked, axis, 0, to, anchor, area, true)
 }
 
 /** The start and the size of a box along `axis`, and the move that shifts an object by `by` along it. */
@@ -194,22 +239,22 @@ function along(axis: Axis) {
 }
 
 /** The moves that lay `row` out along `axis` in its order, as `distributeMoves` says; `onSlide` moves a row that would
- *  run off the slide back onto it, as far as it fits. */
-function rowMoves(row: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, slide: Frame, onSlide = false): Move[] {
+ *  run out of `area` back into it, as far as it fits. */
+function rowMoves(row: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, area: Frame, onSlide = false): Move[] {
   const { start, size, shifted } = along(axis)
   const sizes = row.reduce((sum, p) => sum + size(p.box), 0)
   const gaps = row.slice(1).map(() => gap ?? 0)
   let first: number
   if (gap === null) {
-    const from = to === 'slide' ? start(slide) : start(row[0]!.box)
-    const until = to === 'slide' ? start(slide) + size(slide) : start(row.at(-1)!.box) + size(row.at(-1)!.box)
+    const from = isArea(to) ? start(area) : start(row[0]!.box)
+    const until = isArea(to) ? start(area) + size(area) : start(row.at(-1)!.box) + size(row.at(-1)!.box)
     const room = until - from - sizes
     const each = Math.floor(room / gaps.length)
     const wider = room - each * gaps.length
     gaps.forEach((_, i) => (gaps[i] = each + (i < wider ? 1 : 0)))
     first = from
-  } else if (to === 'slide') {
-    first = start(slide) + Math.floor((size(slide) - sizes - gap * gaps.length) / 2)
+  } else if (isArea(to)) {
+    first = start(area) + Math.floor((size(area) - sizes - gap * gaps.length) / 2)
   } else {
     // the object that stays: the anchor, or the first; the first then lies as far before it as the row needs
     const k = to === 'anchor' ? Math.max(0, row.findIndex((p) => p.id === anchor)) : 0
@@ -217,7 +262,7 @@ function rowMoves(row: readonly Placed[], axis: Axis, gap: number | null, to: Al
   }
   if (onSlide) {
     const length = sizes + gaps.reduce((sum, g) => sum + g, 0)
-    first = Math.max(start(slide), Math.min(first, start(slide) + size(slide) - length))
+    first = Math.max(start(area), Math.min(first, start(area) + size(area) - length))
   }
   let at = first
   return row.flatMap((p, i) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, dockMoves, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, type Fitted, type Placed, type Sized } from '~/lib/arrange'
+import { ALIGN_TO, alignMoves, alignPreview, alignedAt, anchorOf, areaOf, barPlace, contentArea, distributeMoves, dockMoves, gridAlignMoves, gridAlignPreview, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, type Fitted, type Placed, type Sized } from '~/lib/arrange'
 
 // The shapes of the spec (specs/creates/arrange-bar.feature): three boxes 200 wide and 150 high.
 const heat: Placed = { id: 'heat', box: { x: 100, y: 200, w: 200, h: 150 }, at: { x: 100, y: 200 } }
@@ -326,6 +326,103 @@ describe('fill and stretch (D2507)', () => {
   it('shows a ghost where each changed object will lie', () => {
     const all = [fitted(heat), fitted(rail)]
     expect(reachPreview(all, reachFrames(all, 'fill', 'across', 'rail'))).toEqual({ ghosts: [{ id: 'heat', box: { x: 100, y: 200, w: 300, h: 150 } }], line: null })
+  })
+})
+
+describe('relative to the content area: the box around the placeholders of the slide\'s layout (D2509)', () => {
+  // a layout with a title at the top and a body below it: the content area is 100 to 1500 across, 80 to 820 down
+  const content = { x: 100, y: 80, w: 1400, h: 740 }
+
+  it('is offered after the slide, then the grid comes', () => {
+    expect(ALIGN_TO).toEqual(['anchor', 'selection', 'slide', 'content', 'grid'])
+  })
+
+  it('is the box around the placeholders, or none for a layout without any', () => {
+    expect(contentArea([{ x: 100, y: 80, w: 1400, h: 120 }, { x: 100, y: 240, w: 1400, h: 580 }])).toEqual(content)
+    expect(contentArea([])).toBeNull()
+  })
+
+  it('stands in for the slide; a layout without placeholders leaves the slide', () => {
+    expect(areaOf('content', slide, content)).toEqual(content)
+    expect(areaOf('content', slide, null)).toEqual(slide)
+    expect(areaOf('slide', slide, content)).toEqual(slide)
+    expect(areaOf('grid', slide, content)).toEqual(slide)
+  })
+
+  it('[must not break: E10.37] aligns at the content area\'s edge, as at the slide\'s', () => {
+    const placed = [heat, rail, solar]
+    expect(referenceBox('content', placed, 'rail', content)).toEqual(content)
+    expect(alignMoves(placed, 'left', referenceBox('content', placed, 'rail', content))).toEqual([
+      { id: 'rail', x: 100, y: 260 },
+      { id: 'solar', x: 100, y: 230 },
+    ])
+  })
+
+  it('distributes evenly from edge to edge of the content area, and centres a fixed gap in it', () => {
+    // 1400 wide, 600 taken: two gaps of 400
+    expect(distributeMoves([heat, rail, solar], 'across', null, 'content', 'solar', content)).toEqual([
+      { id: 'rail', x: 700, y: 260 },
+      { id: 'solar', x: 1300, y: 230 },
+    ])
+    // 600 and two gaps of 100 make 800, centred in 1400 from 100: starts at 400
+    expect(distributeMoves([heat, rail, solar], 'across', 100, 'content', 'solar', content)).toEqual([
+      { id: 'heat', x: 400, y: 200 },
+      { id: 'rail', x: 700, y: 260 },
+      { id: 'solar', x: 1000, y: 230 },
+    ])
+  })
+
+  it('centres a stacked row in the content area', () => {
+    expect(stackMoves([heat, rail], 'down', 'content', 'rail', content)).toEqual([
+      { id: 'heat', x: 100, y: 300 },
+      { id: 'rail', x: 400, y: 450 },
+    ])
+  })
+})
+
+describe('relative to the grid: each object to its own nearest grid line (D2510)', () => {
+  const grid = 50
+  const off: Placed = { id: 'off', box: { x: 130, y: 210, w: 200, h: 150 }, at: { x: 130, y: 210 } }
+  const near: Placed = { id: 'near', box: { x: 420, y: 240, w: 150, h: 100 }, at: { x: 420, y: 240 } }
+
+  it('[must not break: E10.37] moves each object\'s edge to the grid line nearest to it, not to one line for all', () => {
+    expect(gridAlignMoves([off, near], 'left', grid, slide)).toEqual([
+      { id: 'off', x: 150, y: 210 },
+      { id: 'near', x: 400, y: 240 },
+    ])
+    expect(gridAlignMoves([off, near], 'bottom', grid, slide)).toEqual([
+      { id: 'off', x: 130, y: 200 },
+      { id: 'near', x: 420, y: 250 },
+    ])
+  })
+
+  it('takes centres and middles to the nearest line too; halfway goes on, as a drag snaps', () => {
+    // off's centre is at 230: 250 is nearer; near's middle is at 290: 300 is nearer
+    expect(gridAlignMoves([off], 'centre', grid, slide)).toEqual([{ id: 'off', x: 150, y: 210 }])
+    expect(gridAlignMoves([near], 'middle', grid, slide)).toEqual([{ id: 'near', x: 420, y: 250 }])
+    const half: Placed = { id: 'half', box: { x: 125, y: 0, w: 10, h: 10 }, at: { x: 125, y: 0 } }
+    expect(gridAlignMoves([half], 'left', grid, slide)).toEqual([{ id: 'half', x: 150, y: 0 }])
+  })
+
+  it('leaves out an object on a grid line already', () => {
+    expect(gridAlignMoves([heat, off], 'left', grid, slide)).toEqual([{ id: 'off', x: 150, y: 210 }])
+  })
+
+  it('takes the line on the other side when the nearest would put the object off the slide', () => {
+    // its left edge at 1580 is nearest 1600, which would put its right edge at 1620: 1550 it is
+    const edge: Placed = { id: 'edge', box: { x: 1580, y: 0, w: 20, h: 10 }, at: { x: 1580, y: 0 } }
+    expect(gridAlignMoves([edge], 'left', grid, slide)).toEqual([{ id: 'edge', x: 1550, y: 0 }])
+  })
+
+  it('shows a ghost for each object that moves, and no one line', () => {
+    expect(gridAlignPreview([off, heat], 'left', grid, slide)).toEqual({ ghosts: [{ id: 'off', box: { ...off.box, x: 150 } }], line: null })
+  })
+
+  it('works as the selection when distributing or stacking', () => {
+    expect(distributeMoves([heat, rail, solar], 'across', null, 'grid', 'solar', slide)).toEqual(
+      distributeMoves([heat, rail, solar], 'across', null, 'selection', 'solar', slide),
+    )
+    expect(stackMoves([rail, heat, solar], 'across', 'grid', 'solar', slide)).toEqual(stackMoves([rail, heat, solar], 'across', 'selection', 'solar', slide))
   })
 })
 

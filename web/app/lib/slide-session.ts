@@ -7,10 +7,11 @@ import type { Thing } from './chat-references'
 import { BaseSession, type BaseState, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
-import type { Axis, Edge, Measure, Move, Reach, Reframe, Resize } from './arrange'
+import { contentArea, type Axis, type Edge, type Measure, type Move, type Reach, type Reframe, type Resize } from './arrange'
+import { outlineBox } from './turning'
 import type { ImageAsset } from './images'
 import type { ClippedTree } from './object-clipboard'
-import { othersOn, stackOrder, type ObjectsEvent, type SlideAnchor, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
+import { othersOn, slideFrame, stackOrder, type ObjectsEvent, type SlideAnchor, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
 import type { CssEdit } from './style-css'
 import type { PrintSetupData } from '@claudia/layout'
 import { pointOf, type Label } from './paragraphs'
@@ -238,6 +239,14 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
    *  this; the canvas draws the two apart, since only the slide's own objects are touched there. */
   paintedObjects(slide: string): SlideObject[] {
     return [...this.underOf(slide), ...this.slideObjects(slide)]
+  }
+
+  /** The content area of a slide (D2509): the box around the outlines of the placeholders of its layout, the margins
+   *  its template gives; `null` for a layout without any (the basic one). */
+  contentAreaOf(slide: string): Frame | null {
+    const layout = this.state.layoutOf[slide]
+    const placeholders = layout ? this.slideObjects(layout).filter((o) => o.anchor.purpose) : []
+    return contentArea(placeholders.map((o) => outlineBox(slideFrame(o), o.rotation)))
   }
 
   /** The placeholder of its layout an object of a slide fills (D1531), or `undefined` for a free one. */

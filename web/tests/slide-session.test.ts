@@ -1019,6 +1019,17 @@ describe('what lies under a slide: the objects of its layout (E10.27, D1546)', (
     expect(session.underOf('s1')[0]!.anchor.x).toBe(9)
   })
 
+  it('gives the content area of a slide: the box around its layout\'s placeholders, none for the basic layout (D2509)', async () => {
+    const { link, session } = await layered()
+    expect(session.contentAreaOf('s1')).toBeNull() // only a footer and a logo: no placeholder
+    const title = onLayout('title', { anchor: { kind: 'slide', holder: 'l1', x: 80, y: 40, purpose: 'Title' } })
+    const body = onLayout('body', { anchor: { kind: 'slide', holder: 'l1', x: 100, y: 200, purpose: 'Body' }, w: 1400, h: 600 })
+    link.push('objects', { type: 'objects', holder: 'l1', layer: 'l1', changed: [title, body], removed: [], order: ['title', 'body', 'footer', 'logo'] })
+    // the title is 400 by 120 at (80, 40); the body 1400 by 600 at (100, 200)
+    expect(session.contentAreaOf('s1')).toEqual({ x: 80, y: 40, w: 1420, h: 760 })
+    expect(session.contentAreaOf('s2')).toBeNull()
+  })
+
   it('draws another layout under a slide that comes to follow it, asking for what it does not know yet', async () => {
     const { link, session, state } = await layered()
     link.handlers.slide = ({ slide }) => ({ revision: 'main:1', slide, layout: 'l2', under: [text('band', { anchor: { kind: 'slide', holder: 'l2', x: 0, y: 0 } })], objects: [] })

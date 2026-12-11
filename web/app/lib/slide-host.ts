@@ -93,6 +93,9 @@ export interface SlideHost
   fromLayout?(id: string): boolean
   /** The placeholder of its layout an object of a slide fills (creates, D1531): its words are the hint of an empty box. */
   placeholderOf?(id: string): SlideObject | undefined
+  /** The content area of a slide (creates, D2509): the box around the placeholders of its layout; `null` for a layout
+   *  without any. */
+  contentAreaOf?(slide: string): Frame | null
   /** The objects of a slide that colleagues have selected. */
   selectedByOthers(slide: string): Other[]
   /** Select an object on the slide on screen (`null`: nothing), shown to the others and held. */
