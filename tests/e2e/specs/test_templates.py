@@ -32,7 +32,7 @@ from test_greeting import BUILT, SKIP
 
 from claudia_core import ChangeStyle, CreateStyle, Document, MemoryStore, SetRole, StyleDef
 from claudia_creates import DefineLayout, HideLayout, SlideModel, TemplateInfo
-from claudia_server.template_library import SUFFIX, slug, template_file
+from claudia_server.apps.creates.template_library import SUFFIX, slug, template_file
 
 scenarios("../../../claudiaoffice-log/specs/creates/templates.feature")
 
