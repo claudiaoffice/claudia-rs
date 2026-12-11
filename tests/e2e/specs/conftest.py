@@ -188,6 +188,14 @@ def browser() -> Iterator[object]:
 _counter = itertools.count(1)
 
 
+#: The words of a paragraph element: its text without another person's caret, which is drawn in the paragraph with
+#: that person's name (``.peer-caret``), so a paragraph Ann's caret ends read "More plansann" (CI, 2026-12-11).
+WORDS_OF = (
+    "e => { const words = e.cloneNode(true); words.querySelectorAll('.peer-caret').forEach(c => c.remove());"
+    " return words.textContent.trim() }"
+)
+
+
 class Person:
     """One person with one page in one document: what the steps drive."""
 
@@ -329,15 +337,14 @@ class Person:
         return self.page.locator(".menus .drop [role=menuitem]", has_text=re.compile("^" + re.escape(label))).first
 
     def paragraphs(self) -> list[str]:
-        return self.page.eval_on_selector_all(
-            "[data-testid=text] [data-paragraph]", "els => els.map(e => e.textContent.trim())"
-        )
+        """The words of the text's paragraphs, without another person's caret and its name (see ``WORDS_OF``)."""
+        return self.page.eval_on_selector_all("[data-testid=text] [data-paragraph]", f"els => els.map({WORDS_OF})")
 
     def order(self) -> list[str]:
         """The paragraphs and tables of the text in the order they are on the page; a table is ``TABLE``."""
         return self.page.evaluate(
-            """() => [...document.querySelectorAll('[data-testid=text] [data-paragraph], [data-testid=table]')]
-                .map(e => e.getAttribute('data-testid') === 'table' ? 'TABLE' : e.textContent.trim())"""
+            f"""() => [...document.querySelectorAll('[data-testid=text] [data-paragraph], [data-testid=table]')]
+                .map(e => e.getAttribute('data-testid') === 'table' ? 'TABLE' : ({WORDS_OF})(e))"""
         )
 
     def caret(self) -> tuple[str, int] | None:
