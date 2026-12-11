@@ -7,7 +7,7 @@ import type { Thing } from './chat-references'
 import { BaseSession, type BaseState, type SessionOptions } from './base-session'
 import { translate as t } from './i18n'
 import type { Frame } from './geometry'
-import type { Axis, Edge, Measure, Move, Resize } from './arrange'
+import type { Axis, Edge, Measure, Move, Reach, Reframe, Resize } from './arrange'
 import type { ImageAsset } from './images'
 import type { ClippedTree } from './object-clipboard'
 import { othersOn, stackOrder, type ObjectsEvent, type SlideAnchor, type Other, type PaletteEvent, type StyleDef, type StyleModel, type StyleTarget } from './objects'
@@ -821,6 +821,18 @@ export class SlideSession extends BaseSession<SlideState> implements SlideHost {
 
   sizeMany(sizes: readonly Resize[], measure: Measure): Promise<boolean> {
     return this.slide.sizeMany(sizes, measure)
+  }
+
+  shiftMany(step: 'stack' | 'dock', moves: readonly Move[], axis: Axis): Promise<boolean> {
+    return this.slide.shiftMany(step, moves, axis)
+  }
+
+  swapMany(moves: readonly Move[]): Promise<boolean> {
+    return this.slide.swapMany(moves)
+  }
+
+  reachMany(reach: Reach, frames: readonly Reframe[], axis: Axis): Promise<boolean> {
+    return this.slide.reachMany(reach, frames, axis)
   }
 
   group(ids: readonly string[]): Promise<string | null> {

@@ -114,8 +114,15 @@ export type Measure = 'width' | 'height' | 'size'
 /** The measures in the order the arrange bar shows them. */
 export const MEASURES: readonly Measure[] = ['width', 'height', 'size']
 
-/** What a button of the arrange bar does: align at an edge, distribute in a direction, or make alike in a measure. */
-export type Arrangement = { edge: Edge } | { axis: Axis } | { measure: Measure }
+/** What stacks, docks, fills or stretches the objects along a direction (D2505–D2507). */
+export type Step = 'stack' | 'dock' | 'fill' | 'stretch'
+
+/** The steps in the order the arrange bar shows them. */
+export const STEPS: readonly Step[] = ['stack', 'dock', 'fill', 'stretch']
+
+/** What a button of the arrange bar does: align at an edge, distribute in a direction, make alike in a measure, take a
+ *  step along a direction, or swap two. */
+export type Arrangement = { edge: Edge } | { axis: Axis } | { measure: Measure } | { step: Step; axis: Axis } | { swap: true }
 
 /** A selected object as sizing sees it: its own frame on the slide (not its turned outline), its turn, and the
  *  proportions it keeps (width over height), if it keeps any. */
@@ -165,10 +172,31 @@ export function sizePreview(sized: readonly Sized[], resizes: readonly Resize[])
  *  row on the slide. Gaps are whole units, the first ones a unit wider where the room does not divide evenly. */
 export function distributeMoves(placed: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, slide: Frame): Move[] {
   if (placed.length < 2) return []
+  const { start } = along(axis)
+  return rowMoves([...placed].sort((p, q) => start(p.box) - start(q.box)), axis, gap, to, anchor, slide)
+}
+
+/** The moves that put the objects edge to edge along `axis` (D2505) in the order given, which is the order they were
+ *  picked: the anchor stays (relative to the anchor), the first picked (the selection), or the row is centred on the
+ *  slide. A row that would run off the slide is moved back onto it, as far as it fits. */
+export function stackMoves(picked: readonly Placed[], axis: Axis, to: AlignTo, anchor: string | null, slide: Frame): Move[] {
+  return picked.length < 2 ? [] : rowMoves(picked, axis, 0, to, anchor, slide, true)
+}
+
+/** The start and the size of a box along `axis`, and the move that shifts an object by `by` along it. */
+function along(axis: Axis) {
   const across = axis === 'across'
-  const start = (b: Frame) => (across ? b.x : b.y)
-  const size = (b: Frame) => (across ? b.w : b.h)
-  const row = [...placed].sort((p, q) => start(p.box) - start(q.box))
+  return {
+    start: (b: Frame) => (across ? b.x : b.y),
+    size: (b: Frame) => (across ? b.w : b.h),
+    shifted: (p: Placed, by: number): Move => ({ id: p.id, x: p.at.x + (across ? by : 0), y: p.at.y + (across ? 0 : by) }),
+  }
+}
+
+/** The moves that lay `row` out along `axis` in its order, as `distributeMoves` says; `onSlide` moves a row that would
+ *  run off the slide back onto it, as far as it fits. */
+function rowMoves(row: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, slide: Frame, onSlide = false): Move[] {
+  const { start, size, shifted } = along(axis)
   const sizes = row.reduce((sum, p) => sum + size(p.box), 0)
   const gaps = row.slice(1).map(() => gap ?? 0)
   let first: number
@@ -187,13 +215,99 @@ export function distributeMoves(placed: readonly Placed[], axis: Axis, gap: numb
     const k = to === 'anchor' ? Math.max(0, row.findIndex((p) => p.id === anchor)) : 0
     first = start(row[k]!.box) - row.slice(0, k).reduce((sum, p) => sum + size(p.box) + gap, 0)
   }
+  if (onSlide) {
+    const length = sizes + gaps.reduce((sum, g) => sum + g, 0)
+    first = Math.max(start(slide), Math.min(first, start(slide) + size(slide) - length))
+  }
   let at = first
   return row.flatMap((p, i) => {
     const by = at - start(p.box)
     at += size(p.box) + (gaps[i] ?? 0)
-    if (by === 0) return []
-    return [{ id: p.id, x: p.at.x + (across ? by : 0), y: p.at.y + (across ? 0 : by) }]
+    return by === 0 ? [] : [shifted(p, by)]
   })
+}
+
+/** The moves that dock the objects to the anchor along `axis` (D2506): those whose centre lies before the anchor's end at
+ *  its near edge, the others start at its far edge, several on one side behind each other, the nearest first. */
+export function dockMoves(placed: readonly Placed[], axis: Axis, anchor: string | null): Move[] {
+  const fixed = placed.find((p) => p.id === anchor)
+  if (!fixed) return []
+  const { start, size, shifted } = along(axis)
+  const centre = (b: Frame) => start(b) + size(b) / 2
+  const others = placed.filter((p) => p !== fixed)
+  const before = others.filter((p) => centre(p.box) < centre(fixed.box)).sort((p, q) => start(q.box) + size(q.box) - start(p.box) - size(p.box))
+  const after = others.filter((p) => centre(p.box) >= centre(fixed.box)).sort((p, q) => start(p.box) - start(q.box))
+  const moves = new Map<string, Move>()
+  let limit = start(fixed.box)
+  for (const p of before) {
+    const by = limit - size(p.box) - start(p.box)
+    if (by !== 0) moves.set(p.id, shifted(p, by))
+    limit -= size(p.box)
+  }
+  limit = start(fixed.box) + size(fixed.box)
+  for (const p of after) {
+    const by = limit - start(p.box)
+    if (by !== 0) moves.set(p.id, shifted(p, by))
+    limit += size(p.box)
+  }
+  return placed.flatMap((p) => moves.get(p.id) ?? [])
+}
+
+/** The moves that swap two objects (D2508): each to the top-left corner of the other's box. None unless there are two. */
+export function swapMoves(placed: readonly Placed[]): Move[] {
+  if (placed.length !== 2) return []
+  const [a, b] = placed as [Placed, Placed]
+  const to = (p: Placed, q: Placed): Move => ({ id: p.id, x: p.at.x + q.box.x - p.box.x, y: p.at.y + q.box.y - p.box.y })
+  return [to(a, b), to(b, a)]
+}
+
+/** How far *Fill* and *Stretch* take an object: up to the anchor's near edge, or to its far edge (D2507). */
+export type Reach = 'fill' | 'stretch'
+
+/** A selected object as fill and stretch see it: its own frame, the place its anchor holds, its turn and proportions. */
+export interface Fitted extends Sized {
+  at: Point
+}
+
+/** A new frame for an object, `x` and `y` the place for its anchor as `move_objects` takes it. */
+export interface Reframe {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** The new frames that fill or stretch the objects up to the anchor along `axis` (D2507), the edge away from it kept.
+ *  An object that keeps its proportions takes the new width or height, the other side following from its top or left
+ *  edge; a turned object (but upside down) is left out, and so is one that would not change. */
+export function reachFrames(fitted: readonly Fitted[], reach: Reach, axis: Axis, anchor: string | null): Reframe[] {
+  const fixed = fitted.find((o) => o.id === anchor)
+  if (!fixed) return []
+  const across = axis === 'across'
+  const target = outlineBox(fixed.frame, fixed.rotation)
+  const [aFrom, aTo] = across ? [target.x, target.x + target.w] : [target.y, target.y + target.h]
+  return fitted.flatMap((o) => {
+    if (o === fixed || o.rotation % 180 !== 0) return []
+    const f = o.frame
+    let [from, to] = across ? [f.x, f.x + f.w] : [f.y, f.y + f.h]
+    if (reach === 'stretch') [from, to] = [Math.min(from, aFrom), Math.max(to, aTo)]
+    else if (to <= aFrom) to = aFrom
+    else if (from >= aTo) from = aTo
+    let frame = across ? { ...f, x: from, w: to - from } : { ...f, y: from, h: to - from }
+    if (o.aspect) frame = across ? { ...frame, h: Math.max(1, Math.round(frame.w / o.aspect)) } : { ...frame, w: Math.max(1, Math.round(frame.h * o.aspect)) }
+    if (frame.x === f.x && frame.y === f.y && frame.w === f.w && frame.h === f.h) return []
+    return [{ id: o.id, x: o.at.x + frame.x - f.x, y: o.at.y + frame.y - f.y, w: frame.w, h: frame.h }]
+  })
+}
+
+/** The ghosts of `frames`: the box around each changed object's outline. */
+export function reachPreview(fitted: readonly Fitted[], frames: readonly Reframe[]): Preview {
+  const ghosts = frames.map((r) => {
+    const o = fitted.find((q) => q.id === r.id)!
+    return { id: r.id, box: outlineBox({ x: o.frame.x + r.x - o.at.x, y: o.frame.y + r.y - o.at.y, w: r.w, h: r.h }, o.rotation) }
+  })
+  return { ghosts, line: null }
 }
 
 /** Where the arrange bar lies, in screen pixels on the slide: above the selection's box when there is room, else below

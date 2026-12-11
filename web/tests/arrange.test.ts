@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, movesPreview, referenceBox, sizePreview, sizeResizes, type Placed, type Sized } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, barPlace, distributeMoves, dockMoves, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, type Fitted, type Placed, type Sized } from '~/lib/arrange'
 
 // The shapes of the spec (specs/creates/arrange-bar.feature): three boxes 200 wide and 150 high.
 const heat: Placed = { id: 'heat', box: { x: 100, y: 200, w: 200, h: 150 }, at: { x: 100, y: 200 } }
@@ -215,6 +215,117 @@ describe('same width, height or size (D2504)', () => {
     const turned: Sized = { ...small, rotation: 90 }
     const ghost = sizePreview([turned], [{ id: 'small', w: 100, h: 50 }]).ghosts[0]!.box
     expect([ghost.w, ghost.h]).toEqual([50, 100])
+  })
+})
+
+describe('stacking (D2505)', () => {
+  it('[must not break: E10.37] puts the objects edge to edge in the order picked, the anchor staying', () => {
+    // picked Solar, Heat, Rail: Rail is the anchor and stays at 400
+    expect(stackMoves([solar, heat, rail], 'across', 'anchor', 'rail', slide)).toEqual([
+      { id: 'solar', x: 0, y: 230 },
+      { id: 'heat', x: 200, y: 200 },
+    ])
+  })
+
+  it('relative to the selection keeps the first picked; relative to the slide centres the row', () => {
+    expect(stackMoves([rail, heat, solar], 'across', 'selection', 'solar', slide)).toEqual([
+      { id: 'heat', x: 600, y: 200 },
+      { id: 'solar', x: 800, y: 230 },
+    ])
+    expect(stackMoves([heat, rail, solar], 'across', 'slide', 'solar', slide)).toEqual([
+      { id: 'heat', x: 500, y: 200 },
+      { id: 'rail', x: 700, y: 260 },
+      { id: 'solar', x: 900, y: 230 },
+    ])
+  })
+
+  it('down: a column, each keeping its place across', () => {
+    expect(stackMoves([heat, rail], 'down', 'selection', 'rail', slide)).toEqual([{ id: 'rail', x: 400, y: 350 }])
+  })
+
+  it('moves a row that would run off the slide back onto it, the anchor too', () => {
+    // Rail first, then Heat the anchor at 100: Rail would start at -100, so the row starts at 0
+    expect(stackMoves([rail, heat], 'across', 'anchor', 'heat', slide)).toEqual([
+      { id: 'rail', x: 0, y: 260 },
+      { id: 'heat', x: 200, y: 200 },
+    ])
+  })
+})
+
+describe('docking (D2506)', () => {
+  it('moves the others up to the anchor, those before it to its near edge, those after to its far edge', () => {
+    expect(dockMoves([heat, solar, rail], 'across', 'rail')).toEqual([
+      { id: 'heat', x: 200, y: 200 },
+      { id: 'solar', x: 600, y: 230 },
+    ])
+  })
+
+  it('lines several on one side up behind each other, the nearest touching the anchor', () => {
+    expect(dockMoves([heat, rail, solar], 'across', 'heat')).toEqual([
+      { id: 'rail', x: 300, y: 260 },
+      { id: 'solar', x: 500, y: 230 },
+    ])
+  })
+
+  it('down, by the centres; an object touching already stays', () => {
+    const below: Placed = { id: 'below', box: { x: 100, y: 350, w: 50, h: 50 }, at: { x: 100, y: 350 } }
+    const above: Placed = { id: 'above', box: { x: 600, y: 0, w: 50, h: 50 }, at: { x: 600, y: 0 } }
+    expect(dockMoves([below, above, heat], 'down', 'heat')).toEqual([{ id: 'above', x: 600, y: 150 }])
+  })
+})
+
+describe('swapping (D2508)', () => {
+  it('exchanges the top-left corners of two objects', () => {
+    expect(swapMoves([heat, solar])).toEqual([
+      { id: 'heat', x: 700, y: 230 },
+      { id: 'solar', x: 100, y: 200 },
+    ])
+  })
+
+  it('does nothing with more or fewer than two', () => {
+    expect(swapMoves([heat, rail, solar])).toEqual([])
+    expect(swapMoves([heat])).toEqual([])
+  })
+})
+
+describe('fill and stretch (D2507)', () => {
+  const fitted = (p: Placed, more: Partial<Fitted> = {}): Fitted => ({ id: p.id, frame: p.box, at: p.at, rotation: 0, aspect: null, ...more })
+
+  it('fill closes the gap up to the anchor\'s near edge, the far edge kept', () => {
+    expect(reachFrames([fitted(heat), fitted(rail), fitted(solar)], 'fill', 'across', 'rail')).toEqual([
+      { id: 'heat', x: 100, y: 200, w: 300, h: 150 },
+      { id: 'solar', x: 600, y: 230, w: 300, h: 150 },
+    ])
+  })
+
+  it('stretch reaches the anchor\'s far edge', () => {
+    expect(reachFrames([fitted(heat), fitted(rail)], 'stretch', 'across', 'rail')).toEqual([{ id: 'heat', x: 100, y: 200, w: 500, h: 150 }])
+    expect(reachFrames([fitted(solar), fitted(rail)], 'stretch', 'across', 'rail')).toEqual([{ id: 'solar', x: 400, y: 230, w: 500, h: 150 }])
+  })
+
+  it('down: fill leaves an object overlapping the anchor as it is, stretch makes it span both', () => {
+    // Heat 200–350 and Rail 260–410 overlap down
+    expect(reachFrames([fitted(heat), fitted(rail)], 'fill', 'down', 'rail')).toEqual([])
+    expect(reachFrames([fitted(heat), fitted(rail)], 'stretch', 'down', 'rail')).toEqual([{ id: 'heat', x: 100, y: 200, w: 200, h: 210 }])
+  })
+
+  it('moves the anchor place by as much as the near edge moved, so a member of a group stays in its plane', () => {
+    const member = fitted(solar, { at: { x: 30, y: 40 } })
+    expect(reachFrames([member, fitted(rail)], 'fill', 'across', 'rail')).toEqual([{ id: 'solar', x: -70, y: 40, w: 300, h: 150 }])
+  })
+
+  it('lets a picture keep its proportions from its top edge, and leaves a turned object as it is', () => {
+    const photo = fitted(heat, { aspect: 2 })
+    expect(reachFrames([photo, fitted(rail)], 'fill', 'across', 'rail')).toEqual([{ id: 'heat', x: 100, y: 200, w: 300, h: 150 }])
+    const wide = fitted(heat, { aspect: 4 / 3 })
+    expect(reachFrames([wide, fitted(rail)], 'stretch', 'across', 'rail')).toEqual([{ id: 'heat', x: 100, y: 200, w: 500, h: 375 }])
+    expect(reachFrames([fitted(heat, { rotation: 30 }), fitted(rail)], 'fill', 'across', 'rail')).toEqual([])
+    expect(reachFrames([fitted(heat, { rotation: 180 }), fitted(rail)], 'fill', 'across', 'rail')).toHaveLength(1)
+  })
+
+  it('shows a ghost where each changed object will lie', () => {
+    const all = [fitted(heat), fitted(rail)]
+    expect(reachPreview(all, reachFrames(all, 'fill', 'across', 'rail'))).toEqual({ ghosts: [{ id: 'heat', box: { x: 100, y: 200, w: 300, h: 150 } }], line: null })
   })
 })
 

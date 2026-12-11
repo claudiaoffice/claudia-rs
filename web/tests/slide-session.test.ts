@@ -110,6 +110,11 @@ function server(link: FakeServer, objects: any[] = []) {
     align_objects: () => ({ revision: 'main:2' }),
     distribute_objects: () => ({ revision: 'main:2' }),
     size_objects: () => ({ revision: 'main:2' }),
+    stack_objects: () => ({ revision: 'main:2' }),
+    dock_objects: () => ({ revision: 'main:2' }),
+    swap_objects: () => ({ revision: 'main:2' }),
+    fill_objects: () => ({ revision: 'main:2' }),
+    stretch_objects: () => ({ revision: 'main:2' }),
     group_objects: () => ({ group: 'g1', revision: 'main:2' }),
     ungroup_object: () => ({ revision: 'main:3' }),
     drop_object: (p: any) => (p.on === 'g1' ? { group: null, joined: 'g1', revision: 'main:2' } : { group: 'g2', joined: null, revision: 'main:2' }),
@@ -549,6 +554,19 @@ describe('several objects at once (E10.34, D1745)', () => {
     const { link, session } = await opened([text('a'), text('b')])
     expect(await session.sizeMany([{ id: 'a', w: 100, h: 50 }], 'width')).toBe(true)
     expect(link.last('size_objects')).toEqual({ sizes: [{ id: 'a', w: 100, h: 50 }], measure: 'width', base: 'main:0' })
+  })
+
+  it('stacks, docks, swaps, fills and stretches as one request each (E10.37, D2505–D2508)', async () => {
+    const { link, session } = await opened([text('a'), text('b')])
+    expect(await session.shiftMany('stack', [{ id: 'a', x: 1, y: 2 }], 'across')).toBe(true)
+    expect(link.last('stack_objects')).toEqual({ moves: [{ id: 'a', x: 1, y: 2 }], axis: 'across', base: 'main:0' })
+    expect(await session.shiftMany('dock', [{ id: 'a', x: 1, y: 2 }], 'down')).toBe(true)
+    expect(link.last('dock_objects')).toEqual({ moves: [{ id: 'a', x: 1, y: 2 }], axis: 'down', base: 'main:0' })
+    const swap = [{ id: 'a', x: 1, y: 2 }, { id: 'b', x: 3, y: 4 }]
+    expect(await session.swapMany(swap)).toBe(true)
+    expect(link.last('swap_objects')).toEqual({ moves: swap, base: 'main:0' })
+    expect(await session.reachMany('stretch', [{ id: 'a', x: 1, y: 2, w: 30, h: 40 }], 'across')).toBe(true)
+    expect(link.last('stretch_objects')).toEqual({ frames: [{ id: 'a', x: 1, y: 2, w: 30, h: 40 }], axis: 'across', base: 'main:0' })
   })
 })
 
