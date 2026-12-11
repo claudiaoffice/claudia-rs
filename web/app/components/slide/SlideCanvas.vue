@@ -21,7 +21,7 @@ import { childIn, drawnObjects, intoGroupPlane, outermost, pagePlace, turns } fr
 import { listRows, placeSaid, reordered, rowsHere } from '~/lib/objects-list'
 import type { ObjectsListRow } from '~/components/document/ObjectsList.vue'
 import { boxAround, canTurn, liesWithin, moveTurned, outlineBox } from '~/lib/turning'
-import { alignMoves, alignPreview, alignedAt, anchorOf, areaOf, barPlace, distributeMoves, dockMoves, gridAlignMoves, gridAlignPreview, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, type AlignTo, type Arrangement, type Axis, type Edge, type Fitted, type Measure, type Move, type Placed, type Sized, type Step } from '~/lib/arrange'
+import { alignMoves, alignPreview, alignedAt, anchorOf, areaOf, barPlace, distributeMoves, dockMoves, gridAlignMoves, gridAlignPreview, heldAmong, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, wholeRow, type AlignTo, type Arrangement, type Axis, type Edge, type Fitted, type Measure, type Move, type Placed, type Reframe, type Sized, type Step } from '~/lib/arrange'
 import { imageDataUrl } from '~/lib/images'
 import { cssOf as computedCss, fillsItsFrame, pointer, slideFrame, wordsCssOf, wordsOf, type ObjectBody, type SlideAnchor } from '~/lib/objects'
 import { joinedMenus, type ContextMenuOf } from '~/lib/menus/assemble'
@@ -400,7 +400,7 @@ const alignSaid = ref('')
 const anchorId = computed(() => anchorOf(state.selection, pinned.value))
 /** The bar shows over a selection of several, in creates, to a person who may change the slide. */
 const arranging = computed(
-  () => !!session.alignMany && !!session.distributeMany && !!session.sizeMany && !!session.shiftMany && !!session.swapMany && !!session.reachMany && several.value.length > 1 && !readonly.value && !editing.value,
+  () => !!session.alignMany && !!session.distributeMany && !!session.sizeMany && !!session.stackMany && !!session.dockMany && !!session.swapMany && !!session.fillMany && !!session.stretchMany && several.value.length > 1 && !readonly.value && !editing.value,
 )
 const arrangeAt = computed(() => (arranging.value ? selectionBox() : null))
 /** Whether distributing keeps a fixed gap, and the gap in slide units (D2503); else it spaces evenly. */
@@ -501,7 +501,20 @@ watch(arrangeAt, (box) => {
 })
 
 /** Line the selection up at `edge`: one step, or nothing at all if a colleague holds one of the objects (D2501). */
+/** Whether a colleague holds one of the selected objects: then nothing is arranged, and the person is told which
+ *  object and who holds it (D2501). The server refuses a step that moves a held object too; this also covers one that
+ *  would stay where it is, such as the anchor. */
+function refusedAsHeld(): boolean {
+  const held = new Map(others.value.filter((x) => x.locked).map((x) => [x.id, x.user]))
+  const taken = heldAmong(state.selection, held)
+  if (!taken.length) return false
+  alignSaid.value = ''
+  session.notice(taken.map((x) => t('{name} is held by {user}, so nothing was arranged.', { name: nameOf(x.id), user: x.user })).join(' '), 'warning')
+  return true
+}
+
 async function alignSelection(edge: Edge) {
+  if (refusedAsHeld()) return
   const placed = placedObjects()
   if (alignTo.value === 'grid') return alignToGrid(placed, edge)
   const reference = referenceOf(placed)
@@ -543,6 +556,7 @@ const SIZED_SAID: Record<Measure, { done: (count: number) => string; already: (c
 }
 /** Make the selection the same width, height or size (D2504): one step, or nothing if a colleague holds one (D2501). */
 async function sizeSelection(measure: Measure) {
+  if (refusedAsHeld()) return
   const sized = sizedObjects()
   const resizes = sizeResizes(sized, measure, alignTo.value, anchorId.value)
   const said = SIZED_SAID[measure]
@@ -559,6 +573,7 @@ const AXIS_SAID: Record<Axis, () => string> = {
 }
 /** Space the selection out along `axis` (D2503): one step, or nothing at all if a colleague holds one (D2501). */
 async function distributeSelection(axis: Axis) {
+  if (refusedAsHeld()) return
   const placed = placedObjects()
   const moves = distributeMovesOf(placed, axis)
   const gap = gapFixed.value ? gapSize.value : null
@@ -596,6 +611,7 @@ const STEP_AXIS: Record<Axis, () => string> = {
 /** Stack, dock, fill or stretch the selection along `axis` (D2505–D2507): one step, or nothing if a colleague holds
  *  one of the objects (D2501). */
 async function stepSelection(step: Step, axis: Axis) {
+  if (refusedAsHeld()) return
   const vars = { count: chosen.value.length, axis: STEP_AXIS[axis]() }
   const said = STEP_SAID[step]
   const placed = placedObjects()
@@ -605,8 +621,20 @@ async function stepSelection(step: Step, axis: Axis) {
     alignSaid.value = said.already(vars)
     return
   }
-  const sent = step === 'stack' || step === 'dock' ? session.shiftMany!(step, moves, axis) : session.reachMany!(step, frames, axis)
-  alignSaid.value = (await sent) ? said.done(vars) : ''
+  alignSaid.value = (await sendStep(step, placed, moves, frames, axis)) ? said.done(vars) : ''
+}
+/** Send a step as its own request: a stack as its whole row (D2505), so that it is named for every object in it. */
+function sendStep(step: Step, placed: Placed[], moves: Move[], frames: Reframe[], axis: Axis): Promise<boolean> {
+  switch (step) {
+    case 'stack':
+      return session.stackMany!(wholeRow(placed, moves), axis)
+    case 'dock':
+      return session.dockMany!(moves, axis)
+    case 'fill':
+      return session.fillMany!(frames, axis)
+    case 'stretch':
+      return session.stretchMany!(frames, axis)
+  }
 }
 /** Swap two objects (D2508); with more or fewer selected it only says that it needs two. */
 async function swapSelection() {
@@ -615,6 +643,7 @@ async function swapSelection() {
     alignSaid.value = t('Swap needs exactly two objects')
     return
   }
+  if (refusedAsHeld()) return
   alignSaid.value = (await session.swapMany!(moves)) ? t('2 objects swapped') : ''
 }
 watch(

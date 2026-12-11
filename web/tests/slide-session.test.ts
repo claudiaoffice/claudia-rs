@@ -558,14 +558,16 @@ describe('several objects at once (E10.34, D1745)', () => {
 
   it('stacks, docks, swaps, fills and stretches as one request each (E10.37, D2505–D2508)', async () => {
     const { link, session } = await opened([text('a'), text('b')])
-    expect(await session.shiftMany('stack', [{ id: 'a', x: 1, y: 2 }], 'across')).toBe(true)
+    expect(await session.stackMany([{ id: 'a', x: 1, y: 2 }], 'across')).toBe(true)
     expect(link.last('stack_objects')).toEqual({ moves: [{ id: 'a', x: 1, y: 2 }], axis: 'across', base: 'main:0' })
-    expect(await session.shiftMany('dock', [{ id: 'a', x: 1, y: 2 }], 'down')).toBe(true)
+    expect(await session.dockMany([{ id: 'a', x: 1, y: 2 }], 'down')).toBe(true)
     expect(link.last('dock_objects')).toEqual({ moves: [{ id: 'a', x: 1, y: 2 }], axis: 'down', base: 'main:0' })
     const swap = [{ id: 'a', x: 1, y: 2 }, { id: 'b', x: 3, y: 4 }]
     expect(await session.swapMany(swap)).toBe(true)
     expect(link.last('swap_objects')).toEqual({ moves: swap, base: 'main:0' })
-    expect(await session.reachMany('stretch', [{ id: 'a', x: 1, y: 2, w: 30, h: 40 }], 'across')).toBe(true)
+    expect(await session.fillMany([{ id: 'a', x: 1, y: 2, w: 30, h: 40 }], 'down')).toBe(true)
+    expect(link.last('fill_objects')).toEqual({ frames: [{ id: 'a', x: 1, y: 2, w: 30, h: 40 }], axis: 'down', base: 'main:0' })
+    expect(await session.stretchMany([{ id: 'a', x: 1, y: 2, w: 30, h: 40 }], 'across')).toBe(true)
     expect(link.last('stretch_objects')).toEqual({ frames: [{ id: 'a', x: 1, y: 2, w: 30, h: 40 }], axis: 'across', base: 'main:0' })
   })
 })

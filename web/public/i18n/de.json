@@ -3968,6 +3968,7 @@
   "{name} is already at the back": "{name} liegt schon ganz hinten",
   "{name} is already in front": "{name} liegt schon ganz vorn",
   "{name} is held by {user} and is not selected.": "{name} wird von {user} gehalten und ist nicht ausgewählt.",
+  "{name} is held by {user}, so nothing was arranged.": "{name} wird von {user} gehalten, darum wurde nichts angeordnet.",
   "{name} is here, and kept inside the document for Download.": "{name} ist da und für Herunterladen im Dokument aufbewahrt.",
   "{name} is here. One thing it holds is not shown, and stays in the kept file.": "{name} ist da. Eine Sache darin wird nicht gezeigt und bleibt in der aufbewahrten Datei.",
   "{name} is here. The file was not kept: Download writes a new one.": "{name} ist da. Die Datei wurde nicht aufbewahrt: Herunterladen schreibt eine neue.",

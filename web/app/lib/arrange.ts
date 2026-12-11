@@ -213,11 +213,13 @@ export function sizePreview(sized: readonly Sized[], resizes: readonly Resize[])
 /** The moves that space the objects out along `axis` (D2503), in the order they lie there (by their left or top edge).
  *  `gap` null spaces them evenly: the outer objects stay, or go to the edges of `area` relative to the slide or the
  *  content area. A fixed `gap` in slide units keeps the anchor (relative to the anchor), the first object (the
- *  selection, and the grid), or centres the row in `area`. Gaps are whole units, the first ones a unit wider where the room does not divide evenly. */
+ *  selection, and the grid), or centres the row in `area`. Gaps are whole units, the first ones a unit wider where the
+ *  room does not divide evenly. */
 export function distributeMoves(placed: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, area: Frame): Move[] {
   if (placed.length < 2) return []
   const { start } = along(axis)
-  return rowMoves([...placed].sort((p, q) => start(p.box) - start(q.box)), axis, gap, to, anchor, area)
+  const row = [...placed].sort((p, q) => start(p.box) - start(q.box))
+  return laidOut(row, axis, rowPlan(row, axis, gap, to, anchor, area))
 }
 
 /** The moves that put the objects edge to edge along `axis` (D2505) in the order given, which is the order they were
@@ -225,7 +227,25 @@ export function distributeMoves(placed: readonly Placed[], axis: Axis, gap: numb
  *  centred in `area` (the slide, or the content area). A row that would run out of `area` is moved back into it, as far
  *  as it fits. */
 export function stackMoves(picked: readonly Placed[], axis: Axis, to: AlignTo, anchor: string | null, area: Frame): Move[] {
-  return picked.length < 2 ? [] : rowMoves(picked, axis, 0, to, anchor, area, true)
+  if (picked.length < 2) return []
+  const { start, size } = along(axis)
+  const plan = rowPlan(picked, axis, 0, to, anchor, area)
+  const length = picked.reduce((sum, p) => sum + size(p.box), 0)
+  const first = Math.max(start(area), Math.min(plan.first, start(area) + size(area) - length))
+  return laidOut(picked, axis, { ...plan, first })
+}
+
+/** The whole row of a stack, as the server is sent it (D2505): `moves`, and each other object of `picked` where it is,
+ *  in the order picked. The step is then named for every object in the row ("Stacked 3 objects across"), and an
+ *  object that stays is held for the step like the others (D2501). */
+export function wholeRow(picked: readonly Placed[], moves: readonly Move[]): Move[] {
+  return picked.map((p) => moves.find((m) => m.id === p.id) ?? { id: p.id, x: p.at.x, y: p.at.y })
+}
+
+/** The selected objects a colleague holds, each with who holds it, in the order selected (D2501): while there is one,
+ *  the arrange bar arranges nothing, even when that object would stay where it is. */
+export function heldAmong(selection: readonly string[], held: ReadonlyMap<string, string>): { id: string; user: string }[] {
+  return selection.flatMap((id) => (held.has(id) ? [{ id, user: held.get(id)! }] : []))
 }
 
 /** The start and the size of a box along `axis`, and the move that shifts an object by `by` along it. */
@@ -238,36 +258,38 @@ function along(axis: Axis) {
   }
 }
 
-/** The moves that lay `row` out along `axis` in its order, as `distributeMoves` says; `onSlide` moves a row that would
- *  run out of `area` back into it, as far as it fits. */
-function rowMoves(row: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, area: Frame, onSlide = false): Move[] {
-  const { start, size, shifted } = along(axis)
+/** Where a row laid out along an axis starts, and the gap after each of its objects but the last. */
+interface RowPlan {
+  first: number
+  gaps: number[]
+}
+
+/** The plan of `row` laid out along `axis` in its order, as `distributeMoves` says. */
+function rowPlan(row: readonly Placed[], axis: Axis, gap: number | null, to: AlignTo, anchor: string | null, area: Frame): RowPlan {
+  const { start, size } = along(axis)
   const sizes = row.reduce((sum, p) => sum + size(p.box), 0)
   const gaps = row.slice(1).map(() => gap ?? 0)
-  let first: number
   if (gap === null) {
     const from = isArea(to) ? start(area) : start(row[0]!.box)
     const until = isArea(to) ? start(area) + size(area) : start(row.at(-1)!.box) + size(row.at(-1)!.box)
     const room = until - from - sizes
     const each = Math.floor(room / gaps.length)
     const wider = room - each * gaps.length
-    gaps.forEach((_, i) => (gaps[i] = each + (i < wider ? 1 : 0)))
-    first = from
-  } else if (isArea(to)) {
-    first = start(area) + Math.floor((size(area) - sizes - gap * gaps.length) / 2)
-  } else {
-    // the object that stays: the anchor, or the first; the first then lies as far before it as the row needs
-    const k = to === 'anchor' ? Math.max(0, row.findIndex((p) => p.id === anchor)) : 0
-    first = start(row[k]!.box) - row.slice(0, k).reduce((sum, p) => sum + size(p.box) + gap, 0)
+    return { first: from, gaps: gaps.map((_, i) => each + (i < wider ? 1 : 0)) }
   }
-  if (onSlide) {
-    const length = sizes + gaps.reduce((sum, g) => sum + g, 0)
-    first = Math.max(start(area), Math.min(first, start(area) + size(area) - length))
-  }
-  let at = first
+  if (isArea(to)) return { first: start(area) + Math.floor((size(area) - sizes - gap * gaps.length) / 2), gaps }
+  // the object that stays: the anchor, or the first; the first then lies as far before it as the row needs
+  const stays = to === 'anchor' ? Math.max(0, row.findIndex((p) => p.id === anchor)) : 0
+  return { first: start(row[stays]!.box) - row.slice(0, stays).reduce((sum, p) => sum + size(p.box) + gap, 0), gaps }
+}
+
+/** The moves that put `row` where `plan` says, one after the other; an object already there is left out. */
+function laidOut(row: readonly Placed[], axis: Axis, plan: RowPlan): Move[] {
+  const { start, size, shifted } = along(axis)
+  let at = plan.first
   return row.flatMap((p, i) => {
     const by = at - start(p.box)
-    at += size(p.box) + (gaps[i] ?? 0)
+    at += size(p.box) + (plan.gaps[i] ?? 0)
     return by === 0 ? [] : [shifted(p, by)]
   })
 }

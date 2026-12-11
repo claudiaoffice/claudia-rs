@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ALIGN_TO, alignMoves, alignPreview, alignedAt, anchorOf, areaOf, barPlace, contentArea, distributeMoves, dockMoves, gridAlignMoves, gridAlignPreview, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, type Fitted, type Placed, type Sized } from '~/lib/arrange'
+import { ALIGN_TO, alignMoves, alignPreview, alignedAt, anchorOf, areaOf, barPlace, contentArea, distributeMoves, dockMoves, gridAlignMoves, gridAlignPreview, heldAmong, movesPreview, reachFrames, reachPreview, referenceBox, sizePreview, sizeResizes, stackMoves, swapMoves, wholeRow, type Fitted, type Placed, type Sized } from '~/lib/arrange'
 
 // The shapes of the spec (specs/creates/arrange-bar.feature): three boxes 200 wide and 150 high.
 const heat: Placed = { id: 'heat', box: { x: 100, y: 200, w: 200, h: 150 }, at: { x: 100, y: 200 } }
@@ -249,6 +249,25 @@ describe('stacking (D2505)', () => {
       { id: 'rail', x: 0, y: 260 },
       { id: 'heat', x: 200, y: 200 },
     ])
+  })
+})
+
+describe('the whole row of a stack, as it is sent (D2505)', () => {
+  it('holds every object picked, those that stay where they are too, in the order picked', () => {
+    const picked = [solar, heat, rail]
+    expect(wholeRow(picked, stackMoves(picked, 'across', 'anchor', 'rail', slide))).toEqual([
+      { id: 'solar', x: 0, y: 230 },
+      { id: 'heat', x: 200, y: 200 },
+      { id: 'rail', x: 400, y: 260 },
+    ])
+  })
+})
+
+describe('what a colleague holds (D2501)', () => {
+  it('[must not break: E10.37] finds every selected object somebody else holds, the anchor too', () => {
+    const held = new Map([['solar', 'ben'], ['elsewhere', 'cara']])
+    expect(heldAmong(['heat', 'rail', 'solar'], held)).toEqual([{ id: 'solar', user: 'ben' }])
+    expect(heldAmong(['heat', 'rail'], held)).toEqual([])
   })
 })
 
