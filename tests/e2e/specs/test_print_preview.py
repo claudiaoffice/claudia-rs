@@ -137,7 +137,7 @@ def _view_only(world):
 
 @then("the Preferences menu and the Help menu show all their entries")
 def _preferences_and_help(world):
-    assert lines(world.ann, "Preferences") == ["Shortcuts", "AI…", "App Language"]
+    assert lines(world.ann, "Preferences") == ["Shortcuts", "AI…", "Signing…", "App Language"]
     # Ask ai… is not there on the servers of the tests: they answer with the stand-in (D1615), in the preview or not
     assert lines(world.ann, "Help") == ["How Do I…?", "Documentation", "About"]
 
