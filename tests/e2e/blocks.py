@@ -105,8 +105,9 @@ BLOCKS: tuple[Block, ...] = (
             "specs/test_layouts.py",
             "specs/test_templates.py",
             "specs/test_menus_that_fit.py",
+            "specs/test_slide_order.py",
         ),
-        5,
+        6,
     ),
     Block(
         "text-tools",

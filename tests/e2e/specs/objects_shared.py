@@ -837,6 +837,6 @@ def _describe(world, scene):
 def _read_aloud(world, scene, kinds, kind):
     whole = kind_named(kinds, kind).accessible(world.ann)
     # its name (not the Options… button beside it, UX-89; in a text how the words go round it may follow, BITV 1.3.1),
-    # and its description as its description (UX-126)
+    # and its description as its description (UX-126); in a text where a selected object hangs follows (D1352)
     expect(whole).to_have_accessible_name(re.compile(rf"^{re.escape(scene.name)}(, .+)?$"))
-    expect(whole).to_have_accessible_description(scene.description)
+    expect(whole).to_have_accessible_description(re.compile(rf"^{re.escape(scene.description)}( Hangs from .+)?$"))
