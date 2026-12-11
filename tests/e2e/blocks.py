@@ -57,7 +57,13 @@ BLOCKS: tuple[Block, ...] = (
     Block(
         "tables-sheets",
         "high",
-        ("specs/test_tables.py", "specs/test_move_to_sheet.py", "specs/test_groups.py", "specs/test_stack_order.py"),
+        (
+            "specs/test_tables.py",
+            "specs/test_move_to_sheet.py",
+            "specs/test_groups.py",
+            "specs/test_stack_order.py",
+            "specs/test_arrange_bar.py",
+        ),
         7,
     ),
     Block(
