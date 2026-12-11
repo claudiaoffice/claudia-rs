@@ -266,11 +266,15 @@ def type_paragraphs(person: Person, texts: list[str]) -> None:
         if i or person.page.locator(PARAGRAPHS).first.inner_text().strip():
             page.keyboard.press("Enter")
         page.keyboard.type(words)
-    eventually(lambda: _at_least(len(person.paragraphs()), len(texts)))
+    # The last paragraph's words too, not only the count: a click that comes before they are all in moves the caret,
+    # and the rest of them land where it went (CI, 2026-12-11: "Two, described.described." and "Four, ").
+    eventually(lambda: _ends_with(person.paragraphs(), [t.strip() for t in texts]))
 
 
-def _at_least(count: int, wanted: int) -> None:
-    assert count >= wanted, f"{count} instead of at least {wanted}"
+def _ends_with(paragraphs: list[str], texts: list[str]) -> None:
+    last = paragraphs[-len(texts) :]
+    ok = len(last) == len(texts) and all(p.endswith(t) for p, t in zip(last, texts, strict=True))
+    assert ok, f"{paragraphs} do not end with {texts}"
 
 
 def caret_in(person: Person, index: int, where: str = "end") -> None:
