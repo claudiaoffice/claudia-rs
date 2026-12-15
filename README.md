@@ -6,4 +6,4 @@ An open-source, local-first office suite (composes, computes, creates), peer-to-
 - How we work: [CONTRIBUTING.md](CONTRIBUTING.md)
 - How code is written: [doc/coding-standards.md](doc/coding-standards.md)
 
-Licence: GNU GPL version 3 ([LICENSE](LICENSE)).
+Licence: GNU GPL version 3 or (at your option) any later version ([LICENSE](LICENSE)).

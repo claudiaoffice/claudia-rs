@@ -32,7 +32,6 @@ on purpose) at the root. So prose that names the boundary writes "below 3000", n
 
 ## Assumptions
 
-- The licence is GPL-3.0-only, the literal reading of the README's "GNU GPL version 3" (D3004).
 - The maxima of 60 lines, complexity 15 and 6 arguments are a first guess (D3002).
 - A summary left from an earlier run must never count: when the tests fail, the coverage floors fail unchecked.
 
