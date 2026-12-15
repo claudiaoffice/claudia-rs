@@ -4,6 +4,12 @@
   "description": "Protocol 4 between the core and its clients (doc/protocol/protocol-4.md).",
   "type": "object",
   "properties": {
+    "hello": {
+      "$ref": "#/definitions/Hello"
+    },
+    "welcome": {
+      "$ref": "#/definitions/Welcome"
+    },
     "methods": {
       "$ref": "#/definitions/Methods"
     },
@@ -12,6 +18,8 @@
     }
   },
   "required": [
+    "hello",
+    "welcome",
     "methods",
     "events"
   ],
@@ -412,6 +420,628 @@
       "required": [
         "span",
         "language"
+      ]
+    },
+    "Hello": {
+      "description": "The client's first frame; credentials change with the cryptography (M9).",
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "description": "The version the client speaks.",
+          "const": 4
+        },
+        "user": {
+          "description": "Who.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/User"
+            }
+          ]
+        },
+        "password": {
+          "description": "Their password.",
+          "type": "string"
+        },
+        "create": {
+          "description": "Make the document if there is none.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "locale": {
+          "description": "The language of the window's interface.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recovery_key": {
+          "description": "The recovery key, instead of a password.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "access": {
+          "description": "An access link's secret.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "user",
+        "password"
+      ]
+    },
+    "Welcome": {
+      "description": "The core's answer to a hello it accepts.",
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "description": "The version spoken on this connection.",
+          "const": 4
+        },
+        "supported": {
+          "description": "Every version the core speaks (D3006).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "user": {
+          "description": "Who.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/User"
+            }
+          ]
+        },
+        "role": {
+          "description": "What they may do.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Role"
+            }
+          ]
+        },
+        "doc": {
+          "description": "The document.",
+          "type": "string"
+        },
+        "app": {
+          "description": "Its app.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/App"
+            }
+          ]
+        },
+        "branch": {
+          "description": "The line this window works on.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/BranchId"
+            }
+          ]
+        },
+        "version": {
+          "description": "The state it has reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "id": {
+          "description": "This window's connection.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ConnectionId"
+            }
+          ]
+        },
+        "color": {
+          "description": "Its colour.",
+          "type": "string"
+        },
+        "locale": {
+          "description": "The language the core speaks to it.",
+          "type": "string"
+        },
+        "people": {
+          "description": "The other windows.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Person"
+          }
+        },
+        "presence": {
+          "description": "Where they are.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Presence"
+          }
+        },
+        "checkpoints": {
+          "description": "The saved states.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Checkpoint"
+          }
+        },
+        "limits": {
+          "description": "What the core holds back.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Limits"
+            }
+          ]
+        },
+        "created": {
+          "description": "Whether this hello made the document: show the recovery key.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "supported",
+        "user",
+        "role",
+        "doc",
+        "app",
+        "branch",
+        "version",
+        "id",
+        "color",
+        "locale",
+        "people",
+        "presence",
+        "checkpoints",
+        "limits",
+        "created"
+      ]
+    },
+    "Role": {
+      "description": "What a person may do with a document.",
+      "oneOf": [
+        {
+          "description": "Everything, people and keys included.",
+          "type": "string",
+          "const": "owner"
+        },
+        {
+          "description": "Change the document.",
+          "type": "string",
+          "const": "editor"
+        },
+        {
+          "description": "Read it.",
+          "type": "string",
+          "const": "viewer"
+        }
+      ]
+    },
+    "App": {
+      "description": "The apps of claudia.",
+      "oneOf": [
+        {
+          "description": "Text.",
+          "type": "string",
+          "const": "composes"
+        },
+        {
+          "description": "Sheets.",
+          "type": "string",
+          "const": "computes"
+        },
+        {
+          "description": "Slides.",
+          "type": "string",
+          "const": "creates"
+        }
+      ]
+    },
+    "BranchId": {
+      "description": "A line of the history: the main one, an offline branch, a restore, a removal.",
+      "type": "string"
+    },
+    "Version": {
+      "description": "The state a replica has reached, a version vector (D3010).",
+      "type": "string"
+    },
+    "ConnectionId": {
+      "description": "One window's connection to the core, for presence and joined and left.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "Person": {
+      "description": "A window connected to the document.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its connection.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ConnectionId"
+            }
+          ]
+        },
+        "user": {
+          "description": "Who it is.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/User"
+            }
+          ]
+        },
+        "color": {
+          "description": "The colour the others see it in.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "user",
+        "color"
+      ]
+    },
+    "Presence": {
+      "description": "Where a person is: what presence shows, and whether it is locked.",
+      "type": "object",
+      "properties": {
+        "user": {
+          "description": "Who.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/User"
+            }
+          ]
+        },
+        "regions": {
+          "description": "The parts of the document it looks at or holds.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Region"
+          }
+        },
+        "locked": {
+          "description": "Whether it holds them.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "user",
+        "regions",
+        "locked"
+      ]
+    },
+    "Region": {
+      "description": "A part of a document, as presence shows it and a lock holds it (P2P design, decision 23).",
+      "oneOf": [
+        {
+          "description": "Characters; a lock widens them to n words on each side (D11).",
+          "type": "object",
+          "properties": {
+            "text": {
+              "$ref": "#/definitions/Span"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Whole paragraphs, before a move.",
+          "type": "object",
+          "properties": {
+            "block": {
+              "$ref": "#/definitions/Block"
+            }
+          },
+          "required": [
+            "block"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Objects.",
+          "type": "object",
+          "properties": {
+            "objects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ObjectId"
+              }
+            }
+          },
+          "required": [
+            "objects"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A block of cells.",
+          "type": "object",
+          "properties": {
+            "cells": {
+              "$ref": "#/definitions/Cells"
+            }
+          },
+          "required": [
+            "cells"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A table, or rows or columns of it.",
+          "type": "object",
+          "properties": {
+            "table": {
+              "$ref": "#/definitions/TablePart"
+            }
+          },
+          "required": [
+            "table"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A slide, before its removal.",
+          "type": "object",
+          "properties": {
+            "slide": {
+              "$ref": "#/definitions/SlideId"
+            }
+          },
+          "required": [
+            "slide"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A sheet, before its removal.",
+          "type": "object",
+          "properties": {
+            "sheet": {
+              "$ref": "#/definitions/SheetId"
+            }
+          },
+          "required": [
+            "sheet"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A style, while its dialog or CSS editor is open.",
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/definitions/StyleId"
+            }
+          },
+          "required": [
+            "style"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Block": {
+      "description": "Whole paragraphs, from one to another.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The first paragraph.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        },
+        "to": {
+          "description": "The last paragraph.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "ObjectId": {
+      "description": "An object on a page, a slide or a sheet.",
+      "type": "string"
+    },
+    "Cells": {
+      "description": "A block of cells: the rows and the columns from one to another, both inclusive.",
+      "type": "object",
+      "properties": {
+        "sheet": {
+          "description": "The sheet.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/SheetId"
+            }
+          ]
+        },
+        "rows": {
+          "description": "The first and the last row.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": [
+            {
+              "$ref": "#/definitions/RowId"
+            },
+            {
+              "$ref": "#/definitions/RowId"
+            }
+          ]
+        },
+        "columns": {
+          "description": "The first and the last column.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": [
+            {
+              "$ref": "#/definitions/ColumnId"
+            },
+            {
+              "$ref": "#/definitions/ColumnId"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sheet",
+        "rows",
+        "columns"
+      ]
+    },
+    "SheetId": {
+      "description": "A sheet of computes.",
+      "type": "string"
+    },
+    "RowId": {
+      "description": "A row of a sheet or of a table.",
+      "type": "string"
+    },
+    "ColumnId": {
+      "description": "A column of a sheet or of a table.",
+      "type": "string"
+    },
+    "TablePart": {
+      "description": "Rows or columns of a table, or all of it.",
+      "type": "object",
+      "properties": {
+        "table": {
+          "description": "The table.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TableId"
+            }
+          ]
+        },
+        "rows": {
+          "description": "Its rows; none: every row.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/RowId"
+          }
+        },
+        "columns": {
+          "description": "Its columns; none: every column.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/ColumnId"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "table"
+      ]
+    },
+    "TableId": {
+      "description": "A table.",
+      "type": "string"
+    },
+    "SlideId": {
+      "description": "A slide of creates.",
+      "type": "string"
+    },
+    "Checkpoint": {
+      "description": "A saved state of the document; the number people see is derived from the order.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its id: two replicas can save one at the same time.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/CheckpointId"
+            }
+          ]
+        },
+        "label": {
+          "description": "What it is called.",
+          "type": "string"
+        },
+        "author": {
+          "description": "Who saved it; none: claudia did.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "marks": {
+          "description": "The state it marks.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "time": {
+          "description": "When, for people only: nothing is ordered by it.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "author",
+        "marks",
+        "time"
+      ]
+    },
+    "CheckpointId": {
+      "description": "A saved checkpoint; the number people see is derived from the order.",
+      "type": "string"
+    },
+    "Limits": {
+      "description": "What the core holds back from a client.",
+      "type": "object",
+      "properties": {
+        "max_text": {
+          "description": "The most characters one request may put in.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "max_text"
       ]
     },
     "Methods": {

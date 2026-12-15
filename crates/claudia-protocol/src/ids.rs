@@ -38,6 +38,8 @@ string_ids! {
     Version;
     /// A name in the document's list of people.
     User;
+    /// A proposal of a change, or a remark.
+    ProposalId;
 }
 
 /// One window's connection to the core, for presence and joined and left.

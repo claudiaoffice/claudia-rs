@@ -2,6 +2,79 @@
 // from the Rust types of claudia-protocol (D3014, D3015). Do not edit: CI fails when it is not what the schema says.
 
 /**
+ * A name in the document's list of people.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "User".
+ */
+export type User = string
+/**
+ * What a person may do with a document.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Role".
+ */
+export type Role = 'owner' | 'editor' | 'viewer'
+/**
+ * The apps of claudia.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "App".
+ */
+export type App = 'composes' | 'computes' | 'creates'
+/**
+ * A line of the history: the main one, an offline branch, a restore, a removal.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "BranchId".
+ */
+export type BranchId = string
+/**
+ * The state a replica has reached, a version vector (D3010).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Version".
+ */
+export type Version = string
+/**
+ * One window's connection to the core, for presence and joined and left.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ConnectionId".
+ */
+export type ConnectionId = number
+/**
+ * A part of a document, as presence shows it and a lock holds it (P2P design, decision 23).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Region".
+ */
+export type Region =
+  | {
+      text: Span
+    }
+  | {
+      block: Block
+    }
+  | {
+      objects: ObjectId[]
+    }
+  | {
+      cells: Cells
+    }
+  | {
+      table: TablePart
+    }
+  | {
+      slide: SlideId
+    }
+  | {
+      sheet: SheetId
+    }
+  | {
+      style: StyleId
+    }
+/**
  * A character's id: the id of its run and its counter within the run (D3013). The first character of a run is
  * `[run, start]`, the next `[run, start + 1]`. On the wire it is a pair, `["r7", 3]`.
  *
@@ -12,6 +85,69 @@
  * via the `definition` "CharId".
  */
 export type CharId = [string, number]
+/**
+ * A paragraph's id: the id of the marker that begins it, a character too (P2P design, decision 9).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ParagraphId".
+ */
+export type ParagraphId = CharId
+/**
+ * An object on a page, a slide or a sheet.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ObjectId".
+ */
+export type ObjectId = string
+/**
+ * A sheet of computes.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SheetId".
+ */
+export type SheetId = string
+/**
+ * A row of a sheet or of a table.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "RowId".
+ */
+export type RowId = string
+/**
+ * A column of a sheet or of a table.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ColumnId".
+ */
+export type ColumnId = string
+/**
+ * A table.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TableId".
+ */
+export type TableId = string
+/**
+ * A slide of creates.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SlideId".
+ */
+export type SlideId = string
+/**
+ * A style of the style book.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StyleId".
+ */
+export type StyleId = string
+/**
+ * A saved checkpoint; the number people see is derived from the order.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CheckpointId".
+ */
+export type CheckpointId = string
 /**
  * A change of the text, by anyone.
  *
@@ -93,34 +229,281 @@ export type TextEvent =
        */
       marks: LanguageMark[]
     }
-/**
- * A name in the document's list of people.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "User".
- */
-export type User = string
-/**
- * A paragraph's id: the id of the marker that begins it, a character too (P2P design, decision 9).
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "ParagraphId".
- */
-export type ParagraphId = CharId
-/**
- * A style of the style book.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "StyleId".
- */
-export type StyleId = string
 
 /**
  * Protocol 4 between the core and its clients (doc/protocol/protocol-4.md).
  */
 export interface Protocol {
+  hello: Hello
+  welcome: Welcome
   methods: Methods
   events: Events
+}
+/**
+ * The client's first frame; credentials change with the cryptography (M9).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Hello".
+ */
+export interface Hello {
+  /**
+   * The version the client speaks.
+   */
+  protocol: 4
+  /**
+   * Who.
+   */
+  user: User
+  /**
+   * Their password.
+   */
+  password: string
+  /**
+   * Make the document if there is none.
+   */
+  create?: boolean | null
+  /**
+   * The language of the window's interface.
+   */
+  locale?: string | null
+  /**
+   * The recovery key, instead of a password.
+   */
+  recovery_key?: string | null
+  /**
+   * An access link's secret.
+   */
+  access?: string | null
+}
+/**
+ * The core's answer to a hello it accepts.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Welcome".
+ */
+export interface Welcome {
+  /**
+   * The version spoken on this connection.
+   */
+  protocol: 4
+  /**
+   * Every version the core speaks (D3006).
+   */
+  supported: number[]
+  /**
+   * Who.
+   */
+  user: User
+  /**
+   * What they may do.
+   */
+  role: Role
+  /**
+   * The document.
+   */
+  doc: string
+  /**
+   * Its app.
+   */
+  app: App
+  /**
+   * The line this window works on.
+   */
+  branch: BranchId
+  /**
+   * The state it has reached.
+   */
+  version: Version
+  /**
+   * This window's connection.
+   */
+  id: ConnectionId
+  /**
+   * Its colour.
+   */
+  color: string
+  /**
+   * The language the core speaks to it.
+   */
+  locale: string
+  /**
+   * The other windows.
+   */
+  people: Person[]
+  /**
+   * Where they are.
+   */
+  presence: Presence[]
+  /**
+   * The saved states.
+   */
+  checkpoints: Checkpoint[]
+  /**
+   * What the core holds back.
+   */
+  limits: Limits
+  /**
+   * Whether this hello made the document: show the recovery key.
+   */
+  created: boolean
+}
+/**
+ * A window connected to the document.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Person".
+ */
+export interface Person {
+  /**
+   * Its connection.
+   */
+  id: ConnectionId
+  /**
+   * Who it is.
+   */
+  user: User
+  /**
+   * The colour the others see it in.
+   */
+  color: string
+}
+/**
+ * Where a person is: what presence shows, and whether it is locked.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Presence".
+ */
+export interface Presence {
+  /**
+   * Who.
+   */
+  user: User
+  /**
+   * The parts of the document it looks at or holds.
+   */
+  regions: Region[]
+  /**
+   * Whether it holds them.
+   */
+  locked: boolean
+}
+/**
+ * The characters from one to another, both ends inclusive (D3008).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Span".
+ */
+export interface Span {
+  /**
+   * The first character.
+   */
+  from: CharId
+  /**
+   * The last character.
+   */
+  to: CharId
+}
+/**
+ * Whole paragraphs, from one to another.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Block".
+ */
+export interface Block {
+  /**
+   * The first paragraph.
+   */
+  from: ParagraphId
+  /**
+   * The last paragraph.
+   */
+  to: ParagraphId
+}
+/**
+ * A block of cells: the rows and the columns from one to another, both inclusive.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Cells".
+ */
+export interface Cells {
+  /**
+   * The sheet.
+   */
+  sheet: SheetId
+  /**
+   * The first and the last row.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  rows: [RowId, RowId]
+  /**
+   * The first and the last column.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  columns: [ColumnId, ColumnId]
+}
+/**
+ * Rows or columns of a table, or all of it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TablePart".
+ */
+export interface TablePart {
+  /**
+   * The table.
+   */
+  table: TableId
+  /**
+   * Its rows; none: every row.
+   */
+  rows?: RowId[] | null
+  /**
+   * Its columns; none: every column.
+   */
+  columns?: ColumnId[] | null
+}
+/**
+ * A saved state of the document; the number people see is derived from the order.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Checkpoint".
+ */
+export interface Checkpoint {
+  /**
+   * Its id: two replicas can save one at the same time.
+   */
+  id: CheckpointId
+  /**
+   * What it is called.
+   */
+  label: string
+  /**
+   * Who saved it; none: claudia did.
+   */
+  author: User | null
+  /**
+   * The state it marks.
+   */
+  marks: Version
+  /**
+   * When, for people only: nothing is ordered by it.
+   */
+  time: string
+}
+/**
+ * What the core holds back from a client.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Limits".
+ */
+export interface Limits {
+  /**
+   * The most characters one request may put in.
+   */
+  max_text: number
 }
 /**
  * Every method: its parameters, its answer and its effect.
@@ -198,22 +581,6 @@ export interface TextRun {
    * Its language, where it differs from the paragraph's.
    */
   language?: string | null
-}
-/**
- * The characters from one to another, both ends inclusive (D3008).
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "Span".
- */
-export interface Span {
-  /**
-   * The first character.
-   */
-  from: CharId
-  /**
-   * The last character.
-   */
-  to: CharId
 }
 /**
  * Words with a language of their own (P2P design, decision 17).
