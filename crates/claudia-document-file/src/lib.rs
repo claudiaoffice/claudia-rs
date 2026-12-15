@@ -33,7 +33,7 @@ pub struct PlainFileStore {
 
 impl PlainFileStore {
     /// The store in `folder`, made empty if it does not exist. Reads every step file once, to check that it is whole
-    /// and to learn its id; leaves temporary files of a crash out, and deletes them.
+    /// and to learn its id; leaves temporary files of a crash out, and deletes them once every step file was read.
     ///
     /// # Errors
     ///
@@ -41,31 +41,34 @@ impl PlainFileStore {
     /// this store, or a number is missing among the steps.
     pub fn open(folder: impl Into<PathBuf>) -> Result<Self, Error> {
         let folder = folder.into();
-        for part in [STEPS, BLOBS] {
-            let path = folder.join(part);
-            std::fs::create_dir_all(&path).map_err(|source| Error::Io { path, source })?;
-        }
+        durable::make_folders(&folder, &[STEPS, BLOBS])?;
         let mut store = Self {
             folder,
             order: Vec::new(),
             numbers: BTreeMap::new(),
         };
-        for number in store.step_numbers()? {
+        let (numbers, temporaries) = store.step_files()?;
+        for number in numbers {
             let id = store.read_step(number)?.id;
             store.numbers.insert(id, number);
             store.order.push(id);
         }
+        // Only now: a store this version refuses, such as one of a newer format, is left as it is.
+        for path in temporaries {
+            std::fs::remove_file(&path).map_err(io_error(&path))?;
+        }
         Ok(store)
     }
 
-    /// The numbers of the step files, checked to run from 1 without a gap. Temporary files are deleted.
-    fn step_numbers(&self) -> Result<Vec<usize>, Error> {
+    /// The numbers of the step files, checked to run from 1 without a gap, and the temporary files a crash left.
+    fn step_files(&self) -> Result<(Vec<usize>, Vec<PathBuf>), Error> {
         let folder = self.folder.join(STEPS);
         let mut numbers = Vec::new();
+        let mut temporaries = Vec::new();
         for entry in std::fs::read_dir(&folder).map_err(io_error(&folder))? {
             let path = entry.map_err(io_error(&folder))?.path();
             if path.extension().is_some_and(|ending| ending == durable::TEMPORARY) {
-                std::fs::remove_file(&path).map_err(io_error(&path))?;
+                temporaries.push(path);
                 continue;
             }
             let number = path
@@ -85,7 +88,7 @@ impl PlainFileStore {
                 reason: "a step is missing among the numbered steps",
             });
         }
-        Ok(numbers)
+        Ok((numbers, temporaries))
     }
 
     fn step_path(&self, number: usize) -> PathBuf {
@@ -164,7 +167,10 @@ impl Store for PlainFileStore {
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Error> {
         let path = self.blob_path(&address);
         if path.exists() {
-            return Ok(());
+            // It may be one that an earlier put renamed into place but failed to flush the folder of: flush it now, so
+            // that success always means durable.
+            let folder = self.folder.join(BLOBS);
+            return durable::sync_folder(&folder).map_err(io_error(&folder));
         }
         durable::write(&path, &frame::frame(Kind::Blob, bytes))
     }
@@ -201,8 +207,8 @@ pub enum Error {
         /// What the system said.
         source: std::io::Error,
     },
-    /// The file is shorter or longer than it says: cut short by something other than this store, which never leaves
-    /// a file half written.
+    /// The file is shorter or longer than it says: cut short, or added to, by something other than this store, which
+    /// never leaves a file half written.
     Torn {
         /// The file.
         path: PathBuf,
@@ -227,7 +233,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Io { path, source } => write!(formatter, "{}: {source}", path.display()),
-            Self::Torn { path } => write!(formatter, "{}: the file is cut short", path.display()),
+            Self::Torn { path } => write!(formatter, "{}: the file is not as long as it says", path.display()),
             Self::NewerFormat { path, found } => write!(
                 formatter,
                 "{}: the file is in format {found}, newer than format {FILE_FORMAT} that this version reads",

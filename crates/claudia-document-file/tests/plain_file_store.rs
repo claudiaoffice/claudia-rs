@@ -194,7 +194,10 @@ fn a_file_cut_short_is_found() {
         let path = change_second_step(&folder, |bytes| bytes.truncate(length));
         let error = open_error(&folder);
         assert!(matches!(&error, Error::Torn { path: torn } if *torn == path), "{error}");
-        assert!(error.to_string().contains("cut short"));
+        assert!(
+            error.to_string().ends_with("the file is not as long as it says"),
+            "{error}"
+        );
     }
 }
 
@@ -210,6 +213,32 @@ fn a_file_of_a_newer_format_is_refused_and_left_as_it_is() {
     assert!(error.to_string().contains("newer than format 1"));
     assert!(std::error::Error::source(&error).is_none());
     assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn a_store_of_a_newer_format_keeps_its_temporary_files() {
+    let folder = Folder::new("newer-temporary");
+    two_steps(&folder);
+    change_second_step(&folder, |bytes| {
+        bytes[4..6].copy_from_slice(&(FILE_FORMAT + 1).to_le_bytes());
+    });
+    let temporary = folder.step_file(3).with_extension("tmp");
+    std::fs::write(&temporary, b"a newer step").unwrap();
+    assert!(matches!(open_error(&folder), Error::NewerFormat { .. }));
+    assert!(temporary.exists());
+}
+
+#[test]
+fn a_file_longer_than_it_says_is_found() {
+    let folder = Folder::new("longer");
+    two_steps(&folder);
+    let path = change_second_step(&folder, |bytes| bytes.push(0));
+    let error = open_error(&folder);
+    assert!(matches!(&error, Error::Torn { path: torn } if *torn == path), "{error}");
+    assert!(
+        error.to_string().ends_with("the file is not as long as it says"),
+        "{error}"
+    );
 }
 
 fn corrupt_reason(folder: &Folder) -> &'static str {
