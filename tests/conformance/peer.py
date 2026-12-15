@@ -36,7 +36,8 @@ class Server:
 
 class Peer:
     """One WebSocket connection to a document that has said hello. Events that arrive while it waits for an answer
-    are kept, in order, in ``pushed``."""
+    are kept, in order, in ``pushed``. ``more`` goes into the hello as it is (``upload``, ``recovery_key``, …). Used as
+    a block (``with Peer(...) as peer:``) it closes at the block's end."""
 
     def __init__(
         self,
@@ -49,6 +50,7 @@ class Peer:
         create: bool = False,
         locale: str | None = None,
         headers: dict[str, str] | None = None,
+        **more: Any,
     ) -> None:
         self._open = ExitStack()
         self.socket = self._open.enter_context(
@@ -63,6 +65,7 @@ class Peer:
         params: dict[str, Any] = {"protocol": server.protocol, "user": user, "password": password, "create": create}
         if locale is not None:
             params["locale"] = locale
+        params.update(more)
         try:
             self.hello = self.request("hello", params)
         except BaseException:
@@ -74,6 +77,13 @@ class Peer:
         self._next += 1
         self.socket.send(json.dumps({"id": self._next, "method": method, "params": params}))
         return self.wait_for(self._next)
+
+    def ok(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        """The result of a request that must succeed."""
+        answer = self.request(method, params)
+        if not answer.get("ok"):
+            raise AssertionError(f"{method} {params} was refused: {answer}")
+        return answer["result"]
 
     def wait_for(self, request_id: int) -> dict[str, Any]:
         """The answer to the request ``request_id``, keeping the frames before it in ``pushed``."""
@@ -90,6 +100,12 @@ class Peer:
 
     def close(self) -> None:
         self._open.close()
+
+    def __enter__(self) -> Peer:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
 
 def refused(server: Server, **hello: Any) -> tuple[int, str | None]:

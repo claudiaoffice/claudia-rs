@@ -28,6 +28,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "must_not_break(story): the test of a story's key risk (coding standards §2), as the source marked it",
+    )
+
+
 @pytest.fixture(scope="session")
 def _target(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     """The server named on the command line, one for the whole run."""

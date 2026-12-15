@@ -32,6 +32,7 @@ class Stub:
 
     def __init__(self) -> None:
         self.forwarded_for: dict[str, list[str | None]] = {"socket": [], "http": []}
+        self.hellos: list[dict[str, Any]] = []
         self._server: Server = serve(self._session, "127.0.0.1", 0, process_request=self._health)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._lock = threading.Lock()
@@ -78,6 +79,7 @@ class Stub:
         self, connection: ServerConnection, key: tuple[str, str], hello: dict[str, Any]
     ) -> dict[str, Any] | None:
         params = hello.get("params") or {}
+        self.hellos.append(params)
         if hello.get("method") != "hello" or params.get("protocol") != PROTOCOL:
             _refuse(connection, hello, "protocol", CLOSE_BAD_HELLO)
             return None

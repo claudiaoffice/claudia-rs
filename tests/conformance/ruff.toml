@@ -1,6 +1,8 @@
 # Ruff for the conformance harness (coding standards §1). The version is pinned in .github/workflows/gate.yml.
 line-length = 120
 target-version = "py314"
+# The harness and the suite's own modules are first-party, so their imports sort apart from the libraries'.
+src = [".", "suite"]
 
 [lint]
 select = ["E", "F", "W", "I", "UP", "B", "N"]

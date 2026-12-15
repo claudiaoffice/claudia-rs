@@ -188,3 +188,37 @@ def test_refused_logins_of_one_test_do_not_hold_up_the_next(pytester, run_suite)
     pytester.makepyfile(test_refusals=REFUSALS)
     result = run_suite("--python-server")
     result.assert_outcomes(passed=2)
+
+
+def test_a_peer_says_more_in_hello_when_asked(stub, four):
+    Peer(four, doc="plan", user=ANN, password=STUB_PASSWORD, create=True, upload="t-1", description="x").close()
+    assert stub.hellos[-1]["upload"] == "t-1" and stub.hellos[-1]["description"] == "x"
+
+
+def test_a_peer_used_as_a_block_closes_at_its_end(four):
+    with Peer(four, doc="plan", user=ANN, password=STUB_PASSWORD, create=True) as ann:
+        with Peer(four, doc="plan", user=BEN, password=STUB_PASSWORD):
+            pass
+        heard = [ann.receive()["event"], ann.receive()["event"]]
+    assert heard == ["joined", "left"]
+
+
+def test_ok_gives_the_result_of_a_request_that_must_succeed(four):
+    with Peer(four, doc="plan", user=ANN, password=STUB_PASSWORD, create=True) as peer:
+        assert set(peer.ok("ping")) == {"version", "branch"}
+        with pytest.raises(AssertionError, match="unknown_method"):
+            peer.ok("nothing_of_the_sort")
+
+
+def test_the_mark_of_a_tests_key_risk_is_known(pytester, run_suite, stub):
+    pytester.makepyfile(
+        test_marked="""
+        import pytest
+
+        @pytest.mark.must_not_break("E3.17")
+        def test_marked(server):
+            pass
+        """
+    )
+    result = run_suite("--server-url", stub.url, "-W", "error::pytest.PytestUnknownMarkWarning")
+    result.assert_outcomes(passed=1)
