@@ -2,7 +2,7 @@
 //! `npm-audit` audits the npm folders; `protocol` writes the schema of protocol 4 from its Rust types.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use xtask::gate::{self, Step};
@@ -12,7 +12,7 @@ const USAGE: &str = "usage: cargo xtask gate | cargo xtask decisions | cargo xta
 
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("protocol") {
-        return write_protocol_schema();
+        return write_protocol_schema(&repository_root());
     }
     let Some(steps) = steps_for(std::env::args().nth(1).as_deref()) else {
         return finish(&format!("{USAGE}\n"), false);
@@ -31,8 +31,8 @@ fn steps_for(task: Option<&str>) -> Option<Vec<Step>> {
     }
 }
 
-fn write_protocol_schema() -> ExitCode {
-    match xtask::protocol::write_schema(&repository_root()) {
+fn write_protocol_schema(root: &Path) -> ExitCode {
+    match xtask::protocol::write_schema(root) {
         Ok(path) => finish(&format!("wrote {}\n", path.display()), true),
         Err(error) => finish(&format!("could not write the schema: {error}\n"), false),
     }
@@ -64,6 +64,19 @@ mod tests {
     #[test]
     fn finds_the_repository_root() {
         assert!(repository_root().join("doc/decisions/ranges.md").is_file());
+    }
+
+    #[test]
+    fn writes_the_protocol_schema_and_fails_when_it_cannot() {
+        let root = xtask::protocol::TempRoot::new("main");
+        assert_eq!(
+            write_protocol_schema(root.path()),
+            ExitCode::FAILURE,
+            "doc/protocol/ is missing"
+        );
+        std::fs::create_dir_all(root.path().join("doc/protocol")).unwrap();
+        assert_eq!(write_protocol_schema(root.path()), ExitCode::SUCCESS);
+        assert!(root.path().join(claudia_protocol::SCHEMA_PATH).is_file());
     }
 
     #[test]
