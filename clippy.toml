@@ -1,0 +1,10 @@
+# Project maxima for size and complexity (coding standards §5). They may only go down.
+too-many-lines-threshold = 60
+cognitive-complexity-threshold = 15
+too-many-arguments-threshold = 6
+
+# Tests may unwrap, expect and panic: a failing test is the intended outcome.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true

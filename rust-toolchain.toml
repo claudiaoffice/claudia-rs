@@ -1,0 +1,5 @@
+# The toolchain every developer machine and CI use. Upgrading it is a patch of its own (coding standards §1).
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
