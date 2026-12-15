@@ -123,15 +123,15 @@ _avoid_: tag, label, category
 ### People
 
 **User**
-Anyone with a name in a document's list of people: a person or ai.
-_avoid_: account, member, participant
+One identity in one document's list of people: a name, the password that goes with it, and the keys that password unlocks. A user is a person or the ai; one person may be several users, even in one document.
+_avoid_: account, member, participant, identity
 
 **Person**
-A human user.
+A human behind one or more users. claudia cannot tell whether two users are the same person.
 _avoid_: account, member
 
 **ai**
-The one non-human user of a document; it acts within the rights of the person who asked it.
+The one non-human user of a document; it acts within the rights of the user who asked it.
 _avoid_: assistant, bot, agent, AI user
 
 **Role**
@@ -147,7 +147,7 @@ To end one's own place in a document, with one's own password: one's key slot an
 _avoid_: quit, unsubscribe
 
 **Remove**
-An owner taking an editor or a viewer out of a document: her key slot and private notes are deleted, and the parts she could read get new keys, so that she cannot read what is written from then on. She keeps what she has seen and any copies she holds. Lowering someone to viewer gives the history and the chat new keys in the same way.
+An owner taking an editor or a viewer out of a document: her key slot and private notes are deleted, and the parts she could read get new keys, so that she cannot read what is written from then on. She keeps what she has seen, and her replica as it was when she was removed. Lowering someone to viewer gives the history and the chat new keys in the same way.
 _avoid_: kick, revoke, ban
 
 **Presence**
@@ -155,8 +155,12 @@ Where each user is in a document right now, shown to the others; it is never sto
 _avoid_: cursor, awareness
 
 **Lock**
-A part of a document a user holds for a while, so that nobody else changes it there; it is never stored.
+A part of a document a user holds for a while, so that nobody else changes it there; every device keeps to it. While she holds it, the others see a preview of what she types, and the history keeps only the result when she lets go. It ends when she lets go or has done nothing there for a while; if her device is gone for good, an owner ends it. A lock is not part of the history.
 _avoid_: hold, reservation
+
+**Pending step**
+A step that changed a part someone held, made before its author knew of the lock. Nobody else sees it until the lock ends; it then counts as made after the lock, and both users are told it was pending.
+_avoid_: waiting step, held step, queued step, blocked step
 
 **Author**
 The user who made a step; a step made by accepting a proposal has the accepting person as its author.
@@ -177,7 +181,7 @@ One user's way into a document: opened by her name and password, it holds the ke
 _avoid_: account, login
 
 **Password**
-What one person chose for one document; with her name, it unlocks that document. Nobody else, the server included, can show it.
+What one person chose for one document; with her name, it unlocks that document. Nobody else, no device or server, can show it.
 _avoid_: account password, credentials
 
 **Unlock**
@@ -193,7 +197,7 @@ What can be read of a sealed document without unlocking it: its title, descripti
 _avoid_: manifest, metadata, details
 
 **Download**
-A sealed copy of a document for one person to keep: an owner gets the whole document, anyone else only her own key slot and the parts her keys open.
+A sealed copy of a document for one user to keep: an owner gets the whole document, anyone else only her own key slot and the parts her keys open.
 _avoid_: save as, export
 
 **Export**
@@ -244,16 +248,20 @@ All the steps of a document, on all its branches; also called the document histo
 _avoid_: log, command log, timeline, versions
 
 **Step**
-One command as it happened in a document: which command, which author, when, and on which branch. An undo or a redo is a step too.
+One command as it happened in a document: which command, which author, on which device and on which branch. Steps are ordered by which steps each came after; the time on a step is for people to read, not for ordering. An undo or a redo is a step too.
 _avoid_: entry, record, change, revision
 
 **Branch**
-One path through a document's history. Main is the main branch; a restore starts a new branch, and the branch left behind stays and can be switched back to.
+One path through a document's history. Main is the main branch. A restore starts a new branch; so does work done on a device cut off from the others, if they went on as well meanwhile, and a removal that crossed someone else's work. A branch left behind stays and can be switched back to or merged.
 _avoid_: line, fork, version
 
 **Restore**
-Going back to the document as it was after a step, usually a checkpoint, for everybody at once; the document continues on a new branch and nothing is lost.
+Going back to the document as it was after a step, usually a checkpoint: a new branch starts there, each person switches to it when she chooses, and nothing is lost.
 _avoid_: revert, roll back, undo
+
+**Merge**
+Taking the steps of one branch into another, which a person does on purpose; it is an edit like any other.
+_avoid_: sync, join, combine
 
 **Redaction**
 The permanent removal, by an owner, of what past steps or chat messages contained, leaving behind that they happened.
@@ -370,15 +378,15 @@ The state of a font the document asks for when the very font file it was written
 _avoid_: installed, available
 
 **Kept font**
-A font file stored inside the document, so that it is shown the same on any server. A font that may only stay on one server is never kept.
+A font file stored inside the document, so that it is shown the same on any device. A font that may only stay on one device is never kept.
 _avoid_: embedded font (that is what an office file does when it is written), bundled font
 
 **Font collection**
-A group of font files added to a server together, with one licence record that says who may receive them.
+A group of font files added to a device together, by anyone using a desktop client or by a server's administrator, with one licence record that says who may receive them.
 _avoid_: font set, font package, font library
 
 **Font source**
-A place on the internet where Claudia knows an open font can be got, always in the same version, checked when it arrives. A person *gets* a font from a font source for the server, with one click, when a document asks for it.
+A place on the internet where Claudia knows an open font can be got, always in the same version, checked when it arrives. A person *gets* a font from a font source for the device she works on, with one click, when a document asks for it.
 _avoid_: font provider, download site; and for the verb: download, fetch, install
 
 **Template**
@@ -568,11 +576,11 @@ How one person wants the ai to treat her requests in one document: act (it makes
 _avoid_: autopilot, review mode, permission, suggest
 
 **AI server**
-The program that runs a local model and answers questions to it over the network; a claudia server starts its own, and later one may serve several.
+The program that runs a local model and answers questions to it over the network; a device starts its own, and later one may serve several.
 _avoid_: AI host, model process
 
 **AI provider**
-What answers when someone asks the ai: the scripted stand-in, a model on the server's own machine, or Claude. The administrator chooses it in the server's settings.
+What answers when someone asks the ai: the scripted stand-in, a model on the device's own computer, or Claude. It is chosen in the device's settings: by the person in a desktop client, by the administrator on a server.
 _avoid_: engine, backend, connection, model
 
 **Owner's consent**
@@ -588,7 +596,7 @@ Changes to a document that are offered but not made, until a person accepts or r
 _avoid_: suggestion, tracked change
 
 **Provider key**
-The secret a server uses to reach a remote provider; once saved it is never shown again, only replaced or removed.
+The secret a device uses to reach a remote provider; once saved it is never shown again, only replaced or removed.
 _avoid_: API key, token, access secret
 
 **Remark**
@@ -596,7 +604,7 @@ A note the ai leaves at a place in a document that offers no change; a person di
 _avoid_: comment, annotation
 
 **Remote provider**
-An AI provider that sends a document's content out of the server; it answers only in a document whose owners have consented to it.
+An AI provider that sends a document's content out of the device; it answers only in a document whose owners have consented to it.
 _avoid_: cloud AI
 
 **Skill**

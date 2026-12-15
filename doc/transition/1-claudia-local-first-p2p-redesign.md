@@ -62,7 +62,7 @@ claudia can work without a central server: every participant keeps a full replic
 | 22 | Locks stay and forbid editing. | Preventing a clash is better than resolving one, and it is how people work in claudia. |
 | 23 | These parts can be held: n words on each side of a cursor; a selected object; cells; table rows and columns; a whole block of paragraphs before a move; a whole slide or sheet before its removal; a style while someone changes it (taken when its dialog or CSS editor opens, held like a selected object). Every command that changes a style takes the style’s lock, and giving something a style touches it. | Each covers a kind of work that would otherwise clash: words are what people see, a block lock makes a paragraph move safe, a removal lock keeps work from landing on something about to go, and a style lock keeps two people from editing one style at once. |
 | 24 | Two claims at once: the smaller (Lamport timestamp, device id) wins. | Every replica reaches the same winner without asking anyone. |
-| 25 | Every replica checks locks. The author’s program refuses edits to a part it knows is held. A step that touches a held part without the lock claim in its past is accepted but stays hidden until the release; it then counts as made after the release, and both people are told it waited. Claims and releases are signed and causally ordered, but stay out of the document’s content history. | Live sessions get no branches for near-collisions, and all replicas stay in agreement (see “How locks work between peers”). |
+| 25 | Every replica checks locks. The author’s program refuses edits to a part it knows is held. A step that touches a held part without the lock claim in its past is accepted as a pending step and stays hidden until the release; it then counts as made after the release, and both people are told it was pending. Claims and releases are signed and causally ordered, but stay out of the document’s content history. | Live sessions get no branches for near-collisions, and all replicas stay in agreement (see “How locks work between peers”). |
 | 26 | Lock sessions: while a part is held, others see a preview of the holder’s typing, not its history; only text typed in the session can vanish; the release is ordinary id operations; history records the session’s result, not each keystroke. | Fewer and larger steps to send and keep; nobody else’s text is touched. |
 
 ### Redaction
@@ -78,8 +78,8 @@ Without a server, a lock claim travels to the others like a step, and may arrive
 Refusing such a step on receipt would split the replicas: one saw the lock first, another saw Ben’s step first, and they would never agree again. So every replica decides from the step itself, which all replicas see alike: was the lock claim in the step’s past (its parents) or not?
 
 1. Lock claims and releases travel as signed, causally ordered messages, but outside the content history.
-2. A step that touches a held part and did not know the lock is accepted but hidden on every replica until the release. Ben sees his words marked as waiting; Ana sees nothing until she lets go.
-3. On release the waiting step counts as made after the release: every replica orders it by the release’s Lamport timestamp first. Text merges by ids as usual; a property value is simply the later edit. Both people are told the step waited.
+2. A step that touches a held part and did not know the lock is accepted as a pending step, hidden on every replica until the release. Ben sees his words marked as pending; Ana sees nothing until she lets go.
+3. On release the pending step counts as made after the release: every replica orders it by the release’s Lamport timestamp first. Text merges by ids as usual; a property value is simply the later edit. Both people are told the step was pending.
 4. A lock whose device disappears is released by its own program after a timeout; if the device never comes back, an owner of the document signs a release.
 
 The price is hiding steps per region until a release, in every replica and every app. In return, branches are an offline matter (decision 13), apart from rare online clashes on something nobody holds, such as two people moving one slide at once.
@@ -262,8 +262,8 @@ Unchanged: D17 (locks are regions, never stored in the log), D533 (the document�
 
 ## Open work
 
-- **UX prototype:** how an offline branch is offered on reconnect (13); how “your step waited for Ana’s lock” is shown (25); how the person whose removal went to a branch is told (14).
-- **Spike:** waiting steps on text in peer-text (25); later a move for a stretch of text and Kleppmann’s move for trees (groups, style parents), which would let some moves merge instead of branching.
+- **UX prototype:** how an offline branch is offered on reconnect (13); how “your step was pending until Ana’s lock ended” is shown (25); how the person whose removal went to a branch is told (14).
+- **Spike:** pending steps on text in peer-text (25); later a move for a stretch of text and Kleppmann’s move for trees (groups, style parents), which would let some moves merge instead of branching.
 - **Limit to watch:** online clashes on something nobody holds (two people moving one slide at once) still make a branch (12).
 
 ## References

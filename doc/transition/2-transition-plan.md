@@ -90,6 +90,7 @@ Engines know nothing of storage, network, cryptography or the UI. Format crates 
 | Services        | `claudia-search`, `claudia-language`, `claudia-fonts`, `claudia-typeset`, `claudia-render`, `claudia-ai`                                | the same                                                                                                                    |
 | Formats         | `claudia-opc` and `claudia-odf` (packages), `claudia-docx`, `claudia-xlsx`, `claudia-pptx`, `claudia-odt`, `claudia-ods`, `claudia-odp` | `claudia-opc-io`, `claudia-odf-io`, `claudia-composes-io`, `claudia-computes-io`, `claudia-creates-io`, `claudia-office-io` |
 | Security        | `claudia-crypto`, `claudia-document-file`                                                                                               | `claudia-document-file`                                                                                                     |
+| Protocol        | `claudia-protocol` (D3014)                                                                                                              | pydantic wire shapes of `claudia-server`                                                                                    |
 | Server          | `claudia-server`                                                                                                                        | `claudia-server`                                                                                                            |
 | Transition only | `claudia-py` (PyO3 shims)                                                                                                               | —                                                                                                                           |
 
@@ -131,7 +132,7 @@ M6 and M7 can run side by side. The other milestones follow in order.
 - The target repo with its Cargo workspace: the root `Cargo.toml`, the crates in `crates/`, the spikes excluded. `web/` and `tests/e2e/` are imported from the source at commit 52af93e with their history (`git filter-repo`), at the same paths.
 - CI with `cargo fmt`, `clippy`, `cargo test` (or `nextest`), `cargo-mutants` incrementally on each patch’s diff, and `maturin` for the PyO3 shims; a job that checks out the source at commit 52af93e for the PyO3 loop.
 - **Protocol 4** written as a change list against `3-claudia-protocol-3.json`: ids for the 25 methods with positional parameters (and the 15 whose description suggests one, after checking), one shape for the 15 methods that differ per app, `base` gone, 9 methods dropped. Answers and events typed for every method.
-- One source for types: Rust types derive their JSON Schema (`schemars`), and the web’s `protocol.generated.ts` is generated from it. That replaces `generate_protocol.py`.
+- One source for types: Rust types derive their JSON Schema (`schemars`), and the web’s `protocol-4.generated.ts` is generated from it (D3014, D3015); protocol 3’s `protocol.generated.ts` stays beside it until M2. That replaces `generate_protocol.py`.
 - The conformance harness (the 56 WebSocket test files against a URL) and the golden-file corpus.
 - The end-to-end specs made black-box: several step files build documents with Python models (`test_templates.py` builds styles with `claudia_core`; office files come from `claudia_composes_io`). Those become fixture files or protocol calls.
 
@@ -146,7 +147,7 @@ Settled before M0:
 
 - Ids and steps (device id and counter), runs, Lamport order, version vectors, the causal buffer; the text sequence as runs in a B+ tree, from the spike; paragraphs as markers.
 - Registers per property, position keys for ordered lists, a parent per object and style, row and column ids.
-- Per-author undo with footprints, branches (offline work, restores, removals that crossed work), locks on every replica with waiting steps, lock sessions.
+- Per-author undo with footprints, branches (offline work, restores, removals that crossed work), locks on every replica with pending steps, lock sessions.
 - Storage behind a trait, unencrypted for development; multi-replica convergence tests.
 - PyO3 loop for the kernel parts that keep their behaviour: CSS validation and resolution, the style book and its inheritance, palette and contrast, numbering.
 
@@ -235,7 +236,7 @@ The web UI is well layered: components reach the server through the sessions, an
 | `replace_text`, `hold`, `look`, proposals, glosses, search hits and objects in text use offsets or start and end                                    | character-id anchors and ranges                                                                                                                                                                                                       |
 | computes addresses rows and columns by number and caches cells by `row * stride + col`                                                              | commands and anchors use row and column ids; the client keeps each sheet’s row and column order as runs (one run for an untouched sheet); viewport reads may still ask by number, but answers carry ids; `structure` events carry ids |
 | `move_slide` takes `at`, `structure` takes `at`, `set_field` takes an index                                                                         | after an id, a position key, a field id                                                                                                                                                                                               |
-| Revisions are `line:number`; replay compares numbers (`seq`)                                                                                        | an opaque version; replay follows log order; the `stale` error goes, `locked` and `conflict` stay; new: waiting steps and offline branches                                                                                            |
+| Revisions are `line:number`; replay compares numbers (`seq`)                                                                                        | an opaque version; replay follows log order; the `stale` error goes, `locked` and `conflict` stay; new: pending steps and offline branches                                                                                            |
 | Presence regions are converted between counts (`adoptRegions`)                                                                                      | ids need no conversion                                                                                                                                                                                                                |
 
 ## Python dependencies and their Rust replacements
