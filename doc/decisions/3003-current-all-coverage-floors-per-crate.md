@@ -1,7 +1,7 @@
 ---
 id: D3003
 title: "Line coverage is measured with cargo-llvm-cov; floors per crate in coverage.toml"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-15
 round: "E18.0 Cargo workspace and the gate"
@@ -19,4 +19,4 @@ lowering one needs a patch that says why.
 
 **Notes.** Line coverage rather than region or branch coverage: it is stable across compiler releases and easy to
 read in review. The gate cannot see history, so "may only go up" is checked in review, as coding standards §9 says.
-Proposal, not confirmed by the owner.
+Confirmed by the owner, 2026-12-15.

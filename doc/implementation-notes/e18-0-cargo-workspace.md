@@ -1,6 +1,6 @@
 # E18.0 · Cargo workspace and the gate
 
-The workspace and the one command that checks a patch: `cargo xtask gate`. Decisions D3000–D3004 (proposals).
+The workspace and the one command that checks a patch: `cargo xtask gate`. Decisions D3000–D3004, confirmed by the owner.
 
 ## What there is
 
@@ -36,8 +36,6 @@ on purpose) at the root. So prose that names the boundary writes "below 3000", n
 
 ## Assumptions
 
-- A cognitive complexity of 15 and 6 arguments are a first guess (D3002); the length limits, soft 60 and hard 100, are
-  the owner's.
 - A summary left from an earlier run must never count: when the tests fail, the coverage floors fail unchecked.
 
 ## Dependencies added
@@ -59,8 +57,7 @@ rustup (it installs the pinned toolchain), and `cargo install --locked cargo-llv
 ## Review and mutation check
 
 `/code-review` found eight points; six were fixed with a test each (the two that mattered: a prose range in `ranges.md`
-counted as handed out, and hex colours were read as citations). Open: the owner's agreement to D3000–D3004, and two
-commits above 500 lines (most of the first is the generated `Cargo.lock`).
+counted as handed out, and hex colours were read as citations). Open: two commits above 500 lines (most of the first is the generated `Cargo.lock`).
 
 `cargo mutants` on the crate: 226 mutants, none missed. Six time out: they change the offset arithmetic in the citation
 scanner so that it stops advancing, and the tests hang instead of passing, which is the failure they should cause.

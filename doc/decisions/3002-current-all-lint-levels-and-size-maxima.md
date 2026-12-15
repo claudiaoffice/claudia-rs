@@ -1,7 +1,7 @@
 ---
 id: D3002
 title: "Clippy's default and pedantic lints fail the gate; function length has a soft and a hard limit"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-15
 round: "E18.0 Cargo workspace and the gate"
@@ -27,5 +27,5 @@ gate decides. `allow_attributes` makes every exception an `#[expect(…, reason 
 a rough measure of readability: a long, flat list reads well, a short nest of conditions does not. So length is mostly
 a hint, and complexity, which measures nesting and branches, is the hard rule. The hints run clippy a second time in a
 target folder of their own, so that its results never mix with those of the lints. The nursery group is left out
-because its lints change between releases. The soft and hard length limits were chosen by the owner, 2026-12-15;
-complexity and arguments are a proposal, not confirmed by the owner.
+because its lints change between releases. The soft and hard length limits were chosen by the owner; all of it was
+confirmed by the owner, 2026-12-15.

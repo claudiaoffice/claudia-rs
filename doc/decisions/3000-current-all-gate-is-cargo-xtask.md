@@ -1,7 +1,7 @@
 ---
 id: D3000
 title: "The gate is one Rust program, run as cargo xtask gate"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-15
 round: "E18.0 Cargo workspace and the gate"
@@ -22,4 +22,4 @@ shell scripts in CI (the local run would drift from CI). A Rust program needs no
 the same on Linux, Windows and macOS. The gate runs every step after one fails, so one run shows everything that is
 wrong; a step that reads another's result (the coverage floors read the tests' summary) is marked failed, not run,
 when that one failed. Tools the gate needs besides the toolchain: `cargo-llvm-cov`, `cargo-nextest`, `cargo-deny`; a
-failing step says how to install them. Proposal, not confirmed by the owner.
+failing step says how to install them. Confirmed by the owner, 2026-12-15.

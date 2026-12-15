@@ -1,7 +1,7 @@
 ---
 id: D3001
 title: "The toolchain is pinned to one stable release; edition 2024"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-15
 round: "E18.0 Cargo workspace and the gate"
@@ -16,4 +16,4 @@ Every crate uses edition 2024 and the workspace's `rust-version`. Moving to a ne
 
 **Notes.** A channel such as `stable` would let new lints and formatting arrive unannounced in a feature patch, which
 coding standards §1 rules out. rustup installs the pinned release on first use, so a fresh machine needs only rustup.
-Proposal, not confirmed by the owner.
+Confirmed by the owner, 2026-12-15.
