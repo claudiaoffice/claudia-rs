@@ -1,6 +1,6 @@
 # Protocol 4: the protocol between the core and its clients
 
-**Status: part 1 agreed (2026-12-15); part 2 next.** Protocol 4 is what the Rust core speaks to the web UI and the
+**Status: part 1 agreed (2026-12-15); part 2 for the owner's review.** Protocol 4 is what the Rust core speaks to the web UI and the
 desktop shells. It is protocol 3 of the Python server (`doc/transition/3-claudia-protocol-3.json`, frozen at 52af93e)
 changed where the peer-to-peer design (`doc/transition/1-claudia-local-first-p2p-redesign.md`) requires it, and typed
 throughout. The Python server never speaks it (transition plan, principle 2).
