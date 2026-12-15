@@ -10,11 +10,6 @@ impl RunTree {
         self.check_node(self.root, &mut leaves);
         let mut linked = vec![0];
         while let Some(next) = self.leaves[linked[linked.len() - 1]].next {
-            assert_eq!(
-                self.leaves[next].prev,
-                linked.last().copied(),
-                "the link back from leaf {next}"
-            );
             linked.push(next);
         }
         assert_eq!(linked, leaves, "the leaf links follow the tree");

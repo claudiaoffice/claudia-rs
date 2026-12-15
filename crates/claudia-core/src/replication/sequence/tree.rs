@@ -1,7 +1,7 @@
 //! The run tree (P2P design, decision 10): the runs of a sequence in order, in a B+ tree whose nodes count the
 //! visible characters below them.
 //!
-//! Leaves hold runs and are linked to their neighbours; inner nodes hold children. "Which is visible character
+//! Leaves hold runs and are linked to the next leaf; inner nodes hold children. "Which is visible character
 //! number n?" walks down from the root, "how many visible characters come before this one?" walks up from its leaf,
 //! and "where is this dot?" asks a map from each run's first dot to its leaf: each one step per level, never one per
 //! run. Nodes live in two arenas and name each other by index.
@@ -36,7 +36,6 @@ struct Leaf {
     runs: Vec<Run>,
     visible: usize,
     parent: Option<usize>,
-    prev: Option<usize>,
     next: Option<usize>,
 }
 
@@ -111,14 +110,6 @@ impl RunTree {
             return Some((at.0, at.1 + 1));
         }
         self.leaves[at.0].next.map(|next| (next, 0))
-    }
-
-    /// The run before `at`.
-    pub(super) fn prev_run(&self, at: RunAt) -> Option<RunAt> {
-        if at.1 > 0 {
-            return Some((at.0, at.1 - 1));
-        }
-        self.leaves[at.0].prev.map(|prev| (prev, self.leaf_len(prev) - 1))
     }
 
     /// The last leaf, where a run put at the very end goes.
@@ -305,13 +296,9 @@ impl RunTree {
             runs: back,
             visible: 0,
             parent: None,
-            prev: Some(leaf),
             next,
         });
         self.leaves[leaf].next = Some(new_leaf);
-        if let Some(next) = next {
-            self.leaves[next].prev = Some(new_leaf);
-        }
         self.attach_after(Node::Leaf(leaf), Node::Leaf(new_leaf));
         self.recount_from(Node::Leaf(leaf));
         self.recount_from(Node::Leaf(new_leaf));

@@ -154,18 +154,14 @@ impl Sequence {
         place
     }
 
-    /// The leaf and index where a run inserted in front of `place` goes, `None` being the end. A run in front of the
-    /// first run of a leaf goes at the end of the leaf before, where it can join the run it continues.
+    /// The leaf and index where a run inserted in front of `place` goes, `None` being the end.
     fn slot(&mut self, place: Option<(RunAt, usize)>) -> RunAt {
         match place {
             None => {
                 let leaf = self.tree.last_leaf();
                 (leaf, self.tree.leaf_len(leaf))
             }
-            Some((at, 0)) => match self.tree.prev_run(at) {
-                Some(prev) if prev.0 != at.0 => (prev.0, prev.1 + 1),
-                _ => at,
-            },
+            Some((at, 0)) => at,
             Some((at, offset)) => self.tree.split_run(at, offset).1,
         }
     }

@@ -3,6 +3,7 @@
 use proptest::prelude::*;
 
 use super::Sequence;
+use super::tree::MAX_RUNS;
 use super::tree::check::depth_bound;
 use crate::replication::{DeviceId, Dot, DotRange};
 
@@ -33,6 +34,19 @@ fn hello() -> Sequence {
     let mut sequence = Sequence::default();
     insert(&mut sequence, None, dot(ANA, 1), 1, "hello");
     sequence
+}
+
+#[test]
+fn a_leaf_is_split_only_when_more_runs_than_it_holds_come() {
+    let mut sequence = Sequence::default();
+    let mut lamport = 0;
+    while sequence.tree.run_count() < MAX_RUNS {
+        lamport += 1;
+        insert(&mut sequence, None, dot(ANA, lamport), lamport, "x");
+    }
+    assert_eq!(sequence.tree.depth(), 1);
+    insert(&mut sequence, None, dot(ANA, lamport + 1), lamport + 1, "x");
+    assert_eq!(sequence.tree.depth(), 2);
 }
 
 #[test]
