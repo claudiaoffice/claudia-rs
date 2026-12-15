@@ -6,8 +6,9 @@ use std::fmt;
 pub const HINTS_CONFIG: &str = "crates/xtask/hints";
 
 /// The cargo arguments of the readability hints: clippy against the soft limits, in a target folder of its own, so
-/// that its results never mix with those of the lints, which use the hard limits.
-pub const HINTS_ARGS: [&str; 8] = [
+/// that its results never mix with those of the lints, which use the hard limits. Without colour, whatever
+/// `CARGO_TERM_COLOR` says, so that the warnings can be read.
+pub const HINTS_ARGS: [&str; 10] = [
     "clippy",
     "--workspace",
     "--all-targets",
@@ -16,6 +17,8 @@ pub const HINTS_ARGS: [&str; 8] = [
     "target/hints",
     "--message-format",
     "short",
+    "--color",
+    "never",
 ];
 
 /// The JSON summary that the test step writes and the coverage step reads, from the repository's root.
@@ -278,6 +281,10 @@ mod tests {
         );
         assert!(!HINTS_ARGS.contains(&"-D"), "hints must not fail the gate");
         assert!(HINTS_ARGS.contains(&"--locked"));
+        assert!(
+            HINTS_ARGS.windows(2).any(|pair| pair == ["--color", "never"]),
+            "colour codes would hide the warnings from the parser"
+        );
         assert!(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")

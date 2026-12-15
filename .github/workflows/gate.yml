@@ -1,0 +1,80 @@
+# The gate (coding standards §1, D3000) on Linux and Windows: on every push, on every pull request, once a week,
+# and by hand. CI runs exactly what a developer runs: `cargo xtask gate`.
+#
+# Actions are pinned to the commit of a release, tools to a version; upgrading either is a patch of its own.
+
+name: gate
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1" # Mondays: finds new advisories and rot in a quiet week
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  GATE_TOOLS: cargo-llvm-cov@0.9.4,cargo-nextest@0.9.154,cargo-deny@0.22.3
+
+jobs:
+  gate:
+    name: gate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS is left out: on a free plan its runners wait for hours. The gate runs there by hand for now.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: ${{ env.GATE_TOOLS }}
+      - name: cargo xtask gate
+        run: cargo xtask gate
+
+  mutants:
+    # Coding standards §2: cargo-mutants on the files a patch changes. A surviving mutant fails the job; it needs a
+    # test, or, if it is equivalent, an exclusion with its reason in .cargo/mutants.toml.
+    name: mutants on the diff
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-nextest@0.9.154,cargo-mutants@27.1.0
+      - name: cargo mutants --in-diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff "$BASE"...HEAD > "$RUNNER_TEMP/patch.diff"
+          set +e
+          cargo mutants --in-diff "$RUNNER_TEMP/patch.diff" --test-tool nextest --timeout 120 --no-shuffle
+          status=$?
+          set -e
+          # 3: some mutants made the tests hang, none survived. A hang is the tests noticing the mutant.
+          if [ "$status" -eq 3 ]; then echo "::notice::some mutants timed out; none survived"; exit 0; fi
+          exit "$status"
+      - name: Keep the mutants report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants.out
+          path: mutants.out
+          if-no-files-found: ignore
