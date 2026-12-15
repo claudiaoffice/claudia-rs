@@ -1,0 +1,230 @@
+//! A replica's containers besides its texts, case by case: registers set where made and where received, the losers
+//! of sets made at once, lists, parents, and id lists for rows and columns.
+
+use claudia_core::replication::{
+    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PositionKey, Primitive, Primitives, Replica, Rights, Step, Value,
+};
+
+const ANA: DeviceId = DeviceId::from_random(0xa11a);
+const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const AUTHOR: AuthorId = AuthorId(7);
+const THING: Dot = Dot {
+    device: ANA,
+    counter: 1,
+};
+
+fn make(replica: &mut Replica, primitives: Vec<Primitive>) -> Step<Primitives> {
+    replica.make(AUTHOR, 0, Primitives(primitives), &AllowAll).clone()
+}
+
+fn set(replica: &mut Replica, key: &Key, value: Value) -> Step<Primitives> {
+    let primitive = replica.content().registers().setting(key.clone(), Some(value));
+    make(replica, vec![primitive])
+}
+
+fn colour() -> Key {
+    Key::of(THING, "colour")
+}
+
+fn rows() -> Key {
+    Key::of(THING, "rows")
+}
+
+/// Two replicas that have each other's steps.
+fn meet(one: &mut Replica, other: &mut Replica) {
+    for step in other.history().steps().to_vec() {
+        one.receive(step, &AllowAll);
+    }
+    for step in one.history().steps().to_vec() {
+        other.receive(step, &AllowAll);
+    }
+}
+
+#[test]
+fn a_set_register_holds_its_value_where_made_and_where_received() {
+    let mut ana = Replica::new(ANA);
+    let step = set(&mut ana, &colour(), Value::Text("red".to_owned()));
+    let mut ben = Replica::new(BEN);
+    ben.receive(step, &AllowAll);
+    for replica in [&ana, &ben] {
+        assert_eq!(
+            replica.content().registers().value(&colour()),
+            Some(&Value::Text("red".to_owned()))
+        );
+    }
+}
+
+/// D3037: the later Lamport timestamp wins on every replica, and the set that lost is known everywhere.
+#[test]
+fn of_two_sets_made_at_once_the_later_wins_and_the_other_is_told() {
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    set(&mut ben, &Key::of_document("unrelated"), Value::Integer(0));
+    let lost = set(&mut ana, &colour(), Value::Text("red".to_owned()));
+    let won = set(&mut ben, &colour(), Value::Text("blue".to_owned()));
+    meet(&mut ana, &mut ben);
+    assert_eq!(ana.content(), ben.content());
+    let register = ana.content().registers().get(&colour()).expect("set");
+    assert_eq!(register.value(), Some(&Value::Text("blue".to_owned())));
+    assert_eq!(register.winning(), Some((won.id, won.stamp())));
+    let losers: Vec<_> = register.losers().collect();
+    assert_eq!(losers, [(lost.id, Some(&Value::Text("red".to_owned())))]);
+}
+
+#[test]
+fn a_set_made_after_seeing_both_leaves_nobody_lost() {
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    set(&mut ana, &colour(), Value::Integer(1));
+    set(&mut ben, &colour(), Value::Integer(2));
+    meet(&mut ana, &mut ben);
+    set(&mut ana, &colour(), Value::Integer(3));
+    meet(&mut ana, &mut ben);
+    let register = ben.content().registers().get(&colour()).expect("set");
+    assert_eq!(register.value(), Some(&Value::Integer(3)));
+    assert_eq!(register.losers().count(), 0);
+}
+
+/// Refuses every step that sets a register.
+struct RefuseSets;
+
+impl Rights<Primitives> for RefuseSets {
+    fn allows(&self, step: &Step<Primitives>) -> bool {
+        !step
+            .payload
+            .0
+            .iter()
+            .any(|primitive| matches!(primitive, Primitive::Set { .. }))
+    }
+}
+
+#[test]
+fn a_refused_set_changes_no_register() {
+    let mut ana = Replica::new(ANA);
+    let primitive = ana.content().registers().setting(colour(), Some(Value::Integer(1)));
+    ana.make(AUTHOR, 0, Primitives(vec![primitive]), &RefuseSets);
+    assert_eq!(ana.content().registers().get(&colour()), None);
+}
+
+#[test]
+fn things_moved_by_one_step_stand_together_in_their_list() {
+    let mut ana = Replica::new(ANA);
+    let things: Vec<Dot> = (1..=3).map(|counter| Dot { device: BEN, counter }).collect();
+    let keys = PositionKey::between(None, None, ANA, 3);
+    let primitives = things
+        .iter()
+        .zip(keys)
+        .rev()
+        .map(|(&thing, key)| {
+            ana.content()
+                .registers()
+                .setting(Key::of(thing, "place"), Some(Value::Position(key)))
+        })
+        .collect();
+    make(&mut ana, primitives);
+    assert_eq!(ana.content().registers().ordered("place"), things);
+}
+
+#[test]
+fn a_loop_of_parents_made_at_once_is_broken_the_same_way_everywhere() {
+    let one = Dot {
+        device: ANA,
+        counter: 9,
+    };
+    let two = Dot {
+        device: BEN,
+        counter: 9,
+    };
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    set(&mut ana, &Key::of(one, "parent"), Value::Id(two));
+    set(&mut ben, &Key::of(two, "parent"), Value::Id(one));
+    meet(&mut ana, &mut ben);
+    for replica in [&ana, &ben] {
+        let registers = replica.content().registers();
+        assert_eq!(registers.parent(one, "parent"), Some(two));
+        assert_eq!(registers.parent(two, "parent"), None);
+    }
+}
+
+#[test]
+fn rows_take_the_steps_dots_and_are_deleted_like_characters() {
+    let mut ana = Replica::new(ANA);
+    let step = make(
+        &mut ana,
+        vec![Primitive::InsertIds {
+            sequence: rows(),
+            after: None,
+            count: 3,
+        }],
+    );
+    assert_eq!(
+        step.last(),
+        Dot {
+            device: ANA,
+            counter: 3
+        }
+    );
+    let second = Dot {
+        device: ANA,
+        counter: 2,
+    };
+    make(
+        &mut ana,
+        vec![Primitive::Delete {
+            sequence: rows(),
+            ranges: vec![DotRange {
+                device: ANA,
+                first: 2,
+                last: 2,
+            }],
+        }],
+    );
+    let rows = ana.content().id_list(&rows()).expect("inserted");
+    assert_eq!(rows.len(), 2);
+    assert!(rows.contains(second));
+    assert_eq!(
+        rows.id_at(1),
+        Some(Dot {
+            device: ANA,
+            counter: 3
+        })
+    );
+    assert_eq!(ana.content().text(&self::rows()), None);
+}
+
+#[test]
+fn the_inserts_of_a_step_take_its_dots_across_texts_and_id_lists() {
+    let mut ana = Replica::new(ANA);
+    let body = Key::of_document("body");
+    let step = make(
+        &mut ana,
+        vec![
+            Primitive::InsertIds {
+                sequence: rows(),
+                after: None,
+                count: 2,
+            },
+            Primitive::Insert {
+                sequence: body.clone(),
+                after: None,
+                text: "ab".to_owned(),
+            },
+        ],
+    );
+    assert_eq!(
+        step.last(),
+        Dot {
+            device: ANA,
+            counter: 4
+        }
+    );
+    let text = ana.content().text(&body).expect("inserted");
+    assert_eq!(
+        text.id_at(0),
+        Some(Dot {
+            device: ANA,
+            counter: 3
+        })
+    );
+}
