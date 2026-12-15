@@ -126,6 +126,8 @@ proptest! {
         let made = made_by_anyone(&replicas[..3]);
         let allowed: BTreeSet<Dot> = made.iter().filter(|step| step.payload != toy(2)).map(|step| step.id).collect();
         for replica in &replicas {
+            prop_assert_eq!(replica.buffered(), 0);
+            prop_assert_eq!(replica.steps().len(), made.len());
             prop_assert_eq!(replica.version_vector(), replicas[0].version_vector());
             prop_assert_eq!(replica.heads(), replicas[0].heads());
             prop_assert_eq!(applied(replica), allowed.clone());
@@ -157,10 +159,12 @@ proptest! {
 
     #[test]
     fn a_history_replays_to_itself(events in prop::collection::vec(event(), 0..40)) {
-        for (device, history) in DEVICES.iter().zip(work(&events, &AllowAll)) {
-            let replayed = History::replay(*device, history.steps().to_vec(), &AllowAll).unwrap();
+        for (device, history) in DEVICES.iter().zip(work(&events, &RefuseSpan(2))) {
+            let replayed = History::replay(*device, history.steps().to_vec(), &RefuseSpan(2)).unwrap();
+            prop_assert_eq!(replayed.steps(), history.steps());
             prop_assert_eq!(replayed.version_vector(), history.version_vector());
             prop_assert_eq!(replayed.heads(), history.heads());
+            prop_assert_eq!(applied(&replayed), applied(&history));
         }
     }
 }

@@ -120,6 +120,7 @@ fn a_step_whose_counter_skips_one_waits_for_the_one_skipped() {
     let mut ben = History::new(BEN);
     assert_eq!(ben.receive(orphan, &AllowAll), NOTHING);
     assert_eq!(ben.receive(ana.steps()[0].clone(), &AllowAll).len(), 2);
+    assert_eq!(ben.heads(), &BTreeSet::from([dot(ANA, 2)]));
 }
 
 #[test]
@@ -151,6 +152,16 @@ fn a_step_that_would_count_past_the_last_counter_ends_at_it() {
     let mut step = typed(ANA, &[3]).steps()[0].clone();
     step.id = dot(ANA, u64::MAX - 1);
     assert_eq!(step.last(), dot(ANA, u64::MAX));
+}
+
+#[test]
+fn a_peer_timestamp_at_the_greatest_value_does_not_stop_making_steps() {
+    let mut late = typed(BEN, &[1]).steps()[0].clone();
+    late.lamport = u64::MAX;
+    let mut ana = History::new(ANA);
+    ana.receive(late, &AllowAll);
+    assert_eq!(ana.make(AUTHOR, 0, toy(1), &AllowAll).lamport, u64::MAX);
+    assert_eq!(ana.make(AUTHOR, 0, toy(1), &AllowAll).id, dot(ANA, 2));
 }
 
 #[test]
@@ -203,4 +214,6 @@ fn a_replay_failure_names_its_step() {
     let twice = [ana.steps()[0].clone(), ana.steps()[0].clone()];
     let failure = History::replay(BEN, twice, &AllowAll).unwrap_err();
     assert_eq!(failure.step, dot(ANA, 1));
+    let error: Box<dyn std::error::Error> = Box::new(failure);
+    assert!(error.to_string().contains("could not be replayed"));
 }

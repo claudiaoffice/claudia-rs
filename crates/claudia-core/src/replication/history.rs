@@ -29,6 +29,18 @@ pub struct ReplayError {
     pub step: Dot,
 }
 
+impl std::fmt::Display for ReplayError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "step {:?} could not be replayed: it comes before a step it follows, or twice",
+            self.step
+        )
+    }
+}
+
+impl std::error::Error for ReplayError {}
+
 /// The steps one replica has of a document, on one device: each delivered only after its parents, so in an order
 /// that respects causality, whatever order they arrived in. A step that arrives before its parents waits in the
 /// causal buffer; a step that is here already is ignored.
@@ -91,7 +103,8 @@ impl<P: Payload> History<P> {
             author,
             time,
             parents: self.heads.iter().copied().collect(),
-            lamport: self.lamport + 1,
+            // A peer's timestamp is taken unchecked (D3043): at the greatest value, the new step ties with it.
+            lamport: self.lamport.saturating_add(1),
             payload,
         };
         self.deliver_checked(step, rights);
@@ -158,6 +171,11 @@ impl<P: Payload> History<P> {
     fn deliver_checked(&mut self, step: Step<P>, rights: &impl Rights<P>) {
         let allowed = rights.allows(&step);
         let last = step.last();
+        // The device's previous step is followed even when a step does not name it (see `is_ready`).
+        self.heads.remove(&Dot {
+            device: step.id.device,
+            counter: self.version_vector.last(step.id.device),
+        });
         self.version_vector.advance_to(last);
         for parent in &step.parents {
             self.heads.remove(parent);

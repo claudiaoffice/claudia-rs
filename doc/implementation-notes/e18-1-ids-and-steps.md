@@ -31,7 +31,7 @@ Task #1009, the first of the kernel (D3026). It builds the bottom of the replica
   devices make steps and meet at random, then every step goes to them and two newcomers in random orders, about a
   third of them twice. All five end with the same version vector, heads and applied steps, also with a check that
   refuses some steps. Further properties: a step's stamp is above its parents', the heads are the steps nothing
-  follows, and a history replays to itself. The payload of the tests is a toy that is only its span.
+  follows, and a history replays to itself, refused steps included. The payload of the tests is a toy that is only its span.
 
 ## Design questions
 
@@ -56,8 +56,15 @@ Asked of a second opinion (Fable), which agreed with each choice; the four that 
   content differs from the step already here. Two steps with one id are an equivocation, M9's to detect by signature.
 - A step whose span would count past the greatest counter ends at it, so the step is still delivered the same way
   on every replica.
-- A step whose counter skips one waits for the skipped one, as if the device's previous step were a parent.
-- Received Lamport timestamps and parents are taken as they are (D3043); an honest device makes them right.
+- A step whose counter skips one waits for the skipped one, as if the device's previous step were a parent; it also
+  takes that step out of the heads.
+- Received Lamport timestamps and parents are taken as they are (D3043); an honest device makes them right. A parent
+  that names a dot inside another step's span leaves that step's last dot in the heads: the same on every replica.
+- A step made after a timestamp at the greatest value ties with it (`saturating_add`) rather than panicking or
+  wrapping to 0. From then on every step of that document ties and is ordered by device alone, so a step no longer
+  stands after its parents; convergence is unaffected, and M9's check of timestamps removes the case. A second opinion
+  (Fable) preferred this to `make` returning an error (one bad peer step would stop editing) and to refusing such
+  steps (against D3043).
 - The time for people is whole seconds of UTC since 1970, unsigned.
 
 ## Left for later tasks
@@ -67,6 +74,12 @@ Asked of a second opinion (Fable), which agreed with each choice; the four that 
 - What a peer is missing (steps not in a version vector) and sealed step bytes: storage (#1015). The spike's
   `missing_for` was not ported, as no test of this task needs it; the property tests deliver every step instead.
 - A buffered step that a delivered step made stale (an equivocating peer's) stays in the buffer; dropping it is M9's.
+- **The causal buffer has no limit (threat).** A peer can send steps that never become ready (counters far ahead,
+  parents that never exist, many parents), and they stay for good, costing memory and a rescan on every delivery.
+  Coding standards §7 asks for limits on steps from peers; M2 adds them with the wire decoder (parents per step) and
+  with sync, which offers a dropped step again. A cap now would drop steps with no way to get them back (Fable agreed).
+- A device that comes back from storage missing its own last steps makes their counters again, and peers ignore the
+  new steps as duplicates. Storage (#1015) has to make sure a device's own steps are kept before it makes the next.
 - The buffer is searched again after each delivery, as in the spike: quadratic in the number of buffered steps.
   Fine for M1's tests; a per-dot index when a measurement asks for it (coding standards §14).
 - The key risk of E18.1 (replicas that diverge) is left to #1016, the convergence tests; this task adds no
@@ -74,7 +87,8 @@ Asked of a second opinion (Fable), which agreed with each choice; the four that 
 
 ## Mutants
 
-`cargo mutants` on the five files of `replication`: 54 mutants, 36 caught, 18 unviable, none missed.
+`cargo mutants` on the five files of `replication`: 54 mutants, 36 caught, 18 unviable, none missed. After the review's fixes, on
+`history.rs`: 42 mutants, 27 caught, 15 unviable, none missed.
 
 ## Dependencies
 
