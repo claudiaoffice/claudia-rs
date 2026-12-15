@@ -37,7 +37,7 @@ The shared language of the claudia office suite: what people work on, who works 
 ### Documents
 
 **Document**
-The sealed whole that people create, share and open: its content, its history, its chat and its people, belonging to one app.
+The sealed whole that people create, share and open: its content, its history, its chat and its people, belonging to one app. It is one document wherever it is kept, known by its id; every device that works on it does so on a replica of it.
 _avoid_: file, container, doc
 
 **App**
@@ -64,10 +64,26 @@ _avoid_: sheet tab, page
 The kind of file a document is imported from or downloaded as: claudia's own, OpenDocument or MS Office.
 _avoid_: format (on its own), file type
 
-### Servers
+### Devices and servers
+
+**Device**
+A running claudia core with the replicas it keeps, in a desktop client or in a server. One computer may hold more than one, such as a person's desktop client and a server shared on that computer. A device can connect to any other device by its address, to several at once, and they pass each other the steps of their documents, whoever wrote them; that is also one way to get a first replica, besides a claudia file.
+_avoid_: client, computer, machine, node, peer
+
+**Desktop client**
+claudia as a program on a desktop computer: a device together with its screens.
+_avoid_: app (an app is composes, computes or creates), desktop app, shell
+
+**Web client**
+claudia's screens in a browser, served by a device. It keeps nothing of its own and works on that device's replicas.
+_avoid_: web app, browser version, frontend
+
+**Replica**
+The whole of one document as one device keeps it: its content, all its history and branches, and its chat. No replica counts for more than another; until they meet, two replicas of one document may differ, and when they meet they come to agree.
+_avoid_: copy, working copy, clone, instance
 
 **Server**
-The claudia software that keeps documents for people to open, hosting all three apps.
+A device that runs as a shared service with no screens of its own, on a NAS, for the public demo, or on one's own computer for everyone with an account on it, looked after by an administrator. It passes steps on between devices that are not online at the same time, and people work on its replicas through the web client.
 _avoid_: host, backend, instance
 
 **Administrator**
@@ -75,16 +91,12 @@ The person who looks after a server; never a role in a document, and sees that d
 _avoid_: admin, owner
 
 **Setup code**
-A short code that a server without an administrator shows only to someone who can read its own log or files; whoever types it names the server's first administrator. It is never sent over the network and dies once the first administrator is named.
+A short code that a server without an administrator shows only to someone who can read its own log or files; whoever types it names the server's first administrator. The server never sends it out, and it dies once the first administrator is named.
 _avoid_: setup password, activation code, token, pin
 
 **Access secret**
-A secret a server may ask for before it lists or makes documents; it does not open any document, and an administrator sets and removes it.
+A secret a server may ask for before it lists documents, takes a new one in, or passes steps on; it does not open any document, and an administrator sets and removes it.
 _avoid_: server password, api key, document password
-
-**Exposed server**
-A server that can be reached from other computers: it listens on a non-loopback address or sits behind a proxy.
-_avoid_: public server, remote server, internet server
 
 **Reset of the administrators**
 Removing all administrators of a server by starting it in a special way, which only someone with access to the server's machine can do; documents and settings stay, and new administrators can then be named. It is how access is regained when no administrator can sign in.
@@ -93,15 +105,15 @@ _avoid_: reset, factory reset, password reset
 ### Finding documents
 
 **Place**
-A location where claudia documents are kept: a server, as a person knows it by name and address. **Private on this computer** is her own claudia server, running on her machine for her alone; **Shared on this computer** is a claudia server that the computer runs for everyone who has an account on it, a place of its own. A claudia file in a folder on a disk is not in a place.
+Where a person finds documents to open: the replicas her desktop client keeps, shown as **Private on this computer**; a server running on the same computer for everyone with an account on it, shown as **Shared on this computer**; or any other server, as she knows it by name and address. Another person's desktop client is not a place, even when connected to. One document can be in several places, with a replica in each. A claudia file in a folder on a disk is not in a place.
 _avoid_: location, library, folder, storage; "This computer" (it did not say whose)
 
 **Mine**
-The documents a person has opened before, on any place; kept on her own client, never seen by a server.
+The documents a person has opened before, in any place; kept on her own desktop client, never seen by a server.
 _avoid_: recent, my documents, history
 
 **Collection**
-A named group of documents a person makes, from any places; kept on her own client, never seen by a server. A document may be in several collections.
+A named group of documents a person makes, from any places; kept on her own desktop client, never seen by a server. A document may be in several collections.
 _avoid_: folder, library, project
 
 **Keyword**
