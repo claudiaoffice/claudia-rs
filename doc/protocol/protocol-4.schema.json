@@ -1,0 +1,463 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Protocol",
+  "description": "Protocol 4 between the core and its clients (doc/protocol/protocol-4.md).",
+  "type": "object",
+  "properties": {
+    "methods": {
+      "$ref": "#/definitions/Methods"
+    },
+    "events": {
+      "$ref": "#/definitions/Events"
+    }
+  },
+  "required": [
+    "methods",
+    "events"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "Look": {
+      "description": "`look` and `hold`: where the caret is, and how many words on each side the others see or the lock holds.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "The caret is after this character.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            }
+          ]
+        },
+        "words": {
+          "description": "Words on each side; none: 3.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at"
+      ]
+    },
+    "CharId": {
+      "description": "A character's id: the id of its run and its counter within the run (D3013). The first character of a run is\n`[run, start]`, the next `[run, start + 1]`. On the wire it is a pair, `[\"r7\", 3]`.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      ]
+    },
+    "Empty": {
+      "description": "`{}`, and nothing else.",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "TextEvent": {
+      "description": "A change of the text, by anyone.",
+      "oneOf": [
+        {
+          "description": "New characters right after a visible one.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "insert"
+            },
+            "after": {
+              "description": "The character they follow.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CharId"
+                }
+              ]
+            },
+            "run": {
+              "description": "The characters.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TextRun"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "after",
+            "run"
+          ]
+        },
+        {
+          "description": "A paragraph marker: a paragraph begins.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "paragraph"
+            },
+            "after": {
+              "description": "The character it follows.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CharId"
+                }
+              ]
+            },
+            "paragraph": {
+              "description": "The marker.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ParagraphId"
+                }
+              ]
+            },
+            "style": {
+              "description": "The new paragraph's style.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StyleId"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "after",
+            "paragraph",
+            "style"
+          ]
+        },
+        {
+          "description": "Characters gone; a marker among them joins two paragraphs.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "delete"
+            },
+            "spans": {
+              "description": "What is gone.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Span"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "spans"
+          ]
+        },
+        {
+          "description": "Paragraphs moved, from one to another.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "move"
+            },
+            "first": {
+              "description": "The first paragraph moved.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ParagraphId"
+                }
+              ]
+            },
+            "last": {
+              "description": "The last paragraph moved.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ParagraphId"
+                }
+              ]
+            },
+            "before": {
+              "description": "The paragraph they now stand before; none: at the end.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ParagraphId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "first",
+            "last",
+            "before"
+          ]
+        },
+        {
+          "description": "A paragraph's style changed.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "style"
+            },
+            "paragraph": {
+              "description": "The paragraph.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ParagraphId"
+                }
+              ]
+            },
+            "style": {
+              "description": "Its new style.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StyleId"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "paragraph",
+            "style"
+          ]
+        },
+        {
+          "description": "A paragraph's languages changed: its own, and the marks on its words.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "languages"
+            },
+            "paragraph": {
+              "description": "The paragraph.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ParagraphId"
+                }
+              ]
+            },
+            "language": {
+              "description": "Its own language; none: the document's.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "marks": {
+              "description": "The words with a language of their own.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/LanguageMark"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "paragraph",
+            "language",
+            "marks"
+          ]
+        }
+      ]
+    },
+    "TextRun": {
+      "description": "Consecutive characters by one author, with consecutive counters.",
+      "type": "object",
+      "properties": {
+        "run": {
+          "description": "The run's id.",
+          "type": "string"
+        },
+        "start": {
+          "description": "The counter of its first character.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "description": "Its characters; a paragraph marker is not among them, it begins a [`TextParagraph`].",
+          "type": "string"
+        },
+        "author": {
+          "description": "Who wrote it; none for text that came with the document.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "via": {
+          "description": "Whom the ai wrote it for.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "language": {
+          "description": "Its language, where it differs from the paragraph's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "start",
+        "text",
+        "author",
+        "via"
+      ]
+    },
+    "User": {
+      "description": "A name in the document's list of people.",
+      "type": "string"
+    },
+    "ParagraphId": {
+      "description": "A paragraph's id: the id of the marker that begins it, a character too (P2P design, decision 9).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/CharId"
+        }
+      ]
+    },
+    "StyleId": {
+      "description": "A style of the style book.",
+      "type": "string"
+    },
+    "Span": {
+      "description": "The characters from one to another, both ends inclusive (D3008).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The first character.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            }
+          ]
+        },
+        "to": {
+          "description": "The last character.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "LanguageMark": {
+      "description": "Words with a language of their own (P2P design, decision 17).",
+      "type": "object",
+      "properties": {
+        "span": {
+          "description": "The words.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Span"
+            }
+          ]
+        },
+        "language": {
+          "description": "Their language; none: the paragraph's.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "span",
+        "language"
+      ]
+    },
+    "Methods": {
+      "title": "Methods",
+      "description": "Every method: its parameters, its answer and its effect.",
+      "type": "object",
+      "properties": {
+        "look": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/Look"
+            },
+            "result": {
+              "$ref": "#/definitions/Empty"
+            },
+            "effect": {
+              "const": "view"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "look"
+      ],
+      "additionalProperties": false
+    },
+    "Events": {
+      "title": "Events",
+      "description": "Every event: what its data carries.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "$ref": "#/definitions/TextEvent"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

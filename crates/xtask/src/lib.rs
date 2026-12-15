@@ -6,4 +6,5 @@ pub mod decisions;
 pub mod coverage;
 pub mod gate;
 pub mod npm_audit;
+pub mod protocol;
 pub mod runner;

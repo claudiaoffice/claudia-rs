@@ -12,6 +12,10 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/claudiaoffice/claudia-rs"
 publish = false
 
+# The workspace's own crates, with a version so that cargo-deny does not count them as wildcards.
+[workspace.dependencies]
+claudia-protocol = { path = "crates/claudia-protocol", version = "0.0.0" }
+
 [workspace.lints.rust]
 missing_docs = "deny"
 unsafe_code = "forbid"

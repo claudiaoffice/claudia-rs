@@ -1,5 +1,5 @@
 //! `cargo xtask <task>`: `gate` runs every check a patch must pass; `decisions` checks the decision log alone;
-//! `npm-audit` audits the npm folders.
+//! `npm-audit` audits the npm folders; `protocol` writes the schema of protocol 4 from its Rust types.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -8,9 +8,12 @@ use std::process::ExitCode;
 use xtask::gate::{self, Step};
 use xtask::runner::ProcessRunner;
 
-const USAGE: &str = "usage: cargo xtask gate | cargo xtask decisions | cargo xtask npm-audit";
+const USAGE: &str = "usage: cargo xtask gate | cargo xtask decisions | cargo xtask npm-audit | cargo xtask protocol";
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("protocol") {
+        return write_protocol_schema();
+    }
     let Some(steps) = steps_for(std::env::args().nth(1).as_deref()) else {
         return finish(&format!("{USAGE}\n"), false);
     };
@@ -25,6 +28,13 @@ fn steps_for(task: Option<&str>) -> Option<Vec<Step>> {
         Some("decisions") => Some(vec![Step::DecisionLog]),
         Some("npm-audit") => Some(vec![Step::NpmAudit]),
         _ => None,
+    }
+}
+
+fn write_protocol_schema() -> ExitCode {
+    match xtask::protocol::write_schema(&repository_root()) {
+        Ok(path) => finish(&format!("wrote {}\n", path.display()), true),
+        Err(error) => finish(&format!("could not write the schema: {error}\n"), false),
     }
 }
 

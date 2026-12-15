@@ -23,3 +23,10 @@ fn fails_on_a_task_that_does_not_exist_and_says_which_there_are() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).starts_with("usage: cargo xtask gate"));
 }
+
+#[test]
+fn writes_the_protocol_schema_the_rust_types_say() {
+    let output = xtask("protocol");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("protocol-4.schema.json"));
+}
