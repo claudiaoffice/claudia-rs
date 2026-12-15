@@ -6,3 +6,4 @@
 
 pub mod names;
 pub mod replication;
+pub mod storage;

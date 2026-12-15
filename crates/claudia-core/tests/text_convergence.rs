@@ -242,7 +242,8 @@ fn type_word(replica: &mut Replica, keys: usize) -> Vec<Dot> {
             after,
             text: "k".to_owned(),
         };
-        let id = replica.make(AUTHOR, 0, Primitives(vec![insert]), &AllowAll).id;
+        let Ok(step) = replica.make(AUTHOR, 0, Primitives(vec![insert]), &AllowAll);
+        let id = step.id;
         word.push(id);
         after = Some(id);
     }

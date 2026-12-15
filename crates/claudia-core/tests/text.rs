@@ -40,9 +40,8 @@ fn delete(device: DeviceId, first: u64, last: u64) -> Primitive {
 }
 
 fn make(replica: &mut Replica, primitives: Vec<Primitive>) -> Step<Primitives> {
-    replica
-        .make(AUTHOR, 1_700_000_000, Primitives(primitives), &AllowAll)
-        .clone()
+    let Ok(step) = replica.make(AUTHOR, 1_700_000_000, Primitives(primitives), &AllowAll);
+    step.clone()
 }
 
 /// A replica on Ana's device with "hello" typed in one step.
@@ -83,7 +82,7 @@ fn a_received_step_is_applied_and_its_characters_keep_their_dots() {
     let mut ana = hello();
     let typed = make(&mut ana, vec![insert(Some(dot(ANA, 5)), "!")]);
     let mut ben = Replica::new(BEN);
-    assert_eq!(ben.receive(typed, &AllowAll), Vec::<Dot>::new());
+    assert_eq!(ben.receive(typed, &AllowAll), Ok(Vec::<Dot>::new()));
     for step in ana.history().steps() {
         ben.receive(step.clone(), &AllowAll);
     }
@@ -108,9 +107,8 @@ impl Rights<Primitives> for RefuseDeletes {
 #[test]
 fn a_refused_step_changes_the_text_nowhere_also_where_it_was_made() {
     let mut ana = hello();
-    let refused = ana
-        .make(AUTHOR, 0, Primitives(vec![delete(ANA, 1, 5)]), &RefuseDeletes)
-        .clone();
+    let Ok(refused) = ana.make(AUTHOR, 0, Primitives(vec![delete(ANA, 1, 5)]), &RefuseDeletes);
+    let refused = refused.clone();
     assert_eq!(body(&ana).text(), "hello");
     let mut ben = Replica::new(BEN);
     for step in ana.history().steps() {

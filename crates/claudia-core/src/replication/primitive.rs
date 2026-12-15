@@ -2,11 +2,13 @@
 
 use std::num::NonZeroU32;
 
+use serde::{Deserialize, Serialize};
+
 use super::{DeviceId, Dot, Key, Payload, Value};
 
 /// Consecutive dots of one device: the counters from `first` to `last`, both included. Empty when `first` is greater
 /// than `last`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DotRange {
     /// The device the dots belong to.
     pub device: DeviceId,
@@ -18,7 +20,7 @@ pub struct DotRange {
 
 /// One change to a container, in terms every replica merges alike, whatever arrived before it. Each names its
 /// container by a [`Key`]; the kind of container is the primitive's (D3046).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Primitive {
     /// Insert `text` into the text `sequence` right after the character `after`, or at the start when it is `None`.
     /// The characters are named by the step's dots, in order: the first insert of a step takes its id and the dots
@@ -63,7 +65,7 @@ pub enum Primitive {
 
 /// The payload of a step in M1: the merge primitives its command was lowered into, applied in order. The command
 /// itself joins them when the shared domain brings commands (M3).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Primitives(pub Vec<Primitive>);
 
 impl Payload for Primitives {

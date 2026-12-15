@@ -14,7 +14,8 @@ const THING: Dot = Dot {
 };
 
 fn make(replica: &mut Replica, primitives: Vec<Primitive>) -> Step<Primitives> {
-    replica.make(AUTHOR, 0, Primitives(primitives), &AllowAll).clone()
+    let Ok(step) = replica.make(AUTHOR, 0, Primitives(primitives), &AllowAll);
+    step.clone()
 }
 
 fn set(replica: &mut Replica, key: &Key, value: Value) -> Step<Primitives> {

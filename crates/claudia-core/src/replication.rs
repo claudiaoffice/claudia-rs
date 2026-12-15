@@ -28,7 +28,7 @@ pub use position_key::PositionKey;
 pub use primitive::{DotRange, Primitive, Primitives};
 pub use register::Register;
 pub use registers::Registers;
-pub use replica::Replica;
+pub use replica::{OpenError, ReceiveError, Replica};
 pub use sequence::{PARAGRAPH_MARKER, Sequence};
 pub use step::{AuthorId, Payload, Stamp, Step};
 pub use version_vector::VersionVector;

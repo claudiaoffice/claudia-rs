@@ -95,7 +95,14 @@ impl<P: Payload> History<P> {
     /// other replica will (D3042). Its command was checked before (D3023); the step is returned so that it can be sent
     /// to the others.
     pub fn make(&mut self, author: AuthorId, time: u64, payload: P, rights: &impl Rights<P>) -> &Step<P> {
-        let step = Step {
+        let step = self.next_step(author, time, payload);
+        self.deliver_checked(step, rights);
+        &self.delivered[self.delivered.len() - 1]
+    }
+
+    /// The step this device makes next of `payload`, after everything this replica has; not delivered yet.
+    pub(crate) fn next_step(&self, author: AuthorId, time: u64, payload: P) -> Step<P> {
+        Step {
             id: Dot {
                 device: self.device,
                 counter: self.version_vector.last(self.device) + 1,
@@ -106,26 +113,40 @@ impl<P: Payload> History<P> {
             // A peer's timestamp is taken unchecked (D3043): at the greatest value, the new step ties with it.
             lamport: self.lamport.saturating_add(1),
             payload,
-        };
-        self.deliver_checked(step, rights);
-        &self.delivered[self.delivered.len() - 1]
+        }
     }
 
     /// Takes in a step from another replica, checked by `rights`. Returns the ids of the steps delivered by it, in
     /// order: none when it has to wait for its parents or is here already, several when it frees steps that waited
     /// for it.
     pub fn receive(&mut self, step: Step<P>, rights: &impl Rights<P>) -> Vec<Dot> {
-        if self.has(&step) {
-            return Vec::new();
+        let Ok(delivered) = self.receive_persisted(step, rights, |_| Ok::<(), std::convert::Infallible>(()));
+        delivered
+    }
+
+    /// Takes in a step as [`History::receive`] does, calling `persist` on each step before it is delivered. When
+    /// `persist` fails, that step is not delivered and stays in the causal buffer, as do the steps after it; the
+    /// error comes back with the ids of the steps delivered before it.
+    pub(crate) fn receive_persisted<E>(
+        &mut self,
+        step: Step<P>,
+        rights: &impl Rights<P>,
+        mut persist: impl FnMut(&Step<P>) -> Result<(), E>,
+    ) -> Result<Vec<Dot>, (Vec<Dot>, E)> {
+        // A step here already is not taken in again, but a step it frees is retried: one whose persisting failed.
+        if !self.has(&step) {
+            self.buffer.push(step);
         }
-        self.buffer.push(step);
         let mut delivered = Vec::new();
         while let Some(index) = self.buffer.iter().position(|waiting| self.is_ready(waiting)) {
+            if let Err(error) = persist(&self.buffer[index]) {
+                return Err((delivered, error));
+            }
             let step = self.buffer.remove(index);
             delivered.push(step.id);
             self.deliver_checked(step, rights);
         }
-        delivered
+        Ok(delivered)
     }
 
     /// The steps delivered, in the order they were, refused ones included.
@@ -174,7 +195,8 @@ impl<P: Payload> History<P> {
             && step.parents.iter().all(|&parent| self.version_vector.contains(parent))
     }
 
-    fn deliver_checked(&mut self, step: Step<P>, rights: &impl Rights<P>) {
+    /// Delivers `step`, which is ready, checked by `rights`.
+    pub(crate) fn deliver_checked(&mut self, step: Step<P>, rights: &impl Rights<P>) {
         let allowed = rights.allows(&step);
         let last = step.last();
         // The device's previous step is followed even when a step does not name it (see `is_ready`).
