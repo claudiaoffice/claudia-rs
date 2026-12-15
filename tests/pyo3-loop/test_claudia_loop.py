@@ -36,7 +36,8 @@ def shims(pytester: pytest.Pytester, shim: str) -> None:
 def run(pytester: pytest.Pytester, *args: str) -> pytest.RunResult:
     return pytester.runpytest_subprocess(
         "-p", "claudia_loop", f"--claudia-shims={pytester.path / 'shims.toml'}",
-        f"--claudia-changed={pytester.path / 'changed'}", *args,
+        f"--claudia-changed={pytester.path / 'changed'}",
+        f"--ignore={pytester.path / 'changed'}", *args,
     )  # fmt: skip
 
 
@@ -58,6 +59,30 @@ def test_a_shim_that_lacks_a_public_name_of_its_module_stops_the_run(source):
     result.stderr.fnmatch_lines(["*the shim thinshim lacks LIMIT, Taken of fakecore.names*"])
 
 
+def test_a_shim_class_that_lacks_a_public_method_of_its_class_stops_the_run(source):
+    (source.path / "fakecore" / "names.py").write_text(
+        "LIMIT = 60\n\ndef kind():\n    return 'python'\n\nclass Taken:\n    def take(self):\n        pass\n"
+        "    def _hidden(self):\n        pass\n"
+    )
+    result = run(source)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*the shim fakeshim lacks Taken.take of fakecore.names*"])
+
+
+def test_a_module_deep_in_its_package_is_swapped_before_the_package_is_imported(source):
+    deep = source.mkpydir("fakecore/sub")
+    (deep / "deep.py").write_text("def kind():\n    return 'python'\n")
+    (source.path / "fakecore" / "__init__.py").write_text(
+        "from .names import LIMIT, Taken, kind\nfrom .sub.deep import kind as deep_kind\n"
+    )
+    source.makepyfile(deepshim="def kind():\n    return 'rust'\n")
+    (source.path / "shims.toml").write_text(
+        '[shims]\n"fakecore.names" = "fakeshim"\n"fakecore.sub.deep" = "deepshim"\n'
+    )
+    source.makepyfile(test_kind="import fakecore\n\ndef test_kind():\n    assert fakecore.deep_kind() == 'rust'\n")
+    run(source).assert_outcomes(passed=1)
+
+
 def test_a_package_imported_before_the_swap_stops_the_run(source):
     result = run(source, "-p", "fakecore")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
@@ -72,6 +97,19 @@ def test_a_changed_copy_runs_in_place_of_the_original_with_the_sources_fixtures(
         "def test_kind(answer):\n    assert (fakecore.kind(), answer) == ('rust', 42)\n"
     )
     run(source, "-v").stdout.fnmatch_lines(["test_kind.py::test_kind PASSED*"])
+
+
+def test_a_changed_copy_imports_the_siblings_of_its_original(source):
+    tests = source.mkdir("deeper")
+    (tests / "helper.py").write_text("ANSWER = 'rust'\n")
+    (tests / "test_alone.py").write_text("def test_alone():\n    assert False\n")
+    copy = source.path / "changed" / "deeper" / "test_alone.py"
+    copy.parent.mkdir(parents=True)
+    copy.write_text(
+        "# Changed by D3016: imports a sibling\nfrom helper import ANSWER\n\n"
+        "def test_alone():\n    assert ANSWER == 'rust'\n"
+    )
+    run(source, "deeper").assert_outcomes(passed=1)
 
 
 def test_a_changed_copy_that_cites_no_decision_stops_the_run(source):

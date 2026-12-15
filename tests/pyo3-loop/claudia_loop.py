@@ -47,9 +47,11 @@ def swap(module: str, shim_path: str) -> str:
     if package in sys.modules:
         raise pytest.UsageError(f"{package} was imported before the PyO3 loop could put a shim in place of {module}")
     shim = shim_module(shim_path)
-    missing = sorted(public_names(module) - set(dir(shim)))
+    missing = sorted(public_names(module) - shim_names(shim))
     if missing:
         raise pytest.UsageError(f"the shim {shim_path} lacks {', '.join(missing)} of {module}")
+    if package in sys.modules:
+        raise pytest.UsageError(f"{package} was imported while the PyO3 loop checked the shim of {module}")
     sys.modules[module] = shim
     return f"{module} -> {shim_path}"
 
@@ -64,30 +66,48 @@ def shim_module(path: str) -> ModuleType:
 
 
 def public_names(module: str) -> set[str]:
-    """The names a module defines at its top that do not begin with ``_``, read from its source without importing it."""
-    package, _, leaf = module.rpartition(".")
-    spec = importlib.util.find_spec(package)
-    if spec is None or not spec.submodule_search_locations:
-        raise pytest.UsageError(f"cannot find the package {package} of {module}")
-    source = Path(spec.submodule_search_locations[0], f"{leaf}.py").read_text(encoding="utf-8")
+    """The names a module defines at its top that do not begin with ``_``, and ``Class.method`` for the public methods
+    of its public classes, read from its source without importing it or its package."""
     names: set[str] = set()
-    for node in ast.parse(source).body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+    for node in ast.parse(module_source(module).read_text(encoding="utf-8")).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             names.add(node.name)
+        elif isinstance(node, ast.ClassDef):
+            names.add(node.name)
+            names.update(f"{node.name}.{method}" for method in methods(node))
         elif isinstance(node, ast.Assign):
             names.update(target.id for target in node.targets if isinstance(target, ast.Name))
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             names.add(node.target.id)
-    return {name for name in names if not name.startswith("_")}
+    return {name for name in names if not any(part.startswith("_") for part in name.split("."))}
 
 
-def pytest_pycollect_makemodule(module_path: Path, parent: pytest.Collector) -> pytest.Module | None:
-    copy = changed_copy(parent.config, module_path)
-    if copy is None:
-        return None
-    module = ChangedModule.from_parent(parent, path=module_path)
-    module.copy = copy
-    return module
+def methods(cls: ast.ClassDef) -> set[str]:
+    return {node.name for node in cls.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def module_source(module: str) -> Path:
+    """The source file of ``module``. Only the top-level package is looked up: ``find_spec`` of a nested package
+    imports its parents, whose imports would bind the module's Python code before the swap."""
+    top, *middle, leaf = module.split(".")
+    spec = importlib.util.find_spec(top)
+    if spec is None or not spec.submodule_search_locations:
+        raise pytest.UsageError(f"cannot find the package {top} of {module}")
+    folder = Path(spec.submodule_search_locations[0], *middle)
+    for candidate in (folder / f"{leaf}.py", folder / leaf / "__init__.py"):
+        if candidate.is_file():
+            return candidate
+    raise pytest.UsageError(f"cannot find the source of {module} in {folder}")
+
+
+def shim_names(shim: ModuleType) -> set[str]:
+    """What the shim offers, in the form of :func:`public_names`."""
+    names = set(dir(shim))
+    for name in list(names):
+        value = getattr(shim, name)
+        if isinstance(value, type):
+            names.update(f"{name}.{member}" for member in dir(value))
+    return names
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -98,6 +118,15 @@ def pytest_configure(config: pytest.Config) -> None:
             raise pytest.UsageError(f"{copy} does not begin with '# Changed by D<number>: <why>'")
         if not (config.rootpath / copy.relative_to(folder)).is_file():
             raise pytest.UsageError(f"{copy} changes no test file of the source at {config.rootpath}")
+
+
+def pytest_pycollect_makemodule(module_path: Path, parent: pytest.Collector) -> pytest.Module | None:
+    copy = changed_copy(parent.config, module_path)
+    if copy is None:
+        return None
+    module = ChangedModule.from_parent(parent, path=module_path)
+    module.copy = copy
+    return module
 
 
 def changed_copy(config: pytest.Config, original: Path) -> Path | None:
@@ -122,6 +151,10 @@ class ChangedModule(pytest.Module):
             raise self.CollectError(f"cannot load {self.copy}")
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
+        # As pytest's default import mode does for the original: its folder first on the path, for its siblings.
+        folder = str(self.path.parent)
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
         spec.loader.exec_module(module)
         return module
 
