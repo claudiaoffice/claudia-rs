@@ -1,0 +1,311 @@
+//! Removals that cross someone's work (D3036, D3030, D3034; P2P design, decisions 12 and 14): computed alike by every
+//! replica, held out of the branch, and put on a branch of their own, named by the removal's id.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use claudia_core::replication::{
+    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, PARAGRAPH_MARKER, Primitive, Primitives, Replica, Rights,
+    Step, Value,
+};
+
+const ANA: DeviceId = DeviceId::from_random(0xa11a);
+const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const AUTHOR: AuthorId = AuthorId(7);
+const READER: AuthorId = AuthorId(8);
+/// The table whose rows the tests remove.
+const TABLE: Dot = Dot {
+    device: DeviceId::from_random(0x7ab1e),
+    counter: 1,
+};
+/// The first row Ana inserts, and the second.
+const ROW: Dot = Dot {
+    device: ANA,
+    counter: 1,
+};
+const OTHER_ROW: Dot = Dot {
+    device: ANA,
+    counter: 2,
+};
+
+fn rows() -> Key {
+    Key::of(TABLE, "rows")
+}
+
+fn make_on(replica: &mut Replica, branch: &Branch, primitives: Vec<Primitive>) -> Step<Primitives> {
+    let Ok(step) = replica.make_on(AUTHOR, 0, branch, Primitives(primitives), &AllowAll);
+    step.clone()
+}
+
+fn make(replica: &mut Replica, primitives: Vec<Primitive>) -> Step<Primitives> {
+    make_on(replica, &Branch::Main, primitives)
+}
+
+fn remove(row: Dot) -> Primitive {
+    Primitive::DeleteIds {
+        sequence: rows(),
+        ranges: vec![DotRange {
+            device: row.device,
+            first: row.counter,
+            last: row.counter,
+        }],
+    }
+}
+
+/// Writing in a row: a register of it, such as a cell.
+fn write_in(replica: &Replica, row: Dot) -> Primitive {
+    let key = Key::of(row, "cell");
+    replica.content().registers().setting(key, Some(Value::Integer(5)))
+}
+
+/// `to` receives every step `from` has, refusing the reader's.
+fn pass_on(from: &Replica, to: &mut Replica) {
+    for step in from.history().steps().to_vec() {
+        let Ok(_) = to.receive(step, &RefuseReaders);
+    }
+}
+
+struct RefuseReaders;
+
+impl Rights<Primitives> for RefuseReaders {
+    fn allows(&self, step: &Step<Primitives>) -> bool {
+        step.author != READER
+    }
+}
+
+/// Ana's replica with two rows, and Ben's, which has them too.
+fn two_rows() -> (Replica, Replica) {
+    let mut ana = Replica::new(ANA);
+    make(
+        &mut ana,
+        vec![Primitive::InsertIds {
+            sequence: rows(),
+            after: None,
+            count: 2,
+        }],
+    );
+    let mut ben = Replica::new(BEN);
+    pass_on(&ana, &mut ben);
+    (ana, ben)
+}
+
+fn meet(one: &mut Replica, other: &mut Replica) {
+    pass_on(one, other);
+    pass_on(other, one);
+}
+
+fn row_count(replica: &mut Replica, branch: &Branch) -> usize {
+    replica
+        .branch(branch)
+        .content()
+        .id_list(&rows())
+        .map_or(0, claudia_core::replication::Sequence::len)
+}
+
+fn crossings(replica: &Replica) -> BTreeMap<Dot, BTreeSet<Dot>> {
+    replica.main().crossings().clone()
+}
+
+#[test]
+fn a_row_removed_while_someone_writes_in_it_stays_and_the_removal_goes_to_a_branch() {
+    let (mut ana, mut ben) = two_rows();
+    let removal = make(&mut ana, vec![remove(ROW)]);
+    let primitive = write_in(&ben, ROW);
+    let writing = make(&mut ben, vec![primitive]);
+    assert_eq!(row_count(&mut ana, &Branch::Main), 1);
+    // Ana applied her removal before Ben's writing came; Ben gets the removal after his writing.
+    meet(&mut ana, &mut ben);
+    for replica in [&mut ana, &mut ben] {
+        assert_eq!(row_count(replica, &Branch::Main), 2);
+        assert_eq!(
+            crossings(replica),
+            BTreeMap::from([(removal.id, BTreeSet::from([writing.id]))])
+        );
+        let branch = Branch::Id(removal.id);
+        assert_eq!(row_count(replica, &branch), 1);
+        assert!(replica.branch(&branch).crossings().is_empty());
+        assert_eq!(
+            replica
+                .branch(&branch)
+                .content()
+                .registers()
+                .value(&Key::of(ROW, "cell")),
+            None
+        );
+    }
+    assert_eq!(ana.content(), ben.content());
+}
+
+#[test]
+fn a_removal_crossing_a_new_use_goes_to_a_branch() {
+    let (mut ana, mut ben) = two_rows();
+    let removal = make(&mut ana, vec![remove(ROW)]);
+    let primitive = ben
+        .content()
+        .registers()
+        .setting(Key::of(TABLE, "total-of"), Some(Value::Id(ROW)));
+    let using = make(&mut ben, vec![primitive]);
+    meet(&mut ana, &mut ben);
+    assert_eq!(row_count(&mut ana, &Branch::Main), 2);
+    assert_eq!(
+        crossings(&ben),
+        BTreeMap::from([(removal.id, BTreeSet::from([using.id]))])
+    );
+}
+
+#[test]
+fn a_removal_that_saw_the_work_crosses_nothing() {
+    let (mut ana, mut ben) = two_rows();
+    let primitive = write_in(&ben, ROW);
+    make(&mut ben, vec![primitive]);
+    pass_on(&ben, &mut ana);
+    make(&mut ana, vec![remove(ROW)]);
+    meet(&mut ana, &mut ben);
+    assert!(crossings(&ben).is_empty());
+    assert_eq!(row_count(&mut ben, &Branch::Main), 1);
+}
+
+#[test]
+fn two_removals_of_one_row_at_once_cross_nothing() {
+    let (mut ana, mut ben) = two_rows();
+    make(&mut ana, vec![remove(ROW)]);
+    make(&mut ben, vec![remove(ROW)]);
+    meet(&mut ana, &mut ben);
+    assert!(crossings(&ana).is_empty());
+    assert_eq!(row_count(&mut ana, &Branch::Main), 1);
+}
+
+#[test]
+fn work_that_was_refused_is_not_crossed() {
+    let (mut ana, mut ben) = two_rows();
+    make(&mut ana, vec![remove(ROW)]);
+    let primitive = write_in(&ben, ROW);
+    let Ok(_) = ben.make(READER, 0, Primitives(vec![primitive]), &RefuseReaders);
+    meet(&mut ana, &mut ben);
+    assert!(crossings(&ben).is_empty());
+    assert_eq!(row_count(&mut ben, &Branch::Main), 1);
+}
+
+/// D3034: deleting characters is no removal. Joining two paragraphs while someone sets a property of the second
+/// deletes its marker; the property stays on the tombstone, and no branch is made.
+#[test]
+fn joining_paragraphs_while_someone_sets_one_is_no_crossing() {
+    let mut ana = Replica::new(ANA);
+    let body = Key::of_document("body");
+    let typed = make(
+        &mut ana,
+        vec![Primitive::Insert {
+            sequence: body.clone(),
+            after: None,
+            text: format!("a{PARAGRAPH_MARKER}b"),
+        }],
+    );
+    let marker = Dot {
+        device: ANA,
+        counter: typed.id.counter + 1,
+    };
+    let mut ben = Replica::new(BEN);
+    pass_on(&ana, &mut ben);
+    make(
+        &mut ana,
+        vec![Primitive::Delete {
+            sequence: body.clone(),
+            ranges: vec![DotRange {
+                device: ANA,
+                first: marker.counter,
+                last: marker.counter,
+            }],
+        }],
+    );
+    let primitive = write_in(&ben, marker);
+    make(&mut ben, vec![primitive]);
+    meet(&mut ana, &mut ben);
+    assert!(crossings(&ana).is_empty());
+    assert_eq!(
+        ana.content().text(&body).map(claudia_core::replication::Sequence::text),
+        Some("ab".to_owned())
+    );
+}
+
+#[test]
+fn later_steps_that_saw_the_removal_stay_where_they_were_made() {
+    let (mut ana, mut ben) = two_rows();
+    make(&mut ana, vec![remove(ROW)]);
+    let primitive = write_in(&ana, OTHER_ROW);
+    make(&mut ana, vec![primitive]);
+    let primitive = write_in(&ben, ROW);
+    make(&mut ben, vec![primitive]);
+    meet(&mut ana, &mut ben);
+    let registers = ben.content().registers();
+    assert_eq!(registers.value(&Key::of(OTHER_ROW, "cell")), Some(&Value::Integer(5)));
+    assert_eq!(registers.value(&Key::of(ROW, "cell")), Some(&Value::Integer(5)));
+    assert_eq!(row_count(&mut ben, &Branch::Main), 2);
+}
+
+/// Decision 14: a removal is easy to repeat. Merging the removal's branch repeats it after the work it crossed.
+#[test]
+fn a_removal_is_merged_by_repeating_it_after_the_work() {
+    let (mut ana, mut ben) = two_rows();
+    let removal = make(&mut ana, vec![remove(ROW)]);
+    let primitive = write_in(&ben, ROW);
+    make(&mut ben, vec![primitive]);
+    meet(&mut ana, &mut ben);
+    let branch = Branch::Id(removal.id);
+    let Ok(_) = ana.merge(
+        AUTHOR,
+        0,
+        &Branch::Main,
+        &[branch],
+        Primitives(vec![remove(ROW)]),
+        &AllowAll,
+    );
+    pass_on(&ana, &mut ben);
+    assert_eq!(row_count(&mut ben, &Branch::Main), 1);
+    assert_eq!(crossings(&ben).keys().copied().collect::<Vec<_>>(), [removal.id]);
+}
+
+/// The past that counts is the parents', not the device's: one device writes in a row on a branch, then removes the
+/// row on main; merging the branch brings in work the removal had not seen.
+#[test]
+fn a_merge_that_brings_in_work_a_removal_had_not_seen_holds_the_removal_out() {
+    let (mut ana, _) = two_rows();
+    let checkpoint = Branch::From(ana.main().heads().clone());
+    let primitive = write_in(&ana, ROW);
+    let writing = make_on(&mut ana, &checkpoint, vec![primitive]);
+    let removal = make(&mut ana, vec![remove(ROW)]);
+    assert_eq!(row_count(&mut ana, &Branch::Main), 1);
+    let Ok(_) = ana.merge(
+        AUTHOR,
+        0,
+        &Branch::Main,
+        &[Branch::Id(writing.id)],
+        Primitives(vec![]),
+        &AllowAll,
+    );
+    assert_eq!(row_count(&mut ana, &Branch::Main), 2);
+    assert_eq!(
+        crossings(&ana),
+        BTreeMap::from([(removal.id, BTreeSet::from([writing.id]))])
+    );
+    let mut ben = Replica::new(BEN);
+    pass_on(&ana, &mut ben);
+    assert_eq!(ben.content(), ana.content());
+}
+
+#[test]
+fn an_empty_range_removes_nothing() {
+    let (mut ana, mut ben) = two_rows();
+    let empty = Primitive::DeleteIds {
+        sequence: rows(),
+        ranges: vec![DotRange {
+            device: ANA,
+            first: 2,
+            last: 1,
+        }],
+    };
+    make(&mut ana, vec![empty]);
+    let primitive = write_in(&ben, ROW);
+    make(&mut ben, vec![primitive]);
+    meet(&mut ana, &mut ben);
+    assert!(crossings(&ana).is_empty());
+    assert_eq!(row_count(&mut ana, &Branch::Main), 2);
+}
