@@ -23,3 +23,7 @@ decision 8); position keys never travel to the client.
 **Notes.** A position moves when somebody else edits; an id does not, so two edits made at once can both apply (P2P
 design, decision 8). Keeping ids opaque leaves their form to the kernel (M1), so the protocol does not change when the
 kernel stores them differently (runs, device id and counter). Rule R3 of `doc/protocol/protocol-4.md`; agreed with the owner, 2026-12-15.
+
+Superseded in part, 2026-12-15, by D3013: a character's id is `[run, counter]`, and a client may count within a run.
+What is gone: the opacity of character ids. What stands: every other id is opaque, made by the core, compared only for
+equality.

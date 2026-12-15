@@ -1,6 +1,6 @@
 # Protocol 4: the protocol between the core and its clients
 
-**Status: parts 1 and 2 and the M2 half of part 3 agreed (2026-12-15); the M3 half for the owner's review.** Protocol 4 is what the Rust core speaks to the web UI and the
+**Status: agreed with the owner, 2026-12-15 (parts 1, 2 and 3).** Protocol 4 is what the Rust core speaks to the web UI and the
 desktop shells. It is protocol 3 of the Python server (`doc/transition/3-claudia-protocol-3.json`, frozen at 52af93e)
 changed where the peer-to-peer design (`doc/transition/1-claudia-local-first-p2p-redesign.md`) requires it, and typed
 throughout. The Python server never speaks it (transition plan, principle 2).
@@ -9,7 +9,7 @@ throughout. The Python server never speaks it (transition plan, principle 2).
 | -------------------------- | ----------------------------------------------------------------------------------------- | ------- |
 | 1. The rules               | What changes for every method, as decisions D3005–D3012                                   | agreed  |
 | 2. Every method            | Each of the 286 methods of protocol 3: kept, changed or dropped, and by which rule        | agreed  |
-| 3. The methods of M2, M3   | Parameters, answers and events of the 48 methods the vertical slice needs, typed in full | here    |
+| 3. The methods of M2, M3   | Parameters, answers and events of the 48 methods the vertical slice needs, typed in full | agreed  |
 
 The methods of M4 to M10 get their types in the rethink of their milestone, when the module behind them is rebuilt.
 This document is a design for review, not a second source of types: the Rust types of the protocol crate implement it,
@@ -28,7 +28,7 @@ Agreed with the owner on 2026-12-15. Each rule is a decision; the decision holds
 | ---- | -------- | -------- |
 | R1   | D3005    | The framing of protocol 3 stays: JSON frames, one answer per request, events before the answer, `hello` first, the same close codes |
 | R2   | D3006    | Version 4; the welcome says which versions the core speaks; additions an older client may ignore raise a minor version |
-| R3   | D3007    | Everything a command addresses is named by an id the core made, an opaque string; an ordered place is "after this id" |
+| R3   | D3007    | Everything a command addresses is named by an id the core made, an opaque string; an ordered place is "after this id"; a character's id is `[run, counter]`, counted within a run (D3013) |
 | R4   | D3008    | One anchor type for "where" (after a character, a cell, a place on a slide) instead of positions; numbers only in viewport reads |
 | R5   | D3009    | The 15 methods whose parameters differ per app get one shape each |
 | R6   | D3010    | No `base`, no `revision`, no `stale`: a command answers with an opaque `version`; the restore consensus goes |
@@ -530,7 +530,7 @@ the restore consensus; `redacted` comes with M9, `thing_renamed` with M4, `stale
 ### 3e · The text of composes (M3)
 
 ```ts
-// A character's id is its run's id and its counter (P2P design, decision 5); see open question 1 below
+// A character's id is its run's id and its counter (P2P design, decision 5; D3013)
 type CharId = [run: string, counter: number]
 type TextRun = {                     // consecutive characters by one author, with consecutive counters
   run: string; start: number          // the first character is [run, start], the next [run, start + 1], ...
@@ -610,14 +610,8 @@ type PreviewData = { span: Span; text: string }            // EphemeralEvent kin
 delete like any other (P2P design, decision 9). The events of lists, labels, fields and tables of contents come with
 M4.
 
-### Open questions on M3
+### Answers on M3 (the owner, 2026-12-15)
 
-1. **Character ids are not opaque.** D3007 says a client never computes with an id. A text, though, travels as runs,
-   and the client must name single characters inside one (the caret, a selection); an id for every character would
-   multiply what a text weighs on the wire. The proposal: a character's id is `[run, counter]`, and the client counts
-   within a run (`start + k`), nothing else. That supersedes D3007 in part, as a new decision; every other id stays
-   opaque.
-2. **`replace_text` as remove-then-insert.** One method still covers typing, deleting and replacing a selection
-   (`after`, `remove?`, `text`), as the web uses it now. Splitting it into `insert_text` and `delete_text` is the other
-   way. Keep one?
-3. **`split` and `join` go.** The web's `paragraphs.ts` then follows one kind of event for text and markers. Agreed?
+1. A character's id is `[run, counter]`, and a client counts within a run (D3013, which supersedes D3007 in part).
+2. `replace_text` stays one method: remove a span, then put text after a character.
+3. `split` and `join` go: a paragraph's marker is inserted and deleted like any other character.
