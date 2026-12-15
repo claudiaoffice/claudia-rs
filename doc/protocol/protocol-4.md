@@ -1,6 +1,6 @@
 # Protocol 4: the protocol between the core and its clients
 
-**Status: part 1 agreed (2026-12-15); part 2 for the owner's review.** Protocol 4 is what the Rust core speaks to the web UI and the
+**Status: parts 1 and 2 agreed (2026-12-15); part 3 in progress.** Protocol 4 is what the Rust core speaks to the web UI and the
 desktop shells. It is protocol 3 of the Python server (`doc/transition/3-claudia-protocol-3.json`, frozen at 52af93e)
 changed where the peer-to-peer design (`doc/transition/1-claudia-local-first-p2p-redesign.md`) requires it, and typed
 throughout. The Python server never speaks it (transition plan, principle 2).
@@ -8,8 +8,8 @@ throughout. The Python server never speaks it (transition plan, principle 2).
 | Part                       | What                                                                                      | State   |
 | -------------------------- | ----------------------------------------------------------------------------------------- | ------- |
 | 1. The rules               | What changes for every method, as decisions D3005–D3012                                   | agreed  |
-| 2. Every method            | Each of the 286 methods of protocol 3: kept, changed or dropped, and by which rule        | here    |
-| 3. The methods of M2, M3   | Parameters, answers and events of the 48 methods the vertical slice needs, typed in full | after   |
+| 2. Every method            | Each of the 286 methods of protocol 3: kept, changed or dropped, and by which rule        | agreed  |
+| 3. The methods of M2, M3   | Parameters, answers and events of the 48 methods the vertical slice needs, typed in full | here    |
 
 The methods of M4 to M10 get their types in the rethink of their milestone, when the module behind them is rebuilt.
 This document is a design for review, not a second source of types: the Rust types of the protocol crate implement it,
