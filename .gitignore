@@ -10,3 +10,7 @@ design/generator/out/
 # Local Claude Code state
 .claude/settings.local.json
 .claude/worktrees/
+
+# cargo-mutants output
+mutants.out/
+mutants.out.old/

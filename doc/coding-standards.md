@@ -209,7 +209,7 @@ scanner, parser-limit tests, review.
 
 **Enforced by.** Review, and a check in the gate: file names follow the pattern, no number is used twice, every number
 comes from a handed-out range or is imported from the predecessor (`imported-from`), and every `D<n>` cited in the code,
-in a story or in another decision exists; a number below D3000 that is not here is the predecessor's.
+in a story or in another decision exists; a number below 3000 that is not here is the predecessor's.
 **Status.** Planned.
 
 ## 9. Technical debt
