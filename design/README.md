@@ -2,9 +2,36 @@
 
 `claudia.penpot` is the design system and screens of Claudia as one Penpot file (import it in Penpot). `generator/` builds it from the running web app (`node build.mjs out/full.penpot`; needs the server running for text measuring).
 
-To see the boards without Penpot, render them:
-`python3 generator/tools/render.py claudia.penpot out/render --page "E16 Scrapbook" --png` writes an SVG and a PNG of
-each board at the top of the page (all pages without `--page`; the PNGs need the Playwright of `uv sync` and the fonts of `web/node_modules`). It draws what this file uses and says what it skipped.
+## Seeing the boards without Penpot
+
+`generator/tools/render.py` draws the boards at the top of each page of a `.penpot` file, as one SVG per board and, if
+asked, a PNG beside each. It draws what these files use and says what it skipped. From the repository's root:
+
+```bash
+python3 design/generator/tools/render.py design/claudia.penpot target/design-render --page "E16 Scrapbook"
+```
+
+writes the SVGs of one page into `target/design-render/<page>/` (`target/` is never committed). Leave out `--page` for
+every page, or give it more than once. The SVGs need nothing but Python 3.
+
+The PNGs need Playwright for Python and its Chromium, and the web app's fonts. With [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv run --no-project --with playwright playwright install chromium
+```
+
+once (it downloads Chromium into Playwright's cache), then add `--png`:
+
+```bash
+uv run --no-project --with playwright python design/generator/tools/render.py design/claudia.penpot target/design-render --page "E16 Scrapbook" --png
+```
+
+Without uv, any Python with `pip install playwright` and `playwright install chromium` will do. The fonts are the
+@fontsource packages in `web/node_modules`, which `npm ci` in `web/` installs; `--fonts` names another folder of them.
+A font that is missing falls back to the browser's.
+
+The `.penpot` files are kept in Git LFS: a checkout without `git lfs` has only pointers to them, and `git lfs pull`
+fetches the files.
 
 
 
