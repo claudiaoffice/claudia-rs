@@ -30,9 +30,17 @@ proptest! {
     /// steps, and so does each replica opened again from its store.
     #[test]
     fn must_not_break_replicas_that_exchange_their_steps_in_any_order_end_identical(
-        scenario in scenario(0..60),
+        scenario in scenario(0..60, false),
     ) {
-        let played = play(&scenario, &mut InMemory);
-        assert_converged(&played, &mut InMemory)?;
+        let mut played = play(&scenario, &mut InMemory);
+        assert_converged(&mut played, &mut InMemory)?;
+    }
+
+    /// Replicas that remove rows while others write in them, on branches too, end identical: the same removals
+    /// held out, on every branch (D3036).
+    #[test]
+    fn replicas_that_remove_rows_while_others_write_in_them_end_identical(scenario in scenario(0..40, true)) {
+        let mut played = play(&scenario, &mut InMemory);
+        assert_converged(&mut played, &mut InMemory)?;
     }
 }
