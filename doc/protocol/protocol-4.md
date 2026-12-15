@@ -1,0 +1,617 @@
+# Protocol 4: the protocol between the core and its clients
+
+**Status: agreed with the owner, 2026-12-15 (parts 1, 2 and 3).** Protocol 4 is what the Rust core speaks to the web UI and the
+desktop shells. It is protocol 3 of the Python server (`doc/transition/3-claudia-protocol-3.json`, frozen at 52af93e)
+changed where the peer-to-peer design (`doc/transition/1-claudia-local-first-p2p-redesign.md`) requires it, and typed
+throughout. The Python server never speaks it (transition plan, principle 2).
+
+| Part                       | What                                                                                      | State   |
+| -------------------------- | ----------------------------------------------------------------------------------------- | ------- |
+| 1. The rules               | What changes for every method, as decisions D3005–D3012                                   | agreed  |
+| 2. Every method            | Each of the 286 methods of protocol 3: kept, changed or dropped, and by which rule        | agreed  |
+| 3. The methods of M2, M3   | Parameters, answers and events of the 48 methods the vertical slice needs, typed in full | agreed  |
+
+The methods of M4 to M10 get their types in the rethink of their milestone, when the module behind them is rebuilt.
+This document is a design for review, not a second source of types: the Rust types of the protocol crate implement it,
+derive its JSON Schema, and the web's TypeScript is generated from that schema (E18.0, "One source for the protocol's
+types").
+
+Out of scope, each with its own version and document: the protocol between peers (M9), the administration routes of a
+shared server (M11), and the contract between the page and the desktop shells
+(`clients/contract/shell-contract.v1.schema.json` in the source).
+
+## Part 1: the rules
+
+Agreed with the owner on 2026-12-15. Each rule is a decision; the decision holds it in full, with its reasons.
+
+| Rule | Decision | In short |
+| ---- | -------- | -------- |
+| R1   | D3005    | The framing of protocol 3 stays: JSON frames, one answer per request, events before the answer, `hello` first, the same close codes |
+| R2   | D3006    | Version 4; the welcome says which versions the core speaks; additions an older client may ignore raise a minor version |
+| R3   | D3007    | Everything a command addresses is named by an id the core made, an opaque string; an ordered place is "after this id"; a character's id is `[run, counter]`, counted within a run (D3013) |
+| R4   | D3008    | One anchor type for "where" (after a character, a cell, a place on a slide) instead of positions; numbers only in viewport reads |
+| R5   | D3009    | The 15 methods whose parameters differ per app get one shape each |
+| R6   | D3010    | No `base`, no `revision`, no `stale`: a command answers with an opaque `version`; the restore consensus goes |
+| R7   | D3011    | Every answer and event has a declared type; text events are id operations; an event a request caused carries its `id` as `cause` |
+| R8   | D3012    | The error codes stay but `stale`; a step that waits behind a lock answers `waiting: true`, with the events `waiting`, `released` and `offline_branch` |
+
+## Part 2: every method
+
+Every method of protocol 3, grouped by the milestone that builds it (as `doc/transition/4-rust-port-methods.md`).
+**Kept**: its parameters stay as they are. **Changed**: by the rules named. **Dropped**: not in protocol 4.
+
+Two rules apply to every method and are not repeated below: each gets a declared answer type (D3011), and an answer
+that carried `revision` carries `version` instead (D3010). The table classifies methods by what they take. What an
+answer carries is settled when it is typed: in part 3 for M2 and M3, in the rethink of its milestone for the others,
+where an answer that names positions names ids instead (D3008).
+
+286 methods: 114 kept, 163 changed, 9 dropped. D3008 (anchors instead of positions) applies to 43, D3009 (one shape) to
+15, D3010 (no `base`) to 144.
+
+Two methods that protocol 3 flags as positional by their description are not: `ai_consent` (the word "history") and
+`rotate_object` (an "anchor cell" it does not take). Methods that overlap (`set_text` and `write_words`,
+`restack_object` and `restack_objects`) are noted; whether to merge them is decided in their rethink, not here.
+
+### M2 · Server shell, session and history (27)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `answer_restore` | all | history | dropped | — | no consent among editors any more |
+| `branches` | all | read | kept | — |  |
+| `changes_since` | all | read | dropped | — | replaced by peer sync; the web names it only in its list of requests allowed during replay and never calls it |
+| `chat` | all | shared | kept | — |  |
+| `chat_log` | all | read | kept | — |  |
+| `checkpoints` | all | view | kept | — |  |
+| `discard_side_history` | all | history | kept | — |  |
+| `history` | all | read | kept | — |  |
+| `lock` | all | shared | kept | — |  |
+| `log` | all | view | kept | — |  |
+| `peek_branch` | all | read | kept | — |  |
+| `peek_revision` | all | read | kept | — |  |
+| `ping` | all | read | kept | — |  |
+| `presence` | all | read | kept | — |  |
+| `propose_restore` | all | history | dropped | — | a restore is a personal branch (peer-to-peer design, decision 20) |
+| `propose_restore_step` | all | history | dropped | — | as propose_restore |
+| `propose_switch` | all | history | dropped | — | as propose_restore |
+| `redo` | all | history | kept | — |  |
+| `restore_policy` | all | read | dropped | — | as answer_restore |
+| `roster` | all | read | kept | — |  |
+| `save_checkpoint` | all | shared | kept | — |  |
+| `set_locale` | all | private | kept | — |  |
+| `set_restore_policy` | all | shared | dropped | — | as answer_restore |
+| `snapshot` | all | view | kept | — | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `undo` | all | history | kept | — |  |
+| `unlock` | all | shared | kept | — |  |
+| `withdraw_restore` | all | history | dropped | — | as answer_restore |
+
+### M3 · composes: text (21)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `accept_proposal` | composes | command | changed | D3010 |  |
+| `add_paragraph_after` | composes | command | changed | D3008, D3010 | its answer gives an offset |
+| `add_paragraphs` | composes | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `hold` | composes | shared | changed | D3008 | `offset` becomes a text anchor; `words`, how many words on each side, stays a count |
+| `look` | composes | view | changed | D3008 | `offset` becomes a text anchor; `words`, how many words on each side, stays a count |
+| `move_section` | composes | command | changed | D3010 |  |
+| `outline` | composes | read | kept | — |  |
+| `page` | composes | view | kept | — |  |
+| `paragraphs` | composes | view | kept | — |  |
+| `proposals` | composes | view | kept | — |  |
+| `propose` | composes | command | changed | D3008, D3010 | positions: `end`, `start` |
+| `propose_words` | composes | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `read_paragraphs` | composes | read | changed | D3008 | positions: `count`; the window never calls it: keep for the AI, merge or drop in the rethink |
+| `reject_proposal` | composes | command | changed | D3010 |  |
+| `replace_text` | composes | command | changed | D3008, D3010 | positions: `end`, `start` |
+| `replace_words` | composes | command | changed | D3008, D3010 | its answer gives an offset; the window never calls it: keep for the AI, merge or drop in the rethink |
+| `sections` | composes | read | kept | — | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `set_page` | composes | print | changed | D3010 |  |
+| `set_paragraph_language` | composes | command | changed | D3010 |  |
+| `set_style` | composes | command | changed | D3010 |  |
+| `set_words_language` | composes | command | changed | D3010 |  |
+
+### M4 · Styles, palette, language, structure, tables, bibliography, names (65)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `add_bibliography_entry` | composes | command | changed | D3010 |  |
+| `add_table` | composes | command | changed | D3008, D3010 | positions: `cols`, `offset`, `rows` |
+| `apply_style` | all | command | changed | D3010 |  |
+| `bibliography` | composes | view | kept | — |  |
+| `change_scheme` | composes, creates | command | changed | D3010 |  |
+| `change_style` | all | command | changed | D3010 |  |
+| `check_css` | all | read | kept | — |  |
+| `contents` | composes, creates | read | kept | — |  |
+| `continue_list` | composes, creates | command | changed | D3010 |  |
+| `delete_columns` | composes | command | changed | D3010 |  |
+| `delete_rows` | composes | command | changed | D3010 |  |
+| `delete_style` | all | command | changed | D3010 |  |
+| `deviate` | all | command | changed | D3010 |  |
+| `deviate_object_style` | all | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `deviate_style` | composes | command | changed | D3010 |  |
+| `fields` | composes, creates | read | kept | — |  |
+| `free_name` | all | read | kept | — |  |
+| `hide_style` | all | command | changed | D3010 |  |
+| `indent_item` | composes, creates | command | changed | D3010 |  |
+| `insert_citation` | composes | command | changed | D3008, D3010 | positions: `offset` |
+| `insert_columns` | composes | command | changed | D3008, D3010 | positions: `count` |
+| `insert_contents` | composes | command | changed | D3010 |  |
+| `insert_reference` | composes, creates | command | changed | D3008, D3010 | positions: `offset` |
+| `insert_rows` | composes | command | changed | D3008, D3010 | positions: `count` |
+| `language` | all | view | kept | — |  |
+| `list_start` | composes, creates | command | changed | D3008, D3010 | positions: `start` |
+| `lists` | composes, creates | read | kept | — |  |
+| `make_list` | composes, creates | command | changed | D3010 |  |
+| `merge_cells` | composes | command | changed | D3008, D3010 | positions: `cols`, `rows` |
+| `move_columns` | composes | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `move_rows` | composes | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `name_and_describe` | all | command | changed | D3010 |  |
+| `name_thing` | all | command | changed | D3010 |  |
+| `name_unnamed` | all | command | changed | D3010 |  |
+| `new_scheme` | composes, creates | command | changed | D3010 |  |
+| `number_headings` | composes, creates | command | changed | D3010 |  |
+| `palette` | all | view | kept | — |  |
+| `reference_targets` | composes, creates | read | kept | — |  |
+| `remove_contents` | composes | command | changed | D3010 |  |
+| `remove_scheme` | composes, creates | command | changed | D3010 |  |
+| `remove_table` | composes | command | changed | D3010 |  |
+| `rename_bibliography_entry` | composes | command | changed | D3010 |  |
+| `rename_style` | all | command | changed | D3010 |  |
+| `rename_thing` | all | command | changed | D3010 |  |
+| `replace_palette` | all | command | changed | D3010 |  |
+| `reset_scheme` | composes, creates | command | changed | D3010 |  |
+| `set_column` | composes | command | changed | D3010 |  |
+| `set_contents` | composes, creates | command | changed | D3010 |  |
+| `set_entries` | composes | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `set_field` | composes, creates | command | changed | D3008, D3010 | positions: `index` |
+| `set_heading_level` | all | command | changed | D3010 |  |
+| `set_language` | all | print | changed | D3010 |  |
+| `set_object_style` | all | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `set_paragraph_style` | all | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `set_role` | all | command | changed | D3010 |  |
+| `set_style_numbering` | all | command | changed | D3010 |  |
+| `set_table_options` | composes | command | changed | D3010 |  |
+| `sort_rows` | composes | command | changed | D3010 |  |
+| `split_cell` | composes | command | changed | D3008, D3010 | `row` and `col` |
+| `style_deletion` | all | read | kept | — |  |
+| `style_model` | all | view | kept | — |  |
+| `style_uses` | all | view | kept | — |  |
+| `styles` | all | view | kept | — |  |
+| `tables` | composes | read | kept | — |  |
+| `thing_details` | all | read | kept | — |  |
+
+### M5 · Objects layer, shapes, pictures, containers (36)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `add_container` | all | command | changed | D3008, D3009, D3010 | positions: `col`, `offset`, `row` |
+| `add_image` | all | command | changed | D3008, D3009, D3010 | positions: `col`, `offset`, `row` |
+| `add_object` | all | command | changed | D3008, D3009, D3010 | positions: `offset` |
+| `align_objects` | all | command | changed | D3010 |  |
+| `container_types` | all | view | kept | — |  |
+| `containers` | all | view | kept | — |  |
+| `describe_object` | all | command | changed | D3010 |  |
+| `distribute_objects` | all | command | changed | D3010 |  |
+| `dock_objects` | all | command | changed | D3010 |  |
+| `drop_object` | all | command | changed | D3010 |  |
+| `fill_objects` | all | command | changed | D3010 |  |
+| `group_objects` | all | command | changed | D3010 |  |
+| `images` | all | view | kept | — |  |
+| `move_object` | all | command | changed | D3008, D3009, D3010 | positions: `col`, `offset`, `row` |
+| `move_objects` | all | command | changed | D3010 |  |
+| `objects` | composes, computes | view | changed | D3008, D3009 | its answer anchors objects at row and column numbers |
+| `paste_objects` | all | command | changed | D3010 |  |
+| `remove_object` | all | command | changed | D3009, D3010 |  |
+| `remove_objects` | all | command | changed | D3010 |  |
+| `reorder_objects` | all | command | changed | D3010 |  |
+| `resize_object` | all | command | changed | D3008, D3009, D3010 | positions: `col`, `row` |
+| `restack_object` | all | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink; overlaps `restack_objects` |
+| `restack_objects` | all | command | changed | D3010 | overlaps `restack_object` |
+| `rotate_object` | all | command | changed | D3009, D3010 |  |
+| `set_container_source` | all | command | changed | D3010 |  |
+| `set_text` | all | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink; overlaps `write_words` |
+| `set_wrap` | composes | command | changed | D3010 |  |
+| `shapes` | all | view | kept | — |  |
+| `size_objects` | all | command | changed | D3010 |  |
+| `slide` | computes, creates | view | changed | D3009 |  |
+| `stack_objects` | all | command | changed | D3010 |  |
+| `stretch_objects` | all | command | changed | D3010 |  |
+| `swap_objects` | all | command | changed | D3010 |  |
+| `take_out_object` | all | command | changed | D3010 |  |
+| `ungroup_object` | all | command | changed | D3010 |  |
+| `write_words` | all | command | changed | D3009, D3010 | overlaps `set_text` |
+
+### M6 · creates: slides, layouts, templates (26)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `add_placeholder` | creates | command | changed | D3010 |  |
+| `add_slide` | creates | command | changed | D3010 |  |
+| `change_template` | creates | command | changed | D3010 |  |
+| `change_theme` | creates | command | changed | D3010 |  |
+| `describe_layout` | creates | command | changed | D3010 |  |
+| `insert_agenda` | creates | command | changed | D3010 |  |
+| `layout` | creates | read | kept | — |  |
+| `layouts` | creates | read | kept | — |  |
+| `mark_placeholder` | creates | command | changed | D3010 |  |
+| `move_slide` | creates | command | changed | D3008, D3010 | positions: `at` |
+| `name_layout` | creates | command | changed | D3010 |  |
+| `new_layout` | creates | command | changed | D3010 |  |
+| `put_picture` | creates | command | changed | D3010 |  |
+| `remove_slide` | creates | command | changed | D3010 |  |
+| `save_as_template` | creates | read | kept | — |  |
+| `set_print_setup` | creates | print | changed | D3010 |  |
+| `set_slide_layout` | creates | command | changed | D3010 |  |
+| `set_slide_notes` | creates | command | changed | D3010 |  |
+| `set_slide_time` | creates | command | changed | D3010 |  |
+| `set_snap` | creates | command | changed | D3010 |  |
+| `slides` | creates | view | kept | — |  |
+| `template` | creates | read | kept | — |  |
+| `template_change_preview` | creates | read | kept | — |  |
+| `unmark_placeholder` | creates | command | changed | D3010 |  |
+| `update_layout_instead` | creates | command | changed | D3010 |  |
+| `update_layout_preview` | creates | read | kept | — |  |
+
+### M7 · computes: cells, formulas, names, charts, pivots, SQL (47)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `add_sheet` | computes | command | changed | D3010 |  |
+| `apply_named_style` | computes | command | changed | D3008, D3010 | positions: `col`, `row` |
+| `cell_style_at` | computes | view | changed | D3008 | positions: `col`, `row`; the window never calls it: keep for the AI, merge or drop in the rethink |
+| `cell_styles` | computes | view | changed | D3008 | a viewport read: may still ask by row and column number (D3008); its answer carries row and column ids |
+| `cells` | computes | view | changed | D3008 | a viewport read: may still ask by row and column number (D3008); its answer carries row and column ids |
+| `chart_figure` | computes | view | kept | — |  |
+| `chart_kinds` | computes | read | kept | — |  |
+| `charts` | computes | view | kept | — |  |
+| `clear_cell_style` | computes | command | changed | D3010 |  |
+| `define_chart` | computes | command | changed | D3010 | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `define_name` | computes | command | changed | D3008, D3010 | `range` and `anchor` are row and column numbers |
+| `define_pivot` | computes | command | changed | D3008, D3010 | positions: `col`, `row` |
+| `define_sql` | computes | command | changed | D3008, D3010 | positions: `col`, `row` |
+| `delete_pivot` | computes | command | changed | D3010 |  |
+| `forget_chart` | computes | command | changed | D3010 |  |
+| `function_help` | computes | read | kept | — |  |
+| `functions` | computes | read | kept | — |  |
+| `insert_chart` | computes | command | changed | D3008, D3010 | `place` takes row and column numbers |
+| `move_to_sheet` | computes | command | changed | D3010 |  |
+| `move_to_slide` | computes | command | changed | D3010 |  |
+| `name_and_describe_range` | computes | command | changed | D3010 |  |
+| `names` | computes | view | kept | — |  |
+| `number_formats` | computes | view | kept | — |  |
+| `outcome_table` | computes | view | changed | D3008 | positions: `col`, `row` |
+| `pivot_sql` | computes | read | kept | — |  |
+| `pivot_to_sql` | computes | command | changed | D3010 |  |
+| `pivots` | computes | read | kept | — |  |
+| `preview_figure` | computes | read | kept | — |  |
+| `print_setup` | computes, creates | view | changed | D3009 |  |
+| `random_preview` | computes | read | kept | — |  |
+| `random_state` | computes | view | kept | — |  |
+| `remove_name` | computes | command | changed | D3010 |  |
+| `rename_name` | computes | command | changed | D3010 |  |
+| `resample` | computes | command | changed | D3010 |  |
+| `resize_lines` | computes | command | changed | D3008, D3010 | `sizes` are by row or column index |
+| `set_cells` | computes | command | changed | D3008, D3010 | cells by row and column |
+| `set_print_page` | computes | print | changed | D3010 |  |
+| `set_random_seed` | computes | command | changed | D3010 |  |
+| `set_sheet_print` | computes | print | changed | D3010 |  |
+| `sheets` | computes | view | kept | — |  |
+| `sizes` | computes | view | changed | D3008 | its answer lists rows and columns by index |
+| `sql_preview` | computes | read | kept | — |  |
+| `structure` | computes | command | changed | D3008, D3010 | positions: `at`, `count` |
+| `tabs` | computes | view | kept | — |  |
+| `trace` | computes | read | changed | D3008 | positions: `col`, `row` |
+| `update_chart` | computes | command | changed | D3010 |  |
+| `update_pivot` | computes | command | changed | D3010 |  |
+
+### M8 · Cross-cutting: search, writing tools, fonts, scrapbook, replay, what-if, AI consent, help (43)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `add_font` | all | command | changed | D3010 |  |
+| `add_font_to_server` | all | command | changed | D3010 |  |
+| `ai_consent` | all | read | kept | — |  |
+| `as_of` | all | read | kept | — |  |
+| `as_planned` | all | read | kept | — |  |
+| `as_what_if` | all | read | kept | — | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `check_font_file` | all | read | kept | — |  |
+| `font_file` | all | read | kept | — |  |
+| `fonts_in_document` | all | read | kept | — |  |
+| `get_fonts` | all | command | changed | D3010 |  |
+| `glasses` | composes | read | kept | — |  |
+| `glasses_wear` | composes | private | changed | D3008 | dismissed glosses and answers use offsets |
+| `gloss_alternatives` | composes | read | changed | D3008 | positions: `end`, `start` |
+| `gloss_dismiss` | composes | private | changed | D3008 | positions: `end`, `start` |
+| `help_search` | all | read | kept | — |  |
+| `help_topic` | all | read | kept | — |  |
+| `keep_server_fonts` | all | command | changed | D3010 |  |
+| `replace_font` | all | command | changed | D3010 |  |
+| `scrapbook` | all | read | kept | — |  |
+| `scrapbook_add_image` | all | private | kept | — |  |
+| `scrapbook_edit` | all | private | kept | — |  |
+| `scrapbook_export` | all | read | kept | — |  |
+| `scrapbook_file` | all | read | kept | — |  |
+| `scrapbook_image` | all | read | kept | — |  |
+| `scrapbook_jot` | all | private | kept | — |  |
+| `scrapbook_make_folder` | all | private | kept | — |  |
+| `scrapbook_mark_shared` | all | private | kept | — |  |
+| `scrapbook_pin` | all | private | kept | — |  |
+| `scrapbook_remove` | all | private | kept | — |  |
+| `scrapbook_remove_folder` | all | private | kept | — |  |
+| `scrapbook_rename_folder` | all | private | kept | — |  |
+| `scrapbook_unpin` | all | private | kept | — |  |
+| `search_find` | all | read | changed | D3008, D3009 | its answer places hits by position |
+| `search_preview` | all | read | changed | D3008, D3009 | its answer names cells by row and column |
+| `search_replace` | all | command | changed | D3009, D3010 |  |
+| `set_ai_consent` | all | shared | kept | — |  |
+| `thing_last_seen` | all | read | kept | — |  |
+| `use_this_version` | all | command | changed | D3010 |  |
+| `what_if_apply` | all | private | kept | — | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `what_if_changes` | all | read | kept | — | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `what_if_commit` | all | command | kept | — | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `what_if_drop` | all | private | kept | — | the window never calls it: keep for the AI, merge or drop in the rethink |
+| `what_if_start` | all | private | changed | D3008 | its answer carries `base`; the window never calls it: keep for the AI, merge or drop in the rethink |
+
+### M9 · People, keys, redaction, peers (with the cryptography) (15)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `accept_owner` | all | people | kept | — |  |
+| `add_user` | all | people | kept | — |  |
+| `audit_log` | all | read | kept | — |  |
+| `change_password` | all | people | kept | — |  |
+| `change_role` | all | people | kept | — |  |
+| `delete_document` | all | people | kept | — |  |
+| `leave` | all | people | kept | — |  |
+| `new_recovery_key` | all | people | kept | — |  |
+| `propose_owner` | all | people | kept | — |  |
+| `redact` | all | history | kept | — |  |
+| `redaction_plan` | all | read | kept | — |  |
+| `remove_person` | all | people | kept | — |  |
+| `set_details` | all | people | kept | — |  |
+| `set_signing_key` | all | people | dropped | — | device keys certified by the person key (cryptography paper, decisions 9-11) |
+| `users` | all | read | kept | — | the window never calls it: keep for the AI, merge or drop in the rethink |
+
+### M10 · Import, export, printing (6)
+
+| Method | Apps | Effect | Becomes | Rules | Note |
+| ------ | ---- | ------ | ------- | ----- | ---- |
+| `download_claudia` | all | read | kept | — |  |
+| `export_choices` | composes | read | kept | — |  |
+| `export_claudia` | all | read | kept | — |  |
+| `export_content` | all | read | kept | — |  |
+| `export_office` | all | read | changed | D3009 |  |
+| `report_output` | all | read | kept | — |  |
+
+The 63 HTTP routes of protocol 3 are not part of protocol 4: the 44 `/api/admin/*` routes belong to the administration of a shared server (M11), the others to the documents' list and files, which M2 and M9 take up with the peer-to-peer design.
+
+## Part 3: the methods of M2 and M3, typed
+
+Types are written in TypeScript's notation, which is what the web gets generated (the Rust types say the same in
+Rust). `T | null` may be null; `field?:` may be left out. Times are ISO 8601 in UTC and for people only: nothing is
+ordered by them (P2P design, decision 6).
+
+### 3a · Shared types
+
+```ts
+// Ids (D3007): opaque strings, compared only for equality.
+type ParagraphId = CharId   // the marker that begins the paragraph is a character too (P2P design, decision 9); CharId: 3e
+type ObjectId = string; type SlideId = string; type SheetId = string; type TableId = string; type StyleId = string
+type RowId = string; type ColumnId = string            // of a sheet or of a table
+type StepId = string        // one step of the history: device id and counter (P2P design, decision 5)
+type BranchId = string      // a line of the history: the main one, an offline branch, a restore, a removal
+type CheckpointId = string
+type Version = string       // the state a replica has reached (a version vector, D3010)
+type ConnectionId = number  // one window's connection to the core, for presence and joined/left
+
+type User = string          // a name in the document's list of people
+type Role = 'owner' | 'editor' | 'viewer'
+
+// Where (D3008)
+type Span = { from: CharId; to: CharId }                                    // both ends inclusive
+type Cells = { sheet: SheetId; rows: [RowId, RowId]; columns: [ColumnId, ColumnId] }
+
+// What presence shows and a lock holds: the parts of P2P design, decision 23
+type Region =
+  | { text: Span }                                        // a lock widens it to n words on each side (D11)
+  | { block: { from: ParagraphId; to: ParagraphId } }     // whole paragraphs, before a move
+  | { objects: ObjectId[] }
+  | { cells: Cells }
+  | { table: { table: TableId; rows?: RowId[]; columns?: ColumnId[] } }
+  | { slide: SlideId }                                    // before its removal
+  | { sheet: SheetId }                                    // before its removal
+  | { style: StyleId }                                    // while its dialog or CSS editor is open
+
+type Person = { id: ConnectionId; user: User; color: string }
+type Presence = { user: User; regions: Region[]; locked: boolean }
+type UndoState = { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
+type Checkpoint = { id: CheckpointId; label: string; author: User | null; marks: Version; time: string }
+type LogEntry = {
+  step: StepId; author: User | null; origin: 'do' | 'undo' | 'redo'; time: string
+  label: string; summary: string; of: StepId | null; kind: string; redacted: boolean
+  original?: { when: string; who: User | null; what: string; said: boolean }[]   // an import of an owner's export
+}
+type Branch = {
+  id: BranchId; kind: 'main' | 'offline' | 'restore' | 'removal'; label: string
+  active: boolean                    // the line this window works on
+  forked_from: StepId | null; head: StepId | null
+}
+type ChatMessage = {
+  number: number; author: User; to: User | 'all'; text: string; time: string; at: StepId | null
+  redacted?: boolean
+  via?: { provider: string; label: string; remote: boolean; note: string }   // who answered for the ai (E7.11)
+}
+```
+
+### 3b · The handshake
+
+```ts
+// hello: the first frame, as in protocol 3; credentials change with the cryptography (M9)
+type Hello = {
+  protocol: 4; user: User; password: string; create?: boolean; locale?: string
+  recovery_key?: string; access?: string
+}
+type Welcome = {
+  protocol: 4; supported: number[]                       // D3006
+  user: User; role: Role; doc: string; app: 'composes' | 'computes' | 'creates'
+  branch: BranchId; version: Version                     // was line and revision (D3010)
+  id: ConnectionId; color: string; locale: string
+  people: Person[]; presence: Presence[]; checkpoints: Checkpoint[]
+  limits: { max_text: number }
+  created: boolean                                       // this hello made the document: show the recovery key
+}
+```
+
+### 3c · The methods of M2
+
+19 methods; the 8 of the restore consensus and `changes_since` are dropped (part 2). "As in 3" means the parameters
+of protocol 3 stay.
+
+| Method | Parameters | Answer | Change beyond the rules |
+| ------ | ---------- | ------ | ----------------------- |
+| `ping` | — | `{ version: Version; branch: BranchId }` | |
+| `set_locale` | `{ locale: string }` | `{ locale: string }`, as understood | |
+| `snapshot` | — | `{ version; branch; app; state_schema: number; state: AppState }` | `AppState` is each app's, typed with its milestone (composes: with M3, below) |
+| `branches` | — | `Branch[]` | `kind` and `label` are new: offline work, restores and removals that crossed an edit are branches (P2P design, decisions 13, 14, 20) |
+| `peek_branch` | `{ branch: BranchId }` | `snapshot`'s answer, with `branch` | |
+| `peek_revision` | `{ step: StepId; state?: boolean }` | `{ step; entry: LogEntry; focus: Region[]; app; state_schema?; state? }` | a step is named by its id, not by `"main:12"`; the name of the method stays |
+| `log` | `{ limit?: number }` (1–5000, 200) | `LogEntry[]`, oldest first | each entry names its `step`, not a revision |
+| `chat` | `{ text: string; ai_mode?: 'act' \| 'propose' }` | `ChatMessage` | |
+| `chat_log` | `{ limit?: number }` | `ChatMessage[]`, oldest first | |
+| `checkpoints` | — | `Checkpoint[]`, oldest first | a checkpoint has an `id`, not a number: two replicas can save one at the same time |
+| `save_checkpoint` | `{ label?: string }` | `{ saved: boolean; checkpoint: Checkpoint \| null }` | |
+| `discard_side_history` | — | `{ discarded: BranchId[] }` | removes branches nobody works on, not revisions |
+| `history` | — | `UndoState` | |
+| `undo` | — | `{ applied: boolean; version: Version \| null; waiting: boolean }` | `waiting` (D3012) |
+| `redo` | — | as `undo` | |
+| `presence` | `{ regions: Region[] }` | `{}` | |
+| `lock` | `{ regions: Region[] }` | `{}` | the regions are those of P2P design, decision 23 |
+| `unlock` | — | `{}` | |
+| `roster` | — | `{ user: User; role: Role }[]` | |
+
+### 3d · The events of M2
+
+```ts
+type CommandEvent = {                // a step was applied, by anyone; viewers get step and version only
+  step: StepId; version: Version; cause?: number | string   // the request's id, for its own connection (D3011)
+  author?: User | null; origin?: 'do' | 'undo' | 'redo'; time?: string; label?: string; summary?: string
+}
+type HistoryEvent = UndoState & { author: User | null }      // to that author only
+type CheckpointEvent = Checkpoint
+type ChatEvent = ChatMessage                                 // a private one only to its sender and recipient
+type JoinedEvent = Person
+type LeftEvent = { id: ConnectionId; user: User }
+type SwitchedEvent = { user: User; from: BranchId; to: BranchId }   // to every window; the one that switched snapshots again
+type RebuiltEvent = {}                                       // the state was rebuilt (a redaction): snapshot again
+type WaitingEvent = { step: StepId; region: Region; held_by: User }   // own step held back by a lock (D3012)
+type ReleasedEvent = { step: StepId }                        // it was let through, after the release
+type OfflineBranchEvent = { branch: Branch }                 // work done offline is offered for merging (D3012)
+type EphemeralEvent =                                        // not stored
+  | { kind: 'presence'; sender: User; data: { regions: Region[]; locked: boolean } }
+  | { kind: 'typing' | 'preview'; sender: User; data: object }   // typed with M3, where they carry text
+  | { kind: 'person_left' | 'person_removed'; sender: User; data: { user: User } }
+  | { kind: 'owner_changed'; sender: User; data: { owner: User } }
+  | { kind: 'role_changed'; sender: User; data: { user: User; role: Role } }
+  | { kind: 'server_fonts_changed' | 'document_deleted'; sender: User; data: {} }
+```
+
+`branch` of protocol 3 (the document moved to another line for everybody) becomes `switched`: a line changes for one
+person, when she switches (P2P design, decision 20). Every window of the document hears it, so that a client may show
+who works where; only the window that switched has to snapshot again. `restore_proposed` and `restore_resolved` are dropped with
+the restore consensus; `redacted` comes with M9, `thing_renamed` with M4, `stale` (functions changed) with M7.
+
+### Answers on M2 (the owner, 2026-12-15)
+
+1. Checkpoints have ids on the wire; the number people see is derived in order.
+2. A client sends the stretch it is on; the core widens a text lock to n words on each side.
+3. Whether other windows need to hear a switch is open, so `switched` goes to every window with the `user` who
+   switched.
+
+### 3e · The text of composes (M3)
+
+```ts
+// A character's id is its run's id and its counter (P2P design, decision 5; D3013)
+type CharId = [run: string, counter: number]
+type TextRun = {                     // consecutive characters by one author, with consecutive counters
+  run: string; start: number          // the first character is [run, start], the next [run, start + 1], ...
+  text: string                        // a paragraph marker is not in it: it begins a TextParagraph
+  author: User | null; via: User | null; language?: string | null   // via: whom the ai wrote it for
+}
+type TextParagraph = {
+  id: ParagraphId; style: StyleId; runs: TextRun[]   // the visible characters, in order; no tombstones
+  language?: string | null                           // its own; none or null: the document's
+  name?: string; description?: string
+  item?: ListItem | null; label?: Label; generated?: Toc | null; entries?: ContentsEntry[]
+  fields?: Field[]; shown?: Shown[]                  // these six as in protocol 3, typed with M4
+}
+type ParagraphSummary = { id: ParagraphId; index: number; style: StyleId; text: string; label?: Label; name?: string }
+type Proposal = {
+  id: string; author: User; span: Span; original: string; replacement: string | null   // null: a remark
+  reason: string; state: 'open' | 'accepted' | 'rejected' | 'dismissed' | 'withdrawn'; outdated: boolean
+}
+type PageSetup = {                   // lengths in mpt, thousandths of a point (D904)
+  paper: string; width: number; height: number; orientation: 'portrait' | 'landscape'
+  margins: [top: number, right: number, bottom: number, left: number]; page_numbers: object   // typed with M10
+}
+type Done = { version: Version; waiting: boolean }   // what a command answers, unless it says more (D3010, D3012)
+type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Proposal[]; page: PageSetup; ... }
+                                     // the rest of composes' state is typed with M4 and M5
+```
+
+### 3f · The methods of M3
+
+| Method | Parameters | Answer | Change beyond the rules |
+| ------ | ---------- | ------ | ----------------------- |
+| `paragraphs` | — | `{ version; styles; lists; schemes; paragraphs: TextParagraph[] }` | runs carry ids; styles, lists, schemes as in 3, typed with M4 |
+| `proposals` | — | `Proposal[]`, the open ones | a proposal covers a `span` |
+| `replace_text` | `{ after: CharId; remove?: Span; text: string }` | `Done & { cursor: CharId }` | remove the span (its markers too: paragraphs join), then put `text` after `after`; a line break makes a paragraph; `cursor` is the last character put in, or `after` |
+| `replace_words` | `{ paragraph: ParagraphId; find: string; text: string; occurrence?: number }` | `Done & { cursor: CharId }` | `occurrence` counts appearances, it is no position |
+| `add_paragraph_after` | `{ paragraph: ParagraphId }` | `Done & { paragraph: ParagraphId }` | no offset in the answer |
+| `add_paragraphs` | `{ after: ParagraphId \| null; text: string; style?: StyleId }` | `Done & { paragraphs: ParagraphId[] }` | |
+| `move_section` | `{ heading: ParagraphId; before: ParagraphId \| null }` | `Done` | takes the block lock first (P2P design, decision 23) |
+| `set_style` | `{ paragraph: ParagraphId; style: StyleId }` | `Done` | |
+| `set_paragraph_language` | `{ paragraphs: ParagraphId[]; language: string \| null }` | `Done` | |
+| `set_words_language` | `{ spans: Span[]; language: string \| null }` | `Done` | a mark from character to character (P2P design, decision 17) |
+| `propose` | `{ span: Span; reason: string; replacement?: string }` | `Done & { proposal: string }` | the ai only, as in 3 |
+| `propose_words` | `{ paragraph: ParagraphId; find: string; occurrence?: number; reason: string; replacement?: string }` | `Done & { proposal: string }` | |
+| `accept_proposal` | `{ id: string }` | `Done` | |
+| `reject_proposal` | `{ id: string }` | `Done` | |
+| `look` | `{ at: CharId; words?: number }` (0–max, 3) | `{}` | the caret is after `at`; `words` stays a count |
+| `hold` | as `look` | `{}` | a text lock (D11; M2 answer 2) |
+| `read_paragraphs` | `{ first?: ParagraphId; count?: number; containing?: string }` | `{ version; total; paragraphs: ParagraphSummary[]; more: ParagraphId \| null }` | |
+| `outline` | — | `{ version; total; headings: ParagraphSummary[] }` | |
+| `sections` | — | `{ version; sections: { heading: ParagraphId; level: number; last: ParagraphId; paragraphs: number }[] }` | |
+| `page` | — | `PageSetup` | |
+| `set_page` | `{ setup: PageSetup }` | `Done` | |
+
+`index` in `ParagraphSummary` and `paragraphs` in `sections` are numbers in reads, for people and the ai (D3008).
+
+### 3g · The events of M3
+
+Text events are id operations the core has placed (D3011): the client applies them to the runs it holds and moves
+nothing else, since every anchor stays valid.
+
+```ts
+type TextEvent =
+  | { op: 'insert'; after: CharId; run: TextRun }          // new characters right after a visible one
+  | { op: 'paragraph'; after: CharId; paragraph: ParagraphId; style: StyleId }   // a marker: a paragraph begins
+  | { op: 'delete'; spans: Span[] }                        // gone; a marker among them joins two paragraphs
+  | { op: 'move'; first: ParagraphId; last: ParagraphId; before: ParagraphId | null }
+  | { op: 'style'; paragraph: ParagraphId; style: StyleId }
+  | { op: 'languages'; paragraph: ParagraphId; language: string | null; marks: { span: Span; language: string | null }[] }
+type ProposalsEvent = { items: Proposal[] }                // new or changed; replace what is held under their ids
+type PageEvent = { setup: PageSetup }
+type LanguageEvent = { language: string }                  // the document's language
+// Ephemeral, while somebody holds words (P2P design, decision 26): the preview of what she types
+type PreviewData = { span: Span; text: string }            // EphemeralEvent kind 'preview'
+```
+
+`split` and `join` of protocol 3 are gone: a paragraph begins and ends with its marker, so they are an insert and a
+delete like any other (P2P design, decision 9). The events of lists, labels, fields and tables of contents come with
+M4.
+
+### Answers on M3 (the owner, 2026-12-15)
+
+1. A character's id is `[run, counter]`, and a client counts within a run (D3013, which supersedes D3007 in part).
+2. `replace_text` stays one method: remove a span, then put text after a character.
+3. `split` and `join` go: a paragraph's marker is inserted and deleted like any other character.

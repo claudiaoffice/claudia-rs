@@ -146,7 +146,7 @@ Settled before M0:
 
 - Ids and steps (device id and counter), runs, Lamport order, version vectors, the causal buffer; the text sequence as runs in a B+ tree, from the spike; paragraphs as markers.
 - Registers per property, position keys for ordered lists, a parent per object and style, row and column ids.
-- Per-author undo with footprints, branches (offline work, restores, removals that crossed work), locks on every copy with waiting steps, lock sessions.
+- Per-author undo with footprints, branches (offline work, restores, removals that crossed work), locks on every replica with waiting steps, lock sessions.
 - Storage behind a trait, unencrypted for development; multi-replica convergence tests.
 - PyO3 loop for the kernel parts that keep their behaviour: CSS validation and resolution, the style book and its inheritance, palette and contrast, numbering.
 

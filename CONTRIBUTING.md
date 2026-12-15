@@ -1,7 +1,7 @@
 # Contributing
 
 We develop an open-source office suite called claudia: composes, computes and creates. It is local-first and
-peer-to-peer: every participant keeps a full copy of a document, and no copy is privileged. The core is written in
+peer-to-peer: every participant keeps a full replica of a document, and no replica is privileged. The core is written in
 Rust; the web UI is written in Nuxt and runs on top of the core, in the browser and in the desktop shells.
 
 ## Repositories
