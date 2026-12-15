@@ -15,7 +15,8 @@ impl DeviceId {
     }
 
     /// The device id as 8 bytes, the most significant first, so that they sort as the number does.
-    pub(crate) const fn to_bytes(self) -> [u8; 8] {
+    #[must_use]
+    pub const fn to_bytes(self) -> [u8; 8] {
         self.0.to_be_bytes()
     }
 }

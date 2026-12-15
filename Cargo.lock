@@ -51,6 +51,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-document-file"
+version = "0.0.0"
+dependencies = [
+ "claudia-core",
+]
+
+[[package]]
 name = "claudia-protocol"
 version = "0.0.0"
 dependencies = [
