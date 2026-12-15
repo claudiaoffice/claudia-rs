@@ -59,7 +59,10 @@ fn decision_numbers(list: &str) -> Vec<u32> {
 }
 
 fn decision_number(word: &str) -> Option<u32> {
-    word.strip_prefix('D')?.parse().ok()
+    word.trim_matches(|c| c == '"' || c == '\'')
+        .strip_prefix('D')?
+        .parse()
+        .ok()
 }
 
 #[cfg(test)]
@@ -100,6 +103,12 @@ superseded-by: []
     fn reads_a_single_number_without_brackets() {
         let front = parse("---\nsuperseded-by: D3001\n---\n").unwrap();
         assert_eq!(front.superseded_by, vec![3001]);
+    }
+
+    #[test]
+    fn reads_numbers_written_in_quotes() {
+        let front = parse("---\nsupersedes: [\"D90\", 'D91']\nid: \"D3000\"\n---\n").unwrap();
+        assert_eq!((front.supersedes, front.id), (vec![90, 91], Some(3000)));
     }
 
     #[test]

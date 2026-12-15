@@ -22,11 +22,13 @@ processes, the two own checks in-process); `coverage.rs` reads the llvm-cov summ
 
 ## How the decision-log check reads citations
 
-A citation is `D` and digits, with no letter, digit or underscore on either side. `D3000–D3019` or `D3000-D3019` is a
-range, not a citation. Only numbers from 3000 up must exist: lower ones belong to the predecessor, whose log is not
-imported. Searched are `.rs`, `.md`, `.toml`, `.ts`, `.vue`, `.py` and `.yml` files, except in hidden folders, `target`,
-`node_modules`, `spikes`, `design`, `out`, and `xtask`, whose tests cite made-up decisions on purpose. So prose that
-names the boundary writes "below 3000", not "below D3000".
+A citation is `D` and one to four digits, with no letter, digit, underscore or `#` on either side, so colours such as
+`#D35450` are not read as one. `D3000–D3019` or `D3000-D3019` is a range, not a citation. Only numbers from 3000 up
+must exist: lower ones belong to the predecessor, whose log is not imported. Handed-out ranges are read only from the
+rows of the table in `ranges.md`, so prose there that names a range hands nothing out. Searched are `.rs`, `.md`,
+`.toml`, `.ts`, `.vue`, `.py` and `.yml` files, also when they are not valid UTF-8, except in `node_modules` and hidden
+folders wherever they are, and in `target`, `spikes`, `design` and `crates/xtask` (whose tests cite made-up decisions
+on purpose) at the root. So prose that names the boundary writes "below 3000", not "below D3000".
 
 ## Assumptions
 
@@ -49,6 +51,15 @@ a larger dependency than the code it saves.
 
 rustup (it installs the pinned toolchain), and `cargo install --locked cargo-llvm-cov cargo-nextest cargo-deny`;
 `cargo-mutants` for the mutation check of the definition of done.
+
+## Review and mutation check
+
+`/code-review` found eight points; six were fixed with a test each (the two that mattered: a prose range in `ranges.md`
+counted as handed out, and hex colours were read as citations). Open: the owner's agreement to D3000–D3004, and two
+commits above 500 lines (most of the first is the generated `Cargo.lock`).
+
+`cargo mutants` on the crate: 226 mutants, none missed. Six time out: they change the offset arithmetic in the citation
+scanner so that it stops advancing, and the tests hang instead of passing, which is the failure they should cause.
 
 ## What could not be run
 

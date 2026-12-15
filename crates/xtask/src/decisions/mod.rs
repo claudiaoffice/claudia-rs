@@ -109,12 +109,21 @@ impl fmt::Display for Finding {
 pub fn check(decisions: &[DecisionFile], ranges_md: &str, sources: &[Source]) -> Vec<Finding> {
     let mut findings = Vec::new();
     let log: Vec<Decision> = decisions.iter().filter_map(|file| read(file, &mut findings)).collect();
-    let handed_out = citations::ranges(ranges_md);
+    let handed_out = handed_out(ranges_md);
     findings.extend(log.iter().filter_map(|decision| not_handed_out(decision, &handed_out)));
     findings.extend(numbers_twice(&log));
     findings.extend(log.iter().flat_map(|decision| link_findings(decision, &log)));
     findings.extend(sources.iter().flat_map(|source| unknown_citations(source, &log)));
     findings
+}
+
+/// The ranges in the rows of the table in `ranges.md`; prose that names a range hands nothing out.
+fn handed_out(ranges_md: &str) -> Vec<RangeInclusive<u32>> {
+    ranges_md
+        .lines()
+        .filter(|line| line.trim_start().starts_with('|'))
+        .flat_map(citations::ranges)
+        .collect()
 }
 
 /// A decision file that has a well-formed name and front matter.
@@ -355,6 +364,76 @@ mod tests {
             vec![Finding::NotHandedOut {
                 file: "3005-current-all-a-decision.md".to_owned()
             }]
+        );
+    }
+
+    #[test]
+    fn takes_handed_out_ranges_only_from_the_table() {
+        let ranges = "The transition uses D3000–D3500.\n\n| D3000–D3019 | E18.0 | 2026-12-15 | open |\n";
+        assert_eq!(
+            check(&[own(3400, "current", "")], ranges, &[]),
+            vec![Finding::NotHandedOut {
+                file: "3400-current-all-a-decision.md".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn lets_an_import_keep_numbers_below_our_own_only() {
+        let imported = |number| own(number, "current", "imported-from: claudia@52af93e");
+        assert_eq!(check(&[imported(FIRST_OWN_NUMBER - 1)], "", &[]), vec![]);
+        assert_eq!(check(&[imported(FIRST_OWN_NUMBER)], "", &[]).len(), 1);
+    }
+
+    #[test]
+    fn says_what_is_wrong_and_where() {
+        let said = |finding: Finding| finding.to_string();
+        assert_eq!(
+            said(Finding::BadName {
+                file: "x.md".to_owned(),
+                problem: file_name::NameProblem::NotMarkdown
+            }),
+            "x.md: the name does not end in .md"
+        );
+        assert_eq!(
+            said(Finding::NoFrontMatter {
+                file: "x.md".to_owned()
+            }),
+            "x.md: no front matter between two --- lines"
+        );
+        assert_eq!(
+            said(Finding::Disagrees {
+                file: "x.md".to_owned(),
+                field: "id"
+            }),
+            "x.md: the front matter's id differs from the name"
+        );
+        assert_eq!(
+            said(Finding::NumberTwice { number: 3000 }),
+            "D3000 is used by more than one file"
+        );
+        assert_eq!(
+            said(Finding::NotHandedOut {
+                file: "x.md".to_owned()
+            }),
+            "x.md: the number is in no range of ranges.md and is not imported"
+        );
+        assert_eq!(
+            said(Finding::NoSuccessor {
+                file: "x.md".to_owned()
+            }),
+            "x.md: superseded, but superseded-by names no decision"
+        );
+        assert_eq!(
+            said(Finding::OneWayLink { from: 3001, to: 3000 }),
+            "D3001 links to D3000, but D3000 does not link back"
+        );
+        assert_eq!(
+            said(Finding::UnknownDecision {
+                path: "a.rs".to_owned(),
+                number: 3007
+            }),
+            "a.rs: cites D3007, which does not exist"
         );
     }
 

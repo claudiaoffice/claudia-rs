@@ -175,6 +175,25 @@ mod tests {
     }
 
     #[test]
+    fn says_what_is_wrong_with_a_name() {
+        let said: Vec<_> = [
+            NameProblem::NotMarkdown,
+            NameProblem::BadNumber,
+            NameProblem::UnknownStatus,
+            NameProblem::UnknownScope,
+            NameProblem::BadDescription,
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+        assert_eq!(said[0], "does not end in .md");
+        assert!(said[1].contains("four-digit number"));
+        assert!(said[2].contains("current, undecided, blocking or superseded"));
+        assert!(said[3].contains("composes, computes, creates or all"));
+        assert!(said[4].contains("short description"));
+    }
+
+    #[test]
     fn refuses_a_name_that_is_not_markdown() {
         assert_eq!(parse("3000-current-all-x.txt"), Err(NameProblem::NotMarkdown));
     }

@@ -48,6 +48,11 @@ pub enum Shortfall {
         /// The crate.
         krate: String,
     },
+    /// `coverage.toml` has a floor for a crate that was not measured: renamed, removed, or without tests.
+    NotMeasured {
+        /// The crate.
+        krate: String,
+    },
 }
 
 impl fmt::Display for Shortfall {
@@ -60,6 +65,7 @@ impl fmt::Display for Shortfall {
                 )
             }
             Self::NoFloor { krate } => write!(f, "{krate}: no floor in {FLOORS_FILE}"),
+            Self::NotMeasured { krate } => write!(f, "{krate}: has a floor in {FLOORS_FILE}, but was not measured"),
         }
     }
 }
@@ -116,6 +122,11 @@ fn crate_of(path: &str) -> Option<String> {
 /// Fails when the floors are not such TOML.
 pub fn shortfalls(measured: &BTreeMap<String, Lines>, floors: &str) -> Result<Vec<Shortfall>, CoverageError> {
     let floors: Floors = toml::from_str(floors).map_err(CoverageError::Floors)?;
+    let not_measured = floors
+        .floors
+        .keys()
+        .filter(|krate| !measured.contains_key(*krate))
+        .map(|krate| Shortfall::NotMeasured { krate: krate.clone() });
     Ok(measured
         .iter()
         .filter_map(|(krate, lines)| match floors.floors.get(krate) {
@@ -127,6 +138,7 @@ pub fn shortfalls(measured: &BTreeMap<String, Lines>, floors: &str) -> Result<Ve
             }),
             Some(_) => None,
         })
+        .chain(not_measured)
         .collect())
 }
 
@@ -219,10 +231,51 @@ mod tests {
     fn reports_a_crate_without_floor() {
         let measured = BTreeMap::from([("claudia-core".to_owned(), lines(4, 4))]);
         assert_eq!(
-            shortfalls(&measured, "[floors]\nxtask = 85.0\n").unwrap(),
+            shortfalls(&measured, "[floors]\n").unwrap(),
             vec![Shortfall::NoFloor {
                 krate: "claudia-core".to_owned()
             }]
+        );
+    }
+
+    #[test]
+    fn reports_a_floor_whose_crate_was_not_measured() {
+        let measured = BTreeMap::from([("xtask".to_owned(), lines(4, 4))]);
+        assert_eq!(
+            shortfalls(&measured, "[floors]\nxtask = 85.0\nclaudia-core = 90.0\n").unwrap(),
+            vec![Shortfall::NotMeasured {
+                krate: "claudia-core".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn says_what_is_wrong_with_the_coverage() {
+        let below = Shortfall::BelowFloor {
+            krate: "a".to_owned(),
+            measured: 85.04,
+            floor: 90.0,
+        };
+        assert_eq!(below.to_string(), "a: 85.0% of lines covered, below its floor of 90.0%");
+        assert_eq!(
+            Shortfall::NoFloor { krate: "a".to_owned() }.to_string(),
+            "a: no floor in coverage.toml"
+        );
+        assert_eq!(
+            Shortfall::NotMeasured { krate: "a".to_owned() }.to_string(),
+            "a: has a floor in coverage.toml, but was not measured"
+        );
+        assert!(
+            per_crate("{}")
+                .unwrap_err()
+                .to_string()
+                .starts_with("cannot read the coverage summary: ")
+        );
+        assert!(
+            shortfalls(&BTreeMap::new(), "x")
+                .unwrap_err()
+                .to_string()
+                .starts_with("cannot read coverage.toml: ")
         );
     }
 

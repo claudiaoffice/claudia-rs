@@ -10,13 +10,20 @@ use xtask::runner::ProcessRunner;
 const USAGE: &str = "usage: cargo xtask gate | cargo xtask decisions";
 
 fn main() -> ExitCode {
-    let steps = match std::env::args().nth(1).as_deref() {
-        Some("gate") => gate::steps(),
-        Some("decisions") => vec![Step::DecisionLog],
-        _ => return finish(&format!("{USAGE}\n"), false),
+    let Some(steps) = steps_for(std::env::args().nth(1).as_deref()) else {
+        return finish(&format!("{USAGE}\n"), false);
     };
     let report = gate::run(&steps, &mut ProcessRunner::new(repository_root()));
     finish(&report.to_string(), report.passed())
+}
+
+/// The steps a task runs; `None` for a task that does not exist.
+fn steps_for(task: Option<&str>) -> Option<Vec<Step>> {
+    match task {
+        Some("gate") => Some(gate::steps()),
+        Some("decisions") => Some(vec![Step::DecisionLog]),
+        _ => None,
+    }
 }
 
 /// The checkout this program was built in: two folders above the crate.
@@ -32,6 +39,14 @@ fn finish(text: &str, passed: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runs_the_steps_of_the_task_asked_for() {
+        assert_eq!(steps_for(Some("gate")), Some(gate::steps()));
+        assert_eq!(steps_for(Some("decisions")), Some(vec![Step::DecisionLog]));
+        assert_eq!(steps_for(Some("gates")), None);
+        assert_eq!(steps_for(None), None);
+    }
 
     #[test]
     fn finds_the_repository_root() {

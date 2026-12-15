@@ -40,28 +40,31 @@ enum Token {
 }
 
 fn tokens(text: &str) -> impl Iterator<Item = Token> + '_ {
-    let mut rest = text;
-    let mut before: Option<char> = None;
+    let mut from = 0;
     std::iter::from_fn(move || {
         loop {
-            let at = rest.find('D')?;
-            let preceding = rest[..at].chars().next_back().or(before);
-            let (digits, after) = split_digits(&rest[at + 1..]);
-            before = Some(rest[..at + 1 + digits.len()].chars().next_back().unwrap_or('D'));
-            rest = after;
-            if digits.is_empty() || preceding.is_some_and(is_word_char) {
-                continue;
+            let at = from + text[from..].find('D')?;
+            let (digits, after) = split_digits(&text[at + 1..]);
+            from = at + 1 + digits.len();
+            if let Some(token) = token(text[..at].chars().next_back(), digits, after) {
+                return Some(token);
             }
-            if after.chars().next().is_some_and(is_word_char) {
-                continue;
-            }
-            let Ok(number) = digits.parse() else { continue };
-            if starts_another_number(after) {
-                return Some(Token::RangeStart(number));
-            }
-            return Some(Token::Number(number));
         }
     })
+}
+
+/// The token a `D` makes, given the character before it, the digits after it and the text after those.
+fn token(preceding: Option<char>, digits: &str, after: &str) -> Option<Token> {
+    let stands_alone = !preceding.is_some_and(is_word_char) && !after.chars().next().is_some_and(is_word_char);
+    if !stands_alone || !(1..=MAX_DIGITS).contains(&digits.len()) {
+        return None;
+    }
+    let number = digits.parse().ok()?;
+    if starts_another_number(after) {
+        Some(Token::RangeStart(number))
+    } else {
+        Some(Token::Number(number))
+    }
 }
 
 fn split_digits(text: &str) -> (&str, &str) {
@@ -77,8 +80,12 @@ fn starts_another_number(text: &str) -> bool {
         .is_some_and(|digits| digits.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// Decision numbers have four digits at most; a longer number after `D` is something else.
+const MAX_DIGITS: usize = 4;
+
+/// Whether `c` makes a `D` part of a longer word; `#` too, so that colours such as `#D300` are no citations.
 fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    c.is_alphanumeric() || c == '_' || c == '#'
 }
 
 #[cfg(test)]
@@ -95,6 +102,16 @@ mod tests {
     #[test]
     fn leaves_out_words_that_only_look_like_citations() {
         assert_eq!(cited("ODD177 3D7 D D_1 Dx12 D12x"), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn leaves_out_colours_and_numbers_too_long_for_a_decision() {
+        assert_eq!(cited("color: #D35450; #D300; D30000 but D3000"), vec![3000]);
+    }
+
+    #[test]
+    fn finds_a_citation_right_after_a_word_that_is_not_one() {
+        assert_eq!(cited("DD3000 D3001 xD3002 D12D3003 (D3004)"), vec![3001, 3004]);
     }
 
     #[test]

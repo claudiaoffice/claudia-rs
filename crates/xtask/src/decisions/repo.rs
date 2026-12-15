@@ -12,9 +12,14 @@ pub const LOG_FOLDER: &str = "doc/decisions";
 /// Files in the log's folder that are not decisions.
 const NOT_DECISIONS: [&str; 2] = ["README.md", "ranges.md"];
 
-/// Folders never searched for citations: generated, imported or exempt from the standards, and this crate, whose
+/// Folders never searched for citations, from the root: generated, exempt from the standards, and this crate, whose
 /// tests cite made-up decisions on purpose.
-const SKIPPED_FOLDERS: [&str; 6] = ["target", "node_modules", "spikes", "design", "out", "xtask"];
+const SKIPPED_PATHS: [&str; 4] = ["target", "spikes", "design", "crates/xtask"];
+
+/// Folders skipped wherever they are: installed packages, and hidden folders such as `.git`.
+fn is_skipped_anywhere(name: &str) -> bool {
+    name == "node_modules" || name.starts_with('.')
+}
 
 /// Extensions of the files searched for citations.
 const SEARCHED_EXTENSIONS: [&str; 8] = ["rs", "md", "toml", "ts", "vue", "py", "yml", "yaml"];
@@ -58,13 +63,13 @@ fn collect_sources(root: &Path, folder: &Path, found: &mut Vec<Source>) -> io::R
         let path = entry?.path();
         let name = file_name_of(&path);
         if path.is_dir() {
-            if !name.starts_with('.') && !SKIPPED_FOLDERS.contains(&name.as_str()) {
+            if !is_skipped_anywhere(&name) && !SKIPPED_PATHS.contains(&relative(root, &path).as_str()) {
                 collect_sources(root, &path, found)?;
             }
         } else if is_searched(&path) {
             found.push(Source {
                 path: relative(root, &path),
-                text: fs::read_to_string(&path)?,
+                text: String::from_utf8_lossy(&fs::read(&path)?).into_owned(),
             });
         }
     }
@@ -157,6 +162,33 @@ mod tests {
                 ("doc/notes/a.md".to_owned(), 3002)
             ]
         );
+    }
+
+    #[test]
+    fn skips_folders_by_their_place_not_by_their_name() {
+        let checkout = Checkout::new("places");
+        checkout
+            .write("doc/notes/design/a.md", "D3001")
+            .write("crates/render/src/out/a.rs", "// D3002")
+            .write("crates/xtask/src/a.rs", "// D3003")
+            .write("design/a.md", "D3004");
+        let numbers: Vec<_> = check(&checkout.0)
+            .unwrap()
+            .into_iter()
+            .filter_map(|finding| match finding {
+                Finding::UnknownDecision { number, .. } => Some(number),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(numbers, vec![3002, 3001]);
+    }
+
+    #[test]
+    fn reads_a_file_that_is_not_utf8() {
+        let checkout = Checkout::new("latin1");
+        checkout.write("doc/notes/a.md", "");
+        fs::write(checkout.0.join("doc/notes/a.md"), b"caf\xe9 D3001").unwrap();
+        assert_eq!(check(&checkout.0).unwrap().len(), 1);
     }
 
     #[test]
