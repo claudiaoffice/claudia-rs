@@ -1,0 +1,6 @@
+# cargo-mutants (coding standards §2). A mutant no test can tell apart from the original is excluded here, each with
+# its reason.
+
+# The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job
+# (D3016). Their logic lives in the crates they call, which are mutated. Goes away with the shims (M12).
+exclude_globs = ["crates/claudia-py/**"]

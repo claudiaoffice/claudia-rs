@@ -24,6 +24,10 @@ pub const HINTS_ARGS: [&str; 10] = [
 /// The JSON summary that the test step writes and the coverage step reads, from the repository's root.
 pub const COVERAGE_SUMMARY: &str = "target/llvm-cov-summary.json";
 
+/// The files left out of the coverage report: the `PyO3` shims, which the `PyO3` loop tests and `cargo test` cannot
+/// (D3016). Either separator, for Windows.
+pub const NOT_MEASURED: &str = r"crates[/\\]claudia-py[/\\]";
+
 /// One check of the gate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
@@ -143,6 +147,8 @@ pub fn steps() -> Vec<Step> {
                 "--locked",
                 "--json",
                 "--summary-only",
+                "--ignore-filename-regex",
+                NOT_MEASURED,
                 "--output-path",
                 COVERAGE_SUMMARY,
             ],
@@ -303,6 +309,17 @@ mod tests {
             panic!("tests is a command")
         };
         assert!(args.windows(2).any(|pair| pair == ["--output-path", COVERAGE_SUMMARY]));
+    }
+
+    #[test]
+    fn the_coverage_leaves_out_the_pyo3_shims() {
+        let Step::Command { args, .. } = command("tests") else {
+            panic!("tests is a command")
+        };
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["--ignore-filename-regex", NOT_MEASURED])
+        );
     }
 
     #[test]
