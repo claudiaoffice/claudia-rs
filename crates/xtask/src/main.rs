@@ -1,4 +1,5 @@
-//! `cargo xtask <task>`: `gate` runs every check a patch must pass; `decisions` checks the decision log alone.
+//! `cargo xtask <task>`: `gate` runs every check a patch must pass; `decisions` checks the decision log alone;
+//! `npm-audit` audits the npm folders.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -7,7 +8,7 @@ use std::process::ExitCode;
 use xtask::gate::{self, Step};
 use xtask::runner::ProcessRunner;
 
-const USAGE: &str = "usage: cargo xtask gate | cargo xtask decisions";
+const USAGE: &str = "usage: cargo xtask gate | cargo xtask decisions | cargo xtask npm-audit";
 
 fn main() -> ExitCode {
     let Some(steps) = steps_for(std::env::args().nth(1).as_deref()) else {
@@ -22,6 +23,7 @@ fn steps_for(task: Option<&str>) -> Option<Vec<Step>> {
     match task {
         Some("gate") => Some(gate::steps()),
         Some("decisions") => Some(vec![Step::DecisionLog]),
+        Some("npm-audit") => Some(vec![Step::NpmAudit]),
         _ => None,
     }
 }
@@ -44,6 +46,7 @@ mod tests {
     fn runs_the_steps_of_the_task_asked_for() {
         assert_eq!(steps_for(Some("gate")), Some(gate::steps()));
         assert_eq!(steps_for(Some("decisions")), Some(vec![Step::DecisionLog]));
+        assert_eq!(steps_for(Some("npm-audit")), Some(vec![Step::NpmAudit]));
         assert_eq!(steps_for(Some("gates")), None);
         assert_eq!(steps_for(None), None);
     }
