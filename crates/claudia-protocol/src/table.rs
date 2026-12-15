@@ -5,6 +5,15 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Map, Value};
 
 use crate::empty::Empty;
+use crate::session::{Branch, ChatMessage, Checkpoint, LogEntry, Person, UndoState};
+use crate::session_events::{
+    CommandEvent, EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, ReleasedEvent, SwitchedEvent,
+    WaitingEvent,
+};
+use crate::session_methods::{
+    Chat, ChatLimit, Discarded, Locale, LogLimit, PeekBranch, PeekRevision, Regions, Revision, RosterEntry,
+    SaveCheckpoint, Saved, Snapshot, Undone, Where,
+};
 use crate::text_events::TextEvent;
 use crate::text_methods::Look;
 
@@ -70,9 +79,42 @@ macro_rules! protocol_table {
 
 protocol_table! {
     methods {
+        // M2: the session and its history (protocol 4, part 3c)
+        ping(Empty) -> Where, Read;
+        set_locale(Locale) -> Locale, Private;
+        snapshot(Empty) -> Snapshot, View;
+        branches(Empty) -> Vec<Branch>, Read;
+        peek_branch(PeekBranch) -> Snapshot, Read;
+        peek_revision(PeekRevision) -> Revision, Read;
+        log(LogLimit) -> Vec<LogEntry>, View;
+        chat(Chat) -> ChatMessage, Shared;
+        chat_log(ChatLimit) -> Vec<ChatMessage>, Read;
+        checkpoints(Empty) -> Vec<Checkpoint>, View;
+        save_checkpoint(SaveCheckpoint) -> Saved, Shared;
+        discard_side_history(Empty) -> Discarded, History;
+        history(Empty) -> UndoState, Read;
+        undo(Empty) -> Undone, History;
+        redo(Empty) -> Undone, History;
+        presence(Regions) -> Empty, Read;
+        lock(Regions) -> Empty, Shared;
+        unlock(Empty) -> Empty, Shared;
+        roster(Empty) -> Vec<RosterEntry>, Read;
         look(Look) -> Empty, View;
     }
     events {
+        // M2 (part 3d)
+        command: CommandEvent;
+        history: HistoryEvent;
+        checkpoint: Checkpoint;
+        chat: ChatMessage;
+        joined: Person;
+        left: LeftEvent;
+        switched: SwitchedEvent;
+        rebuilt: Empty;
+        waiting: WaitingEvent;
+        released: ReleasedEvent;
+        offline_branch: OfflineBranchEvent;
+        ephemeral: EphemeralEvent;
         text: TextEvent;
     }
 }
@@ -117,5 +159,67 @@ impl Effect {
             Self::People => "people",
             Self::Private => "private",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    fn effect(name: &str) -> Effect {
+        METHODS.iter().find(|method| method.name == name).unwrap().effect
+    }
+
+    #[test]
+    fn the_table_has_the_19_methods_of_m2_and_the_21_of_m3_each_once() {
+        assert_eq!(METHODS.len(), 20);
+        let names: HashSet<_> = METHODS.iter().map(|method| method.name).collect();
+        assert_eq!(names.len(), METHODS.len());
+        for dropped in ["answer_restore", "propose_restore", "changes_since", "restore_policy"] {
+            assert!(!names.contains(dropped), "{dropped} is dropped in protocol 4");
+        }
+    }
+
+    #[test]
+    fn each_method_has_the_effect_of_protocol_4_part_2() {
+        assert_eq!(effect("ping"), Effect::Read);
+        assert_eq!(effect("set_locale"), Effect::Private);
+        assert_eq!(effect("undo"), Effect::History);
+        assert_eq!(effect("lock"), Effect::Shared);
+        assert_eq!(effect("look"), Effect::View);
+    }
+
+    #[test]
+    fn the_table_has_the_16_events_of_m2_and_m3_each_once() {
+        assert_eq!(EVENTS.len(), 13);
+        assert_eq!(EVENTS.iter().collect::<HashSet<_>>().len(), EVENTS.len());
+        for dropped in ["branch", "split", "join", "restore_proposed", "stale"] {
+            assert!(!EVENTS.contains(&dropped), "{dropped} is not an event of protocol 4");
+        }
+    }
+
+    #[test]
+    fn every_effect_has_its_name_on_the_wire() {
+        let names: Vec<_> = [
+            Effect::Read,
+            Effect::View,
+            Effect::Command,
+            Effect::Print,
+            Effect::History,
+            Effect::Shared,
+            Effect::People,
+            Effect::Private,
+        ]
+        .into_iter()
+        .map(Effect::name)
+        .collect();
+        assert_eq!(
+            names,
+            [
+                "read", "view", "command", "print", "history", "shared", "people", "private"
+            ]
+        );
     }
 }

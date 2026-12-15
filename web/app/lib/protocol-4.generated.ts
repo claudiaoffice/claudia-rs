@@ -149,6 +149,144 @@ export type StyleId = string
  */
 export type CheckpointId = string
 /**
+ * The whole state of an app, as `snapshot` sends it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AppState".
+ */
+export type AppState =
+  | (ComposesState & {
+      app: 'composes'
+    })
+  | (UntypedState & {
+      app: 'computes'
+    })
+  | (UntypedState & {
+      app: 'creates'
+    })
+/**
+ * A proposal of a change, or a remark.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ProposalId".
+ */
+export type ProposalId = string
+/**
+ * Where a proposal stands.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ProposalState".
+ */
+export type ProposalState = 'open' | 'accepted' | 'rejected' | 'dismissed' | 'withdrawn'
+/**
+ * Portrait or landscape.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Orientation".
+ */
+export type Orientation = 'portrait' | 'landscape'
+/**
+ * What kind of line of the history a branch is.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "BranchKind".
+ */
+export type BranchKind = 'main' | 'offline' | 'restore' | 'removal'
+/**
+ * One step of the history: its device and counter (P2P design, decision 5).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StepId".
+ */
+export type StepId = string
+/**
+ * How a step came about.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Origin".
+ */
+export type Origin = 'do' | 'undo' | 'redo'
+/**
+ * How the ai answers a message.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AiMode".
+ */
+export type AiMode = 'act' | 'propose'
+/**
+ * Whom a chat message is for.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Recipient".
+ */
+export type Recipient = AllPeople | User
+/**
+ * `"all"`: everybody connected.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AllPeople".
+ */
+export type AllPeople = 'all'
+/**
+ * The id of a request, as the client chose it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "RequestId".
+ */
+export type RequestId = number | string
+/**
+ * Something the others should see now, which is not stored.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "EphemeralEvent".
+ */
+export type EphemeralEvent = {
+  sender: User
+} & Ephemeral
+/**
+ * The kinds of ephemeral events, each with its data.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Ephemeral".
+ */
+export type Ephemeral =
+  | {
+      kind: 'presence'
+      data: PresenceData
+    }
+  | {
+      kind: 'typing'
+      data: TypingData
+    }
+  | {
+      kind: 'preview'
+      data: PreviewData
+    }
+  | {
+      kind: 'person_left'
+      data: PersonData
+    }
+  | {
+      kind: 'person_removed'
+      data: PersonData
+    }
+  | {
+      kind: 'owner_changed'
+      data: OwnerData
+    }
+  | {
+      kind: 'role_changed'
+      data: RoleData
+    }
+  | {
+      kind: 'server_fonts_changed'
+      data: Empty
+    }
+  | {
+      kind: 'document_deleted'
+      data: Empty
+    }
+/**
  * A change of the text, by anyone.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -512,27 +650,106 @@ export interface Limits {
  * via the `definition` "Methods".
  */
 export interface Methods {
+  ping: {
+    params: Empty
+    result: Where
+    effect: 'read'
+  }
+  set_locale: {
+    params: Locale
+    result: Locale
+    effect: 'private'
+  }
+  snapshot: {
+    params: Empty
+    result: Snapshot
+    effect: 'view'
+  }
+  branches: {
+    params: Empty
+    result: Branch[]
+    effect: 'read'
+  }
+  peek_branch: {
+    params: PeekBranch
+    result: Snapshot
+    effect: 'read'
+  }
+  peek_revision: {
+    params: PeekRevision
+    result: Revision
+    effect: 'read'
+  }
+  log: {
+    params: LogLimit
+    result: LogEntry[]
+    effect: 'view'
+  }
+  chat: {
+    params: Chat
+    result: ChatMessage
+    effect: 'shared'
+  }
+  chat_log: {
+    params: ChatLimit
+    result: ChatMessage[]
+    effect: 'read'
+  }
+  checkpoints: {
+    params: Empty
+    result: Checkpoint[]
+    effect: 'view'
+  }
+  save_checkpoint: {
+    params: SaveCheckpoint
+    result: Saved
+    effect: 'shared'
+  }
+  discard_side_history: {
+    params: Empty
+    result: Discarded
+    effect: 'history'
+  }
+  history: {
+    params: Empty
+    result: UndoState
+    effect: 'read'
+  }
+  undo: {
+    params: Empty
+    result: Undone
+    effect: 'history'
+  }
+  redo: {
+    params: Empty
+    result: Undone
+    effect: 'history'
+  }
+  presence: {
+    params: Regions
+    result: Empty
+    effect: 'read'
+  }
+  lock: {
+    params: Regions
+    result: Empty
+    effect: 'shared'
+  }
+  unlock: {
+    params: Empty
+    result: Empty
+    effect: 'shared'
+  }
+  roster: {
+    params: Empty
+    result: RosterEntry[]
+    effect: 'read'
+  }
   look: {
     params: Look
     result: Empty
     effect: 'view'
   }
-}
-/**
- * `look` and `hold`: where the caret is, and how many words on each side the others see or the lock holds.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "Look".
- */
-export interface Look {
-  /**
-   * The caret is after this character.
-   */
-  at: CharId
-  /**
-   * Words on each side; none: 3.
-   */
-  words?: number | null
 }
 /**
  * `{}`, and nothing else.
@@ -542,13 +759,137 @@ export interface Look {
  */
 export interface Empty {}
 /**
- * Every event: what its data carries.
+ * `ping`'s answer: where this window is.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "Events".
+ * via the `definition` "Where".
  */
-export interface Events {
-  text: TextEvent
+export interface Where {
+  /**
+   * The state it has reached.
+   */
+  version: Version
+  /**
+   * The line it works on.
+   */
+  branch: BranchId
+}
+/**
+ * `set_locale`: the language of the window's interface; the answer says it as understood.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Locale".
+ */
+export interface Locale {
+  /**
+   * A language tag, as `de-CH`.
+   */
+  locale: string
+}
+/**
+ * `snapshot`'s and `peek_branch`'s answer: the whole state of the app on a line.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Snapshot".
+ */
+export interface Snapshot {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * The line.
+   */
+  branch: BranchId
+  /**
+   * The app.
+   */
+  app: App
+  /**
+   * The version of the state's shape.
+   */
+  state_schema: number
+  /**
+   * The state.
+   */
+  state: AppState
+}
+/**
+ * Composes' state; what is not named here is typed with M4 and M5.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ComposesState".
+ */
+export interface ComposesState {
+  /**
+   * The paragraphs.
+   */
+  paragraphs: TextParagraph[]
+  /**
+   * The open proposals.
+   */
+  proposals: Proposal[]
+  /**
+   * The page.
+   */
+  page: PageSetup
+  [k: string]: unknown | undefined
+}
+/**
+ * A paragraph with its visible characters, in order; the client holds no tombstones.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TextParagraph".
+ */
+export interface TextParagraph {
+  /**
+   * Its marker.
+   */
+  id: ParagraphId
+  /**
+   * Its paragraph style.
+   */
+  style: StyleId
+  /**
+   * Its visible characters, in order.
+   */
+  runs: TextRun[]
+  /**
+   * Its own language; none: the document's.
+   */
+  language?: string | null
+  /**
+   * The name it can be referred to by.
+   */
+  name?: string | null
+  /**
+   * What it is about, for people who cannot see it.
+   */
+  description?: string | null
+  /**
+   * Its place in a list, as in protocol 3.
+   */
+  item?: TypedLater | null
+  /**
+   * Its label, as in protocol 3.
+   */
+  label?: TypedLater | null
+  /**
+   * The table of contents it generates, as in protocol 3.
+   */
+  generated?: TypedLater | null
+  /**
+   * The entries of that table, as in protocol 3.
+   */
+  entries?: TypedLater[] | null
+  /**
+   * Its fields, as in protocol 3.
+   */
+  fields?: TypedLater[] | null
+  /**
+   * What its fields show, as in protocol 3.
+   */
+  shown?: TypedLater[] | null
 }
 /**
  * Consecutive characters by one author, with consecutive counters.
@@ -581,6 +922,748 @@ export interface TextRun {
    * Its language, where it differs from the paragraph's.
    */
   language?: string | null
+}
+/**
+ * A value whose shape is as in protocol 3, until the rethink of its milestone types it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TypedLater".
+ */
+export interface TypedLater {
+  [k: string]: unknown | undefined
+}
+/**
+ * A change somebody proposes, or a remark.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Proposal".
+ */
+export interface Proposal {
+  /**
+   * Its id.
+   */
+  id: ProposalId
+  /**
+   * Who proposes it.
+   */
+  author: User
+  /**
+   * The words it is about.
+   */
+  span: Span
+  /**
+   * The words as they were.
+   */
+  original: string
+  /**
+   * What they would become; none: a remark.
+   */
+  replacement: string | null
+  /**
+   * Why.
+   */
+  reason: string
+  /**
+   * Where it stands.
+   */
+  state: ProposalState
+  /**
+   * Whether the words changed since.
+   */
+  outdated: boolean
+}
+/**
+ * The page, its lengths in mpt, thousandths of a point (D904).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PageSetup".
+ */
+export interface PageSetup {
+  /**
+   * The paper's name, as `A4`.
+   */
+  paper: string
+  /**
+   * Its width.
+   */
+  width: number
+  /**
+   * Its height.
+   */
+  height: number
+  /**
+   * Portrait or landscape.
+   */
+  orientation: Orientation
+  /**
+   * The margins: top, right, bottom, left.
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  margins: [number, number, number, number]
+  /**
+   * The page numbers, as in protocol 3.
+   */
+  page_numbers: TypedLater
+}
+/**
+ * The state of an app whose milestone has not typed it yet, as in protocol 3.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "UntypedState".
+ */
+export interface UntypedState {
+  [k: string]: unknown | undefined
+}
+/**
+ * A line of the history.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Branch".
+ */
+export interface Branch {
+  /**
+   * Its id.
+   */
+  id: BranchId
+  /**
+   * What kind it is.
+   */
+  kind: BranchKind
+  /**
+   * What it is called.
+   */
+  label: string
+  /**
+   * Whether this window works on it.
+   */
+  active: boolean
+  /**
+   * The step it forked from; none: the main line.
+   */
+  forked_from: StepId | null
+  /**
+   * Its last step; none: it has none.
+   */
+  head: StepId | null
+}
+/**
+ * `peek_branch`: which line to look at.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PeekBranch".
+ */
+export interface PeekBranch {
+  /**
+   * The line.
+   */
+  branch: BranchId
+}
+/**
+ * `peek_revision`: which step to look at, and whether with the state after it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PeekRevision".
+ */
+export interface PeekRevision {
+  /**
+   * The step.
+   */
+  step: StepId
+  /**
+   * Send the state after it too.
+   */
+  state?: boolean | null
+}
+/**
+ * `peek_revision`'s answer: a step, what it touched, and the state after it if asked for.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Revision".
+ */
+export interface Revision {
+  /**
+   * The step.
+   */
+  step: StepId
+  /**
+   * Its entry in the history.
+   */
+  entry: LogEntry
+  /**
+   * What it touched.
+   */
+  focus: Region[]
+  /**
+   * The app.
+   */
+  app: App
+  /**
+   * The version of the state's shape, with the state.
+   */
+  state_schema?: number | null
+  /**
+   * The state after the step, if asked for.
+   */
+  state?: AppState | null
+}
+/**
+ * One entry of the visible history.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "LogEntry".
+ */
+export interface LogEntry {
+  /**
+   * The step.
+   */
+  step: StepId
+  /**
+   * Who; none: claudia.
+   */
+  author: User | null
+  /**
+   * How it came about.
+   */
+  origin: Origin
+  /**
+   * When, for people only.
+   */
+  time: string
+  /**
+   * What it did, in a few words.
+   */
+  label: string
+  /**
+   * What it did, as a sentence; it may name values.
+   */
+  summary: string
+  /**
+   * The step it undid or redid.
+   */
+  of: StepId | null
+  /**
+   * The kind of change.
+   */
+  kind: string
+  /**
+   * Whether its content was redacted.
+   */
+  redacted: boolean
+  /**
+   * The history of an owner's export this step imported.
+   */
+  original?: OriginalEntry[] | null
+}
+/**
+ * One entry of an imported history, as the export said it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OriginalEntry".
+ */
+export interface OriginalEntry {
+  /**
+   * When.
+   */
+  when: string
+  /**
+   * Who.
+   */
+  who: User | null
+  /**
+   * What.
+   */
+  what: string
+  /**
+   * Whether it was said in the chat.
+   */
+  said: boolean
+}
+/**
+ * `log`: how many of the newest entries.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "LogLimit".
+ */
+export interface LogLimit {
+  /**
+   * 1 to 5000; none: 200.
+   */
+  limit?: number | null
+}
+/**
+ * `chat`: a message; `@user message` for one person.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Chat".
+ */
+export interface Chat {
+  /**
+   * What it says.
+   */
+  text: string
+  /**
+   * How the ai answers it.
+   */
+  ai_mode?: AiMode | null
+}
+/**
+ * A message of the chat.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ChatMessage".
+ */
+export interface ChatMessage {
+  /**
+   * Its number in the chat.
+   */
+  number: number
+  /**
+   * Who wrote it.
+   */
+  author: User
+  /**
+   * Whom it is for.
+   */
+  to: Recipient
+  /**
+   * What it says.
+   */
+  text: string
+  /**
+   * When, for people only.
+   */
+  time: string
+  /**
+   * The step the document was at.
+   */
+  at: StepId | null
+  /**
+   * Whether it was redacted.
+   */
+  redacted?: boolean | null
+  /**
+   * Who answered for the ai.
+   */
+  via?: Via | null
+}
+/**
+ * Who answered for the ai (E7.11).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Via".
+ */
+export interface Via {
+  /**
+   * The provider.
+   */
+  provider: string
+  /**
+   * Its name, for people.
+   */
+  label: string
+  /**
+   * Whether it runs elsewhere.
+   */
+  remote: boolean
+  /**
+   * What people should know about it.
+   */
+  note: string
+}
+/**
+ * `chat_log`: how many of the newest messages.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ChatLimit".
+ */
+export interface ChatLimit {
+  /**
+   * How many; none: all.
+   */
+  limit?: number | null
+}
+/**
+ * `save_checkpoint`: what to call it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SaveCheckpoint".
+ */
+export interface SaveCheckpoint {
+  /**
+   * Its name; none: claudia names it.
+   */
+  label?: string | null
+}
+/**
+ * `save_checkpoint`'s answer.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Saved".
+ */
+export interface Saved {
+  /**
+   * Whether one was saved: not when nothing changed since the last.
+   */
+  saved: boolean
+  /**
+   * The one saved.
+   */
+  checkpoint: Checkpoint | null
+}
+/**
+ * `discard_side_history`'s answer.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Discarded".
+ */
+export interface Discarded {
+  /**
+   * The branches removed, which nobody worked on.
+   */
+  discarded: BranchId[]
+}
+/**
+ * Whether this author can undo or redo, and what.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "UndoState".
+ */
+export interface UndoState {
+  /**
+   * Whether there is a step to undo.
+   */
+  can_undo: boolean
+  /**
+   * Whether there is a step to redo.
+   */
+  can_redo: boolean
+  /**
+   * What undo would undo, for the menu.
+   */
+  undo_label: string
+  /**
+   * What redo would redo, for the menu.
+   */
+  redo_label: string
+}
+/**
+ * `undo`'s and `redo`'s answer.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Undone".
+ */
+export interface Undone {
+  /**
+   * Whether there was a step to undo or redo.
+   */
+  applied: boolean
+  /**
+   * The state reached; none: nothing was applied.
+   */
+  version: Version | null
+  /**
+   * Whether the step waits behind a lock (D3012).
+   */
+  waiting: boolean
+}
+/**
+ * `presence` and `lock`: the parts of the document.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Regions".
+ */
+export interface Regions {
+  /**
+   * The parts (P2P design, decision 23).
+   */
+  regions: Region[]
+}
+/**
+ * One person of `roster`'s answer.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "RosterEntry".
+ */
+export interface RosterEntry {
+  /**
+   * Who.
+   */
+  user: User
+  /**
+   * What they may do.
+   */
+  role: Role
+}
+/**
+ * `look` and `hold`: where the caret is, and how many words on each side the others see or the lock holds.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Look".
+ */
+export interface Look {
+  /**
+   * The caret is after this character.
+   */
+  at: CharId
+  /**
+   * Words on each side; none: 3.
+   */
+  words?: number | null
+}
+/**
+ * Every event: what its data carries.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Events".
+ */
+export interface Events {
+  command: CommandEvent
+  history: HistoryEvent
+  checkpoint: Checkpoint
+  chat: ChatMessage
+  joined: Person
+  left: LeftEvent
+  switched: SwitchedEvent
+  rebuilt: Empty
+  waiting: WaitingEvent
+  released: ReleasedEvent
+  offline_branch: OfflineBranchEvent
+  ephemeral: EphemeralEvent
+  text: TextEvent
+}
+/**
+ * A step was applied, by anyone; a viewer hears its step and version only.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CommandEvent".
+ */
+export interface CommandEvent {
+  /**
+   * The step.
+   */
+  step: StepId
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * The request of this connection that caused it.
+   */
+  cause?: RequestId | null
+  /**
+   * Who; none: claudia.
+   */
+  author?: User | null
+  /**
+   * How it came about.
+   */
+  origin?: Origin
+  /**
+   * When, for people only.
+   */
+  time?: string
+  /**
+   * What it did, in a few words.
+   */
+  label?: string
+  /**
+   * What it did, as a sentence.
+   */
+  summary?: string
+}
+/**
+ * What its author can undo and redo now; only to that author.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "HistoryEvent".
+ */
+export interface HistoryEvent {
+  /**
+   * Whether there is a step to undo.
+   */
+  can_undo: boolean
+  /**
+   * Whether there is a step to redo.
+   */
+  can_redo: boolean
+  /**
+   * What undo would undo, for the menu.
+   */
+  undo_label: string
+  /**
+   * What redo would redo, for the menu.
+   */
+  redo_label: string
+  /**
+   * The author.
+   */
+  author: User | null
+}
+/**
+ * A window left.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "LeftEvent".
+ */
+export interface LeftEvent {
+  /**
+   * Its connection.
+   */
+  id: ConnectionId
+  /**
+   * Who it was.
+   */
+  user: User
+}
+/**
+ * Somebody switched to another line; only the window that switched has to snapshot again.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SwitchedEvent".
+ */
+export interface SwitchedEvent {
+  /**
+   * Who.
+   */
+  user: User
+  /**
+   * The line left.
+   */
+  from: BranchId
+  /**
+   * The line now worked on.
+   */
+  to: BranchId
+}
+/**
+ * A step of this window waits behind somebody's lock (D3012).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "WaitingEvent".
+ */
+export interface WaitingEvent {
+  /**
+   * The step.
+   */
+  step: StepId
+  /**
+   * What is locked.
+   */
+  region: Region
+  /**
+   * Who holds it.
+   */
+  held_by: User
+}
+/**
+ * A waiting step was let through, after the release.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ReleasedEvent".
+ */
+export interface ReleasedEvent {
+  /**
+   * The step.
+   */
+  step: StepId
+}
+/**
+ * Work done offline is offered for merging (D3012).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OfflineBranchEvent".
+ */
+export interface OfflineBranchEvent {
+  /**
+   * Its branch.
+   */
+  branch: Branch
+}
+/**
+ * Where somebody is.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PresenceData".
+ */
+export interface PresenceData {
+  /**
+   * The parts of the document they look at or hold.
+   */
+  regions: Region[]
+  /**
+   * Whether they hold them.
+   */
+  locked: boolean
+}
+/**
+ * Whether the ai is writing.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TypingData".
+ */
+export interface TypingData {
+  /**
+   * It is.
+   */
+  on: boolean
+}
+/**
+ * What somebody types in words they hold, before it is a step.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PreviewData".
+ */
+export interface PreviewData {
+  /**
+   * The words held.
+   */
+  span: Span
+  /**
+   * What they read now.
+   */
+  text: string
+}
+/**
+ * A person.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PersonData".
+ */
+export interface PersonData {
+  /**
+   * Who.
+   */
+  user: User
+}
+/**
+ * The new owner.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OwnerData".
+ */
+export interface OwnerData {
+  /**
+   * Who.
+   */
+  owner: User
+}
+/**
+ * A person's new role.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "RoleData".
+ */
+export interface RoleData {
+  /**
+   * Who.
+   */
+  user: User
+  /**
+   * What they may do now.
+   */
+  role: Role
 }
 /**
  * Words with a language of their own (P2P design, decision 17).

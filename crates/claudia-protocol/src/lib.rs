@@ -12,6 +12,8 @@ pub mod later;
 pub mod nullable;
 pub mod region;
 pub mod session;
+pub mod session_events;
+pub mod session_methods;
 pub mod table;
 pub mod text;
 pub mod text_events;
