@@ -1,0 +1,57 @@
+# Penpot design files
+
+`claudia.penpot` is the design system and screens of Claudia as one Penpot file (import it in Penpot). `generator/` builds it from the running web app (`node build.mjs out/full.penpot`; needs the server running for text measuring).
+
+To see the boards without Penpot, render them:
+`python3 generator/tools/render.py claudia.penpot out/render --page "E16 Scrapbook" --png` writes an SVG and a PNG of
+each board at the top of the page (all pages without `--page`; the PNGs need the Playwright of `uv sync` and the fonts of `web/node_modules`). It draws what this file uses and says what it skipped.
+
+
+
+## Library of designs
+
+The designs here are as of 2026-12-15 incomplete. Make it a practice to have one penpot file per epic. Insert a short note "what design is in what file" below.
+
+
+
+### Foundations: claudia.penpot
+
+Pages: Foundations, Icons, Components, Front page, Dialog components, Styles dialog
+
+
+
+Additional stuff: Search & replace, **Workspace foundations**, **Workspace components**, **E6.31 Slides in computes** (the agreed designs of that story),
+**Workflow components**, **E16 Corkboard**, **E16 Quiet mode**, **E16 Scrapbook** 
+**AI provider components**, **E7.11 Server settings AI**, **E7.11 AI states**, **E7.11 Owners' consent**,
+**E7.11 Chat panel** 
+
+
+
+The file is hand-corrected in Penpot, so a rebuild never replaces it. Add new pages to it with`python3 generator/tools/extend.py out/full.penpot claudia.penpot out/new.penpot "Page" ...`: it only adds pages, components, text styles and tokens that the file lacks, and leaves everything else as it is.
+
+The ids of the shapes come from the order they are made in, so whatever is new is built after everything that is already in the file, pages included. A new text style or radius would add a sample to Foundations (built first) and move every id after it: such tokens are listed in `LATER` (`src/tokens.mjs`) and shown on a page of their own instead.
+
+### Font UI: claudia-fonts.penpot
+
+`claudia-fonts.penpot` holds every font design of Claudia (E3.13, E3.3) and nothing else; `claudia.penpot` is not changed by it. Built by `node generator/build-fonts.mjs out/claudia-fonts.penpot` (from `generator/`, with the web app served at `CLAUDIA_URL`, default `http://127.0.0.1:8765/`, for measuring text; a static copy of `web/dist` is enough), then checked with `node tools/check.mjs out/claudia-fonts.penpot` (and `… render "<page>" out.png` to look at a page).
+This file is not hand-corrected yet, so it can simply be built again; once it is, add pages with `tools/extend.py`.
+
+Pages:
+
+- **Fonts · Overview**: every design, the page it is on, its status and its decisions.
+- **Fonts in the document (built)**: the notice on opening (D1051), Format ▸ Style ▸ Fonts… as an editor and as a
+  viewer, Replace… (D1042, D1052–D1055); the mock-ups 3 and 10 they were built from.
+- **Add font & Add to server (built)**: Add font… with the administrator's sign-in, Add to server… (D1056–D1059);
+  the mock-up 9.
+- **Server settings ▸ Fonts (built)**: the settings page and the check step of Add fonts… (slice f, D1041); the three
+  screenshots of slice f; the mock-ups 1 and 2.
+- **Get from a font source (agreed)**: E3.13 slice d (D1800–D1806), agreed 2026-12-01 and not built yet: the mock-up 11
+  (Get and Get all N in Fonts…, while getting, failures, the history lines, Server settings ▸ Fonts with the switch,
+  the space line and Remove collection…).
+- **Earlier explorations**: the mock-ups 4 to 8 (not built: board 4's parts went other ways, 5–7 are the "three
+  moments" of slice c, out of the g–k build, 8 waits for the owner) and the font banner (`requirements-01`,
+  superseded by the notice, D1051).
+- **Architecture**: the E3.13 diagrams (slices a + b, f, g–k, the importers' fonts) and E1 architecture 3 (its font
+  banner superseded).
+- **Fonts · Components**: Fonts / Status, May go, Verdict, Radio, Font notice, Design status, and the Button, Field,
+  Icon, Grip, Dialog header, Check box and Input of the main file's library that the screens use.

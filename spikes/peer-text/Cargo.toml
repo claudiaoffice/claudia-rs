@@ -1,0 +1,17 @@
+# Cargo.toml is the "project file" of a Rust program: its name, the Rust edition it is
+# written in, and the libraries ("crates") it uses. `cargo build` reads it, downloads the
+# crates from crates.io and compiles everything.
+
+[package]
+name = "peer-text"
+version = "0.1.0"
+edition = "2021"
+description = "A learning spike: peer-to-peer text editing with character ids (after Weidner's Articulated)"
+publish = false
+
+[dependencies]
+# crossterm: draws on the terminal and reads single key presses (works on Linux, macOS, Windows).
+crossterm = "0.29"
+# serde + serde_json: turn our Rust structs into JSON text and back, for sending over the network.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

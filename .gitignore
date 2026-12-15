@@ -1,0 +1,12 @@
+# Rust build output
+target/
+
+# Node
+node_modules/
+
+# Penpot builds of the design generator
+design/generator/out/
+
+# Local Claude Code state
+.claude/settings.local.json
+.claude/worktrees/
