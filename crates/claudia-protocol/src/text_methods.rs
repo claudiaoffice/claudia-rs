@@ -3,7 +3,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::composes::{Done, PageSetup, ParagraphSummary};
+#[cfg(doc)]
+use crate::composes::Done;
+use crate::composes::{PageSetup, ParagraphSummary};
 use crate::ids::{ProposalId, StyleId, Version};
 use crate::later::TypedLater;
 use crate::nullable::Nullable;
@@ -53,12 +55,14 @@ pub struct ReplaceWords {
     pub occurrence: Option<u32>,
 }
 
-/// What a command that writes text answers.
+/// What a command that writes text answers: [`Done`], and more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Written {
-    /// The command's answer.
-    #[serde(flatten)]
-    pub done: Done,
+    /// The state reached.
+    pub version: Version,
+    /// Whether the step waits behind a lock (D3012).
+    pub waiting: bool,
     /// The last character put in, or the one it went after.
     pub cursor: CharId,
 }
@@ -71,12 +75,14 @@ pub struct OneParagraph {
     pub paragraph: ParagraphId,
 }
 
-/// What `add_paragraph_after` answers.
+/// What `add_paragraph_after` answers: [`Done`], and more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ParagraphAdded {
-    /// The command's answer.
-    #[serde(flatten)]
-    pub done: Done,
+    /// The state reached.
+    pub version: Version,
+    /// Whether the step waits behind a lock (D3012).
+    pub waiting: bool,
     /// The new paragraph.
     pub paragraph: ParagraphId,
 }
@@ -95,12 +101,14 @@ pub struct AddParagraphs {
     pub style: Option<StyleId>,
 }
 
-/// What `add_paragraphs` answers.
+/// What `add_paragraphs` answers: [`Done`], and more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ParagraphsAdded {
-    /// The command's answer.
-    #[serde(flatten)]
-    pub done: Done,
+    /// The state reached.
+    pub version: Version,
+    /// Whether the step waits behind a lock (D3012).
+    pub waiting: bool,
     /// The new paragraphs, in order.
     pub paragraphs: Vec<ParagraphId>,
 }
@@ -179,12 +187,14 @@ pub struct ProposeWords {
     pub replacement: Option<String>,
 }
 
-/// What `propose` and `propose_words` answer.
+/// What `propose` and `propose_words` answer: [`Done`], and more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Proposed {
-    /// The command's answer.
-    #[serde(flatten)]
-    pub done: Done,
+    /// The state reached.
+    pub version: Version,
+    /// Whether the step waits behind a lock (D3012).
+    pub waiting: bool,
     /// The new proposal.
     pub proposal: ProposalId,
 }
@@ -298,15 +308,18 @@ mod tests {
     #[test]
     fn written_says_the_commands_answer_and_the_cursor_in_one_object() {
         let written = Written {
-            done: Done {
-                version: Version("v2".to_owned()),
-                waiting: false,
-            },
+            version: Version("v2".to_owned()),
+            waiting: false,
             cursor: CharId("r1".to_owned(), 5),
         };
         assert_eq!(
             serde_json::to_value(&written).unwrap(),
             json!({"version": "v2", "waiting": false, "cursor": ["r1", 5]})
+        );
+        let old = json!({"version": "v2", "waiting": false, "cursor": ["r1", 5], "offset": 5});
+        assert!(
+            serde_json::from_value::<Written>(old).is_err(),
+            "no position travels back"
         );
     }
 

@@ -6,59 +6,26 @@ use std::borrow::Cow;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{BranchId, ConnectionId, Role, StepId, User, Version};
+use crate::ids::{BranchId, ConnectionId, Role, StepId, User};
 use crate::nullable::Nullable;
 use crate::region::Region;
-use crate::session::{Branch, Origin, UndoState};
+use crate::session::Branch;
+#[cfg(doc)]
+use crate::session::UndoState;
 use crate::text::Span;
 
-/// The id of a request, as the client chose it.
+/// What its author can undo and redo now ([`UndoState`] and the author); only to that author.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
-pub enum RequestId {
-    /// A number.
-    Number(i64),
-    /// A string.
-    Text(String),
-}
-
-/// A step was applied, by anyone; a viewer hears its step and version only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct CommandEvent {
-    /// The step.
-    pub step: StepId,
-    /// The state reached.
-    pub version: Version,
-    /// The request of this connection that caused it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cause: Option<RequestId>,
-    /// What the step was, for those who may read the history.
-    #[serde(flatten)]
-    pub detail: Option<StepDetail>,
-}
-
-/// What a step was, as the history shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct StepDetail {
-    /// Who; none: claudia.
-    #[schemars(with = "Nullable<User>")]
-    pub author: Option<User>,
-    /// How it came about.
-    pub origin: Origin,
-    /// When, for people only.
-    pub time: String,
-    /// What it did, in a few words.
-    pub label: String,
-    /// What it did, as a sentence.
-    pub summary: String,
-}
-
-/// What its author can undo and redo now; only to that author.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct HistoryEvent {
-    /// What can be undone and redone.
-    #[serde(flatten)]
-    pub undo: UndoState,
+    /// Whether there is a step to undo.
+    pub can_undo: bool,
+    /// Whether there is a step to redo.
+    pub can_redo: bool,
+    /// What undo would undo, for the menu.
+    pub undo_label: String,
+    /// What redo would redo, for the menu.
+    pub redo_label: String,
     /// The author.
     #[schemars(with = "Nullable<User>")]
     pub author: Option<User>,
@@ -231,33 +198,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_viewer_hears_a_step_and_its_version_only() {
-        let event = CommandEvent {
-            step: StepId("d1:3".to_owned()),
-            version: Version("v3".to_owned()),
-            cause: None,
-            detail: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&event).unwrap(),
-            json!({"step": "d1:3", "version": "v3"})
-        );
-        let read: CommandEvent = serde_json::from_value(json!({"step": "d1:3", "version": "v3"})).unwrap();
-        assert_eq!(read, event);
-    }
-
-    #[test]
-    fn the_window_that_asked_hears_its_request_as_the_cause() {
-        let event: CommandEvent = serde_json::from_value(json!({
-            "step": "d1:3", "version": "v3", "cause": 7,
-            "author": "ann", "origin": "do", "time": "2026-12-15T10:00:00Z", "label": "Typing", "summary": "typed"
-        }))
-        .unwrap();
-        assert_eq!(event.cause, Some(RequestId::Number(7)));
-        assert_eq!(event.detail.unwrap().author, Some(User("ann".to_owned())));
-    }
-
-    #[test]
     fn an_ephemeral_event_says_its_kind_beside_its_sender_and_data() {
         let event = EphemeralEvent {
             sender: User("ai".to_owned()),
@@ -284,19 +224,20 @@ mod tests {
     }
 
     #[test]
-    fn the_history_event_is_the_undo_state_and_its_author_in_one_object() {
+    fn the_history_event_is_the_undo_state_and_its_author_and_nothing_else() {
         let event = HistoryEvent {
-            undo: UndoState {
-                can_undo: true,
-                can_redo: false,
-                undo_label: "Typing".to_owned(),
-                redo_label: String::new(),
-            },
+            can_undo: true,
+            can_redo: false,
+            undo_label: "Typing".to_owned(),
+            redo_label: String::new(),
             author: None,
         };
         assert_eq!(
             serde_json::to_value(&event).unwrap(),
             json!({"can_undo": true, "can_redo": false, "undo_label": "Typing", "redo_label": "", "author": null})
         );
+        let extra = json!({"can_undo": true, "can_redo": false, "undo_label": "", "redo_label": "", "author": null,
+                           "revision": 4});
+        assert!(serde_json::from_value::<HistoryEvent>(extra).is_err());
     }
 }

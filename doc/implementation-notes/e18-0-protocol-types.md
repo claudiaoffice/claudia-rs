@@ -20,17 +20,22 @@ Rust types ──schemars──▶ doc/protocol/protocol-4.schema.json ──jso
   its data. Both `METHODS` and `EVENTS` for the Rust side and the schema's `Methods` and `Events` are made from it.
   In TypeScript a method is `Methods['replace_text']['params']`, `['result']` and `['effect']`, the effect as a literal.
 - **Draft-07** (D3015), so that tuples such as `CharId` become `[string, number]`.
-- **Three hand-written schemas**, each for a reason the derive cannot express:
+- **Four hand-written schemas**, each for a reason the derive cannot express:
   - `Nullable<T>`, a marker named in `#[schemars(with = …)]`: a field that is always sent but may be `null` is
     required and `T | null`. Derived, schemars makes every `Option` field one that may be left out, and its
     `required` attribute drops the `null`.
   - `ProtocolVersion`: the constant 4 in `hello` and `welcome`; any other version is refused with a reason.
   - `EphemeralEvent`: `{ sender } & Ephemeral`. Derived, the flattened enum is inlined and its TypeScript is called
     `EphemeralEvent1`.
+  - `CommandEvent`: a viewer's event (step and version) or the whole detail, all five fields of it. Partial details
+    are refused when read; derived, they were dropped without a word.
 - `Empty` (`{}`) is `Record<string, never>` in TypeScript (`tsType` in its schema): an empty interface accepts any
   value and fails the web's lint.
 - `TypedLater` stands for what part 3 leaves "as in protocol 3, typed with M4" and later (styles, lists, labels,
   fields, page numbers, the states of computes and creates); it is `unknown` in TypeScript.
+- **`deny_unknown_fields` everywhere but three types**, which cannot have it because they need `flatten`:
+  `EphemeralEvent` (its kind beside its sender), and `ComposesState` and `UntypedState`, which hold the rest of a
+  state as in protocol 3 on purpose. Answers that add to `Done` repeat its two fields rather than flatten it.
 - Fields keep their order in the schema (`preserve_order`), so `op` and `kind` come first in a union.
 - `claudia-protocol` is declared in `[workspace.dependencies]` with a version, so cargo-deny does not count it as a
   wildcard.
@@ -50,6 +55,9 @@ Rust types ──schemars──▶ doc/protocol/protocol-4.schema.json ──jso
 - The web does not use the new file yet; M2 moves it over and deletes `protocol.generated.ts` (protocol 3). Unlike
   that file, the new one has no runtime `EFFECTS` map or `PROTOCOL` constant: json-schema-to-typescript writes types
   only. M2 decides whether the web derives them or `xtask` writes them.
+
+- A `hello` in another protocol fails to read with an English sentence. Reading frames is M2's; it turns this into an
+  error code with the version as a parameter, as coding standards §6 asks, rather than passing the sentence on.
 
 ## What could not be run
 

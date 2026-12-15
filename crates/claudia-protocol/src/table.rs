@@ -4,12 +4,12 @@
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Map, Value};
 
+use crate::command_event::CommandEvent;
 use crate::composes::{Done, PageSetup, Proposal};
 use crate::empty::Empty;
 use crate::session::{Branch, ChatMessage, Checkpoint, LogEntry, Person, UndoState};
 use crate::session_events::{
-    CommandEvent, EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, ReleasedEvent, SwitchedEvent,
-    WaitingEvent,
+    EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, ReleasedEvent, SwitchedEvent, WaitingEvent,
 };
 use crate::session_methods::{
     Chat, ChatLimit, Discarded, Locale, LogLimit, PeekBranch, PeekRevision, Regions, Revision, RosterEntry,

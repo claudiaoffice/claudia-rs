@@ -235,6 +235,28 @@ export type Recipient = AllPeople | User
  */
 export type AllPeople = 'all'
 /**
+ * A step was applied, by anyone: a viewer hears its step and version only.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CommandEvent".
+ */
+export type CommandEvent =
+  | {
+      step: StepId
+      version: Version
+      cause?: RequestId
+    }
+  | {
+      step: StepId
+      version: Version
+      cause?: RequestId
+      author: User | null
+      origin: Origin
+      time: string
+      label: string
+      summary: string
+    }
+/**
  * The id of a request, as the client chose it.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1545,7 +1567,7 @@ export interface ReplaceText {
   text: string
 }
 /**
- * What a command that writes text answers.
+ * What a command that writes text answers: [`Done`], and more.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "Written".
@@ -1556,7 +1578,7 @@ export interface Written {
    */
   version: Version
   /**
-   * Whether the step waits behind a lock.
+   * Whether the step waits behind a lock (D3012).
    */
   waiting: boolean
   /**
@@ -1601,7 +1623,7 @@ export interface OneParagraph {
   paragraph: ParagraphId
 }
 /**
- * What `add_paragraph_after` answers.
+ * What `add_paragraph_after` answers: [`Done`], and more.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ParagraphAdded".
@@ -1612,7 +1634,7 @@ export interface ParagraphAdded {
    */
   version: Version
   /**
-   * Whether the step waits behind a lock.
+   * Whether the step waits behind a lock (D3012).
    */
   waiting: boolean
   /**
@@ -1641,7 +1663,7 @@ export interface AddParagraphs {
   style?: StyleId | null
 }
 /**
- * What `add_paragraphs` answers.
+ * What `add_paragraphs` answers: [`Done`], and more.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ParagraphsAdded".
@@ -1652,7 +1674,7 @@ export interface ParagraphsAdded {
    */
   version: Version
   /**
-   * Whether the step waits behind a lock.
+   * Whether the step waits behind a lock (D3012).
    */
   waiting: boolean
   /**
@@ -1761,7 +1783,7 @@ export interface Propose {
   replacement?: string | null
 }
 /**
- * What `propose` and `propose_words` answer.
+ * What `propose` and `propose_words` answer: [`Done`], and more.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "Proposed".
@@ -1772,7 +1794,7 @@ export interface Proposed {
    */
   version: Version
   /**
-   * Whether the step waits behind a lock.
+   * Whether the step waits behind a lock (D3012).
    */
   waiting: boolean
   /**
@@ -2009,47 +2031,7 @@ export interface Events {
   language: LanguageEvent
 }
 /**
- * A step was applied, by anyone; a viewer hears its step and version only.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "CommandEvent".
- */
-export interface CommandEvent {
-  /**
-   * The step.
-   */
-  step: StepId
-  /**
-   * The state reached.
-   */
-  version: Version
-  /**
-   * The request of this connection that caused it.
-   */
-  cause?: RequestId | null
-  /**
-   * Who; none: claudia.
-   */
-  author?: User | null
-  /**
-   * How it came about.
-   */
-  origin?: Origin
-  /**
-   * When, for people only.
-   */
-  time?: string
-  /**
-   * What it did, in a few words.
-   */
-  label?: string
-  /**
-   * What it did, as a sentence.
-   */
-  summary?: string
-}
-/**
- * What its author can undo and redo now; only to that author.
+ * What its author can undo and redo now ([`UndoState`] and the author); only to that author.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "HistoryEvent".

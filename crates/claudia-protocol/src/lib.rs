@@ -4,6 +4,7 @@
 //! `cargo xtask protocol` writes to `doc/protocol/protocol-4.schema.json`, and the web's TypeScript is generated from
 //! that file (D3015). The methods of M4 to M10 are typed in the rethink of their milestone.
 
+pub mod command_event;
 pub mod composes;
 pub mod empty;
 pub mod handshake;
