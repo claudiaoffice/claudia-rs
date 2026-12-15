@@ -254,6 +254,12 @@ mod tests {
     }
 
     #[test]
+    fn text_beside_elements_counts_with_its_spaces() {
+        let p = root("<p>a <span>b</span> c</p>");
+        assert_eq!(texts(&p), ["a ", " c"]);
+    }
+
+    #[test]
     fn whitespace_counts_where_xml_space_preserves_it_and_in_an_element_of_text_alone() {
         let doc = root(r#"<doc xml:space="preserve"> <p/> <q xml:space="default"> <r/> </q></doc>"#);
         assert_eq!(texts(&doc), [" ", " "]);
