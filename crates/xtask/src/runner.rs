@@ -78,7 +78,7 @@ fn hints_in(clippy_output: &str) -> Outcome {
         .lines()
         .filter_map(|line| line.split_once(": warning: "))
         .filter(|(_, message)| message.starts_with("this function has too many lines"))
-        .map(|(place, message)| format!("{place}: {message}"))
+        .map(|(place, message)| format!("{}: {message}", place.replace('\\', "/")))
         .collect();
     match hints.len() {
         0 => Outcome::Passed,
@@ -211,6 +211,18 @@ mod tests {
             Outcome::Failed(_)
         ));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn writes_the_places_of_hints_with_slashes_on_every_system() {
+        let output = "crates\\a\\src\\lib.rs:10:1: warning: this function has too many lines (72/60)\n";
+        assert_eq!(
+            hints_in(output),
+            Outcome::Noted(
+                "1 function over the soft limit\n        crates/a/src/lib.rs:10:1: this function has too many lines (72/60)"
+                    .to_owned()
+            )
+        );
     }
 
     #[test]
