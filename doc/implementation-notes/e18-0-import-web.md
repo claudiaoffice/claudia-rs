@@ -42,8 +42,6 @@ shipped). In `web/`, `npm audit fix` moved minimatch to 11.0.13 in the lock file
 
 ## Not done
 
-- `design/generator` still names the source's Python environment for its PNGs (`uv sync`, in `design/README.md`); its
-  paths to `web/` are unchanged and right.
 - `web/e2e/` (scripts that walk two people through each app) needs a running server, like `tests/e2e/`.
 - The web checks are npm scripts in CI, not part of `cargo xtask gate`; coding standards §1 wants one command. Whether
   the gate should call them is a decision still to make.
