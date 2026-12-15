@@ -29,9 +29,11 @@ from M2.
   server is started like that with `--python-server`. Each test makes its own document under a name of its own
   (the `doc` fixture) and its own users, so tests share a server without sharing state and need no reset.
 - **An address per test.** A server makes an address wait after failed logins, and every test comes from the same
-  computer, so each test's sockets and HTTP requests say an address of the test's own in `X-Forwarded-For`, and the
+  computer, so each test's sockets and HTTP requests say an address of the test's own in `X-Forwarded-For`
+  (`10.0.0.1` upwards, never the same twice in a run), and the
   server under test counts clients by that header (the Python server with `--behind-proxy --proxy-hops 1`). A test
-  of refused logins then holds up no other test. A server under test must count by the header the same way.
+  of refused logins then holds up no other test. A server under test must count by the header the same way, and
+  it sees every test as a client from elsewhere, not from its own computer.
 - **The plugin** `tests/conformance/claudia_conformance.py` gives the fixtures: `server` (from `--server-url`, or
   `--python-server`), `doc`, and `http`, an HTTP client on the same URL. `--protocol` sets the version said in
   `hello`: 3 for the Python server, 4 for a protocol 4 server. Protocol 4 keeps the framing (D3005), so one client
