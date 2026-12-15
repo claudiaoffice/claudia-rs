@@ -12,9 +12,9 @@ throughout. The Python server never speaks it (transition plan, principle 2).
 | 3. The methods of M2, M3   | Parameters, answers and events of the 48 methods the vertical slice needs, typed in full | agreed  |
 
 The methods of M4 to M10 get their types in the rethink of their milestone, when the module behind them is rebuilt.
-This document is a design for review, not a second source of types: the Rust types of the protocol crate implement it,
-derive its JSON Schema, and the web's TypeScript is generated from that schema (E18.0, "One source for the protocol's
-types").
+This document is a design for review, not a second source of types: the Rust types of `claudia-protocol` implement it
+and derive its JSON Schema, kept beside this file as `protocol-4.schema.json`, and the web's TypeScript is generated
+from that schema (D3014, D3015).
 
 Out of scope, each with its own version and document: the protocol between peers (M9), the administration routes of a
 shared server (M11), and the contract between the page and the desktop shells
