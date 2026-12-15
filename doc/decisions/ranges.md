@@ -9,5 +9,5 @@ Python predecessor and are only used by decisions imported from it (`README.md`)
 
 | Range | Given to | Date | State |
 | ----- | -------- | ---- | ----- |
-|       |          |      |       |
+| D3000–D3019 | E18.0 M0 Groundwork | 2026-12-15 | open |
 
