@@ -1,4 +1,4 @@
-# The gate (coding standards §1, D3000) on Linux, Windows and macOS: on every push, on every pull request, once a week,
+# The gate (coding standards §1, D3000) on Linux and Windows: on every push, on every pull request, once a week,
 # and by hand. CI runs exactly what a developer runs: `cargo xtask gate`.
 #
 # Actions are pinned to the commit of a release, tools to a version; upgrading either is a patch of its own.
@@ -29,7 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS is left out: on a free plan its runners wait for hours. The gate runs there by hand for now.
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
