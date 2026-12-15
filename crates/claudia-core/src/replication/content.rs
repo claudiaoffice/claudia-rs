@@ -33,9 +33,11 @@ impl Content {
         &self.registers
     }
 
-    /// Applies the primitives of `step`, in order. The inserts take the step's dots one after the other.
+    /// Applies the primitives of `step`, in order. The inserts take the step's dots one after the other; what a peer's
+    /// step inserts past its last dot (D3041) is passed over, so that no dot is ever used twice.
     pub(crate) fn apply(&mut self, step: &Step<Primitives>) {
         let mut next = step.id.counter;
+        let mut left = step.last().counter - step.id.counter + 1;
         for primitive in &step.payload.0 {
             let first = Dot {
                 device: step.id.device,
@@ -43,16 +45,17 @@ impl Content {
             };
             match primitive {
                 Primitive::Insert { sequence, after, text } => {
-                    let characters: Vec<char> = text.chars().collect();
+                    let mut characters: Vec<char> = text.chars().collect();
+                    characters.truncate(take(&mut left, characters.len()));
                     let target = self.texts.entry(sequence.clone()).or_default();
                     target.insert(*after, first, step.lamport, &characters);
                     next = next.saturating_add(count(characters.len()));
                 }
                 Primitive::InsertIds { sequence, after, count } => {
-                    let ids = vec![(); usize::try_from(*count).unwrap_or(usize::MAX)];
+                    let ids = vec![(); take(&mut left, usize::try_from(*count).unwrap_or(usize::MAX))];
                     let target = self.id_lists.entry(sequence.clone()).or_default();
                     target.insert(*after, first, step.lamport, &ids);
-                    next = next.saturating_add(u64::from(*count));
+                    next = next.saturating_add(self::count(ids.len()));
                 }
                 Primitive::Delete { sequence, ranges } => self.delete(sequence, ranges),
                 Primitive::Set {
@@ -77,6 +80,13 @@ impl Content {
             }
         }
     }
+}
+
+/// Of `wanted` elements, how many the dots `left` to a step name, taking those dots.
+fn take(left: &mut u64, wanted: usize) -> usize {
+    let taken = count(wanted).min(*left);
+    *left -= taken;
+    usize::try_from(taken).unwrap_or(usize::MAX)
 }
 
 /// A number of inserted elements as a number of dots.

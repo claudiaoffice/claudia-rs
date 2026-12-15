@@ -96,6 +96,7 @@ fn key_of(registers: &Registers, thing: Dot) -> Option<PositionKey> {
 /// What moving `count` things from `first` on to `place` in the list lowers into, on `replica`.
 fn lower_move(replica: &Replica, device: DeviceId, first: u64, count: u64, place: usize) -> Vec<Primitive> {
     let registers = replica.content().registers();
+    let first = first % THINGS;
     let moved: Vec<Dot> = (first..first + count).map(thing).collect();
     let others: Vec<Dot> = registers
         .ordered(PLACE)

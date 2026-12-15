@@ -42,7 +42,8 @@ M1's containers (D3021) and their primitives (D3022), in `crates/claudia-core/sr
   middle of an empty list, edge cases (neighbours that differ by one digit, a key continued by zeros, an upper key not
   above the lower), and two devices' three-item moves to one place never interleaving.
 - `tests/containers.rs`: sets where made and received, losers on both replicas, a set that saw both leaves no loser,
-  refused sets, a multi-item move, a parent loop made at once, rows and their dots, dots across texts and id lists.
+  refused sets, a multi-item move, a parent loop made at once, rows and their dots, dots across texts and id lists,
+  inserts past a step's last dot.
 - `tests/container_convergence.rs` (property): three replicas set registers, move one or two things in a list,
   reparent, insert and delete rows, and meet at random; then every step goes to them and two newcomers in random
   orders with duplicates. All five contents are equal, losers included; following parents ends within five steps on
@@ -77,6 +78,9 @@ Asked of a second opinion (Fable); the ones that shape the interface are decisio
 - **Threat (M9):** a `replaces` naming a set outside the step's causal past removes it on replicas that have it and
   not on those that receive it later, so a dishonest peer can make replicas differ, as with anchors (#1010). Honest
   steps only name what their author saw, which causal delivery puts here first.
+- A step's span saturates at `u32::MAX` dots, but its inserts can add up to more (two `InsertIds` of `u32::MAX`
+  cost a few bytes). `Content::apply` passes over what a step inserts past `Step::last`, so the device's next step
+  never reuses a dot; found in review.
 - An `InsertIds` with a huge count costs nothing to store (the elements are empty) but equality and a full walk
   count each id; a peer's limits come with the wire decoder (M2).
 

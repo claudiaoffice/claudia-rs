@@ -228,3 +228,35 @@ fn the_inserts_of_a_step_take_its_dots_across_texts_and_id_lists() {
         })
     );
 }
+
+/// A step's span counts at most `u32::MAX` dots; inserts past them are passed over, so that the device's next step
+/// never names a character or id with a dot used already.
+#[test]
+fn inserts_past_the_last_dot_of_a_step_are_passed_over() {
+    let mut ana = Replica::new(ANA);
+    let body = Key::of_document("body");
+    make(
+        &mut ana,
+        vec![
+            Primitive::InsertIds {
+                sequence: rows(),
+                after: None,
+                count: u32::MAX - 1,
+            },
+            Primitive::Insert {
+                sequence: body.clone(),
+                after: None,
+                text: "abc".to_owned(),
+            },
+        ],
+    );
+    make(
+        &mut ana,
+        vec![Primitive::Insert {
+            sequence: body.clone(),
+            after: None,
+            text: "x".to_owned(),
+        }],
+    );
+    assert_eq!(ana.content().text(&body).expect("inserted").text(), "xa");
+}
