@@ -45,9 +45,9 @@ a store in memory, and a plain-file store for development, with atomic writes fr
 - `claudia-core/tests/storage.rs`: a replica opened from its store equals the original and goes on after its own
   steps; refused steps are stored and refused again; an injected store failure (`Flaky`) on `make` leaves the replica
   unchanged and the counter free; one on `receive` part-way delivers the steps before it and keeps the rest waiting
-  until the next receive; opening names the step it cannot unseal or replay, and fails when the store does. Property:
-  three replicas type and meet at random; each, opened from its store, has the same content, steps, heads and version
-  vector (core.md: "Replaying the history gives the identical state").
+  until the next receive; opening names the step it cannot unseal or replay, and fails when the store does. The
+  property that every replica opened from its store has the same content, steps, heads and version vector (core.md:
+  "Replaying the history gives the identical state") is now checked by the convergence harness (#1016).
 - `claudia-document-file/tests/plain_file_store.rs`: one suite of what every store does, run against `MemoryStore` and
   `PlainFileStore`; steps and blobs kept across opening; a replica reopened from its folder; a step whose file cannot
   be renamed into place did not happen; a leftover temporary file is no part of the store and is deleted; files cut

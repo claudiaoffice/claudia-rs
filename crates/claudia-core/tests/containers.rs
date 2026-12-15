@@ -91,20 +91,27 @@ fn different_properties_of_one_thing_set_at_once_both_stand() {
     }
 }
 
-/// P2P design, decision 6: the time on a step is for people only. Ben's clock is far behind Ana's, yet his set,
-/// made after he saw hers, replaces it on every replica.
+/// P2P design, decision 6: the time on a step is for people only. Ana and Ben set one colour at once; Ana's clock is
+/// far ahead of Ben's, yet Ben's set, the later by Lamport timestamp, wins on every replica.
 #[test]
 fn the_time_for_people_decides_no_set() {
     let mut ana = Replica::new(ANA);
     let mut ben = Replica::new(BEN);
+    let earlier = ben
+        .content()
+        .registers()
+        .setting(Key::of_document("unrelated"), Some(Value::Integer(0)));
+    let Ok(_) = ben.make(AUTHOR, 1, Primitives(vec![earlier]), &AllowAll);
     let primitive = ana.content().registers().setting(colour(), Some(Value::Integer(1)));
-    let Ok(_) = ana.make(AUTHOR, 2_000_000_000, Primitives(vec![primitive]), &AllowAll);
-    meet(&mut ana, &mut ben);
+    let Ok(lost) = ana.make(AUTHOR, 2_000_000_000, Primitives(vec![primitive]), &AllowAll);
+    let lost = lost.id;
     let primitive = ben.content().registers().setting(colour(), Some(Value::Integer(2)));
-    let Ok(_) = ben.make(AUTHOR, 1, Primitives(vec![primitive]), &AllowAll);
+    let Ok(_) = ben.make(AUTHOR, 2, Primitives(vec![primitive]), &AllowAll);
     meet(&mut ana, &mut ben);
     for replica in [&ana, &ben] {
-        assert_eq!(replica.content().registers().value(&colour()), Some(&Value::Integer(2)));
+        let register = replica.content().registers().get(&colour()).expect("set");
+        assert_eq!(register.value(), Some(&Value::Integer(2)));
+        assert_eq!(register.losers().map(|(id, _)| id).collect::<Vec<_>>(), [lost]);
     }
 }
 

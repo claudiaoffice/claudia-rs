@@ -27,8 +27,10 @@ that makes them, as the domain will.
   another, in a random order with about a third of the steps twice. Steps whose parents did not come wait in the
   causal buffer. At the end everyone meets everyone, in a random order of pairs; then a newcomer catches up from one
   peer alone.
-- **Checks** (`assert_converged`). Every replica, the newcomer included, has nothing waiting and the same content
-  (texts, id lists, registers with their losers), version vector, heads, steps and applied steps. Each replica opened
+- **Checks** (`assert_converged`). The first replica has every step made, and applies exactly the writer's: the
+  others are refused (D3042). Without this check a kernel that ignored the rights check, or lost a step everywhere,
+  still passed, since its replicas agreed. Every replica, the newcomer included, has nothing waiting and the same
+  content (texts, id lists, registers with their losers), version vector, heads, steps and applied steps. Each replica opened
   again from its store has the same content, the same steps in the same order, heads, version vector and applied
   steps. Following parents never loops, and the list is strictly ordered by (place key, dot).
 - **The marked test** is `must_not_break_replicas_that_exchange_their_steps_in_any_order_end_identical`, 256 cases of
@@ -75,7 +77,7 @@ a test. Those the kernel can cover now have one; the others name what brings the
 | --- | --- | --- |
 | 4 | Steps made where typed, author gives id and time, signs | `history.rs`: `the_counters_of_a_device_go_on_without_gaps_one_per_dot`, `a_new_step_names_the_heads_its_author_had_seen_as_parents` (time); signing: M9 |
 | 5 | Ids are device + counter; runs | `history.rs`: counters; `sequence/tests.rs`: `the_characters_of_one_insert_are_one_run`; the harness (ids unique across five devices) |
-| 6 | Order from parents and Lamport; UTC for people | `history.rs`: `steps_are_ordered_by_lamport_timestamp_then_device`; `causal_delivery.rs`: `a_step_is_stamped_after_each_of_its_parents`; `containers.rs`: `the_time_for_people_decides_no_set` (new) |
+| 6 | Order from parents and Lamport; UTC for people | `history.rs`: `steps_are_ordered_by_lamport_timestamp_then_device`; `causal_delivery.rs`: `a_step_is_stamped_after_each_of_its_parents`; `containers.rs`: `the_time_for_people_decides_no_set` (new: of two sets made at once, the one with the far later clock loses to the later Lamport timestamp) |
 | 7 | Anyone passes steps on | The harness: partial gossip syncs and a newcomer from one peer; `must_not_break_…` |
 | 8 | Names, not positions: character ids, row and column ids, position keys | `text.rs`: `a_received_step_is_applied_and_its_characters_keep_their_dots`; `containers.rs`: `rows_take_the_steps_dots_and_are_deleted_like_characters`; `position_key.rs` tests; the harness. "B7" as display: M7 |
 | 9 | Paragraphs are markers | `text.rs`: `enter_inserts_a_paragraph_marker_…`, `joining_paragraphs_deletes_a_marker_…`, `a_paragraph_split_by_one_device_while_another_types_in_it_keeps_both`; markers in the harness |
@@ -131,3 +133,9 @@ No source file changed, so no file of the task's own has mutants. To check that 
 tests lost nothing, `cargo mutants` ran on the replication files they covered (`history.rs`, `content.rs`,
 `registers.rs`, `register.rs`, `replica.rs`, `primitive.rs`) with the folded suite: 128 mutants, 77 caught, 51
 unviable, none missed.
+
+In review, the harness alone was run against hand-made faults: inserts at one place not ordered by key (RGA's skip
+removed), and a register that drops a set arriving after a later one, each fail the marked test on its first case. A
+kernel that ignored the rights check passed it until the check of applied steps above was added. A tie-break that
+is wrong but the same everywhere (the smaller stamp wins) converges, so no convergence test can catch it; the unit
+tests of `register.rs` and `containers.rs` do.

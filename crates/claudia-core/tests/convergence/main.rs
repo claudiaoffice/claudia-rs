@@ -32,7 +32,7 @@ proptest! {
     fn must_not_break_replicas_that_exchange_their_steps_in_any_order_end_identical(
         scenario in scenario(0..60),
     ) {
-        let replicas = play(&scenario, &mut InMemory);
-        assert_converged(&replicas, &mut InMemory)?;
+        let played = play(&scenario, &mut InMemory);
+        assert_converged(&played, &mut InMemory)?;
     }
 }

@@ -391,7 +391,7 @@ proptest::proptest! {
     #[test]
     fn replicas_kept_in_folders_converge_and_open_identical(scenario in harness::scenario(0..20)) {
         let mut stores = InFolders(Folder::new("convergence"));
-        let replicas = harness::play(&scenario, &mut stores);
-        harness::assert_converged(&replicas, &mut stores)?;
+        let played = harness::play(&scenario, &mut stores);
+        harness::assert_converged(&played, &mut stores)?;
     }
 }

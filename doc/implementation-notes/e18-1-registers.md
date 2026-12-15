@@ -44,10 +44,10 @@ M1's containers (D3021) and their primitives (D3022), in `crates/claudia-core/sr
 - `tests/containers.rs`: sets where made and received, losers on both replicas, a set that saw both leaves no loser,
   refused sets, a multi-item move, a parent loop made at once, rows and their dots, dots across texts and id lists,
   inserts past a step's last dot.
-- `tests/container_convergence.rs` (property): three replicas set registers, move one or two things in a list,
-  reparent, insert and delete rows, and meet at random; then every step goes to them and two newcomers in random
-  orders with duplicates. All five contents are equal, losers included; following parents ends within five steps on
-  every replica; every list is the same everywhere and strictly ordered by (key, dot).
+- The convergence properties first written in `tests/container_convergence.rs` (replicas that set, move, reparent
+  and edit rows at once end with equal contents, losers included; following parents ends; every list is strictly
+  ordered by (key, dot)) are now checks of the convergence harness, `tests/convergence` (#1016,
+  `e18-1-convergence.md`).
 
 ## Design questions
 

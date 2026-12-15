@@ -103,8 +103,17 @@ fn device(replica: usize) -> DeviceId {
     DeviceId::from_random(0x5eed_0000 + u64::try_from(replica).unwrap_or_default())
 }
 
-/// The replicas after `scenario`: the peers, then the newcomer.
-pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Vec<Replica<S::Store>> {
+/// The replicas after a scenario, and the steps the peers made.
+pub(crate) struct Played<S> {
+    /// The peers, then the newcomer.
+    replicas: Vec<Replica<S>>,
+    /// Every step made, and whether a writer made it.
+    made: Vec<(Dot, bool)>,
+}
+
+/// What `scenario` leaves.
+pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::Store> {
+    let mut made = Vec::new();
     let mut replicas: Vec<Replica<S::Store>> = (0..scenario.peers).map(|number| empty(number, stores)).collect();
     for event in &scenario.events {
         match event {
@@ -115,9 +124,10 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Vec<Replic
                     .flat_map(|edit| lower(replica.content(), device(peer % scenario.peers), edit))
                     .collect();
                 let author = if *reader { READER } else { WRITER };
-                replica
+                let step = replica
                     .make(author, 0, Primitives(primitives), &RefuseReaders)
                     .expect("the store failed");
+                made.push((step.id, !*reader));
             }
             Event::Sync { from, to, share, seed } => {
                 let steps = replicas[from % scenario.peers].history().steps().to_vec();
@@ -134,7 +144,7 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Vec<Replic
     let steps = replicas[scenario.newcomer_from].history().steps().to_vec();
     pass_on(&steps, &mut newcomer, 4, shuffler.next());
     replicas.push(newcomer);
-    replicas
+    Played { replicas, made }
 }
 
 fn empty<S: Stores>(number: usize, stores: &mut S) -> Replica<S::Store> {
@@ -195,10 +205,21 @@ impl Shuffler {
 }
 
 /// Every replica is identical to the first: content (texts, id lists, registers with their losers), version vector,
-/// heads, the steps it has, which of them are applied and which refused, and nothing waiting. Each, opened again
-/// from its store, is identical to itself. Parents read never loop, and the list is in one total order.
-pub(crate) fn assert_converged<S: Stores>(replicas: &[Replica<S::Store>], stores: &mut S) -> Result<(), TestCaseError> {
+/// heads, the steps it has, which of them are applied and which refused, and nothing waiting. The first has every
+/// step made, and applies exactly those of the writer (D3042). Each, opened again from its store, is identical to
+/// itself. Parents read never loop, and the list is in one total order.
+pub(crate) fn assert_converged<S: Stores>(played: &Played<S::Store>, stores: &mut S) -> Result<(), TestCaseError> {
+    let replicas = &played.replicas;
     let first = &replicas[0];
+    let made: BTreeSet<Dot> = played.made.iter().map(|&(id, _)| id).collect();
+    let allowed: BTreeSet<Dot> = played
+        .made
+        .iter()
+        .filter(|&&(_, writer)| writer)
+        .map(|&(id, _)| id)
+        .collect();
+    prop_assert_eq!(ids(first, |_| true), made);
+    prop_assert_eq!(applied(first), allowed);
     for replica in replicas {
         prop_assert_eq!(replica.history().buffered(), 0);
         prop_assert_eq!(replica.content(), first.content());
