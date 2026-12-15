@@ -1,6 +1,6 @@
 //! A replica's history: the steps it has, made on its device or received, delivered in causal order.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AuthorId, DeviceId, Dot, Payload, Step, VersionVector};
 
@@ -48,6 +48,8 @@ impl std::error::Error for ReplayError {}
 pub struct History<P> {
     device: DeviceId,
     delivered: Vec<Step<P>>,
+    /// The number of each delivered step in `delivered`, by its id.
+    numbers: BTreeMap<Dot, usize>,
     refused: BTreeSet<Dot>,
     version_vector: VersionVector,
     heads: BTreeSet<Dot>,
@@ -62,6 +64,7 @@ impl<P: Payload> History<P> {
         Self {
             device,
             delivered: Vec::new(),
+            numbers: BTreeMap::new(),
             refused: BTreeSet::new(),
             version_vector: VersionVector::default(),
             heads: BTreeSet::new(),
@@ -172,6 +175,34 @@ impl<P: Payload> History<P> {
         self.delivered.iter().filter(|step| !self.refused.contains(&step.id))
     }
 
+    /// The number of the delivered step that uses `dot`, in [`History::steps`].
+    #[must_use]
+    pub(crate) fn number(&self, dot: Dot) -> Option<usize> {
+        let (first, &number) = self.numbers.range(..=dot).next_back()?;
+        (first.device == dot.device && dot.counter <= self.delivered[number].last().counter).then_some(number)
+    }
+
+    /// Whether the delivered step number `earlier` is in the causal past of number `later` by their parents: whether
+    /// `later`'s author had seen it. Only the parents count, not the device's previous step, which may be on another
+    /// branch. The walk passes over steps stamped before `earlier`, which cannot follow it.
+    #[must_use]
+    pub(crate) fn has_seen(&self, later: usize, earlier: usize) -> bool {
+        let lamport = self.delivered[earlier].lamport;
+        let mut walked = BTreeSet::new();
+        let mut walking = vec![later];
+        while let Some(number) = walking.pop() {
+            if number == earlier {
+                return true;
+            }
+            let step = &self.delivered[number];
+            if step.lamport < lamport || !walked.insert(number) {
+                continue;
+            }
+            walking.extend(step.parents.iter().filter_map(|&parent| self.number(parent)));
+        }
+        false
+    }
+
     /// Whether the step `id` was delivered and refused by the rights check (D3042).
     #[must_use]
     pub fn is_refused(&self, id: Dot) -> bool {
@@ -225,6 +256,7 @@ impl<P: Payload> History<P> {
         if !allowed {
             self.refused.insert(step.id);
         }
+        self.numbers.insert(step.id, self.delivered.len());
         self.delivered.push(step);
     }
 }
