@@ -191,8 +191,9 @@ mod tests {
             "    let _ = 1;\n".repeat(70)
         );
         let root = scratch_crate("hints", &long_function);
-        let Outcome::Noted(hints) = ProcessRunner::new(&root).run(&Step::ReadabilityHints) else {
-            panic!("expected a hint");
+        let outcome = ProcessRunner::new(&root).run(&Step::ReadabilityHints);
+        let Outcome::Noted(hints) = outcome else {
+            panic!("expected a hint, got {outcome:?}");
         };
         assert!(hints.starts_with("1 function over the soft limit"), "{hints}");
         assert!(
