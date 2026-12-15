@@ -44,8 +44,9 @@ jobs:
       - name: cargo xtask gate
         run: cargo xtask gate
 
-  # The web UI and the layout library, as the source's CI checked them (claudiaoffice/claudia at 52af93e): lint with no
-  # warnings, the unit tests with their coverage thresholds, `nuxt typecheck` (not a bare `vue-tsc`, which checks
+  # The web UI and the layout library, as the source's CI checked them (claudiaoffice/claudia at 52af93e), and the
+  # protocol's TypeScript against doc/protocol/protocol-4.schema.json (the gate checks the schema against the Rust
+  # types): lint with no warnings, the unit tests with their coverage thresholds, `nuxt typecheck` (not a bare `vue-tsc`, which checks
   # nothing here: tsconfig.json only references the generated projects), and the build. Node 22, as in the source.
   web:
     name: web
@@ -64,6 +65,7 @@ jobs:
             web/package-lock.json
             layout/package-lock.json
       - run: npm ci # its postinstall installs layout/ as well
+      - run: npm run protocol:check # the protocol's TypeScript is what its schema says (D3015)
       - run: npx nuxt prepare # vitest needs the generated .nuxt files
       - run: npm run lint
       - run: npm run coverage
