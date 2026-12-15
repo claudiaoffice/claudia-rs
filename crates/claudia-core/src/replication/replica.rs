@@ -1,14 +1,14 @@
 //! A replica: a history and the content its steps make.
 
-use super::{AuthorId, DeviceId, Dot, History, Primitive, Primitives, Rights, Sequence, Step};
+use super::{AuthorId, Content, DeviceId, Dot, History, Primitives, Rights, Step};
 
-/// One device's replica of a document (glossary: replica), as far as M1 has built it: its history and the text its
+/// One device's replica of a document (glossary: replica), as far as M1 has built it: its history and the content its
 /// applied steps make. Every step is applied when it is delivered, and applying always succeeds and gives the same
-/// result on every replica (D3023): a character a step names that is not here is passed over.
+/// result on every replica (D3023).
 #[derive(Debug, Clone)]
 pub struct Replica {
     history: History<Primitives>,
-    text: Sequence<char>,
+    content: Content,
 }
 
 impl Replica {
@@ -17,7 +17,7 @@ impl Replica {
     pub fn new(device: DeviceId) -> Self {
         Self {
             history: History::new(device),
-            text: Sequence::default(),
+            content: Content::default(),
         }
     }
 
@@ -51,40 +51,17 @@ impl Replica {
         &self.history
     }
 
-    /// The text the applied steps make.
+    /// The content the applied steps make: texts, id lists and registers.
     #[must_use]
-    pub fn text(&self) -> &Sequence<char> {
-        &self.text
+    pub fn content(&self) -> &Content {
+        &self.content
     }
 
     /// Applies the steps delivered from number `first` on that were not refused.
     fn apply_from(&mut self, first: usize) {
         for step in &self.history.steps()[first..] {
             if !self.history.is_refused(step.id) {
-                apply(&mut self.text, step);
-            }
-        }
-    }
-}
-
-/// Applies the primitives of `step` to `text`, in order. The inserts take the step's dots one after the other.
-fn apply(text: &mut Sequence<char>, step: &Step<Primitives>) {
-    let mut next = step.id.counter;
-    for primitive in &step.payload.0 {
-        match primitive {
-            Primitive::Insert { after, text: inserted } => {
-                let characters: Vec<char> = inserted.chars().collect();
-                let first = Dot {
-                    device: step.id.device,
-                    counter: next,
-                };
-                text.insert(*after, first, step.lamport, &characters);
-                next = next.saturating_add(u64::try_from(characters.len()).unwrap_or(u64::MAX));
-            }
-            Primitive::Delete(ranges) => {
-                for &range in ranges {
-                    text.delete(range);
-                }
+                self.content.apply(step);
             }
         }
     }

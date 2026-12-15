@@ -2,12 +2,23 @@
 //! and paragraphs as markers in the text.
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, DotRange, PARAGRAPH_MARKER, Primitive, Primitives, Replica, Rights, Step,
+    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PARAGRAPH_MARKER, Primitive, Primitives, Replica, Rights,
+    Sequence, Step,
 };
 
 const ANA: DeviceId = DeviceId::from_random(0xa11a);
 const BEN: DeviceId = DeviceId::from_random(0xbe11);
 const AUTHOR: AuthorId = AuthorId(7);
+
+/// The key of the text the tests type in.
+fn key() -> Key {
+    Key::of_document("body")
+}
+
+/// The text of `replica`, empty if nothing was ever typed.
+fn body(replica: &Replica) -> Sequence<char> {
+    replica.content().text(&key()).cloned().unwrap_or_default()
+}
 
 fn dot(device: DeviceId, counter: u64) -> Dot {
     Dot { device, counter }
@@ -15,13 +26,17 @@ fn dot(device: DeviceId, counter: u64) -> Dot {
 
 fn insert(after: Option<Dot>, text: &str) -> Primitive {
     Primitive::Insert {
+        sequence: key(),
         after,
         text: text.to_owned(),
     }
 }
 
 fn delete(device: DeviceId, first: u64, last: u64) -> Primitive {
-    Primitive::Delete(vec![DotRange { device, first, last }])
+    Primitive::Delete {
+        sequence: key(),
+        ranges: vec![DotRange { device, first, last }],
+    }
 }
 
 fn make(replica: &mut Replica, primitives: Vec<Primitive>) -> Step<Primitives> {
@@ -42,8 +57,8 @@ fn the_inserts_of_a_step_take_its_dots_one_after_the_other() {
     let mut ana = Replica::new(ANA);
     let step = make(&mut ana, vec![insert(None, "ab"), insert(Some(dot(ANA, 2)), "c")]);
     assert_eq!(step.last(), dot(ANA, 3));
-    assert_eq!(ana.text().text(), "abc");
-    assert_eq!(ana.text().id_at(2), Some(dot(ANA, 3)));
+    assert_eq!(body(&ana).text(), "abc");
+    assert_eq!(body(&ana).id_at(2), Some(dot(ANA, 3)));
 }
 
 #[test]
@@ -52,15 +67,15 @@ fn a_step_that_only_deletes_uses_one_dot() {
     let step = make(&mut ana, vec![delete(ANA, 2, 3)]);
     assert_eq!(step.id, dot(ANA, 6));
     assert_eq!(step.last(), dot(ANA, 6));
-    assert_eq!(ana.text().text(), "hlo");
+    assert_eq!(body(&ana).text(), "hlo");
 }
 
 #[test]
 fn replacing_a_selection_is_one_step_that_deletes_and_inserts() {
     let mut ana = hello();
     make(&mut ana, vec![delete(ANA, 2, 5), insert(Some(dot(ANA, 1)), "i")]);
-    assert_eq!(ana.text().text(), "hi");
-    assert_eq!(ana.text().id_at(1), Some(dot(ANA, 6)));
+    assert_eq!(body(&ana).text(), "hi");
+    assert_eq!(body(&ana).id_at(1), Some(dot(ANA, 6)));
 }
 
 #[test]
@@ -72,9 +87,9 @@ fn a_received_step_is_applied_and_its_characters_keep_their_dots() {
     for step in ana.history().steps() {
         ben.receive(step.clone(), &AllowAll);
     }
-    assert_eq!(ben.text(), ana.text());
-    assert_eq!(ben.text().text(), "hello!");
-    assert_eq!(ben.text().position_of(dot(ANA, 6)), Some(5));
+    assert_eq!(body(&ben), body(&ana));
+    assert_eq!(body(&ben).text(), "hello!");
+    assert_eq!(body(&ben).position_of(dot(ANA, 6)), Some(5));
 }
 
 /// Refuses every step that deletes.
@@ -86,7 +101,7 @@ impl Rights<Primitives> for RefuseDeletes {
             .payload
             .0
             .iter()
-            .any(|primitive| matches!(primitive, Primitive::Delete(_)))
+            .any(|primitive| matches!(primitive, Primitive::Delete { .. }))
     }
 }
 
@@ -96,13 +111,13 @@ fn a_refused_step_changes_the_text_nowhere_also_where_it_was_made() {
     let refused = ana
         .make(AUTHOR, 0, Primitives(vec![delete(ANA, 1, 5)]), &RefuseDeletes)
         .clone();
-    assert_eq!(ana.text().text(), "hello");
+    assert_eq!(body(&ana).text(), "hello");
     let mut ben = Replica::new(BEN);
     for step in ana.history().steps() {
         ben.receive(step.clone(), &RefuseDeletes);
     }
     assert!(ben.history().is_refused(refused.id));
-    assert_eq!(ben.text(), ana.text());
+    assert_eq!(body(&ben), body(&ana));
 }
 
 #[test]
@@ -110,8 +125,8 @@ fn enter_inserts_a_paragraph_marker_whose_dot_is_the_new_paragraph() {
     let mut ana = Replica::new(ANA);
     make(&mut ana, vec![insert(None, &format!("{PARAGRAPH_MARKER}onetwo"))]);
     let enter = make(&mut ana, vec![insert(Some(dot(ANA, 4)), &PARAGRAPH_MARKER.to_string())]);
-    assert_eq!(ana.text().text(), format!("{PARAGRAPH_MARKER}one{PARAGRAPH_MARKER}two"));
-    assert_eq!(ana.text().id_at(4), Some(enter.id));
+    assert_eq!(body(&ana).text(), format!("{PARAGRAPH_MARKER}one{PARAGRAPH_MARKER}two"));
+    assert_eq!(body(&ana).id_at(4), Some(enter.id));
 }
 
 /// D3034: joining two paragraphs deletes the second one's marker, which stays as a tombstone, so that the
@@ -125,9 +140,9 @@ fn joining_paragraphs_deletes_a_marker_and_keeps_it_as_a_tombstone() {
     );
     let second = dot(ANA, 5);
     make(&mut ana, vec![delete(ANA, 5, 5)]);
-    assert_eq!(ana.text().text(), format!("{PARAGRAPH_MARKER}onetwo"));
-    assert!(ana.text().contains(second));
-    assert_eq!(ana.text().position_of(second), Some(4));
+    assert_eq!(body(&ana).text(), format!("{PARAGRAPH_MARKER}onetwo"));
+    assert!(body(&ana).contains(second));
+    assert_eq!(body(&ana).position_of(second), Some(4));
 }
 
 #[test]
@@ -140,9 +155,9 @@ fn a_paragraph_split_by_one_device_while_another_types_in_it_keeps_both() {
     let typed = make(&mut ben, vec![insert(Some(dot(ANA, 7)), "!")]);
     ana.receive(typed, &AllowAll);
     ben.receive(enter, &AllowAll);
-    assert_eq!(ana.text(), ben.text());
+    assert_eq!(body(&ana), body(&ben));
     assert_eq!(
-        ana.text().text(),
+        body(&ana).text(),
         format!("{PARAGRAPH_MARKER}one{PARAGRAPH_MARKER}two!")
     );
 }

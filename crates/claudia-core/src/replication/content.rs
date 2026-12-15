@@ -1,0 +1,85 @@
+//! The content of a replica: the containers its applied steps make (D3021, D3046).
+
+use std::collections::BTreeMap;
+
+use super::{Dot, Key, Primitive, Primitives, Registers, Sequence, Step};
+
+/// Every container of a document, by key: texts, id lists such as the rows and columns of a table, and registers.
+/// Applying a step changes them and always succeeds, the same on every replica (D3023): a character or id a step
+/// names that is not here is passed over. Two contents are equal when every container is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Content {
+    texts: BTreeMap<Key, Sequence<char>>,
+    id_lists: BTreeMap<Key, Sequence<()>>,
+    registers: Registers,
+}
+
+impl Content {
+    /// The text `key`, if a step ever inserted into it.
+    #[must_use]
+    pub fn text(&self, key: &Key) -> Option<&Sequence<char>> {
+        self.texts.get(key)
+    }
+
+    /// The id list `key`, such as a table's rows, if a step ever inserted into it.
+    #[must_use]
+    pub fn id_list(&self, key: &Key) -> Option<&Sequence<()>> {
+        self.id_lists.get(key)
+    }
+
+    /// The registers, with the views of lists and parents.
+    #[must_use]
+    pub fn registers(&self) -> &Registers {
+        &self.registers
+    }
+
+    /// Applies the primitives of `step`, in order. The inserts take the step's dots one after the other.
+    pub(crate) fn apply(&mut self, step: &Step<Primitives>) {
+        let mut next = step.id.counter;
+        for primitive in &step.payload.0 {
+            let first = Dot {
+                device: step.id.device,
+                counter: next,
+            };
+            match primitive {
+                Primitive::Insert { sequence, after, text } => {
+                    let characters: Vec<char> = text.chars().collect();
+                    let target = self.texts.entry(sequence.clone()).or_default();
+                    target.insert(*after, first, step.lamport, &characters);
+                    next = next.saturating_add(count(characters.len()));
+                }
+                Primitive::InsertIds { sequence, after, count } => {
+                    let ids = vec![(); usize::try_from(*count).unwrap_or(usize::MAX)];
+                    let target = self.id_lists.entry(sequence.clone()).or_default();
+                    target.insert(*after, first, step.lamport, &ids);
+                    next = next.saturating_add(u64::from(*count));
+                }
+                Primitive::Delete { sequence, ranges } => self.delete(sequence, ranges),
+                Primitive::Set {
+                    register,
+                    value,
+                    replaces,
+                } => self
+                    .registers
+                    .set(register, step.id, step.stamp(), value.clone(), replaces),
+            }
+        }
+    }
+
+    /// Deletes the dots of `ranges` from the text and the id list `key`: only one of them can have them.
+    fn delete(&mut self, key: &Key, ranges: &[super::DotRange]) {
+        for &range in ranges {
+            if let Some(text) = self.texts.get_mut(key) {
+                text.delete(range);
+            }
+            if let Some(ids) = self.id_lists.get_mut(key) {
+                ids.delete(range);
+            }
+        }
+    }
+}
+
+/// A number of inserted elements as a number of dots.
+fn count(elements: usize) -> u64 {
+    u64::try_from(elements).unwrap_or(u64::MAX)
+}

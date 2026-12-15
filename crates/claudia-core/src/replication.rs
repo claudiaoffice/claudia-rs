@@ -4,21 +4,30 @@
 //! Every replica of a document makes steps of its own and receives the steps of the others, in any order and often
 //! twice. A [`History`] holds a step back until everything its author had seen is there, so that every replica
 //! delivers the same steps, each after its parents, and ends with the same version vector and heads. A [`Replica`]
-//! applies each delivered step to its content, so far one [`Sequence`] of characters, and ends with the same text.
+//! applies each delivered step to its [`Content`]: texts and id lists, each a [`Sequence`], and [`Registers`], from
+//! which views read ordered lists by [`PositionKey`] and parents. Each replica ends with the same content.
 
+mod content;
 mod dot;
 mod history;
+mod key;
 mod position_key;
 mod primitive;
+mod register;
+mod registers;
 mod replica;
 mod sequence;
 mod step;
 mod version_vector;
 
+pub use content::Content;
 pub use dot::{DeviceId, Dot};
 pub use history::{AllowAll, History, ReplayError, Rights};
+pub use key::{Key, Value};
 pub use position_key::PositionKey;
 pub use primitive::{DotRange, Primitive, Primitives};
+pub use register::Register;
+pub use registers::Registers;
 pub use replica::Replica;
 pub use sequence::{PARAGRAPH_MARKER, Sequence};
 pub use step::{AuthorId, Payload, Stamp, Step};
