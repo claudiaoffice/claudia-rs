@@ -1,7 +1,7 @@
 ---
 id: D3045
 title: "The paragraph marker is the character U+2029 in the text's sequence"
-status: current
+status: undecided
 applies-to: all
 date: 2026-12-15
 round: "E18.1 Kernel: text sequence (#1010)"

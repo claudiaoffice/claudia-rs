@@ -1,7 +1,7 @@
 ---
 id: D3044
 title: "A replica applies the merge primitives of its steps; inserts take the step's dots in order"
-status: current
+status: undecided
 applies-to: all
 date: 2026-12-15
 round: "E18.1 Kernel: text sequence (#1010)"
