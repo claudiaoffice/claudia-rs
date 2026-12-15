@@ -9,8 +9,12 @@
 //! prefixes, the order of attributes and the whitespace between elements do not count), every other part the same
 //! bytes. The first difference of each part is reported, with the place it is at.
 
+mod corpus;
 mod difference;
+mod package;
 mod tree;
 mod xml;
 
+pub use corpus::{Case, cases, corpus_dir};
 pub use difference::{Difference, Error};
+pub use package::compare;
