@@ -1,0 +1,6 @@
+# Ruff for the PyO3 loop's plugin (coding standards §1). The version is pinned in .github/workflows/gate.yml.
+line-length = 120
+target-version = "py314"
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "N"]

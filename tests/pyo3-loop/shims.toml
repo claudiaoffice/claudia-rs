@@ -1,0 +1,4 @@
+# The shims of the PyO3 loop (D3016): which module of the Python core at 52af93e is replaced by which module of
+# `claudia_py`, the extension built from crates/claudia-py. A shim goes once its module's tests are ported to Rust.
+[shims]
+"claudia_core.names" = "claudia_py.names"

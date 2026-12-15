@@ -70,6 +70,43 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  # The PyO3 loop (D3016): the Python core's tests at commit 52af93e, checked out beside the target and never changed,
+  # run against the Rust code through the shims of crates/claudia-py and the plugin in tests/pyo3-loop/. The plugin is
+  # checked as the coding standards ask of the Python that remains (Ruff, mypy) and by its own tests. Linux only: the
+  # shims do not depend on the system. One package per shimmed package of tests/pyo3-loop/shims.toml.
+  pyo3-loop:
+    name: PyO3 loop
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the Python core at 52af93e
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: claudiaoffice/claudia
+          ref: 52af93e326f6388f283a61815e893aad3213641c
+          path: source
+          persist-credentials: false
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0, as the Python core's CI
+        with:
+          python-version: "3.14"
+      - run: uv venv
+      - run: uv pip install pytest==9.2.0 maturin==1.16.0 -e source/packages/claudia-core
+      - name: Build the shims into the environment
+        run: .venv/bin/maturin develop --locked -m crates/claudia-py/Cargo.toml
+      - run: uvx ruff@0.14.14 check tests/pyo3-loop
+      - run: uvx ruff@0.14.14 format --check tests/pyo3-loop
+      - run: uvx --with pytest==9.2.0 mypy@1.19.1 --strict tests/pyo3-loop/claudia_loop.py
+      - name: The plugin's own tests
+        run: .venv/bin/python -m pytest -p no:cacheprovider tests/pyo3-loop
+      - name: claudia-core's tests against Rust
+        env:
+          PYTHONPATH: tests/pyo3-loop
+        run: .venv/bin/python -m pytest -p claudia_loop -p no:cacheprovider source/packages/claudia-core/tests
+
   # The layout library (D902): its types (ES2022 only, no DOM, no Node), its tests, which fetch the starter fonts
   # pinned by SHA-256 and read every PDF back with pdf.js, and its API documentation.
   layout:
