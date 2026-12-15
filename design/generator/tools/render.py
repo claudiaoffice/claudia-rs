@@ -1,6 +1,6 @@
 """Render the boards of a .penpot file as SVG (and PNG), without Penpot.
 
-    python3 penpot/generator/tools/render.py penpot/claudia.penpot OUT [--page NAME]... [--png] [--fonts DIR]
+    python3 design/generator/tools/render.py design/claudia.penpot OUT [--page NAME]... [--png] [--fonts DIR]
 
 Writes one SVG per board at the top of each page (or of the pages named with ``--page``) into ``OUT/<page>/``, and
 with ``--png`` a PNG of each next to it, drawn by Playwright's Chromium (the one the end-to-end tests use). The fonts

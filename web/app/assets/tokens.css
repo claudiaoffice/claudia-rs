@@ -1,0 +1,156 @@
+/* The design system of claudia (claude/design-system.md): ink, iris, mist, paper and one colour per app.
+ *
+ * UX-04/UX-05 (D129, claudiaoffice-log/notes/mockups/contrast-and-dark-mode.svg): `--muted` was 58% ink, which measured
+ * 4.18:1 and 3.85:1 against white and mist — under the 4.5:1 WCAG AA text needs; `--line` (14% ink, meant for
+ * dividers) was also pressed into service as the colour of a field's border, at 1.33:1 against a 3:1 UI-component
+ * floor. The fix: `--muted` moves to 65% ink (5.24:1 / 4.74:1), and a field border gets its own token, `--line-field`,
+ * separate from `--line`'s decorative 14% so one can change without the other breaking again.
+ *
+ * 2026-11-13 (BITV, 1.4.3): `--app-dark` is also text on white, on paper and on the app's own soft tint (an active
+ * tab, a pressed mark), where computes' teal measured 4.36:1 and creates' apricot 4.25:1. Teal moved from #0f7d6e to
+ * #0d7768 (4.73:1 on its soft tint) and apricot from #b9651c to #9c5314 (5.05:1); `tests/tokens.test.ts` now holds
+ * every such pair to 4.5:1, so the next colour cannot slip below it unnoticed.
+ */
+:root {
+  /* Native form controls (a `<select>`'s own popup, checkboxes, scrollbars) are drawn by the browser engine itself,
+   * not by this stylesheet, and ignore `data-theme` entirely unless told which variant to draw — the owner's
+   * 2026-11-06 report that Share's role dropdown stayed white while every custom-styled input around it went dark.
+   * Declared explicitly in both schemes (not `light dark`, which leaves the choice to the engine) so it always
+   * follows the resolved theme, not whatever the OS happens to prefer. */
+  color-scheme: light;
+  --ink: #1f1a33;
+  --iris: #5b4bc4;
+  --mist: #e7e1f4;
+  /* What a table's cells are for (E6.5, mock 2): input is Apricot-tinted, calculation Iris-tinted, a query result
+   * Teal-tinted; plain data stays the surface. Tints, not fills: the cell text keeps its contrast in both schemes. */
+  --purpose-input: #fce8cf;
+  --purpose-data: transparent;
+  --purpose-calc: #ede8f7;
+  --purpose-result: #d9eee9;
+  --paper: #f7f3ec;
+  --rose: #d6477a;
+  --teal: #13917f;
+  --apricot: #f2a057;
+  /* Borrowed GNOME red, not a Claudia colour on purpose (canvas note s4): reserved for the one or two actions on the
+   * server settings pages where getting it wrong is expensive (rotating the access secret, removing an
+   * administrator) — never used for an ordinary document-level "danger" action, which stays `--rose` (see
+   * DeleteFromListDialog.vue). A single fixed hex in both themes, the same choice already made for `--rose`,
+   * `--teal` and `--apricot` as filled button backgrounds: 10.8:1 for white text, so dark mode needs no override. */
+  /* What a replay marks (D553): what the step on show changed, and what changed after it. Told apart by line style
+   * (solid or dashed) and not only by colour. */
+  --tint-now: var(--rose-dark);
+  --tint-since: var(--iris);
+  /* E17.6, D1850: the gloss a pair of glasses leaves (spelling: a wavy underline and a tick in the margin) */
+  --gloss-spelling: #c01c28;
+  --danger: #c01c28;
+  --danger-dark: #a01822;
+
+  --app: var(--teal); /* this is computes */
+  --app-dark: #0d7768;
+  --app-soft: color-mix(in srgb, var(--teal) 12%, white);
+
+  /* Rose and teal as *text* (an error message, a link) rather than as a filled background: the base colours measure
+   * 3.90–4.17:1 on white, under the 4.5:1 AA text floor. Their existing hover/dark shades already clear it (UX-04) —
+   * these are the same values, named for this use so a background usage is never accidentally swapped to the dark one
+   * (the design system's rule is still: Rose and Teal are backgrounds with white text; these two are the exception). */
+  --rose-dark: #b8386a;
+  --teal-dark: #0d7768;
+  /* UX-66: the words on an apricot pill (the Styles dialog's "to name"), `color.apricot-dark` in the Penpot design
+   * system: 6.3:1 on the pill's tint of 28% apricot in white. The pill keeps that light tint in the dark scheme too,
+   * so the value holds in both. */
+  --apricot-dark: #7a4710;
+  /* The wordmark only: Rose lightened for a dark background (7.7:1 on `--page-dark`, 6.6:1 on `--surface-dark`) —
+   * the inverse of `--rose-dark` above, which is Rose darkened for a light one. */
+  --rose-light: #ef87ac;
+  /* `--app-text`'s dark-mode counterparts below (2026-11-06): measured the same way as `--rose-light`, each against
+   * `--surface-dark` — Teal 6.9:1, Apricot 6.6:1. Not used directly; always go through `--app-text`. */
+  --teal-light: #3dbfaa;
+  --apricot-light: #e8954a;
+
+  --text: var(--ink);
+  /* The wordmark's own colour, kept apart from `--text`: in dark mode it switches to Rose rather than following
+   * body text to Paper — Ink-on-Ink is how the logo was disappearing (the owner's report, 2026-11-06). */
+  --wordmark: var(--ink);
+  /* `--app-dark` used as literal text (a link, "Rename", an active mark) rather than a filled background: fine in
+   * light mode (that's the whole reason `--app-dark` exists, per the comment below), measured broken in dark mode
+   * when the owner reported "Rename" barely visible — 2.86:1 for Rose, 3.1–3.7:1 for Teal/Apricot against
+   * `--surface-dark`, all under the 4.5:1 normal-text floor, Rose under even the 3:1 UI floor. `--app-text` is the
+   * one token every such use should go through instead of `--app-dark`/`--app` directly; it only differs from
+   * `--app-dark` in dark mode (see the per-app overrides below and under `:root[data-theme='dark']`). */
+  --app-text: var(--app-dark);
+  --muted: color-mix(in srgb, var(--ink) 65%, transparent);
+  --faint: color-mix(in srgb, var(--ink) 12%, transparent);
+  --line: color-mix(in srgb, var(--ink) 14%, transparent);
+  /* ~50% ink: an input or control border needs 3:1 (UI component), not 4.5:1 (text) — `--line`'s 14% undershoots it,
+   * and raising `--line` itself would darken every divider to fix a problem only borders have. */
+  --line-field: color-mix(in srgb, var(--ink) 48%, transparent);
+  --surface: #ffffff;
+  --page: var(--paper);
+
+  /* UX-05: a dark scheme did not exist at all. Applied by `:root[data-theme='dark']` below; `lib/theme.ts` sets or
+   * clears that attribute (resolving "system" against `prefers-color-scheme` itself), so nothing here needs a media
+   * query of its own. Checked against WCAG AA on `--surface-dark` (`notes/mockups/contrast-and-dark-mode.svg`):
+   * `--text-dark` 14.3:1, `--muted-dark` 6.3:1, `--line-field-dark` 3.25:1. `--line-dark` is decorative only, not a
+   * contrast pair, the same as `--line` is in the light scheme. */
+  --page-dark: #15111f;
+  --surface-dark: #241f3a;
+  --text-dark: var(--paper);
+  --muted-dark: #a79fc4;
+  --line-dark: #352e52;
+  --line-field-dark: #746b9c;
+
+  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Menlo, monospace;
+  --font-hand: 'Sacramento', cursive;
+
+  /* The one corner of everything that floats over the page: every dialog (Modal.vue), floating panel, popover and
+   * dropdown menu, so they all look alike. */
+  --radius-floating: 12px;
+  --shadow: 0 1px 2px rgb(31 26 51 / 8%), 0 8px 24px rgb(31 26 51 / 8%);
+  /* UX-66: the chosen segment of a switch, lifted off its track; `--shadow` lifts a whole panel off the page. Ink is
+   * no shadow on the dark surface, so the dark scheme has its own. */
+  --shadow-raised: 0 1px 2px color-mix(in srgb, var(--ink) 14%, transparent);
+  /* E10.15: the creates grid overlay, a helper the view draws, not part of the slide. Not themed like `--line` —
+   * a slide's own canvas (`SlideCanvas.vue`'s `.slide`) is always white, light or dark mode, like a real slide. */
+  --grid: rgb(31 26 51 / 8%);
+}
+
+/* Each app has its colour: the rest of the design is shared. */
+:root[data-app='composes'] {
+  --app: var(--rose);
+  --app-dark: #b8386a;
+  --app-soft: color-mix(in srgb, var(--rose) 12%, white);
+}
+:root[data-app='creates'] {
+  --app: var(--apricot);
+  --app-dark: #9c5314;
+  --app-soft: color-mix(in srgb, var(--apricot) 18%, white);
+}
+
+/* UX-05: dark mode. The app accent (`--app`/`--app-dark`/`--app-soft`) stays the same in both schemes — it already
+ * reads fine on the dark surface (see the mockup) — only the neutral tokens move. */
+:root[data-theme='dark'] {
+  --gloss-spelling: #ff7b72;
+  color-scheme: dark;
+  --text: var(--text-dark);
+  --muted: color-mix(in srgb, var(--muted-dark) 100%, transparent);
+  --line: var(--line-dark);
+  --line-field: var(--line-field-dark);
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 40%);
+  --surface: var(--surface-dark);
+  --page: var(--page-dark);
+  --wordmark: var(--rose-light);
+  --tint-now: var(--rose-light);
+  --tint-since: #a99bf2;
+  --app-text: var(--teal-light); /* computes' own accent-as-text; composes/creates override below */
+  --purpose-input: color-mix(in srgb, #f2a057 24%, var(--surface-dark));
+  --purpose-calc: color-mix(in srgb, #5b4bc4 34%, var(--surface-dark));
+  --purpose-result: color-mix(in srgb, #13917f 30%, var(--surface-dark));
+}
+:root[data-theme='dark'][data-app='composes'] {
+  --app-text: var(--rose-light);
+}
+:root[data-theme='dark'][data-app='creates'] {
+  --app-text: var(--apricot-light);
+}

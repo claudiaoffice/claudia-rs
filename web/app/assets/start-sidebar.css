@@ -1,0 +1,111 @@
+/* The look the start page's sidebar and its document rows share (CODE-39): ServerList, CollectionList and DocumentList
+   each include this scoped, so that it applies inside every one of them and nowhere else. */
+.servers-title {
+  padding: 4px 8px 8px;
+  font: 600 12px var(--font-ui);
+  color: var(--muted);
+}
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  max-height: 240px;
+  overflow: auto;
+}
+li {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.server {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border: none;
+  background: transparent;
+  border-radius: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+.server[aria-current='true'] {
+  background: var(--app-soft);
+}
+.server-text {
+  min-width: 0;
+  flex: 1;
+}
+.server-name {
+  display: block;
+  font: 500 13.5px var(--font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.server-action {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: transparent;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+.server-action:hover {
+  background: var(--faint);
+  color: var(--text);
+}
+.connect-start {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-field);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 13px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.connect-form {
+  margin-top: 8px;
+  display: grid;
+  gap: 6px;
+}
+.connect-form input {
+  padding: 7px 9px;
+  border: 1px solid var(--line-field);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px var(--font-ui);
+}
+.connect-buttons {
+  display: flex;
+  gap: 6px;
+}
+.btn.small {
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+.error {
+  color: var(--rose);
+  margin: 0;
+}
+@media (max-width: 736px) {
+  ul {
+    max-height: 160px;
+  }
+}

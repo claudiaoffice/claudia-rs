@@ -18,7 +18,8 @@ claudia is a local-first, peer-to-peer office suite with a Rust core. Its predec
 | `spikes/`         | Technical demos and prototypes; the coding standards do not apply there                 |
 | `crates/`         | The Rust crates of the Cargo workspace (its `Cargo.toml` is at the top)                 |
 | `web/`            | The Nuxt web UI                                                                         |
-| `tests/`          | Tests across crates and the UI: end-to-end specs, conformance suite, golden files       |
+| `layout/`         | The layout library the web UI lays out and prints with (TypeScript, no DOM)             |
+| `tests/`          | Tests across crates and the UI: end-to-end specs, shared fixtures, conformance, golden  |
 
 ## Never without the owner
 

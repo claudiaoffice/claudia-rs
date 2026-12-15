@@ -14,3 +14,19 @@ design/generator/out/
 # cargo-mutants output
 mutants.out/
 mutants.out.old/
+
+# Web app: build output and dependencies (web/dist was an early build target, CODE-02)
+web/.nuxt/
+web/.output/
+web/dist
+web/node_modules/
+web/coverage/
+# the HarfBuzz WebAssembly the build copies from harfbuzzjs (npm run build/dev, D903)
+web/public/wasm/
+
+# What a local server and the end-to-end runs write (.claudia/<app>/, .claudia/e2e/)
+.claudia/
+
+# Python of tests/e2e (until it is black-box, E18.0)
+.venv/
+__pycache__/

@@ -46,6 +46,8 @@ pub enum Step {
     CoverageFloors,
     /// The decision log (coding standards §8).
     DecisionLog,
+    /// `npm audit` of every npm folder, against the exceptions in `npm-audit.toml` (coding standards §7).
+    NpmAudit,
 }
 
 impl Step {
@@ -57,6 +59,7 @@ impl Step {
             Self::ReadabilityHints => "readability hints",
             Self::CoverageFloors => "coverage floors",
             Self::DecisionLog => "decision log",
+            Self::NpmAudit => "npm audit",
         }
     }
 
@@ -65,7 +68,7 @@ impl Step {
     pub fn needs(&self) -> Option<&'static str> {
         match self {
             Self::CoverageFloors => Some("tests"),
-            Self::Command { .. } | Self::ReadabilityHints | Self::DecisionLog => None,
+            Self::Command { .. } | Self::ReadabilityHints | Self::DecisionLog | Self::NpmAudit => None,
         }
     }
 }

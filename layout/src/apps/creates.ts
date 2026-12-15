@@ -1,0 +1,199 @@
+/**
+ * A presentation, as a creates server describes it, laid out on pages (D917): one slide to a page, or handouts of
+ * 2, 3 (beside lines for notes), 4, 6 or 9 slides to a page. Pure, like the composes adapter: the caller fetches the
+ * fonts {@link slideFontsNeeded} names first.
+ *
+ * A slide is 1600 × 900 CSS pixels (its objects and their CSS are measured so), drawn once at 1200 × 675 pt and
+ * placed on each page through a group's transform, scaled to fit its place and centred there. On the `slide` paper
+ * with no margins the page is the slide itself, edge to edge; anywhere else a thin frame shows where the slide ends.
+ * The objects are drawn exactly as composes draws its floating objects, and a slide as computes prints one among its
+ * sheets (`./slides`).
+ *
+ * @module
+ */
+import { type DisplayItem, type DisplayList, type DisplayPage, type Rect, walk } from '../display/list'
+import { contentBox, type PageGeometry, pageGeometry } from '../flow/paper'
+import type { FontSet } from '../fonts/fontset'
+import type { FontResolver } from '../fonts/resolve'
+import { DEFAULT_STYLE } from '../styles.generated'
+import type { Hyphenator } from '../text/hyphenate'
+import { LAYOUT_VERSION } from '../version'
+import { drawSlide, fittedSlide, placedSlide, slideFrame, type SlideObject } from './slides'
+
+export { SLIDE, type SlideObject } from './slides'
+import {
+  assetsOf,
+  type ContainerInfo,
+  cssOf,
+  type ImageInfo,
+  type Note,
+  objectFonts,
+  type ObjectContext,
+  PAGE_NUMBER_BAND,
+  type PageSetupData,
+  pageNumberItems,
+  type ShapeOutline,
+  styleFont,
+  Styles,
+  type TextStyle,
+} from './objects'
+
+
+/** The print layouts, in the order a preview offers them. */
+export const SLIDE_LAYOUTS = ['slides', 'handouts-2', 'handouts-3', 'handouts-4', 'handouts-6', 'handouts-9'] as const
+export type SlideLayout = (typeof SLIDE_LAYOUTS)[number]
+
+/** The `print_setup` answer of a creates server (D917). */
+export interface PrintSetupData {
+  layout: SlideLayout
+  page: PageSetupData
+}
+export interface SlideDocument {
+  /** the slides in order, each with its objects, the one in front last */
+  slides: readonly { id: string; objects: readonly SlideObject[] }[]
+  styles: readonly TextStyle[]
+  shapes?: readonly ShapeOutline[]
+  images?: readonly ImageInfo[]
+  /** the containers the objects point at, with the picture last drawn of each (D390, D1701) */
+  containers?: readonly ContainerInfo[]
+  print: PrintSetupData
+  /** BCP 47 language of the presentation (D915, D917), for shaping and hyphenation */
+  language?: string | null
+}
+export interface SlideLayoutOptions {
+  hyphenator?: Hyphenator | null
+}
+export interface SlidePages {
+  list: DisplayList
+  geometry: PageGeometry
+  notes: Note[]
+  /** image ids the display list draws */
+  images: string[]
+  /** the bytes of pictures that SVG pictures carry inside them, by the image id the display list uses */
+  embedded: Map<string, Uint8Array>
+  /** how many slides there are, and how many go on a page */
+  slides: number
+  perPage: number
+}
+
+/** creates' default style. */
+const BODY = DEFAULT_STYLE.creates
+/** The space between the slides of a handout, and between the lines for notes. */
+const GAP = 22677 // 8 mm
+const LINE_GAP = 22677
+const RULE = { r: 190, g: 190, b: 190, a: 255 }
+
+/** The SHA-256 of every font file laying out `doc` needs, as `resolver` picks them. */
+export function slideFontsNeeded(doc: SlideDocument, resolver: FontResolver): string[] {
+  const styles = new Map(doc.styles.map((s) => [s.id, s]))
+  const out = objectFonts(
+    doc.slides.flatMap((s) => s.objects),
+    styles,
+    assetsOf(doc),
+    resolver,
+    BODY,
+  )
+  if (doc.print.page.page_numbers) {
+    const face = styleFont(cssOf(styles, BODY, BODY), resolver)
+    if (face) out.add(face)
+  }
+  return [...out].sort()
+}
+
+/** How many slides a layout puts on a page. */
+export const slidesPerPage = (layout: SlideLayout): number => (layout === 'slides' ? 1 : Number(layout.split('-')[1]))
+
+/**
+ * The grid of a layout on a page lying as `landscape` says: columns and rows. Three to a page are one column of
+ * slides with lines beside them (portrait) or one row with lines below (landscape).
+ */
+export function gridOf(layout: SlideLayout, landscape: boolean): { columns: number; rows: number } {
+  const n = slidesPerPage(layout)
+  const portrait: Record<number, [number, number]> = { 1: [1, 1], 2: [1, 2], 3: [1, 3], 4: [2, 2], 6: [2, 3], 9: [3, 3] }
+  const [c, r] = portrait[n]!
+  return landscape ? { columns: r, rows: c } : { columns: c, rows: r }
+}
+
+/** Lay out `doc` as its print setup says. Every font {@link slideFontsNeeded} names must be in `fonts`. */
+export function layoutSlides(doc: SlideDocument, fonts: FontSet, resolver: FontResolver, options: SlideLayoutOptions = {}): SlidePages {
+  const p = doc.print.page
+  const geometry = pageGeometry(p.width, p.height, p.orientation, { top: p.margins[0], right: p.margins[1], bottom: p.margins[2], left: p.margins[3] })
+  const notes: Note[] = []
+  const sheet = new Styles(doc.styles, fonts, resolver, doc.language, BODY, notes)
+  const hyphenator = options.hyphenator ?? null
+  const embedded = new Map<string, Uint8Array>()
+  const context: ObjectContext = { ...assetsOf(doc), fonts, resolver, styles: sheet, notes, embedded, paragraphOptions: { hyphenator }, chartNote: 'charts cannot be printed from a presentation yet' }
+
+  // the content box, with room kept for page numbers when the bottom margin has none
+  const area: Rect = contentBox(geometry)
+  const numbers = p.page_numbers ? { ...geometry, margin: { ...geometry.margin, bottom: Math.max(geometry.margin.bottom, PAGE_NUMBER_BAND) } } : null
+  if (numbers) area.h -= numbers.margin.bottom - geometry.margin.bottom
+
+  // every slide drawn once, in its own coordinates (0, 0 to 1200 × 675 pt), cut at its edge
+  const wantsHyphens = doc.slides.some((slide) => slide.objects.some((o) => o.paragraph?.text && sheet.paragraph(o.paragraph.style).style.hyphens === 'auto'))
+  // an image with no picture is the place of one (a layout's placeholder, or a slide's box not filled yet, D1543): it
+  // shows only while a person edits, so a printed slide has nothing there and nothing to say about it
+  const drawn = doc.slides.map((slide) => drawSlide(slide.objects.filter((o) => o.kind !== 'image' || o.ref), context))
+  if (wantsHyphens && !hyphenator) {
+    notes.push({
+      kind: 'hyphenation',
+      ...(doc.language ? { reason: 'there are no hyphenation patterns for {language}', values: { language: doc.language } } : { reason: 'the presentation has no language set' }),
+    })
+  }
+
+  // ---- the places on a page
+  const layout = doc.print.layout
+  const perPage = slidesPerPage(layout)
+  const { columns, rows } = gridOf(layout, geometry.width > geometry.height)
+  const lined = perPage === 3
+  const gap = perPage === 1 ? 0 : GAP
+  const cellW = Math.floor((area.w - gap * (columns - 1)) / columns)
+  const cellH = Math.floor((area.h - gap * (rows - 1)) / rows)
+  /** where slide `k` of a page goes, and where its lines for notes go (three to a page) */
+  const place = (k: number): { slide: Rect; lines: Rect | null } => {
+    const cell: Rect = { x: area.x + (k % columns) * (cellW + gap), y: area.y + Math.floor(k / columns) * (cellH + gap), w: cellW, h: cellH }
+    if (!lined) return { slide: cell, lines: null }
+    if (columns === 1) {
+      const w = Math.floor((cell.w - gap) * 0.55)
+      return { slide: { ...cell, w }, lines: { x: cell.x + w + gap, y: cell.y, w: cell.w - w - gap, h: cell.h } }
+    }
+    const h = Math.floor((cell.h - gap) * 0.5)
+    return { slide: { ...cell, h }, lines: { x: cell.x, y: cell.y + h + gap, w: cell.w, h: cell.h - h - gap } }
+  }
+  // the page is the slide itself when it is slide-sized with no margins: no frame then
+  const whole = fittedSlide(area).rect
+  const edgeToEdge = perPage === 1 && area.x === 0 && area.y === 0 && whole.w >= geometry.width - 1 && whole.h >= geometry.height - 1
+
+  const pages: DisplayPage[] = []
+  const count = Math.max(1, Math.ceil(doc.slides.length / perPage))
+  for (let n = 0; n < count; n++) {
+    const items: DisplayItem[] = []
+    for (let k = 0; k < perPage; k++) {
+      const index = n * perPage + k
+      if (index >= drawn.length) break
+      const { slide, lines } = place(k)
+      const placed = placedSlide(drawn[index]!, slide)
+      items.push(placed.group)
+      if (!edgeToEdge) items.push(slideFrame(placed.rect))
+      if (lines) {
+        for (let y = lines.y + LINE_GAP; y <= lines.y + lines.h; y += LINE_GAP) {
+          items.push({ kind: 'path', ops: [['M', lines.x, y], ['L', lines.x + lines.w, y]], fill: null, stroke: RULE, lineWidth: 400 })
+        }
+      }
+    }
+    pages.push({ width: geometry.width, height: geometry.height, items })
+  }
+  if (numbers) pageNumberItems(fonts, pages, numbers, sheet.paragraph(BODY).style)
+
+  const used: string[] = []
+  for (const page of pages) for (const it of walk(page.items)) if (it.kind === 'image' && !used.includes(it.image)) used.push(it.image)
+  return {
+    list: { layoutVersion: LAYOUT_VERSION, shaper: fonts.shaperId, ...(hyphenator ? { hyphenation: hyphenator.id } : {}), pages },
+    geometry,
+    notes,
+    images: used,
+    embedded,
+    slides: doc.slides.length,
+    perPage,
+  }
+}
