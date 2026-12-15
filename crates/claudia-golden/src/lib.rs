@@ -10,6 +10,7 @@
 //! bytes. The first difference of each part is reported, with the place it is at.
 
 mod difference;
+mod tree;
 mod xml;
 
 pub use difference::{Difference, Error};
