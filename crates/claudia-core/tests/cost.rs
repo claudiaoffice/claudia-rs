@@ -1,0 +1,194 @@
+//! Cost guards that count work, not time (core.md, "Cost"): making or receiving a step costs the same however long
+//! the history is, and opening reads each step once. They count what a replica asks of its store and of its rights
+//! check, the work the Python kernel's guards caught growing with the history.
+
+use std::cell::Cell;
+use std::convert::Infallible;
+
+use claudia_core::replication::{
+    AllowAll, AuthorId, DeviceId, Key, Primitive, Primitives, Replica, Rights, Sequence, Step, Value, VersionVector,
+};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedStep, Store};
+
+const ANA: DeviceId = DeviceId::from_random(0xa11a);
+const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const AUTHOR: AuthorId = AuthorId(7);
+
+/// What a replica asked of its store and its rights check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Work {
+    appends: usize,
+    reads: usize,
+    steps_read: usize,
+    checks: usize,
+}
+
+/// A store in memory that counts what it is asked.
+#[derive(Debug, Default)]
+struct Counting {
+    inner: MemoryStore,
+    appends: Cell<usize>,
+    reads: Cell<usize>,
+    steps_read: Cell<usize>,
+}
+
+impl Store for Counting {
+    type Error = Infallible;
+
+    fn append(&mut self, step: SealedStep) -> Result<(), Infallible> {
+        self.appends.set(self.appends.get() + 1);
+        self.inner.append(step)
+    }
+
+    fn step(&self, id: claudia_core::replication::Dot) -> Result<Option<SealedStep>, Infallible> {
+        self.reads.set(self.reads.get() + 1);
+        self.inner.step(id)
+    }
+
+    fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, Infallible> {
+        self.reads.set(self.reads.get() + 1);
+        let steps = self.inner.missing_from(version_vector)?;
+        self.steps_read.set(self.steps_read.get() + steps.len());
+        Ok(steps)
+    }
+
+    fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Infallible> {
+        self.inner.put_blob(address, bytes)
+    }
+
+    fn blob(&self, address: &BlobAddress) -> Result<Option<Vec<u8>>, Infallible> {
+        self.reads.set(self.reads.get() + 1);
+        self.inner.blob(address)
+    }
+}
+
+/// A rights check that allows everything and counts how often it is asked.
+#[derive(Default)]
+struct CountingRights(Cell<usize>);
+
+impl Rights<Primitives> for CountingRights {
+    fn allows(&self, _step: &Step<Primitives>) -> bool {
+        self.0.set(self.0.get() + 1);
+        true
+    }
+}
+
+/// The work counted so far, which is then counted from zero again.
+fn work(replica: &Replica<Counting>, rights: &CountingRights) -> Work {
+    let store = replica.store();
+    Work {
+        appends: store.appends.take(),
+        reads: store.reads.take(),
+        steps_read: store.steps_read.take(),
+        checks: rights.0.take(),
+    }
+}
+
+/// A step that types at the end of the text and sets a register: the kinds of work every edit does.
+fn edit(replica: &Replica<Counting>) -> Primitives {
+    let text = Key::of_document("text");
+    let after = replica
+        .content()
+        .text(&text)
+        .and_then(|words| words.id_at(words.len() - 1));
+    let insert = Primitive::Insert {
+        sequence: text,
+        after,
+        text: "ab".to_owned(),
+    };
+    let set = replica
+        .content()
+        .registers()
+        .setting(Key::of_document("size"), Some(Value::Integer(12)));
+    Primitives(vec![insert, set])
+}
+
+/// A replica on Ana's device with `steps` steps of her own, its work counted from zero.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of the tests: an empty store that does not open is the failure wanted"
+)]
+fn ana_with(steps: usize, rights: &CountingRights) -> Replica<Counting> {
+    let mut ana = Replica::open(ANA, Counting::default(), rights).unwrap();
+    for _ in 0..steps {
+        let primitives = edit(&ana);
+        let Ok(_) = ana.make(AUTHOR, 0, primitives, rights);
+    }
+    work(&ana, rights);
+    ana
+}
+
+#[test]
+fn making_a_step_asks_the_same_however_long_the_history() {
+    let costs: Vec<Work> = [10, 100]
+        .into_iter()
+        .map(|steps| {
+            let rights = CountingRights::default();
+            let mut ana = ana_with(steps, &rights);
+            let primitives = edit(&ana);
+            let Ok(_) = ana.make(AUTHOR, 0, primitives, &rights);
+            work(&ana, &rights)
+        })
+        .collect();
+    let one_append_one_check = Work {
+        appends: 1,
+        checks: 1,
+        ..Work::default()
+    };
+    assert_eq!(costs, [one_append_one_check; 2]);
+}
+
+#[test]
+fn receiving_a_step_asks_the_same_however_long_the_history_and_a_duplicate_asks_nothing() {
+    for steps in [10, 100] {
+        let rights = CountingRights::default();
+        let mut ana = ana_with(steps, &CountingRights::default());
+        let mut ben = Replica::open(BEN, Counting::default(), &rights).unwrap();
+        for step in ana.history().steps().to_vec() {
+            let Ok(_) = ben.receive(step, &rights);
+        }
+        work(&ben, &rights);
+        let primitives = edit(&ana);
+        let Ok(step) = ana.make(AUTHOR, 0, primitives, &AllowAll);
+        let step = step.clone();
+        let Ok(_) = ben.receive(step.clone(), &rights);
+        assert_eq!(
+            work(&ben, &rights),
+            Work {
+                appends: 1,
+                checks: 1,
+                ..Work::default()
+            }
+        );
+        let Ok(_) = ben.receive(step, &rights);
+        assert_eq!(work(&ben, &rights), Work::default());
+        assert_eq!(ben.history().buffered(), 0);
+    }
+}
+
+#[test]
+fn opening_reads_the_store_once_and_checks_each_step_once() {
+    for steps in [10, 100] {
+        let rights = CountingRights::default();
+        let ana = ana_with(steps, &rights);
+        let mut copy = Counting::default();
+        for step in ana.store().inner.missing_from(&VersionVector::default()).unwrap() {
+            let Ok(()) = copy.append(step);
+        }
+        copy.appends.take();
+        let opened = Replica::open(ANA, copy, &rights).unwrap();
+        assert_eq!(
+            work(&opened, &rights),
+            Work {
+                reads: 1,
+                steps_read: steps,
+                checks: steps,
+                ..Work::default()
+            }
+        );
+        assert_eq!(
+            opened.content().text(&Key::of_document("text")).map(Sequence::len),
+            Some(2 * steps)
+        );
+    }
+}
