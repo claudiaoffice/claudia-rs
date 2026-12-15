@@ -111,8 +111,9 @@ impl TakenNames {
         if !self.keys.contains(&name_key(name)) {
             return name.to_owned();
         }
-        // Each taken name rules out at most one number, so one of the first `keys.len() + 1` from 2 is free.
-        (2..=self.keys.len() + 2)
+        // The name itself is taken, and each other taken name rules out at most one number, so one of the first
+        // `keys.len()` from 2 is free.
+        (2..=self.keys.len() + 1)
             .map(|number| {
                 let suffix = format!(" ({number})");
                 let room = MAX_THING_NAME.saturating_sub(suffix.chars().count());
@@ -200,6 +201,11 @@ mod tests {
             ["Slide 1", "Slide 3", "Slide 5"]
         );
         assert_eq!(free_names("Slide", [], 0), Vec::<String>::new());
+        assert_eq!(
+            free_names("Slide", ["Slide 1"], 1),
+            ["Slide 2"],
+            "past every name taken"
+        );
     }
 
     #[test]
@@ -207,6 +213,11 @@ mod tests {
         assert_eq!(distinct_name("Intro", ["Summary"]), "Intro");
         assert_eq!(distinct_name("Intro", ["intro"]), "Intro (2)");
         assert_eq!(distinct_name("Intro", ["intro", "Intro (2)"]), "Intro (3)");
+        assert_eq!(
+            distinct_name("a", ["a", "a (2)", "a (3)"]),
+            "a (4)",
+            "past every name taken"
+        );
     }
 
     #[test]
