@@ -364,3 +364,34 @@ fn a_blob_cut_short_or_unreadable_is_found() {
     std::fs::create_dir(blob_file(&folder.0, &unreadable)).unwrap();
     assert!(matches!(store.blob(&unreadable), Err(Error::Io { .. })));
 }
+
+#[path = "../../claudia-core/tests/convergence/harness.rs"]
+mod harness;
+
+/// Every replica keeps its steps in a folder of its own; opened again, it opens its folder anew.
+struct InFolders(Folder);
+
+impl harness::Stores for InFolders {
+    type Store = PlainFileStore;
+
+    fn empty(&mut self, replica: usize) -> PlainFileStore {
+        PlainFileStore::open(self.0.0.join(replica.to_string())).unwrap()
+    }
+
+    fn reopen(&mut self, replica: usize, _store: &PlainFileStore) -> PlainFileStore {
+        PlainFileStore::open(self.0.0.join(replica.to_string())).unwrap()
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(16))]
+
+    /// The convergence harness of the kernel, smaller, with every replica in its own folder: each, opened again from
+    /// the files, is identical to the others.
+    #[test]
+    fn replicas_kept_in_folders_converge_and_open_identical(scenario in harness::scenario(0..20)) {
+        let mut stores = InFolders(Folder::new("convergence"));
+        let replicas = harness::play(&scenario, &mut stores);
+        harness::assert_converged(&replicas, &mut stores)?;
+    }
+}
