@@ -1,6 +1,6 @@
 # Protocol 4: the protocol between the core and its clients
 
-**Status: parts 1 and 2 and the M2 half of part 3 agreed (2026-12-15); M3 next.** Protocol 4 is what the Rust core speaks to the web UI and the
+**Status: parts 1 and 2 and the M2 half of part 3 agreed (2026-12-15); the M3 half for the owner's review.** Protocol 4 is what the Rust core speaks to the web UI and the
 desktop shells. It is protocol 3 of the Python server (`doc/transition/3-claudia-protocol-3.json`, frozen at 52af93e)
 changed where the peer-to-peer design (`doc/transition/1-claudia-local-first-p2p-redesign.md`) requires it, and typed
 throughout. The Python server never speaks it (transition plan, principle 2).
@@ -395,8 +395,7 @@ ordered by them (P2P design, decision 6).
 
 ```ts
 // Ids (D3007): opaque strings, compared only for equality.
-type CharId = string        // a character of a text; a paragraph marker is one too (P2P design, decision 9)
-type ParagraphId = CharId   // the marker that begins the paragraph
+type ParagraphId = CharId   // the marker that begins the paragraph is a character too (P2P design, decision 9); CharId: 3e
 type ObjectId = string; type SlideId = string; type SheetId = string; type TableId = string; type StyleId = string
 type RowId = string; type ColumnId = string            // of a sheet or of a table
 type StepId = string        // one step of the history: device id and counter (P2P design, decision 5)
@@ -527,3 +526,98 @@ the restore consensus; `redacted` comes with M9, `thing_renamed` with M4, `stale
 2. A client sends the stretch it is on; the core widens a text lock to n words on each side.
 3. Whether other windows need to hear a switch is open, so `switched` goes to every window with the `user` who
    switched.
+
+### 3e · The text of composes (M3)
+
+```ts
+// A character's id is its run's id and its counter (P2P design, decision 5); see open question 1 below
+type CharId = [run: string, counter: number]
+type TextRun = {                     // consecutive characters by one author, with consecutive counters
+  run: string; start: number          // the first character is [run, start], the next [run, start + 1], ...
+  text: string                        // a paragraph marker is not in it: it begins a TextParagraph
+  author: User | null; via: User | null; language?: string | null   // via: whom the ai wrote it for
+}
+type TextParagraph = {
+  id: ParagraphId; style: StyleId; runs: TextRun[]   // the visible characters, in order; no tombstones
+  language?: string | null                           // its own; none or null: the document's
+  name?: string; description?: string
+  item?: ListItem | null; label?: Label; generated?: Toc | null; entries?: ContentsEntry[]
+  fields?: Field[]; shown?: Shown[]                  // these six as in protocol 3, typed with M4
+}
+type ParagraphSummary = { id: ParagraphId; index: number; style: StyleId; text: string; label?: Label; name?: string }
+type Proposal = {
+  id: string; author: User; span: Span; original: string; replacement: string | null   // null: a remark
+  reason: string; state: 'open' | 'accepted' | 'rejected' | 'dismissed' | 'withdrawn'; outdated: boolean
+}
+type PageSetup = {                   // lengths in mpt, thousandths of a point (D904)
+  paper: string; width: number; height: number; orientation: 'portrait' | 'landscape'
+  margins: [top: number, right: number, bottom: number, left: number]; page_numbers: object   // typed with M10
+}
+type Done = { version: Version; waiting: boolean }   // what a command answers, unless it says more (D3010, D3012)
+type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Proposal[]; page: PageSetup; ... }
+                                     // the rest of composes' state is typed with M4 and M5
+```
+
+### 3f · The methods of M3
+
+| Method | Parameters | Answer | Change beyond the rules |
+| ------ | ---------- | ------ | ----------------------- |
+| `paragraphs` | — | `{ version; styles; lists; schemes; paragraphs: TextParagraph[] }` | runs carry ids; styles, lists, schemes as in 3, typed with M4 |
+| `proposals` | — | `Proposal[]`, the open ones | a proposal covers a `span` |
+| `replace_text` | `{ after: CharId; remove?: Span; text: string }` | `Done & { cursor: CharId }` | remove the span (its markers too: paragraphs join), then put `text` after `after`; a line break makes a paragraph; `cursor` is the last character put in, or `after` |
+| `replace_words` | `{ paragraph: ParagraphId; find: string; text: string; occurrence?: number }` | `Done & { cursor: CharId }` | `occurrence` counts appearances, it is no position |
+| `add_paragraph_after` | `{ paragraph: ParagraphId }` | `Done & { paragraph: ParagraphId }` | no offset in the answer |
+| `add_paragraphs` | `{ after: ParagraphId \| null; text: string; style?: StyleId }` | `Done & { paragraphs: ParagraphId[] }` | |
+| `move_section` | `{ heading: ParagraphId; before: ParagraphId \| null }` | `Done` | takes the block lock first (P2P design, decision 23) |
+| `set_style` | `{ paragraph: ParagraphId; style: StyleId }` | `Done` | |
+| `set_paragraph_language` | `{ paragraphs: ParagraphId[]; language: string \| null }` | `Done` | |
+| `set_words_language` | `{ spans: Span[]; language: string \| null }` | `Done` | a mark from character to character (P2P design, decision 17) |
+| `propose` | `{ span: Span; reason: string; replacement?: string }` | `Done & { proposal: string }` | the ai only, as in 3 |
+| `propose_words` | `{ paragraph: ParagraphId; find: string; occurrence?: number; reason: string; replacement?: string }` | `Done & { proposal: string }` | |
+| `accept_proposal` | `{ id: string }` | `Done` | |
+| `reject_proposal` | `{ id: string }` | `Done` | |
+| `look` | `{ at: CharId; words?: number }` (0–max, 3) | `{}` | the caret is after `at`; `words` stays a count |
+| `hold` | as `look` | `{}` | a text lock (D11; M2 answer 2) |
+| `read_paragraphs` | `{ first?: ParagraphId; count?: number; containing?: string }` | `{ version; total; paragraphs: ParagraphSummary[]; more: ParagraphId \| null }` | |
+| `outline` | — | `{ version; total; headings: ParagraphSummary[] }` | |
+| `sections` | — | `{ version; sections: { heading: ParagraphId; level: number; last: ParagraphId; paragraphs: number }[] }` | |
+| `page` | — | `PageSetup` | |
+| `set_page` | `{ setup: PageSetup }` | `Done` | |
+
+`index` in `ParagraphSummary` and `paragraphs` in `sections` are numbers in reads, for people and the ai (D3008).
+
+### 3g · The events of M3
+
+Text events are id operations the core has placed (D3011): the client applies them to the runs it holds and moves
+nothing else, since every anchor stays valid.
+
+```ts
+type TextEvent =
+  | { op: 'insert'; after: CharId; run: TextRun }          // new characters right after a visible one
+  | { op: 'paragraph'; after: CharId; paragraph: ParagraphId; style: StyleId }   // a marker: a paragraph begins
+  | { op: 'delete'; spans: Span[] }                        // gone; a marker among them joins two paragraphs
+  | { op: 'move'; first: ParagraphId; last: ParagraphId; before: ParagraphId | null }
+  | { op: 'style'; paragraph: ParagraphId; style: StyleId }
+  | { op: 'languages'; paragraph: ParagraphId; language: string | null; marks: { span: Span; language: string | null }[] }
+type ProposalsEvent = { items: Proposal[] }                // new or changed; replace what is held under their ids
+type PageEvent = { setup: PageSetup }
+type LanguageEvent = { language: string }                  // the document's language
+// Ephemeral, while somebody holds words (P2P design, decision 26): the preview of what she types
+type PreviewData = { span: Span; text: string }            // EphemeralEvent kind 'preview'
+```
+
+`split` and `join` of protocol 3 are gone: a paragraph begins and ends with its marker, so they are an insert and a
+delete like any other (P2P design, decision 9). The events of lists, labels, fields and tables of contents come with
+M4.
+
+### Open questions on M3
+
+1. **Character ids are not opaque.** D3007 says a client never computes with an id. A text, though, travels as runs,
+   and the client must name single characters inside one (the caret, a selection); an id for every character would
+   multiply what a text weighs on the wire. The proposal: a character's id is `[run, counter]`, and the client counts
+   within a run (`start + k`), nothing else. That supersedes D3007 in part, as a new decision; every other id stays
+   opaque.
+2. **`replace_text` as remove-then-insert.** One method still covers typing, deleting and replacing a selection
+   (`after`, `remove?`, `text`), as the web uses it now. Splitting it into `insert_text` and `delete_text` is the other
+   way. Keep one?
+3. **`split` and `join` go.** The web's `paragraphs.ts` then follows one kind of event for text and markers. Agreed?
