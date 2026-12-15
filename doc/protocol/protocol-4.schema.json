@@ -26,9 +26,10 @@
   "additionalProperties": false,
   "definitions": {
     "Empty": {
-      "description": "`{}`, and nothing else.",
+      "description": "`{}`, and nothing else. In TypeScript `Record<string, never>`: an empty interface would accept any value.",
       "type": "object",
-      "additionalProperties": false
+      "additionalProperties": false,
+      "tsType": "Record<string, never>"
     },
     "Where": {
       "description": "`ping`'s answer: where this window is.",

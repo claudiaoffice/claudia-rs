@@ -1,0 +1,8 @@
+# cargo-mutants (coding standards §2). A mutant no test can tell apart from the original is excluded here, each with
+# its reason.
+exclude_re = [
+    # The name of a schema that is always inlined (`inline_schema` is true): schemars never makes it a definition's
+    # name, so another name changes no schema. Goes away if either type stops being inlined.
+    "<impl JsonSchema for ProtocolVersion>::schema_name",
+    "<impl JsonSchema for Nullable<T>>::schema_name",
+]

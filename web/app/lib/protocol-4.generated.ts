@@ -149,6 +149,13 @@ export type StyleId = string
  */
 export type CheckpointId = string
 /**
+ * `{}`, and nothing else. In TypeScript `Record<string, never>`: an empty interface would accept any value.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Empty".
+ */
+export type Empty = Record<string, never>
+/**
  * The whole state of an app, as `snapshot` sends it.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -851,13 +858,6 @@ export interface Methods {
     effect: 'print'
   }
 }
-/**
- * `{}`, and nothing else.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "Empty".
- */
-export interface Empty {}
 /**
  * `ping`'s answer: where this window is.
  *
