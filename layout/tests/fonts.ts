@@ -1,15 +1,15 @@
-// Fonts for the tests: the starter set of claudia-fonts (packages/claudia-fonts/src/claudia_fonts/starter.lock.json),
+// Fonts for the tests: the starter set of claudia-fonts (tests/fixtures/fonts/starter.lock.json),
 // fetched once into layout/.fonts by tests/setup.ts and checked by SHA-256; a file with no URL of its own (Selawik) is
-// copied from the files claudia-fonts ships in its `builtin` folder, which are committed since D500.
+// copied from tests/fixtures/fonts, which holds the files claudia-fonts shipped in its `builtin` folder (D500).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Hyphenator } from '../src/text/hyphenate'
 import { here } from './helpers'
 
-export const LOCK = join(here, '..', '..', 'packages', 'claudia-fonts', 'src', 'claudia_fonts', 'starter.lock.json')
+export const LOCK = join(here, '..', '..', 'tests', 'fixtures', 'fonts', 'starter.lock.json')
 export const CACHE = join(here, '..', '.fonts')
-/** The starter set as claudia-fonts ships it (D500). */
-export const BUILTIN = join(here, '..', '..', 'packages', 'claudia-fonts', 'src', 'claudia_fonts', 'builtin')
+/** The starter files that have no URL of their own, as claudia-fonts shipped them (D500). */
+export const BUILTIN = join(here, '..', '..', 'tests', 'fixtures', 'fonts')
 
 export interface LockFile {
   name: string
@@ -27,7 +27,7 @@ export interface LockCollection {
 export const lock = (): LockCollection[] => JSON.parse(readFileSync(LOCK, 'utf8')).collections
 
 /** The server's pinned hyphenation patterns (D913), fetched into the same cache. */
-export const HYPHENATION_LOCK = join(here, '..', '..', 'packages', 'claudia-server', 'src', 'claudia_server', 'hyphenation.lock.json')
+export const HYPHENATION_LOCK = join(here, '..', '..', 'tests', 'fixtures', 'fonts', 'hyphenation.lock.json')
 interface LockedLanguage {
   tag: string
   patterns: LockFile

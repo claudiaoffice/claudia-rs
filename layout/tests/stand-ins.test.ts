@@ -1,5 +1,5 @@
 // Stand-ins (E3.13): every font of the shared sample document (test-documents/xlsx/stand-in-fonts) is laid out with
-// the font test-documents/stand-in-fonts.json names, and the resolution says how close that is, in the words claudia_fonts uses.
+// the font tests/fixtures/fonts/stand-in-fonts.json names, and the resolution says how close that is, in the words claudia_fonts uses.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -14,7 +14,7 @@ interface SampleFont {
   stand_in: string | null
   closeness: string
 }
-const SAMPLE = join(here, '..', '..', 'test-documents', 'stand-in-fonts.json')
+const SAMPLE = join(here, '..', '..', 'tests', 'fixtures', 'fonts', 'stand-in-fonts.json')
 const sample = JSON.parse(readFileSync(SAMPLE, 'utf8'))
 const fonts: SampleFont[] = sample.fonts
 /** font-family values that start with a generic family, and the font they are shown with: what an export names. */

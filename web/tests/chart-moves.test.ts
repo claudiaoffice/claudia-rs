@@ -1,5 +1,5 @@
 // What a chart that is open in the panel reads follows inserted and deleted rows and columns as the server moves it
-// (D1874): the same cases as `packages/claudia-computes/tests/test_chart_moves.py`.
+// (D1874): the same cases as the server's, in tests/fixtures/computes/chart_move_cases.json.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { movedDraft, type StructuralEdit } from '~/lib/chart-moves'
@@ -17,7 +17,7 @@ interface Case {
   after?: Cells | null
   channels_after?: Record<string, (Pointer | null)[]>
 }
-const { cases } = JSON.parse(readFileSync(new URL('../../packages/claudia-computes/tests/chart_move_cases.json', import.meta.url), 'utf8')) as { cases: Case[] }
+const { cases } = JSON.parse(readFileSync(new URL('../../tests/fixtures/computes/chart_move_cases.json', import.meta.url), 'utf8')) as { cases: Case[] }
 
 const rangeOf = ([r0, c0, r1, c1]: Cells) => chartRange('s1', r0, c0, r1, c1)
 

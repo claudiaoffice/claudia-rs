@@ -58,7 +58,7 @@ describe('the help the panel opens', () => {
   }
 
   it.each(Object.entries(hosts))('is the topic %s ships, by the id its file carries', (app, host) => {
-    const file = new URL(`../../packages/claudia-${app}/src/claudia_${app}/help/searching-and-replacing.md`, import.meta.url)
+    const file = new URL(`../../tests/fixtures/help/${app}/searching-and-replacing.md`, import.meta.url)
     const id = /^id:\s*(.+)$/m.exec(readFileSync(file, 'utf8'))?.[1]?.trim()
     expect(host.helpTopic).toBe(id)
   })

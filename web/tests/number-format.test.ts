@@ -1,5 +1,5 @@
 // The grid's number formats (lib/number-format.ts) against the cases the server's renderer is checked against
-// (packages/claudia-computes/tests/number_format_cases.json): the two must agree on every line (D378).
+// (tests/fixtures/computes/number_format_cases.json): the two must agree on every line (D378).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -12,7 +12,7 @@ interface Case {
   shows: string
 }
 const cases: Case[] = JSON.parse(
-  readFileSync(join(__dirname, '..', '..', 'packages', 'claudia-computes', 'tests', 'number_format_cases.json'), 'utf8'),
+  readFileSync(join(__dirname, '..', '..', 'tests', 'fixtures', 'computes', 'number_format_cases.json'), 'utf8'),
 ).cases
 const SYMBOLS = { en: ENGLISH, de: GERMAN }
 

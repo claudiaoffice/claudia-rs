@@ -1,6 +1,6 @@
 // The box that holds a turned object (D1700): one function for print and the editor, digit for digit what the server's
-// `claudia_core.turning` computes (D910, D1022). The server's table and its own cases are read from its source, so a
-// change on either side that is not made on the other fails here.
+// `claudia_core.turning` computed (D910, D1022). The table and the cases are read from tests/fixtures/kernel/turning.json,
+// which the Rust core will read too, so a change on either side that is not made on the other fails there or here.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -8,22 +8,18 @@ import { sinMillionths } from '../src/display/angles'
 import { turnedBounds, turnedExtent } from '../src/display/turning'
 import { here } from './helpers'
 
-const PYTHON = join(here, '..', '..', 'packages', 'claudia-core')
-const pythonTable = (): number[] => {
-  const source = readFileSync(join(PYTHON, 'src', 'claudia_core', 'turning.py'), 'utf8')
-  const table = /SINE_MILLIONTHS: tuple\[int, \.\.\.\] = \(([^)]*)\)/.exec(source)
-  if (!table) throw new Error('claudia_core/turning.py no longer has its SINE_MILLIONTHS table')
-  return table[1]!.split(',').map((s) => s.trim().replace(/_/g, '')).filter(Boolean).map(Number)
+/** The server's table and cases (tests/fixtures/kernel/turning.json). */
+const fixture = JSON.parse(readFileSync(join(here, '..', '..', 'tests', 'fixtures', 'kernel', 'turning.json'), 'utf8')) as {
+  sine_millionths: number[]
+  turned_extent_cases: [number, number, number, [number, number]][]
 }
-/** The cases `test_turning.py` checks `turned_extent` with: `(w, h, rotation, (ew, eh))`. */
-const pythonCases = (): [number, number, number, [number, number]][] => {
-  const source = readFileSync(join(PYTHON, 'tests', 'test_turning.py'), 'utf8')
-  return [...source.matchAll(/\((\d+), (\d+), (\d+), \((\d+), (\d+)\)\)/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3]), [Number(m[4]), Number(m[5])]])
-}
+const serverTable = (): number[] => fixture.sine_millionths
+/** The cases `turned_extent` is checked with: `(w, h, rotation, (ew, eh))`. */
+const serverCases = (): [number, number, number, [number, number]][] => fixture.turned_extent_cases
 
 describe('the box that holds a turned object (D1700)', () => {
   it('uses the table of sines the server uses, digit for digit', () => {
-    const table = pythonTable()
+    const table = serverTable()
     expect(table).toHaveLength(91)
     table.forEach((value, degrees) => expect(sinMillionths(degrees)).toBe(value))
   })
@@ -31,7 +27,7 @@ describe('the box that holds a turned object (D1700)', () => {
   it('[must not break: E10.31] measures every case the server tests as the server does', () => {
     // The key risk of E10.31: print and the editor measure another box than the server, so a turned object is placed,
     // wrapped or cut by one rule on paper and by another on screen.
-    const cases = pythonCases()
+    const cases = serverCases()
     expect(cases.length).toBeGreaterThanOrEqual(6)
     for (const [w, h, rotation, [ew, eh]] of cases) expect(turnedExtent(w, h, rotation)).toEqual({ w: ew, h: eh })
   })

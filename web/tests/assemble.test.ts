@@ -302,9 +302,9 @@ describe('what the shell is told (D1645)', () => {
   })
 })
 
-describe('the collapse rule all three draw by (clients/contract/fixtures/menu-collapse.json)', () => {
+describe('the collapse rule all three draw by (tests/fixtures/menus/menu-collapse.json)', () => {
   type Spec = string | { submenu: string; items: string[] }
-  const fixture = JSON.parse(readFileSync(resolve(__dirname, '../../clients/contract/fixtures/menu-collapse.json'), 'utf8')) as {
+  const fixture = JSON.parse(readFileSync(resolve(__dirname, '../../tests/fixtures/menus/menu-collapse.json'), 'utf8')) as {
     cases: { name: string; sections: Spec[][]; drawn: Spec[] }[]
   }
   const action = (label: string) => ({ id: `test.${label.replace('~', '')}`, label, fits: label.startsWith('~') ? 'role: owner' : anyone, kind: 'page' as const })
