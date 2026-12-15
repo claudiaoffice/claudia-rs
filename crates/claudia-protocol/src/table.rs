@@ -4,6 +4,7 @@
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Map, Value};
 
+use crate::composes::{Done, PageSetup, Proposal};
 use crate::empty::Empty;
 use crate::session::{Branch, ChatMessage, Checkpoint, LogEntry, Person, UndoState};
 use crate::session_events::{
@@ -14,8 +15,12 @@ use crate::session_methods::{
     Chat, ChatLimit, Discarded, Locale, LogLimit, PeekBranch, PeekRevision, Regions, Revision, RosterEntry,
     SaveCheckpoint, Saved, Snapshot, Undone, Where,
 };
-use crate::text_events::TextEvent;
-use crate::text_methods::Look;
+use crate::text_events::{LanguageEvent, PageEvent, ProposalsEvent, TextEvent};
+use crate::text_methods::{
+    AddParagraphs, Look, MoveSection, OneParagraph, OneProposal, Outline, ParagraphAdded, Paragraphs, ParagraphsAdded,
+    ParagraphsRead, Propose, ProposeWords, Proposed, ReadParagraphs, ReplaceText, ReplaceWords, Sections, SetPage,
+    SetParagraphLanguage, SetStyle, SetWordsLanguage, Written,
+};
 
 /// What running a method does to the document (D2026); it decides who may run it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +104,28 @@ protocol_table! {
         lock(Regions) -> Empty, Shared;
         unlock(Empty) -> Empty, Shared;
         roster(Empty) -> Vec<RosterEntry>, Read;
+        // M3: composes' text (part 3f)
+        paragraphs(Empty) -> Paragraphs, View;
+        proposals(Empty) -> Vec<Proposal>, View;
+        replace_text(ReplaceText) -> Written, Command;
+        replace_words(ReplaceWords) -> Written, Command;
+        add_paragraph_after(OneParagraph) -> ParagraphAdded, Command;
+        add_paragraphs(AddParagraphs) -> ParagraphsAdded, Command;
+        move_section(MoveSection) -> Done, Command;
+        set_style(SetStyle) -> Done, Command;
+        set_paragraph_language(SetParagraphLanguage) -> Done, Command;
+        set_words_language(SetWordsLanguage) -> Done, Command;
+        propose(Propose) -> Proposed, Command;
+        propose_words(ProposeWords) -> Proposed, Command;
+        accept_proposal(OneProposal) -> Done, Command;
+        reject_proposal(OneProposal) -> Done, Command;
         look(Look) -> Empty, View;
+        hold(Look) -> Empty, Shared;
+        read_paragraphs(ReadParagraphs) -> ParagraphsRead, Read;
+        outline(Empty) -> Outline, Read;
+        sections(Empty) -> Sections, Read;
+        page(Empty) -> PageSetup, View;
+        set_page(SetPage) -> Done, Print;
     }
     events {
         // M2 (part 3d)
@@ -115,7 +141,11 @@ protocol_table! {
         released: ReleasedEvent;
         offline_branch: OfflineBranchEvent;
         ephemeral: EphemeralEvent;
+        // M3 (part 3g)
         text: TextEvent;
+        proposals: ProposalsEvent;
+        page: PageEvent;
+        language: LanguageEvent;
     }
 }
 
@@ -174,7 +204,7 @@ mod tests {
 
     #[test]
     fn the_table_has_the_19_methods_of_m2_and_the_21_of_m3_each_once() {
-        assert_eq!(METHODS.len(), 20);
+        assert_eq!(METHODS.len(), 40);
         let names: HashSet<_> = METHODS.iter().map(|method| method.name).collect();
         assert_eq!(names.len(), METHODS.len());
         for dropped in ["answer_restore", "propose_restore", "changes_since", "restore_policy"] {
@@ -189,11 +219,14 @@ mod tests {
         assert_eq!(effect("undo"), Effect::History);
         assert_eq!(effect("lock"), Effect::Shared);
         assert_eq!(effect("look"), Effect::View);
+        assert_eq!(effect("hold"), Effect::Shared);
+        assert_eq!(effect("replace_text"), Effect::Command);
+        assert_eq!(effect("set_page"), Effect::Print);
     }
 
     #[test]
     fn the_table_has_the_16_events_of_m2_and_m3_each_once() {
-        assert_eq!(EVENTS.len(), 13);
+        assert_eq!(EVENTS.len(), 16);
         assert_eq!(EVENTS.iter().collect::<HashSet<_>>().len(), EVENTS.len());
         for dropped in ["branch", "split", "join", "restore_proposed", "stale"] {
             assert!(!EVENTS.contains(&dropped), "{dropped} is not an event of protocol 4");

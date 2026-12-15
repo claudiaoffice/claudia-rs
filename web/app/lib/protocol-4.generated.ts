@@ -745,10 +745,110 @@ export interface Methods {
     result: RosterEntry[]
     effect: 'read'
   }
+  paragraphs: {
+    params: Empty
+    result: Paragraphs
+    effect: 'view'
+  }
+  proposals: {
+    params: Empty
+    result: Proposal[]
+    effect: 'view'
+  }
+  replace_text: {
+    params: ReplaceText
+    result: Written
+    effect: 'command'
+  }
+  replace_words: {
+    params: ReplaceWords
+    result: Written
+    effect: 'command'
+  }
+  add_paragraph_after: {
+    params: OneParagraph
+    result: ParagraphAdded
+    effect: 'command'
+  }
+  add_paragraphs: {
+    params: AddParagraphs
+    result: ParagraphsAdded
+    effect: 'command'
+  }
+  move_section: {
+    params: MoveSection
+    result: Done
+    effect: 'command'
+  }
+  set_style: {
+    params: SetStyle
+    result: Done
+    effect: 'command'
+  }
+  set_paragraph_language: {
+    params: SetParagraphLanguage
+    result: Done
+    effect: 'command'
+  }
+  set_words_language: {
+    params: SetWordsLanguage
+    result: Done
+    effect: 'command'
+  }
+  propose: {
+    params: Propose
+    result: Proposed
+    effect: 'command'
+  }
+  propose_words: {
+    params: ProposeWords
+    result: Proposed
+    effect: 'command'
+  }
+  accept_proposal: {
+    params: OneProposal
+    result: Done
+    effect: 'command'
+  }
+  reject_proposal: {
+    params: OneProposal
+    result: Done
+    effect: 'command'
+  }
   look: {
     params: Look
     result: Empty
     effect: 'view'
+  }
+  hold: {
+    params: Look
+    result: Empty
+    effect: 'shared'
+  }
+  read_paragraphs: {
+    params: ReadParagraphs
+    result: ParagraphsRead
+    effect: 'read'
+  }
+  outline: {
+    params: Empty
+    result: Outline
+    effect: 'read'
+  }
+  sections: {
+    params: Empty
+    result: Sections
+    effect: 'read'
+  }
+  page: {
+    params: Empty
+    result: PageSetup
+    effect: 'view'
+  }
+  set_page: {
+    params: SetPage
+    result: Done
+    effect: 'print'
   }
 }
 /**
@@ -1397,6 +1497,330 @@ export interface RosterEntry {
   role: Role
 }
 /**
+ * `paragraphs`' answer: the whole text, and what its paragraphs refer to.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Paragraphs".
+ */
+export interface Paragraphs {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * The style book, as in protocol 3.
+   */
+  styles: TypedLater
+  /**
+   * The lists, as in protocol 3.
+   */
+  lists: TypedLater
+  /**
+   * The numbering schemes, as in protocol 3.
+   */
+  schemes: TypedLater
+  /**
+   * The paragraphs, in order.
+   */
+  paragraphs: TextParagraph[]
+}
+/**
+ * `replace_text`: remove a span (its markers too: paragraphs join), then put text after a character.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ReplaceText".
+ */
+export interface ReplaceText {
+  /**
+   * The text goes right after this character.
+   */
+  after: CharId
+  /**
+   * What to remove first.
+   */
+  remove?: Span | null
+  /**
+   * What to put in; a line break makes a paragraph.
+   */
+  text: string
+}
+/**
+ * What a command that writes text answers.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Written".
+ */
+export interface Written {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * Whether the step waits behind a lock.
+   */
+  waiting: boolean
+  /**
+   * The last character put in, or the one it went after.
+   */
+  cursor: CharId
+}
+/**
+ * `replace_words`: replace an appearance of words in a paragraph.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ReplaceWords".
+ */
+export interface ReplaceWords {
+  /**
+   * The paragraph.
+   */
+  paragraph: ParagraphId
+  /**
+   * The words.
+   */
+  find: string
+  /**
+   * What they become.
+   */
+  text: string
+  /**
+   * Which appearance, counted from 1; none: the first.
+   */
+  occurrence?: number | null
+}
+/**
+ * A paragraph, named by its id.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OneParagraph".
+ */
+export interface OneParagraph {
+  /**
+   * The paragraph.
+   */
+  paragraph: ParagraphId
+}
+/**
+ * What `add_paragraph_after` answers.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ParagraphAdded".
+ */
+export interface ParagraphAdded {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * Whether the step waits behind a lock.
+   */
+  waiting: boolean
+  /**
+   * The new paragraph.
+   */
+  paragraph: ParagraphId
+}
+/**
+ * `add_paragraphs`: paragraphs from text, one per line.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AddParagraphs".
+ */
+export interface AddParagraphs {
+  /**
+   * The paragraph they follow; none: at the start.
+   */
+  after: ParagraphId | null
+  /**
+   * Their text.
+   */
+  text: string
+  /**
+   * Their style; none: the default.
+   */
+  style?: StyleId | null
+}
+/**
+ * What `add_paragraphs` answers.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ParagraphsAdded".
+ */
+export interface ParagraphsAdded {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * Whether the step waits behind a lock.
+   */
+  waiting: boolean
+  /**
+   * The new paragraphs, in order.
+   */
+  paragraphs: ParagraphId[]
+}
+/**
+ * `move_section`: a heading with the paragraphs under it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "MoveSection".
+ */
+export interface MoveSection {
+  /**
+   * The heading.
+   */
+  heading: ParagraphId
+  /**
+   * The paragraph it goes before; none: at the end.
+   */
+  before: ParagraphId | null
+}
+/**
+ * What a command answers, unless it says more (D3010, D3012).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Done".
+ */
+export interface Done {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * Whether the step waits behind a lock.
+   */
+  waiting: boolean
+}
+/**
+ * `set_style`: a paragraph's style.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SetStyle".
+ */
+export interface SetStyle {
+  /**
+   * The paragraph.
+   */
+  paragraph: ParagraphId
+  /**
+   * Its new style.
+   */
+  style: StyleId
+}
+/**
+ * `set_paragraph_language`: the language of whole paragraphs.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SetParagraphLanguage".
+ */
+export interface SetParagraphLanguage {
+  /**
+   * The paragraphs.
+   */
+  paragraphs: ParagraphId[]
+  /**
+   * Their language; none: the document's.
+   */
+  language: string | null
+}
+/**
+ * `set_words_language`: the language of words, a mark from character to character (P2P design, decision 17).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SetWordsLanguage".
+ */
+export interface SetWordsLanguage {
+  /**
+   * The words.
+   */
+  spans: Span[]
+  /**
+   * Their language; none: the paragraph's.
+   */
+  language: string | null
+}
+/**
+ * `propose`: a change of words, or a remark on them; the ai's only.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Propose".
+ */
+export interface Propose {
+  /**
+   * The words.
+   */
+  span: Span
+  /**
+   * Why.
+   */
+  reason: string
+  /**
+   * What they would become; none: a remark.
+   */
+  replacement?: string | null
+}
+/**
+ * What `propose` and `propose_words` answer.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Proposed".
+ */
+export interface Proposed {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * Whether the step waits behind a lock.
+   */
+  waiting: boolean
+  /**
+   * The new proposal.
+   */
+  proposal: ProposalId
+}
+/**
+ * `propose_words`: as `propose`, for an appearance of words in a paragraph.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ProposeWords".
+ */
+export interface ProposeWords {
+  /**
+   * The paragraph.
+   */
+  paragraph: ParagraphId
+  /**
+   * The words.
+   */
+  find: string
+  /**
+   * Which appearance, counted from 1; none: the first.
+   */
+  occurrence?: number | null
+  /**
+   * Why.
+   */
+  reason: string
+  /**
+   * What they would become; none: a remark.
+   */
+  replacement?: string | null
+}
+/**
+ * `accept_proposal` and `reject_proposal`: which one.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OneProposal".
+ */
+export interface OneProposal {
+  /**
+   * The proposal.
+   */
+  id: ProposalId
+}
+/**
  * `look` and `hold`: where the caret is, and how many words on each side the others see or the lock holds.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -1411,6 +1835,154 @@ export interface Look {
    * Words on each side; none: 3.
    */
   words?: number | null
+}
+/**
+ * `read_paragraphs`: a stretch of paragraphs, for the ai.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ReadParagraphs".
+ */
+export interface ReadParagraphs {
+  /**
+   * The first; none: the first of the document.
+   */
+  first?: ParagraphId | null
+  /**
+   * How many.
+   */
+  count?: number | null
+  /**
+   * Only those that contain these words.
+   */
+  containing?: string | null
+}
+/**
+ * What `read_paragraphs` answers.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ParagraphsRead".
+ */
+export interface ParagraphsRead {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * How many paragraphs the document has.
+   */
+  total: number
+  /**
+   * The paragraphs read.
+   */
+  paragraphs: ParagraphSummary[]
+  /**
+   * The next to read; none: that was the last.
+   */
+  more: ParagraphId | null
+}
+/**
+ * A paragraph in a read: a line of its text, for people and the ai.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ParagraphSummary".
+ */
+export interface ParagraphSummary {
+  /**
+   * The paragraph.
+   */
+  id: ParagraphId
+  /**
+   * Its place, counted from 0, for people (D3008).
+   */
+  index: number
+  /**
+   * Its style.
+   */
+  style: StyleId
+  /**
+   * Its text.
+   */
+  text: string
+  /**
+   * Its label, as in protocol 3.
+   */
+  label?: TypedLater | null
+  /**
+   * The name it can be referred to by.
+   */
+  name?: string | null
+}
+/**
+ * What `outline` answers: the headings.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Outline".
+ */
+export interface Outline {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * How many paragraphs the document has.
+   */
+  total: number
+  /**
+   * The headings, in order.
+   */
+  headings: ParagraphSummary[]
+}
+/**
+ * What `sections` answers.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Sections".
+ */
+export interface Sections {
+  /**
+   * The state reached.
+   */
+  version: Version
+  /**
+   * The sections, in order.
+   */
+  sections: Section[]
+}
+/**
+ * A heading with the paragraphs under it.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Section".
+ */
+export interface Section {
+  /**
+   * The heading.
+   */
+  heading: ParagraphId
+  /**
+   * Its level, from 1.
+   */
+  level: number
+  /**
+   * The last paragraph of the section.
+   */
+  last: ParagraphId
+  /**
+   * How many paragraphs it has, for people (D3008).
+   */
+  paragraphs: number
+}
+/**
+ * `set_page`: the page.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "SetPage".
+ */
+export interface SetPage {
+  /**
+   * The new page.
+   */
+  setup: PageSetup
 }
 /**
  * Every event: what its data carries.
@@ -1432,6 +2004,9 @@ export interface Events {
   offline_branch: OfflineBranchEvent
   ephemeral: EphemeralEvent
   text: TextEvent
+  proposals: ProposalsEvent
+  page: PageEvent
+  language: LanguageEvent
 }
 /**
  * A step was applied, by anyone; a viewer hears its step and version only.
@@ -1680,4 +2255,40 @@ export interface LanguageMark {
    * Their language; none: the paragraph's.
    */
   language: string | null
+}
+/**
+ * Proposals that are new or changed: replace what is held under their ids.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ProposalsEvent".
+ */
+export interface ProposalsEvent {
+  /**
+   * The proposals.
+   */
+  items: Proposal[]
+}
+/**
+ * The page changed.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PageEvent".
+ */
+export interface PageEvent {
+  /**
+   * The new page.
+   */
+  setup: PageSetup
+}
+/**
+ * The document's language changed.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "LanguageEvent".
+ */
+export interface LanguageEvent {
+  /**
+   * The new language.
+   */
+  language: string
 }

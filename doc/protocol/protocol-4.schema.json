@@ -1712,6 +1712,538 @@
         }
       ]
     },
+    "Paragraphs": {
+      "description": "`paragraphs`' answer: the whole text, and what its paragraphs refer to.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "styles": {
+          "description": "The style book, as in protocol 3.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TypedLater"
+            }
+          ]
+        },
+        "lists": {
+          "description": "The lists, as in protocol 3.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TypedLater"
+            }
+          ]
+        },
+        "schemes": {
+          "description": "The numbering schemes, as in protocol 3.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TypedLater"
+            }
+          ]
+        },
+        "paragraphs": {
+          "description": "The paragraphs, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TextParagraph"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "styles",
+        "lists",
+        "schemes",
+        "paragraphs"
+      ]
+    },
+    "ReplaceText": {
+      "description": "`replace_text`: remove a span (its markers too: paragraphs join), then put text after a character.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "The text goes right after this character.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            }
+          ]
+        },
+        "remove": {
+          "description": "What to remove first.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "What to put in; a line break makes a paragraph.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after",
+        "text"
+      ]
+    },
+    "Written": {
+      "description": "What a command that writes text answers.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "waiting": {
+          "description": "Whether the step waits behind a lock.",
+          "type": "boolean"
+        },
+        "cursor": {
+          "description": "The last character put in, or the one it went after.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "waiting",
+        "cursor"
+      ]
+    },
+    "ReplaceWords": {
+      "description": "`replace_words`: replace an appearance of words in a paragraph.",
+      "type": "object",
+      "properties": {
+        "paragraph": {
+          "description": "The paragraph.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        },
+        "find": {
+          "description": "The words.",
+          "type": "string"
+        },
+        "text": {
+          "description": "What they become.",
+          "type": "string"
+        },
+        "occurrence": {
+          "description": "Which appearance, counted from 1; none: the first.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paragraph",
+        "find",
+        "text"
+      ]
+    },
+    "OneParagraph": {
+      "description": "A paragraph, named by its id.",
+      "type": "object",
+      "properties": {
+        "paragraph": {
+          "description": "The paragraph.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paragraph"
+      ]
+    },
+    "ParagraphAdded": {
+      "description": "What `add_paragraph_after` answers.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "waiting": {
+          "description": "Whether the step waits behind a lock.",
+          "type": "boolean"
+        },
+        "paragraph": {
+          "description": "The new paragraph.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "waiting",
+        "paragraph"
+      ]
+    },
+    "AddParagraphs": {
+      "description": "`add_paragraphs`: paragraphs from text, one per line.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "The paragraph they follow; none: at the start.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "Their text.",
+          "type": "string"
+        },
+        "style": {
+          "description": "Their style; none: the default.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StyleId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after",
+        "text"
+      ]
+    },
+    "ParagraphsAdded": {
+      "description": "What `add_paragraphs` answers.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "waiting": {
+          "description": "Whether the step waits behind a lock.",
+          "type": "boolean"
+        },
+        "paragraphs": {
+          "description": "The new paragraphs, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ParagraphId"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "waiting",
+        "paragraphs"
+      ]
+    },
+    "MoveSection": {
+      "description": "`move_section`: a heading with the paragraphs under it.",
+      "type": "object",
+      "properties": {
+        "heading": {
+          "description": "The heading.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        },
+        "before": {
+          "description": "The paragraph it goes before; none: at the end.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "heading",
+        "before"
+      ]
+    },
+    "Done": {
+      "description": "What a command answers, unless it says more (D3010, D3012).",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "waiting": {
+          "description": "Whether the step waits behind a lock.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "waiting"
+      ]
+    },
+    "SetStyle": {
+      "description": "`set_style`: a paragraph's style.",
+      "type": "object",
+      "properties": {
+        "paragraph": {
+          "description": "The paragraph.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        },
+        "style": {
+          "description": "Its new style.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/StyleId"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paragraph",
+        "style"
+      ]
+    },
+    "SetParagraphLanguage": {
+      "description": "`set_paragraph_language`: the language of whole paragraphs.",
+      "type": "object",
+      "properties": {
+        "paragraphs": {
+          "description": "The paragraphs.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ParagraphId"
+          }
+        },
+        "language": {
+          "description": "Their language; none: the document's.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paragraphs",
+        "language"
+      ]
+    },
+    "SetWordsLanguage": {
+      "description": "`set_words_language`: the language of words, a mark from character to character (P2P design, decision 17).",
+      "type": "object",
+      "properties": {
+        "spans": {
+          "description": "The words.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Span"
+          }
+        },
+        "language": {
+          "description": "Their language; none: the paragraph's.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "spans",
+        "language"
+      ]
+    },
+    "Propose": {
+      "description": "`propose`: a change of words, or a remark on them; the ai's only.",
+      "type": "object",
+      "properties": {
+        "span": {
+          "description": "The words.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Span"
+            }
+          ]
+        },
+        "reason": {
+          "description": "Why.",
+          "type": "string"
+        },
+        "replacement": {
+          "description": "What they would become; none: a remark.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "span",
+        "reason"
+      ]
+    },
+    "Proposed": {
+      "description": "What `propose` and `propose_words` answer.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "waiting": {
+          "description": "Whether the step waits behind a lock.",
+          "type": "boolean"
+        },
+        "proposal": {
+          "description": "The new proposal.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProposalId"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "waiting",
+        "proposal"
+      ]
+    },
+    "ProposeWords": {
+      "description": "`propose_words`: as `propose`, for an appearance of words in a paragraph.",
+      "type": "object",
+      "properties": {
+        "paragraph": {
+          "description": "The paragraph.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        },
+        "find": {
+          "description": "The words.",
+          "type": "string"
+        },
+        "occurrence": {
+          "description": "Which appearance, counted from 1; none: the first.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "reason": {
+          "description": "Why.",
+          "type": "string"
+        },
+        "replacement": {
+          "description": "What they would become; none: a remark.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paragraph",
+        "find",
+        "reason"
+      ]
+    },
+    "OneProposal": {
+      "description": "`accept_proposal` and `reject_proposal`: which one.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The proposal.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProposalId"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
     "Look": {
       "description": "`look` and `hold`: where the caret is, and how many words on each side the others see or the lock holds.",
       "type": "object",
@@ -1737,6 +2269,260 @@
       "additionalProperties": false,
       "required": [
         "at"
+      ]
+    },
+    "ReadParagraphs": {
+      "description": "`read_paragraphs`: a stretch of paragraphs, for the ai.",
+      "type": "object",
+      "properties": {
+        "first": {
+          "description": "The first; none: the first of the document.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "description": "How many.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "containing": {
+          "description": "Only those that contain these words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ParagraphsRead": {
+      "description": "What `read_paragraphs` answers.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "total": {
+          "description": "How many paragraphs the document has.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "paragraphs": {
+          "description": "The paragraphs read.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ParagraphSummary"
+          }
+        },
+        "more": {
+          "description": "The next to read; none: that was the last.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "total",
+        "paragraphs",
+        "more"
+      ]
+    },
+    "ParagraphSummary": {
+      "description": "A paragraph in a read: a line of its text, for people and the ai.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The paragraph.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        },
+        "index": {
+          "description": "Its place, counted from 0, for people (D3008).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "style": {
+          "description": "Its style.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/StyleId"
+            }
+          ]
+        },
+        "text": {
+          "description": "Its text.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its label, as in protocol 3.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TypedLater"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "The name it can be referred to by.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "index",
+        "style",
+        "text"
+      ]
+    },
+    "Outline": {
+      "description": "What `outline` answers: the headings.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "total": {
+          "description": "How many paragraphs the document has.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "headings": {
+          "description": "The headings, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ParagraphSummary"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "total",
+        "headings"
+      ]
+    },
+    "Sections": {
+      "description": "What `sections` answers.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The state reached.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Version"
+            }
+          ]
+        },
+        "sections": {
+          "description": "The sections, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Section"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "sections"
+      ]
+    },
+    "Section": {
+      "description": "A heading with the paragraphs under it.",
+      "type": "object",
+      "properties": {
+        "heading": {
+          "description": "The heading.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        },
+        "level": {
+          "description": "Its level, from 1.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "last": {
+          "description": "The last paragraph of the section.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParagraphId"
+            }
+          ]
+        },
+        "paragraphs": {
+          "description": "How many paragraphs it has, for people (D3008).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "heading",
+        "level",
+        "last",
+        "paragraphs"
+      ]
+    },
+    "SetPage": {
+      "description": "`set_page`: the page.",
+      "type": "object",
+      "properties": {
+        "setup": {
+          "description": "The new page.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PageSetup"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "setup"
       ]
     },
     "CommandEvent": {
@@ -2582,6 +3368,55 @@
         "language"
       ]
     },
+    "ProposalsEvent": {
+      "description": "Proposals that are new or changed: replace what is held under their ids.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The proposals.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Proposal"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ]
+    },
+    "PageEvent": {
+      "description": "The page changed.",
+      "type": "object",
+      "properties": {
+        "setup": {
+          "description": "The new page.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PageSetup"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "setup"
+      ]
+    },
+    "LanguageEvent": {
+      "description": "The document's language changed.",
+      "type": "object",
+      "properties": {
+        "language": {
+          "description": "The new language.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "language"
+      ]
+    },
     "Hello": {
       "description": "The client's first frame; credentials change with the cryptography (M9).",
       "type": "object",
@@ -3216,6 +4051,289 @@
           ],
           "additionalProperties": false
         },
+        "paragraphs": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/Empty"
+            },
+            "result": {
+              "$ref": "#/definitions/Paragraphs"
+            },
+            "effect": {
+              "const": "view"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "proposals": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/Empty"
+            },
+            "result": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Proposal"
+              }
+            },
+            "effect": {
+              "const": "view"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "replace_text": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/ReplaceText"
+            },
+            "result": {
+              "$ref": "#/definitions/Written"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "replace_words": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/ReplaceWords"
+            },
+            "result": {
+              "$ref": "#/definitions/Written"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "add_paragraph_after": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/OneParagraph"
+            },
+            "result": {
+              "$ref": "#/definitions/ParagraphAdded"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "add_paragraphs": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/AddParagraphs"
+            },
+            "result": {
+              "$ref": "#/definitions/ParagraphsAdded"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "move_section": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/MoveSection"
+            },
+            "result": {
+              "$ref": "#/definitions/Done"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "set_style": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/SetStyle"
+            },
+            "result": {
+              "$ref": "#/definitions/Done"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "set_paragraph_language": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/SetParagraphLanguage"
+            },
+            "result": {
+              "$ref": "#/definitions/Done"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "set_words_language": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/SetWordsLanguage"
+            },
+            "result": {
+              "$ref": "#/definitions/Done"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "propose": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/Propose"
+            },
+            "result": {
+              "$ref": "#/definitions/Proposed"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "propose_words": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/ProposeWords"
+            },
+            "result": {
+              "$ref": "#/definitions/Proposed"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "accept_proposal": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/OneProposal"
+            },
+            "result": {
+              "$ref": "#/definitions/Done"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "reject_proposal": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/OneProposal"
+            },
+            "result": {
+              "$ref": "#/definitions/Done"
+            },
+            "effect": {
+              "const": "command"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
         "look": {
           "type": "object",
           "properties": {
@@ -3227,6 +4345,126 @@
             },
             "effect": {
               "const": "view"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "hold": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/Look"
+            },
+            "result": {
+              "$ref": "#/definitions/Empty"
+            },
+            "effect": {
+              "const": "shared"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "read_paragraphs": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/ReadParagraphs"
+            },
+            "result": {
+              "$ref": "#/definitions/ParagraphsRead"
+            },
+            "effect": {
+              "const": "read"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "outline": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/Empty"
+            },
+            "result": {
+              "$ref": "#/definitions/Outline"
+            },
+            "effect": {
+              "const": "read"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "sections": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/Empty"
+            },
+            "result": {
+              "$ref": "#/definitions/Sections"
+            },
+            "effect": {
+              "const": "read"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/Empty"
+            },
+            "result": {
+              "$ref": "#/definitions/PageSetup"
+            },
+            "effect": {
+              "const": "view"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "set_page": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/SetPage"
+            },
+            "result": {
+              "$ref": "#/definitions/Done"
+            },
+            "effect": {
+              "const": "print"
             }
           },
           "required": [
@@ -3257,7 +4495,27 @@
         "lock",
         "unlock",
         "roster",
-        "look"
+        "paragraphs",
+        "proposals",
+        "replace_text",
+        "replace_words",
+        "add_paragraph_after",
+        "add_paragraphs",
+        "move_section",
+        "set_style",
+        "set_paragraph_language",
+        "set_words_language",
+        "propose",
+        "propose_words",
+        "accept_proposal",
+        "reject_proposal",
+        "look",
+        "hold",
+        "read_paragraphs",
+        "outline",
+        "sections",
+        "page",
+        "set_page"
       ],
       "additionalProperties": false
     },
@@ -3304,6 +4562,15 @@
         },
         "text": {
           "$ref": "#/definitions/TextEvent"
+        },
+        "proposals": {
+          "$ref": "#/definitions/ProposalsEvent"
+        },
+        "page": {
+          "$ref": "#/definitions/PageEvent"
+        },
+        "language": {
+          "$ref": "#/definitions/LanguageEvent"
         }
       },
       "required": [
@@ -3319,7 +4586,10 @@
         "released",
         "offline_branch",
         "ephemeral",
-        "text"
+        "text",
+        "proposals",
+        "page",
+        "language"
       ],
       "additionalProperties": false
     }

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::nullable::Nullable;
 
+use crate::composes::{PageSetup, Proposal};
 use crate::ids::StyleId;
 use crate::text::{CharId, ParagraphId, Span, TextRun};
 
@@ -72,6 +73,30 @@ pub struct LanguageMark {
     /// Their language; none: the paragraph's.
     #[schemars(with = "Nullable<String>")]
     pub language: Option<String>,
+}
+
+/// Proposals that are new or changed: replace what is held under their ids.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProposalsEvent {
+    /// The proposals.
+    pub items: Vec<Proposal>,
+}
+
+/// The page changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PageEvent {
+    /// The new page.
+    pub setup: PageSetup,
+}
+
+/// The document's language changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LanguageEvent {
+    /// The new language.
+    pub language: String,
 }
 
 #[cfg(test)]
