@@ -158,6 +158,10 @@ _avoid_: cursor, awareness
 A part of a document a user holds for a while, so that nobody else changes it there; every device keeps to it. While she holds it, the others see a preview of what she types, and the history keeps only the result when she lets go. It ends when she lets go or has done nothing there for a while; if her device is gone for good, an owner ends it. A lock is not part of the history.
 _avoid_: hold, reservation
 
+**Preview**
+What the others see of a part a user holds while her lock lasts: the words as she types them. It is not part of the history; when she lets go, the history keeps only the result.
+_avoid_: live copy, draft
+
 **Pending step**
 A step that changed a part someone held, made before its author knew of the lock. Nobody else sees it until the lock ends; it then counts as made after the lock, and both users are told it was pending.
 _avoid_: waiting step, held step, queued step, blocked step
