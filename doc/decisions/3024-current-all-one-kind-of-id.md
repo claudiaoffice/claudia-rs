@@ -1,0 +1,16 @@
+---
+id: D3024
+title: "One kind of id: a device id and a counter"
+status: current
+applies-to: all
+date: 2026-12-15
+round: "E18.1 Kernel design: grilling of #1008"
+supersedes: []
+superseded-by: []
+---
+
+# D3024 · One kind of id: a device id and a counter
+
+Every id in a document is a `Dot`, a device id plus a counter: the id of the operation that made the thing. That holds for characters, paragraph markers, objects, rows and columns, styles, lists, schemes, branches, checkpoints and chat messages. The device id is a random 64-bit number, made per device **and** document. The randomness is passed into the kernel, which makes none of its own. No slugs, no `max+1`, no random ids checked against those in use; names and "B7" are only how things are shown (D3007).
+
+**Notes.** The Python core made ids in at least eight ways, all assuming one numbering authority, and CODE-56 was an id given out twice. A device id per document keeps a device from being followed from one document to the next. P2P design, decision 5. Grilling of #1008, Q5.
