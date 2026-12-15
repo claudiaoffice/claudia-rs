@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import itertools
 import secrets
 from collections.abc import Iterator
 from dataclasses import replace
@@ -52,11 +53,16 @@ def _target(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactor
 
 
 @pytest.fixture
-def server(_target: Server, request: pytest.FixtureRequest, _run: str) -> Server:
+def server(_target: Server, _addresses: Iterator[str]) -> Server:
     """The server under test, as this test's client sees it: from an address of the test's own, so that the waits
     the server imposes on an address after failed logins (D1266 of the source) hold up no other test."""
-    digest = hashlib.sha256(f"{_run} {request.node.nodeid}".encode()).digest()
-    return replace(_target, address=str(ipaddress.IPv4Address(bytes([10, *digest[:3]]))))
+    return replace(_target, address=next(_addresses))
+
+
+@pytest.fixture(scope="session")
+def _addresses() -> Iterator[str]:
+    """One client address per test, never the same twice in a run: 10.0.0.1, 10.0.0.2, …"""
+    return (str(ipaddress.IPv4Address((10 << 24) + number)) for number in itertools.count(1))
 
 
 @pytest.fixture(scope="session")

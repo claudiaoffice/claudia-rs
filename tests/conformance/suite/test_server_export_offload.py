@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from peer import Peer
+from peer import WAIT_SECONDS, Peer
 from uploads import imported, uploaded, zipped
 from windows import made
 
@@ -33,18 +33,27 @@ def _pings_while_exported(ann: Peer, other: Peer, fmt: str) -> tuple[dict[str, A
     ann.socket.send(json.dumps({"id": 2000, "method": "export_office", "params": {"format": fmt}}))
     done = threading.Event()
     answer: dict[str, Any] = {}
+    failed: list[BaseException] = []
 
     def wait() -> None:
-        answer.update(ann.wait_for(2000))
-        done.set()
+        try:
+            answer.update(ann.wait_for(2000))
+        except BaseException as error:  # handed to the main thread, which re-raises it
+            failed.append(error)
+        finally:
+            done.set()
 
     threading.Thread(target=wait, daemon=True).start()
     times = []
+    deadline = time.monotonic() + WAIT_SECONDS
     while not done.is_set():
+        assert time.monotonic() < deadline, f"no answer to the export within {WAIT_SECONDS:.0f}s"
         start = time.perf_counter()
         assert other.request("ping")["ok"]
         times.append(time.perf_counter() - start)
         time.sleep(0.01)  # pacing the pings, not synchronising: the loop ends on the answer
+    if failed:
+        raise failed[0]
     return answer, times
 
 

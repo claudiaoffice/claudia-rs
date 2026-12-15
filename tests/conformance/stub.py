@@ -15,6 +15,7 @@ from types import TracebackType
 from typing import Any
 
 from websockets.datastructures import Headers
+from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 from websockets.sync.server import Server, ServerConnection, serve
 
@@ -91,8 +92,7 @@ class Stub:
             number = next(self._ids)
             person = {"id": number, "user": params["user"], "color": COLORS[number % len(COLORS)]}
             others = self._documents.setdefault(key, [])
-            for other, _ in others:
-                other.send(json.dumps({"event": "joined", "data": person}))
+            _tell(others, {"event": "joined", "data": person})
             people = [p for _, p in others] + [person]
             others.append((connection, person))
         connection.send(json.dumps({"id": hello["id"], "ok": True, "result": _welcome(key, params, person, people)}))
@@ -102,8 +102,7 @@ class Stub:
         with self._lock:
             others = self._documents[key]
             others.remove((connection, person))
-            for other, _ in others:
-                other.send(json.dumps({"event": "left", "data": {"id": person["id"], "user": person["user"]}}))
+            _tell(others, {"event": "left", "data": {"id": person["id"], "user": person["user"]}})
 
 
 def _welcome(
@@ -128,6 +127,15 @@ def _welcome(
         "limits": {"max_text": 32767},
         "created": bool(params.get("create")),
     }
+
+
+def _tell(others: list[tuple[ServerConnection, dict[str, Any]]], event: dict[str, Any]) -> None:
+    """Sends ``event`` to every window of a document that is still open; one that closed is told nothing."""
+    for other, _ in others:
+        try:
+            other.send(json.dumps(event))
+        except ConnectionClosed:
+            pass
 
 
 def _answer(connection: ServerConnection, frame: dict[str, Any]) -> None:
