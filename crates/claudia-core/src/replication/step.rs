@@ -32,6 +32,9 @@ pub struct Step<P> {
     /// The heads its author had seen when making it: the last dot of each step no other step it had seen follows
     /// (D3029). Its causal past.
     pub parents: Vec<Dot>,
+    /// The branch it was made on (D3036): `None` for main; the id of the branch's first step otherwise, which is the
+    /// step's own id when it starts a branch, its parents then being where the branch starts.
+    pub branch: Option<Dot>,
     /// Its Lamport timestamp, one for the whole step: greater than that of every step its author had seen (D3029,
     /// D3043).
     pub lamport: u64,

@@ -9,6 +9,7 @@
 
 mod content;
 mod dot;
+mod footprint;
 mod history;
 mod key;
 mod position_key;
@@ -22,6 +23,7 @@ mod version_vector;
 
 pub use content::Content;
 pub use dot::{DeviceId, Dot};
+pub use footprint::Footprint;
 pub use history::{AllowAll, History, ReplayError, Rights};
 pub use key::{Key, Value};
 pub use position_key::PositionKey;

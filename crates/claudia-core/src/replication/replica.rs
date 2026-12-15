@@ -70,7 +70,8 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, S::Error> {
-        let step = self.history.next_step(author, time, primitives);
+        let parents = self.history.heads().iter().copied().collect();
+        let step = self.history.next_step(author, time, primitives, parents, |_| None);
         self.store.append(SealedStep::seal(&step))?;
         let delivered = self.history.steps().len();
         self.history.deliver_checked(step, rights);
@@ -131,7 +132,7 @@ impl<S: Store> Replica<S> {
     fn apply_from(&mut self, first: usize) {
         for step in &self.history.steps()[first..] {
             if !self.history.is_refused(step.id) {
-                self.content.apply(step);
+                self.content.apply(step, true);
             }
         }
     }

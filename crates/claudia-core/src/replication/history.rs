@@ -91,25 +91,37 @@ impl<P: Payload> History<P> {
         Ok(history)
     }
 
-    /// Makes a step on this device, after everything this replica has, and delivers it checked by `rights`, as every
-    /// other replica will (D3042). Its command was checked before (D3023); the step is returned so that it can be sent
-    /// to the others.
+    /// Makes a step on this device, after everything this replica has, on main, and delivers it checked by `rights`,
+    /// as every other replica will (D3042). Its command was checked before (D3023); the step is returned so that it
+    /// can be sent to the others. A replica with branches makes its steps with [`Replica::make`](super::Replica::make)
+    /// instead, after what the branch has seen.
     pub fn make(&mut self, author: AuthorId, time: u64, payload: P, rights: &impl Rights<P>) -> &Step<P> {
-        let step = self.next_step(author, time, payload);
+        let parents = self.heads.iter().copied().collect();
+        let step = self.next_step(author, time, payload, parents, |_| None);
         self.deliver_checked(step, rights);
         &self.delivered[self.delivered.len() - 1]
     }
 
-    /// The step this device makes next of `payload`, after everything this replica has; not delivered yet.
-    pub(crate) fn next_step(&self, author: AuthorId, time: u64, payload: P) -> Step<P> {
+    /// The step this device makes next of `payload` after `parents`, on the branch `branch` gives for the step's id;
+    /// not delivered yet.
+    pub(crate) fn next_step(
+        &self,
+        author: AuthorId,
+        time: u64,
+        payload: P,
+        parents: Vec<Dot>,
+        branch: impl FnOnce(Dot) -> Option<Dot>,
+    ) -> Step<P> {
+        let id = Dot {
+            device: self.device,
+            counter: self.version_vector.last(self.device) + 1,
+        };
         Step {
-            id: Dot {
-                device: self.device,
-                counter: self.version_vector.last(self.device) + 1,
-            },
+            id,
             author,
             time,
-            parents: self.heads.iter().copied().collect(),
+            parents,
+            branch: branch(id),
             // A peer's timestamp is taken unchecked (D3043): at the greatest value, the new step ties with it.
             lamport: self.lamport.saturating_add(1),
             payload,

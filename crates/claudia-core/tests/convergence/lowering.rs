@@ -115,7 +115,7 @@ pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Pri
                 after,
                 text: text.clone(),
             };
-            deleting(key, deleted).into_iter().chain([insert]).collect()
+            deleting(key, deleted, false).into_iter().chain([insert]).collect()
         }
         Edit::InsertIds {
             columns,
@@ -139,7 +139,7 @@ pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Pri
             let key = ids_key(*columns);
             let empty = Sequence::default();
             let (_, deleted) = place_in(content.id_list(&key).unwrap_or(&empty), *position, *length);
-            deleting(key, deleted).into_iter().collect()
+            deleting(key, deleted, true).into_iter().collect()
         }
         Edit::Set {
             thing: of,
@@ -168,8 +168,8 @@ fn place_in<T: Clone + PartialEq>(sequence: &Sequence<T>, position: usize, lengt
     (after, deleted)
 }
 
-/// The delete of `dots` from `key`, as ranges of consecutive dots of one device; none when there are no dots.
-fn deleting(key: Key, mut dots: Vec<Dot>) -> Option<Primitive> {
+/// The delete of `dots` from `key`, the ids of an id list if `ids`, as ranges of consecutive dots of one device; none when there are no dots.
+fn deleting(key: Key, mut dots: Vec<Dot>, ids: bool) -> Option<Primitive> {
     dots.sort();
     let mut ranges: Vec<DotRange> = Vec::new();
     for dot in dots {
@@ -182,7 +182,11 @@ fn deleting(key: Key, mut dots: Vec<Dot>) -> Option<Primitive> {
             }),
         }
     }
-    (!ranges.is_empty()).then_some(Primitive::Delete { sequence: key, ranges })
+    (!ranges.is_empty()).then_some(if ids {
+        Primitive::DeleteIds { sequence: key, ranges }
+    } else {
+        Primitive::Delete { sequence: key, ranges }
+    })
 }
 
 /// The place key of `thing`, if it is in the list.
