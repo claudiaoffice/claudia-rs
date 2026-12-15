@@ -1,6 +1,6 @@
 # claudia
 
-An open-source, local-first office suite (composes, computes, creates), peer-to-peer application with a Rust core. Every participant keeps a full copy of a document; copies converge without a central server.
+An open-source, local-first office suite (composes, computes, creates), peer-to-peer application with a Rust core. Every participant keeps a full replica of a document; replicas converge without a central server.
 
 - What claudia is for: [doc/product-vision.md](doc/product-vision.md)
 - How we work: [CONTRIBUTING.md](CONTRIBUTING.md)

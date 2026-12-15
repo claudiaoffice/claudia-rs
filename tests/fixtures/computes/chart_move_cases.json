@@ -1,0 +1,28 @@
+{
+ "about": "What a chart reads before and after an inserted or deleted run of rows or columns (D1874), for claudia_computes.charts.moved and moved_in and for web/app/lib/chart-moves.ts. A range is [row0, col0, row1, col1] on sheet s1, an edit [axis, insert, at, count] on s1 unless it says another sheet; 'named' means the chart reads a name whose cells these are.",
+ "cases": [
+  {"name": "rows above", "cells": [0, 0, 3, 3], "edit": ["row", true, 0, 2], "after": [2, 0, 5, 3]},
+  {"name": "a row inside", "cells": [0, 0, 3, 3], "edit": ["row", true, 2, 1], "after": [0, 0, 4, 3]},
+  {"name": "a row right below", "cells": [0, 0, 3, 3], "edit": ["row", true, 4, 1], "after": [0, 0, 3, 3]},
+  {"name": "another sheet", "cells": [0, 0, 3, 3], "edit": ["row", true, 0, 1], "sheet": "s2", "after": [0, 0, 3, 3]},
+  {"name": "its first row is deleted", "cells": [2, 0, 5, 3], "edit": ["row", false, 2, 1], "after": [2, 0, 4, 3]},
+  {"name": "its last rows and more are deleted", "cells": [2, 0, 5, 3], "edit": ["row", false, 4, 9], "after": [2, 0, 3, 3]},
+  {"name": "rows above and its first are deleted", "cells": [2, 0, 5, 3], "edit": ["row", false, 0, 3], "after": [0, 0, 2, 3]},
+  {"name": "all its cells are deleted", "cells": [2, 0, 5, 3], "edit": ["row", false, 2, 4], "after": null},
+  {"name": "gone with its channels", "cells": [2, 1, 5, 3], "channels": {"value": [2]}, "edit": ["col", false, 0, 9], "after": null, "channels_after": {}},
+  {"name": "cut at the end of the sheet", "cells": [0, 0, 1048575, 1], "edit": ["row", true, 0, 3], "after": [3, 0, 1048575, 1]},
+  {"name": "pushed off the sheet", "cells": [1048575, 0, 1048575, 1], "edit": ["row", true, 0, 1], "after": null},
+  {"name": "a column before: the positions stay", "cells": [0, 0, 3, 3], "channels": {"category": [1], "value": [2, 3]}, "edit": ["col", true, 0, 1], "after": [0, 1, 3, 4], "channels_after": {"category": [1], "value": [2, 3]}},
+  {"name": "a column between: positions after it move", "cells": [0, 0, 3, 3], "channels": {"category": [1], "value": [2, 3]}, "edit": ["col", true, 2, 2], "after": [0, 0, 3, 5], "channels_after": {"category": [1], "value": [4, 5]}},
+  {"name": "a chosen column is deleted", "cells": [0, 0, 3, 3], "channels": {"category": [1], "value": [2, 3]}, "edit": ["col", false, 2, 1], "after": [0, 0, 3, 2], "channels_after": {"category": [1], "value": [null, 2]}},
+  {"name": "the first column is deleted", "cells": [0, 1, 3, 3], "channels": {"category": [0], "value": [2]}, "edit": ["col", false, 0, 2], "after": [0, 0, 3, 1], "channels_after": {"category": [null], "value": [1]}},
+  {"name": "rows move no column", "cells": [0, 0, 3, 3], "channels": {"value": [2]}, "edit": ["row", true, 1, 1], "after": [0, 0, 4, 3], "channels_after": {"value": [2]}},
+  {"name": "with series in rows, a row above", "cells": [0, 0, 3, 3], "rows": true, "channels": {"value": [2]}, "edit": ["row", true, 2, 1], "after": [0, 0, 4, 3], "channels_after": {"value": [3]}},
+  {"name": "with series in rows, columns move no row", "cells": [0, 0, 3, 3], "rows": true, "channels": {"value": [2]}, "edit": ["col", true, 0, 1], "after": [0, 1, 3, 4], "channels_after": {"value": [2]}},
+  {"name": "ids and names are not positions", "cells": [0, 0, 3, 3], "channels": {"value": ["#2", "Amount", null]}, "edit": ["col", true, 0, 1], "after": [0, 1, 3, 4], "channels_after": {"value": ["#2", "Amount", null]}},
+  {"name": "a column pushed off the sheet", "cells": [0, 16382, 3, 16383], "channels": {"value": [0, 1]}, "edit": ["col", true, 0, 1], "after": [0, 16383, 3, 16383], "channels_after": {"value": [0, null]}},
+  {"name": "a row of a table, a row above", "cells": [4, 0, 7, 3], "named": true, "rows": true, "channels": {"value": [2]}, "edit": ["row", true, 5, 1], "channels_after": {"value": [3]}},
+  {"name": "a row of a table, all of it moves", "cells": [4, 0, 7, 3], "named": true, "rows": true, "channels": {"value": [2]}, "edit": ["row", true, 0, 1], "channels_after": {"value": [2]}},
+  {"name": "a row of a table is deleted", "cells": [4, 0, 7, 3], "named": true, "rows": true, "channels": {"value": [2, 3]}, "edit": ["row", false, 6, 1], "channels_after": {"value": [null, 2]}}
+ ]
+}

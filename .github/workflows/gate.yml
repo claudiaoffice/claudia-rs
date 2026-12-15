@@ -1,5 +1,6 @@
-# The gate (coding standards §1, D3000) on Linux and Windows: on every push, on every pull request, once a week,
-# and by hand. CI runs exactly what a developer runs: `cargo xtask gate`.
+# The gate (coding standards §1, D3000) on Linux and Windows, the web UI, the layout library and the npm audit: on
+# every push, on every pull request, once a week, and by hand. CI runs exactly what a developer runs: `cargo xtask
+# gate`, and in web/ and layout/ the npm scripts.
 #
 # Actions are pinned to the commit of a release, tools to a version; upgrading either is a patch of its own.
 
@@ -42,6 +43,69 @@ jobs:
           tool: ${{ env.GATE_TOOLS }}
       - name: cargo xtask gate
         run: cargo xtask gate
+
+  # The web UI and the layout library, as the source's CI checked them (claudiaoffice/claudia at 52af93e): lint with no
+  # warnings, the unit tests with their coverage thresholds, `nuxt typecheck` (not a bare `vue-tsc`, which checks
+  # nothing here: tsconfig.json only references the generated projects), and the build. Node 22, as in the source.
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            layout/package-lock.json
+      - run: npm ci # its postinstall installs layout/ as well
+      - run: npx nuxt prepare # vitest needs the generated .nuxt files
+      - run: npm run lint
+      - run: npm run coverage
+      - run: npm run typecheck
+      - run: npm run build
+
+  # The layout library (D902): its types (ES2022 only, no DOM, no Node), its tests, which fetch the starter fonts
+  # pinned by SHA-256 and read every PDF back with pdf.js, and its API documentation.
+  layout:
+    name: layout
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: layout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: layout/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run docs
+
+  # `npm audit` of every npm folder against the exceptions in npm-audit.toml (coding standards §7). It asks the npm
+  # registry, so a new advisory turns it red in the weekly run, though nobody pushed.
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: cargo xtask npm-audit
 
   mutants:
     # Coding standards §2: cargo-mutants on the files a patch changes. A surviving mutant fails the job; it needs a

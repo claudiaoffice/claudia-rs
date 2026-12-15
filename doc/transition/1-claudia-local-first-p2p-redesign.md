@@ -1,32 +1,32 @@
-# claudia without a privileged copy: peer-to-peer design
+# claudia without a privileged replica: peer-to-peer design
 
 Dec 14, 2026 · @M
 
-claudia can work without a central server: every participant keeps a full copy of a document, edits it offline or together in real time, and all copies converge. Text merges character by character, properties merge one at a time, and locks prevent clashes in live sessions. Whatever cannot be merged without someone losing work arrives as a branch, and the people concerned are told. All 117 of claudia’s commands fit this design.
+claudia can work without a central server: every participant keeps a full replica of a document, edits it offline or together in real time, and all replicas converge. Text merges character by character, properties merge one at a time, and locks prevent clashes in live sessions. Whatever cannot be merged without someone losing work arrives as a branch, and the people concerned are told. All 117 of claudia’s commands fit this design.
 
 ## Goals
 
-1. **No privileged copy.** Any copy can serve any other; a document works on one laptop, between a few colleagues or across many servers.
-2. **You keep control of your document.** Nobody’s work changes another person’s copy without them knowing.
+1. **No privileged replica.** Any replica can serve any other; a document works on one laptop, between a few colleagues or across many servers.
+2. **You keep control of your document.** Nobody’s work changes another person’s replica without them knowing.
 3. **Nothing is lost silently.** A merge either keeps everybody’s work or turns into a branch that someone decides about.
 4. **Live work stays smooth.** In a real-time session people see each other’s edits at once and never get branches for ordinary editing.
 5. **Everything has a name.** Commands point at things, never at places that move when others edit.
 
 ## Decisions
 
-### Copies and people
+### Replicas and people
 
 | # | Decision | Why |
 | --- | --- | --- |
-| 1 | Every participant runs a local server with a full copy of the document: its history and all its branches. No copy is privileged. | Offline work, any scale and no single point of failure need every copy to be complete. |
-| 2 | A user is an encryption key with a label and a password. A signature proves who holds the key, not which real person that is. | Without a central server there is no account database; a key is what can be checked on every copy. |
-| 3 | Creating a document makes its unique id, its owner and a recovery key. | Copies of one document recognise each other by the id and can meet and merge; the owner can act for the document (redaction, breaking a lost lock). |
+| 1 | Every participant runs a local server with a full replica of the document: its history and all its branches. No replica is privileged. | Offline work, any scale and no single point of failure need every replica to be complete. |
+| 2 | A user is an encryption key with a label and a password. A signature proves who holds the key, not which real person that is. | Without a central server there is no account database; a key is what can be checked on every replica. |
+| 3 | Creating a document makes its unique id, its owner and a recovery key. | Replicas of one document recognise each other by the id and can meet and merge; the owner can act for the document (redaction, breaking a lost lock). |
 
 ### Steps
 
 | # | Decision | Why |
 | --- | --- | --- |
-| 4 | Every step is made where it is typed: the author’s own program gives it its id and time and signs it. | There is no server to append and number steps; a signature made by the author proves authorship on every copy. |
+| 4 | Every step is made where it is typed: the author’s own program gives it its id and time and signs it. | There is no server to append and number steps; a signature made by the author proves authorship on every replica. |
 | 5 | Every id begins with a short random id of the device that makes it, followed by a counter (as in Articulated). Consecutive steps are stored as runs. | Ids are unique without asking anyone, so no check against ids in use is needed; runs keep typing compact. |
 | 6 | Order comes from each step’s parents and from Lamport timestamps. The UTC time on a step is for people only. | Device clocks drift and cannot order steps; causality can. |
 | 7 | Peers sync while both are online, and anyone who has a step passes it on, not only its author. | A device that was away catches up from whoever is there. |
@@ -48,10 +48,10 @@ claudia can work without a central server: every participant keeps a full copy o
 | 13 | All offline work arrives as a branch. A device with no peer connection writes on a branch of its own; when it meets the others again, the branch is offered for merging. | You keep control of your document and your changes: offline work never lands in it unseen. It also means a long absence cannot win or lose by its timestamps. |
 | 14 | When a removal crosses an edit or a new use (neither saw the other), the work stays and the removal goes to a branch; both people are told. | Keeping work is better than merging down to what both had; a removal is easy to repeat, lost work is not. |
 | 15 | Two things given the same name at once (two sheets called “Costs”): the later gets a suffix and both people are told. | Nothing is lost, so no branch is needed. |
-| 16 | A sort is a setting (“sorted by column C”) that every copy applies. | Rows added meanwhile fall into place, instead of two orders clashing. |
+| 16 | A sort is a setting (“sorted by column C”) that every replica applies. | Rows added meanwhile fall into place, instead of two orders clashing. |
 | 17 | A mark on text (a proposal, a language) runs from character id to character id; whether it grows when someone types at its edge follows Peritext. | Marks survive concurrent typing, with known behaviour at their edges. |
 | 18 | Words in table boxes and speaker notes are edited by character operations, not as one whole value. | Two people can write in the same box at once. |
-| 19 | Derived values (slow formula results, pictures of containers, font pins) are not sent as steps: every copy computes them, or the first to compute shares the result as a cache outside the history. | They follow from the document; sending them would make clashes out of facts. |
+| 19 | Derived values (slow formula results, pictures of containers, font pins) are not sent as steps: every replica computes them, or the first to compute shares the result as a cache outside the history. | They follow from the document; sending them would make clashes out of facts. |
 | 20 | Restoring a checkpoint starts a branch from it; each person switches when they choose, and the line they leave stays. | No one restores for everybody, so no consent among editors is needed. |
 | 21 | Merging a branch back is an edit like any other: it waits for locks held on the parts it touches. | A merge must not overwrite what someone is working on right now. |
 
@@ -61,28 +61,28 @@ claudia can work without a central server: every participant keeps a full copy o
 | --- | --- | --- |
 | 22 | Locks stay and forbid editing. | Preventing a clash is better than resolving one, and it is how people work in claudia. |
 | 23 | These parts can be held: n words on each side of a cursor; a selected object; cells; table rows and columns; a whole block of paragraphs before a move; a whole slide or sheet before its removal; a style while someone changes it (taken when its dialog or CSS editor opens, held like a selected object). Every command that changes a style takes the style’s lock, and giving something a style touches it. | Each covers a kind of work that would otherwise clash: words are what people see, a block lock makes a paragraph move safe, a removal lock keeps work from landing on something about to go, and a style lock keeps two people from editing one style at once. |
-| 24 | Two claims at once: the smaller (Lamport timestamp, device id) wins. | Every copy reaches the same winner without asking anyone. |
-| 25 | Every copy checks locks. The author’s program refuses edits to a part it knows is held. A step that touches a held part without the lock claim in its past is accepted but stays hidden until the release; it then counts as made after the release, and both people are told it waited. Claims and releases are signed and causally ordered, but stay out of the document’s content history. | Live sessions get no branches for near-collisions, and all copies stay in agreement (see “How locks work between peers”). |
+| 24 | Two claims at once: the smaller (Lamport timestamp, device id) wins. | Every replica reaches the same winner without asking anyone. |
+| 25 | Every replica checks locks. The author’s program refuses edits to a part it knows is held. A step that touches a held part without the lock claim in its past is accepted but stays hidden until the release; it then counts as made after the release, and both people are told it waited. Claims and releases are signed and causally ordered, but stay out of the document’s content history. | Live sessions get no branches for near-collisions, and all replicas stay in agreement (see “How locks work between peers”). |
 | 26 | Lock sessions: while a part is held, others see a preview of the holder’s typing, not its history; only text typed in the session can vanish; the release is ordinary id operations; history records the session’s result, not each keystroke. | Fewer and larger steps to send and keep; nobody else’s text is touched. |
 
 ### Redaction
 
 | # | Decision | Why |
 | --- | --- | --- |
-| 27 | A redaction is signed by an owner, and every honest copy removes the content. Each step’s content has its own key, so later readers and relays can be kept from it. | Content cannot be recalled from copies outside one’s control, so this is the strongest guarantee possible, and no weaker in kind than with a central server. |
+| 27 | A redaction is signed by an owner, and every honest replica removes the content. Each step’s content has its own key, so later readers and relays can be kept from it. | Content cannot be recalled from replicas outside one’s control, so this is the strongest guarantee possible, and no weaker in kind than with a central server. |
 
 ## How locks work between peers
 
 Without a server, a lock claim travels to the others like a step, and may arrive after an edit to the same words. Ana holds a few words; Ben’s program has not yet heard of her lock and he types there; his step reaches the others after her lock did.
 
-Refusing such a step on receipt would split the copies: one saw the lock first, another saw Ben’s step first, and they would never agree again. So every copy decides from the step itself, which all copies see alike: was the lock claim in the step’s past (its parents) or not?
+Refusing such a step on receipt would split the replicas: one saw the lock first, another saw Ben’s step first, and they would never agree again. So every replica decides from the step itself, which all replicas see alike: was the lock claim in the step’s past (its parents) or not?
 
 1. Lock claims and releases travel as signed, causally ordered messages, but outside the content history.
-2. A step that touches a held part and did not know the lock is accepted but hidden on every copy until the release. Ben sees his words marked as waiting; Ana sees nothing until she lets go.
-3. On release the waiting step counts as made after the release: every copy orders it by the release’s Lamport timestamp first. Text merges by ids as usual; a property value is simply the later edit. Both people are told the step waited.
+2. A step that touches a held part and did not know the lock is accepted but hidden on every replica until the release. Ben sees his words marked as waiting; Ana sees nothing until she lets go.
+3. On release the waiting step counts as made after the release: every replica orders it by the release’s Lamport timestamp first. Text merges by ids as usual; a property value is simply the later edit. Both people are told the step waited.
 4. A lock whose device disappears is released by its own program after a timeout; if the device never comes back, an owner of the document signs a release.
 
-The price is hiding steps per region until a release, in every copy and every app. In return, branches are an offline matter (decision 13), apart from rare online clashes on something nobody holds, such as two people moving one slide at once.
+The price is hiding steps per region until a release, in every replica and every app. In return, branches are an offline matter (decision 13), apart from rare online clashes on something nobody holds, such as two people moving one slide at once.
 
 ## Commands
 
@@ -237,10 +237,10 @@ Every new thing gets a device-made id (5) and, where it has a place, a position 
 | `core.Setup` | What a new document starts with | the creator’s first steps | none | 3, 4 |
 | `core.WithFontPins` | A step plus the font pins it asked for | step and pins sent together | none | — |
 | `core.Redacted` | A command after redaction | kind and ids stay; the content is gone | none | 27 |
-| `core.Redaction` | The record that steps were redacted | owner-signed; every honest copy removes the content | none | 27 |
+| `core.Redaction` | The record that steps were redacted | owner-signed; every honest replica removes the content | none | 27 |
 | `core.Restore` | Go back to a checkpoint | a branch from the checkpoint | none | 20 |
 | `core.Switch` | Go back to an earlier line | switch to a branch; the line left stays | none | 20 |
-| `computes.ApplyCalculated` | A result for a slow formula | not sent: every copy calculates | none | 19 |
+| `computes.ApplyCalculated` | A result for a slow formula | not sent: every replica calculates | none | 19 |
 | `core.FollowUp` | What follows a step (a container’s picture) | not sent: derived, or shared as an asset | none | 19 |
 | `core.PinFonts` | Pin font families to files | a set of pins made by whoever adds the font | none | 19 |
 
@@ -248,11 +248,11 @@ Every new thing gets a device-made id (5) and, where it has a place, a position 
 
 | Today in claudia | Becomes |
 | --- | --- |
-| D11: a cursor locks ±n words | kept as the text lock; checked by every copy (25) |
+| D11: a cursor locks ±n words | kept as the text lock; checked by every replica (25) |
 | D45: revisions are (branch, seq), numbered by the server | device id plus counter (5) |
-| D47: the server refuses a command on a held region | the author’s program refuses; every copy holds back crossing steps (25) |
+| D47: the server refuses a command on a held region | the author’s program refuses; every replica holds back crossing steps (25) |
 | D48, D51, D52: a restore forks the document and needs everybody’s consent | a restore is a personal branch; no consent needed (20) |
-| D535: a uid is never twice on a server | copies of one document meet and merge (1, 3) |
+| D535: a uid is never twice on a server | replicas of one document meet and merge (1, 3) |
 | D782: deleting a style is refused while it is used | between peers the deletion goes to a branch and the use stays (14) |
 | D2204: the client signs after the server appended a step | the author’s program signs when it makes the step (4) |
 | Locks cover text, cells, tables and objects | add the paragraph block, slide or sheet before removal, and style locks (23) |

@@ -7,6 +7,7 @@ use std::process::Command;
 use crate::coverage;
 use crate::decisions;
 use crate::gate::{COVERAGE_SUMMARY, HINTS_ARGS, HINTS_CONFIG, Outcome, Runner, Step};
+use crate::npm_audit;
 
 /// Runs steps in the checkout at its root.
 #[derive(Debug, Clone)]
@@ -35,6 +36,7 @@ impl Runner for ProcessRunner {
             Step::ReadabilityHints => readability_hints(&self.root),
             Step::CoverageFloors => coverage_floors(&self.root),
             Step::DecisionLog => decision_log(&self.root),
+            Step::NpmAudit => npm_audit(&self.root),
         }
     }
 }
@@ -108,6 +110,36 @@ fn decision_log(root: &Path) -> Outcome {
         Ok(findings) => failed_if_any(&findings),
         Err(error) => Outcome::Failed(format!("cannot read the decision log: {error}")),
     }
+}
+
+/// npm is a script on Windows, which `Command` does not find by its bare name.
+const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
+
+fn npm_audit(root: &Path) -> Outcome {
+    let checked = fs::read_to_string(root.join(npm_audit::ALLOW_FILE))
+        .map_err(|error| format!("cannot read {}: {error}", npm_audit::ALLOW_FILE))
+        .and_then(|text| npm_audit::policy(&text).map_err(|error| error.to_string()))
+        .and_then(|policy| audit_folders(root, &policy));
+    match checked {
+        Ok(problems) => failed_if_any(&problems),
+        Err(reason) => Outcome::Failed(reason),
+    }
+}
+
+fn audit_folders(root: &Path, policy: &npm_audit::Policy) -> Result<Vec<npm_audit::Problem>, String> {
+    let mut problems = Vec::new();
+    for folder in &policy.folders {
+        // npm audit ends with an error whenever it finds something; what it found is in its output either way.
+        let output = Command::new(NPM)
+            .args(["audit", "--json"])
+            .current_dir(root.join(folder))
+            .output()
+            .map_err(|error| format!("cannot start npm in {folder}: {error}"))?;
+        let found = npm_audit::advisories(&String::from_utf8_lossy(&output.stdout))
+            .map_err(|error| format!("{folder}: {error}"))?;
+        problems.extend(npm_audit::problems(folder, &found, policy));
+    }
+    Ok(problems)
 }
 
 fn failed_if_any(problems: &[impl std::fmt::Display]) -> Outcome {
@@ -284,6 +316,38 @@ mod tests {
         };
         assert!(
             reason.starts_with("cannot read target/llvm-cov-summary.json"),
+            "{reason}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn passes_the_npm_audit_of_no_folders_and_fails_without_its_file() {
+        let root = scratch("npm-none");
+        assert!(matches!(
+            ProcessRunner::new(&root).run(&Step::NpmAudit),
+            Outcome::Failed(_)
+        ));
+        fs::write(root.join(npm_audit::ALLOW_FILE), "folders = []\n").unwrap();
+        assert_eq!(ProcessRunner::new(&root).run(&Step::NpmAudit), Outcome::Passed);
+        fs::write(root.join(npm_audit::ALLOW_FILE), "folders = [").unwrap();
+        assert!(matches!(
+            ProcessRunner::new(&root).run(&Step::NpmAudit),
+            Outcome::Failed(_)
+        ));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn fails_the_npm_audit_of_a_folder_it_cannot_audit() {
+        let root = scratch("npm-no-lock");
+        fs::create_dir_all(root.join("web")).unwrap();
+        fs::write(root.join(npm_audit::ALLOW_FILE), "folders = [\"web\"]\n").unwrap();
+        let Outcome::Failed(reason) = ProcessRunner::new(&root).run(&Step::NpmAudit) else {
+            panic!("a folder without a lock file cannot be audited");
+        };
+        assert!(
+            reason.starts_with("web: ") || reason.starts_with("cannot start npm"),
             "{reason}"
         );
         let _ = fs::remove_dir_all(root);

@@ -1,0 +1,17 @@
+# The npm side of the dependency audit (coding standards §7), run by `cargo xtask npm-audit`: every folder below is
+# audited with `npm audit`, and any advisory not allowed here fails. An exception names the advisory, the folder, why
+# it is allowed and when it goes; one that npm no longer reports fails too, so that it is removed.
+
+folders = ["web", "layout", "design/generator"]
+
+[[allow]]
+advisory = "GHSA-g3hv-75wg-m249"
+folder = "layout"
+reason = "minimatch 10 through typedoc, which only builds layout/'s API docs from our own sources: no input from anyone else reaches it, and it is not shipped. typedoc 0.28.20, the latest, requires minimatch ^10; forcing 11 breaks it."
+until = "typedoc depends on minimatch 11.0.8 or later"
+
+[[allow]]
+advisory = "GHSA-c859-jr93-m5j4"
+folder = "layout"
+reason = "As GHSA-g3hv-75wg-m249: minimatch 10 through typedoc, for layout/'s API docs only."
+until = "typedoc depends on minimatch 11.0.8 or later"

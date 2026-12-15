@@ -1,0 +1,158 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body,
+#__nuxt {
+  height: 100%;
+  margin: 0;
+}
+body {
+  font: 400 14px/1.45 var(--font-ui);
+  color: var(--text);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--iris);
+  outline-offset: 1px;
+}
+
+/* buttons: sentence case, primary filled, others outlined */
+.btn {
+  /* a button's own outline is a control boundary, not a divider — `--line` is 14% ink, documented in tokens.css as
+   * "decorative only, not a contrast pair"; `--line-field` is the 48% ink token actually rated for this (the owner's
+   * 2026-11-06 report that dialog and input boundaries were hard to see, most visibly but not only in dark mode). */
+  border: 1px solid var(--line-field);
+  background: transparent;
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-weight: 500;
+}
+.btn:hover:not(:disabled) {
+  background: var(--faint);
+}
+.btn.primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--iris);
+  border-color: var(--iris);
+}
+/* Reserved for the server settings pages' one or two expensive-to-get-wrong actions (canvas note s4) — never for an
+ * ordinary document-level destructive action, which keeps its own `--rose` styling (DeleteFromListDialog.vue). */
+.btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--paper);
+}
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger-dark);
+  border-color: var(--danger-dark);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.field input,
+.field select {
+  font-size: 14px;
+  color: var(--text);
+  /* Same fix, same reason as `.btn` above — this is the actual input/select used by `ShareDialog.vue`'s Name,
+   * Password and role fields; `--line` undershoots the 3:1 UI-component floor regardless of theme, dark mode just
+   * made it impossible to miss (the owner's 2026-11-06 report). */
+  border: 1px solid var(--line-field);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* Text only a screen reader gets (live regions that say what the eye sees): present and announced, never drawn. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A status region that says nothing yet (UX-90): it stays on the page, so a screen reader hears what comes into it, but
+   takes no room, not even a gap in a flex or grid layout. Not display: none, which would take it off the page. */
+[role="status"]:empty {
+  position: absolute;
+}
+
+/* The thing a reference in the chat just took the view to (E5.20): an outline and a tint, so it is not only a colour. */
+.pointed {
+  outline: 3px solid var(--apricot);
+  outline-offset: 3px;
+  background-color: color-mix(in srgb, var(--apricot) 18%, transparent);
+}
+
+/* While the chat box has the caret, a click on a thing writes a reference to it (E5.20): the things say so under the pointer,
+ * with a dashed outline and another cursor, so it is not only a colour. */
+.picking [data-thing]:hover {
+  outline: 2px dashed var(--iris);
+  outline-offset: 2px;
+  cursor: copy;
+}
+
+/* A replay marks where the step on show changed the document (solid) and, if asked, where it changed after that
+ * (dashed with a hatch), so the two differ in more than colour (D553). Boxes are laid over cells; the classes go on
+ * objects and paragraphs themselves. */
+.replay-now {
+  outline: 3px solid var(--tint-now);
+  outline-offset: -1px;
+}
+.replay-since {
+  outline: 3px dashed var(--tint-since);
+  outline-offset: -1px;
+}
+.replay-box {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.replay-box.now {
+  border: 3px solid var(--tint-now);
+  background: color-mix(in srgb, var(--tint-now) 12%, transparent);
+}
+.replay-box.since {
+  border: 3px dashed var(--tint-since);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--tint-since) 16%, transparent) 0 4px, transparent 4px 8px);
+}

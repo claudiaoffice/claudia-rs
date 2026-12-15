@@ -1,0 +1,22 @@
+# fixtures
+
+Data that more than one language reads: the TypeScript of `web/` and `layout/` today, the Rust crates as they are
+built (transition plan, "The loop for one step", step 3). A change here is a change of behaviour on every side that
+reads it, so the tests on each side fail until all agree.
+
+Everything here was copied from `claudiaoffice/claudia` at commit 52af93e, where the Python side kept it.
+
+| File                                     | From (at 52af93e)                                                   | Read by                                    |
+| ---------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------ |
+| `fonts/starter.lock.json`                | `packages/claudia-fonts/src/claudia_fonts/starter.lock.json`        | `layout/tests/fonts.ts`, `setup.ts`        |
+| `fonts/hyphenation.lock.json`            | `packages/claudia-server/src/claudia_server/hyphenation.lock.json`  | `layout/tests/fonts.ts`, `setup.ts`        |
+| `fonts/selawik/` (5 fonts, `OFL.txt`)    | `packages/claudia-fonts/src/claudia_fonts/builtin/selawik/`         | `layout/tests/setup.ts` (no URL of its own) |
+| `fonts/stand-in-fonts.json`              | `test-documents/stand-in-fonts.json`                                | `layout/tests/stand-ins.test.ts`           |
+| `kernel/turning.json`                    | `SINE_MILLIONTHS` of `claudia_core/turning.py`, cases of `tests/test_turning.py` | `layout/tests/turning.test.ts`  |
+| `computes/number_format_cases.json`      | `packages/claudia-computes/tests/number_format_cases.json`          | `web/tests/number-format.test.ts`          |
+| `computes/chart_move_cases.json`         | `packages/claudia-computes/tests/chart_move_cases.json`             | `web/tests/chart-moves.test.ts`            |
+| `menus/menu-collapse.json`               | `clients/contract/fixtures/menu-collapse.json`                      | `web/tests/assemble.test.ts`               |
+| `help/<app>/searching-and-replacing.md`  | `packages/claudia-<app>/src/claudia_<app>/help/`                    | `web/tests/search-panel-wording.test.ts`   |
+
+The help texts are here only until help itself moves to the Rust crates (M8). The Selawik fonts are under the SIL Open
+Font License 1.1 (`fonts/selawik/OFL.txt`).
