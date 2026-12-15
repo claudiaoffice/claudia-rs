@@ -11,6 +11,11 @@ impl DeviceId {
     pub const fn from_random(random: u64) -> Self {
         Self(random)
     }
+
+    /// The device id as 8 bytes, the most significant first, so that they sort as the number does.
+    pub(crate) const fn to_bytes(self) -> [u8; 8] {
+        self.0.to_be_bytes()
+    }
 }
 
 /// The one kind of id in a document (D3024): the device that made a thing and a counter on that device. Characters,

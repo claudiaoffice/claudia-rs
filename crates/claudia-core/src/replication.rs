@@ -8,6 +8,7 @@
 
 mod dot;
 mod history;
+mod position_key;
 mod primitive;
 mod replica;
 mod sequence;
@@ -16,6 +17,7 @@ mod version_vector;
 
 pub use dot::{DeviceId, Dot};
 pub use history::{AllowAll, History, ReplayError, Rights};
+pub use position_key::PositionKey;
 pub use primitive::{DotRange, Primitive, Primitives};
 pub use replica::Replica;
 pub use sequence::{PARAGRAPH_MARKER, Sequence};

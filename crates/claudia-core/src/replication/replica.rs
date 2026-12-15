@@ -8,7 +8,7 @@ use super::{AuthorId, DeviceId, Dot, History, Primitive, Primitives, Rights, Seq
 #[derive(Debug, Clone)]
 pub struct Replica {
     history: History<Primitives>,
-    text: Sequence,
+    text: Sequence<char>,
 }
 
 impl Replica {
@@ -53,7 +53,7 @@ impl Replica {
 
     /// The text the applied steps make.
     #[must_use]
-    pub fn text(&self) -> &Sequence {
+    pub fn text(&self) -> &Sequence<char> {
         &self.text
     }
 
@@ -68,7 +68,7 @@ impl Replica {
 }
 
 /// Applies the primitives of `step` to `text`, in order. The inserts take the step's dots one after the other.
-fn apply(text: &mut Sequence, step: &Step<Primitives>) {
+fn apply(text: &mut Sequence<char>, step: &Step<Primitives>) {
     let mut next = step.id.counter;
     for primitive in &step.payload.0 {
         match primitive {
