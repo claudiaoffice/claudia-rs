@@ -30,3 +30,6 @@ web/public/wasm/
 # Python of tests/e2e (until it is black-box, E18.0)
 .venv/
 __pycache__/
+
+# The Python source at 52af93e, checked out beside the target for the PyO3 loop and the conformance suite
+/source
