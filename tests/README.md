@@ -6,6 +6,7 @@ Tests that span crates and the UI; each crate keeps its own unit and integration
 | -------------- | ------------------------------------------------------------- |
 | `e2e/`         | The end-to-end specs and their harness (Python, Playwright)   |
 | `fixtures/`    | Data that more than one language reads (its README says what) |
+| `pyo3-loop/`   | The PyO3 loop: the Python core's tests run against Rust shims |
 | `conformance/` | The protocol's conformance suite, run against a server by URL |
 | `golden/`      | The golden files of import and export                         |
 

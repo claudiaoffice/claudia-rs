@@ -1,0 +1,13 @@
+# Built with `maturin develop` into the environment the Python core's tests run in (the PyO3 loop, D3016).
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "claudia-py"
+version = "0.0.0"
+description = "PyO3 shims of the transition, for the PyO3 loop"
+requires-python = ">=3.14"
+
+[tool.maturin]
+module-name = "claudia_py"

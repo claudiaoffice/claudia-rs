@@ -14,6 +14,7 @@ publish = false
 
 # The workspace's own crates, with a version so that cargo-deny does not count them as wildcards.
 [workspace.dependencies]
+claudia-core = { path = "crates/claudia-core", version = "0.0.0" }
 claudia-protocol = { path = "crates/claudia-protocol", version = "0.0.0" }
 
 [workspace.lints.rust]
