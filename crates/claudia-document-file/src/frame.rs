@@ -1,6 +1,7 @@
 //! The frame every file of the store has: what it is, its format version, and how long its body is, so that a file
 //! cut short is seen and a file of a newer format refused (coding standards §4, §13).
 
+use std::cmp::Ordering;
 use std::path::Path;
 
 use crate::Error;
@@ -26,13 +27,9 @@ impl Kind {
     }
 }
 
-/// Magic, format version, body length.
-const HEADER: usize = 4 + 2 + 8;
-
 /// `body` framed as a file of `kind`.
 pub(crate) fn frame(kind: Kind, body: &[u8]) -> Vec<u8> {
-    let mut file = Vec::with_capacity(HEADER + body.len());
-    file.extend_from_slice(&kind.magic());
+    let mut file = kind.magic().to_vec();
     file.extend_from_slice(&FILE_FORMAT.to_le_bytes());
     file.extend_from_slice(&(body.len() as u64).to_le_bytes());
     file.extend_from_slice(body);
@@ -50,15 +47,16 @@ pub(crate) fn unframe<'file>(kind: Kind, file: &'file [u8], path: &Path) -> Resu
         });
     }
     let (version, rest) = rest.split_first_chunk::<2>().ok_or_else(torn)?;
-    match u16::from_le_bytes(*version) {
-        FILE_FORMAT => {}
-        found if found > FILE_FORMAT => {
+    let version = u16::from_le_bytes(*version);
+    match version.cmp(&FILE_FORMAT) {
+        Ordering::Equal => {}
+        Ordering::Greater => {
             return Err(Error::NewerFormat {
                 path: path.to_owned(),
-                found,
+                found: version,
             });
         }
-        _ => {
+        Ordering::Less => {
             return Err(Error::Corrupt {
                 path: path.to_owned(),
                 reason: "it names no format",

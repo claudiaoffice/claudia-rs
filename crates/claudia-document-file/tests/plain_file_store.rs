@@ -219,6 +219,34 @@ fn corrupt_reason(folder: &Folder) -> &'static str {
     }
 }
 
+/// The files of format 1 do not change without a new format number.
+#[test]
+fn the_bytes_of_file_format_1_do_not_change() {
+    let folder = Folder::new("golden");
+    let mut store = PlainFileStore::open(&folder.0).unwrap();
+    store.append(sealed(ANA, 1)).unwrap();
+    let address = BlobAddress([0x01; 32]);
+    store.put_blob(address, b"pic").unwrap();
+    let step: &[u8] = &[
+        b'c', b'd', b's', b't', 1, 0, 19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xa1, 0x1a, 0, 0, 0, 0, 0, 0, 0, 1, 1,
+        2, 1,
+    ];
+    assert_eq!(std::fs::read(folder.step_file(1)).unwrap(), step);
+    let blob: &[u8] = &[b'c', b'd', b'b', b'l', 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, b'p', b'i', b'c'];
+    assert_eq!(std::fs::read(blob_file(&folder.0, &address)).unwrap(), blob);
+}
+
+#[test]
+fn a_blob_file_among_the_steps_is_refused() {
+    let folder = Folder::new("blob-as-step");
+    two_steps(&folder);
+    let mut store = PlainFileStore::open(&folder.0).unwrap();
+    let address = BlobAddress([0x02; 32]);
+    store.put_blob(address, b"pic").unwrap();
+    std::fs::copy(blob_file(&folder.0, &address), folder.step_file(2)).unwrap();
+    assert_eq!(corrupt_reason(&folder), "it is not a file of this store");
+}
+
 /// A name, a change to a step file, and the reason the store gives.
 type Case = (&'static str, fn(&mut Vec<u8>), &'static str);
 
