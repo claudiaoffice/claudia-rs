@@ -30,10 +30,12 @@ checked against it.
   writers.
 - **The comparison** is the crate `claudia-golden`, in Rust, so that the tests of M10's format crates use it
   directly: two files are the same when they have the same parts and each part is the same. An XML part (a name
-  ending in `.xml` or `.rels`) is compared as a tree: names by namespace and not by prefix, attributes without order,
-  references and CDATA as the text they stand for, and whitespace between elements ignored unless `xml:space`
-  preserves it. Any other part is compared by its bytes. The first difference of each part is reported, with its
-  place as a path.
+  ending in `.xml`, `.rels`, `.vml`, `.rdf` or `.svg`) is compared as a tree: names by namespace and not by prefix,
+  attributes without order, references and CDATA as the text they stand for, and the line breaks and indentation
+  between elements ignored unless `xml:space` preserves them (a space between two elements on one line counts: it
+  can be the space between two spans of a paragraph). Nothing but whitespace, comments and instructions may stand
+  outside the root element. Any other part is compared by its bytes. The first difference of each part is reported,
+  with its place as a path.
 - **What a person sees** is built on this comparison in M10 (M10 · Import, export, printing): there the format crates
   decide which differences from the Python core's export are accepted, each case's accepted differences listed with
   the decision that accepts them.

@@ -19,7 +19,7 @@ tests/golden/<fmt>/<feature>/{source,export}.<ext> ──▶ claudia_golden::cas
 | the stub exporter that writes the golden file, against every case            | passed                                |
 | an export with one paragraph changed (`docx/lists`, "Milk" to "Oat milk")    | failed, naming the part and the place |
 | every XML part of every export read and compared (a newline added to each)   | passed                                |
-| `claudia-golden`'s tests, and the gate                                       | 31 passed; line coverage 99.6%        |
+| `claudia-golden`'s tests, and the gate                                       | 36 passed; line coverage 99.5%        |
 
 ## How it is built
 
@@ -34,10 +34,12 @@ tests/golden/<fmt>/<feature>/{source,export}.<ext> ──▶ claudia_golden::cas
 - **`claudia-golden`** has four parts: `package` (the parts of a zip, compared by name), `xml` (a part as a tree of
   what counts), `tree` (the first place two trees differ, as a path like XPath's, with the expected file's names and
   1-based positions among siblings of the same name), and `corpus` (the cases under `tests/golden/`). A part is XML
-  when its name ends in `.xml` or `.rels`; two parts with the same bytes are the same without being read.
-- **Whitespace.** Text that is only whitespace is dropped from an element that has elements among its children,
-  unless `xml:space="preserve"` holds there; an element of text alone keeps it (`<w:t> </w:t>`). Other text is kept
-  as written, leading and trailing spaces included.
+  when its name ends in `.xml`, `.rels`, `.vml`, `.rdf` or `.svg`; two parts with the same bytes are the same without being read.
+- **Whitespace.** Text that is only whitespace with a line break in it is dropped from an element that has elements
+  among its children, unless `xml:space="preserve"` holds there: that is indentation. A space between two elements
+  on one line is kept (in ODF it is the space between two spans), and so is the text of an element of text alone
+  (`<w:t> </w:t>`). Other text is kept as written, leading and trailing spaces included. After the root element only
+  whitespace, comments and instructions may stand.
 - **Libraries.** `zip` 9.9.0 (MIT), with `deflate` only, reads the packages; `quick-xml` 0.42.0 (MIT) reads XML with
   its namespaces. Both are the base the plan chose for M10's format crates, so the comparison adds no library M10
   would not bring; the alternative, `roxmltree`, would have been a second XML reader beside `quick-xml`. Both are
@@ -51,7 +53,9 @@ tests/golden/<fmt>/<feature>/{source,export}.<ext> ──▶ claudia_golden::cas
 
 - The Python core's fresh export, with the writers' defaults, is the reference; the server's download passed `info`,
   `rasterise` and chart pictures, which change some parts (metadata, the pictures of containers and charts).
-- An XML part is named `*.xml` or `*.rels`; every office format at hand follows that.
+- An XML part is named `*.xml`, `*.rels`, `*.vml`, `*.rdf` or `*.svg`; every office format at hand follows that.
+- A package with two entries of one name is not refused: the zip reader keeps one of them, and the comparison
+  cannot see the other. Whether a file is valid is the format crates' question in M10, not the comparison's.
 - Prefixed names inside values (`mc:Ignorable="w14 wp14"`, `style:name` references) are compared as written.
 - `compare` trusts its input: it reads our own corpus and our own exporters' output, so it applies none of the limits
   an importer must (coding standards §7).

@@ -6,8 +6,8 @@
 //! exporter of the Rust core passes a case when [`compare`] finds no difference between that export and its own.
 //!
 //! Two files are compared as packages: the same parts, each XML part the same tree after normalising (namespace
-//! prefixes, the order of attributes and the whitespace between elements do not count), every other part the same
-//! bytes. The first difference of each part is reported, with the place it is at.
+//! prefixes, the order of attributes, and the line breaks and indentation between elements do not count), every other
+//! part the same bytes. The first difference of each part is reported, with the place it is at.
 
 mod corpus;
 mod difference;

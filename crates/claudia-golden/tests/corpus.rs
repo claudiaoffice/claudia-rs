@@ -152,3 +152,19 @@ fn a_case_without_its_export_is_refused() -> Outcome {
     assert_eq!(refused, Err("the case docx/lone has no export.docx".to_owned()));
     Ok(())
 }
+
+#[test]
+fn a_case_with_two_source_files_is_refused() -> Outcome {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus-with-two-sources");
+    let folder = root.join("docx").join("twice");
+    fs::create_dir_all(&folder)?;
+    for name in ["source.docx", "export.docx", "source.odt", "export.odt"] {
+        fs::write(folder.join(name), b"")?;
+    }
+    let refused = cases(&root).map_err(|e| e.to_string());
+    assert_eq!(
+        refused,
+        Err("the case docx/twice has more than one source file".to_owned())
+    );
+    Ok(())
+}

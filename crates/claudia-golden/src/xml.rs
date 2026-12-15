@@ -61,15 +61,15 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, String> {
             Event::Empty(start) => Some(opened(&reader, &start, &open)?),
             Event::End(_) => open.pop(),
             Event::Text(text) => {
-                add_text(&mut open, &text.xml10_content());
+                add_text(&mut open, &text.xml10_content())?;
                 None
             }
             Event::CData(cdata) => {
-                add_text(&mut open, &cdata.xml10_content());
+                add_text(&mut open, &cdata.xml10_content())?;
                 None
             }
             Event::GeneralRef(reference) => {
-                add_text(&mut open, &referenced(&reference)?);
+                add_text(&mut open, &referenced(&reference)?)?;
                 None
             }
             Event::Eof => return Err("the part has no root element".into()),
@@ -78,10 +78,23 @@ pub(crate) fn parse(data: &[u8]) -> Result<Element, String> {
         if let Some(element) = closed.map(finished) {
             match open.last_mut() {
                 Some(parent) => parent.element.children.push(Node::Element(element)),
-                None => return Ok(element),
+                None => return nothing_after_the_root(&mut reader, &mut buffer).map(|()| element),
             }
         }
         buffer.clear();
+    }
+}
+
+/// Reads the part to its end after the root element, where only whitespace, comments and instructions may stand.
+fn nothing_after_the_root(reader: &mut NsReader<&[u8]>, buffer: &mut Vec<u8>) -> Result<(), String> {
+    loop {
+        buffer.clear();
+        match reader.read_event_into(buffer).map_err(|e| e.to_string())? {
+            Event::Eof => return Ok(()),
+            Event::Text(text) if is_whitespace(&text.xml10_content()) => {}
+            Event::Comment(_) | Event::PI(_) => {}
+            _ => return Err("there is more than whitespace after the root element".into()),
+        }
     }
 }
 
@@ -152,16 +165,23 @@ fn referenced(reference: &BytesRef<'_>) -> Result<String, String> {
         .ok_or_else(|| format!("an entity XML does not define: &{};", &**reference))
 }
 
-/// Adds `text` to the element being read, joined to the text before it; text outside the root does not count.
-fn add_text(open: &mut [Open], text: &str) {
-    let Some(current) = open.last_mut() else { return };
+/// Adds `text` to the element being read, joined to the text before it; before the root only whitespace may stand.
+fn add_text(open: &mut [Open], text: &str) -> Result<(), String> {
+    let Some(current) = open.last_mut() else {
+        return if is_whitespace(text) {
+            Ok(())
+        } else {
+            Err("there is text before the root element".into())
+        };
+    };
     match current.element.children.last_mut() {
         Some(Node::Text(before)) => before.push_str(text),
         _ => current.element.children.push(Node::Text(text.to_owned())),
     }
+    Ok(())
 }
 
-/// The element, read to its end, without the whitespace that only lays out its children.
+/// The element, read to its end, without the line breaks and indentation that only lay out its children.
 fn finished(open: Open) -> Element {
     let Open {
         mut element,
@@ -171,9 +191,15 @@ fn finished(open: Open) -> Element {
     if lays_out && !preserves_space {
         element
             .children
-            .retain(|node| !matches!(node, Node::Text(text) if is_whitespace(text)));
+            .retain(|node| !matches!(node, Node::Text(text) if lays_out_lines(text)));
     }
     element
+}
+
+/// Whether `text` only breaks lines and indents: whitespace with a line break in it. A space on one line between two
+/// elements is content (a space between two spans of a paragraph), not layout.
+fn lays_out_lines(text: &str) -> bool {
+    is_whitespace(text) && text.contains('\n')
 }
 
 /// Whether `text` is only XML's whitespace.
@@ -254,6 +280,21 @@ mod tests {
     }
 
     #[test]
+    fn a_space_between_elements_on_one_line_counts() {
+        assert_eq!(texts(&root("<p><s>a</s> <s>b</s></p>")), [" "]);
+    }
+
+    #[test]
+    fn nothing_but_whitespace_may_stand_outside_the_root() {
+        assert_eq!(root("\n<doc/>\n").children, Vec::new());
+        assert_eq!(root("<doc/>\n<!-- c --><?pi x?>").children, Vec::new());
+        assert!(parse(b"<doc/><other/>").is_err(), "a second root element");
+        assert!(parse(b"<doc/>junk").is_err(), "text after the root");
+        assert!(parse(b"junk<doc/>").is_err(), "text before the root");
+        assert!(parse(b"<doc/>&amp;").is_err(), "a reference after the root");
+    }
+
+    #[test]
     fn text_beside_elements_counts_with_its_spaces() {
         let p = root("<p>a <span>b</span> c</p>");
         assert_eq!(texts(&p), ["a ", " c"]);
@@ -261,8 +302,8 @@ mod tests {
 
     #[test]
     fn whitespace_counts_where_xml_space_preserves_it_and_in_an_element_of_text_alone() {
-        let doc = root(r#"<doc xml:space="preserve"> <p/> <q xml:space="default"> <r/> </q></doc>"#);
-        assert_eq!(texts(&doc), [" ", " "]);
+        let doc = root("<doc xml:space=\"preserve\">\n<p/>\n<q xml:space=\"default\">\n<r/>\n</q></doc>");
+        assert_eq!(texts(&doc), ["\n", "\n"]);
         let q = elements(&doc)[1];
         assert_eq!(texts(q), Vec::<&str>::new());
         assert_eq!(texts(&root("<t> </t>")), [" "]);

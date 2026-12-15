@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn trees_that_differ_only_in_what_does_not_count_are_the_same() {
-        let expected = r#"<a:doc xmlns:a="urn:x" a:one="1" two="2"> <a:p>x</a:p> </a:doc>"#;
+        let expected = "<a:doc xmlns:a=\"urn:x\" a:one=\"1\" two=\"2\">\n  <a:p>x</a:p>\n</a:doc>";
         assert_eq!(
             difference(
                 expected,

@@ -45,8 +45,9 @@ fn collect(root: &Path, folder: &Path, found: &mut Vec<Case>) -> io::Result<()> 
         let path = entry?.path();
         if path.is_dir() {
             collect(root, &path, found)?;
-        } else if path.file_stem().is_some_and(|stem| stem == SOURCE_STEM) {
-            source = Some(path);
+        } else if path.file_stem().is_some_and(|stem| stem == SOURCE_STEM) && source.replace(path).is_some() {
+            let message = format!("the case {} has more than one source file", name_of(root, folder)?);
+            return Err(io::Error::new(io::ErrorKind::InvalidData, message));
         }
     }
     if let Some(source) = source {
@@ -55,14 +56,19 @@ fn collect(root: &Path, folder: &Path, found: &mut Vec<Case>) -> io::Result<()> 
     Ok(())
 }
 
-/// The case of `folder`, whose file is `source`; its export must be beside it.
-fn case(root: &Path, folder: &Path, source: PathBuf) -> io::Result<Case> {
+/// The name of the case of `folder`: its path from `root`, with slashes on every system.
+fn name_of(root: &Path, folder: &Path) -> io::Result<String> {
     let relative = folder.strip_prefix(root).map_err(io::Error::other)?;
-    let name = relative
+    Ok(relative
         .components()
         .map(|c| c.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
-        .join("/");
+        .join("/"))
+}
+
+/// The case of `folder`, whose file is `source`; its export must be beside it.
+fn case(root: &Path, folder: &Path, source: PathBuf) -> io::Result<Case> {
+    let name = name_of(root, folder)?;
     let format = source
         .extension()
         .map_or_else(String::new, |e| e.to_string_lossy().into_owned());

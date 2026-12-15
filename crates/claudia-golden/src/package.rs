@@ -13,7 +13,7 @@ type Parts = BTreeMap<String, Vec<u8>>;
 
 /// The differences between the package `expected` and the package `found`: one for each part that one of them lacks,
 /// and the first difference of each part both have, in the order of the parts' names. An XML part (a name ending in
-/// `.xml` or `.rels`) is compared as a tree (see the crate's documentation), any other part by its bytes.
+/// `.xml`, `.rels`, `.vml`, `.rdf` or `.svg`) is compared as a tree (see the crate's documentation), any other part by its bytes.
 ///
 /// # Errors
 ///
@@ -80,10 +80,14 @@ fn part(name: &str, expected: Option<&Vec<u8>>, found: Option<&Vec<u8>>) -> Resu
     Ok(mismatch.map(|m| Difference::new(name, m.at, m.expected, m.found)))
 }
 
+/// The ends of the names of XML parts: the parts themselves, relationships, VML drawings, RDF metadata and SVG
+/// pictures.
+const XML_ENDS: [&str; 5] = [".xml", ".rels", ".vml", ".rdf", ".svg"];
+
 /// Whether the part `name` is XML, by the end of its name in any case (`_rels/.rels` has no extension).
 fn is_xml(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    [".xml", ".rels"].iter().any(|end| name.ends_with(end))
+    XML_ENDS.iter().any(|end| name.ends_with(end))
 }
 
 #[cfg(test)]
@@ -204,5 +208,15 @@ mod tests {
             matches!(&refused, Err(Error::NotAPackage { side: "found", reason }) if names_the_part(reason)),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn the_xml_parts_of_drawings_metadata_and_pictures_are_compared_as_xml() {
+        for name in ["xl/drawings/vmlDrawing1.vml", "manifest.rdf", "Pictures/a.svg", "A.XML"] {
+            assert_eq!(
+                differences(&[(name, "<a b='1' c='2'/>")], &[(name, "<a c='2' b='1'></a>")]),
+                Vec::<String>::new()
+            );
+        }
     }
 }

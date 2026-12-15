@@ -29,7 +29,8 @@ for case in claudia_golden::cases(&claudia_golden::corpus_dir())? {
 
 `compare` says where each part first differs, for example
 `word/document.xml at /w:document/w:body[1]/w:p[3]/w:r[1]/w:t[1]/text()[1]: expected text "Milk", found text "Oat milk"`.
-Namespace prefixes, the order of attributes and parts, and the whitespace between elements do not count.
+Namespace prefixes, the order of attributes and parts, and the line breaks and indentation between elements do not
+count.
 
 ## Recording it
 
