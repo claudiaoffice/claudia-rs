@@ -1,0 +1,71 @@
+//! Steps (D3022, D3029): what travels between replicas.
+
+use std::num::NonZeroU32;
+
+use super::{DeviceId, Dot};
+
+/// The user who made a step (glossary: author). An opaque number the host passes in, until users have keys (M9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AuthorId(pub u64);
+
+/// What a step carries besides its place in the history: its command and the command lowered into merge primitives
+/// (D3022). The replication layer never reads a command; of the payload it needs only the number of dots it uses
+/// (D3041).
+pub trait Payload {
+    /// How many dots the step uses: one per character of an inserted run, one for most other changes.
+    fn span(&self) -> NonZeroU32;
+}
+
+/// One command as it happened in a document (glossary: step), made and checked on its author's device (D3023).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step<P> {
+    /// The step's first dot. A step that uses several dots, such as an inserted run, uses this one and the ones after
+    /// it, up to [`Step::last`].
+    pub id: Dot,
+    /// Who made it.
+    pub author: AuthorId,
+    /// When it was made on its author's device, in whole seconds of UTC since 1970: for people only, never for order
+    /// (D3022).
+    pub time: u64,
+    /// The heads its author had seen when making it: the last dot of each step no other step it had seen follows
+    /// (D3029). Its causal past.
+    pub parents: Vec<Dot>,
+    /// Its Lamport timestamp, one for the whole step: greater than that of every step its author had seen (D3029,
+    /// D3043).
+    pub lamport: u64,
+    /// Its command and what the command lowers into.
+    pub payload: P,
+}
+
+impl<P: Payload> Step<P> {
+    /// The last dot the step uses. A step from a peer that would count past the last counter ends at it.
+    #[must_use]
+    pub fn last(&self) -> Dot {
+        let dots_after_the_first = u64::from(self.payload.span().get()) - 1;
+        Dot {
+            device: self.id.device,
+            counter: self.id.counter.saturating_add(dots_after_the_first),
+        }
+    }
+}
+
+impl<P> Step<P> {
+    /// Where the step stands in the order every replica agrees on: by Lamport timestamp, then by device (D3033,
+    /// D3037). A step always stands after its parents.
+    #[must_use]
+    pub fn stamp(&self) -> Stamp {
+        Stamp {
+            lamport: self.lamport,
+            device: self.id.device,
+        }
+    }
+}
+
+/// The place of a step in the total order every replica agrees on, which extends the order of the steps' parents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Stamp {
+    /// The step's Lamport timestamp, which orders first.
+    pub lamport: u64,
+    /// The device that made the step, which orders steps with the same timestamp.
+    pub device: DeviceId,
+}

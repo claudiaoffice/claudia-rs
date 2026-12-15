@@ -1,0 +1,206 @@
+//! A history: steps made on a device, steps received from others in any order, the rights hook and replay.
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use claudia_core::replication::{AllowAll, Dot, History, ReplayError, Stamp, Step};
+use common::{ANA, AUTHOR, BEN, CEM, RefuseSpan, Toy, toy, typed};
+
+/// What a call delivers when it delivers nothing.
+const NOTHING: [Dot; 0] = [];
+
+fn dot(device: claudia_core::replication::DeviceId, counter: u64) -> Dot {
+    Dot { device, counter }
+}
+
+fn steps(history: &History<Toy>) -> Vec<Step<Toy>> {
+    history.steps().to_vec()
+}
+
+fn applied(history: &History<Toy>) -> BTreeSet<Dot> {
+    history.applied().map(|step| step.id).collect()
+}
+
+#[test]
+fn the_counters_of_a_device_go_on_without_gaps_one_per_dot() {
+    let ana = typed(ANA, &[5, 1, 2]);
+    let ids: Vec<Dot> = ana.steps().iter().map(|step| step.id).collect();
+    assert_eq!(ids, [dot(ANA, 1), dot(ANA, 6), dot(ANA, 7)]);
+    assert_eq!(ana.steps()[0].last(), dot(ANA, 5));
+    assert_eq!(ana.version_vector().last(ANA), 8);
+    assert_eq!(ana.version_vector().last(BEN), 0);
+}
+
+#[test]
+fn a_new_step_names_the_heads_its_author_had_seen_as_parents() {
+    let mut ana = typed(ANA, &[3]);
+    assert_eq!(ana.steps()[0].parents, NOTHING);
+    let ben = typed(BEN, &[2]);
+    ana.receive(ben.steps()[0].clone(), &AllowAll);
+    assert_eq!(ana.heads(), &BTreeSet::from([dot(ANA, 3), dot(BEN, 2)]));
+
+    let step = ana.make(AUTHOR, 1_700_000_060, toy(1), &AllowAll);
+    assert_eq!(step.parents, [dot(ANA, 3), dot(BEN, 2)]);
+    assert_eq!(step.time, 1_700_000_060);
+    assert_eq!(ana.heads(), &BTreeSet::from([dot(ANA, 4)]));
+}
+
+#[test]
+fn a_new_step_is_stamped_after_everything_its_author_had_seen() {
+    let ben = typed(BEN, &[1, 1, 1]);
+    let mut ana = typed(ANA, &[1]);
+    assert_eq!(ana.steps()[0].lamport, 1);
+    ana.receive(ben.steps()[2].clone(), &AllowAll);
+    ana.receive(ben.steps()[1].clone(), &AllowAll);
+    ana.receive(ben.steps()[0].clone(), &AllowAll);
+    assert_eq!(ana.make(AUTHOR, 0, toy(4), &AllowAll).lamport, 4);
+    assert_eq!(ana.make(AUTHOR, 0, toy(1), &AllowAll).lamport, 5);
+}
+
+#[test]
+fn steps_are_ordered_by_lamport_timestamp_then_device() {
+    let first = Stamp {
+        lamport: 1,
+        device: BEN,
+    };
+    assert!(
+        first
+            < Stamp {
+                lamport: 2,
+                device: ANA
+            }
+    );
+    assert!(
+        Stamp {
+            lamport: 2,
+            device: ANA
+        } < Stamp {
+            lamport: 2,
+            device: BEN
+        }
+    );
+    assert_eq!(typed(BEN, &[2]).steps()[0].stamp(), first);
+}
+
+#[test]
+fn a_step_received_before_its_parents_waits_in_the_causal_buffer() {
+    let ana = typed(ANA, &[2, 1, 3]);
+    let sent = steps(&ana);
+    let mut ben = History::new(BEN);
+    assert_eq!(ben.receive(sent[2].clone(), &AllowAll), NOTHING);
+    assert_eq!(ben.receive(sent[1].clone(), &AllowAll), NOTHING);
+    assert_eq!(ben.buffered(), 2);
+    assert_eq!(ben.version_vector().last(ANA), 0);
+
+    let delivered = ben.receive(sent[0].clone(), &AllowAll);
+    assert_eq!(delivered, [dot(ANA, 1), dot(ANA, 3), dot(ANA, 4)]);
+    assert_eq!(ben.buffered(), 0);
+    assert_eq!(ben.version_vector(), ana.version_vector());
+}
+
+#[test]
+fn a_step_waits_for_a_parent_of_another_device() {
+    let mut ana = typed(ANA, &[1]);
+    let ben = typed(BEN, &[1]);
+    ana.receive(ben.steps()[0].clone(), &AllowAll);
+    let joined = ana.make(AUTHOR, 0, toy(1), &AllowAll).clone();
+
+    let mut cem = History::new(CEM);
+    cem.receive(ana.steps()[0].clone(), &AllowAll);
+    assert_eq!(cem.receive(joined.clone(), &AllowAll), NOTHING);
+    assert_eq!(cem.receive(ben.steps()[0].clone(), &AllowAll), [dot(BEN, 1), joined.id]);
+}
+
+#[test]
+fn a_step_whose_counter_skips_one_waits_for_the_one_skipped() {
+    let ana = typed(ANA, &[1, 1]);
+    let mut orphan = ana.steps()[1].clone();
+    orphan.parents.clear();
+    let mut ben = History::new(BEN);
+    assert_eq!(ben.receive(orphan, &AllowAll), NOTHING);
+    assert_eq!(ben.receive(ana.steps()[0].clone(), &AllowAll).len(), 2);
+}
+
+#[test]
+fn a_step_received_twice_is_delivered_once() {
+    let ana = typed(ANA, &[1, 1]);
+    let mut ben = History::new(BEN);
+    assert_eq!(ben.receive(ana.steps()[1].clone(), &AllowAll), NOTHING);
+    assert_eq!(ben.receive(ana.steps()[1].clone(), &AllowAll), NOTHING);
+    assert_eq!(ben.buffered(), 1);
+    assert_eq!(ben.receive(ana.steps()[0].clone(), &AllowAll).len(), 2);
+    assert_eq!(ben.receive(ana.steps()[0].clone(), &AllowAll), NOTHING);
+    assert_eq!(ben.steps().len(), 2);
+}
+
+#[test]
+fn a_step_whose_first_dot_is_taken_is_ignored_whole() {
+    let ana = typed(ANA, &[3]);
+    let mut ben = History::new(BEN);
+    ben.receive(ana.steps()[0].clone(), &AllowAll);
+    let mut overlapping = ana.steps()[0].clone();
+    overlapping.id = dot(ANA, 3);
+    assert_eq!(ben.receive(overlapping, &AllowAll), NOTHING);
+    assert_eq!(ben.version_vector().last(ANA), 3);
+    assert_eq!(ben.buffered(), 0);
+}
+
+#[test]
+fn a_step_that_would_count_past_the_last_counter_ends_at_it() {
+    let mut step = typed(ANA, &[3]).steps()[0].clone();
+    step.id = dot(ANA, u64::MAX - 1);
+    assert_eq!(step.last(), dot(ANA, u64::MAX));
+}
+
+#[test]
+fn a_refused_step_is_kept_and_passed_on_but_never_applied() {
+    let ana = typed(ANA, &[2, 1]);
+    let mut ben = History::new(BEN);
+    let delivered = ben.receive(ana.steps()[0].clone(), &RefuseSpan(2));
+    assert_eq!(delivered, [dot(ANA, 1)]);
+    assert_eq!(ben.steps().len(), 1);
+    assert_eq!(applied(&ben), BTreeSet::new());
+    assert_eq!(ben.heads(), &BTreeSet::from([dot(ANA, 2)]));
+
+    ben.receive(ana.steps()[1].clone(), &RefuseSpan(2));
+    assert_eq!(applied(&ben), BTreeSet::from([dot(ANA, 3)]));
+    assert_eq!(ben.version_vector(), ana.version_vector());
+}
+
+#[test]
+fn a_refused_step_still_moves_the_lamport_clock() {
+    let ana = typed(ANA, &[1, 2]);
+    let mut ben = History::new(BEN);
+    ben.receive(ana.steps()[0].clone(), &AllowAll);
+    ben.receive(ana.steps()[1].clone(), &RefuseSpan(2));
+    assert_eq!(ben.make(AUTHOR, 0, toy(1), &AllowAll).lamport, 3);
+}
+
+#[test]
+fn replaying_a_history_gives_the_same_history() {
+    let mut ana = typed(ANA, &[2, 1]);
+    let ben = typed(BEN, &[2]);
+    ana.receive(ben.steps()[0].clone(), &AllowAll);
+    ana.make(AUTHOR, 0, toy(1), &AllowAll);
+
+    let mut replayed = History::replay(ANA, steps(&ana), &RefuseSpan(2)).unwrap();
+    assert_eq!(replayed.steps(), ana.steps());
+    assert_eq!(replayed.version_vector(), ana.version_vector());
+    assert_eq!(replayed.heads(), ana.heads());
+    assert_eq!(applied(&replayed), BTreeSet::from([dot(ANA, 3), dot(ANA, 4)]));
+    assert_eq!(replayed.make(AUTHOR, 0, toy(1), &AllowAll).id, dot(ANA, 5));
+}
+
+#[test]
+fn a_replay_failure_names_its_step() {
+    let ana = typed(ANA, &[1, 1, 1]);
+    let mut sent = steps(&ana);
+    sent.swap(1, 2);
+    let failure = History::replay(BEN, sent, &AllowAll).unwrap_err();
+    assert_eq!(failure, ReplayError { step: dot(ANA, 3) });
+
+    let twice = [ana.steps()[0].clone(), ana.steps()[0].clone()];
+    let failure = History::replay(BEN, twice, &AllowAll).unwrap_err();
+    assert_eq!(failure.step, dot(ANA, 1));
+}
