@@ -147,7 +147,7 @@ Settled before M0:
 
 - Ids and steps (device id and counter), runs, Lamport order, version vectors, the causal buffer; the text sequence as runs in a B+ tree, from the spike; paragraphs as markers.
 - Registers per property, position keys for ordered lists, a parent per object and style, row and column ids.
-- Per-author undo with footprints, branches (offline work, restores, removals that crossed work), locks on every replica with waiting steps, lock sessions.
+- Per-author undo with footprints, branches (offline work, restores, removals that crossed work), locks on every replica with pending steps, lock sessions.
 - Storage behind a trait, unencrypted for development; multi-replica convergence tests.
 - PyO3 loop for the kernel parts that keep their behaviour: CSS validation and resolution, the style book and its inheritance, palette and contrast, numbering.
 
@@ -236,7 +236,7 @@ The web UI is well layered: components reach the server through the sessions, an
 | `replace_text`, `hold`, `look`, proposals, glosses, search hits and objects in text use offsets or start and end                                    | character-id anchors and ranges                                                                                                                                                                                                       |
 | computes addresses rows and columns by number and caches cells by `row * stride + col`                                                              | commands and anchors use row and column ids; the client keeps each sheet’s row and column order as runs (one run for an untouched sheet); viewport reads may still ask by number, but answers carry ids; `structure` events carry ids |
 | `move_slide` takes `at`, `structure` takes `at`, `set_field` takes an index                                                                         | after an id, a position key, a field id                                                                                                                                                                                               |
-| Revisions are `line:number`; replay compares numbers (`seq`)                                                                                        | an opaque version; replay follows log order; the `stale` error goes, `locked` and `conflict` stay; new: waiting steps and offline branches                                                                                            |
+| Revisions are `line:number`; replay compares numbers (`seq`)                                                                                        | an opaque version; replay follows log order; the `stale` error goes, `locked` and `conflict` stay; new: pending steps and offline branches                                                                                            |
 | Presence regions are converted between counts (`adoptRegions`)                                                                                      | ids need no conversion                                                                                                                                                                                                                |
 
 ## Python dependencies and their Rust replacements
