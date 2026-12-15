@@ -1,6 +1,6 @@
 # Protocol 4: the protocol between the core and its clients
 
-**Status: parts 1 and 2 agreed (2026-12-15); part 3 in progress.** Protocol 4 is what the Rust core speaks to the web UI and the
+**Status: parts 1 and 2 agreed (2026-12-15); part 3, M2, for the owner's review; M3 next.** Protocol 4 is what the Rust core speaks to the web UI and the
 desktop shells. It is protocol 3 of the Python server (`doc/transition/3-claudia-protocol-3.json`, frozen at 52af93e)
 changed where the peer-to-peer design (`doc/transition/1-claudia-local-first-p2p-redesign.md`) requires it, and typed
 throughout. The Python server never speaks it (transition plan, principle 2).
@@ -384,3 +384,148 @@ Two methods that protocol 3 flags as positional by their description are not: `a
 | `report_output` | all | read | kept | — |  |
 
 The 63 HTTP routes of protocol 3 are not part of protocol 4: the 44 `/api/admin/*` routes belong to the administration of a shared server (M11), the others to the documents' list and files, which M2 and M9 take up with the peer-to-peer design.
+
+## Part 3: the methods of M2 and M3, typed
+
+Types are written in TypeScript's notation, which is what the web gets generated (the Rust types say the same in
+Rust). `T | null` may be null; `field?:` may be left out. Times are ISO 8601 in UTC and for people only: nothing is
+ordered by them (P2P design, decision 6).
+
+### 3a · Shared types
+
+```ts
+// Ids (D3007): opaque strings, compared only for equality.
+type CharId = string        // a character of a text; a paragraph marker is one too (P2P design, decision 9)
+type ParagraphId = CharId   // the marker that begins the paragraph
+type ObjectId = string; type SlideId = string; type SheetId = string; type TableId = string; type StyleId = string
+type RowId = string; type ColumnId = string            // of a sheet or of a table
+type StepId = string        // one step of the history: device id and counter (P2P design, decision 5)
+type BranchId = string      // a line of the history: the main one, an offline branch, a restore, a removal
+type CheckpointId = string
+type Version = string       // the state a copy has reached (a version vector, D3010)
+type ConnectionId = number  // one window's connection to the core, for presence and joined/left
+
+type User = string          // a name in the document's list of people
+type Role = 'owner' | 'editor' | 'viewer'
+
+// Where (D3008)
+type Span = { from: CharId; to: CharId }                                    // both ends inclusive
+type Cells = { sheet: SheetId; rows: [RowId, RowId]; columns: [ColumnId, ColumnId] }
+
+// What presence shows and a lock holds: the parts of P2P design, decision 23
+type Region =
+  | { text: Span }                                        // a lock widens it to n words on each side (D11)
+  | { block: { from: ParagraphId; to: ParagraphId } }     // whole paragraphs, before a move
+  | { objects: ObjectId[] }
+  | { cells: Cells }
+  | { table: { table: TableId; rows?: RowId[]; columns?: ColumnId[] } }
+  | { slide: SlideId }                                    // before its removal
+  | { sheet: SheetId }                                    // before its removal
+  | { style: StyleId }                                    // while its dialog or CSS editor is open
+
+type Person = { id: ConnectionId; user: User; color: string }
+type Presence = { user: User; regions: Region[]; locked: boolean }
+type UndoState = { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
+type Checkpoint = { id: CheckpointId; label: string; author: User | null; marks: Version; time: string }
+type LogEntry = {
+  step: StepId; author: User | null; origin: 'do' | 'undo' | 'redo'; time: string
+  label: string; summary: string; of: StepId | null; kind: string; redacted: boolean
+  original?: { when: string; who: User | null; what: string; said: boolean }[]   // an import of an owner's export
+}
+type Branch = {
+  id: BranchId; kind: 'main' | 'offline' | 'restore' | 'removal'; label: string
+  active: boolean                    // the line this window works on
+  forked_from: StepId | null; head: StepId | null
+}
+type ChatMessage = {
+  number: number; author: User; to: User | 'all'; text: string; time: string; at: StepId | null
+  redacted?: boolean
+  via?: { provider: string; label: string; remote: boolean; note: string }   // who answered for the ai (E7.11)
+}
+```
+
+### 3b · The handshake
+
+```ts
+// hello: the first frame, as in protocol 3; credentials change with the cryptography (M9)
+type Hello = {
+  protocol: 4; user: User; password: string; create?: boolean; locale?: string
+  recovery_key?: string; access?: string
+}
+type Welcome = {
+  protocol: 4; supported: number[]                       // D3006
+  user: User; role: Role; doc: string; app: 'composes' | 'computes' | 'creates'
+  branch: BranchId; version: Version                     // was line and revision (D3010)
+  id: ConnectionId; color: string; locale: string
+  people: Person[]; presence: Presence[]; checkpoints: Checkpoint[]
+  limits: { max_text: number }
+  created: boolean                                       // this hello made the document: show the recovery key
+}
+```
+
+### 3c · The methods of M2
+
+19 methods; the 8 of the restore consensus and `changes_since` are dropped (part 2). "As in 3" means the parameters
+of protocol 3 stay.
+
+| Method | Parameters | Answer | Change beyond the rules |
+| ------ | ---------- | ------ | ----------------------- |
+| `ping` | — | `{ version: Version; branch: BranchId }` | |
+| `set_locale` | `{ locale: string }` | `{ locale: string }`, as understood | |
+| `snapshot` | — | `{ version; branch; app; state_schema: number; state: AppState }` | `AppState` is each app's, typed with its milestone (composes: with M3, below) |
+| `branches` | — | `Branch[]` | `kind` and `label` are new: offline work, restores and removals that crossed an edit are branches (P2P design, decisions 13, 14, 20) |
+| `peek_branch` | `{ branch: BranchId }` | `snapshot`'s answer, with `branch` | |
+| `peek_revision` | `{ step: StepId; state?: boolean }` | `{ step; entry: LogEntry; focus: Region[]; app; state_schema?; state? }` | a step is named by its id, not by `"main:12"`; the name of the method stays |
+| `log` | `{ limit?: number }` (1–5000, 200) | `LogEntry[]`, oldest first | each entry names its `step`, not a revision |
+| `chat` | `{ text: string; ai_mode?: 'act' \| 'propose' }` | `ChatMessage` | |
+| `chat_log` | `{ limit?: number }` | `ChatMessage[]`, oldest first | |
+| `checkpoints` | — | `Checkpoint[]`, oldest first | a checkpoint has an `id`, not a number: two copies can save one at the same time |
+| `save_checkpoint` | `{ label?: string }` | `{ saved: boolean; checkpoint: Checkpoint \| null }` | |
+| `discard_side_history` | — | `{ discarded: BranchId[] }` | removes branches nobody works on, not revisions |
+| `history` | — | `UndoState` | |
+| `undo` | — | `{ applied: boolean; version: Version \| null; waiting: boolean }` | `waiting` (D3012) |
+| `redo` | — | as `undo` | |
+| `presence` | `{ regions: Region[] }` | `{}` | |
+| `lock` | `{ regions: Region[] }` | `{}` | the regions are those of P2P design, decision 23 |
+| `unlock` | — | `{}` | |
+| `roster` | — | `{ user: User; role: Role }[]` | |
+
+### 3d · The events of M2
+
+```ts
+type CommandEvent = {                // a step was applied, by anyone; viewers get step and version only
+  step: StepId; version: Version; cause?: number | string   // the request's id, for its own connection (D3011)
+  author?: User | null; origin?: 'do' | 'undo' | 'redo'; time?: string; label?: string; summary?: string
+}
+type HistoryEvent = UndoState & { author: User | null }      // to that author only
+type CheckpointEvent = Checkpoint
+type ChatEvent = ChatMessage                                 // a private one only to its sender and recipient
+type JoinedEvent = Person
+type LeftEvent = { id: ConnectionId; user: User }
+type SwitchedEvent = { from: BranchId; to: BranchId }        // this window now works on another line: snapshot again
+type RebuiltEvent = {}                                       // the state was rebuilt (a redaction): snapshot again
+type WaitingEvent = { step: StepId; region: Region; held_by: User }   // own step held back by a lock (D3012)
+type ReleasedEvent = { step: StepId }                        // it was let through, after the release
+type OfflineBranchEvent = { branch: Branch }                 // work done offline is offered for merging (D3012)
+type EphemeralEvent =                                        // not stored
+  | { kind: 'presence'; sender: User; data: { regions: Region[]; locked: boolean } }
+  | { kind: 'typing' | 'preview'; sender: User; data: object }   // typed with M3, where they carry text
+  | { kind: 'person_left' | 'person_removed'; sender: User; data: { user: User } }
+  | { kind: 'owner_changed'; sender: User; data: { owner: User } }
+  | { kind: 'role_changed'; sender: User; data: { user: User; role: Role } }
+  | { kind: 'server_fonts_changed' | 'document_deleted'; sender: User; data: {} }
+```
+
+`branch` of protocol 3 (the document moved to another line for everybody) becomes `switched`: a line changes for one
+window, when its person switches (P2P design, decision 20). `restore_proposed` and `restore_resolved` are dropped with
+the restore consensus; `redacted` comes with M9, `thing_renamed` with M4, `stale` (functions changed) with M7.
+
+### Open questions on M2
+
+1. **Checkpoint ids.** A checkpoint is numbered per document in protocol 3 ("Checkpoint 3"). Numbers made on two
+   devices at once would collide, so the wire carries an id; the number people see can be derived in order of the
+   version vector. Agreed?
+2. **Text locks.** A client sends the stretch it is on (`{ text: Span }`); the core widens a lock to n words on each
+   side (D11), so the client does not count words. Agreed, or should the client send the widened span?
+3. **`branch` becomes `switched`.** With personal branches nobody is moved by somebody else. Is there a case where
+   the web must hear that another person switched?
