@@ -18,4 +18,4 @@ branch that is offered for merging on reconnect arrives as the event `offline_br
 the web shows these three needs mock-ups first (P2P design, "Open work"); the protocol only carries them.
 
 **Notes.** `locked` stays for what the author's own program knows is held (refused before it is sent); waiting covers the
-crossing that no copy could have known about. Both are in the P2P design; the protocol has to be able to say them. Rule R8 of `doc/protocol/protocol-4.md`; agreed with the owner, 2026-12-15.
+crossing that no replica could have known about. Both are in the P2P design; the protocol has to be able to say them. Rule R8 of `doc/protocol/protocol-4.md`; agreed with the owner, 2026-12-15.

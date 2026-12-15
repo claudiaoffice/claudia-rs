@@ -401,7 +401,7 @@ type RowId = string; type ColumnId = string            // of a sheet or of a tab
 type StepId = string        // one step of the history: device id and counter (P2P design, decision 5)
 type BranchId = string      // a line of the history: the main one, an offline branch, a restore, a removal
 type CheckpointId = string
-type Version = string       // the state a copy has reached (a version vector, D3010)
+type Version = string       // the state a replica has reached (a version vector, D3010)
 type ConnectionId = number  // one window's connection to the core, for presence and joined/left
 
 type User = string          // a name in the document's list of people
@@ -478,7 +478,7 @@ of protocol 3 stay.
 | `log` | `{ limit?: number }` (1–5000, 200) | `LogEntry[]`, oldest first | each entry names its `step`, not a revision |
 | `chat` | `{ text: string; ai_mode?: 'act' \| 'propose' }` | `ChatMessage` | |
 | `chat_log` | `{ limit?: number }` | `ChatMessage[]`, oldest first | |
-| `checkpoints` | — | `Checkpoint[]`, oldest first | a checkpoint has an `id`, not a number: two copies can save one at the same time |
+| `checkpoints` | — | `Checkpoint[]`, oldest first | a checkpoint has an `id`, not a number: two replicas can save one at the same time |
 | `save_checkpoint` | `{ label?: string }` | `{ saved: boolean; checkpoint: Checkpoint \| null }` | |
 | `discard_side_history` | — | `{ discarded: BranchId[] }` | removes branches nobody works on, not revisions |
 | `history` | — | `UndoState` | |
