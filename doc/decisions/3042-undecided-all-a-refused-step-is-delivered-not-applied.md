@@ -1,7 +1,7 @@
 ---
 id: D3042
 title: "A refused step is delivered but not applied, on every replica including its author's"
-status: current
+status: undecided
 applies-to: all
 date: 2026-12-15
 round: "E18.1 Kernel: ids, steps and the causal buffer (#1009)"
