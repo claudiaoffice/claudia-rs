@@ -1,0 +1,131 @@
+"""The harness's own tests: the client, the fixtures and the stub, against the stub of protocol 4."""
+
+from pathlib import Path
+
+import pytest
+
+from peer import Peer, Server, refused
+from stub import STUB_PASSWORD, Stub
+
+HARNESS = Path(__file__).parent
+ANN = "Annabelle"
+BEN = "Bertram"
+
+
+@pytest.fixture
+def run_suite(pytester, monkeypatch):
+    """pytest with the plugin, in a process of its own, as it runs in CI."""
+    monkeypatch.setenv("PYTHONPATH", str(HARNESS))
+    return lambda *args: pytester.runpytest_subprocess("-p", "claudia_conformance", "-p", "no:cacheprovider", *args)
+
+
+@pytest.fixture
+def stub():
+    with Stub() as running:
+        yield Server(running.url, protocol=4)
+
+
+def test_a_peer_says_hello_in_the_servers_protocol_and_is_welcomed(stub):
+    peer = Peer(stub, doc="plan", user=ANN, password=STUB_PASSWORD, create=True)
+    assert peer.hello["ok"]
+    assert peer.hello["result"]["protocol"] == 4
+    assert peer.hello["result"]["user"] == ANN
+    peer.close()
+
+
+def test_a_request_gets_the_answer_with_its_own_id(stub):
+    peer = Peer(stub, doc="plan", user=ANN, password=STUB_PASSWORD, create=True)
+    answer = peer.request("ping")
+    assert answer["ok"] and set(answer["result"]) == {"version", "branch"}
+    peer.close()
+
+
+def test_events_that_come_before_an_answer_are_kept_aside(stub):
+    ann = Peer(stub, doc="plan", user=ANN, password=STUB_PASSWORD, create=True)
+    ben = Peer(stub, doc="plan", user=BEN, password=STUB_PASSWORD)
+    ann.request("ping")
+    assert [(frame["event"], frame["data"]["user"]) for frame in ann.pushed] == [("joined", BEN)]
+    ben.close()
+    ann.close()
+
+
+def test_a_refused_hello_gives_the_close_code_and_the_error(stub):
+    assert refused(stub, doc="plan", user=ANN, password="Wrong-Password-1") == (4401, "unauthorized")
+
+
+def test_the_socket_of_a_document_is_reached_through_its_app(stub):
+    peer = Peer(stub, app="computes", doc="sheet", user=ANN, password=STUB_PASSWORD, create=True)
+    assert peer.hello["result"]["app"] == "computes"
+    peer.close()
+
+
+EXAMPLE = """
+from peer import Peer
+from stub import STUB_PASSWORD
+
+
+def test_ping(server, doc):
+    peer = Peer(server, doc=doc, user="Annabelle", password=STUB_PASSWORD, create=True)
+    assert peer.request("ping")["ok"]
+    peer.close()
+
+
+def test_health(http):
+    assert http.get("/api/health").status_code == 200
+"""
+
+
+def test_the_suite_runs_an_example_against_a_server_given_by_url(pytester, run_suite, stub):
+    pytester.makepyfile(test_example=EXAMPLE)
+    result = run_suite("--server-url", stub.url, "--protocol", "4")
+    result.assert_outcomes(passed=2)
+
+
+def test_the_suite_stops_with_a_reason_when_no_server_is_named(pytester, run_suite):
+    pytester.makepyfile(test_example=EXAMPLE)
+    result = run_suite()
+    result.assert_outcomes(errors=2)
+    result.stdout.fnmatch_lines(["*--server-url*"])
+
+
+def test_every_test_gets_a_document_of_its_own(pytester, run_suite, stub):
+    pytester.makepyfile(
+        test_names="""
+        seen = []
+
+        def test_one(doc):
+            seen.append(doc)
+
+        def test_two(doc):
+            seen.append(doc)
+            assert len(set(seen)) == 2
+        """
+    )
+    result = run_suite("--server-url", stub.url)
+    result.assert_outcomes(passed=2)
+
+
+PYTHON_EXAMPLE = """
+from peer import Peer
+
+
+def test_hello(server, doc, http):
+    peer = Peer(server, doc=doc, user="Annabelle", password="Correct-Horse-9", create=True)
+    assert peer.hello["result"]["protocol"] == 3
+    peer.close()
+    assert http.get("/api/health").status_code == 200
+"""
+
+
+def test_the_suite_starts_the_python_server_when_asked(pytester, run_suite):
+    pytest.importorskip("claudia_server")
+    pytester.makepyfile(test_example=PYTHON_EXAMPLE)
+    result = run_suite("--python-server")
+    result.assert_outcomes(passed=1)
+
+
+def test_a_url_and_the_python_server_are_not_named_together(pytester, run_suite, stub):
+    pytester.makepyfile(test_example=PYTHON_EXAMPLE)
+    result = run_suite("--python-server", "--server-url", stub.url)
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines(["*either --server-url or --python-server*"])

@@ -109,6 +109,36 @@ jobs:
           PYTHONPATH: tests/pyo3-loop
         run: .venv/bin/python -m pytest -p claudia_loop -p no:cacheprovider source/packages/claudia-core/tests
 
+  # The conformance harness (D3017): the ported socket tests of the server in tests/conformance/suite, run against the
+  # Python server of the source at 52af93e, started by the harness; with the harness's own tests, which run against
+  # its protocol 4 stub. Python and its packages come from the source's lockfile. Linux only, like the PyO3 loop.
+  conformance:
+    name: conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the Python server at 52af93e
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: claudiaoffice/claudia
+          ref: 52af93e326f6388f283a61815e893aad3213641c
+          path: source
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0, as the Python core's CI
+        with:
+          python-version: "3.14"
+      - name: Install the source's packages from its lockfile
+        working-directory: source
+        run: uv sync --frozen --all-packages
+      - run: uvx ruff@0.14.14 check tests/conformance
+      - run: uvx ruff@0.14.14 format --check tests/conformance
+      - name: mypy
+        working-directory: tests/conformance
+        run: uvx --with pytest==9.2.0 --with websockets==17.4 --with httpx==0.28.1 mypy@1.19.1 claudia_conformance.py peer.py stub.py python_server.py
+      - name: The harness's tests and the suite against the Python server
+        run: source/.venv/bin/python -m pytest -p claudia_conformance -p no:cacheprovider --python-server tests/conformance
+
   # The layout library (D902): its types (ES2022 only, no DOM, no Node), its tests, which fetch the starter fonts
   # pinned by SHA-256 and read every PDF back with pdf.js, and its API documentation.
   layout:
