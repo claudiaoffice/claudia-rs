@@ -8,12 +8,16 @@ The workspace and the one command that checks a patch: `cargo xtask gate`. Decis
 | --------------------- | ---------------------------------------------------------------------------------------- |
 | `Cargo.toml`          | The workspace: crates in `crates/`, `spikes/` excluded, shared package fields and lints  |
 | `rust-toolchain.toml` | The pinned toolchain, 1.100.1 (D3001)                                                    |
-| `clippy.toml`         | Size and complexity maxima; tests may unwrap and panic (D3002)                           |
+| `clippy.toml`         | Hard limits for size and complexity; tests may unwrap and panic (D3002)                  |
 | `rustfmt.toml`        | 120 columns, stable options only                                                         |
 | `deny.toml`           | Advisories, licences, duplicate crates and sources (D3004)                               |
 | `coverage.toml`       | Line coverage floors per crate (D3003)                                                   |
 | `.cargo/config.toml`  | The `cargo xtask` alias                                                                  |
 | `crates/xtask`        | The gate (D3000), the coverage floors and the decision-log check                         |
+
+`crates/xtask/hints/clippy.toml` holds the soft limit of 60 lines; the step "readability hints" runs clippy with it in
+`target/hints` and lists the functions over it without failing the gate. It relies on `too_many_lines` being on, which
+the pedantic group of the workspace lints does.
 
 `crates/xtask/src/`: `gate.rs` says which steps run in which order; `runner.rs` runs them (programs as child
 processes, the two own checks in-process); `coverage.rs` reads the llvm-cov summary and the floors;
@@ -32,7 +36,8 @@ on purpose) at the root. So prose that names the boundary writes "below 3000", n
 
 ## Assumptions
 
-- The maxima of 60 lines, complexity 15 and 6 arguments are a first guess (D3002).
+- A cognitive complexity of 15 and 6 arguments are a first guess (D3002); the length limits, soft 60 and hard 100, are
+  the owner's.
 - A summary left from an earlier run must never count: when the tests fail, the coverage floors fail unchecked.
 
 ## Dependencies added

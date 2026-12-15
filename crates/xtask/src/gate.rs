@@ -2,6 +2,22 @@
 
 use std::fmt;
 
+/// The folder of the clippy configuration with the soft limits, from the repository's root (D3002).
+pub const HINTS_CONFIG: &str = "crates/xtask/hints";
+
+/// The cargo arguments of the readability hints: clippy against the soft limits, in a target folder of its own, so
+/// that its results never mix with those of the lints, which use the hard limits.
+pub const HINTS_ARGS: [&str; 8] = [
+    "clippy",
+    "--workspace",
+    "--all-targets",
+    "--locked",
+    "--target-dir",
+    "target/hints",
+    "--message-format",
+    "short",
+];
+
 /// The JSON summary that the test step writes and the coverage step reads, from the repository's root.
 pub const COVERAGE_SUMMARY: &str = "target/llvm-cov-summary.json";
 
@@ -21,6 +37,8 @@ pub enum Step {
         /// How to install what it needs, said when it fails.
         install: Option<&'static str>,
     },
+    /// Functions longer than the soft limit, for review; never fails (D3002).
+    ReadabilityHints,
     /// The coverage of each crate against its floor, from the summary of the test step.
     CoverageFloors,
     /// The decision log (coding standards §8).
@@ -33,6 +51,7 @@ impl Step {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Command { name, .. } => name,
+            Self::ReadabilityHints => "readability hints",
             Self::CoverageFloors => "coverage floors",
             Self::DecisionLog => "decision log",
         }
@@ -43,7 +62,7 @@ impl Step {
     pub fn needs(&self) -> Option<&'static str> {
         match self {
             Self::CoverageFloors => Some("tests"),
-            Self::Command { .. } | Self::DecisionLog => None,
+            Self::Command { .. } | Self::ReadabilityHints | Self::DecisionLog => None,
         }
     }
 }
@@ -55,6 +74,8 @@ pub enum Outcome {
     Passed,
     /// The check failed, for the reason given.
     Failed(String),
+    /// The check found things worth a look in review; they do not fail the gate.
+    Noted(String),
 }
 
 /// Runs one step; the gate decides which steps and in what order.
@@ -71,7 +92,7 @@ impl Report {
     /// Whether every step passed.
     #[must_use]
     pub fn passed(&self) -> bool {
-        self.0.iter().all(|(_, outcome)| *outcome == Outcome::Passed)
+        self.0.iter().all(|(_, outcome)| !matches!(outcome, Outcome::Failed(_)))
     }
 }
 
@@ -81,6 +102,7 @@ impl fmt::Display for Report {
             match outcome {
                 Outcome::Passed => writeln!(f, "passed  {name}")?,
                 Outcome::Failed(reason) => writeln!(f, "FAILED  {name}: {reason}")?,
+                Outcome::Noted(hints) => writeln!(f, "noted   {name}: {hints}")?,
             }
         }
         Ok(())
@@ -105,6 +127,7 @@ pub fn steps() -> Vec<Step> {
             ],
             None,
         ),
+        Step::ReadabilityHints,
         cargo(
             "tests",
             &[
@@ -201,6 +224,7 @@ mod tests {
             vec![
                 "format",
                 "lints",
+                "readability hints",
                 "tests",
                 "doc tests",
                 "coverage floors",
@@ -227,6 +251,40 @@ mod tests {
             panic!("format is a command")
         };
         assert!(args.contains(&"--check"), "the gate must not reformat, only check");
+    }
+
+    #[test]
+    fn notes_readability_hints_without_failing_the_gate() {
+        let report = Report(vec![
+            ("format", Outcome::Passed),
+            (
+                "readability hints",
+                Outcome::Noted("1 function over 60 lines".to_owned()),
+            ),
+        ]);
+        assert!(report.passed());
+        assert_eq!(
+            report.to_string(),
+            "passed  format\nnoted   readability hints: 1 function over 60 lines\n"
+        );
+    }
+
+    #[test]
+    fn the_readability_hints_never_mix_with_the_lints() {
+        assert!(
+            HINTS_ARGS
+                .windows(2)
+                .any(|pair| pair == ["--target-dir", "target/hints"])
+        );
+        assert!(!HINTS_ARGS.contains(&"-D"), "hints must not fail the gate");
+        assert!(HINTS_ARGS.contains(&"--locked"));
+        assert!(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(HINTS_CONFIG)
+                .join("clippy.toml")
+                .is_file()
+        );
     }
 
     #[test]

@@ -1,0 +1,3 @@
+# The soft limits of D3002, used only by the readability hints of `cargo xtask gate`: what is over them is listed for
+# review and never fails the gate. The hard limits are in the clippy.toml at the root.
+too-many-lines-threshold = 60

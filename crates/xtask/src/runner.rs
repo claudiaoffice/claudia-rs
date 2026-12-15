@@ -6,7 +6,7 @@ use std::process::Command;
 
 use crate::coverage;
 use crate::decisions;
-use crate::gate::{COVERAGE_SUMMARY, Outcome, Runner, Step};
+use crate::gate::{COVERAGE_SUMMARY, HINTS_ARGS, HINTS_CONFIG, Outcome, Runner, Step};
 
 /// Runs steps in the checkout at its root.
 #[derive(Debug, Clone)]
@@ -32,6 +32,7 @@ impl Runner for ProcessRunner {
                 install,
                 ..
             } => run_program(&self.root, program, args, env, *install),
+            Step::ReadabilityHints => readability_hints(&self.root),
             Step::CoverageFloors => coverage_floors(&self.root),
             Step::DecisionLog => decision_log(&self.root),
         }
@@ -55,6 +56,37 @@ fn with_install_hint(reason: String, install: Option<&str>) -> String {
     match install {
         Some(command) => format!("{reason} (if a tool is missing: {command})"),
         None => reason,
+    }
+}
+
+fn readability_hints(root: &Path) -> Outcome {
+    let output = Command::new("cargo")
+        .args(HINTS_ARGS)
+        .env("CLIPPY_CONF_DIR", root.join(HINTS_CONFIG))
+        .current_dir(root)
+        .output();
+    match output {
+        Ok(output) if output.status.success() => hints_in(&String::from_utf8_lossy(&output.stderr)),
+        Ok(output) => Outcome::Failed(format!("cargo clippy ended with {}", output.status)),
+        Err(error) => Outcome::Failed(format!("cannot start cargo: {error}")),
+    }
+}
+
+/// The functions over the soft limit, from clippy's short messages.
+fn hints_in(clippy_output: &str) -> Outcome {
+    let hints: Vec<String> = clippy_output
+        .lines()
+        .filter_map(|line| line.split_once(": warning: "))
+        .filter(|(_, message)| message.starts_with("this function has too many lines"))
+        .map(|(place, message)| format!("{place}: {message}"))
+        .collect();
+    match hints.len() {
+        0 => Outcome::Passed,
+        1 => Outcome::Noted(format!("1 function over the soft limit\n        {}", hints[0])),
+        count => Outcome::Noted(format!(
+            "{count} functions over the soft limit\n        {}",
+            hints.join("\n        ")
+        )),
     }
 }
 
@@ -109,6 +141,83 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("target")).unwrap();
         root
+    }
+
+    #[test]
+    fn notes_each_function_over_the_soft_limit() {
+        let output = "   Compiling a v0.0.0\n\
+            crates/a/src/lib.rs:10:1: warning: this function has too many lines (72/60)\n\
+            crates/a/src/lib.rs:12:5: warning: used `unwrap()` on a `Result` value\n\
+            crates/b/src/lib.rs:3:1: warning: this function has too many lines (61/60)\n";
+        assert_eq!(
+            hints_in(output),
+            Outcome::Noted(
+                "2 functions over the soft limit\n        \
+                 crates/a/src/lib.rs:10:1: this function has too many lines (72/60)\n        \
+                 crates/b/src/lib.rs:3:1: this function has too many lines (61/60)"
+                    .to_owned()
+            )
+        );
+    }
+
+    /// A crate of its own in a scratch folder, with the soft limits, and `body` as its library.
+    fn scratch_crate(test: &str, body: &str) -> PathBuf {
+        let root = scratch(test);
+        fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.clippy]\ntoo_many_lines = \"warn\"\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("Cargo.lock"),
+            "version = 4\n\n[[package]]\nname = \"probe\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/lib.rs"), body).unwrap();
+        fs::create_dir_all(root.join(HINTS_CONFIG)).unwrap();
+        fs::write(
+            root.join(HINTS_CONFIG).join("clippy.toml"),
+            "too-many-lines-threshold = 60\n",
+        )
+        .unwrap();
+        root
+    }
+
+    #[test]
+    fn runs_clippy_against_the_soft_limit() {
+        let long_function = format!(
+            "//! Probe.\n\n/// Long.\npub fn long() -> u32 {{\n{}    0\n}}\n",
+            "    let _ = 1;\n".repeat(70)
+        );
+        let root = scratch_crate("hints", &long_function);
+        let Outcome::Noted(hints) = ProcessRunner::new(&root).run(&Step::ReadabilityHints) else {
+            panic!("expected a hint");
+        };
+        assert!(hints.starts_with("1 function over the soft limit"), "{hints}");
+        assert!(
+            hints.contains("src/lib.rs:4:1: this function has too many lines (71/60)"),
+            "{hints}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn fails_the_hints_when_clippy_cannot_check_the_code() {
+        let root = scratch_crate("hints-broken", "pub fn broken( {}\n");
+        assert!(matches!(
+            ProcessRunner::new(&root).run(&Step::ReadabilityHints),
+            Outcome::Failed(_)
+        ));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn passes_when_no_function_is_over_the_soft_limit() {
+        assert_eq!(
+            hints_in("crates/a/src/lib.rs:12:5: warning: used `unwrap()`\n"),
+            Outcome::Passed
+        );
     }
 
     #[test]
