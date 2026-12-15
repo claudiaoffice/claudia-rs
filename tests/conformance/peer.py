@@ -17,10 +17,17 @@ NO_CLOSE_FRAME = 1006
 
 @dataclass(frozen=True)
 class Server:
-    """A server under test: where it answers (``http://host:port``) and the protocol version its clients speak."""
+    """A server under test: where it answers (``http://host:port``), the protocol version its clients speak, and the
+    address its clients say they come from (``X-Forwarded-For``), so that the server counts each test as a client of
+    its own (D3017)."""
 
     url: str
     protocol: int = 3
+    address: str | None = None
+
+    def headers(self) -> dict[str, str]:
+        """What every socket and HTTP request of this client carries."""
+        return {} if self.address is None else {"X-Forwarded-For": self.address}
 
     def socket_url(self, app: str, doc: str) -> str:
         """The WebSocket of the document ``doc`` of ``app``; a server of every app tells them apart by the path."""
@@ -45,7 +52,11 @@ class Peer:
     ) -> None:
         self._open = ExitStack()
         self.socket = self._open.enter_context(
-            connect(server.socket_url(app, doc), additional_headers=headers, open_timeout=WAIT_SECONDS)
+            connect(
+                server.socket_url(app, doc),
+                additional_headers={**server.headers(), **(headers or {})},
+                open_timeout=WAIT_SECONDS,
+            )
         )
         self.pushed: list[dict[str, Any]] = []
         self._next = 0

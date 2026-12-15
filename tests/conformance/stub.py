@@ -31,7 +31,8 @@ class Stub:
     """``with Stub() as stub:`` serves at ``stub.url`` until the block ends."""
 
     def __init__(self) -> None:
-        self._server: Server = serve(self._session, "127.0.0.1", 0, process_request=_health)
+        self.forwarded_for: dict[str, list[str | None]] = {"socket": [], "http": []}
+        self._server: Server = serve(self._session, "127.0.0.1", 0, process_request=self._health)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._lock = threading.Lock()
         self._documents: dict[tuple[str, str], list[tuple[ServerConnection, dict[str, Any]]]] = {}
@@ -49,8 +50,16 @@ class Stub:
         self._server.shutdown()
         self._thread.join()
 
+    def _health(self, connection: ServerConnection, request: Request) -> Response | None:
+        if request.path != "/api/health":
+            self.forwarded_for["socket"].append(request.headers.get("X-Forwarded-For"))
+            return None
+        self.forwarded_for["http"].append(request.headers.get("X-Forwarded-For"))
+        return Response(HTTPStatus.OK, "OK", Headers({"Content-Type": "text/plain", "Content-Length": "3"}), b"ok\n")
+
     def _session(self, connection: ServerConnection) -> None:
-        place = SOCKET_PATH.fullmatch(connection.request.path if connection.request else "")
+        request = connection.request
+        place = SOCKET_PATH.fullmatch(request.path) if request else None
         if place is None:
             connection.close(CLOSE_NOT_FOUND, "no such document")
             return
@@ -130,9 +139,3 @@ def _answer(connection: ServerConnection, frame: dict[str, Any]) -> None:
 def _refuse(connection: ServerConnection, hello: dict[str, Any], code: str, close_code: int) -> None:
     connection.send(json.dumps({"id": hello.get("id"), "ok": False, "error": {"code": code, "message": code}}))
     connection.close(close_code, code)
-
-
-def _health(connection: ServerConnection, request: Request) -> Response | None:
-    if request.path != "/api/health":
-        return None
-    return Response(HTTPStatus.OK, "OK", Headers({"Content-Type": "text/plain", "Content-Length": "3"}), b"ok\n")

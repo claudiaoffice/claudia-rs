@@ -31,7 +31,10 @@ source/.venv/bin/python -m pytest -p claudia_conformance --python-server tests/c
 
 ## The fixtures
 
-- `server`: the server under test (`server.url`, `server.protocol`). One per run.
+- `server`: the server under test (`server.url`, `server.protocol`), one per run, as this test's client sees it: from
+  an address of the test's own (`server.address`), which every socket and HTTP request says in `X-Forwarded-For`, so
+  that the waits a server imposes after failed logins hold up no other test. The Python server is started to count
+  clients by that header.
 - `doc`: a document name of the test's own. A test that makes a document passes `create=True` in its first hello.
 - `http`: an `httpx.Client` on the server's URL.
 

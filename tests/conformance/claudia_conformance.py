@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import secrets
 from collections.abc import Iterator
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -27,8 +29,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 @pytest.fixture(scope="session")
-def server(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
-    """The server under test, as named on the command line."""
+def _target(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
+    """The server named on the command line, one for the whole run."""
     url: str | None = pytestconfig.getoption("--server-url")
     protocol: int = pytestconfig.getoption("--protocol")
     if pytestconfig.getoption("--python-server"):
@@ -40,6 +42,14 @@ def server(pytestconfig: pytest.Config, tmp_path_factory: pytest.TempPathFactory
     if url is None:
         pytest.fail("no server to test: name one with --server-url http://host:port", pytrace=False)
     yield Server(url.rstrip("/"), protocol=protocol)
+
+
+@pytest.fixture
+def server(_target: Server, request: pytest.FixtureRequest, _run: str) -> Server:
+    """The server under test, as this test's client sees it: from an address of the test's own, so that the waits
+    the server imposes on an address after failed logins (D1266 of the source) hold up no other test."""
+    digest = hashlib.sha256(f"{_run} {request.node.nodeid}".encode()).digest()
+    return replace(_target, address=str(ipaddress.IPv4Address(bytes([10, *digest[:3]]))))
 
 
 @pytest.fixture(scope="session")
@@ -57,5 +67,5 @@ def doc(request: pytest.FixtureRequest, _run: str) -> str:
 @pytest.fixture
 def http(server: Server) -> Iterator[httpx.Client]:
     """An HTTP client of the server under test, on the same URL as its WebSocket."""
-    with httpx.Client(base_url=server.url, timeout=WAIT_SECONDS) as client:
+    with httpx.Client(base_url=server.url, headers=server.headers(), timeout=WAIT_SECONDS) as client:
         yield client

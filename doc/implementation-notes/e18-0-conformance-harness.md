@@ -12,7 +12,7 @@ tests/conformance/claudia_conformance.py ──--python-server──▶ python -
 
 | What                                                       | Result                    |
 | ---------------------------------------------------------- | ------------------------- |
-| the harness's own tests (`test_harness.py`)                | 10 passed                 |
+| the harness's own tests (`test_harness.py`)                | 13 passed                 |
 | the story's example: `ping` by URL against the protocol 4 stub | passed                |
 | `hello` by URL against the Python server, started by `--python-server` | passed        |
 
@@ -25,6 +25,10 @@ tests/conformance/claudia_conformance.py ──--python-server──▶ python -
   it, where the source's in-process tests built a server of one app at `/api/docs/<doc>/ws`.
 - **Documents of their own.** `doc` hashes the test's node id with a token of the run, so a rerun against the same
   server does not meet the documents of the run before.
+- **An address per test.** `server` is made per test from the run's server, with an address `10.x.y.z` hashed
+  from the test's node id; `Peer` and `http` send it as `X-Forwarded-For`. The Python server counts failed logins
+  per address with three free tries and then a wait (D1266 of the source); a test that fails five logins and a test
+  after it that logs in show that the wait stays with the first.
 - **The Python server** is started as `tests/e2e/live.py` starts it (every app, sealed documents, no TLS, the lowest
   hashing cost), into a temporary folder, its output into a file there.
 - **The harness's own tests** run pytest in a subprocess (`runpytest_subprocess`): in-process runs imported `httpx`
