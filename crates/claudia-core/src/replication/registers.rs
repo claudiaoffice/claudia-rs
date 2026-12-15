@@ -1,4 +1,4 @@
-//! The registers of a replica, and the views that read lists and parents from them (D3021, D3048).
+//! The registers of a replica, and the views that read lists and parents from them (D3021, D3049).
 
 use std::collections::{BTreeMap, BTreeSet};
 
