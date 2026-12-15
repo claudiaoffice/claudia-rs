@@ -1,6 +1,6 @@
 # Protocol 4: the protocol between the core and its clients
 
-**Status: parts 1 and 2 agreed (2026-12-15); part 3, M2, for the owner's review; M3 next.** Protocol 4 is what the Rust core speaks to the web UI and the
+**Status: parts 1 and 2 and the M2 half of part 3 agreed (2026-12-15); M3 next.** Protocol 4 is what the Rust core speaks to the web UI and the
 desktop shells. It is protocol 3 of the Python server (`doc/transition/3-claudia-protocol-3.json`, frozen at 52af93e)
 changed where the peer-to-peer design (`doc/transition/1-claudia-local-first-p2p-redesign.md`) requires it, and typed
 throughout. The Python server never speaks it (transition plan, principle 2).
@@ -502,7 +502,7 @@ type CheckpointEvent = Checkpoint
 type ChatEvent = ChatMessage                                 // a private one only to its sender and recipient
 type JoinedEvent = Person
 type LeftEvent = { id: ConnectionId; user: User }
-type SwitchedEvent = { from: BranchId; to: BranchId }        // this window now works on another line: snapshot again
+type SwitchedEvent = { user: User; from: BranchId; to: BranchId }   // to every window; the one that switched snapshots again
 type RebuiltEvent = {}                                       // the state was rebuilt (a redaction): snapshot again
 type WaitingEvent = { step: StepId; region: Region; held_by: User }   // own step held back by a lock (D3012)
 type ReleasedEvent = { step: StepId }                        // it was let through, after the release
@@ -517,15 +517,13 @@ type EphemeralEvent =                                        // not stored
 ```
 
 `branch` of protocol 3 (the document moved to another line for everybody) becomes `switched`: a line changes for one
-window, when its person switches (P2P design, decision 20). `restore_proposed` and `restore_resolved` are dropped with
+person, when she switches (P2P design, decision 20). Every window of the document hears it, so that a client may show
+who works where; only the window that switched has to snapshot again. `restore_proposed` and `restore_resolved` are dropped with
 the restore consensus; `redacted` comes with M9, `thing_renamed` with M4, `stale` (functions changed) with M7.
 
-### Open questions on M2
+### Answers on M2 (the owner, 2026-12-15)
 
-1. **Checkpoint ids.** A checkpoint is numbered per document in protocol 3 ("Checkpoint 3"). Numbers made on two
-   devices at once would collide, so the wire carries an id; the number people see can be derived in order of the
-   version vector. Agreed?
-2. **Text locks.** A client sends the stretch it is on (`{ text: Span }`); the core widens a lock to n words on each
-   side (D11), so the client does not count words. Agreed, or should the client send the widened span?
-3. **`branch` becomes `switched`.** With personal branches nobody is moved by somebody else. Is there a case where
-   the web must hear that another person switched?
+1. Checkpoints have ids on the wire; the number people see is derived in order.
+2. A client sends the stretch it is on; the core widens a text lock to n words on each side.
+3. Whether other windows need to hear a switch is open, so `switched` goes to every window with the `user` who
+   switched.
