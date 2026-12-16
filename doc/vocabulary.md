@@ -20,7 +20,7 @@ dot of its first change; each character it inserts takes a dot of its own (D3024
 The random number that names one device within a document; part of every dot.
 
 **Lamport timestamp**
-A number on every step, greater than that of each step it came after. It orders steps without a clock.
+A number on every step, greater than that of each step it came after. It orders steps without a clock (D3043).
 
 **Stamp**
 A step's Lamport timestamp and its device id together: the total order the kernel uses to settle concurrent changes.
@@ -66,12 +66,12 @@ A deleted character or id that the sequence keeps, so that later inserts after i
 can revive it.
 
 **Paragraph break**
-The character U+2029 at the start of a paragraph in a text's sequence; its dot is the paragraph's id.
+The character U+2029 at the start of a paragraph in a text's sequence; its dot is the paragraph's id (D3045).
 _not_: marker (glossary), the bullet or number of a list item.
 
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
-replaces; of those that stand, the one with the greatest stamp gives the value.
+replaces; of those that stand, the one with the greatest stamp gives the value (D3048).
 
 **Loser**
 A set of a register that stands beside the winning one because neither saw the other. It is kept until a set that
@@ -79,7 +79,7 @@ saw it replaces it, so its author can be told.
 
 **Position key**
 A value that places a thing in a list: a fraction between its neighbours' keys, with the device's id at the end so
-two keys never tie.
+two keys never tie (D3047).
 
 **Footprint**
 What a step uses and removes: the things it writes in or names, and the things it takes away. Two steps meet when one
@@ -88,11 +88,11 @@ removes what the other uses, or both set one register (D3030).
 ## Branches
 
 **Branch view**
-What a replica holds of one branch: its content and heads, kept up to date as steps arrive.
+What a replica holds of one branch: its content and heads, kept up to date as steps arrive (D3056).
 
 **Crossing**
 A removal and the work it crossed: work made at once with a removal, in or on what the removal takes away. The
-removal is held out of the branch and put on one of its own.
+removal is held out of the branch and put on one of its own (D3058).
 
 ## Undo
 
@@ -100,7 +100,8 @@ removal is held out of the branch and put on one of its own.
 What one Ctrl-Z reverses in the history: one step. A lock session's whole result is one step, so one unit.
 
 **Undo stacks**
-The undo and redo units of one author on one device and branch, folded from the history, the same on every replica.
+The undo and redo units of one author on one device and branch, folded from the history, the same on every replica
+(D3059).
 
 **Revive**
 To undo a delete: the deleted characters come back with their old dots.
