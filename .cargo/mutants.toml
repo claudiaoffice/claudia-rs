@@ -6,6 +6,16 @@ exclude_re = [
     # name, so another name changes no schema. Goes away if either type stops being inlined.
     "<impl JsonSchema for ProtocolVersion>::schema_name",
     "<impl JsonSchema for Nullable<T>>::schema_name",
+    # The pruning in `History::has_seen` only shortens the walk: a step stamped at or before `earlier` other than
+    # `earlier` itself cannot have it in its past, so pruning less (`==`), as much (`<=`) or only re-walked steps
+    # (`&&`) gives the same answer. Nothing counts in-memory work yet. See doc/implementation-notes/e18-1-branches.md.
+    "replace < with == in History<P>::has_seen",
+    "replace < with <= in History<P>::has_seen",
+    "replace \\|\\| with && in History<P>::has_seen",
+    # Flushing the folder after a rename matters only when the machine stops before the disk flushes on its own; no
+    # test can see it without a crash harness that cuts power (coding standards §13). Goes away with crash-injection
+    # tests. See doc/implementation-notes/e18-1-storage.md.
+    "replace platform::sync_folder -> std::io::Result<\\(\\)> with Ok\\(\\(\\)\\)",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job
