@@ -100,19 +100,24 @@ impl<P: Payload> History<P> {
     /// instead, after what the branch has seen.
     pub fn make(&mut self, author: AuthorId, time: u64, payload: P, rights: &impl Rights<P>) -> &Step<P> {
         let parents = self.heads.iter().copied().collect();
-        let step = self.next_step(author, time, payload, parents, |_| None);
+        let step = self.next_step(author, time, payload, parents, None, |_| None);
         self.deliver_checked(step, rights);
         &self.delivered[self.delivered.len() - 1]
     }
 
-    /// The step this device makes next of `payload` after `parents`, on the branch `branch` gives for the step's id;
-    /// not delivered yet.
+    /// The step this device makes next of `payload` after `parents`, reversing `undoes` if it is an undo, on the
+    /// branch `branch` gives for the step's id; not delivered yet.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "who makes the step and when, what it holds, after what, what it undoes and on which branch"
+    )]
     pub(crate) fn next_step(
         &self,
         author: AuthorId,
         time: u64,
         payload: P,
         parents: Vec<Dot>,
+        undoes: Option<Dot>,
         branch: impl FnOnce(Dot) -> Option<Dot>,
     ) -> Step<P> {
         let id = Dot {
@@ -125,6 +130,7 @@ impl<P: Payload> History<P> {
             time,
             parents,
             branch: branch(id),
+            undoes,
             // A peer's timestamp is taken unchecked (D3043): at the greatest value, the new step ties with it.
             lamport: self.lamport.saturating_add(1),
             payload,
@@ -173,6 +179,20 @@ impl<P: Payload> History<P> {
     /// The steps delivered and applied, in the order they were: all but the refused ones.
     pub fn applied(&self) -> impl Iterator<Item = &Step<P>> {
         self.delivered.iter().filter(|step| !self.refused.contains(&step.id))
+    }
+
+    /// The device this history makes its steps on.
+    #[must_use]
+    pub fn device(&self) -> DeviceId {
+        self.device
+    }
+
+    /// The number in [`History::steps`] of the delivered step whose id is `id`, as sets name the sets they replace
+    /// and undos the steps they reverse.
+    #[must_use]
+    pub(crate) fn number_of(&self, id: Dot) -> Option<usize> {
+        let (_, &number) = self.numbers.range(id..).next()?;
+        (self.delivered[number].id == id).then_some(number)
     }
 
     /// The number in [`History::steps`] of the delivered step whose last dot is `dot`, as parents name steps. A parent

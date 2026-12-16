@@ -35,6 +35,9 @@ pub struct Step<P> {
     /// The branch it was made on (D3036): `None` for main; the id of the branch's first step otherwise, which is the
     /// step's own id when it starts a branch, its parents then being where the branch starts.
     pub branch: Option<Dot>,
+    /// The step it reverses, if it is an undo (D3031): `None` for a step done. A redo is an undo of an undo. It is the
+    /// author's claim; the undo stacks pass over one that names no step on them.
+    pub undoes: Option<Dot>,
     /// Its Lamport timestamp, one for the whole step: greater than that of every step its author had seen (D3029,
     /// D3043).
     pub lamport: u64,

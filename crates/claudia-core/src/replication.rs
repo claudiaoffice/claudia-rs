@@ -25,6 +25,7 @@ mod registers;
 mod replica;
 mod sequence;
 mod step;
+mod undo;
 mod version_vector;
 
 pub use branch::{Branch, BranchView};
@@ -37,7 +38,8 @@ pub use position_key::PositionKey;
 pub use primitive::{DotRange, Primitive, Primitives};
 pub use register::Register;
 pub use registers::Registers;
-pub use replica::{OpenError, ReceiveError, Replica};
+pub use replica::{OpenError, ReceiveError, Replica, UndoError};
 pub use sequence::{PARAGRAPH_MARKER, Sequence};
 pub use step::{AuthorId, Payload, Stamp, Step};
+pub use undo::Stacks;
 pub use version_vector::VersionVector;

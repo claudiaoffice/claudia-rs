@@ -18,6 +18,24 @@ pub struct DotRange {
     pub last: u64,
 }
 
+impl DotRange {
+    /// Its first dot.
+    pub(crate) fn first_dot(self) -> Dot {
+        Dot {
+            device: self.device,
+            counter: self.first,
+        }
+    }
+
+    /// Its last dot.
+    pub(crate) fn last_dot(self) -> Dot {
+        Dot {
+            device: self.device,
+            counter: self.last,
+        }
+    }
+}
+
 /// One change to a container, in terms every replica merges alike, whatever arrived before it. Each names its
 /// container by a [`Key`]; the kind of container is the primitive's (D3046).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
