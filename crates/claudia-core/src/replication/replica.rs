@@ -148,9 +148,6 @@ impl<S: Store> Replica<S> {
                 branch.of_step_made(id)
             });
         self.store.append(SealedStep::seal(&step))?;
-        if let Branch::From(_) = branch {
-            self.branches.rename(branch, Branch::Id(step.id));
-        }
         let delivered = self.history.steps().len();
         self.history.deliver_checked(step, rights);
         self.branches.take_in(&self.history, delivered);

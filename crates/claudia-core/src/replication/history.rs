@@ -48,7 +48,7 @@ impl std::error::Error for ReplayError {}
 pub struct History<P> {
     device: DeviceId,
     delivered: Vec<Step<P>>,
-    /// The number of each delivered step in `delivered`, by its id.
+    /// The number of each delivered step in `delivered`, by its last dot: the dot its followers name as a parent.
     numbers: BTreeMap<Dot, usize>,
     refused: BTreeSet<Dot>,
     version_vector: VersionVector,
@@ -175,11 +175,11 @@ impl<P: Payload> History<P> {
         self.delivered.iter().filter(|step| !self.refused.contains(&step.id))
     }
 
-    /// The number of the delivered step that uses `dot`, in [`History::steps`].
+    /// The number in [`History::steps`] of the delivered step whose last dot is `dot`, as parents name steps. A parent
+    /// that names another dot of a step, which no honest step does, is not followed, the same on every replica.
     #[must_use]
     pub(crate) fn number(&self, dot: Dot) -> Option<usize> {
-        let (first, &number) = self.numbers.range(..=dot).next_back()?;
-        (first.device == dot.device && dot.counter <= self.delivered[number].last().counter).then_some(number)
+        self.numbers.get(&dot).copied()
     }
 
     /// Whether the delivered step number `earlier` is in the causal past of number `later` by their parents: whether
@@ -256,7 +256,7 @@ impl<P: Payload> History<P> {
         if !allowed {
             self.refused.insert(step.id);
         }
-        self.numbers.insert(step.id, self.delivered.len());
+        self.numbers.insert(last, self.delivered.len());
         self.delivered.push(step);
     }
 }

@@ -162,14 +162,7 @@ pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Pri
             let (_, deleted) = place_in(content.id_list(&key).unwrap_or(&empty), *position, *length);
             deleting(key, deleted, true).into_iter().collect()
         }
-        Edit::WriteInRow { position, value } => {
-            let empty = Sequence::default();
-            let rows = content.id_list(&ids_key(false)).unwrap_or(&empty);
-            let (row, _) = place_in(rows, position % rows.len().max(1) + 1, 0);
-            row.map(|row| registers.setting(Key::of(row, "cell"), value.clone()))
-                .into_iter()
-                .collect()
-        }
+        Edit::WriteInRow { position, value } => writing_in_row(content, *position, value.clone()),
         Edit::Set {
             thing: of,
             property,
@@ -180,6 +173,16 @@ pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Pri
             vec![registers.setting(Key::of(thing(*of), PARENT), Some(Value::Id(thing(*parent))))]
         }
     }
+}
+
+/// Setting the cell of the row at `position` (any number, taken modulo the rows) to `value`; nothing without rows.
+fn writing_in_row(content: &Content, position: usize, value: Option<Value>) -> Vec<Primitive> {
+    let empty = Sequence::default();
+    let rows = content.id_list(&ids_key(false)).unwrap_or(&empty);
+    let (row, _) = place_in(rows, position % rows.len().max(1) + 1, 0);
+    row.map(|row| content.registers().setting(Key::of(row, "cell"), value))
+        .into_iter()
+        .collect()
 }
 
 fn ids_key(columns: bool) -> Key {

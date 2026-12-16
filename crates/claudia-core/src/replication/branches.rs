@@ -74,11 +74,4 @@ impl Branches {
     pub(crate) fn main(&self) -> &BranchView {
         &self.views[&Branch::Main]
     }
-
-    /// Names the view of `from` by `to`: a branch not started yet that a step started.
-    pub(crate) fn rename(&mut self, from: &Branch, to: Branch) {
-        if let Some(view) = self.views.remove(from) {
-            self.views.insert(to, view);
-        }
-    }
 }
