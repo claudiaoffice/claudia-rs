@@ -405,26 +405,31 @@ fn check_against_the_reference(edits: &[Edit]) -> Sequence<char> {
             }
             Edit::Delete { .. } => {}
         }
-        sequence.tree.check();
-        let elements: Vec<(Dot, char, bool)> = sequence
-            .elements()
-            .map(|(dot, &item, deletes)| (dot, item, deletes.hide()))
-            .collect();
-        let expected: Vec<(Dot, char, bool)> = reference
-            .items
-            .iter()
-            .map(|item| (item.0, item.1, item.3.values().any(|&revived| !revived)))
-            .collect();
-        assert_eq!(elements, expected, "after edit {number}");
-        let visible = reference.visible();
-        assert_eq!(sequence.len(), visible.len());
-        if let Some(&probe) = visible.get(number % (visible.len() + 1)) {
-            let position = number % (visible.len() + 1);
-            assert_eq!(sequence.id_at(position), Some(probe), "after edit {number}");
-            assert_eq!(sequence.position_of(probe), Some(position), "after edit {number}");
-        }
+        assert_agrees(&sequence, &reference, number);
     }
     sequence
+}
+
+/// The sequence agrees with the reference after edit `number`, and the tree keeps its rules.
+fn assert_agrees(sequence: &Sequence<char>, reference: &Reference, number: usize) {
+    sequence.tree.check();
+    let elements: Vec<(Dot, char, bool)> = sequence
+        .elements()
+        .map(|(dot, &item, deletes)| (dot, item, deletes.hide()))
+        .collect();
+    let expected: Vec<(Dot, char, bool)> = reference
+        .items
+        .iter()
+        .map(|item| (item.0, item.1, item.3.values().any(|&revived| !revived)))
+        .collect();
+    assert_eq!(elements, expected, "after edit {number}");
+    let visible = reference.visible();
+    assert_eq!(sequence.len(), visible.len());
+    if let Some(&probe) = visible.get(number % (visible.len() + 1)) {
+        let position = number % (visible.len() + 1);
+        assert_eq!(sequence.id_at(position), Some(probe), "after edit {number}");
+        assert_eq!(sequence.position_of(probe), Some(position), "after edit {number}");
+    }
 }
 
 proptest! {

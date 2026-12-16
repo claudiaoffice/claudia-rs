@@ -83,9 +83,9 @@ fn footprint(primitives: Vec<Primitive>) -> Footprint {
 /// The case, what the undo does, what the colleague's step did, how they meet.
 type Case = (&'static str, Vec<Primitive>, Vec<Primitive>, Option<Overlap>);
 
-/// The cases of registers and things.
-fn cases() -> Vec<Case> {
-    use Overlap::{RemovesUsed, UsesRemoved, Wrote};
+/// The cases of registers.
+fn cases_of_registers() -> Vec<Case> {
+    use Overlap::Wrote;
     vec![
         ("same property", vec![frame(B1)], vec![frame(B1)], Some(Wrote)),
         (
@@ -101,6 +101,13 @@ fn cases() -> Vec<Case> {
             None,
         ),
         ("another box", vec![frame(B1)], vec![frame(B2)], None),
+    ]
+}
+
+/// The cases of removals.
+fn cases_of_removals() -> Vec<Case> {
+    use Overlap::{RemovesUsed, UsesRemoved};
+    vec![
         (
             "my undo removes the box they moved",
             vec![remove("boxes", B1)],
@@ -215,7 +222,11 @@ fn cases_of_characters() -> Vec<Case> {
 
 #[test]
 fn an_undo_meets_a_colleagues_step_by_the_truth_table() {
-    for (case, mine, theirs, expected) in cases().into_iter().chain(cases_of_characters()) {
+    for (case, mine, theirs, expected) in cases_of_registers()
+        .into_iter()
+        .chain(cases_of_removals())
+        .chain(cases_of_characters())
+    {
         assert_eq!(footprint(mine).overlap(&footprint(theirs)), expected, "{case}");
     }
 }
