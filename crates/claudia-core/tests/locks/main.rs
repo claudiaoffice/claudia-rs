@@ -167,6 +167,10 @@ fn a_release_follows_its_claim_and_the_heads_of_its_branch() {
         ana.release(HER, 0, claimed.id).map(|_| ()),
         Err(claudia_core::replication::MakeError::NotHeld)
     );
+    assert_eq!(
+        claudia_core::replication::MakeError::<std::convert::Infallible>::NotHeld.to_string(),
+        "the claim is not held"
+    );
 }
 
 #[test]
@@ -277,6 +281,10 @@ fn a_claim_on_a_branch_not_started_yet_is_not_made() {
     let error = ana.claim(HER, 0, &restored, stretch(&ana, 3, 7)).map(|_| ());
     assert_eq!(error, Err(claudia_core::replication::MakeError::Unstarted));
     assert_eq!(ana.lock_entries().len(), 0);
+    assert_eq!(
+        claudia_core::replication::MakeError::<std::convert::Infallible>::Unstarted.to_string(),
+        "a branch not started yet takes no claim"
+    );
 }
 
 #[test]

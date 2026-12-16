@@ -231,3 +231,10 @@ Again after the review of the whole branch, on the four files its fixes changed 
 `replica/sessions.rs`, `session.rs`): 195 mutants, 151 caught, 40 unviable, 4 missed. Three were killed by tests added
 after the run (a recovery that released another device's claim, both arms; a recovered result taken from another
 author's step that took its id). The fourth is `Locks::beats`'s `<` to `<=`, equivalent as above.
+
+CI's `mutants on the diff` on the whole stack found six more missed mutants. Four are killed by tests added since: the
+messages of `MakeError` (`NotHeld`, `Unstarted`, `Held`), a draft that cannot be read or forgotten for a reason other
+than its absence (a folder in its place, both guards), and a merge of two branches at once into main that is pending
+when either touches a held part (`History::brought_in`'s `<` to `>`, which would bring in nothing from a three-way
+merge). The other two are equivalent and excluded in `.cargo/mutants.toml`: `Locks::beats`'s `<` to `<=`, as above,
+and `BranchView::is_judged_otherwise` always true, which only rebuilds the view from the same steps.

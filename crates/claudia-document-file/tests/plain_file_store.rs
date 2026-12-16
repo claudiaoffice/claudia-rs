@@ -136,6 +136,16 @@ fn the_plain_file_store_keeps_its_steps_and_blobs_when_opened_again() {
     assert_eq!(store.draft().unwrap(), Some(b"left".to_vec()));
 }
 
+/// A draft that cannot be read or forgotten, for a reason other than its absence, is an error, not "no draft".
+#[test]
+fn a_draft_the_store_cannot_reach_is_an_error_not_an_absent_draft() {
+    let folder = Folder::new("unreachable-draft");
+    let mut store = PlainFileStore::open(&folder.0).unwrap();
+    std::fs::create_dir_all(folder.0.join("draft").join("in-the-way")).unwrap();
+    assert!(store.draft().is_err());
+    assert!(store.clear_draft().is_err());
+}
+
 fn typing(after: Option<Dot>, text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
         sequence: Key::of_document("text"),

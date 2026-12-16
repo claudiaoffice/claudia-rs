@@ -28,6 +28,8 @@ fn my_own_program_refuses_a_held_part() {
         ranges: stretch(&ben, 5, 5),
     }]);
     assert_eq!(ben.make(HIM, 0, deleting, &AllowAll).map(|_| ()), held);
+    let message = MakeError::<std::convert::Infallible>::Held { claim: hers.id }.to_string();
+    assert!(message.starts_with("the part is held by the claim "), "{message}");
     let naming = Primitives(vec![Primitive::Set {
         register: Key::of(at(&ben, 4), "language"),
         value: Some(Value::Integer(1)),

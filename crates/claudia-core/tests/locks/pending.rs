@@ -217,6 +217,48 @@ fn a_newcomer_and_a_replica_opened_again_decide_alike() {
     );
 }
 
+/// Starts a branch of Ben's from `restored` with `primitives`.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
+fn start_branch(ben: &mut Replica, restored: &Branch, primitives: Primitives) -> Step<Primitives> {
+    ben.make_on(HIM, 0, restored, primitives, &AllowAll)
+        .expect("nothing holds the branch")
+        .clone()
+}
+
+/// A merge of two branches at once into main brings in the work of both: one of them touching a held part makes the
+/// merge pending.
+#[test]
+fn a_merge_of_two_branches_at_once_is_pending_when_either_touches_a_held_part() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let restored = Branch::From([typed.last()].into());
+    let (beyond, within) = (typing(&ben, Some(9), "Y"), typing(&ben, Some(4), "X"));
+    let outside = start_branch(&mut ben, &restored, beyond);
+    let inside = start_branch(&mut ben, &restored, within);
+    receive(&mut ana, &outside);
+    receive(&mut ana, &inside);
+    let holds = stretch(&ana, 3, 7);
+    let hers = claim(&mut ana, HER, holds);
+    let merge = ben
+        .merge(
+            HIM,
+            0,
+            &Branch::Main,
+            &[Branch::Id(outside.id), Branch::Id(inside.id)],
+            Primitives::default(),
+            &AllowAll,
+        )
+        .expect("he does not know her claim")
+        .clone();
+    receive(&mut ana, &merge);
+    assert_eq!(
+        ana.main().pending(),
+        [(merge.id, Pending::Hidden { claim: hers.id })].into()
+    );
+}
+
 #[test]
 fn a_merge_that_touches_a_held_part_is_pending_as_a_whole() {
     let (mut ana, mut ben, typed) = hello_world();
