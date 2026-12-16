@@ -143,12 +143,12 @@ impl Locks {
 
     /// The release of `claim` that counts, if one is here: of two releases at once, the one with the smaller stamp,
     /// so that every replica takes the same.
-    pub(crate) fn release_of(&self, claim: Dot) -> Option<&LockEntry> {
+    fn release_of(&self, claim: Dot) -> Option<&LockEntry> {
         self.releases_of(claim).min_by_key(|release| release.stamp())
     }
 
     /// Every release of `claim` here.
-    pub(crate) fn releases_of(&self, claim: Dot) -> impl Iterator<Item = &LockEntry> {
+    fn releases_of(&self, claim: Dot) -> impl Iterator<Item = &LockEntry> {
         self.releases
             .get(&claim)
             .into_iter()
@@ -157,16 +157,16 @@ impl Locks {
     }
 
     /// The claims that cover `branch`, released or not, each with the claims of the same branch.
-    pub(crate) fn claims_on<'a, 'b>(&'a self, branch: &'b Branch) -> impl Iterator<Item = &'a LockEntry> + use<'a, 'b> {
+    fn every_claim_on<'a, 'b>(&'a self, branch: &'b Branch) -> impl Iterator<Item = &'a LockEntry> + use<'a, 'b> {
         self.delivered
             .values()
             .filter(move |delivered| &delivered.branch == branch)
             .map(|delivered| &delivered.entry)
-            .filter(|entry| matches!(entry.kind, LockKind::Claim { .. }))
+            .filter(|entry| entry.is_claim())
     }
 
     /// The branch the entry `id` covers.
-    pub(crate) fn branch(&self, id: Dot) -> Option<&Branch> {
+    fn branch(&self, id: Dot) -> Option<&Branch> {
         self.delivered.get(&id).map(|delivered| &delivered.branch)
     }
 
@@ -189,7 +189,7 @@ impl Locks {
     }
 
     /// Whether every entry counted in `version_vector` is here, delivered or pruned.
-    pub(crate) fn has_all(&self, version_vector: &VersionVector) -> bool {
+    fn has_all(&self, version_vector: &VersionVector) -> bool {
         self.version_vector.includes(version_vector)
     }
 

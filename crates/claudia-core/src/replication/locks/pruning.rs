@@ -3,7 +3,7 @@
 
 use super::Locks;
 use crate::replication::footprint_index::FootprintIndex;
-use crate::replication::{Acknowledged, Branch, Dot, History, LockEntry, LockKind, Primitives};
+use crate::replication::{Acknowledged, Branch, Dot, History, LockEntry, Primitives};
 
 /// The claims that can be pruned now, and the entries a store forgets with them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl Locks {
     ) -> Prune {
         let claims: Vec<Dot> = self
             .entries()
-            .filter(|entry| matches!(entry.kind, LockKind::Claim { .. }))
+            .filter(|entry| entry.is_claim())
             .filter(|claim| self.is_prunable(claim, members, history, index))
             .map(|claim| claim.id)
             .collect();
@@ -55,7 +55,7 @@ impl Locks {
                 && history.version_vector().includes(&member.steps)
                 && self.has_all(&member.locks)
         });
-        let beats_one = self.claims_on(branch).any(|other| self.beats(claim, other));
+        let beats_one = self.every_claim_on(branch).any(|other| self.beats(claim, other));
         acknowledged && !beats_one && !self.made_pending(branch, claim, history, index)
     }
 

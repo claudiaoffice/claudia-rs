@@ -181,17 +181,21 @@ impl<S: Store> Replica<S> {
         merged: &[Branch],
         footprint: &Footprint,
     ) -> Result<(), Dot> {
-        let brought = self.branches.bringing_in(branch, merged, &self.history, &self.locks);
         let attempt = Attempt {
             claimant: (author, self.history.device()),
             time: now,
             branch,
             footprint,
         };
-        match self
-            .locks
-            .refusing(&attempt, &brought, self.lock_times.longest, self.branches.index())
-        {
+        let (branches, history, locks) = (&mut self.branches, &self.history, &self.locks);
+        let mut brought: Option<Vec<usize>> = None;
+        let brought_touches = |held: &[DotRange]| {
+            let brought = brought.get_or_insert_with(|| branches.bringing_in(branch, merged, history, locks));
+            brought
+                .iter()
+                .any(|&number| branches.index().footprint(number).meets(held))
+        };
+        match locks.refusing(&attempt, self.lock_times.longest, brought_touches) {
             Some(claim) => Err(claim),
             None => Ok(()),
         }

@@ -43,7 +43,7 @@ impl Locks {
             Pending::Hidden { .. } => u64::MAX,
             Pending::After { lamport, .. } => lamport,
         };
-        self.claims_on(branch)
+        self.every_claim_on(branch)
             .filter_map(|claim| self.behind(branch, claim, number, history, index))
             .max_by_key(rank)
     }

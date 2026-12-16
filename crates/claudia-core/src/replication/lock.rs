@@ -54,6 +54,11 @@ impl LockEntry {
         }
     }
 
+    /// Whether it is a claim.
+    pub(crate) fn is_claim(&self) -> bool {
+        matches!(self.kind, LockKind::Claim { .. })
+    }
+
     /// The ids it holds, if it is a claim; none for a release.
     #[must_use]
     pub fn holds(&self) -> &[DotRange] {
