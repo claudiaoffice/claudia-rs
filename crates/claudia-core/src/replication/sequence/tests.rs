@@ -1,5 +1,7 @@
 //! The sequence on its own: the spike's cases, and the tree against a plain list through random edits.
 
+use std::collections::BTreeMap;
+
 use proptest::prelude::*;
 
 use super::Sequence;
@@ -24,8 +26,24 @@ fn insert(sequence: &mut Sequence<char>, after: Option<Dot>, first: Dot, lamport
     sequence.tree.check();
 }
 
+/// The step that deletes in most tests.
+const DELETER: Dot = Dot {
+    device: CEM,
+    counter: 100,
+};
+
 fn delete(sequence: &mut Sequence<char>, device: DeviceId, first: u64, last: u64) {
-    sequence.delete(DotRange { device, first, last });
+    sequence.delete(DotRange { device, first, last }, DELETER);
+    sequence.tree.check();
+}
+
+fn delete_by(sequence: &mut Sequence<char>, by: Dot, device: DeviceId, first: u64, last: u64) {
+    sequence.delete(DotRange { device, first, last }, by);
+    sequence.tree.check();
+}
+
+fn revive(sequence: &mut Sequence<char>, of: Dot, device: DeviceId, first: u64, last: u64) {
+    sequence.revive(DotRange { device, first, last }, of);
     sequence.tree.check();
 }
 
@@ -214,11 +232,54 @@ fn sequences_cut_into_different_runs_are_equal_when_their_characters_are() {
     assert_ne!(joined, cut);
 }
 
+#[test]
+fn a_character_deleted_twice_is_visible_again_only_when_both_deletes_are_revived() {
+    let mut sequence = hello();
+    let (ana, ben) = (dot(ANA, 10), dot(BEN, 10));
+    delete_by(&mut sequence, ana, ANA, 2, 4);
+    delete_by(&mut sequence, ben, ANA, 3, 3);
+    assert_eq!(sequence.text(), "ho");
+    revive(&mut sequence, ana, ANA, 2, 4);
+    assert_eq!(sequence.text(), "helo");
+    revive(&mut sequence, ben, ANA, 3, 3);
+    assert_eq!(sequence.text(), "hello");
+}
+
+#[test]
+fn reviving_a_delete_that_did_not_delete_a_character_changes_nothing_visible() {
+    let mut sequence = hello();
+    delete_by(&mut sequence, dot(BEN, 10), ANA, 1, 1);
+    revive(&mut sequence, dot(ANA, 10), ANA, 1, 5);
+    assert_eq!(sequence.text(), "ello");
+}
+
+#[test]
+fn a_revive_that_comes_before_its_delete_still_wins() {
+    let mut in_order = hello();
+    let mut out_of_order = hello();
+    delete_by(&mut in_order, dot(BEN, 10), ANA, 2, 3);
+    revive(&mut in_order, dot(BEN, 10), ANA, 2, 3);
+    revive(&mut out_of_order, dot(BEN, 10), ANA, 2, 3);
+    delete_by(&mut out_of_order, dot(BEN, 10), ANA, 2, 3);
+    assert_eq!(in_order, out_of_order);
+    assert_eq!(out_of_order.text(), "hello");
+}
+
+#[test]
+fn a_delete_after_its_revive_by_a_new_step_hides_again() {
+    let mut sequence = hello();
+    delete_by(&mut sequence, dot(BEN, 10), ANA, 2, 3);
+    revive(&mut sequence, dot(BEN, 10), ANA, 2, 3);
+    delete_by(&mut sequence, dot(BEN, 11), ANA, 2, 3);
+    assert_eq!(sequence.text(), "hlo");
+    assert_ne!(sequence, hello());
+}
+
 /// The sequence the spike's first version kept: one entry per character in a plain list, the order of concurrent
 /// inserts written out directly. Slow, and plainly right.
 #[derive(Default)]
 struct Reference {
-    items: Vec<(Dot, char, u64, bool)>,
+    items: Vec<(Dot, char, u64, BTreeMap<Dot, bool>)>,
 }
 
 impl Reference {
@@ -245,21 +306,27 @@ impl Reference {
         }
         for (counter, &character) in counters.zip(text) {
             self.items
-                .insert(index, (dot(first.device, counter), character, lamport, false));
+                .insert(index, (dot(first.device, counter), character, lamport, BTreeMap::new()));
             index += 1;
         }
     }
 
-    fn delete(&mut self, range: DotRange) {
+    /// Takes in the delete of step `by` of `range`, or its revive.
+    fn change(&mut self, range: DotRange, by: Dot, revived: bool) {
         for item in &mut self.items {
             if item.0.device == range.device && (range.first..=range.last).contains(&item.0.counter) {
-                item.3 = true;
+                let known = item.3.entry(by).or_insert(revived);
+                *known |= revived;
             }
         }
     }
 
     fn visible(&self) -> Vec<Dot> {
-        self.items.iter().filter(|item| !item.3).map(|item| item.0).collect()
+        self.items
+            .iter()
+            .filter(|item| item.3.values().all(|&revived| revived))
+            .map(|item| item.0)
+            .collect()
     }
 }
 
@@ -272,9 +339,12 @@ enum Edit {
         length: usize,
         lamport: u64,
     },
+    /// Delete, or revive when `revive`, as step `by` of three.
     Delete {
         target: usize,
         length: u64,
+        by: u64,
+        revive: bool,
     },
 }
 
@@ -282,7 +352,8 @@ fn edit() -> impl Strategy<Value = Edit> {
     prop_oneof![
         3 => (0..3_usize, proptest::option::weighted(0.9, any::<usize>()), 1..5_usize, 0..40_u64)
             .prop_map(|(device, anchor, length, lamport)| Edit::Insert { device, anchor, length, lamport }),
-        1 => (any::<usize>(), 0..6_u64).prop_map(|(target, length)| Edit::Delete { target, length }),
+        1 => (any::<usize>(), 0..6_u64, 0..3_u64, any::<bool>())
+            .prop_map(|(target, length, by, revive)| Edit::Delete { target, length, by, revive }),
     ]
 }
 
@@ -312,21 +383,39 @@ fn check_against_the_reference(edits: &[Edit]) -> Sequence<char> {
                 sequence.insert(after, first, lamport, &text);
                 reference.insert(after, first, lamport, &text);
             }
-            Edit::Delete { target, length } if !all.is_empty() => {
+            Edit::Delete {
+                target,
+                length,
+                by,
+                revive,
+            } if !all.is_empty() => {
                 let first = all[target % all.len()];
                 let range = DotRange {
                     device: first.device,
                     first: first.counter,
                     last: first.counter + length,
                 };
-                sequence.delete(range);
-                reference.delete(range);
+                let by = dot(CEM, 1_000 + by);
+                if revive {
+                    sequence.revive(range, by);
+                } else {
+                    sequence.delete(range, by);
+                }
+                reference.change(range, by, revive);
             }
             Edit::Delete { .. } => {}
         }
         sequence.tree.check();
-        let expected: Vec<(Dot, &char, bool)> = reference.items.iter().map(|item| (item.0, &item.1, item.3)).collect();
-        assert_eq!(sequence.elements().collect::<Vec<_>>(), expected, "after edit {number}");
+        let elements: Vec<(Dot, char, bool)> = sequence
+            .elements()
+            .map(|(dot, &item, deletes)| (dot, item, deletes.hide()))
+            .collect();
+        let expected: Vec<(Dot, char, bool)> = reference
+            .items
+            .iter()
+            .map(|item| (item.0, item.1, item.3.values().any(|&revived| !revived)))
+            .collect();
+        assert_eq!(elements, expected, "after edit {number}");
         let visible = reference.visible();
         assert_eq!(sequence.len(), visible.len());
         if let Some(&probe) = visible.get(number % (visible.len() + 1)) {
@@ -365,6 +454,8 @@ fn three_thousand_random_edits_agree_with_a_plain_list() {
             0 => Edit::Delete {
                 target: index(random(1 << 20)),
                 length: random(6),
+                by: random(3),
+                revive: random(3) == 0,
             },
             _ => Edit::Insert {
                 device: index(random(3)),

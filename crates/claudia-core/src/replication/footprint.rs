@@ -26,6 +26,8 @@ impl Footprint {
             | Primitive::InsertIds { sequence: key, .. }
             | Primitive::Delete { sequence: key, .. }
             | Primitive::DeleteIds { sequence: key, .. }
+            | Primitive::Revive { sequence: key, .. }
+            | Primitive::ReviveIds { sequence: key, .. }
             | Primitive::Set { register: key, .. }) = primitive;
             footprint.writes.extend(key.thing);
             match primitive {

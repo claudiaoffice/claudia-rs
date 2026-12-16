@@ -69,6 +69,26 @@ pub enum Primitive {
         /// The ids of the steps whose sets of this register stood when the step was made.
         replaces: Vec<Dot>,
     },
+    /// Revive the characters of these ranges in the text `sequence` from the delete of step `of`, which an undo
+    /// reverses (D3031): a character is visible again when every delete of it is revived. A revive uses no dot.
+    Revive {
+        /// The text revived in.
+        sequence: Key,
+        /// The characters the delete deleted.
+        ranges: Vec<DotRange>,
+        /// The step whose delete is revived.
+        of: Dot,
+    },
+    /// Revive the ids of these ranges in the id list `sequence` from the delete of step `of`, as [`Primitive::Revive`]
+    /// does for characters: an undo of removing rows brings them back with their ids.
+    ReviveIds {
+        /// The id list revived in.
+        sequence: Key,
+        /// The ids the delete deleted.
+        ranges: Vec<DotRange>,
+        /// The step whose delete is revived.
+        of: Dot,
+    },
 }
 
 /// The payload of a step in M1: the merge primitives its command was lowered into, applied in order. The command
@@ -83,7 +103,11 @@ impl Payload for Primitives {
             inserted.saturating_add(match primitive {
                 Primitive::Insert { text, .. } => u32::try_from(text.chars().count()).unwrap_or(u32::MAX),
                 Primitive::InsertIds { count, .. } => *count,
-                Primitive::Delete { .. } | Primitive::DeleteIds { .. } | Primitive::Set { .. } => 0,
+                Primitive::Delete { .. }
+                | Primitive::DeleteIds { .. }
+                | Primitive::Revive { .. }
+                | Primitive::ReviveIds { .. }
+                | Primitive::Set { .. } => 0,
             })
         });
         NonZeroU32::new(inserted).unwrap_or(NonZeroU32::MIN)

@@ -38,31 +38,42 @@ impl Content {
     /// past its last dot (D3041) is passed over, so that no dot is ever used twice.
     pub(crate) fn apply(&mut self, step: &Step<Primitives>, removals: bool) {
         let mut next = step.id.counter;
-        let mut left = step.last().counter - step.id.counter + 1;
-        for primitive in &step.payload.0 {
+        for (primitive, taken) in step.payload.0.iter().zip(taken(step)) {
             let first = Dot {
                 device: step.id.device,
                 counter: next,
             };
             match primitive {
                 Primitive::Insert { sequence, after, text } => {
-                    let mut characters: Vec<char> = text.chars().collect();
-                    characters.truncate(take(&mut left, characters.len()));
+                    let characters: Vec<char> = text.chars().take(taken).collect();
                     let target = self.texts.entry(sequence.clone()).or_default();
                     target.insert(*after, first, step.lamport, &characters);
-                    next = next.saturating_add(count(characters.len()));
                 }
-                Primitive::InsertIds { sequence, after, count } => {
-                    let ids = vec![(); take(&mut left, usize::try_from(*count).unwrap_or(usize::MAX))];
+                Primitive::InsertIds { sequence, after, .. } => {
                     let target = self.id_lists.entry(sequence.clone()).or_default();
-                    target.insert(*after, first, step.lamport, &ids);
-                    next = next.saturating_add(self::count(ids.len()));
+                    target.insert(*after, first, step.lamport, &vec![(); taken]);
                 }
-                Primitive::Delete { sequence, ranges } => delete(self.texts.get_mut(sequence), ranges),
+                Primitive::Delete { sequence, ranges } => {
+                    change(self.texts.get_mut(sequence), ranges, |text, range| {
+                        text.delete(range, step.id);
+                    });
+                }
                 Primitive::DeleteIds { sequence, ranges } => {
                     if removals {
-                        delete(self.id_lists.get_mut(sequence), ranges);
+                        change(self.id_lists.get_mut(sequence), ranges, |ids, range| {
+                            ids.delete(range, step.id);
+                        });
                     }
+                }
+                Primitive::Revive { sequence, ranges, of } => {
+                    change(self.texts.get_mut(sequence), ranges, |text, range| {
+                        text.revive(range, *of);
+                    });
+                }
+                Primitive::ReviveIds { sequence, ranges, of } => {
+                    change(self.id_lists.get_mut(sequence), ranges, |ids, range| {
+                        ids.revive(range, *of);
+                    });
                 }
                 Primitive::Set {
                     register,
@@ -72,15 +83,36 @@ impl Content {
                     .registers
                     .set(register, step.id, step.stamp(), value.clone(), replaces),
             }
+            next = next.saturating_add(count(taken));
         }
     }
 }
 
-/// Deletes the dots of `ranges` from `sequence`, if it is there.
-fn delete<T: Clone>(sequence: Option<&mut Sequence<T>>, ranges: &[DotRange]) {
+/// How many dots each primitive of `step` takes, in order: one per character or id it inserts, until the step's dots
+/// run out (D3041); none for the others. What an insert would take past the step's last dot is passed over, so that no
+/// dot is ever used twice.
+pub(crate) fn taken(step: &Step<Primitives>) -> Vec<usize> {
+    let mut left = step.last().counter - step.id.counter + 1;
+    step.payload
+        .0
+        .iter()
+        .map(|primitive| match primitive {
+            Primitive::Insert { text, .. } => take(&mut left, text.chars().count()),
+            Primitive::InsertIds { count, .. } => take(&mut left, usize::try_from(*count).unwrap_or(usize::MAX)),
+            _ => 0,
+        })
+        .collect()
+}
+
+/// Deletes or revives the dots of `ranges` in `sequence`, if it is there, by `change`.
+fn change<T: Clone>(
+    sequence: Option<&mut Sequence<T>>,
+    ranges: &[DotRange],
+    change: impl Fn(&mut Sequence<T>, DotRange),
+) {
     if let Some(sequence) = sequence {
         for &range in ranges {
-            sequence.delete(range);
+            change(sequence, range);
         }
     }
 }
