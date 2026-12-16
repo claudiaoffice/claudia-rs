@@ -278,3 +278,13 @@ fn a_removal_held_out_of_the_branch_does_not_refuse_an_undo() {
     undo(&mut ana, HER).expect("the row is still there on main");
     assert_eq!(value(&ana, &Key::of(row, "cell")), None);
 }
+
+#[test]
+fn another_authors_later_set_on_my_device_refuses_my_undo() {
+    let mut ana = Replica::new(ANA);
+    let set = setting(&ana, name(), 1);
+    make(&mut ana, HER, vec![set]);
+    let set = setting(&ana, name(), 2);
+    let his = make(&mut ana, HIM, vec![set]);
+    assert_eq!(undo(&mut ana, HER), Err(UndoError::Refused { by: [his.id].into() }));
+}
