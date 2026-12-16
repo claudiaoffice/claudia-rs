@@ -138,6 +138,13 @@ fn cases_of_removals() -> Vec<Case> {
             vec![frame(B1)],
             None,
         ),
+    ]
+}
+
+/// The cases of removals of things named as values, and of rows.
+fn cases_of_named_removals() -> Vec<Case> {
+    use Overlap::{RemovesUsed, UsesRemoved};
+    vec![
         (
             "my undo removes the style they use",
             vec![remove("styles", STYLE)],
@@ -225,6 +232,7 @@ fn an_undo_meets_a_colleagues_step_by_the_truth_table() {
     for (case, mine, theirs, expected) in cases_of_registers()
         .into_iter()
         .chain(cases_of_removals())
+        .chain(cases_of_named_removals())
         .chain(cases_of_characters())
     {
         assert_eq!(footprint(mine).overlap(&footprint(theirs)), expected, "{case}");
