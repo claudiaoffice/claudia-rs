@@ -142,6 +142,10 @@ fn an_undo_is_held_while_someone_else_holds_the_part() {
 #[test]
 fn a_merge_waits_only_for_locks_on_its_target() {
     let (mut ana, mut ben, typed) = hello_world();
+    // A step on main first, so that the step the merge brings in is not the second the replica has.
+    let primitives = typing(&ben, Some(10), "!");
+    let elsewhere = make(&mut ben, HIM, primitives);
+    receive(&mut ana, &elsewhere);
     let started = ben
         .make_on(
             HIM,
