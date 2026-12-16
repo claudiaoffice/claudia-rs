@@ -120,7 +120,7 @@ fn a_row_removed_while_someone_writes_in_it_stays_and_the_removal_goes_to_a_bran
             crossings(replica),
             BTreeMap::from([(removal.id, BTreeSet::from([writing.id]))])
         );
-        let branch = Branch::Id(removal.id);
+        let branch = Branch::after(&removal);
         assert_eq!(row_count(replica, &branch), 1);
         assert!(replica.branch(&branch).crossings().is_empty());
         assert_eq!(
@@ -249,7 +249,7 @@ fn a_removal_is_merged_by_repeating_it_after_the_work() {
     let primitive = write_in(&ben, ROW);
     make(&mut ben, vec![primitive]);
     meet(&mut ana, &mut ben);
-    let branch = Branch::Id(removal.id);
+    let branch = Branch::after(&removal);
     let Ok(_) = ana.merge(
         AUTHOR,
         0,
@@ -289,6 +289,28 @@ fn a_merge_that_brings_in_work_a_removal_had_not_seen_holds_the_removal_out() {
     let mut ben = Replica::new(BEN);
     pass_on(&ana, &mut ben);
     assert_eq!(ben.content(), ana.content());
+}
+
+/// A removal that starts a branch, crossed on that branch when main is merged into it, is still held by the branch
+/// from it: its past and itself, which no work it had not seen can enter.
+#[test]
+fn a_removal_crossed_on_the_branch_it_started_is_held_by_the_branch_from_it() {
+    let (mut ana, mut ben) = two_rows();
+    let checkpoint = Branch::From(ana.main().heads().clone());
+    let removal = make_on(&mut ana, &checkpoint, vec![remove(ROW)]);
+    let started = Branch::Id(removal.id);
+    let primitive = write_in(&ben, ROW);
+    let writing = make(&mut ben, vec![primitive]);
+    pass_on(&ben, &mut ana);
+    let Ok(_) = ana.merge(AUTHOR, 0, &started, &[Branch::Main], Primitives(vec![]), &AllowAll);
+    assert_eq!(row_count(&mut ana, &started), 2);
+    assert_eq!(
+        ana.branch(&started).crossings(),
+        &BTreeMap::from([(removal.id, BTreeSet::from([writing.id]))])
+    );
+    let held = Branch::after(&removal);
+    assert_eq!(row_count(&mut ana, &held), 1);
+    assert!(ana.branch(&held).crossings().is_empty());
 }
 
 #[test]

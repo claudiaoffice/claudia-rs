@@ -2,27 +2,34 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Content, Dot, Footprint, History, Primitives, Step};
+use super::{Content, Dot, Footprint, History, Payload, Primitives, Step};
 
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Branch {
     /// Main: the steps made on no other branch.
     Main,
-    /// The branch named by a dot: the id of its first step, or of a removal that crossed someone's work, whose branch
-    /// holds what the removal had seen and the removal itself.
+    /// The branch named by the id of its first step: the steps made on it and what they had seen.
     Id(Dot),
-    /// A branch not started yet, from these heads, such as a checkpoint being restored (P2P design, decision 20): it
-    /// holds what they had seen. The first step made on it starts it, and that step's id becomes its id.
+    /// A branch not started yet, from these heads, such as a checkpoint being restored (P2P design, decision 20) or
+    /// a removal that crossed someone's work ([`Branch::after`]): it holds what they had seen and themselves. The
+    /// first step made on it starts it, and that step's id becomes its id.
     From(BTreeSet<Dot>),
 }
 
 impl Branch {
+    /// The branch from `step`: what it had seen and itself. A crossed removal's branch is the one after it (D3058):
+    /// no work it had not seen can enter it, so it holds the removal whole.
+    #[must_use]
+    pub fn after<P: Payload>(step: &Step<P>) -> Self {
+        Self::From(BTreeSet::from([step.last()]))
+    }
+
     /// Whether `step`, delivered, joins this branch by itself, bringing what it had seen.
     fn takes(&self, step: &Step<Primitives>) -> bool {
         match self {
             Self::Main => step.branch.is_none(),
-            Self::Id(id) => step.branch == Some(*id) || step.id == *id,
+            Self::Id(id) => step.branch == Some(*id),
             Self::From(heads) => heads.contains(&step.last()),
         }
     }
@@ -79,6 +86,15 @@ impl BranchView {
         }
     }
 
+    /// Whether `other` holds a step this branch has not: whether it went on (D3027). A branch holds every step its
+    /// heads had seen, so it is enough that this one holds the other's heads.
+    pub(crate) fn has_all_of(&self, other: &Self, history: &History<Primitives>) -> bool {
+        other
+            .heads
+            .iter()
+            .all(|&head| history.number(head).is_some_and(|number| self.steps.contains(&number)))
+    }
+
     /// The content of the branch: texts, id lists and registers, with its crossed removals held out.
     #[must_use]
     pub fn content(&self) -> &Content {
@@ -93,37 +109,35 @@ impl BranchView {
     }
 
     /// The removals in the branch that crossed someone's work, each with the steps it crossed (D3036): the authors of
-    /// both are to be told. Each removal is held out of the branch, and is the id of a branch that holds it. This is
-    /// state, as a register's losers are (D3048): once crossed, always crossed.
+    /// both are to be told. Each removal is held out of the branch, and [`Branch::after`] it holds it. This is state,
+    /// as a register's losers are (D3048): once crossed, always crossed.
     #[must_use]
     pub fn crossings(&self) -> &BTreeMap<Dot, BTreeSet<Dot>> {
         &self.crossings
     }
 
     /// Takes in step `number` with every step it had seen that is not here yet, in the order they were delivered: a
-    /// merge brings in the branch it merges this way.
+    /// merge brings in the branch it merges this way, unless it is refused.
     fn join(&mut self, number: usize, steps: &Steps<'_>) {
         let history = steps.history;
         let mut joining = BTreeSet::new();
         let mut walking = vec![number];
         while let Some(at) = walking.pop() {
             if !self.steps.contains(&at) && joining.insert(at) {
-                walking.extend(
-                    history.steps()[at]
-                        .parents
-                        .iter()
-                        .filter_map(|&parent| history.number(parent)),
-                );
+                walking.extend(history.seen_by(at));
             }
         }
         let mut replay = false;
         for at in joining {
             let step = &history.steps()[at];
             self.steps.insert(at);
-            for parent in &step.parents {
-                self.heads.remove(parent);
+            // A refused step brings nothing in and is no head: the next step made here does not follow it (D3042).
+            if !history.is_refused(step.id) {
+                for parent in &step.parents {
+                    self.heads.remove(parent);
+                }
+                self.heads.insert(step.last());
             }
-            self.heads.insert(step.last());
             replay |= self.cross(at, steps);
             if !replay && !history.is_refused(step.id) {
                 self.content.apply(step, !self.held_out.contains(&at));

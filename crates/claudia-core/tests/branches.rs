@@ -163,6 +163,76 @@ fn offline_work_on_a_branch_is_merged_by_one_step_when_others_went_on() {
     assert_eq!(ben.content(), ana.content());
 }
 
+/// The story's acceptance (P2P design, decision 13, as D3027 reads it): a replica that was offline merges its work
+/// back as a branch, or joins main when nobody else went on. The host puts the work done without a peer on a branch
+/// from main's heads; when the device meets the others again, it asks whether main went on meanwhile.
+#[test]
+fn a_replica_that_was_offline_merges_its_work_back_as_a_branch_or_joins_main_when_nobody_else_went_on() {
+    for others_went_on in [false, true] {
+        let mut ana = Replica::new(ANA);
+        type_on(&mut ana, &Branch::Main, "ab");
+        let mut ben = Replica::new(BEN);
+        pass_on(&ana, &mut ben);
+        let offline = Branch::From(ana.main().heads().clone());
+        let offline = Branch::Id(type_on(&mut ana, &offline, "x").id);
+        if others_went_on {
+            type_on(&mut ben, &Branch::Main, "y");
+        }
+        pass_on(&ben, &mut ana);
+        assert_eq!(ana.went_on(&offline, &Branch::Main), others_went_on);
+        assert!(ana.went_on(&Branch::Main, &offline));
+        if others_went_on {
+            // A branch: offered for merging (M9); both stay as they were until then.
+            assert_eq!(text(&mut ana, &offline), "abx");
+            assert_eq!(text(&mut ana, &Branch::Main), "aby");
+        }
+        let Ok(_) = ana.merge(
+            AUTHOR,
+            0,
+            &Branch::Main,
+            std::slice::from_ref(&offline),
+            Primitives(vec![]),
+            &AllowAll,
+        );
+        assert!(!ana.went_on(&Branch::Main, &offline));
+        let merged = text(&mut ana, &Branch::Main);
+        if others_went_on {
+            assert!(merged == "abxy" || merged == "abyx", "{merged}");
+        } else {
+            // Joining main: main holds what the offline work had, and nothing else.
+            assert_eq!(merged, text(&mut ana, &offline));
+        }
+        pass_on(&ana, &mut ben);
+        assert_eq!(ben.content(), ana.content());
+    }
+}
+
+/// A merge refused by the rights check (D3042) brings nothing in, nor do the steps made after it.
+#[test]
+fn a_refused_merge_brings_nothing_in() {
+    let (mut ana, checkpoint) = checkpointed();
+    let branch = Branch::Id(type_on(&mut ana, &Branch::From(checkpoint), "x").id);
+    let Ok(_) = ana.merge(READER, 0, &Branch::Main, &[branch], Primitives(vec![]), &RefuseReaders);
+    assert_eq!(text(&mut ana, &Branch::Main), "abcd");
+    type_on(&mut ana, &Branch::Main, "e");
+    assert_eq!(text(&mut ana, &Branch::Main), "abcde");
+    let mut ben = Replica::new(BEN);
+    for step in ana.history().steps().to_vec() {
+        let Ok(_) = ben.receive(step, &RefuseReaders);
+    }
+    assert_eq!(ben.content(), ana.content());
+}
+
+const READER: AuthorId = AuthorId(8);
+
+struct RefuseReaders;
+
+impl claudia_core::replication::Rights<Primitives> for RefuseReaders {
+    fn allows(&self, step: &Step<Primitives>) -> bool {
+        step.author != READER
+    }
+}
+
 #[test]
 fn a_branch_named_before_its_steps_arrive_takes_them_in_when_they_do() {
     let (mut ana, checkpoint) = checkpointed();

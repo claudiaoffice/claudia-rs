@@ -209,6 +209,15 @@ impl<S: Store> Replica<S> {
         self.branches.view(branch, &self.history)
     }
 
+    /// Whether `others` went on: whether it holds a step that `branch` has not seen (D3027). When a device meets the
+    /// others again, the host asks it of main and the branch its offline work is on, after receiving what they have:
+    /// if main did not go on, merging the branch joins main as it is; if it did, the branch is one to merge. Asked of a
+    /// branch and main, it tells whether the branch has anything main has not. Each branch is made from the history
+    /// the first time it is asked for, as [`Replica::branch`] does.
+    pub fn went_on(&mut self, branch: &Branch, others: &Branch) -> bool {
+        self.branches.went_on(branch, others, &self.history)
+    }
+
     /// The store the replica keeps its steps in, to read what another replica is missing, or a blob.
     #[must_use]
     pub fn store(&self) -> &S {

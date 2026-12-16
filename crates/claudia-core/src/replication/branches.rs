@@ -70,6 +70,13 @@ impl Branches {
         &self.views[branch]
     }
 
+    /// Whether `others` holds a step `branch` has not (D3027).
+    pub(crate) fn went_on(&mut self, branch: &Branch, others: &Branch, history: &History<Primitives>) -> bool {
+        self.view(branch, history);
+        self.view(others, history);
+        !self.views[branch].has_all_of(&self.views[others], history)
+    }
+
     /// The view of main.
     pub(crate) fn main(&self) -> &BranchView {
         &self.views[&Branch::Main]

@@ -184,7 +184,8 @@ impl<P: Payload> History<P> {
 
     /// Whether the delivered step number `earlier` is in the causal past of number `later` by their parents: whether
     /// `later`'s author had seen it. Only the parents count, not the device's previous step, which may be on another
-    /// branch. The walk passes over steps stamped before `earlier`, which cannot follow it.
+    /// branch, nor what a refused step had seen. The walk passes over steps stamped before `earlier`, which cannot
+    /// follow it.
     #[must_use]
     pub(crate) fn has_seen(&self, later: usize, earlier: usize) -> bool {
         let lamport = self.delivered[earlier].lamport;
@@ -198,9 +199,21 @@ impl<P: Payload> History<P> {
             if step.lamport < lamport || !walked.insert(number) {
                 continue;
             }
-            walking.extend(step.parents.iter().filter_map(|&parent| self.number(parent)));
+            walking.extend(self.seen_by(number));
         }
         false
+    }
+
+    /// The numbers of the delivered steps that step `number` names as parents; none for a refused step, which
+    /// passes on nothing it had seen (D3042), so that a refused merge brings nothing in.
+    pub(crate) fn seen_by(&self, number: usize) -> impl Iterator<Item = usize> + '_ {
+        let step = &self.delivered[number];
+        let parents = if self.refused.contains(&step.id) {
+            &[][..]
+        } else {
+            &step.parents[..]
+        };
+        parents.iter().filter_map(|&parent| self.number(parent))
     }
 
     /// Whether the step `id` was delivered and refused by the rights check (D3042).

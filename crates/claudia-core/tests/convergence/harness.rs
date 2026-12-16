@@ -198,7 +198,8 @@ fn make<S: Store<Error: Debug>>(
     (step.id, author == WRITER)
 }
 
-/// Every branch `replica` knows, in order: main, those started by a step, and the removals held out of main.
+/// Every branch `replica` knows, in order: main, those started by a step, and those after the removals held out of
+/// main.
 fn branches<S: Store>(replica: &Replica<S>) -> Vec<Branch> {
     let started = replica
         .history()
@@ -206,7 +207,13 @@ fn branches<S: Store>(replica: &Replica<S>) -> Vec<Branch> {
         .iter()
         .filter(|step| step.branch == Some(step.id))
         .map(|step| Branch::Id(step.id));
-    let crossed = replica.main().crossings().keys().map(|&removal| Branch::Id(removal));
+    let removals = replica.main().crossings();
+    let crossed = replica
+        .history()
+        .steps()
+        .iter()
+        .filter(|step| removals.contains_key(&step.id))
+        .map(Branch::after);
     let known: BTreeSet<Branch> = std::iter::once(Branch::Main).chain(started).chain(crossed).collect();
     known.into_iter().collect()
 }
