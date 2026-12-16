@@ -26,7 +26,7 @@ use claudia_core::replication::{
     Replica, Rights, Stacks, Step,
 };
 use claudia_core::storage::Store;
-use locking::{claim, lock_entries, release_all};
+use locking::{claim, lock_entries, release_all, release_oldest};
 use lowering::{Edit, PARENT, PLACE, edit, lower, place_of, row_edit, things};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -196,12 +196,7 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
             }
             Event::Release { peer } => {
                 let peer = peer % scenario.peers;
-                if !holding[peer].is_empty() {
-                    let oldest = holding[peer].remove(0);
-                    replicas[peer]
-                        .release(WRITER, 0, oldest)
-                        .expect("a peer releases only what it holds");
-                }
+                release_oldest(&mut replicas[peer], &mut holding[peer]);
             }
             Event::Sync { from, to, share, seed } => {
                 let from = &replicas[from % scenario.peers];
@@ -210,6 +205,16 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
             }
         }
     }
+    finish(scenario, replicas, made, stores)
+}
+
+/// Everyone meets everyone, a newcomer catches up from one peer, and every replica prunes its lock stream.
+fn finish<S: Stores>(
+    scenario: &Scenario,
+    mut replicas: Vec<Replica<S::Store>>,
+    made: Vec<(Dot, bool)>,
+    stores: &mut S,
+) -> Played<S::Store> {
     let mut shuffler = Shuffler::new(scenario.seed);
     for (from, to) in shuffler.deal(&pairs(scenario.peers), 0) {
         let (steps, entries) = (replicas[from].history().steps().to_vec(), lock_entries(&replicas[from]));

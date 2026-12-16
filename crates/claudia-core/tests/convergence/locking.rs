@@ -36,3 +36,13 @@ pub(crate) fn release_all<S: Store<Error: Debug>>(replica: &mut Replica<S>, hold
 pub(crate) fn lock_entries<S: Store>(replica: &Replica<S>) -> Vec<LockEntry> {
     replica.lock_entries().into_iter().cloned().collect()
 }
+
+/// Releases the oldest claim the writer holds on `replica`, if any.
+pub(crate) fn release_oldest<S: Store<Error: Debug>>(replica: &mut Replica<S>, holding: &mut Vec<Dot>) {
+    if !holding.is_empty() {
+        let oldest = holding.remove(0);
+        replica
+            .release(WRITER, 0, oldest)
+            .expect("a peer releases only what it holds");
+    }
+}

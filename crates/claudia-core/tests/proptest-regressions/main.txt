@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc e015a313e1e0c17e631271acc1a1bf893af85af49a4664ecc5ef94077b156a8a # shrinks to scenario = Scenario { peers: 3, events: [Claim { peer: 2, what: 2463440507536650297, position: 0 }, Edit { peer: 3, reader: false, edits: [Move { thing: 9118579320013671603, count: 2, place: 0 }] }], seed: 0, newcomer_from: 0 }
+cc d605e90eb5369550ae3d1676bc7e02939a050196981e7d89291822830033724b # shrinks to scenario = Scenario { peers: 3, events: [Edit { peer: 4, reader: false, edits: [InsertIds { columns: false, position: 0, count: 1 }] }, Claim { peer: 4, what: 9639118847600170391, position: 6380734593761360564 }, Sync { from: 4, to: 0, share: 1, seed: 14807200405909806034 }, Edit { peer: 0, reader: false, edits: [InsertIds { columns: false, position: 4818033454853300693, count: 1 }] }], seed: 0, newcomer_from: 0 }
