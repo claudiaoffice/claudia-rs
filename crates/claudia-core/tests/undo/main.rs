@@ -1,4 +1,7 @@
-//! Undo per user and device (D3031), case by case: core.md's behaviours of undo.
+//! Undo per user and device (D3031), case by case: core.md's behaviours of undo. Texts and stacks here; registers,
+//! rows and branches in `work.rs`.
+
+mod work;
 
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, Primitive, Primitives, Replica, Rights, Sequence, Stacks,
@@ -43,7 +46,10 @@ fn type_at_end(replica: &mut Replica, author: AuthorId, typed: &str) -> Step<Pri
 }
 
 /// Deletes the visible characters from `first` to `last`, positions both included.
-#[expect(clippy::expect_used, reason = "a helper of the tests, where a missing text is the failure wanted")]
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a missing text is the failure wanted"
+)]
 fn delete(replica: &mut Replica, author: AuthorId, first: usize, last: usize) -> Step<Primitives> {
     let text = replica
         .content()
@@ -96,6 +102,10 @@ fn an_undo_is_a_new_step_naming_the_one_it_reverses() {
     assert_eq!(text(&ana), "");
     assert!(ana.content().text(&body()).is_some_and(|text| text.contains(typed.id)));
     assert_eq!(undo(&mut ana, HER), Err(UndoError::Nothing));
+    assert_eq!(
+        UndoError::<std::convert::Infallible>::Nothing.to_string(),
+        "there is nothing to undo or redo"
+    );
 }
 
 #[test]

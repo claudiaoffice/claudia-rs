@@ -5,8 +5,8 @@
 use std::cell::Cell;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, Key, OpenError, Primitive, Primitives, ReceiveError, Replica, Rights, Sequence,
-    Step,
+    AllowAll, AuthorId, Branch, DeviceId, Dot, Key, OpenError, Primitive, Primitives, ReceiveError, Replica, Rights,
+    Sequence, Step, UndoError,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedStep, Store, UnsealError};
 
@@ -243,4 +243,19 @@ fn a_replica_keeps_blobs_in_its_store() {
     let Ok(()) = ana.put_blob(address, b"picture");
     assert_eq!(ana.store().blob(&address), Ok(Some(b"picture".to_vec())));
     assert_eq!(ana.store().step(dot(ANA, 1)), Ok(None));
+}
+
+#[test]
+fn an_undo_whose_store_fails_did_not_happen() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let typed = ana.make(AUTHOR, 0, typing(None, "ab"), &AllowAll).unwrap().id;
+    ana.store().fail_after(0);
+    let failure = ana.undo(AUTHOR, 0, &Branch::Main, &AllowAll).unwrap_err();
+    assert_eq!(failure, UndoError::Store(Failed));
+    assert_eq!(failure.to_string(), "the store failed: the disk is full");
+    assert_eq!(words(&ana), "ab");
+    assert_eq!(ana.stacks(&Branch::Main, AUTHOR, ANA).undo, [typed]);
+    ana.store().work();
+    ana.undo(AUTHOR, 0, &Branch::Main, &AllowAll).unwrap();
+    assert_eq!(words(&ana), "");
 }
