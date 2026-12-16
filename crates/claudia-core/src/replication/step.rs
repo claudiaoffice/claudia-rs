@@ -14,14 +14,14 @@ pub struct AuthorId(pub u64);
 /// (D3022). The replication layer never reads a command; of the payload it needs only the number of dots it uses
 /// (D3041).
 pub trait Payload {
-    /// How many dots the step uses: one per character of an inserted run, one for most other changes.
+    /// How many dots the step uses: one per character of an inserted chunk, one for most other changes.
     fn span(&self) -> NonZeroU32;
 }
 
 /// One command as it happened in a document (glossary: step), made and checked on its author's device (D3023).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step<P> {
-    /// The step's first dot. A step that uses several dots, such as an inserted run, uses this one and the ones after
+    /// The step's first dot. A step that uses several dots, such as an inserted chunk, uses this one and the ones after
     /// it, up to [`Step::last`].
     pub id: Dot,
     /// Who made it.

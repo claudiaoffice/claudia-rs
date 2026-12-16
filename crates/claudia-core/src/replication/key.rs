@@ -1,13 +1,13 @@
-//! How a primitive names the container it changes, and what a register holds (D3046).
+//! How a primitive names the sequence or register it changes, and what a register holds (D3046).
 
 use serde::{Deserialize, Serialize};
 
 use super::{Dot, PositionKey};
 
-/// The name of a container: a property of a thing, or of the document itself. The kernel never reads the property;
-/// the domain chooses it, such as `"text"` for a text box's words or `"font-size"` for a style's. A container is
-/// there, empty, until something is written to it, and the kind of container is the primitive's: a sequence and a
-/// register with one key are two containers.
+/// The name of a sequence or a register: a property of a thing, or of the document itself. The kernel never reads the
+/// property; the domain chooses it, such as `"text"` for a text box's words or `"font-size"` for a style's. A sequence
+/// or register is there, empty, until something is written to it, and the primitive's kind says which of the two a key
+/// names: a sequence and a register with one key are two different things.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Key {
     /// The property, opaque to the kernel. It orders first, so that the registers of one property stand together.

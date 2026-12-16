@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Dot, Key, PositionKey, Primitive, Register, Stamp, Value};
 
-/// Every register of a document, by key. Ordered lists and parents are no containers of their own: a thing's place in
+/// Every register of a document, by key. Ordered lists and parents are not stored on their own: a thing's place in
 /// a list is a register holding a [`Value::Position`], and its parent a register holding a [`Value::Id`]. The views
 /// read them with their rules: a list in key order, and parents without loops.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

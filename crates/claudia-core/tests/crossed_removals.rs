@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, PARAGRAPH_MARKER, Primitive, Primitives, Replica, Rights,
+    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights,
     Step, Value,
 };
 
@@ -193,7 +193,7 @@ fn work_that_was_refused_is_not_crossed() {
 }
 
 /// D3034: deleting characters is no removal. Joining two paragraphs while someone sets a property of the second
-/// deletes its marker; the property stays on the tombstone, and no branch is made.
+/// deletes its break; the property stays on the tombstone, and no branch is made.
 #[test]
 fn joining_paragraphs_while_someone_sets_one_is_no_crossing() {
     let mut ana = Replica::new(ANA);
@@ -203,10 +203,10 @@ fn joining_paragraphs_while_someone_sets_one_is_no_crossing() {
         vec![Primitive::Insert {
             sequence: body.clone(),
             after: None,
-            text: format!("a{PARAGRAPH_MARKER}b"),
+            text: format!("a{PARAGRAPH_BREAK}b"),
         }],
     );
-    let marker = Dot {
+    let paragraph_break = Dot {
         device: ANA,
         counter: typed.id.counter + 1,
     };
@@ -218,12 +218,12 @@ fn joining_paragraphs_while_someone_sets_one_is_no_crossing() {
             sequence: body.clone(),
             ranges: vec![DotRange {
                 device: ANA,
-                first: marker.counter,
-                last: marker.counter,
+                first: paragraph_break.counter,
+                last: paragraph_break.counter,
             }],
         }],
     );
-    let primitive = write_in(&ben, marker);
+    let primitive = write_in(&ben, paragraph_break);
     make(&mut ben, vec![primitive]);
     meet(&mut ana, &mut ben);
     assert!(crossings(&ana).is_empty());

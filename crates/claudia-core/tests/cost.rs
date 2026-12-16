@@ -81,16 +81,16 @@ impl Store for Counting {
         self.inner.lock_floor()
     }
 
-    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Infallible> {
-        self.inner.save_draft(draft)
+    fn save_session(&mut self, sealed: &[u8]) -> Result<(), Infallible> {
+        self.inner.save_session(sealed)
     }
 
-    fn draft(&self) -> Result<Option<Vec<u8>>, Infallible> {
-        self.inner.draft()
+    fn session(&self) -> Result<Option<Vec<u8>>, Infallible> {
+        self.inner.session()
     }
 
-    fn clear_draft(&mut self) -> Result<(), Infallible> {
-        self.inner.clear_draft()
+    fn clear_session(&mut self) -> Result<(), Infallible> {
+        self.inner.clear_session()
     }
 }
 

@@ -14,7 +14,7 @@ exclude_re = [
     "replace \\|\\| with && in History<P>::has_seen",
     # Two claims with the same stamp are the same entry: a replica stamps each lock entry with a Lamport of its own,
     # and the stamp names the device, so `<=` in `Locks::beats` differs from `<` only for a claim and itself, which the
-    # differing holders already exclude. See doc/implementation-notes/e18-1-locks.md.
+    # differing claimants already exclude. See doc/implementation-notes/e18-1-locks.md.
     "replace < with <= in Locks::beats",
     # A view judged otherwise is built again from the same steps: always building it again gives the same view, only
     # slower. Nothing counts in-memory work yet. See doc/implementation-notes/e18-1-locks.md.

@@ -1,6 +1,6 @@
 //! Where a document is kept on disk (D3053). For now this is the store of development, [`PlainFileStore`]: plain,
-//! unencrypted files in a folder, one per step, per lock entry and per blob. M9 brings the encrypted document file beside it,
-//! behind the same trait, [`Store`] (D3035).
+//! unencrypted files in a folder, one per step, per lock entry and per blob. M9 brings the encrypted document file
+//! beside it, behind the same trait, [`Store`] (D3035).
 //!
 //! Every file is written atomically (a temporary file, flushed, renamed into place) and carries its format version;
 //! a file cut short is found when the store is opened, and a file of a newer format is refused and left as it is.
@@ -23,8 +23,8 @@ use frame::Kind;
 /// A document's store in a folder, unencrypted, for development: `steps/` holds the sealed steps, one file each,
 /// numbered in the order they were appended from 1 with twenty digits; `blobs/` holds the blobs, one file each,
 /// named by their address in hexadecimal; `locks/` holds the lock claims and releases as `steps/` holds steps, with
-/// the gaps that pruning leaves, and `lock-floor` how far the pruned ones went; `draft` holds the working copy of a
-/// lock session. Steps and lock entries are read from disk when asked for; only their ids stay in memory.
+/// the gaps that pruning leaves, and `lock-floor` how far the pruned ones went; `session` holds the device's saved lock
+/// session. Steps and lock entries are read from disk when asked for; only their ids stay in memory.
 #[derive(Debug)]
 pub struct PlainFileStore {
     folder: PathBuf,
@@ -193,16 +193,16 @@ impl Store for PlainFileStore {
         self.read_floor()
     }
 
-    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Error> {
-        self.write_draft(draft)
+    fn save_session(&mut self, sealed: &[u8]) -> Result<(), Error> {
+        self.write_session(sealed)
     }
 
-    fn draft(&self) -> Result<Option<Vec<u8>>, Error> {
-        self.read_draft()
+    fn session(&self) -> Result<Option<Vec<u8>>, Error> {
+        self.read_session()
     }
 
-    fn clear_draft(&mut self) -> Result<(), Error> {
-        self.remove_draft()
+    fn clear_session(&mut self) -> Result<(), Error> {
+        self.remove_session()
     }
 }
 

@@ -1,28 +1,28 @@
-//! The run tree (P2P design, decision 10): the runs of a sequence in order, in a B+ tree whose nodes count the
+//! The chunk tree (P2P design, decision 10): the chunks of a sequence in order, in a B+ tree whose nodes count the
 //! visible characters below them.
 //!
-//! Leaves hold runs and are linked to the next leaf; inner nodes hold children. "Which is visible character
+//! Leaves hold chunks and are linked to the next leaf; inner nodes hold children. "Which is visible character
 //! number n?" walks down from the root, "how many visible characters come before this one?" walks up from its leaf,
-//! and "where is this dot?" asks a map from each run's first dot to its leaf: each one step per level, never one per
-//! run. Nodes live in two arenas and name each other by index.
+//! and "where is this dot?" asks a map from each chunk's first dot to its leaf: each one step per level, never one per
+//! chunk. Nodes live in two arenas and name each other by index.
 //!
-//! The tree never shrinks, and need not: a run leaves a leaf only by joining a neighbour in it, so no leaf becomes
-//! empty, and tombstones stay. Every leaf holds a run and every inner node but the root at least half of
-//! [`MAX_CHILDREN`], so the depth is at most 2 + log(runs) to the base `MAX_CHILDREN / 2`.
+//! The tree never shrinks, and need not: a chunk leaves a leaf only by joining a neighbour in it, so no leaf becomes
+//! empty, and tombstones stay. Every leaf holds a chunk and every inner node but the root at least half of
+//! [`MAX_CHILDREN`], so the depth is at most 2 + log(chunks) to the base `MAX_CHILDREN / 2`.
 
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 
-use super::run::{Deletes, Run, as_offset};
+use super::chunk::{Chunk, Deletes, as_offset};
 use crate::replication::Dot;
 
-/// At most this many runs in a leaf.
-pub(super) const MAX_RUNS: usize = 16;
+/// At most this many chunks in a leaf.
+pub(super) const MAX_CHUNKS: usize = 16;
 /// At most this many children of an inner node.
 pub(super) const MAX_CHILDREN: usize = 16;
 
-/// Where a run is: its leaf and its index in the leaf.
-pub(super) type RunAt = (usize, usize);
+/// Where a chunk is: its leaf and its index in the leaf.
+pub(super) type ChunkAt = (usize, usize);
 
 /// A node of the tree: a leaf or an inner node, by its index in its arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +33,7 @@ enum Node {
 
 #[derive(Debug, Clone)]
 struct Leaf<T> {
-    runs: Vec<Run<T>>,
+    chunks: Vec<Chunk<T>>,
     visible: usize,
     parent: Option<usize>,
     next: Option<usize>,
@@ -46,15 +46,15 @@ struct Inner {
     parent: Option<usize>,
 }
 
-/// Where the runs of a leaf went after a run was put into it: a full leaf gives its back half to a new leaf.
+/// Where the chunks of a leaf went after a chunk was put into it: a full leaf gives its back half to a new leaf.
 pub(super) struct Placement {
     leaf: usize,
     split: Option<(usize, usize)>,
 }
 
 impl Placement {
-    /// Where the run that had `index` in the leaf, counted after the insert, is now.
-    pub(super) fn at(&self, index: usize) -> RunAt {
+    /// Where the chunk that had `index` in the leaf, counted after the insert, is now.
+    pub(super) fn at(&self, index: usize) -> ChunkAt {
         match self.split {
             Some((new_leaf, kept)) if index >= kept => (new_leaf, index - kept),
             _ => (self.leaf, index),
@@ -62,21 +62,21 @@ impl Placement {
     }
 }
 
-/// The runs of one sequence, tombstones included, in document order.
+/// The chunks of one sequence, tombstones included, in document order.
 #[derive(Debug, Clone)]
-pub(super) struct RunTree<T> {
+pub(super) struct ChunkTree<T> {
     leaves: Vec<Leaf<T>>,
     inners: Vec<Inner>,
     root: Node,
-    /// The first dot of every run, and the leaf that holds the run.
+    /// The first dot of every chunk, and the leaf that holds the chunk.
     by_first: BTreeMap<Dot, usize>,
 }
 
-impl<T> Default for RunTree<T> {
+impl<T> Default for ChunkTree<T> {
     fn default() -> Self {
         Self {
             leaves: vec![Leaf {
-                runs: Vec::new(),
+                chunks: Vec::new(),
                 visible: 0,
                 parent: None,
                 next: None,
@@ -88,15 +88,15 @@ impl<T> Default for RunTree<T> {
     }
 }
 
-impl<T> RunTree<T> {
-    /// The run at `at`.
-    pub(super) fn run(&self, at: RunAt) -> &Run<T> {
-        &self.leaves[at.0].runs[at.1]
+impl<T> ChunkTree<T> {
+    /// The chunk at `at`.
+    pub(super) fn chunk(&self, at: ChunkAt) -> &Chunk<T> {
+        &self.leaves[at.0].chunks[at.1]
     }
 
-    /// How many runs `leaf` holds.
+    /// How many chunks `leaf` holds.
     pub(super) fn leaf_len(&self, leaf: usize) -> usize {
-        self.leaves[leaf].runs.len()
+        self.leaves[leaf].chunks.len()
     }
 
     /// The visible characters of the whole sequence.
@@ -104,20 +104,20 @@ impl<T> RunTree<T> {
         self.visible(self.root)
     }
 
-    /// The first run of the sequence. Leaf 0 is always the first leaf, and only empty when the tree is.
-    pub(super) fn first_run(&self) -> Option<RunAt> {
+    /// The first chunk of the sequence. Leaf 0 is always the first leaf, and only empty when the tree is.
+    pub(super) fn first_chunk(&self) -> Option<ChunkAt> {
         (self.leaf_len(0) > 0).then_some((0, 0))
     }
 
-    /// The run after `at`.
-    pub(super) fn next_run(&self, at: RunAt) -> Option<RunAt> {
+    /// The chunk after `at`.
+    pub(super) fn next_chunk(&self, at: ChunkAt) -> Option<ChunkAt> {
         if at.1 + 1 < self.leaf_len(at.0) {
             return Some((at.0, at.1 + 1));
         }
         self.leaves[at.0].next.map(|next| (next, 0))
     }
 
-    /// The last leaf, where a run put at the very end goes.
+    /// The last leaf, where a chunk put at the very end goes.
     pub(super) fn last_leaf(&self) -> usize {
         let mut node = self.root;
         loop {
@@ -128,16 +128,19 @@ impl<T> RunTree<T> {
         }
     }
 
-    /// The run that holds `dot`, tombstone or not, and the character's offset in it.
-    pub(super) fn locate(&self, dot: Dot) -> Option<(RunAt, usize)> {
+    /// The chunk that holds `dot`, tombstone or not, and the character's offset in it.
+    pub(super) fn locate(&self, dot: Dot) -> Option<(ChunkAt, usize)> {
         let (first, &leaf) = self.by_first.range(..=dot).next_back()?;
-        let index = self.leaves[leaf].runs.iter().position(|run| run.first == *first)?;
-        let run = &self.leaves[leaf].runs[index];
-        (first.device == dot.device && dot.counter <= run.last_counter())
+        let index = self.leaves[leaf]
+            .chunks
+            .iter()
+            .position(|chunk| chunk.first == *first)?;
+        let chunk = &self.leaves[leaf].chunks[index];
+        (first.device == dot.device && dot.counter <= chunk.last_counter())
             .then(|| ((leaf, index), as_offset(dot.counter - first.counter)))
     }
 
-    /// The first dot of the run that starts next after `dot` in the order of dots, of any device.
+    /// The first dot of the chunk that starts next after `dot` in the order of dots, of any device.
     pub(super) fn first_after(&self, dot: Dot) -> Option<Dot> {
         self.by_first
             .range((Excluded(dot), Unbounded))
@@ -145,16 +148,16 @@ impl<T> RunTree<T> {
             .map(|(first, _)| *first)
     }
 
-    /// How many visible characters come before the character at `offset` of the run at `at`.
-    pub(super) fn visible_before(&self, at: RunAt, offset: usize) -> usize {
-        let runs = &self.leaves[at.0].runs;
-        let in_leaf: usize = runs[..at.1].iter().map(Run::visible_len).sum();
-        let in_run = if runs[at.1].deletes.hide() { 0 } else { offset };
-        in_leaf + in_run + self.visible_left_of(Node::Leaf(at.0))
+    /// How many visible characters come before the character at `offset` of the chunk at `at`.
+    pub(super) fn visible_before(&self, at: ChunkAt, offset: usize) -> usize {
+        let chunks = &self.leaves[at.0].chunks;
+        let in_leaf: usize = chunks[..at.1].iter().map(Chunk::visible_len).sum();
+        let in_chunk = if chunks[at.1].deletes.hide() { 0 } else { offset };
+        in_leaf + in_chunk + self.visible_left_of(Node::Leaf(at.0))
     }
 
-    /// Visible character number `index`, from 0: its run and its offset in the run.
-    pub(super) fn nth_visible(&self, mut index: usize) -> Option<(RunAt, usize)> {
+    /// Visible character number `index`, from 0: its chunk and its offset in the chunk.
+    pub(super) fn nth_visible(&self, mut index: usize) -> Option<(ChunkAt, usize)> {
         if index >= self.visible_len() {
             return None;
         }
@@ -163,20 +166,20 @@ impl<T> RunTree<T> {
             (node, index) = self.child_holding(inner, index)?;
         }
         let Node::Leaf(leaf) = node else { return None };
-        for (position, run) in self.leaves[leaf].runs.iter().enumerate() {
-            if index < run.visible_len() {
+        for (position, chunk) in self.leaves[leaf].chunks.iter().enumerate() {
+            if index < chunk.visible_len() {
                 return Some(((leaf, position), index));
             }
-            index -= run.visible_len();
+            index -= chunk.visible_len();
         }
         None
     }
 
-    /// Puts `run` into `leaf` at `index`.
-    pub(super) fn insert_run(&mut self, leaf: usize, index: usize, run: Run<T>) -> Placement {
-        self.by_first.insert(run.first, leaf);
-        self.leaves[leaf].runs.insert(index, run);
-        if self.leaf_len(leaf) > MAX_RUNS {
+    /// Puts `chunk` into `leaf` at `index`.
+    pub(super) fn insert_chunk(&mut self, leaf: usize, index: usize, chunk: Chunk<T>) -> Placement {
+        self.by_first.insert(chunk.first, leaf);
+        self.leaves[leaf].chunks.insert(index, chunk);
+        if self.leaf_len(leaf) > MAX_CHUNKS {
             return Placement {
                 leaf,
                 split: Some(self.split_leaf(leaf)),
@@ -186,29 +189,29 @@ impl<T> RunTree<T> {
         Placement { leaf, split: None }
     }
 
-    /// Cuts the run at `at` at `offset`. Returns where its front and its back are now.
-    pub(super) fn split_run(&mut self, at: RunAt, offset: usize) -> (RunAt, RunAt) {
-        let back = self.leaves[at.0].runs[at.1].split_off(offset);
-        let placement = self.insert_run(at.0, at.1 + 1, back);
+    /// Cuts the chunk at `at` at `offset`. Returns where its front and its back are now.
+    pub(super) fn split_chunk(&mut self, at: ChunkAt, offset: usize) -> (ChunkAt, ChunkAt) {
+        let back = self.leaves[at.0].chunks[at.1].split_off(offset);
+        let placement = self.insert_chunk(at.0, at.1 + 1, back);
         (placement.at(at.1), placement.at(at.1 + 1))
     }
 
-    /// Gives the run at `at` the deletes `deletes`.
-    pub(super) fn set_deletes(&mut self, at: RunAt, deletes: Deletes) {
-        self.leaves[at.0].runs[at.1].deletes = deletes;
+    /// Gives the chunk at `at` the deletes `deletes`.
+    pub(super) fn set_deletes(&mut self, at: ChunkAt, deletes: Deletes) {
+        self.leaves[at.0].chunks[at.1].deletes = deletes;
         self.recount_from(Node::Leaf(at.0));
     }
 
-    /// Joins the run at `at` with the neighbours in its leaf that continue it or that it continues. Returns where
-    /// the joined run is.
-    pub(super) fn join_neighbours(&mut self, at: RunAt) -> RunAt {
+    /// Joins the chunk at `at` with the neighbours in its leaf that continue it or that it continues. Returns where
+    /// the joined chunk is.
+    pub(super) fn join_neighbours(&mut self, at: ChunkAt) -> ChunkAt {
         let (leaf, mut index) = at;
-        let runs = &self.leaves[leaf].runs;
-        if index + 1 < runs.len() && runs[index].is_continued_by(&runs[index + 1]) {
+        let chunks = &self.leaves[leaf].chunks;
+        if index + 1 < chunks.len() && chunks[index].is_continued_by(&chunks[index + 1]) {
             self.absorb_next(leaf, index);
         }
-        let runs = &self.leaves[leaf].runs;
-        if index > 0 && runs[index - 1].is_continued_by(&runs[index]) {
+        let chunks = &self.leaves[leaf].chunks;
+        if index > 0 && chunks[index - 1].is_continued_by(&chunks[index]) {
             index -= 1;
             self.absorb_next(leaf, index);
         }
@@ -216,9 +219,9 @@ impl<T> RunTree<T> {
     }
 
     fn absorb_next(&mut self, leaf: usize, index: usize) {
-        let next = self.leaves[leaf].runs.remove(index + 1);
+        let next = self.leaves[leaf].chunks.remove(index + 1);
         self.by_first.remove(&next.first);
-        self.leaves[leaf].runs[index].items.extend(next.items);
+        self.leaves[leaf].chunks[index].items.extend(next.items);
     }
 
     fn visible(&self, node: Node) -> usize {
@@ -273,7 +276,7 @@ impl<T> RunTree<T> {
     fn recount_from(&mut self, node: Node) {
         let mut parent = match node {
             Node::Leaf(leaf) => {
-                self.leaves[leaf].visible = self.leaves[leaf].runs.iter().map(Run::visible_len).sum();
+                self.leaves[leaf].visible = self.leaves[leaf].chunks.iter().map(Chunk::visible_len).sum();
                 self.leaves[leaf].parent
             }
             Node::Inner(inner) => Some(inner),
@@ -288,17 +291,17 @@ impl<T> RunTree<T> {
         }
     }
 
-    /// A full leaf gives its back half to a new leaf right after it. Returns the new leaf and how many runs stayed.
+    /// A full leaf gives its back half to a new leaf right after it. Returns the new leaf and how many chunks stayed.
     fn split_leaf(&mut self, leaf: usize) -> (usize, usize) {
         let new_leaf = self.leaves.len();
         let kept = self.leaf_len(leaf) / 2;
-        let back = self.leaves[leaf].runs.split_off(kept);
-        for run in &back {
-            self.by_first.insert(run.first, new_leaf);
+        let back = self.leaves[leaf].chunks.split_off(kept);
+        for chunk in &back {
+            self.by_first.insert(chunk.first, new_leaf);
         }
         let next = self.leaves[leaf].next;
         self.leaves.push(Leaf {
-            runs: back,
+            chunks: back,
             visible: 0,
             parent: None,
             next,

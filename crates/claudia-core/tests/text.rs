@@ -1,9 +1,9 @@
 //! A replica's text, case by case: steps lowered into inserts and deletes, applied where made and where received,
-//! and paragraphs as markers in the text; and D3033's property that words typed at one place at once never
+//! and paragraphs as breaks in the text; and D3033's property that words typed at one place at once never
 //! interleave. That replicas end with the same text is the convergence harness's (`tests/convergence`).
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PARAGRAPH_MARKER, Primitive, Primitives, Replica, Rights,
+    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights,
     Sequence, Step,
 };
 use proptest::prelude::*;
@@ -129,26 +129,26 @@ fn a_refused_step_changes_the_text_nowhere_also_where_it_was_made() {
 }
 
 #[test]
-fn enter_inserts_a_paragraph_marker_whose_dot_is_the_new_paragraph() {
+fn enter_inserts_a_paragraph_break_whose_dot_is_the_new_paragraph() {
     let mut ana = Replica::new(ANA);
-    make(&mut ana, vec![insert(None, &format!("{PARAGRAPH_MARKER}onetwo"))]);
-    let enter = make(&mut ana, vec![insert(Some(dot(ANA, 4)), &PARAGRAPH_MARKER.to_string())]);
-    assert_eq!(body(&ana).text(), format!("{PARAGRAPH_MARKER}one{PARAGRAPH_MARKER}two"));
+    make(&mut ana, vec![insert(None, &format!("{PARAGRAPH_BREAK}onetwo"))]);
+    let enter = make(&mut ana, vec![insert(Some(dot(ANA, 4)), &PARAGRAPH_BREAK.to_string())]);
+    assert_eq!(body(&ana).text(), format!("{PARAGRAPH_BREAK}one{PARAGRAPH_BREAK}two"));
     assert_eq!(body(&ana).id_at(4), Some(enter.id));
 }
 
-/// D3034: joining two paragraphs deletes the second one's marker, which stays as a tombstone, so that the
+/// D3034: joining two paragraphs deletes the second one's break, which stays as a tombstone, so that the
 /// paragraph's id is still known and what is keyed to it keeps its place.
 #[test]
-fn joining_paragraphs_deletes_a_marker_and_keeps_it_as_a_tombstone() {
+fn joining_paragraphs_deletes_a_break_and_keeps_it_as_a_tombstone() {
     let mut ana = Replica::new(ANA);
     make(
         &mut ana,
-        vec![insert(None, &format!("{PARAGRAPH_MARKER}one{PARAGRAPH_MARKER}two"))],
+        vec![insert(None, &format!("{PARAGRAPH_BREAK}one{PARAGRAPH_BREAK}two"))],
     );
     let second = dot(ANA, 5);
     make(&mut ana, vec![delete(ANA, 5, 5)]);
-    assert_eq!(body(&ana).text(), format!("{PARAGRAPH_MARKER}onetwo"));
+    assert_eq!(body(&ana).text(), format!("{PARAGRAPH_BREAK}onetwo"));
     assert!(body(&ana).contains(second));
     assert_eq!(body(&ana).position_of(second), Some(4));
 }
@@ -156,18 +156,15 @@ fn joining_paragraphs_deletes_a_marker_and_keeps_it_as_a_tombstone() {
 #[test]
 fn a_paragraph_split_by_one_device_while_another_types_in_it_keeps_both() {
     let mut ana = Replica::new(ANA);
-    make(&mut ana, vec![insert(None, &format!("{PARAGRAPH_MARKER}onetwo"))]);
+    make(&mut ana, vec![insert(None, &format!("{PARAGRAPH_BREAK}onetwo"))]);
     let mut ben = Replica::new(BEN);
     ben.receive(ana.history().steps()[0].clone(), &AllowAll);
-    let enter = make(&mut ana, vec![insert(Some(dot(ANA, 4)), &PARAGRAPH_MARKER.to_string())]);
+    let enter = make(&mut ana, vec![insert(Some(dot(ANA, 4)), &PARAGRAPH_BREAK.to_string())]);
     let typed = make(&mut ben, vec![insert(Some(dot(ANA, 7)), "!")]);
     ana.receive(typed, &AllowAll);
     ben.receive(enter, &AllowAll);
     assert_eq!(body(&ana), body(&ben));
-    assert_eq!(
-        body(&ana).text(),
-        format!("{PARAGRAPH_MARKER}one{PARAGRAPH_MARKER}two!")
-    );
+    assert_eq!(body(&ana).text(), format!("{PARAGRAPH_BREAK}one{PARAGRAPH_BREAK}two!"));
 }
 
 /// P2P design, decision 18: the words of a table box are a text of their own, edited by characters, so two people

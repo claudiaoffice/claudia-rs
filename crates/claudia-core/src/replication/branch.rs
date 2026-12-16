@@ -152,7 +152,7 @@ impl BranchView {
     }
 
     /// The steps of the branch that are pending (P2P design, decision 25), by id: hidden until their claim is released,
-    /// or made after the release. Both their authors and the holder are to be told.
+    /// or made after the release. Both their authors and the claimant are to be told.
     #[must_use]
     pub fn pending(&self) -> BTreeMap<Dot, Pending> {
         self.pending.values().copied().collect()

@@ -9,7 +9,7 @@ no source file of a crate changed.
 | `claudia-core/tests/convergence/`      | The one convergence harness over the whole replica, and the story's marked test    |
 | `claudia-core/tests/cost.rs`           | Cost guards that count work: store calls and rights checks per make, receive, open |
 | `claudia-document-file/tests/plain_file_store.rs` | The harness again, smaller, with every replica in a folder of its own   |
-| `tests/text.rs`, `tests/containers.rs` | Small tests of P2P design decisions 6, 11 and 18; D3033's words never interleave   |
+| `tests/text.rs`, `tests/registers_and_id_sequences.rs` | Small tests of P2P design decisions 6, 11 and 18; D3033's words never interleave   |
 
 ## The harness
 
@@ -17,8 +17,8 @@ no source file of a crate changed.
 that makes them, as the domain will.
 
 - **Peers.** Three to five replicas, each opened from an empty store of a `Stores` implementation (memory, or a folder).
-- **Edits.** A step holds one or two edits of any kind, so that one step can change several containers: typing and
-  deleting in the document's body or in a box's words, paragraph markers included; inserting and deleting row and
+- **Edits.** A step holds one or two edits of any kind, so that one step can change several sequences and registers: typing and
+  deleting in the document's body or in a box's words, paragraph breaks included; inserting and deleting row and
   column ids; setting registers to every kind of value, or clearing them; moving one or two things in a list; giving a
   thing a parent; writing in a row (a register keyed by its id). Five things only, so that edits made at once often
   meet on one thing.
@@ -48,11 +48,11 @@ that makes them, as the domain will.
 
 ### What it replaced
 
-The harness checks everything the per-task "ends the same" properties checked, on all containers at once, with
-partial syncs, more peers, a newcomer and reopening. Removed: `text_convergence.rs` (its words-never-interleave
-property moved to `text.rs`), `container_convergence.rs` (its parent and list properties are now checks of every
-harness run), the two convergence properties of `causal_delivery.rs` (its stamp, heads and replay properties stay,
-on the cheap toy payload) and the reopening property of `storage.rs`.
+The harness checks everything the per-task "ends the same" properties checked, on all sequences and registers at once,
+with partial syncs, more peers, a newcomer and reopening. Removed: `text_convergence.rs` (its words-never-interleave
+property moved to `text.rs`), `container_convergence.rs` (its parent and list properties are now checks of every harness
+run), the two convergence properties of `causal_delivery.rs` (its stamp, heads and replay properties stay, on the cheap
+toy payload) and the reopening property of `storage.rs`.
 
 ## Cost guards
 
@@ -67,13 +67,13 @@ rights check:
 | Opening                  | 3 reads of the store (steps, lock floor, lock entries), each step read once and checked once |
 
 The text's lookups are guarded since #1010: `check()` asserts after every edit of the sequence's property tests that
-the tree's depth is at most 2 + log₈(runs), and a lookup is one step per level.
+the tree's depth is at most 2 + log₈(chunks), and a lookup is one step per level.
 
-Not counted, and why: the work in memory of the history and the containers (the causal buffer is searched again after
-each delivery, quadratic in the steps waiting, see `e18-1-ids-and-steps.md`; `Registers::ordered` scans the registers
-of one property). Counting it needs counters inside the kernel, code that exists only for tests; a counting allocator
-is deterministic but counts `Vec` growth, too noisy for a guard. A benchmark with counters comes when a measurement
-asks for it (coding standards §14).
+Not counted, and why: the work in memory of the history, the sequences and the registers (the causal buffer is searched
+again after each delivery, quadratic in the steps waiting, see `e18-1-ids-and-steps.md`; `Registers::ordered` scans the
+registers of one property). Counting it needs counters inside the kernel, code that exists only for tests; a counting
+allocator is deterministic but counts `Vec` growth, too noisy for a guard. A benchmark with counters comes when a
+measurement asks for it (coding standards §14).
 
 ## P2P design decisions 4–27 and their tests
 
@@ -83,13 +83,13 @@ a test. Those the kernel can cover now have one; the others name what brings the
 | # | Decision (short) | Test(s), or what brings it |
 | --- | --- | --- |
 | 4 | Steps made where typed, author gives id and time, signs | `history.rs`: `the_counters_of_a_device_go_on_without_gaps_one_per_dot`, `a_new_step_names_the_heads_its_author_had_seen_as_parents` (time); signing: M9 |
-| 5 | Ids are device + counter; runs | `history.rs`: counters; `sequence/tests.rs`: `the_characters_of_one_insert_are_one_run`; the harness (ids unique across five devices) |
-| 6 | Order from parents and Lamport; UTC for people | `history.rs`: `steps_are_ordered_by_lamport_timestamp_then_device`; `causal_delivery.rs`: `a_step_is_stamped_after_each_of_its_parents`; `containers.rs`: `the_time_for_people_decides_no_set` (new: of two sets made at once, the one with the far later clock loses to the later Lamport timestamp) |
+| 5 | Ids are device + counter; chunks | `history.rs`: counters; `sequence/tests.rs`: `the_characters_of_one_insert_are_one_chunk`; the harness (ids unique across five devices) |
+| 6 | Order from parents and Lamport; UTC for people | `history.rs`: `steps_are_ordered_by_lamport_timestamp_then_device`; `causal_delivery.rs`: `a_step_is_stamped_after_each_of_its_parents`; `registers_and_id_sequences.rs`: `the_time_for_people_decides_no_set` (new: of two sets made at once, the one with the far later clock loses to the later Lamport timestamp) |
 | 7 | Anyone passes steps on | The harness: partial gossip syncs and a newcomer from one peer; `must_not_break_…` |
-| 8 | Names, not positions: character ids, row and column ids, position keys | `text.rs`: `a_received_step_is_applied_and_its_characters_keep_their_dots`; `containers.rs`: `rows_take_the_steps_dots_and_are_deleted_like_characters`; `position_key.rs` tests; the harness. "B7" as display: M7 |
-| 9 | Paragraphs are markers | `text.rs`: `enter_inserts_a_paragraph_marker_…`, `joining_paragraphs_deletes_a_marker_…`, `a_paragraph_split_by_one_device_while_another_types_in_it_keeps_both`; markers in the harness |
+| 8 | Names, not positions: character ids, row and column ids, position keys | `text.rs`: `a_received_step_is_applied_and_its_characters_keep_their_dots`; `registers_and_id_sequences.rs`: `rows_take_the_steps_dots_and_are_deleted_like_characters`; `position_key.rs` tests; the harness. "B7" as display: M7 |
+| 9 | Paragraphs start with a break | `text.rs`: `enter_inserts_a_paragraph_break_…`, `joining_paragraphs_deletes_a_break_…`, `a_paragraph_split_by_one_device_while_another_types_in_it_keeps_both`; paragraph breaks in the harness |
 | 10 | Runs in a B+ tree counting characters | `sequence/tests.rs`: `the_tree_agrees_with_a_plain_list` with the depth guard |
-| 11 | One register per property | `containers.rs`: `different_properties_of_one_thing_set_at_once_both_stand` (new) |
+| 11 | One register per property | `registers_and_id_sequences.rs`: `different_properties_of_one_thing_set_at_once_both_stand` (new) |
 | 12 | Lossless merges by themselves, else a branch | By themselves: the harness, `of_two_sets_made_at_once_the_later_wins_and_the_other_is_told` (losers kept); the branch: `crossed_removals.rs` (#1013); two moves of one thing at once and loops of parents stay merged by the later set (D3049), their branch is M4–M5's |
 | 13 | Offline work arrives as a branch | `branches.rs`: `offline_work_on_a_branch_is_merged_by_one_step_when_others_went_on` (D3027's stand-in: merged by itself); offline work on main merging by itself: the harness's partial syncs. The offer: M9 |
 | 14 | A removal crossing an edit goes to a branch | `crossed_removals.rs`: `a_row_removed_while_someone_writes_in_it_stays_and_the_removal_goes_to_a_branch`, `a_removal_crossing_a_new_use_goes_to_a_branch`, `joining_paragraphs_while_someone_sets_one_is_no_crossing` (D3034), `a_removal_is_merged_by_repeating_it_after_the_work`; the harness: `replicas_that_remove_rows_while_others_write_in_them_end_identical`. Removals of objects, entries, names: M3+ |
@@ -103,7 +103,7 @@ a test. Those the kernel can cover now have one; the others name what brings the
 | 22 | Locks stay and forbid editing | `locks/refusal.rs`: `my_own_program_refuses_a_held_part`, `the_owner_of_a_lock_may_edit_it`, `one_held_part_blocks_a_whole_batch`, `an_expired_lock_stops_blocking`, `presence_alone_never_blocks`, `an_undo_is_held_while_someone_else_holds_the_part`; the harness refuses held edits |
 | 23 | What can be held | By ids (#1014): characters, ids of rows, things and what names them (`locks/refusal.rs`, the harness's claims of things, characters and rows); `a_session_holds_the_deleted_characters_inside_its_stretch`; the domain's parts (blocks, slides, styles): M3+ |
 | 24 | Two claims at once: the smaller (Lamport, device) wins | `locks/main.rs`: `of_two_claims_at_once_the_smaller_stamp_wins_on_every_replica`, `a_claim_made_after_the_others_release_holds`, `a_lock_handed_over_to_a_new_session_before_the_old_release_keeps_holding`; `locks/pending.rs`: `a_claim_that_lost_makes_nothing_pending` |
-| 25 | Every replica checks locks; pending steps | `locks/pending.rs`: `a_crossing_step_is_pending_on_every_replica_until_the_release`, `a_pending_set_counts_as_made_after_the_release_and_wins_over_the_holders`, `a_newcomer_and_a_replica_opened_again_decide_alike`; `locks/pruning.rs` (D3032); the harness: pending steps and lock entries identical everywhere, also opened again and after pruning |
+| 25 | Every replica checks locks; pending steps | `locks/pending.rs`: `a_crossing_step_is_pending_on_every_replica_until_the_release`, `a_pending_set_counts_as_made_after_the_release_and_wins_over_the_claimants`, `a_newcomer_and_a_replica_opened_again_decide_alike`; `locks/pruning.rs` (D3032); the harness: pending steps and lock entries identical everywhere, also opened again and after pruning |
 | 26 | Lock sessions | `locks/sessions.rs`: `typing_and_deleting_in_a_session_leaves_only_the_result`, `removing_old_characters_leaves_one_delete_and_the_edge_stays`, `a_session_left_by_a_crash_is_recovered_onto_its_branch`, undo in a session (Taiga #1012); `storage.rs`: `a_session_ended_again_after_its_store_failed_leaves_its_result_once` |
 | 27 | Redaction | M9 |
 
@@ -146,4 +146,4 @@ In review, the harness alone was run against hand-made faults: inserts at one pl
 removed), and a register that drops a set arriving after a later one, each fail the marked test on its first case. A
 kernel that ignored the rights check passed it until the check of applied steps above was added. A tie-break that
 is wrong but the same everywhere (the smaller stamp wins) converges, so no convergence test can catch it; the unit
-tests of `register.rs` and `containers.rs` do.
+tests of `register.rs` and `registers_and_id_sequences.rs` do.

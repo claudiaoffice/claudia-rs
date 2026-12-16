@@ -271,7 +271,7 @@ fn a_lock_handed_over_to_a_new_session_before_the_old_release_keeps_holding() {
     let new = claim(&mut ana, HER, holds);
     release(&mut ana, HER, old.id);
     let holding: Vec<Dot> = ana.claims(&Branch::Main).iter().map(|claim| claim.id).collect();
-    assert_eq!(holding, [new.id], "a holder's own claims never beat each other");
+    assert_eq!(holding, [new.id], "a claimant's own claims never beat each other");
 }
 
 #[test]

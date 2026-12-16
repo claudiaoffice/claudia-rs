@@ -12,7 +12,7 @@ pub struct LockEntry {
     /// Its id: a dot of the lock stream's own counter on its device, 1, 2, 3, … without gaps. The counters of steps are
     /// not used, so that they stay without gaps too (D3024).
     pub id: Dot,
-    /// Who claims or releases: the holder of the lock, or an owner ending a lock whose device is gone (M9).
+    /// Who claims or releases: the lock's claimant, or an owner ending a lock whose device is gone (M9).
     pub author: AuthorId,
     /// When it was made on its author's device, in whole seconds of UTC since 1970: for people, and for the author's
     /// own program to find a claim too old to block (never for order).
@@ -63,9 +63,9 @@ impl LockEntry {
         }
     }
 
-    /// The holder it names: its author on its device.
+    /// The claimant it names: its author on its device.
     #[must_use]
-    pub fn holder(&self) -> (AuthorId, DeviceId) {
+    pub fn claimant(&self) -> (AuthorId, DeviceId) {
         (self.author, self.id.device)
     }
 }

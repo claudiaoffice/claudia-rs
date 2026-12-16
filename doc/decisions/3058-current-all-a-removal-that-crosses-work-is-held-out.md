@@ -1,7 +1,7 @@
 ---
 id: D3058
 title: "A removal is a delete of ids; one that crosses work is held out of the branch"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-16
 round: "E18.1 Kernel: branches, offline work, restores, crossed removals (#1013)"
@@ -13,7 +13,7 @@ superseded-by: []
 
 Deleting ids from an id list, such as rows, is a primitive of its own, `DeleteIds`, apart from deleting characters,
 `Delete`, as inserting is. A step's footprint (D3030) is a function of its primitives alone: it **writes** the thing of
-every container key it changes, **needs** every id it sets as a value, and **removes** the ids of its `DeleteIds`.
+every key it changes, **needs** every id it sets as a value, and **removes** the ids of its `DeleteIds`.
 Deleting characters removes nothing (D3034), and an insert anchored on a deleted id needs nothing: it stays visible.
 
 A removal R crosses a step T when both are in a branch and applied (not refused), neither had seen the other by their

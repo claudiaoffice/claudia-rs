@@ -89,7 +89,7 @@ fn a_pending_step_waits_also_where_it_arrives_before_the_claim() {
 }
 
 #[test]
-fn a_pending_set_counts_as_made_after_the_release_and_wins_over_the_holders() {
+fn a_pending_set_counts_as_made_after_the_release_and_wins_over_the_claimants() {
     let (mut ana, mut ben, _) = hello_world();
     let thing = super::at(&ana, 0);
     let hers = claim(&mut ana, HER, vec![claudia_core::replication::DotRange::of(thing)]);
@@ -144,7 +144,7 @@ fn a_step_made_after_the_release_is_not_pending() {
 }
 
 #[test]
-fn the_holders_own_steps_and_steps_the_claim_had_seen_are_not_pending() {
+fn the_claimants_own_steps_and_steps_the_claim_had_seen_are_not_pending() {
     let (mut ana, mut ben, _) = hello_world();
     let primitives = typing(&ben, Some(4), "X");
     let before = make(&mut ben, HIM, primitives);

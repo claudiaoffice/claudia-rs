@@ -1,12 +1,14 @@
-//! The content of a replica: the containers its applied steps make (D3021, D3046).
+//! The content of a replica: the sequences and registers its applied steps make (D3021, D3046).
 
 use std::collections::BTreeMap;
 
 use super::{Dot, DotRange, Key, Primitive, Primitives, Registers, Sequence, Stamp, Step};
 
-/// Every container of a document, by key: texts, id lists such as the rows and columns of a table, and registers.
+/// Every sequence and register of a document, by key: texts, id sequences such as the rows and columns of a table,
+/// and registers.
 /// Applying a step changes them and always succeeds, the same on every replica (D3023): a character or id a step
-/// names that is not here is passed over. Two contents are equal when every container is.
+/// names that is not here is passed over. Two contents are equal when every sequence and
+/// register is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Content {
     texts: BTreeMap<Key, Sequence<char>>,

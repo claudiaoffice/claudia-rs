@@ -1,4 +1,4 @@
-//! A replica's lock sessions (D3028): begun with a claim, saved as the device's draft, ended as one step and a
+//! A replica's lock sessions (D3028): begun with a claim, saved as the device's saved session, ended as one step and a
 //! release, and recovered after a crash onto the branch they were on.
 
 use super::{MakeError, Replica};
@@ -9,13 +9,13 @@ use crate::storage::{Store, seal, unseal};
 impl<S: Store> Replica<S> {
     /// Begins a lock session of `author` on the visible characters `stretch` of the text `text` on `branch`, its cursor
     /// `cursor` characters into it (D3028): claims them, with the character before them, and saves the session as the
-    /// device's draft. On a branch not started yet nobody else can be, so the session claims nothing. Which stretch,
-    /// such as n words on each side of the cursor, is the domain's.
+    /// device's saved session. On a branch not started yet nobody else can be, so the session claims nothing. Which
+    /// stretch, such as n words on each side of the cursor, is the domain's.
     ///
     /// # Errors
     ///
     /// When someone else holds one of the characters; when the store fails. Then no session begins; a claim made
-    /// before the draft failed is released by [`Replica::recover_session`].
+    /// before the saved session failed is released by [`Replica::recover_session`].
     #[expect(
         clippy::too_many_arguments,
         reason = "who and when, on which branch, in which text, which stretch and where the cursor is"
@@ -57,24 +57,25 @@ impl<S: Store> Replica<S> {
         Ok(session)
     }
 
-    /// Saves `session` as the device's draft, as it goes (D3035): after a crash, [`Replica::recover_session`] ends it.
+    /// Saves `session` as the device's saved session, as it goes (D3035): after a crash, [`Replica::recover_session`]
+    /// ends it.
     ///
     /// # Errors
     ///
-    /// When the store fails; the draft saved before stays.
+    /// When the store fails; the saved session saved before stays.
     pub fn save_session(&mut self, session: &Session) -> Result<(), S::Error> {
-        self.store.save_draft(&seal(session))
+        self.store.save_session(&seal(session))
     }
 
     /// Ends `session` (D3028): makes its result, if it changed anything, as one step on its branch, after the branch's
-    /// heads, then releases its claim, so that the release follows the result; then forgets the draft. The result is
-    /// made even if the claim lost or expired meanwhile: it is pending wherever that matters, never lost (P2P design,
-    /// decision 25). The draft names the result's id before it is made, so that ending again after a failure or a
-    /// crash makes it once. Returns the step made, if any, to be sent with the release.
+    /// heads, then releases its claim, so that the release follows the result; then forgets the saved session. The
+    /// result is made even if the claim lost or expired meanwhile: it is pending wherever that matters, never lost (P2P
+    /// design, decision 25). The saved session names the result's id before it is made, so that ending again after a
+    /// failure or a crash makes it once. Returns the step made, if any, to be sent with the release.
     ///
     /// # Errors
     ///
-    /// When the store fails: what was stored before stays, and the draft with it.
+    /// When the store fails: what was stored before stays, and the saved session with it.
     pub fn end_session(
         &mut self,
         session: &mut Session,
@@ -104,30 +105,31 @@ impl<S: Store> Replica<S> {
                 return Err(error);
             }
         }
-        self.store.clear_draft()?;
+        self.store.clear_session()?;
         Ok(step)
     }
 
-    /// The result of `session` made before an ending that failed or a crash: the step with the id its draft names,
-    /// if it is that result, and not another step that took the id after making the result failed.
+    /// The result of `session` made before an ending that failed or a crash: the step with the id its saved session
+    /// names, if it is that result, and not another step that took the id after making the result failed.
     fn made_before(&self, session: &Session, result: &Primitives) -> Option<&Step<Primitives>> {
         let made = &self.history.steps()[self.history.number_of(session.result_id()?)?];
         (made.author == session.author() && made.payload == *result).then_some(made)
     }
 
-    /// Ends the session a crash left as the device's draft, if any, onto the branch it was on, as
+    /// Ends the session a crash left as the device's saved session, if any, onto the branch it was on, as
     /// [`Replica::end_session`] does; then releases every other claim of this device, which no session ends any more:
-    /// one handed over before a crash, or made before a draft that could not be saved. Returns the step made, if any.
+    /// one handed over before a crash, or made before a saved session that could not be saved. Returns the step made,
+    /// if any.
     ///
     /// # Errors
     ///
-    /// When the store fails, or the draft cannot be unsealed (then it stays, for a newer version to read).
+    /// When the store fails, or the saved session cannot be unsealed (then it stays, for a newer version to read).
     pub fn recover_session(
         &mut self,
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<Option<Step<Primitives>>, RecoverError<S::Error>> {
-        let step = match self.store.draft().map_err(RecoverError::Store)? {
+        let step = match self.store.session().map_err(RecoverError::Store)? {
             Some(bytes) => {
                 let mut session: Session = unseal(&bytes).map_err(RecoverError::Unseal)?;
                 self.end_session(&mut session, time, rights)
@@ -159,7 +161,7 @@ impl<S: Store> Replica<S> {
 pub enum RecoverError<E> {
     /// The store failed.
     Store(E),
-    /// The draft could not be unsealed.
+    /// The saved session could not be unsealed.
     Unseal(crate::storage::UnsealError),
 }
 
@@ -167,7 +169,7 @@ impl<E: std::fmt::Display> std::fmt::Display for RecoverError<E> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
-            Self::Unseal(error) => write!(formatter, "the draft could not be unsealed: {error}"),
+            Self::Unseal(error) => write!(formatter, "the saved session could not be unsealed: {error}"),
         }
     }
 }

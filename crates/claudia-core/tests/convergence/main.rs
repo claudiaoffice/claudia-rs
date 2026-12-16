@@ -24,7 +24,7 @@ impl Stores for InMemory {
 
 proptest! {
     /// Must not break: E18.1. The key risk of the kernel: replicas that diverge. Several replicas make edits of every
-    /// kind at once (texts with paragraph markers, row and column ids, register sets, moves in a list, parents), undo
+    /// kind at once (texts with paragraph breaks, row and column ids, register sets, moves in a list, parents), undo
     /// and redo them, some refused, claim and release parts, so that some steps are pending, and pass on what they
     /// have to each other in partial syncs, in any order and with duplicates; a newcomer catches up from one peer, and
     /// all prune their lock streams. Every replica ends with the same content, heads, version vector, applied steps,

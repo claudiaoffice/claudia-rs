@@ -78,7 +78,7 @@ where
     store.put_blob(address, b"other").unwrap();
     assert_eq!(store.blob(&address).unwrap(), Some(b"picture".to_vec()));
     assert_eq!(store.blob(&BlobAddress([0; 32])).unwrap(), None);
-    keeps_locks_and_a_draft(&mut store);
+    keeps_locks_and_a_saved_session(&mut store);
 }
 
 fn lock(device: DeviceId, counter: u64) -> SealedLock {
@@ -88,8 +88,8 @@ fn lock(device: DeviceId, counter: u64) -> SealedLock {
     }
 }
 
-/// Lock entries appended and pruned with a floor, and a draft saved and forgotten (D3032, D3028).
-fn keeps_locks_and_a_draft<S: Store>(store: &mut S)
+/// Lock entries appended and pruned with a floor, and a saved session saved and forgotten (D3032, D3028).
+fn keeps_locks_and_a_saved_session<S: Store>(store: &mut S)
 where
     S::Error: std::fmt::Debug,
 {
@@ -102,14 +102,14 @@ where
     assert_eq!(store.lock_floor().unwrap(), Some(b"floor".to_vec()));
     store.append_lock(lock(BEN, 2)).unwrap();
     assert_eq!(store.locks().unwrap(), [lock(BEN, 1), lock(ANA, 2), lock(BEN, 2)]);
-    assert_eq!(store.draft().unwrap(), None);
-    store.save_draft(b"one").unwrap();
-    store.save_draft(b"two").unwrap();
-    assert_eq!(store.draft().unwrap(), Some(b"two".to_vec()));
-    store.clear_draft().unwrap();
-    store.clear_draft().unwrap();
-    assert_eq!(store.draft().unwrap(), None);
-    store.save_draft(b"left").unwrap();
+    assert_eq!(store.session().unwrap(), None);
+    store.save_session(b"one").unwrap();
+    store.save_session(b"two").unwrap();
+    assert_eq!(store.session().unwrap(), Some(b"two".to_vec()));
+    store.clear_session().unwrap();
+    store.clear_session().unwrap();
+    assert_eq!(store.session().unwrap(), None);
+    store.save_session(b"left").unwrap();
 }
 
 #[test]
@@ -133,17 +133,18 @@ fn the_plain_file_store_keeps_its_steps_and_blobs_when_opened_again() {
     assert_eq!(store.blob(&BlobAddress([0xa5; 32])).unwrap(), Some(b"picture".to_vec()));
     assert_eq!(store.locks().unwrap(), [lock(BEN, 1), lock(ANA, 2), lock(BEN, 2)]);
     assert_eq!(store.lock_floor().unwrap(), Some(b"floor".to_vec()));
-    assert_eq!(store.draft().unwrap(), Some(b"left".to_vec()));
+    assert_eq!(store.session().unwrap(), Some(b"left".to_vec()));
 }
 
-/// A draft that cannot be read or forgotten, for a reason other than its absence, is an error, not "no draft".
+/// A saved session that cannot be read or forgotten, for a reason other than its absence, is an error, not "no saved
+/// session".
 #[test]
-fn a_draft_the_store_cannot_reach_is_an_error_not_an_absent_draft() {
-    let folder = Folder::new("unreachable-draft");
+fn a_saved_session_the_store_cannot_reach_is_an_error_not_an_absent_one() {
+    let folder = Folder::new("unreachable-session");
     let mut store = PlainFileStore::open(&folder.0).unwrap();
-    std::fs::create_dir_all(folder.0.join("draft").join("in-the-way")).unwrap();
-    assert!(store.draft().is_err());
-    assert!(store.clear_draft().is_err());
+    std::fs::create_dir_all(folder.0.join("session").join("in-the-way")).unwrap();
+    assert!(store.session().is_err());
+    assert!(store.clear_session().is_err());
 }
 
 fn typing(after: Option<Dot>, text: &str) -> Primitives {

@@ -3,7 +3,7 @@
 //! crates above it.
 //!
 //! A store holds sealed steps (D3025), appended in the order a replica delivers them, content-addressed blobs, the
-//! lock stream with how far its pruned entries went (D3032), and the saved working copy of a lock session (D3028).
+//! lock stream with how far its pruned entries went (D3032), and the saved lock session (D3028).
 //! Snapshots with their undo units and redaction come with the tasks that make what they hold.
 
 mod memory;
@@ -90,26 +90,26 @@ pub trait Store {
     /// When the store could not be read.
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Self::Error>;
 
-    /// Keeps `draft`, the sealed working copy of the device's lock session, in place of the one kept before (D3028).
+    /// Keeps `sealed`, the device's lock session sealed, in place of the one kept before (D3028).
     ///
     /// # Errors
     ///
-    /// When the draft could not be kept durably; then the one before stays.
-    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Self::Error>;
+    /// When the saved session could not be kept durably; then the one before stays.
+    fn save_session(&mut self, sealed: &[u8]) -> Result<(), Self::Error>;
 
-    /// The draft kept, if a session was live when it was saved last.
+    /// The saved session kept, if a session was live when it was saved last.
     ///
     /// # Errors
     ///
     /// When the store could not be read.
-    fn draft(&self) -> Result<Option<Vec<u8>>, Self::Error>;
+    fn session(&self) -> Result<Option<Vec<u8>>, Self::Error>;
 
-    /// Forgets the draft, once its session's result and release are kept.
+    /// Forgets the saved session, once its session's result and release are kept.
     ///
     /// # Errors
     ///
     /// When the store could not be written.
-    fn clear_draft(&mut self) -> Result<(), Self::Error>;
+    fn clear_session(&mut self) -> Result<(), Self::Error>;
 }
 
 /// The address of a blob, such as a picture: a 256-bit hash of its sealed bytes. The caller computes it; hashing is

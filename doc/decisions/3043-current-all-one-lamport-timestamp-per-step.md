@@ -1,7 +1,7 @@
 ---
 id: D3043
 title: "One Lamport timestamp per step, not per dot"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-15
 round: "E18.1 Kernel: ids, steps and the causal buffer (#1009)"
@@ -16,6 +16,6 @@ delivered. Steps are ordered by timestamp, then by device id (`Stamp`), an order
 every step comes after its parents. Received timestamps are taken as they are, not checked.
 
 **Notes.** The spike gave each character of a run a timestamp of its own (`lamport += size`), but read only the first
-character's: runs are ordered as units (D3033). #1010 confirms this when it ports the spike's id list. A step from a
+character's: chunks are ordered as units (D3033). #1010 confirms this when it ports the spike's id list. A step from a
 peer whose timestamp is not above its parents' breaks no replica's convergence, since every replica uses the same
 value; checking it is M9's, with signatures.
