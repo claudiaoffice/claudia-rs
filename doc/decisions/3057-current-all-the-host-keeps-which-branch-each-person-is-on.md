@@ -1,7 +1,7 @@
 ---
 id: D3057
 title: "The host keeps which branch each person is on; a restore is a branch from heads"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-16
 round: "E18.1 Kernel: branches, offline work, restores, crossed removals (#1013)"

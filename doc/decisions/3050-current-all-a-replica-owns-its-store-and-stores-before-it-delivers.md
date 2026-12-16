@@ -1,7 +1,7 @@
 ---
 id: D3050
 title: "A replica owns its store and stores a step before it delivers it; a store failure means the step did not happen"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-16
 round: "E18.1 Kernel: storage behind a trait, unencrypted for development (#1015)"

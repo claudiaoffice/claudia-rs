@@ -1,7 +1,7 @@
 ---
 id: D3058
 title: "A removal is a delete of ids; one that crosses work is held out of the branch"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-16
 round: "E18.1 Kernel: branches, offline work, restores, crossed removals (#1013)"

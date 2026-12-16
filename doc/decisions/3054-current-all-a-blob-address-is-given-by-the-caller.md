@@ -1,7 +1,7 @@
 ---
 id: D3054
 title: "A blob's address is given by the caller; the store takes it as it is"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-16
 round: "E18.1 Kernel: storage behind a trait, unencrypted for development (#1015)"

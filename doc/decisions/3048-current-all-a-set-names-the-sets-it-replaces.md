@@ -1,7 +1,7 @@
 ---
 id: D3048
 title: "A set names the sets it replaces; the sets left standing are the value and its losers"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-15
 round: "E18.1 Kernel: registers, position keys, parents, row and column ids (#1011)"

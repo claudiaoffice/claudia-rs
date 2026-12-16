@@ -1,7 +1,7 @@
 ---
 id: D3041
 title: "A step is generic over its payload; the replication layer reads only its span"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-15
 round: "E18.1 Kernel: ids, steps and the causal buffer (#1009)"

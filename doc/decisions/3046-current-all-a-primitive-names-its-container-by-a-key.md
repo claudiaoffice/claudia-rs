@@ -1,7 +1,7 @@
 ---
 id: D3046
 title: "A primitive names its container by a key: a property of a thing or of the document"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-15
 round: "E18.1 Kernel: registers, position keys, parents, row and column ids (#1011)"

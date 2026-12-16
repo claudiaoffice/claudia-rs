@@ -1,7 +1,7 @@
 ---
 id: D3051
 title: "serde, with derive, for encoding steps"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-16
 round: "E18.1 Kernel: storage behind a trait, unencrypted for development (#1015)"

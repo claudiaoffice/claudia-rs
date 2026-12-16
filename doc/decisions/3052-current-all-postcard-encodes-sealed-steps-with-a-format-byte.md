@@ -1,7 +1,7 @@
 ---
 id: D3052
 title: "postcard encodes a sealed step, after one byte of format version"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-16
 round: "E18.1 Kernel: storage behind a trait, unencrypted for development (#1015)"
