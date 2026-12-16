@@ -182,3 +182,73 @@ fn a_merge_waits_only_for_locks_on_its_target() {
             .is_ok()
     );
 }
+
+/// A merge brings in what its parents had seen and the heads of its target had not, as every replica counts it when
+/// the merge arrives (#1067). Ben's step inside Ana's part, made before he knew her claim, is hidden on main, so main's
+/// heads have not seen it; his branch had. Merging the branch brings the hidden step in, so it is held where it is made,
+/// rather than made and then pending on every replica, his own too.
+#[test]
+fn a_merge_that_brings_in_a_step_hidden_on_its_target_is_held() {
+    let (mut ana, mut ben, _) = hello_world();
+    let holds = stretch(&ana, 3, 7);
+    let hers = claim(&mut ana, HER, holds);
+    let primitives = typing(&ben, Some(4), "X");
+    make(&mut ben, HIM, primitives);
+    let heads = ben.main().heads().clone();
+    let started = ben
+        .make_on(HIM, 0, &Branch::From(heads), typing(&ben, Some(10), "Y"), &AllowAll)
+        .expect("nothing holds the branch")
+        .clone();
+    receive_lock(&mut ben, &hers);
+    let merging = ben.merge(
+        HIM,
+        0,
+        &Branch::Main,
+        &[Branch::Id(started.id)],
+        Primitives::default(),
+        &AllowAll,
+    );
+    assert_eq!(merging.map(|_| ()), Err(MakeError::Held { claim: hers.id }));
+}
+
+/// A refused step passes on nothing, so a merge never brings one in (D3042): a refused step inside Ana's part on Ben's
+/// branch holds no merge of that branch, where it is made as where it arrives (#1067).
+#[test]
+fn a_refused_step_on_the_merged_branch_holds_no_merge() {
+    struct RefuseZ;
+    impl claudia_core::replication::Rights<Primitives> for RefuseZ {
+        fn allows(&self, step: &claudia_core::replication::Step<Primitives>) -> bool {
+            !step.payload.0.iter().any(|primitive| {
+                matches!(primitive, Primitive::Insert { text, .. } if text == "Z")
+            })
+        }
+    }
+    let (mut ana, mut ben, typed) = hello_world();
+    let started = ben
+        .make_on(
+            HIM,
+            0,
+            &Branch::From([typed.last()].into()),
+            typing(&ben, Some(10), "Y"),
+            &RefuseZ,
+        )
+        .expect("nothing holds the branch")
+        .clone();
+    let branch = Branch::Id(started.id);
+    let refused = ben
+        .make_on(HIM, 0, &branch, typing(&ben, Some(4), "Z"), &RefuseZ)
+        .expect("he knows no claim yet")
+        .clone();
+    assert!(ben.history().is_refused(refused.id));
+    let holds = stretch(&ana, 3, 7);
+    let hers = claim(&mut ana, HER, holds);
+    receive_lock(&mut ben, &hers);
+    let merge = ben
+        .merge(HIM, 0, &Branch::Main, &[branch], Primitives::default(), &RefuseZ)
+        .expect("the refused step is not brought in")
+        .clone();
+    for step in ben.history().steps().to_vec() {
+        let Ok(_) = ana.receive(step, &RefuseZ);
+    }
+    assert!(!ana.main().pending().contains_key(&merge.id));
+}
