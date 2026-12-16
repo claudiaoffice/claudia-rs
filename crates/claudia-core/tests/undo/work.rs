@@ -288,3 +288,16 @@ fn another_authors_later_set_on_my_device_refuses_my_undo() {
     let his = make(&mut ana, HIM, vec![set]);
     assert_eq!(undo(&mut ana, HER), Err(UndoError::Refused { by: [his.id].into() }));
 }
+
+#[test]
+fn a_set_is_set_back_to_the_value_of_its_own_register_when_the_step_before_set_several() {
+    let mut ana = Replica::new(ANA);
+    let colour = Key::of_document("colour");
+    let both = vec![setting(&ana, name(), 1), setting(&ana, colour.clone(), 5)];
+    make(&mut ana, HER, both);
+    let set = setting(&ana, name(), 2);
+    make(&mut ana, HER, vec![set]);
+    undo(&mut ana, HER).expect("nothing undone");
+    assert_eq!(value(&ana, &name()), Some(&Value::Integer(1)));
+    assert_eq!(value(&ana, &colour), Some(&Value::Integer(5)));
+}

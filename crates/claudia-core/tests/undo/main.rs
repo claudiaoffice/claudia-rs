@@ -320,3 +320,12 @@ fn undoing_an_insert_another_device_deleted_and_undoing_that_delete_keeps_it_del
     assert_eq!(text(&ben), "");
     assert!(b.is_some_and(|b| ben.content().text(&body()).is_some_and(|text| text.contains(b))));
 }
+
+#[test]
+fn undoing_an_insert_of_nothing_makes_an_undo_of_nothing() {
+    let mut ana = Replica::new(ANA);
+    let nothing = typing(&ana, None, "");
+    make(&mut ana, HER, vec![nothing]);
+    let undone = undo(&mut ana, HER).expect("the unit is undone");
+    assert_eq!(undone.payload, Primitives(vec![]));
+}
