@@ -186,7 +186,7 @@ impl<S: Store> Replica<S> {
         let view = self.branches.view(branch, history);
         // The sets a set replaced stood when it was made: they are applied steps of the branch (D3048).
         let step = |id| Some(&history.steps()[history.number_of(id)?]);
-        let primitives = inverse(&history.steps()[number], view.content(), step);
+        let primitives = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);
         let meeting = self
             .branches
             .meeting(branch, number, &Footprint::of(&primitives), &self.history);

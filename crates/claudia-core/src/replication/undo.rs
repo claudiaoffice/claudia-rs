@@ -55,9 +55,11 @@ fn take(stack: &mut Vec<Dot>, step: Dot) -> bool {
 /// The primitives that reverse `step` on `content`, the content of the branch it is undone on, in reverse order (a
 /// batch inverts in reverse order). Inserted characters and ids are deleted; a delete is revived; a revive is deleted
 /// again by the new step; a register is set back to the value its author saw before, replacing what stands now.
-/// `set_by` finds a step by its id, to read the value it set.
+/// A removal `held_out` of the branch removed nothing there, so it revives nothing: else its redo, having seen the
+/// work it crossed, would remove that work (D3058). `set_by` finds a step by its id, to read the value it set.
 pub(crate) fn inverse<'a>(
     step: &Step<Primitives>,
+    held_out: bool,
     content: &Content,
     set_by: impl Fn(Dot) -> Option<&'a Step<Primitives>>,
 ) -> Primitives {
@@ -89,6 +91,7 @@ pub(crate) fn inverse<'a>(
                 ranges: ranges.clone(),
                 of: step.id,
             }),
+            Primitive::DeleteIds { .. } if held_out => None,
             Primitive::DeleteIds { sequence, ranges } => Some(Primitive::ReviveIds {
                 sequence: sequence.clone(),
                 ranges: ranges.clone(),

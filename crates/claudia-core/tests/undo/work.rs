@@ -301,3 +301,29 @@ fn a_set_is_set_back_to_the_value_of_its_own_register_when_the_step_before_set_s
     assert_eq!(value(&ana, &name()), Some(&Value::Integer(1)));
     assert_eq!(value(&ana, &colour), Some(&Value::Integer(5)));
 }
+
+#[test]
+fn redoing_a_removal_held_out_of_the_branch_does_not_remove_what_it_crossed() {
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    insert_rows(&mut ana, HER, 1);
+    pass_on(&ana, &mut ben);
+    let set = setting(&ana, cell(&ana, 0), 1);
+    make(&mut ana, HER, vec![set]);
+    let row = rows(&ben).and_then(|rows| rows.id_at(0)).expect("a row");
+    let remove = Primitive::DeleteIds {
+        sequence: rows_key(),
+        ranges: vec![DotRange {
+            device: row.device,
+            first: row.counter,
+            last: row.counter,
+        }],
+    };
+    make(&mut ben, HIM, vec![remove]);
+    pass_on(&ana, &mut ben);
+    assert_eq!(row_count(&ben), 1, "the removal crossed Ana's writing and is held out");
+    undo(&mut ben, HIM).expect("nothing undone");
+    redo(&mut ben, HIM).expect("nothing redone");
+    assert_eq!(row_count(&ben), 1, "the redo removed the row Ana wrote in");
+    assert_eq!(value(&ben, &Key::of(row, "cell")), Some(&Value::Integer(1)));
+}

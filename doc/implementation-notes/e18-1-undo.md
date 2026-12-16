@@ -25,6 +25,8 @@ user and device, into `crates/claudia-core/src/replication/`.
   revive is deleted again, named by the redo; a set goes back to what its author saw: the value of the winner, by
   stamp and id, among the sets it replaced, found by id (they stood when it was made, so they are applied steps
   of the branch), or none.
+  A removal held out of the branch the undo is made on (D3058) removed nothing there, so it revives nothing
+  (proposal below).
 - **Stacks** are folded on demand over the steps the branch holds of that author and device. The branch view keeps
   its steps by maker; one device's steps are delivered in the order made, so the fold is the same on every replica
   and after opening. Folding incrementally as steps join would not be: a merge can bring in an older step of the
@@ -85,7 +87,8 @@ local stack does it while typing; in the history any new step done clears the re
   is not; a row removal is undone with the same ids; an undo naming a row a colleague removed is refused; stacks
   follow the branch (a restored checkpoint's branch undoes its own step, then those before it, main untouched); my
   own step on another branch made at once counts as someone else's after a merge; a device undoes only its own work;
-  work on another branch and a removal held out of the branch refuse nothing; another author's later set on my
+  work on another branch and a removal held out of the branch refuse nothing; redoing a removal held out of the branch
+  removes nothing; another author's later set on my
   device refuses my undo; a set goes back to its own register's value when the step before set several.
 - `tests/undo/property.rs`: three authors type and delete at random with random syncs, then each undoes all
   (hiding only their own characters), leaving the text empty, then redoes all, bringing it back on every replica.
@@ -110,6 +113,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 | Stacks per branch, refold on merges | Agreed; fold lazily | Folded on each read |
 | Undo of `DeleteIds` and of merges | (asked with the inverses) | Undoable: `ReviveIds`; a merge's primitives are undone, the merging is not; an empty merge is no unit |
 | Snapshots with undo units | None exist; record what is missing | Not built (below) |
+| Undo of a removal held out of the branch (found in review) | Invert it to nothing: computed once by the maker, it travels as the undo's payload; any branch holding the undo holds the crossing too | Nothing revived; proposal, not a decision (no numbers left) |
 
 ## Assumptions
 
@@ -126,6 +130,9 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 - An undo of rows inserted is a removal: work made at once on another replica crosses it, and it is held out of the
   branch like any removal (D3058). The unit is consumed though nothing changed; the crossing tells.
 - An undo whose inverse is empty (an insert passed over) is still made and consumes its unit.
+- **Proposal for the owner (amends D3059's inverses).** The inverse of a step whose removals the branch holds out
+  revives none of them. Before, the undo revived nothing visible and its redo, having seen the work the removal
+  crossed, removed that row and the colleague's work with it. The rest of such a step is inverted as usual.
 - A revived tombstone stays cut from its neighbours' runs, its revived mark being state.
 
 ## Left for later tasks
