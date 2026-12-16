@@ -1,0 +1,16 @@
+[package]
+name = "claudia-golden"
+description = "The golden files of import and export: the corpus, and the comparison of two office files part by part"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+quick-xml = "0.42.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
