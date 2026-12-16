@@ -16,6 +16,12 @@ pub(crate) enum Kind {
     Step,
     /// A blob.
     Blob,
+    /// A sealed lock claim or release.
+    Lock,
+    /// How far the pruned lock entries went.
+    Floor,
+    /// The working copy of a lock session.
+    Draft,
 }
 
 impl Kind {
@@ -23,6 +29,9 @@ impl Kind {
         match self {
             Self::Step => *b"cdst",
             Self::Blob => *b"cdbl",
+            Self::Lock => *b"cdlk",
+            Self::Floor => *b"cdfl",
+            Self::Draft => *b"cddr",
         }
     }
 }

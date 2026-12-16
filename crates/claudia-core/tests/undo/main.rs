@@ -24,8 +24,14 @@ fn text(replica: &Replica) -> String {
     replica.content().text(&body()).map_or_default(Sequence::text)
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
 fn make(replica: &mut Replica, author: AuthorId, primitives: Vec<Primitive>) -> Step<Primitives> {
-    let Ok(step) = replica.make(author, 0, Primitives(primitives), &AllowAll);
+    let step = replica
+        .make(author, 0, Primitives(primitives), &AllowAll)
+        .expect("nothing holds what it touches");
     step.clone()
 }
 
@@ -252,7 +258,8 @@ impl Rights<Primitives> for RefuseHer {
 fn a_refused_step_is_no_unit_and_a_refused_undo_undoes_nothing() {
     let mut ana = Replica::new(ANA);
     let typed = type_at_end(&mut ana, HER, "ab");
-    let Ok(_) = ana.make(HER, 0, Primitives(vec![typing(&ana, None, "x")]), &RefuseHer);
+    ana.make(HER, 0, Primitives(vec![typing(&ana, None, "x")]), &RefuseHer)
+        .expect("nothing holds what it touches");
     assert_eq!(stacks(&mut ana, HER, ANA).undo, [typed.id]);
     assert!(
         ana.undo(HER, 0, &Branch::Main, &RefuseHer).is_ok(),
@@ -269,7 +276,9 @@ fn an_undo_that_names_a_step_on_no_stack_changes_no_stack() {
     let his = type_at_end(&mut ben, HIM, "ab");
     pass_on(&ben, &mut ana);
     let hers = type_at_end(&mut ana, HER, "c");
-    let Ok(claim) = ana.make(HER, 0, Primitives(vec![]), &AllowAll);
+    let claim = ana
+        .make(HER, 0, Primitives(vec![]), &AllowAll)
+        .expect("nothing holds what it touches");
     let mut claim = claim.clone();
     claim.undoes = Some(his.id);
     let mut cem = Replica::new(DeviceId::from_random(0xce11));

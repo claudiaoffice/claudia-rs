@@ -186,7 +186,9 @@ fn stacks_follow_the_branch() {
         after: None,
         text: "X".to_owned(),
     };
-    let Ok(started) = ana.make_on(HER, 0, &checkpoint, Primitives(vec![insert]), &AllowAll);
+    let started = ana
+        .make_on(HER, 0, &checkpoint, Primitives(vec![insert]), &AllowAll)
+        .expect("nothing holds what it touches");
     let branch = Branch::Id(started.id);
     // On the branch: "X" then, before the checkpoint, "ab"; main keeps "abcd" and its own stack.
     for expected in ["ab", ""] {
@@ -205,12 +207,15 @@ fn my_own_step_made_at_once_on_another_branch_counts_as_someone_elses() {
     let mut ana = Replica::new(ANA);
     let checkpoint = Branch::From(ana.main().heads().clone());
     let set = setting(&ana, name(), 1);
-    let Ok(started) = ana.make_on(HER, 0, &checkpoint, Primitives(vec![set]), &AllowAll);
+    let started = ana
+        .make_on(HER, 0, &checkpoint, Primitives(vec![set]), &AllowAll)
+        .expect("nothing holds what it touches");
     let started = started.clone();
     let branch = Branch::Id(started.id);
     let set = setting(&ana, name(), 2);
     let on_main = make(&mut ana, HER, vec![set]);
-    let Ok(_) = ana.merge(HER, 0, &Branch::Main, &[branch], Primitives(vec![]), &AllowAll);
+    ana.merge(HER, 0, &Branch::Main, &[branch], Primitives(vec![]), &AllowAll)
+        .expect("nothing holds what it touches");
     // On main: Ana's set from the branch is not on top; the one made on main is, and stands with it.
     assert_eq!(
         stacks(&mut ana, HER, ANA).undo,
@@ -246,7 +251,8 @@ fn work_on_another_branch_does_not_refuse_an_undo() {
     pass_on(&ana, &mut ben);
     let restored = Branch::From(ben.main().heads().clone());
     let set = setting(&ben, name(), 2);
-    let Ok(_) = ben.make_on(HIM, 0, &restored, Primitives(vec![set]), &AllowAll);
+    ben.make_on(HIM, 0, &restored, Primitives(vec![set]), &AllowAll)
+        .expect("nothing holds what it touches");
     pass_on(&ben, &mut ana);
     undo(&mut ana, HER).expect("Ben's set is on his branch, not on main");
     assert_eq!(value(&ana, &name()), None);

@@ -19,6 +19,22 @@ pub struct DotRange {
 }
 
 impl DotRange {
+    /// The range of `dot` alone.
+    #[must_use]
+    pub fn of(dot: Dot) -> Self {
+        Self {
+            device: dot.device,
+            first: dot.counter,
+            last: dot.counter,
+        }
+    }
+
+    /// Whether it and `other` share a dot.
+    #[must_use]
+    pub fn overlaps(self, other: Self) -> bool {
+        self.device == other.device && self.first.max(other.first) <= self.last.min(other.last)
+    }
+
     /// Its first dot.
     pub(crate) fn first_dot(self) -> Dot {
         Dot {

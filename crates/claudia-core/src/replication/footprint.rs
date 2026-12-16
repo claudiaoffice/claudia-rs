@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use super::{Dot, DotRange, Key, Primitive, Primitives, Value};
 
-/// What a step touches, by id, computed from its primitives alone (D3030). Crossed removals (D3036) and undo (D3031)
-/// use it; locks and pending steps come next.
+/// What a step touches, by id, computed from its primitives alone (D3030). Crossed removals (D3036), undo (D3031),
+/// locks and pending steps (P2P design, decision 25) use it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Footprint {
     /// The registers it sets.
@@ -16,6 +16,9 @@ pub struct Footprint {
     pub needs: BTreeSet<Dot>,
     /// The ids it removes from id lists, such as rows. Deleted characters are not removals (D3034).
     pub removes: Vec<DotRange>,
+    /// The characters and ids of sequences it changes at: the one each insert goes after, and those it deletes or
+    /// revives. Only locks read them: a step whose writes meet held ids is held (D3030).
+    pub places: Vec<DotRange>,
 }
 
 impl Footprint {
@@ -33,6 +36,14 @@ impl Footprint {
             | Primitive::Set { register: key, .. }) = primitive;
             footprint.writes.extend(key.thing);
             match primitive {
+                Primitive::Insert { after, .. } | Primitive::InsertIds { after, .. } => {
+                    footprint.places.extend(after.map(DotRange::of));
+                }
+                Primitive::Delete { ranges, .. }
+                | Primitive::Revive { ranges, .. }
+                | Primitive::ReviveIds { ranges, .. } => {
+                    footprint.places.extend(ranges);
+                }
                 Primitive::DeleteIds { ranges, .. } => footprint.removes.extend(ranges),
                 Primitive::Set { register, value, .. } => {
                     footprint.sets.insert(register.clone());
@@ -40,10 +51,21 @@ impl Footprint {
                         footprint.needs.insert(*thing);
                     }
                 }
-                _ => {}
             }
         }
         footprint
+    }
+
+    /// Whether it meets the ids of `held` (D3030): whether a step with it touches a part held by a lock. It meets
+    /// what it writes in, names, removes, inserts after, deletes or revives. An insert at the very start of a sequence
+    /// goes after no id, so it meets only a lock on the thing whose sequence it is.
+    #[must_use]
+    pub fn meets(&self, held: &[DotRange]) -> bool {
+        let single = self.writes.iter().chain(&self.needs).map(|&thing| DotRange::of(thing));
+        single
+            .chain(self.removes.iter().copied())
+            .chain(self.places.iter().copied())
+            .any(|touched| held.iter().any(|&range| range.overlaps(touched)))
     }
 
     /// Whether `dot` is among the ids it removes.

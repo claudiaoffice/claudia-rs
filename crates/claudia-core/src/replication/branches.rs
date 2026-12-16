@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::branch::Steps;
-use super::{Branch, BranchView, Dot, Footprint, History, Key, Primitives};
+use super::locks::Locks;
+use super::{Branch, BranchView, Dot, DotRange, Footprint, History, Key, LockEntry, Primitives};
 
 /// The views of the branches in use on a replica: main always, others from when they are first read or made on, each
 /// kept up to date as steps are delivered. With them, the footprint of every step delivered and an index of the
@@ -16,6 +17,8 @@ pub(crate) struct Branches {
     removers: BTreeMap<Dot, Vec<usize>>,
     /// The steps that set each register.
     setters: BTreeMap<Key, Vec<usize>>,
+    /// The steps each merge brings in (P2P design, decision 21).
+    brought: BTreeMap<usize, Vec<usize>>,
 }
 
 impl Default for Branches {
@@ -26,14 +29,19 @@ impl Default for Branches {
             users: BTreeMap::new(),
             removers: BTreeMap::new(),
             setters: BTreeMap::new(),
+            brought: BTreeMap::new(),
         }
     }
 }
 
 impl Branches {
     /// Takes in the steps of `history` delivered from number `first` on.
-    pub(crate) fn take_in(&mut self, history: &History<Primitives>, first: usize) {
+    pub(crate) fn take_in(&mut self, history: &History<Primitives>, locks: &Locks, first: usize) {
         for (number, step) in history.steps().iter().enumerate().skip(first) {
+            let brought = history.brought_in(number);
+            if !brought.is_empty() {
+                self.brought.insert(number, brought);
+            }
             let footprint = Footprint::of(&step.payload);
             for thing in footprint.uses() {
                 self.users.entry(thing).or_default().push(number);
@@ -45,37 +53,99 @@ impl Branches {
                 self.setters.entry(register.clone()).or_default().push(number);
             }
             self.footprints.push(footprint);
-            let steps = Steps {
+            let steps = steps(
+                &self.footprints,
+                &self.users,
+                &self.removers,
+                &self.brought,
                 history,
-                footprints: &self.footprints,
-                users: &self.users,
-                removers: &self.removers,
-            };
+                locks,
+            );
             for (branch, view) in &mut self.views {
                 view.take(branch, number, step, &steps);
             }
         }
     }
 
+    /// Takes in that lock entries were delivered or pruned: makes again each branch in use whose pending steps they
+    /// change (P2P design, decision 25). Linear in the branch, and only when a claim or a release changes what is
+    /// pending.
+    pub(crate) fn take_locks(&mut self, history: &History<Primitives>, locks: &Locks) {
+        let steps = steps(
+            &self.footprints,
+            &self.users,
+            &self.removers,
+            &self.brought,
+            history,
+            locks,
+        );
+        for (branch, view) in &mut self.views {
+            if view.is_judged_otherwise(branch, &steps) {
+                *view = BranchView::build(branch, &steps);
+            }
+        }
+    }
+
     /// The view of `branch`, built from the history when it is first asked for.
-    pub(crate) fn view(&mut self, branch: &Branch, history: &History<Primitives>) -> &BranchView {
+    pub(crate) fn view(&mut self, branch: &Branch, history: &History<Primitives>, locks: &Locks) -> &BranchView {
         if !self.views.contains_key(branch) {
-            let steps = Steps {
+            let steps = steps(
+                &self.footprints,
+                &self.users,
+                &self.removers,
+                &self.brought,
                 history,
-                footprints: &self.footprints,
-                users: &self.users,
-                removers: &self.removers,
-            };
+                locks,
+            );
             let view = BranchView::build(branch, &steps);
             self.views.insert(branch.clone(), view);
         }
         &self.views[branch]
     }
 
+    /// Whether `primitives` made on `branch` now, or the steps they would bring in from `merged`, touch an id of
+    /// `held` (D3030).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "where, merging what, the footprint, the ids held, and what the branches are read from"
+    )]
+    pub(crate) fn touches(
+        &mut self,
+        branch: &Branch,
+        merged: &[Branch],
+        footprint: &Footprint,
+        held: &[DotRange],
+        history: &History<Primitives>,
+        locks: &Locks,
+    ) -> bool {
+        if footprint.meets(held) {
+            return true;
+        }
+        for other in merged {
+            self.view(branch, history, locks);
+            self.view(other, history, locks);
+            let (target, source) = (&self.views[branch], &self.views[other]);
+            if source
+                .numbers()
+                .filter(|&number| !target.holds(number))
+                .any(|number| self.footprints[number].meets(held))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Whether `others` holds a step `branch` has not (D3027).
-    pub(crate) fn went_on(&mut self, branch: &Branch, others: &Branch, history: &History<Primitives>) -> bool {
-        self.view(branch, history);
-        self.view(others, history);
+    pub(crate) fn went_on(
+        &mut self,
+        branch: &Branch,
+        others: &Branch,
+        history: &History<Primitives>,
+        locks: &Locks,
+    ) -> bool {
+        self.view(branch, history, locks);
+        self.view(others, history, locks);
         !self.views[branch].has_all_of(&self.views[others], history)
     }
 
@@ -89,8 +159,9 @@ impl Branches {
         undone: usize,
         undo: &Footprint,
         history: &History<Primitives>,
+        locks: &Locks,
     ) -> BTreeSet<Dot> {
-        self.view(branch, history);
+        self.view(branch, history, locks);
         let view = &self.views[branch];
         let reversed = &history.steps()[undone];
         let removed = undo
@@ -130,8 +201,51 @@ impl Branches {
             .collect()
     }
 
+    /// Whether `claim`, on `branch`, made some step pending (D3032): then it is kept for good.
+    pub(crate) fn made_pending(
+        &self,
+        branch: &Branch,
+        claim: &LockEntry,
+        history: &History<Primitives>,
+        locks: &Locks,
+    ) -> bool {
+        let steps = self.steps(history, locks);
+        (0..history.steps().len()).any(|number| steps.behind(branch, claim, number).is_some())
+    }
+
+    /// What a branch view reads.
+    fn steps<'a>(&'a self, history: &'a History<Primitives>, locks: &'a Locks) -> Steps<'a> {
+        steps(
+            &self.footprints,
+            &self.users,
+            &self.removers,
+            &self.brought,
+            history,
+            locks,
+        )
+    }
+
     /// The view of main.
     pub(crate) fn main(&self) -> &BranchView {
         &self.views[&Branch::Main]
+    }
+}
+
+/// What a branch view reads, from the fields of [`Branches`] it needs, so that the views can be borrowed apart.
+fn steps<'a>(
+    footprints: &'a [Footprint],
+    users: &'a BTreeMap<Dot, Vec<usize>>,
+    removers: &'a BTreeMap<Dot, Vec<usize>>,
+    brought: &'a BTreeMap<usize, Vec<usize>>,
+    history: &'a History<Primitives>,
+    locks: &'a Locks,
+) -> Steps<'a> {
+    Steps {
+        history,
+        footprints,
+        users,
+        removers,
+        locks,
+        brought,
     }
 }

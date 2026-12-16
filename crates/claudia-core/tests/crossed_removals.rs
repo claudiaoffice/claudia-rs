@@ -31,8 +31,14 @@ fn rows() -> Key {
     Key::of(TABLE, "rows")
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
 fn make_on(replica: &mut Replica, branch: &Branch, primitives: Vec<Primitive>) -> Step<Primitives> {
-    let Ok(step) = replica.make_on(AUTHOR, 0, branch, Primitives(primitives), &AllowAll);
+    let step = replica
+        .make_on(AUTHOR, 0, branch, Primitives(primitives), &AllowAll)
+        .expect("nothing holds what it touches");
     step.clone()
 }
 
@@ -179,7 +185,8 @@ fn work_that_was_refused_is_not_crossed() {
     let (mut ana, mut ben) = two_rows();
     make(&mut ana, vec![remove(ROW)]);
     let primitive = write_in(&ben, ROW);
-    let Ok(_) = ben.make(READER, 0, Primitives(vec![primitive]), &RefuseReaders);
+    ben.make(READER, 0, Primitives(vec![primitive]), &RefuseReaders)
+        .expect("nothing holds what it touches");
     meet(&mut ana, &mut ben);
     assert!(crossings(&ben).is_empty());
     assert_eq!(row_count(&mut ben, &Branch::Main), 1);
@@ -250,14 +257,15 @@ fn a_removal_is_merged_by_repeating_it_after_the_work() {
     make(&mut ben, vec![primitive]);
     meet(&mut ana, &mut ben);
     let branch = Branch::after(&removal);
-    let Ok(_) = ana.merge(
+    ana.merge(
         AUTHOR,
         0,
         &Branch::Main,
         &[branch],
         Primitives(vec![remove(ROW)]),
         &AllowAll,
-    );
+    )
+    .expect("nothing holds what it touches");
     pass_on(&ana, &mut ben);
     assert_eq!(row_count(&mut ben, &Branch::Main), 1);
     assert_eq!(crossings(&ben).keys().copied().collect::<Vec<_>>(), [removal.id]);
@@ -273,14 +281,15 @@ fn a_merge_that_brings_in_work_a_removal_had_not_seen_holds_the_removal_out() {
     let writing = make_on(&mut ana, &checkpoint, vec![primitive]);
     let removal = make(&mut ana, vec![remove(ROW)]);
     assert_eq!(row_count(&mut ana, &Branch::Main), 1);
-    let Ok(_) = ana.merge(
+    ana.merge(
         AUTHOR,
         0,
         &Branch::Main,
         &[Branch::Id(writing.id)],
         Primitives(vec![]),
         &AllowAll,
-    );
+    )
+    .expect("nothing holds what it touches");
     assert_eq!(row_count(&mut ana, &Branch::Main), 2);
     assert_eq!(
         crossings(&ana),
@@ -302,7 +311,8 @@ fn a_removal_crossed_on_the_branch_it_started_is_held_by_the_branch_from_it() {
     let primitive = write_in(&ben, ROW);
     let writing = make(&mut ben, vec![primitive]);
     pass_on(&ben, &mut ana);
-    let Ok(_) = ana.merge(AUTHOR, 0, &started, &[Branch::Main], Primitives(vec![]), &AllowAll);
+    ana.merge(AUTHOR, 0, &started, &[Branch::Main], Primitives(vec![]), &AllowAll)
+        .expect("nothing holds what it touches");
     assert_eq!(row_count(&mut ana, &started), 2);
     assert_eq!(
         ana.branch(&started).crossings(),

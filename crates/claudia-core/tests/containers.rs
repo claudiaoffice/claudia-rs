@@ -13,8 +13,14 @@ const THING: Dot = Dot {
     counter: 1,
 };
 
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
 fn make(replica: &mut Replica, primitives: Vec<Primitive>) -> Step<Primitives> {
-    let Ok(step) = replica.make(AUTHOR, 0, Primitives(primitives), &AllowAll);
+    let step = replica
+        .make(AUTHOR, 0, Primitives(primitives), &AllowAll)
+        .expect("nothing holds what it touches");
     step.clone()
 }
 
@@ -101,12 +107,16 @@ fn the_time_for_people_decides_no_set() {
         .content()
         .registers()
         .setting(Key::of_document("unrelated"), Some(Value::Integer(0)));
-    let Ok(_) = ben.make(AUTHOR, 1, Primitives(vec![earlier]), &AllowAll);
+    ben.make(AUTHOR, 1, Primitives(vec![earlier]), &AllowAll)
+        .expect("nothing holds what it touches");
     let primitive = ana.content().registers().setting(colour(), Some(Value::Integer(1)));
-    let Ok(lost) = ana.make(AUTHOR, 2_000_000_000, Primitives(vec![primitive]), &AllowAll);
+    let lost = ana
+        .make(AUTHOR, 2_000_000_000, Primitives(vec![primitive]), &AllowAll)
+        .expect("nothing holds what it touches");
     let lost = lost.id;
     let primitive = ben.content().registers().setting(colour(), Some(Value::Integer(2)));
-    let Ok(_) = ben.make(AUTHOR, 2, Primitives(vec![primitive]), &AllowAll);
+    ben.make(AUTHOR, 2, Primitives(vec![primitive]), &AllowAll)
+        .expect("nothing holds what it touches");
     meet(&mut ana, &mut ben);
     for replica in [&ana, &ben] {
         let register = replica.content().registers().get(&colour()).expect("set");
@@ -146,7 +156,8 @@ impl Rights<Primitives> for RefuseSets {
 fn a_refused_set_changes_no_register() {
     let mut ana = Replica::new(ANA);
     let primitive = ana.content().registers().setting(colour(), Some(Value::Integer(1)));
-    ana.make(AUTHOR, 0, Primitives(vec![primitive]), &RefuseSets);
+    ana.make(AUTHOR, 0, Primitives(vec![primitive]), &RefuseSets)
+        .expect("nothing holds what it touches");
     assert_eq!(ana.content().registers().get(&colour()), None);
 }
 

@@ -5,10 +5,10 @@
 use std::cell::Cell;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, Key, OpenError, Primitive, Primitives, ReceiveError, Replica, Rights,
-    Sequence, Step, UndoError,
+    AllowAll, AuthorId, Branch, DeviceId, Dot, Key, MakeError, OpenError, Primitive, Primitives, ReceiveError, Replica,
+    Rights, Sequence, Step, UndoError,
 };
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedStep, Store, UnsealError};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, UnsealError};
 
 const ANA: DeviceId = DeviceId::from_random(0xa11a);
 const BEN: DeviceId = DeviceId::from_random(0xbe11);
@@ -51,11 +51,7 @@ impl Store for Flaky {
     type Error = Failed;
 
     fn append(&mut self, step: SealedStep) -> Result<(), Failed> {
-        match self.succeeding.get() {
-            Some(0) => return Err(Failed),
-            Some(left) => self.succeeding.set(Some(left - 1)),
-            None => {}
-        }
+        self.write()?;
         let Ok(()) = self.inner.append(step);
         Ok(())
     }
@@ -85,6 +81,57 @@ impl Store for Flaky {
         let Ok(blob) = self.inner.blob(address);
         Ok(blob)
     }
+
+    fn append_lock(&mut self, entry: SealedLock) -> Result<(), Failed> {
+        self.write()?;
+        let Ok(()) = self.inner.append_lock(entry);
+        Ok(())
+    }
+
+    fn locks(&self) -> Result<Vec<SealedLock>, Failed> {
+        let Ok(locks) = self.inner.locks();
+        Ok(locks)
+    }
+
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Failed> {
+        self.write()?;
+        let Ok(()) = self.inner.prune_locks(pruned, floor);
+        Ok(())
+    }
+
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, Failed> {
+        let Ok(floor) = self.inner.lock_floor();
+        Ok(floor)
+    }
+
+    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Failed> {
+        self.write()?;
+        let Ok(()) = self.inner.save_draft(draft);
+        Ok(())
+    }
+
+    fn draft(&self) -> Result<Option<Vec<u8>>, Failed> {
+        let Ok(draft) = self.inner.draft();
+        Ok(draft)
+    }
+
+    fn clear_draft(&mut self) -> Result<(), Failed> {
+        self.write()?;
+        let Ok(()) = self.inner.clear_draft();
+        Ok(())
+    }
+}
+
+impl Flaky {
+    /// Counts a write: fails once the writes that succeed are used up.
+    fn write(&self) -> Result<(), Failed> {
+        match self.succeeding.get() {
+            Some(0) => return Err(Failed),
+            Some(left) => self.succeeding.set(Some(left - 1)),
+            None => {}
+        }
+        Ok(())
+    }
 }
 
 fn text() -> Key {
@@ -108,11 +155,17 @@ fn dot(device: DeviceId, counter: u64) -> Dot {
 }
 
 /// Three steps Ana made, typing "abc" a letter at a time.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
 fn abc() -> Vec<Step<Primitives>> {
     let mut ana = Replica::new(ANA);
     let mut after = None;
     for letter in ["a", "b", "c"] {
-        let Ok(step) = ana.make(AUTHOR, 0, typing(after, letter), &AllowAll);
+        let step = ana
+            .make(AUTHOR, 0, typing(after, letter), &AllowAll)
+            .expect("nothing holds what it touches");
         after = Some(step.id);
     }
     ana.history().steps().to_vec()
@@ -146,7 +199,9 @@ impl Rights<Primitives> for RefuseBen {
 #[test]
 fn a_refused_step_is_stored_and_refused_again_when_opened() {
     let mut ben = Replica::new(BEN);
-    let Ok(refused) = ben.make(AUTHOR, 0, typing(None, "no"), &RefuseBen);
+    let refused = ben
+        .make(AUTHOR, 0, typing(None, "no"), &RefuseBen)
+        .expect("nothing holds what it touches");
     let refused = refused.id;
     let opened = Replica::open(BEN, ben.store().clone(), &RefuseBen).unwrap();
     assert!(opened.history().is_refused(refused));
@@ -158,7 +213,10 @@ fn a_step_whose_store_failed_did_not_happen() {
     let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
     ana.make(AUTHOR, 0, typing(None, "a"), &AllowAll).unwrap();
     ana.store().fail_after(0);
-    assert_eq!(ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err(), Failed);
+    assert_eq!(
+        ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err(),
+        MakeError::Store(Failed)
+    );
     assert_eq!(words(&ana), "a");
     assert_eq!(ana.history().steps().len(), 1);
     assert!(!ana.history().version_vector().contains(dot(ANA, 2)));

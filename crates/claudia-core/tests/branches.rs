@@ -24,6 +24,10 @@ fn text(replica: &mut Replica, branch: &Branch) -> String {
 }
 
 /// Types `typed` at the end of the text of `branch`.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
 fn type_on(replica: &mut Replica, branch: &Branch, typed: &str) -> Step<Primitives> {
     let after = replica
         .branch(branch)
@@ -35,7 +39,9 @@ fn type_on(replica: &mut Replica, branch: &Branch, typed: &str) -> Step<Primitiv
         after,
         text: typed.to_owned(),
     };
-    let Ok(step) = replica.make_on(AUTHOR, 0, branch, Primitives(vec![insert]), &AllowAll);
+    let step = replica
+        .make_on(AUTHOR, 0, branch, Primitives(vec![insert]), &AllowAll)
+        .expect("nothing holds what it touches");
     step.clone()
 }
 
@@ -123,14 +129,16 @@ fn a_merge_is_one_step_after_the_heads_of_both_and_the_branch_left_stays() {
     let mut heads = ana.main().heads().clone();
     heads.extend(ana.branch(&branch).heads());
     let steps = ana.history().steps().len();
-    let Ok(merge) = ana.merge(
-        AUTHOR,
-        0,
-        &Branch::Main,
-        std::slice::from_ref(&branch),
-        Primitives(vec![]),
-        &AllowAll,
-    );
+    let merge = ana
+        .merge(
+            AUTHOR,
+            0,
+            &Branch::Main,
+            std::slice::from_ref(&branch),
+            Primitives(vec![]),
+            &AllowAll,
+        )
+        .expect("nothing holds what it touches");
     assert_eq!(merge.branch, None);
     assert_eq!(merge.parents.iter().copied().collect::<BTreeSet<_>>(), heads);
     assert_eq!(ana.history().steps().len(), steps + 1);
@@ -156,7 +164,8 @@ fn offline_work_on_a_branch_is_merged_by_one_step_when_others_went_on() {
     type_on(&mut ben, &Branch::Main, "y");
     pass_on(&ben, &mut ana);
     assert_eq!(text(&mut ana, &Branch::Main), "aby");
-    let Ok(_) = ana.merge(AUTHOR, 0, &Branch::Main, &[offline], Primitives(vec![]), &AllowAll);
+    ana.merge(AUTHOR, 0, &Branch::Main, &[offline], Primitives(vec![]), &AllowAll)
+        .expect("nothing holds what it touches");
     pass_on(&ana, &mut ben);
     let merged = text(&mut ben, &Branch::Main);
     assert!(merged == "abxy" || merged == "abyx", "{merged}");
@@ -186,14 +195,15 @@ fn a_replica_that_was_offline_merges_its_work_back_as_a_branch_or_joins_main_whe
             assert_eq!(text(&mut ana, &offline), "abx");
             assert_eq!(text(&mut ana, &Branch::Main), "aby");
         }
-        let Ok(_) = ana.merge(
+        ana.merge(
             AUTHOR,
             0,
             &Branch::Main,
             std::slice::from_ref(&offline),
             Primitives(vec![]),
             &AllowAll,
-        );
+        )
+        .expect("nothing holds what it touches");
         assert!(!ana.went_on(&Branch::Main, &offline));
         let merged = text(&mut ana, &Branch::Main);
         if others_went_on {
@@ -212,7 +222,8 @@ fn a_replica_that_was_offline_merges_its_work_back_as_a_branch_or_joins_main_whe
 fn a_refused_merge_brings_nothing_in() {
     let (mut ana, checkpoint) = checkpointed();
     let branch = Branch::Id(type_on(&mut ana, &Branch::From(checkpoint), "x").id);
-    let Ok(_) = ana.merge(READER, 0, &Branch::Main, &[branch], Primitives(vec![]), &RefuseReaders);
+    ana.merge(READER, 0, &Branch::Main, &[branch], Primitives(vec![]), &RefuseReaders)
+        .expect("nothing holds what it touches");
     assert_eq!(text(&mut ana, &Branch::Main), "abcd");
     type_on(&mut ana, &Branch::Main, "e");
     assert_eq!(text(&mut ana, &Branch::Main), "abcde");

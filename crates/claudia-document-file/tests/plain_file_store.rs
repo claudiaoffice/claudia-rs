@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, Key, Primitive, Primitives, Replica, Sequence, VersionVector,
+    AllowAll, AuthorId, DeviceId, Dot, Key, MakeError, Primitive, Primitives, Replica, Sequence, VersionVector,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedStep, Store};
 use claudia_document_file::{Error, FILE_FORMAT, PlainFileStore};
@@ -142,7 +142,9 @@ fn a_step_whose_file_could_not_be_written_did_not_happen() {
     ana.make(AUTHOR, 0, typing(None, "a"), &AllowAll).unwrap();
     // A folder where the next step's file goes makes renaming into place fail.
     std::fs::create_dir(folder.step_file(2)).unwrap();
-    let error = ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err();
+    let MakeError::Store(error) = ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err() else {
+        panic!("nothing holds what it touches");
+    };
     assert!(matches!(&error, Error::Io { path, .. } if *path == folder.step_file(2)));
     assert!(std::error::Error::source(&error).is_some());
     assert_eq!(words(&ana), "a");

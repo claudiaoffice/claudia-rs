@@ -10,6 +10,9 @@
 //! A step is made on a [`Branch`] (D3036): main, a restored checkpoint, or a removal that crossed someone's work,
 //! found by every replica alike from the steps' [`Footprint`]s. A [`BranchView`] holds what a branch's steps had seen
 //! and the content they make.
+//!
+//! Beside the history runs the lock stream (D3032): [`LockEntry`] claims and releases of parts of a document. A step
+//! that touched a part someone held, without knowing it, is [`Pending`] on every replica until the release.
 
 mod branch;
 mod branches;
@@ -18,6 +21,9 @@ mod dot;
 mod footprint;
 mod history;
 mod key;
+mod lock;
+mod locks;
+mod pending;
 mod position_key;
 mod primitive;
 mod register;
@@ -34,11 +40,14 @@ pub use dot::{DeviceId, Dot};
 pub use footprint::{Footprint, Overlap};
 pub use history::{AllowAll, History, ReplayError, Rights};
 pub use key::{Key, Value};
+pub use lock::{Acknowledged, LockEntry, LockKind, LockTimes};
+pub use locks::LockFloor;
+pub use pending::Pending;
 pub use position_key::PositionKey;
 pub use primitive::{DotRange, Primitive, Primitives};
 pub use register::Register;
 pub use registers::Registers;
-pub use replica::{OpenError, ReceiveError, Replica, UndoError};
+pub use replica::{MakeError, OpenError, ReceiveError, Replica, UndoError};
 pub use sequence::{PARAGRAPH_MARKER, Sequence};
 pub use step::{AuthorId, Payload, Stamp, Step};
 pub use undo::Stacks;

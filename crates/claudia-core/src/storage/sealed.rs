@@ -1,10 +1,14 @@
 //! Sealed steps (D3025): the bytes of a step that storage and peers hold. Until M9 sealing is the identity: the bytes
 //! are the step's encoding (D3051, D3052).
 
-use crate::replication::{Dot, Primitives, Step};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
-/// The version of the encoding of steps that this kernel writes, the first byte of every sealed step. A newer one is
-/// refused, never read as this one (coding standards §4).
+use crate::replication::{Dot, LockEntry, Primitives, Step};
+
+/// The version of the encoding of steps that this kernel writes, the first byte of every sealed step, and of every
+/// lock entry, lock floor and session draft it stores. A newer one is refused, never read as this one (coding
+/// standards §4).
 pub const STEP_FORMAT: u8 = 1;
 
 /// A step as storage and peers hold it: its id, in the clear so that it can be found, and its sealed bytes.
@@ -19,19 +23,11 @@ pub struct SealedStep {
 impl SealedStep {
     /// Seals `step`, as its author's device does when making it.
     #[must_use]
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "postcard writes these types to a growing vector without failing; a panic would be a bug"
-    )]
     pub fn seal(step: &Step<Primitives>) -> Self {
-        let mut bytes = vec![STEP_FORMAT];
-        #[expect(
-            clippy::expect_used,
-            reason = "postcard writes these types to a growing vector without failing"
-        )]
-        let encoded = postcard::to_allocvec(step).expect("a step always encodes");
-        bytes.extend_from_slice(&encoded);
-        Self { id: step.id, bytes }
+        Self {
+            id: step.id,
+            bytes: seal(step),
+        }
     }
 
     /// The step the bytes hold.
@@ -40,25 +36,74 @@ impl SealedStep {
     ///
     /// When the bytes are of a newer format, are not a step of this format, or hold a step with another id.
     pub fn unseal(&self) -> Result<Step<Primitives>, UnsealError> {
-        let Some((&format, encoded)) = self.bytes.split_first() else {
-            return Err(UnsealError::Malformed);
-        };
-        if format > STEP_FORMAT {
-            return Err(UnsealError::NewerFormat { found: format });
-        }
-        if format < STEP_FORMAT {
-            return Err(UnsealError::Malformed);
-        }
-        let Ok((step, rest)) = postcard::take_from_bytes::<Step<Primitives>>(encoded) else {
-            return Err(UnsealError::Malformed);
-        };
-        if !rest.is_empty() {
-            return Err(UnsealError::Malformed);
-        }
+        let step: Step<Primitives> = unseal(&self.bytes)?;
         if step.id != self.id {
             return Err(UnsealError::OtherId { found: step.id });
         }
         Ok(step)
+    }
+}
+
+/// A lock claim or release as storage and peers hold it (D3032), sealed as a step is: its id in the clear, and its
+/// sealed bytes, in the format of steps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedLock {
+    /// The entry's id.
+    pub id: Dot,
+    /// The sealed entry: the format version, then the entry encoded with `postcard`.
+    pub bytes: Vec<u8>,
+}
+
+impl SealedLock {
+    /// Seals `entry`, as its author's device does when making it.
+    #[must_use]
+    pub fn seal(entry: &LockEntry) -> Self {
+        Self {
+            id: entry.id,
+            bytes: seal(entry),
+        }
+    }
+
+    /// The entry the bytes hold.
+    ///
+    /// # Errors
+    ///
+    /// As [`SealedStep::unseal`].
+    pub fn unseal(&self) -> Result<LockEntry, UnsealError> {
+        let entry: LockEntry = unseal(&self.bytes)?;
+        if entry.id != self.id {
+            return Err(UnsealError::OtherId { found: entry.id });
+        }
+        Ok(entry)
+    }
+}
+
+/// `value` encoded after the format byte.
+pub(crate) fn seal(value: &impl Serialize) -> Vec<u8> {
+    let mut bytes = vec![STEP_FORMAT];
+    #[expect(
+        clippy::expect_used,
+        reason = "postcard writes these types to a growing vector without failing"
+    )]
+    let encoded = postcard::to_allocvec(value).expect("the kernel's types always encode");
+    bytes.extend_from_slice(&encoded);
+    bytes
+}
+
+/// The value `bytes`, sealed by [`seal`], hold.
+pub(crate) fn unseal<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, UnsealError> {
+    let Some((&format, encoded)) = bytes.split_first() else {
+        return Err(UnsealError::Malformed);
+    };
+    if format > STEP_FORMAT {
+        return Err(UnsealError::NewerFormat { found: format });
+    }
+    if format < STEP_FORMAT {
+        return Err(UnsealError::Malformed);
+    }
+    match postcard::take_from_bytes::<T>(encoded) {
+        Ok((value, [])) => Ok(value),
+        _ => Err(UnsealError::Malformed),
     }
 }
 

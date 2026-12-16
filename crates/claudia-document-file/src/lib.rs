@@ -1,5 +1,5 @@
 //! Where a document is kept on disk (D3053). For now this is the store of development, [`PlainFileStore`]: plain,
-//! unencrypted files in a folder, one per step and one per blob. M9 brings the encrypted document file beside it,
+//! unencrypted files in a folder, one per step, per lock entry and per blob. M9 brings the encrypted document file beside it,
 //! behind the same trait, [`Store`] (D3035).
 //!
 //! Every file is written atomically (a temporary file, flushed, renamed into place) and carries its format version;
@@ -9,22 +9,27 @@
 
 mod durable;
 mod frame;
+mod locking;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{DeviceId, Dot, VersionVector};
-use claudia_core::storage::{BlobAddress, SealedStep, Store};
+use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::storage::{BlobAddress, SealedLock, SealedStep, Store};
 
 pub use frame::FILE_FORMAT;
 use frame::Kind;
 
 /// A document's store in a folder, unencrypted, for development: `steps/` holds the sealed steps, one file each,
 /// numbered in the order they were appended from 1 with twenty digits; `blobs/` holds the blobs, one file each,
-/// named by their address in hexadecimal. Steps are read from disk when asked for; only their ids stay in memory.
+/// named by their address in hexadecimal; `locks/` holds the lock claims and releases as `steps/` holds steps, with
+/// the gaps that pruning leaves, and `lock-floor` how far the pruned ones went; `draft` holds the working copy of a
+/// lock session. Steps and lock entries are read from disk when asked for; only their ids stay in memory.
 #[derive(Debug)]
 pub struct PlainFileStore {
     folder: PathBuf,
+    /// The id of each lock entry, by its number.
+    locks: BTreeMap<usize, Dot>,
     /// The id of each step, in the order appended: the step numbered `n` is at `n - 1`.
     order: Vec<Dot>,
     /// The number of each step.
@@ -41,17 +46,30 @@ impl PlainFileStore {
     /// this store, or a number is missing among the steps.
     pub fn open(folder: impl Into<PathBuf>) -> Result<Self, Error> {
         let folder = folder.into();
-        durable::make_folders(&folder, &[STEPS, BLOBS])?;
+        durable::make_folders(&folder, &[STEPS, BLOBS, locking::LOCKS])?;
         let mut store = Self {
             folder,
+            locks: BTreeMap::new(),
             order: Vec::new(),
             numbers: BTreeMap::new(),
         };
-        let (numbers, temporaries) = store.step_files()?;
+        let (numbers, mut temporaries) = store.numbered_files(STEPS)?;
+        if numbers.iter().enumerate().any(|(index, &number)| number != index + 1) {
+            return Err(Error::Corrupt {
+                path: store.folder.join(STEPS),
+                reason: "a step is missing among the numbered steps",
+            });
+        }
         for number in numbers {
             let id = store.read_step(number)?.id;
             store.numbers.insert(id, number);
             store.order.push(id);
+        }
+        let (numbers, more) = store.numbered_files(locking::LOCKS)?;
+        temporaries.extend(more);
+        for number in numbers {
+            let id = store.read_lock(number)?.id;
+            store.locks.insert(number, id);
         }
         // Only now: a store this version refuses, such as one of a newer format, is left as it is.
         for path in temporaries {
@@ -60,9 +78,9 @@ impl PlainFileStore {
         Ok(store)
     }
 
-    /// The numbers of the step files, checked to run from 1 without a gap, and the temporary files a crash left.
-    fn step_files(&self) -> Result<(Vec<usize>, Vec<PathBuf>), Error> {
-        let folder = self.folder.join(STEPS);
+    /// The numbers of the files in the folder `part`, in order, and the temporary files a crash left there.
+    fn numbered_files(&self, part: &str) -> Result<(Vec<usize>, Vec<PathBuf>), Error> {
+        let folder = self.folder.join(part);
         let mut numbers = Vec::new();
         let mut temporaries = Vec::new();
         for entry in std::fs::read_dir(&folder).map_err(io_error(&folder))? {
@@ -82,12 +100,6 @@ impl PlainFileStore {
             numbers.push(number);
         }
         numbers.sort_unstable();
-        if numbers.iter().enumerate().any(|(index, &number)| number != index + 1) {
-            return Err(Error::Corrupt {
-                path: folder,
-                reason: "a step is missing among the numbered steps",
-            });
-        }
         Ok((numbers, temporaries))
     }
 
@@ -113,27 +125,8 @@ impl PlainFileStore {
             path: path.clone(),
             source,
         })?;
-        let body = frame::unframe(Kind::Step, &file, &path)?;
-        let Some((device, rest)) = body.split_first_chunk::<8>() else {
-            return Err(Error::Corrupt {
-                path,
-                reason: "it names no step",
-            });
-        };
-        let Some((counter, bytes)) = rest.split_first_chunk::<8>() else {
-            return Err(Error::Corrupt {
-                path,
-                reason: "it names no step",
-            });
-        };
-        let id = Dot {
-            device: DeviceId::from_random(u64::from_be_bytes(*device)),
-            counter: u64::from_be_bytes(*counter),
-        };
-        Ok(SealedStep {
-            id,
-            bytes: bytes.to_vec(),
-        })
+        let (id, bytes) = locking::split_body(frame::unframe(Kind::Step, &file, &path)?, &path)?;
+        Ok(SealedStep { id, bytes })
     }
 }
 
@@ -143,10 +136,7 @@ impl Store for PlainFileStore {
     /// Writes the step as the next numbered file. When writing fails, the number stays free, and the next append
     /// writes over whatever the failure left.
     fn append(&mut self, step: SealedStep) -> Result<(), Error> {
-        let mut body = Vec::with_capacity(16 + step.bytes.len());
-        body.extend_from_slice(&step.id.device.to_bytes());
-        body.extend_from_slice(&step.id.counter.to_be_bytes());
-        body.extend_from_slice(&step.bytes);
+        let body = locking::body(step.id, &step.bytes);
         durable::write(&self.step_path(self.order.len() + 1), &frame::frame(Kind::Step, &body))?;
         self.order.push(step.id);
         self.numbers.insert(step.id, self.order.len());
@@ -184,10 +174,40 @@ impl Store for PlainFileStore {
         };
         Ok(Some(frame::unframe(Kind::Blob, &file, &path)?.to_vec()))
     }
+
+    /// Writes the entry as the next numbered file, as a step is written.
+    fn append_lock(&mut self, entry: SealedLock) -> Result<(), Error> {
+        self.write_lock(&entry)
+    }
+
+    fn locks(&self) -> Result<Vec<SealedLock>, Error> {
+        self.locks.keys().map(|&number| self.read_lock(number)).collect()
+    }
+
+    /// Writes the floor first, then deletes the entries' files.
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Error> {
+        self.prune(pruned, floor)
+    }
+
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, Error> {
+        self.read_floor()
+    }
+
+    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Error> {
+        self.write_draft(draft)
+    }
+
+    fn draft(&self) -> Result<Option<Vec<u8>>, Error> {
+        self.read_draft()
+    }
+
+    fn clear_draft(&mut self) -> Result<(), Error> {
+        self.remove_draft()
+    }
 }
 
 /// How to turn a failure of the file system at `path` into an [`Error`].
-fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> Error + use<> {
+pub(crate) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> Error + use<> {
     let path = path.to_owned();
     move |source| Error::Io { path, source }
 }
