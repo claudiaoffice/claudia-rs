@@ -137,15 +137,20 @@ strings.
 
 **Rule.** Write code to be read: small functions, honest names, comments that explain why.
 
-- Each function does one thing. Names use the vocabulary of `doc/glossary.md` consistently in code, tests and UI. A
-  new domain term is added to the glossary, with the owner's agreement, in the same patch.
+- Each function does one thing.
+- Every new name, in code, tests, notes and decisions, starts with one question: **is this a concept the glossary
+  defines?** If it is, use the glossary's word, and none of the words listed under _avoid_ for that concept. If it is
+  not, it is a technical concept: use its word from `doc/vocabulary.md`, or add one there in the same patch. A
+  technical word is never a glossary word used for another concept. A new domain concept goes into the glossary, with
+  the owner's agreement, in the same patch; a technical one needs no agreement.
 - Size and complexity are limited by the linter, not by taste: clippy's `too_many_lines`,
   `cognitive_complexity` and `too_many_arguments`, with project maxima in `clippy.toml`.
 - No commented-out code and no dead code. Unused code is deleted, not suppressed.
 - Prefer deep modules: a small, stable interface hiding a lot of behaviour, over many shallow pieces that leak their
   internals.
 
-**Enforced by.** clippy, rustc's `dead_code`, review.
+**Enforced by.** clippy, rustc's `dead_code`, review; review asks the naming question for each new name in the
+diff.
 **Status.** Planned.
 
 ## 6. Errors, logging and privacy

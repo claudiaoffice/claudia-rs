@@ -1,0 +1,6 @@
+# Ruff for the script that records the golden files (coding standards §1), as in tests/conformance.
+line-length = 120
+target-version = "py314"
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "N"]
