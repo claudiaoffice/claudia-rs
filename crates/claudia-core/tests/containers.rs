@@ -72,6 +72,49 @@ fn of_two_sets_made_at_once_the_later_wins_and_the_other_is_told() {
     assert_eq!(losers, [(lost.id, Some(&Value::Text("red".to_owned())))]);
 }
 
+/// P2P design, decision 11: two people who set different properties of one thing at once never clash; both values
+/// stand and nobody lost.
+#[test]
+fn different_properties_of_one_thing_set_at_once_both_stand() {
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    let size = Key::of(THING, "size");
+    set(&mut ana, &colour(), Value::Text("red".to_owned()));
+    set(&mut ben, &size, Value::Integer(12));
+    meet(&mut ana, &mut ben);
+    assert_eq!(ana.content(), ben.content());
+    let registers = ana.content().registers();
+    assert_eq!(registers.value(&colour()), Some(&Value::Text("red".to_owned())));
+    assert_eq!(registers.value(&size), Some(&Value::Integer(12)));
+    for key in [colour(), size] {
+        assert_eq!(registers.get(&key).expect("set").losers().count(), 0);
+    }
+}
+
+/// P2P design, decision 6: the time on a step is for people only. Ana and Ben set one colour at once; Ana's clock is
+/// far ahead of Ben's, yet Ben's set, the later by Lamport timestamp, wins on every replica.
+#[test]
+fn the_time_for_people_decides_no_set() {
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    let earlier = ben
+        .content()
+        .registers()
+        .setting(Key::of_document("unrelated"), Some(Value::Integer(0)));
+    let Ok(_) = ben.make(AUTHOR, 1, Primitives(vec![earlier]), &AllowAll);
+    let primitive = ana.content().registers().setting(colour(), Some(Value::Integer(1)));
+    let Ok(lost) = ana.make(AUTHOR, 2_000_000_000, Primitives(vec![primitive]), &AllowAll);
+    let lost = lost.id;
+    let primitive = ben.content().registers().setting(colour(), Some(Value::Integer(2)));
+    let Ok(_) = ben.make(AUTHOR, 2, Primitives(vec![primitive]), &AllowAll);
+    meet(&mut ana, &mut ben);
+    for replica in [&ana, &ben] {
+        let register = replica.content().registers().get(&colour()).expect("set");
+        assert_eq!(register.value(), Some(&Value::Integer(2)));
+        assert_eq!(register.losers().map(|(id, _)| id).collect::<Vec<_>>(), [lost]);
+    }
+}
+
 #[test]
 fn a_set_made_after_seeing_both_leaves_nobody_lost() {
     let mut ana = Replica::new(ANA);

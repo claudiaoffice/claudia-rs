@@ -1,5 +1,6 @@
-//! Property tests of causal delivery: steps made on several devices that meet at random, then delivered to every
-//! replica in random orders with duplicates, end in the same version vector, heads and applied steps everywhere.
+//! Property tests of the causal order of a history: steps made on several devices that meet at random are stamped
+//! after their parents, the heads are the steps nothing follows, and a history replays to itself. That every replica
+//! ends with the same steps, heads and version vector is the convergence harness's (`tests/convergence`).
 
 mod common;
 
@@ -76,64 +77,11 @@ fn deliver_all(history: &mut History<Toy>, made: &[Step<Toy>], seed: u64, rights
     }
 }
 
-fn made_by_anyone(histories: &[History<Toy>]) -> Vec<Step<Toy>> {
-    let mut made: Vec<Step<Toy>> = Vec::new();
-    for (device, history) in DEVICES.iter().zip(histories) {
-        made.extend(history.steps().iter().filter(|step| step.id.device == *device).cloned());
-    }
-    made
-}
-
 fn applied(history: &History<Toy>) -> BTreeSet<Dot> {
     history.applied().map(|step| step.id).collect()
 }
 
-/// The three working devices and two newcomers, each given every step in an order of its own.
-fn everyone_after_delivery(events: &[Event], seeds: [u64; 5], rights: &impl Rights<Toy>) -> Vec<History<Toy>> {
-    let mut replicas: Vec<History<Toy>> = work(events, rights).into();
-    replicas.push(History::new(DeviceId::from_random(0xd0)));
-    replicas.push(History::new(DeviceId::from_random(0xe0)));
-    let made = made_by_anyone(&replicas[..3]);
-    for (replica, seed) in replicas.iter_mut().zip(seeds) {
-        deliver_all(replica, &made, seed, rights);
-    }
-    replicas
-}
-
 proptest! {
-    #[test]
-    fn delivery_in_any_order_with_duplicates_ends_the_same_everywhere(
-        events in prop::collection::vec(event(), 0..40),
-        seeds in any::<[u64; 5]>(),
-    ) {
-        let replicas = everyone_after_delivery(&events, seeds, &AllowAll);
-        let made = made_by_anyone(&replicas[..3]);
-        for replica in &replicas {
-            prop_assert_eq!(replica.buffered(), 0);
-            prop_assert_eq!(replica.steps().len(), made.len());
-            prop_assert_eq!(replica.version_vector(), replicas[0].version_vector());
-            prop_assert_eq!(replica.heads(), replicas[0].heads());
-            prop_assert_eq!(applied(replica), made.iter().map(|step| step.id).collect::<BTreeSet<_>>());
-        }
-    }
-
-    #[test]
-    fn refused_steps_are_the_same_on_every_replica(
-        events in prop::collection::vec(event(), 0..40),
-        seeds in any::<[u64; 5]>(),
-    ) {
-        let replicas = everyone_after_delivery(&events, seeds, &RefuseSpan(2));
-        let made = made_by_anyone(&replicas[..3]);
-        let allowed: BTreeSet<Dot> = made.iter().filter(|step| step.payload != toy(2)).map(|step| step.id).collect();
-        for replica in &replicas {
-            prop_assert_eq!(replica.buffered(), 0);
-            prop_assert_eq!(replica.steps().len(), made.len());
-            prop_assert_eq!(replica.version_vector(), replicas[0].version_vector());
-            prop_assert_eq!(replica.heads(), replicas[0].heads());
-            prop_assert_eq!(applied(replica), allowed.clone());
-        }
-    }
-
     #[test]
     fn a_step_is_stamped_after_each_of_its_parents(events in prop::collection::vec(event(), 0..40)) {
         let histories = work(&events, &AllowAll);

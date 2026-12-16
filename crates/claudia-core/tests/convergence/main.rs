@@ -1,0 +1,38 @@
+//! Convergence of the whole replica (E18.1's acceptance): random edits of every kind on three to five replicas,
+//! exchanged by gossip in any order with duplicates, end identical everywhere and when opened from the store.
+
+mod harness;
+
+use claudia_core::storage::MemoryStore;
+use harness::{Stores, assert_converged, play, scenario};
+use proptest::prelude::*;
+
+/// Every replica keeps its steps in memory; opened again, it finds a copy of its store.
+struct InMemory;
+
+impl Stores for InMemory {
+    type Store = MemoryStore;
+
+    fn empty(&mut self, _replica: usize) -> MemoryStore {
+        MemoryStore::default()
+    }
+
+    fn reopen(&mut self, _replica: usize, store: &MemoryStore) -> MemoryStore {
+        store.clone()
+    }
+}
+
+proptest! {
+    /// Must not break: E18.1. The key risk of the kernel: replicas that diverge. Several replicas make edits of every
+    /// kind at once (texts with paragraph markers, row and column ids, register sets, moves in a list, parents), some
+    /// refused, and pass on what they have to each other in partial syncs, in any order and with duplicates; a
+    /// newcomer catches up from one peer. Every replica ends with the same content, heads, version vector and applied
+    /// steps, and so does each replica opened again from its store.
+    #[test]
+    fn must_not_break_replicas_that_exchange_their_steps_in_any_order_end_identical(
+        scenario in scenario(0..60),
+    ) {
+        let played = play(&scenario, &mut InMemory);
+        assert_converged(&played, &mut InMemory)?;
+    }
+}

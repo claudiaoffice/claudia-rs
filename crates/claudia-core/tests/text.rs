@@ -1,10 +1,12 @@
 //! A replica's text, case by case: steps lowered into inserts and deletes, applied where made and where received,
-//! and paragraphs as markers in the text.
+//! and paragraphs as markers in the text; and D3033's property that words typed at one place at once never
+//! interleave. That replicas end with the same text is the convergence harness's (`tests/convergence`).
 
 use claudia_core::replication::{
     AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PARAGRAPH_MARKER, Primitive, Primitives, Replica, Rights,
     Sequence, Step,
 };
+use proptest::prelude::*;
 
 const ANA: DeviceId = DeviceId::from_random(0xa11a);
 const BEN: DeviceId = DeviceId::from_random(0xbe11);
@@ -158,4 +160,85 @@ fn a_paragraph_split_by_one_device_while_another_types_in_it_keeps_both() {
         body(&ana).text(),
         format!("{PARAGRAPH_MARKER}one{PARAGRAPH_MARKER}two!")
     );
+}
+
+/// P2P design, decision 18: the words of a table box are a text of their own, edited by characters, so two people
+/// can write in one box at once and both words stay.
+#[test]
+fn two_people_typing_in_one_box_at_once_keep_both_words() {
+    let words = Key::of(dot(ANA, 1), "words");
+    let typing = |after, text: &str| Primitive::Insert {
+        sequence: words.clone(),
+        after,
+        text: text.to_owned(),
+    };
+    let mut ana = Replica::new(ANA);
+    let box_text = make(&mut ana, vec![typing(None, "[]")]);
+    let mut ben = Replica::new(BEN);
+    let Ok(_) = ben.receive(box_text, &AllowAll);
+    let from_ana = make(&mut ana, vec![typing(Some(dot(ANA, 1)), "ana")]);
+    let from_ben = make(&mut ben, vec![typing(Some(dot(ANA, 1)), "ben")]);
+    let Ok(_) = ana.receive(from_ben, &AllowAll);
+    let Ok(_) = ben.receive(from_ana, &AllowAll);
+    let text = |replica: &Replica| replica.content().text(&words).map(Sequence::text);
+    assert_eq!(text(&ana), Some("[benana]".to_owned()));
+    assert_eq!(text(&ben), text(&ana));
+}
+
+/// `items` in an order drawn from `order`, with every third one also a second time.
+fn deal<T: Clone>(items: &[T], order: &[usize]) -> Vec<T> {
+    let mut dealt: Vec<T> = items.to_vec();
+    dealt.extend(items.iter().step_by(3).cloned());
+    for index in (1..dealt.len()).rev() {
+        dealt.swap(index, order[index % order.len()] % (index + 1));
+    }
+    dealt
+}
+
+/// Types `keys` characters after the first character of `replica`'s text, each a step after the one before.
+/// Returns their dots.
+fn type_word(replica: &mut Replica, keys: usize) -> Vec<Dot> {
+    let mut after = body(replica).id_at(0);
+    let mut word = Vec::new();
+    for _ in 0..keys {
+        let id = make(replica, vec![insert(after, "k")]).id;
+        word.push(id);
+        after = Some(id);
+    }
+    word
+}
+
+proptest! {
+    /// D3033: two devices type a word each, a keystroke per step, at one place without seeing each other; after any
+    /// order of delivery each word stands whole. Ben may have made other steps before, so either may win the place.
+    #[test]
+    fn words_typed_at_one_place_at_once_never_interleave(
+        ana_keys in 1..6_usize,
+        ben_keys in 1..6_usize,
+        ben_before in 0..3_usize,
+        order in proptest::collection::vec(any::<usize>(), 64),
+    ) {
+        let mut ana = Replica::new(ANA);
+        let mut ben = Replica::new(BEN);
+        let xy = make(&mut ana, vec![insert(None, "xy")]);
+        let Ok(_) = ben.receive(xy, &AllowAll);
+        for _ in 0..ben_before {
+            let end = body(&ben).id_at(body(&ben).len() - 1);
+            make(&mut ben, vec![insert(end, "z")]);
+        }
+        let ana_word = type_word(&mut ana, ana_keys);
+        let ben_word = type_word(&mut ben, ben_keys);
+        for step in deal(ben.history().steps(), &order) {
+            let Ok(_) = ana.receive(step, &AllowAll);
+        }
+        for step in deal(ana.history().steps(), &order) {
+            let Ok(_) = ben.receive(step, &AllowAll);
+        }
+        prop_assert_eq!(body(&ana), body(&ben));
+        for word in [ana_word, ben_word] {
+            let positions: Vec<usize> = word.iter().filter_map(|&dot| body(&ana).position_of(dot)).collect();
+            let whole: Vec<usize> = (positions[0]..positions[0] + word.len()).collect();
+            prop_assert_eq!(positions, whole);
+        }
+    }
 }

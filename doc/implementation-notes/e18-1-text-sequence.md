@@ -39,10 +39,10 @@ Task #1010, on top of #1009 (`e18-1-ids-and-steps.md`). It brings the first cont
   three devices with random anchors, timestamps and ranges), and as the spike's 3,000 seeded edits.
 - `tests/text.rs`: dots of a step's inserts, delete-only and replace steps, receiving, refused steps, Enter, joining
   (the marker stays as a tombstone, D3034), a split paragraph typed in at once.
-- `tests/text_convergence.rs`: three replicas type, replace and split paragraphs at random positions and meet at
-  random; then every step goes to them and two newcomers in random orders with duplicates; all five texts are equal,
-  also with a rights check that refuses some steps. And D3033's property: two words typed a keystroke per step at one
-  place at once never interleave, whichever wins.
+- The convergence properties first written in `tests/text_convergence.rs` (replicas that type, replace and split
+  paragraphs at once end with the same text, also with refused steps) are now the convergence harness's,
+  `tests/convergence` (#1016, `e18-1-convergence.md`); D3033's property, two words typed a keystroke per step at one
+  place at once never interleave, moved to `tests/text.rs`.
 - **Cost guard.** `check()` asserts after every edit that the depth is at most 2 + log₈(runs): every leaf holds a run
   and every inner node but the root is at least half full. Lookups are one step per level, so this counts the work
   of a lookup, not its time.

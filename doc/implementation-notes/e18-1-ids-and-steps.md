@@ -27,11 +27,11 @@ Task #1009, the first of the kernel (D3026). It builds the bottom of the replica
   delivered (version vector, heads, Lamport clock, passed on) but not applied (D3042). `applied()` lists the others.
 - **Replay** delivers steps in the order given and holds nothing back; the first step out of place fails, named by
   its id (`ReplayError`). It is meant for a history read back from storage (#1015).
-- **Tests.** `tests/history.rs` has the cases one by one; `tests/causal_delivery.rs` has the property tests: three
-  devices make steps and meet at random, then every step goes to them and two newcomers in random orders, about a
-  third of them twice. All five end with the same version vector, heads and applied steps, also with a check that
-  refuses some steps. Further properties: a step's stamp is above its parents', the heads are the steps nothing
-  follows, and a history replays to itself, refused steps included. The payload of the tests is a toy that is only its span.
+- **Tests.** `tests/history.rs` has the cases one by one; `tests/causal_delivery.rs` has the property tests on the
+  toy payload: a step's stamp is above its parents', the heads are the steps nothing follows, and a history replays
+  to itself, refused steps included. That every replica ends with the same version vector, heads and applied steps,
+  in any order of delivery with duplicates and with refused steps, is checked by the convergence harness
+  (`tests/convergence`, #1016, `e18-1-convergence.md`), which replaced the two properties first written here. The payload of the tests is a toy that is only its span.
 
 ## Design questions
 

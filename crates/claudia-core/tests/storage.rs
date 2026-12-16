@@ -1,5 +1,6 @@
 //! A replica and its store (D3035, D3050): every step is stored before it is delivered, a store failure means the
-//! step did not happen, and opening a replica from its store replays it to the identical state.
+//! step did not happen, and opening a replica from its store replays it to the identical state (also checked for
+//! every replica of the convergence harness, `tests/convergence`).
 
 use std::cell::Cell;
 
@@ -8,7 +9,6 @@ use claudia_core::replication::{
     Step,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedStep, Store, UnsealError};
-use proptest::prelude::*;
 
 const ANA: DeviceId = DeviceId::from_random(0xa11a);
 const BEN: DeviceId = DeviceId::from_random(0xbe11);
@@ -243,50 +243,4 @@ fn a_replica_keeps_blobs_in_its_store() {
     let Ok(()) = ana.put_blob(address, b"picture");
     assert_eq!(ana.store().blob(&address), Ok(Some(b"picture".to_vec())));
     assert_eq!(ana.store().step(dot(ANA, 1)), Ok(None));
-}
-
-/// One thing a device does: type a letter after a character it has, or take in what another device has.
-#[derive(Debug, Clone)]
-enum Event {
-    Type { device: usize, after: usize },
-    Meet { from: usize, to: usize },
-}
-
-fn events() -> impl Strategy<Value = Vec<Event>> {
-    let event = prop_oneof![
-        (0..3_usize, any::<usize>()).prop_map(|(device, after)| Event::Type { device, after }),
-        (0..3_usize, 0..3_usize).prop_map(|(from, to)| Event::Meet { from, to }),
-    ];
-    proptest::collection::vec(event, 1..60)
-}
-
-proptest! {
-    /// Replaying the history gives the identical state (core.md, "Log and replay"): three replicas type and meet at
-    /// random, and each, opened from its store, has the same content, steps, heads and version vector.
-    #[test]
-    fn every_replica_opened_from_its_store_is_identical(events in events()) {
-        let devices = [ANA, BEN, DeviceId::from_random(0xce11)];
-        let mut replicas = devices.map(Replica::new);
-        for event in events {
-            match event {
-                Event::Type { device, after } => {
-                    let dots: Vec<Dot> = replicas[device].history().steps().iter().map(|step| step.id).collect();
-                    let after = (!dots.is_empty()).then(|| dots[after % dots.len()]);
-                    let Ok(_) = replicas[device].make(AUTHOR, 0, typing(after, "x"), &AllowAll);
-                }
-                Event::Meet { from, to } => {
-                    for step in replicas[from].history().steps().to_vec() {
-                        let Ok(_) = replicas[to].receive(step, &AllowAll);
-                    }
-                }
-            }
-        }
-        for (replica, device) in replicas.iter().zip(devices) {
-            let opened = Replica::open(device, replica.store().clone(), &AllowAll).unwrap();
-            prop_assert_eq!(opened.content(), replica.content());
-            prop_assert_eq!(opened.history().steps(), replica.history().steps());
-            prop_assert_eq!(opened.history().heads(), replica.history().heads());
-            prop_assert_eq!(opened.history().version_vector(), replica.history().version_vector());
-        }
-    }
 }
