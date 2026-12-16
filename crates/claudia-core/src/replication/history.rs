@@ -1,0 +1,190 @@
+//! A replica's history: the steps it has, made on its device or received, delivered in causal order.
+
+use std::collections::BTreeSet;
+
+use super::{AuthorId, DeviceId, Dot, Payload, Step, VersionVector};
+
+/// The rights check on receipt (D3038): was the author allowed to make this step? The step names its author, its
+/// payload and, by its parents, its causal past. A refused step is kept and passed on but never applied, the same on
+/// every replica.
+pub trait Rights<P> {
+    /// Whether `step` was allowed.
+    fn allows(&self, step: &Step<P>) -> bool;
+}
+
+/// The rights check of M1: every step is allowed. M9 brings the real one (D3038).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AllowAll;
+
+impl<P> Rights<P> for AllowAll {
+    fn allows(&self, _step: &Step<P>) -> bool {
+        true
+    }
+}
+
+/// A step that a replay found out of place: it came before a step it follows, or twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplayError {
+    /// The step that could not be replayed.
+    pub step: Dot,
+}
+
+impl std::fmt::Display for ReplayError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "step {:?} could not be replayed: it comes before a step it follows, or twice",
+            self.step
+        )
+    }
+}
+
+impl std::error::Error for ReplayError {}
+
+/// The steps one replica has of a document, on one device: each delivered only after its parents, so in an order
+/// that respects causality, whatever order they arrived in. A step that arrives before its parents waits in the
+/// causal buffer; a step that is here already is ignored.
+#[derive(Debug, Clone)]
+pub struct History<P> {
+    device: DeviceId,
+    delivered: Vec<Step<P>>,
+    refused: BTreeSet<Dot>,
+    version_vector: VersionVector,
+    heads: BTreeSet<Dot>,
+    lamport: u64,
+    buffer: Vec<Step<P>>,
+}
+
+impl<P: Payload> History<P> {
+    /// An empty history on `device`.
+    #[must_use]
+    pub fn new(device: DeviceId) -> Self {
+        Self {
+            device,
+            delivered: Vec::new(),
+            refused: BTreeSet::new(),
+            version_vector: VersionVector::default(),
+            heads: BTreeSet::new(),
+            lamport: 0,
+            buffer: Vec::new(),
+        }
+    }
+
+    /// The history on `device` that `steps` make when delivered in the order given, each checked by `rights`: a
+    /// history read back from storage. Unlike [`History::receive`] it holds nothing back.
+    ///
+    /// # Errors
+    ///
+    /// The first step that comes before a step it follows, or a second time.
+    pub fn replay(
+        device: DeviceId,
+        steps: impl IntoIterator<Item = Step<P>>,
+        rights: &impl Rights<P>,
+    ) -> Result<Self, ReplayError> {
+        let mut history = Self::new(device);
+        for step in steps {
+            if !history.is_ready(&step) {
+                return Err(ReplayError { step: step.id });
+            }
+            history.deliver_checked(step, rights);
+        }
+        Ok(history)
+    }
+
+    /// Makes a step on this device, after everything this replica has, and delivers it checked by `rights`, as every
+    /// other replica will (D3042). Its command was checked before (D3023); the step is returned so that it can be sent
+    /// to the others.
+    pub fn make(&mut self, author: AuthorId, time: u64, payload: P, rights: &impl Rights<P>) -> &Step<P> {
+        let step = Step {
+            id: Dot {
+                device: self.device,
+                counter: self.version_vector.last(self.device) + 1,
+            },
+            author,
+            time,
+            parents: self.heads.iter().copied().collect(),
+            // A peer's timestamp is taken unchecked (D3043): at the greatest value, the new step ties with it.
+            lamport: self.lamport.saturating_add(1),
+            payload,
+        };
+        self.deliver_checked(step, rights);
+        &self.delivered[self.delivered.len() - 1]
+    }
+
+    /// Takes in a step from another replica, checked by `rights`. Returns the ids of the steps delivered by it, in
+    /// order: none when it has to wait for its parents or is here already, several when it frees steps that waited
+    /// for it.
+    pub fn receive(&mut self, step: Step<P>, rights: &impl Rights<P>) -> Vec<Dot> {
+        if self.has(&step) {
+            return Vec::new();
+        }
+        self.buffer.push(step);
+        let mut delivered = Vec::new();
+        while let Some(index) = self.buffer.iter().position(|waiting| self.is_ready(waiting)) {
+            let step = self.buffer.remove(index);
+            delivered.push(step.id);
+            self.deliver_checked(step, rights);
+        }
+        delivered
+    }
+
+    /// The steps delivered, in the order they were, refused ones included.
+    #[must_use]
+    pub fn steps(&self) -> &[Step<P>] {
+        &self.delivered
+    }
+
+    /// The steps delivered and applied, in the order they were: all but the refused ones.
+    pub fn applied(&self) -> impl Iterator<Item = &Step<P>> {
+        self.delivered.iter().filter(|step| !self.refused.contains(&step.id))
+    }
+
+    /// How far this replica has the steps of each device.
+    #[must_use]
+    pub fn version_vector(&self) -> &VersionVector {
+        &self.version_vector
+    }
+
+    /// The last dot of each step delivered that no other step delivered follows: the parents of the next step made.
+    #[must_use]
+    pub fn heads(&self) -> &BTreeSet<Dot> {
+        &self.heads
+    }
+
+    /// How many steps wait in the causal buffer for their parents.
+    #[must_use]
+    pub fn buffered(&self) -> usize {
+        self.buffer.len()
+    }
+
+    /// Whether `step` was delivered or waits already. A step whose first dot is taken counts as here, whole.
+    fn has(&self, step: &Step<P>) -> bool {
+        self.version_vector.contains(step.id) || self.buffer.iter().any(|waiting| waiting.id == step.id)
+    }
+
+    /// Whether `step` can be delivered now: it is the next step of its device, and its parents are here.
+    fn is_ready(&self, step: &Step<P>) -> bool {
+        step.id.counter == self.version_vector.last(step.id.device) + 1
+            && step.parents.iter().all(|&parent| self.version_vector.contains(parent))
+    }
+
+    fn deliver_checked(&mut self, step: Step<P>, rights: &impl Rights<P>) {
+        let allowed = rights.allows(&step);
+        let last = step.last();
+        // The device's previous step is followed even when a step does not name it (see `is_ready`).
+        self.heads.remove(&Dot {
+            device: step.id.device,
+            counter: self.version_vector.last(step.id.device),
+        });
+        self.version_vector.advance_to(last);
+        for parent in &step.parents {
+            self.heads.remove(parent);
+        }
+        self.heads.insert(last);
+        self.lamport = self.lamport.max(step.lamport);
+        if !allowed {
+            self.refused.insert(step.id);
+        }
+        self.delivered.push(step);
+    }
+}

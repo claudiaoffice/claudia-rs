@@ -1,6 +1,6 @@
 [package]
 name = "claudia-core"
-description = "The kernel of claudia; so far the names of things"
+description = "The kernel of claudia: the names of things and the replication layer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,3 +13,6 @@ workspace = true
 
 [dependencies]
 caseless = "0.2.2"
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
