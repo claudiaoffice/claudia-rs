@@ -2,7 +2,7 @@
 //! replica alike from the steps and the lock stream.
 
 use super::branch::Steps;
-use super::{Branch, Dot, DotRange, LockEntry, Primitives, Step};
+use super::{Branch, Dot, LockEntry, Primitives, Step};
 
 /// What a lock does to a step that touched the part it held, made by someone else without the claim in the step's
 /// past (P2P design, decision 25).
@@ -49,7 +49,7 @@ impl Steps<'_> {
         if !made_on(branch, step)
             || history.is_refused(step.id)
             || claim.claimant() == (step.author, step.id.device)
-            || !self.touches(number, claim.holds())
+            || !self.index.touches(number, claim.holds())
             || self.claim_had_seen(claim, number)
             || self.locks.is_beaten(claim, branch)
         {
@@ -63,15 +63,6 @@ impl Steps<'_> {
             }),
             Some(_) => None,
         }
-    }
-
-    /// Whether step `number`, or a step it brings in as a merge, touches an id of `held`.
-    fn touches(&self, number: usize, held: &[DotRange]) -> bool {
-        self.footprints[number].meets(held)
-            || self
-                .brought
-                .get(&number)
-                .is_some_and(|brought| brought.iter().any(|&other| self.footprints[other].meets(held)))
     }
 
     /// Whether `claim` had seen step `number`, by its parents.

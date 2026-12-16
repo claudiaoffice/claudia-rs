@@ -85,6 +85,11 @@ two keys never tie (D3047).
 What a step uses and removes: the things it writes in or names, and the things it takes away. Two steps meet when one
 removes what the other uses, or both set one register (D3030).
 
+**Footprint index**
+The footprint of every step a replica delivered, with the steps found by each thing they use or remove and each
+register they set, and the steps each merge brings in. It finds the steps that may meet a footprint without a walk
+through the history; whether they do is for whoever asks.
+
 ## Branches
 
 **Branch view**

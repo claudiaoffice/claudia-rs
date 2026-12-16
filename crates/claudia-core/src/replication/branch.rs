@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::footprint_index::FootprintIndex;
 use super::locks::Locks;
-use super::{AuthorId, Content, DeviceId, Dot, Footprint, History, Payload, Pending, Primitives, Step};
+use super::{AuthorId, Content, DeviceId, Dot, History, Payload, Pending, Primitives, Step};
 
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -69,19 +70,12 @@ pub struct BranchView {
 /// The pending steps of a branch, by number, with their ids.
 type Judged = BTreeMap<usize, (Dot, Pending)>;
 
-/// What a branch view reads of the replica: the history, and the footprint of every step delivered with an index of
-/// the things they use and remove.
+/// What a branch view reads of the replica: the history, the footprint index of its steps, and the lock stream.
 pub(crate) struct Steps<'a> {
     pub(crate) history: &'a History<Primitives>,
-    pub(crate) footprints: &'a [Footprint],
-    /// The steps that use each thing (writes or needs it, and do not remove it).
-    pub(crate) users: &'a BTreeMap<Dot, Vec<usize>>,
-    /// The steps that remove ids, by the first id of each range they remove.
-    pub(crate) removers: &'a BTreeMap<Dot, Vec<usize>>,
+    pub(crate) index: &'a FootprintIndex,
     /// The lock stream, for pending steps.
     pub(crate) locks: &'a Locks,
-    /// The steps each merge brings in: those its parents had seen that its parents on its own branch had not.
-    pub(crate) brought: &'a BTreeMap<usize, Vec<usize>>,
 }
 
 impl BranchView {
@@ -228,35 +222,18 @@ impl BranchView {
         if history.is_refused(history.steps()[number].id) {
             return false;
         }
-        let footprint = &steps.footprints[number];
-        // An empty range (first after last) removes nothing.
-        let used = footprint
-            .removes
-            .iter()
-            .filter(|range| range.first <= range.last)
-            .flat_map(|range| {
-                steps
-                    .users
-                    .range(range.first_dot()..=range.last_dot())
-                    .flat_map(|(_, users)| users)
-            });
-        for &user in used {
+        let footprint = steps.index.footprint(number);
+        for user in steps.index.using_removed(footprint) {
             // The step joining is not applied yet: holding it out needs no new content.
             if self.crossed(number, user, steps) {
                 self.hold_out(number, user, history);
             }
         }
         let mut replay = false;
-        for thing in footprint.uses() {
-            let start = Dot {
-                device: thing.device,
-                counter: 0,
-            };
-            for &remover in steps.removers.range(start..=thing).flat_map(|(_, removers)| removers) {
-                // A removal here before was applied.
-                if self.crossed(remover, number, steps) {
-                    replay |= self.hold_out(remover, number, history);
-                }
+        for remover in steps.index.removing_used(footprint) {
+            // A removal here before was applied.
+            if self.crossed(remover, number, steps) {
+                replay |= self.hold_out(remover, number, history);
             }
         }
         replay
@@ -270,7 +247,7 @@ impl BranchView {
         remover != user
             && here(remover)
             && here(user)
-            && steps.footprints[remover].crosses(&steps.footprints[user])
+            && steps.index.footprint(remover).crosses(steps.index.footprint(user))
             && !history.has_seen(remover, user)
             && !history.has_seen(user, remover)
     }

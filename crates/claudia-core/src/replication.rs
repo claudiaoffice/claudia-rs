@@ -19,6 +19,7 @@ mod branches;
 mod content;
 mod dot;
 mod footprint;
+mod footprint_index;
 mod history;
 mod key;
 mod lock;
