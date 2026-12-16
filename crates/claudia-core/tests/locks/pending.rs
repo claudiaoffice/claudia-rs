@@ -134,7 +134,8 @@ fn a_step_made_after_the_release_is_not_pending() {
     let released = release(&mut ana, HER, hers.id);
     receive_lock(&mut ben, &hers);
     receive_lock(&mut ben, &released);
-    let primitives = typing(&ben, Some(5), "Y");
+    // After the "l" she held, which his "X" does not follow.
+    let primitives = typing(&ben, Some(3), "Y");
     let later = make(&mut ben, HIM, primitives);
     receive(&mut ana, &ben.history().steps()[1]);
     receive(&mut ana, &later);
@@ -270,4 +271,53 @@ fn a_step_after_a_hidden_one_that_touches_nothing_held_shows() {
         ana.main().pending(),
         [(his.id, Pending::Hidden { claim: hers.id })].into()
     );
+}
+
+#[test]
+fn a_claim_on_a_branch_makes_steps_on_that_branch_pending_and_none_on_main() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let primitives = typing(&ana, Some(10), "!");
+    let started = ana
+        .make_on(HER, 0, &Branch::From([typed.last()].into()), primitives, &AllowAll)
+        .expect("nothing holds it")
+        .clone();
+    let branch = Branch::Id(started.id);
+    receive(&mut ben, &started);
+    let holds = stretch(&ana, 3, 7);
+    let hers = ana.claim(HER, 0, &branch, holds).expect("nothing holds it").clone();
+    let on_branch = ben
+        .make_on(HIM, 0, &branch, typing(&ben, Some(4), "X"), &AllowAll)
+        .expect("he knows no claim")
+        .clone();
+    let primitives = typing(&ben, Some(4), "Y");
+    let on_main = make(&mut ben, HIM, primitives);
+    receive(&mut ana, &on_branch);
+    receive(&mut ana, &on_main);
+    assert_eq!(
+        ana.branch(&branch).pending(),
+        [(on_branch.id, Pending::Hidden { claim: hers.id })].into()
+    );
+    assert_eq!(ana.main().pending(), [].into());
+    assert_eq!(text(&ana), "helloY world");
+}
+
+#[test]
+fn a_refused_step_in_a_held_part_is_not_pending() {
+    struct RefuseHim;
+    impl claudia_core::replication::Rights<Primitives> for RefuseHim {
+        fn allows(&self, step: &Step<Primitives>) -> bool {
+            step.author != HIM
+        }
+    }
+    let (mut ana, mut ben, hers, _) = crossing();
+    let primitives = typing(&ben, Some(3), "Z");
+    let refused = ben
+        .make(HIM, 0, primitives, &RefuseHim)
+        .expect("he knows no claim")
+        .clone();
+    for step in ben.history().steps().to_vec() {
+        let Ok(_) = ana.receive(step, &RefuseHim);
+    }
+    assert!(!ana.main().pending().contains_key(&refused.id));
+    assert_eq!(ana.claims(&Branch::Main)[0].id, hers.id);
 }

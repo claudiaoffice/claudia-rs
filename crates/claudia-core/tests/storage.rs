@@ -356,3 +356,18 @@ fn a_draft_that_cannot_be_unsealed_is_named_and_kept() {
     );
     assert_eq!(ana.store().draft(), Ok(Some(vec![9, 9])));
 }
+
+#[test]
+fn opening_names_the_lock_entry_that_follows_a_step_not_stored() {
+    let mut ana = Replica::new(ANA);
+    ana.make(AUTHOR, 0, typing(None, "hi"), &AllowAll).unwrap();
+    let holds = vec![claudia_core::replication::DotRange::of(dot(ANA, 1))];
+    let claim = ana.claim(AUTHOR, 0, &Branch::Main, holds).unwrap().clone();
+    let mut store = MemoryStore::default();
+    let Ok(()) = store.append_lock(SealedLock::seal(&claim));
+    let error = Replica::open(ANA, store, &AllowAll).unwrap_err();
+    assert_eq!(
+        error,
+        OpenError::Replay(claudia_core::replication::ReplayError { step: claim.id })
+    );
+}

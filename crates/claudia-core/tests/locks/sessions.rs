@@ -253,3 +253,31 @@ fn a_session_holds_the_deleted_characters_inside_its_stretch() {
     assert_eq!(ana.main().pending(), [(his.id, Pending::Hidden { claim })].into());
     assert_eq!(text(&ana), "hell world");
 }
+
+#[test]
+fn keystrokes_a_pause_apart_are_two_units_and_removed_characters_apart_two_ranges() {
+    let (mut ana, _, typed) = hello_world();
+    let mut session = session(&mut ana);
+    session.type_text("a", 1);
+    session.type_text("b", 3);
+    assert!(session.undo());
+    assert_eq!(session.preview(), "loa w", "two seconds is a pause");
+    assert!(session.undo());
+    session.move_to(4);
+    assert!(session.backspace(5));
+    session.move_to(1);
+    assert!(session.backspace(6));
+    let step = end(&mut ana, &mut session).expect("the session changed something");
+    let one = |counter| DotRange {
+        device: ANA,
+        first: typed.id.counter + counter,
+        last: typed.id.counter + counter,
+    };
+    assert_eq!(
+        step.payload.0,
+        [Primitive::Delete {
+            sequence: body(),
+            ranges: vec![one(3), one(6)],
+        }]
+    );
+}

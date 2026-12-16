@@ -81,7 +81,7 @@ impl Steps<'_> {
             .parents
             .iter()
             .filter_map(|&parent| history.number(parent))
-            .any(|parent| parent == number || history.has_seen(parent, number))
+            .any(|parent| history.has_seen(parent, number))
     }
 }
 
