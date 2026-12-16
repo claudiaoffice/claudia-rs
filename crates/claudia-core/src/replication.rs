@@ -1,5 +1,5 @@
-//! The replication layer (D3021): ids, steps and their causal order, and the containers steps change. It knows no
-//! domain; what a step changes arrives as its payload: merge primitives (D3022).
+//! The replication layer (D3021): ids, steps and their causal order, and the sequences and registers steps change. It
+//! knows no domain; what a step changes arrives as its payload: merge primitives (D3022).
 //!
 //! Every replica of a document makes steps of its own and receives the steps of the others, in any order and often
 //! twice. A [`History`] holds a step back until everything its author had seen is there, so that every replica
@@ -49,7 +49,7 @@ pub use primitive::{DotRange, Primitive, Primitives};
 pub use register::Register;
 pub use registers::Registers;
 pub use replica::{MakeError, OpenError, ReceiveError, RecoverError, Replica, UndoError};
-pub use sequence::{PARAGRAPH_MARKER, Sequence};
+pub use sequence::{PARAGRAPH_BREAK, Sequence};
 pub use session::Session;
 pub use step::{AuthorId, Payload, Stamp, Step};
 pub use undo::Stacks;

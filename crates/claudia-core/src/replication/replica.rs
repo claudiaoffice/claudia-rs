@@ -123,7 +123,7 @@ impl<S: Store> Replica<S> {
     ///
     /// `time`, the author's clock, is also when the step is checked against the locks this replica knows: a step that
     /// touches a part someone else holds on the branch is refused (P2P design, decision 25), a whole batch for one held
-    /// part; the holder may edit, and a claim older than the longest session time ([`LockTimes`]) holds no more here.
+    /// part; the claimant may edit, and a claim older than the longest session time ([`LockTimes`]) holds no more here.
     ///
     /// # Errors
     ///

@@ -104,20 +104,20 @@ impl Store for Flaky {
         Ok(floor)
     }
 
-    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Failed> {
+    fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
         self.write()?;
-        let Ok(()) = self.inner.save_draft(draft);
+        let Ok(()) = self.inner.save_session(sealed);
         Ok(())
     }
 
-    fn draft(&self) -> Result<Option<Vec<u8>>, Failed> {
-        let Ok(draft) = self.inner.draft();
-        Ok(draft)
+    fn session(&self) -> Result<Option<Vec<u8>>, Failed> {
+        let Ok(sealed) = self.inner.session();
+        Ok(sealed)
     }
 
-    fn clear_draft(&mut self) -> Result<(), Failed> {
+    fn clear_session(&mut self) -> Result<(), Failed> {
         self.write()?;
-        let Ok(()) = self.inner.clear_draft();
+        let Ok(()) = self.inner.clear_session();
         Ok(())
     }
 }
@@ -324,7 +324,7 @@ fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
     ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
     let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
     session.type_text("!", 1);
-    // The draft naming the result and the result are kept; the release is not.
+    // The saved session naming the result and the result are kept; the release is not.
     ana.store().fail_after(2);
     assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
     assert_eq!(words(&ana), "hell!o");
@@ -344,17 +344,17 @@ fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
 }
 
 #[test]
-fn a_draft_that_cannot_be_unsealed_is_named_and_kept() {
+fn a_saved_session_that_cannot_be_unsealed_is_named_and_kept() {
     let mut store = MemoryStore::default();
-    let Ok(()) = store.save_draft(&[9, 9]);
+    let Ok(()) = store.save_session(&[9, 9]);
     let mut ana = Replica::open(ANA, store, &AllowAll).unwrap();
     let error = ana.recover_session(0, &AllowAll).unwrap_err();
     assert_eq!(error, RecoverError::Unseal(UnsealError::NewerFormat { found: 9 }));
     assert_eq!(
         error.to_string(),
-        "the draft could not be unsealed: the step is in format 9, newer than format 1 that this version reads"
+        "the saved session could not be unsealed: the step is in format 9, newer than format 1 that this version reads"
     );
-    assert_eq!(ana.store().draft(), Ok(Some(vec![9, 9])));
+    assert_eq!(ana.store().session(), Ok(Some(vec![9, 9])));
 }
 
 #[test]
@@ -396,7 +396,7 @@ fn a_claim_whose_store_failed_did_not_happen_and_never_comes_back() {
 }
 
 #[test]
-fn a_session_whose_draft_cannot_be_saved_leaves_no_claim() {
+fn a_session_that_cannot_be_saved_leaves_no_claim() {
     let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
     ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
     ana.store().fail_after(1);
@@ -417,7 +417,7 @@ fn a_session_ended_again_after_its_result_failed_does_not_take_another_step_as_i
     let typed = ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap().clone();
     let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
     session.type_text("!", 1);
-    // The draft naming the result is kept; the result is not.
+    // The saved session naming the result is kept; the result is not.
     ana.store().fail_after(1);
     assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
     ana.store().work();
@@ -440,7 +440,7 @@ fn a_session_ended_again_does_not_take_the_same_typing_of_another_author_as_its_
     ana.make(AuthorId(8), 200, session.result(), &AllowAll).unwrap();
     let mut opened = Replica::open(ANA, ana.store().inner.clone(), &AllowAll).unwrap();
     let recovered = opened.recover_session(201, &AllowAll).unwrap().unwrap();
-    assert_eq!(recovered.author, AUTHOR, "the draft names the id his step took");
+    assert_eq!(recovered.author, AUTHOR, "the saved session names the id his step took");
     assert_eq!(words(&opened), "hell!!o");
     let result = ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
     assert_eq!(result.author, AUTHOR);

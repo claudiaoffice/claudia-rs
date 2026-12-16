@@ -1,4 +1,4 @@
-//! A replica's containers besides its texts, case by case: registers set where made and where received, the losers
+//! A replica's registers and id sequences, case by case: registers set where made and where received, the losers
 //! of sets made at once, lists, parents, and id lists for rows and columns.
 
 use claudia_core::replication::{

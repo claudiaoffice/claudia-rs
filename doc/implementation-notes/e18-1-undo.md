@@ -15,10 +15,10 @@ user and device, into `crates/claudia-core/src/replication/`.
 
 ## How it works
 
-- **Deletes per character.** A run's `deleted` flag became `Deletes`: each delete step's id with whether it was
+- **Deletes per character.** A chunk's `deleted` flag became `Deletes`: each delete step's id with whether it was
   revived. A delete adds its id; a revive marks it revived (adding it if the delete has not come yet). Both only add,
   so the deletes are the same in any order, which a plain set with removal is not when a peer's revive comes before
-  its delete (Fable). Runs join only with equal deletes, so a revived run stays cut from its neighbours: the revived
+  its delete (Fable). Chunks join only with equal deletes, so a revived chunk stays cut from its neighbours: the revived
   mark is state, and equality of sequences compares it.
 - **Inverses** (`undo.rs`), in reverse order of the primitives: an insert's dots are deleted (the dots each
   primitive takes come from one function, `content::taken`, which `Content::apply` uses too); a delete is revived; a
@@ -41,11 +41,11 @@ user and device, into `crates/claudia-core/src/replication/`.
 
 ## Lock sessions and the undo unit
 
-Agreed with the owner on Taiga #1012: while a lock session is live, undo works on the local working copy, grouped by
+Agreed with the owner on Taiga #1012: while a lock session is live, undo works on the locked text, grouped by
 word or pause; after release the whole session is one undo unit; Ctrl-Z with an empty local stack first releases the
 session; redo is cleared at the first keystroke. Lock sessions come with #1014, so here the unit is a step, and a
 batch is one step. The seam: a session's result is one step at release (D3028), so it is one unit with no change
-here; the in-session stack lives on the device's working copy, outside the history, and #1014 builds it. Ctrl-Z with
+here; the in-session stack lives on the device's locked text, outside the history, and #1014 builds it. Ctrl-Z with
 an empty local stack calls the release, then `Replica::undo`. Redo cleared at the first keystroke: the session's
 local stack does it while typing; in the history any new step done clears the redo stack.
 
@@ -133,7 +133,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 - **Proposal for the owner (amends D3059's inverses).** The inverse of a step whose removals the branch holds out
   revives none of them. Before, the undo revived nothing visible and its redo, having seen the work the removal
   crossed, removed that row and the colleague's work with it. The rest of such a step is inverted as usual.
-- A revived tombstone stays cut from its neighbours' runs, its revived mark being state.
+- A revived tombstone stays cut from its neighbours' chunks, its revived mark being state.
 
 ## Left for later tasks
 
@@ -143,7 +143,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
   values (Fable). Since stacks are unbounded, a snapshot needs a depth limit or it carries the whole history's
   primitives. With them, opening from a snapshot gives the same stacks: "a stale, foreign or missing snapshot changes
   only speed".
-- Holding an undo while someone else holds the part (#1014), and the lock session's undo on its working copy.
+- Holding an undo while someone else holds the part (#1014), and the lock session's undo on its locked text.
 - Nesting in the footprint (M3+), cells keyed by a row and a column (M7).
 - Redaction of undo units (M9): the inverse of a step reads the step's primitives and its replaced sets' values.
 - Cost: an undo folds the author's steps on the branch and walks parents for each candidate step that touches what
@@ -153,7 +153,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 ## Mutants
 
 `cargo mutants` on the twelve changed source files (`undo.rs`, `footprint.rs`, `branches.rs`, `branch.rs`,
-`replica.rs`, `history.rs`, `content.rs`, `sequence.rs`, `sequence/run.rs`, `sequence/tree.rs`, `primitive.rs`,
+`replica.rs`, `history.rs`, `content.rs`, `sequence.rs`, `sequence/chunk.rs`, `sequence/tree.rs`, `primitive.rs`,
 `step.rs`): 492 mutants, 369 caught, 94 unviable, 17 timeouts (endless loops, which count as caught), 12 missed.
 
 - Killed by tests added after the run: `BranchView::holds` to true (work on another branch refused an undo),
@@ -165,7 +165,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 - Equivalent, as in `e18-1-branches.md`: three in `History::has_seen`'s pruning, which change only how far the walk
   goes.
 - Equivalent, as in `e18-1-text-sequence.md`: `split_leaf`'s `/` to `%` and two in `attach_after`, which change only
-  the tree's shape. `tree.rs` changed only in setting a run's deletes.
+  the tree's shape. `tree.rs` changed only in setting a chunk's deletes.
 
 After the fixes, on `undo.rs`, `branches.rs`, `branch.rs` and `replica.rs`: 142 mutants, 97 caught, 42 unviable, 3
 timeouts, none missed.

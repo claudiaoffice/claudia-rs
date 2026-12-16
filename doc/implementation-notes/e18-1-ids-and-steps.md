@@ -69,7 +69,7 @@ Asked of a second opinion (Fable), which agreed with each choice; the four that 
 
 ## Left for later tasks
 
-- Applying a step's primitives to the containers (#1010, #1011): so far "applied" only means "delivered and not
+- Applying a step's primitives to the sequences and registers (#1010, #1011): so far "applied" only means "delivered and not
   refused".
 - What a peer is missing (steps not in a version vector) and sealed step bytes: storage (#1015). The spike's
   `missing_for` was not ported, as no test of this task needs it; the property tests deliver every step instead.
@@ -87,8 +87,8 @@ Asked of a second opinion (Fable), which agreed with each choice; the four that 
 
 ## Mutants
 
-`cargo mutants` on the five files of `replication`: 54 mutants, 36 caught, 18 unviable, none missed. After the review's fixes, on
-`history.rs`: 42 mutants, 27 caught, 15 unviable, none missed.
+`cargo mutants` on the five files of `replication`: 54 mutants, 36 caught, 18 unviable, none missed. After the review's
+fixes, on `history.rs`: 42 mutants, 27 caught, 15 unviable, none missed.
 
 ## Dependencies
 

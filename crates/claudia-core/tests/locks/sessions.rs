@@ -1,5 +1,5 @@
-//! Lock sessions (D3028; P2P design, decision 26): typing in a private working copy, others seeing a preview, the
-//! result as a few inserts and at most one delete, undo inside a session, and a draft recovered after a crash.
+//! Lock sessions (D3028; P2P design, decision 26): typing in the locked text, others seeing a preview, the
+//! result as a few inserts and at most one delete, undo inside a session, and a saved session recovered after a crash.
 
 use claudia_core::replication::{
     AllowAll, Branch, DotRange, LockKind, MakeError, Pending, Primitive, Replica, Session, Step,
@@ -128,8 +128,8 @@ fn a_session_holds_its_stretch_and_releases_after_its_result() {
         .cloned();
     assert_eq!(release.map(|release| release.parents), Some(vec![step.last()]));
     assert_eq!(ana.claims(&Branch::Main).len(), 0);
-    let Ok(draft) = ana.store().draft();
-    assert_eq!(draft, None, "the draft is forgotten");
+    let Ok(saved) = ana.store().session();
+    assert_eq!(saved, None, "the saved session is forgotten");
 }
 
 #[test]
@@ -195,7 +195,9 @@ fn a_session_left_by_a_crash_is_recovered_onto_its_branch() {
         1,
         "the claim was kept before it was sent"
     );
-    let step = opened.recover_session(20, &AllowAll).expect("the draft is whole");
+    let step = opened
+        .recover_session(20, &AllowAll)
+        .expect("the saved session is whole");
     assert!(step.is_some());
     assert_eq!(text(&opened), "hello! world");
     assert_eq!(opened.claims(&Branch::Main).len(), 0);
@@ -317,7 +319,7 @@ fn recovering_releases_only_this_devices_claims() {
     let holds = super::stretch(&ana, 6, 9);
     claim(&mut ana, HER, holds);
     let Ok(None) = ana.recover_session(5, &AllowAll) else {
-        panic!("no draft to recover");
+        panic!("no saved session to recover");
     };
     let holding: Vec<_> = ana.claims(&Branch::Main).iter().map(|claim| claim.id).collect();
     assert_eq!(holding, [his.id], "her claim no session ends is released, his stays");

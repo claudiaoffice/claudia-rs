@@ -87,7 +87,7 @@ Asked of a second opinion (Fable); those that shape the interface are decisions.
 
 ## Left for later tasks
 
-- Lock claims and the saved working copies of lock sessions (#1014), snapshots with undo units (#1012, and with them
+- Lock claims and the saved lock sessions (#1014), snapshots with undo units (#1012, and with them
   core.md's "a stale, foreign or missing snapshot changes only speed"): their content does not exist yet.
 - `redact` (M9): a clear envelope for the fields kept, and a "delivered, not applied" replay of a redacted step. This
   departs from D3035 until then; the owner should confirm (no Taiga entry was made tonight).

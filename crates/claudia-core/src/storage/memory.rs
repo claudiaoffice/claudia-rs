@@ -14,7 +14,7 @@ pub struct MemoryStore {
     blobs: BTreeMap<BlobAddress, Vec<u8>>,
     locks: Vec<SealedLock>,
     lock_floor: Option<Vec<u8>>,
-    draft: Option<Vec<u8>>,
+    session: Option<Vec<u8>>,
 }
 
 impl Store for MemoryStore {
@@ -67,17 +67,17 @@ impl Store for MemoryStore {
         Ok(self.lock_floor.clone())
     }
 
-    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Infallible> {
-        self.draft = Some(draft.to_vec());
+    fn save_session(&mut self, sealed: &[u8]) -> Result<(), Infallible> {
+        self.session = Some(sealed.to_vec());
         Ok(())
     }
 
-    fn draft(&self) -> Result<Option<Vec<u8>>, Infallible> {
-        Ok(self.draft.clone())
+    fn session(&self) -> Result<Option<Vec<u8>>, Infallible> {
+        Ok(self.session.clone())
     }
 
-    fn clear_draft(&mut self) -> Result<(), Infallible> {
-        self.draft = None;
+    fn clear_session(&mut self) -> Result<(), Infallible> {
+        self.session = None;
         Ok(())
     }
 }

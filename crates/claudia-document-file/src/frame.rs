@@ -20,8 +20,8 @@ pub(crate) enum Kind {
     Lock,
     /// How far the pruned lock entries went.
     Floor,
-    /// The working copy of a lock session.
-    Draft,
+    /// The device's saved lock session.
+    Session,
 }
 
 impl Kind {
@@ -31,7 +31,7 @@ impl Kind {
             Self::Blob => *b"cdbl",
             Self::Lock => *b"cdlk",
             Self::Floor => *b"cdfl",
-            Self::Draft => *b"cddr",
+            Self::Session => *b"cddr",
         }
     }
 }

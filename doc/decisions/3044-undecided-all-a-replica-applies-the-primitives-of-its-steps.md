@@ -19,9 +19,9 @@ itself: one dot per inserted character, at least one. The inserts of a step take
 its id on; a delete uses no dot, the step's id names it (for undo, D3031). Applying is total (D3023): an insert after a
 character that is not here, an insert whose dots are taken, and a delete of dots that are not here change nothing.
 
-**Notes.** D3041 left open whether the payload stays a type parameter; it does, and `Primitives` is its first real
-type. Rejected: the history applying primitives itself (the delivery layer would depend on the content), and a payload
-that states its span beside its primitives (two sources). One sequence per replica until #1011 decides how containers
-are named; then primitives gain a target, and the command joins the payload with the shared domain (M3). Characters'
-dots come from the step, so a peer cannot name a character with a dot that is not its own. Second opinion (Fable)
-agreed.
+**Notes.** D3041 left open whether the payload stays a type parameter; it does, and `Primitives` is its first real type.
+Rejected: the history applying primitives itself (the delivery layer would depend on the content), and a payload that
+states its span beside its primitives (two sources). One sequence per replica until #1011 decides how sequences and
+registers are named; then primitives gain a target, and the command joins the payload with the shared domain (M3).
+Characters' dots come from the step, so a peer cannot name a character with a dot that is not its own. Second opinion
+(Fable) agreed.

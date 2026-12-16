@@ -22,7 +22,7 @@ impl DeviceId {
 }
 
 /// The one kind of id in a document (D3024): the device that made a thing and a counter on that device. Characters,
-/// paragraph markers, objects and steps are all named by dots. The counters of a device go 1, 2, 3, … without gaps.
+/// paragraph breaks, objects and steps are all named by dots. The counters of a device go 1, 2, 3, … without gaps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Dot {
     /// The device that made it.

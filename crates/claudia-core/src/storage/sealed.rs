@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use crate::replication::{Dot, LockEntry, Primitives, Step};
 
 /// The version of the encoding of steps that this kernel writes, the first byte of every sealed step, and of every
-/// lock entry, lock floor and session draft it stores. A newer one is refused, never read as this one (coding
+/// lock entry, lock floor and saved session it stores. A newer one is refused, never read as this one (coding
 /// standards §4).
 pub const STEP_FORMAT: u8 = 1;
 

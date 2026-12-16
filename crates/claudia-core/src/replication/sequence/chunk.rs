@@ -1,27 +1,27 @@
-//! Runs: characters of one step that stand together in a sequence.
+//! Chunks: characters of one step that stand together in a sequence.
 
 use std::collections::BTreeMap;
 
 use crate::replication::{DeviceId, Dot};
 
 /// Characters inserted by one step with consecutive dots, standing next to each other in the sequence, all with the
-/// same deletes. A step's insert starts as one run and is split when typed into or partly deleted. Every character of a run
-/// has the step's Lamport timestamp (D3043).
+/// same deletes. A step's insert starts as one chunk and is split when typed into or partly deleted. Every character of
+/// a chunk has the step's Lamport timestamp (D3043).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Run<T> {
+pub(super) struct Chunk<T> {
     /// The dot of the first character; the n-th character has the counter after it n times.
     pub(super) first: Dot,
-    /// The Lamport timestamp of the step that inserted the run.
+    /// The Lamport timestamp of the step that inserted the chunk.
     pub(super) lamport: u64,
-    /// The characters (or ids, which are only their dots), one element each, so that the run can be cut anywhere.
+    /// The characters (or ids, which are only their dots), one element each, so that the chunk can be cut anywhere.
     pub(super) items: Vec<T>,
-    /// The deletes of its characters: while one of them is not undone, the run is a tombstone, kept so that what is
+    /// The deletes of its characters: while one of them is not undone, the chunk is a tombstone, kept so that what is
     /// keyed to it keeps its place.
     pub(super) deletes: Deletes,
 }
 
-impl<T> Run<T> {
-    /// How many characters the run has, tombstones counted.
+impl<T> Chunk<T> {
+    /// How many characters the chunk has, tombstones counted.
     pub(super) fn len(&self) -> usize {
         self.items.len()
     }
@@ -44,12 +44,12 @@ impl<T> Run<T> {
         }
     }
 
-    /// Where the run stands among runs inserted at one place: the greater key goes first (D3033).
+    /// Where the chunk stands among chunks inserted at one place: the greater key goes first (D3033).
     pub(super) fn key(&self) -> (u64, DeviceId) {
         (self.lamport, self.first.device)
     }
 
-    /// Whether `next` simply continues this run, so that the two can be one: the same step, the next dots, the same
+    /// Whether `next` simply continues this chunk, so that the two can be one: the same step, the next dots, the same
     /// state.
     pub(super) fn is_continued_by(&self, next: &Self) -> bool {
         self.first.device == next.first.device
@@ -58,7 +58,7 @@ impl<T> Run<T> {
             && self.deletes == next.deletes
     }
 
-    /// Cuts the run at `offset`: it keeps the characters before it, and the rest is returned.
+    /// Cuts the chunk at `offset`: it keeps the characters before it, and the rest is returned.
     pub(super) fn split_off(&mut self, offset: usize) -> Self {
         Self {
             first: self.dot_at(offset),
@@ -101,7 +101,7 @@ pub(super) fn as_counter(characters: usize) -> u64 {
     u64::try_from(characters).unwrap_or(u64::MAX)
 }
 
-/// A number of counters, smaller than a run's length, as a number of characters.
+/// A number of counters, smaller than a chunk's length, as a number of characters.
 pub(super) fn as_offset(counters: u64) -> usize {
     usize::try_from(counters).unwrap_or(usize::MAX)
 }

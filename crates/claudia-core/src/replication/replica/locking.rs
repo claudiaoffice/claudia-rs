@@ -8,7 +8,7 @@ use crate::storage::{SealedLock, Store, seal};
 impl<S: Store> Replica<S> {
     /// Claims the ids `holds` on `branch` for `author` on this device (P2P design, decision 23): makes a claim after
     /// the branch's heads, stores it, then delivers it. Returns the claim, to be sent to the others. Which ids, such
-    /// as n words on each side of a cursor, is the domain's. A claim covers its branch only; the holder may go on
+    /// as n words on each side of a cursor, is the domain's. A claim covers its branch only; the claimant may go on
     /// editing there, and others' steps that touch what it holds are refused where made and pending everywhere else
     /// until the release.
     ///
@@ -218,10 +218,10 @@ impl<S: Store> Replica<S> {
         merged: &[Branch],
         footprint: &Footprint,
     ) -> Result<(), Dot> {
-        let holder = (author, self.history.device());
+        let claimant = (author, self.history.device());
         let blocking: Vec<LockEntry> = self
             .locks
-            .blocking(branch, holder, now, self.lock_times.longest)
+            .blocking(branch, claimant, now, self.lock_times.longest)
             .cloned()
             .collect();
         for claim in blocking {

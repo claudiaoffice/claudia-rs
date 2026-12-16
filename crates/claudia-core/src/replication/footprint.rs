@@ -10,7 +10,7 @@ use super::{Dot, DotRange, Key, Primitive, Primitives, Value};
 pub struct Footprint {
     /// The registers it sets.
     pub sets: BTreeSet<Key>,
-    /// The things whose containers it changes: the thing of each primitive's key.
+    /// The things whose sequences and registers it changes: the thing of each primitive's key.
     pub writes: BTreeSet<Dot>,
     /// The things it names as values, which it needs to exist: a parent, a style, a layout.
     pub needs: BTreeSet<Dot>,

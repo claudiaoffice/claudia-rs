@@ -2,7 +2,7 @@
 //! as the domain will (D3022): positions are read from what the replica shows when the edit happens.
 
 use claudia_core::replication::{
-    Content, DeviceId, Dot, DotRange, Key, PARAGRAPH_MARKER, PositionKey, Primitive, Registers, Sequence, Value,
+    Content, DeviceId, Dot, DotRange, Key, PARAGRAPH_BREAK, PositionKey, Primitive, Registers, Sequence, Value,
 };
 use proptest::prelude::*;
 
@@ -26,10 +26,10 @@ pub(crate) fn things() -> impl Iterator<Item = Dot> {
     (0..THINGS).map(thing)
 }
 
-/// One edit; a step holds one or two, so that a step may change containers of several kinds at once.
+/// One edit; a step holds one or two, so that a step may change sequences and registers at once.
 #[derive(Debug, Clone)]
 pub(crate) enum Edit {
-    /// Delete up to `length` visible characters from `position` and type `text` there (paragraph markers included),
+    /// Delete up to `length` visible characters from `position` and type `text` there (paragraph breaks included),
     /// in the document's body or in a box's words (P2P design, decision 18).
     Text {
         in_box: bool,
@@ -62,7 +62,7 @@ pub(crate) enum Edit {
 
 fn typed_text() -> impl Strategy<Value = String> {
     prop::collection::vec(
-        prop_oneof![4 => proptest::char::range('a', 'z'), 1 => Just(PARAGRAPH_MARKER)],
+        prop_oneof![4 => proptest::char::range('a', 'z'), 1 => Just(PARAGRAPH_BREAK)],
         0..4,
     )
     .prop_map(|characters| characters.into_iter().collect())
@@ -200,7 +200,8 @@ fn place_in<T: Clone + PartialEq>(sequence: &Sequence<T>, position: usize, lengt
     (after, deleted)
 }
 
-/// The delete of `dots` from `key`, the ids of an id list if `ids`, as ranges of consecutive dots of one device; none when there are no dots.
+/// The delete of `dots` from `key`, the ids of an id list if `ids`, as ranges of consecutive dots of one device; none
+/// when there are no dots.
 fn deleting(key: Key, mut dots: Vec<Dot>, ids: bool) -> Option<Primitive> {
     dots.sort();
     let mut ranges: Vec<DotRange> = Vec::new();

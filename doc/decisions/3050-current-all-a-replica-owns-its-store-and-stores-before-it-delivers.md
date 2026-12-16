@@ -27,7 +27,7 @@ buffer, retried by the next `receive`; the steps delivered before it stay delive
 them (`ReceiveError`). A failed `append` leaves nothing a later read sees; the next append takes its place.
 Opening fails with `OpenError`, naming the step that cannot be unsealed or replayed (core.md, "Log and replay").
 
-**Notes.** D3035's lock claims (#1014), snapshots with undo units (#1012) and working copies of lock sessions (#1014)
+**Notes.** D3035's lock claims (#1014), snapshots with undo units (#1012) and saved lock sessions (#1014)
 come with the tasks that make what they hold, as traits of their own or methods of this one. `redact` is left to M9:
 with opaque sealed bytes the store keeps only the step's id, and a redacted step needs its header (parents, Lamport
 timestamp, span) to replay and a "delivered, not applied" path; which fields stay readable without the content key

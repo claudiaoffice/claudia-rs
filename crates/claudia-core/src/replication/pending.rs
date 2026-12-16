@@ -26,7 +26,7 @@ pub enum Pending {
 impl Steps<'_> {
     /// Whether the delivered step `number`, made on `branch`, is pending, and how. It is when a claim covering the
     /// branch, which did not lose (decision 24), holds an id the step touches (D3030), the claim is not of the step's
-    /// own holder and had not seen the step, and the claim is not released or the step is not stamped after its
+    /// own claimant and had not seen the step, and the claim is not released or the step is not stamped after its
     /// release. A step that had seen the release is stamped after it, so it is never pending once the release is
     /// here. A merge touches what it brings in too (decision 21), and only the merge is pending: the steps it brings
     /// in join with it.
@@ -48,7 +48,7 @@ impl Steps<'_> {
         let step = &history.steps()[number];
         if !made_on(branch, step)
             || history.is_refused(step.id)
-            || claim.holder() == (step.author, step.id.device)
+            || claim.claimant() == (step.author, step.id.device)
             || !self.touches(number, claim.holds())
             || self.claim_had_seen(claim, number)
             || self.locks.is_beaten(claim, branch)

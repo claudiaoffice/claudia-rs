@@ -1,9 +1,9 @@
-//! The rules a run tree keeps, checked by the tests after every change.
+//! The rules a chunk tree keeps, checked by the tests after every change.
 
-use super::{MAX_CHILDREN, MAX_RUNS, Node, Run, RunTree};
+use super::{Chunk, ChunkTree, MAX_CHILDREN, MAX_CHUNKS, Node};
 
-impl<T> RunTree<T> {
-    /// Panics on the first broken rule: counts, parents, sizes, leaf links, the map of first dots, the run count and
+impl<T> ChunkTree<T> {
+    /// Panics on the first broken rule: counts, parents, sizes, leaf links, the map of first dots, the chunk count and
     /// the bound on the depth.
     pub(in crate::replication::sequence) fn check(&self) {
         let mut leaves = Vec::new();
@@ -13,28 +13,28 @@ impl<T> RunTree<T> {
             linked.push(next);
         }
         assert_eq!(linked, leaves, "the leaf links follow the tree");
-        let mut runs = 0;
+        let mut chunks = 0;
         for &leaf in &leaves {
-            for run in &self.leaves[leaf].runs {
+            for chunk in &self.leaves[leaf].chunks {
                 assert_eq!(
-                    self.by_first.get(&run.first),
+                    self.by_first.get(&chunk.first),
                     Some(&leaf),
                     "the leaf of {:?}",
-                    run.first
+                    chunk.first
                 );
-                runs += 1;
+                chunks += 1;
             }
         }
-        assert_eq!(self.by_first.len(), runs, "the map of first dots");
+        assert_eq!(self.by_first.len(), chunks, "the map of first dots");
         assert!(
-            self.depth() <= depth_bound(runs),
-            "depth {} for {runs} runs",
+            self.depth() <= depth_bound(chunks),
+            "depth {} for {chunks} chunks",
             self.depth()
         );
     }
 
-    /// How many runs the tree holds.
-    pub(in crate::replication::sequence) fn run_count(&self) -> usize {
+    /// How many chunks the tree holds.
+    pub(in crate::replication::sequence) fn chunk_count(&self) -> usize {
         self.by_first.len()
     }
 
@@ -53,11 +53,11 @@ impl<T> RunTree<T> {
     fn check_node(&self, node: Node, leaves: &mut Vec<usize>) -> usize {
         match node {
             Node::Leaf(leaf) => {
-                let runs = &self.leaves[leaf].runs;
-                assert!(runs.len() <= MAX_RUNS, "leaf {leaf} is too full");
-                assert!(!runs.is_empty() || self.by_first.is_empty(), "leaf {leaf} is empty");
+                let chunks = &self.leaves[leaf].chunks;
+                assert!(chunks.len() <= MAX_CHUNKS, "leaf {leaf} is too full");
+                assert!(!chunks.is_empty() || self.by_first.is_empty(), "leaf {leaf} is empty");
                 leaves.push(leaf);
-                let visible = runs.iter().map(Run::visible_len).sum();
+                let visible = chunks.iter().map(Chunk::visible_len).sum();
                 assert_eq!(self.leaves[leaf].visible, visible, "the count of leaf {leaf}");
                 visible
             }
@@ -82,11 +82,11 @@ impl<T> RunTree<T> {
     }
 }
 
-/// The greatest depth a tree of `runs` runs may have: 2 + log(runs) to the base `MAX_CHILDREN / 2`, rounded down.
-pub(in crate::replication::sequence) fn depth_bound(runs: usize) -> usize {
+/// The greatest depth a tree of `chunks` chunks may have: 2 + log(chunks) to the base `MAX_CHILDREN / 2`, rounded down.
+pub(in crate::replication::sequence) fn depth_bound(chunks: usize) -> usize {
     let mut bound = 2;
     let mut reach = MAX_CHILDREN / 2;
-    while reach <= runs {
+    while reach <= chunks {
         bound += 1;
         reach *= MAX_CHILDREN / 2;
     }

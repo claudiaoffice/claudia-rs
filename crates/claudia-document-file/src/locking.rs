@@ -1,6 +1,6 @@
-//! The lock stream and the session draft in the plain-file store (D3032, D3028): `locks/` holds the claims and
+//! The lock stream and the saved session in the plain-file store (D3032, D3028): `locks/` holds the claims and
 //! releases, one file each, numbered in the order appended (a prune leaves gaps); `lock-floor` holds how far the pruned
-//! ones went, and `draft` the working copy of the device's lock session.
+//! ones went, and `session` the device's saved lock session.
 
 use std::path::{Path, PathBuf};
 
@@ -14,8 +14,8 @@ use crate::{Error, PlainFileStore, durable, io_error};
 pub(crate) const LOCKS: &str = "locks";
 /// The file of the lock stream's floor.
 const FLOOR: &str = "lock-floor";
-/// The file of the session draft.
-const DRAFT: &str = "draft";
+/// The file of the saved session.
+const SESSION: &str = "session";
 
 impl PlainFileStore {
     pub(crate) fn lock_path(&self, number: usize) -> PathBuf {
@@ -62,19 +62,19 @@ impl PlainFileStore {
         read_optional(&self.folder.join(FLOOR), Kind::Floor)
     }
 
-    /// Keeps `draft` in place of the one before.
-    pub(crate) fn write_draft(&self, draft: &[u8]) -> Result<(), Error> {
-        durable::write(&self.folder.join(DRAFT), &frame::frame(Kind::Draft, draft))
+    /// Keeps `sealed` in place of the one before.
+    pub(crate) fn write_session(&self, sealed: &[u8]) -> Result<(), Error> {
+        durable::write(&self.folder.join(SESSION), &frame::frame(Kind::Session, sealed))
     }
 
-    /// The draft kept, if any.
-    pub(crate) fn read_draft(&self) -> Result<Option<Vec<u8>>, Error> {
-        read_optional(&self.folder.join(DRAFT), Kind::Draft)
+    /// The saved session kept, if any.
+    pub(crate) fn read_session(&self) -> Result<Option<Vec<u8>>, Error> {
+        read_optional(&self.folder.join(SESSION), Kind::Session)
     }
 
-    /// Forgets the draft.
-    pub(crate) fn remove_draft(&self) -> Result<(), Error> {
-        let path = self.folder.join(DRAFT);
+    /// Forgets the saved session.
+    pub(crate) fn remove_session(&self) -> Result<(), Error> {
+        let path = self.folder.join(SESSION);
         match std::fs::remove_file(&path) {
             Ok(()) => durable::sync_folder(&self.folder).map_err(io_error(&self.folder)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

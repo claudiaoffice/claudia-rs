@@ -11,6 +11,6 @@ superseded-by: []
 
 # D3033 · Concurrent inserts at one place keep the spike's order
 
-Runs inserted at the same place by different devices are ordered by Lamport timestamp, then by device id, as in the spike and Articulated (RGA on runs). A property test checks that two runs inserted at one place never interleave letter by letter.
+Chunks inserted at the same place by different devices are ordered by Lamport timestamp, then by device id, as in the spike and Articulated (RGA on runs, which the kernel calls chunks). A property test checks that two chunks inserted at one place never interleave letter by letter.
 
-**Notes.** Fugue interleaves less when someone types backwards; lock sessions mostly prevent that case anyway. Grilling of #1008, Q16.
+**Notes.** Fugue interleaves less when someone types backwards; lock sessions mostly prevent that case anyway. Grilling of #1008, Q16. Amended 2026-12-16 with the owner, wording only: "runs" became "chunks", since the glossary's run is a stretch of a paragraph by one author (Taiga #1022).

@@ -52,8 +52,8 @@ impl DotRange {
     }
 }
 
-/// One change to a container, in terms every replica merges alike, whatever arrived before it. Each names its
-/// container by a [`Key`]; the kind of container is the primitive's (D3046).
+/// One change to a sequence or a register, in terms every replica merges alike, whatever arrived before it. Each
+/// names what it changes by a [`Key`]; whether that is a sequence or a register is the primitive's kind (D3046).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Primitive {
     /// Insert `text` into the text `sequence` right after the character `after`, or at the start when it is `None`.
@@ -64,7 +64,7 @@ pub enum Primitive {
         sequence: Key,
         /// The character the text goes after.
         after: Option<Dot>,
-        /// The characters inserted; a [`PARAGRAPH_MARKER`](super::PARAGRAPH_MARKER) among them starts a paragraph.
+        /// The characters inserted; a [`PARAGRAPH_BREAK`](super::PARAGRAPH_BREAK) among them starts a paragraph.
         text: String,
     },
     /// Insert `count` new ids, such as rows or columns of a table, into the id list `sequence` right after the id

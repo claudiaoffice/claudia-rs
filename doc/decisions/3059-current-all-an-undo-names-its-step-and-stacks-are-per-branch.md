@@ -28,16 +28,16 @@ author and device, in the order made: a step done goes on the undo stack and cle
 names to the other stack, as itself; refused steps and steps without primitives are no units. A branch from a
 checkpoint holds, and so can undo, the steps before it.
 
-**The check.** An undo is checked against the steps of the branch it is made on that the undone step had not seen,
-not against every step the replica knows (D3031's wording): steps of other branches are not in that content and meet
-the undo, if at all, when merged, as losers or crossings. An undo meets a step when both set one register, or one
-removes a thing the other writes in or names (`Footprint::overlap`). Characters never meet. The undoing author's
-later steps on the same device that had seen the undone step are exempt; those made at once with it, on another
-branch, count as someone else's. A refused undo makes no step and consumes nothing. Ctrl-Z skips a unit whose undo would be refused and undoes the
-topmost unit allowed now; the skipped unit stays on its stack and can be undone later, when nothing meets it any more,
-and the host is told which units were skipped, so the window can say why.
+**The check.** An undo is checked against the steps of the branch it is made on that the undone step had not seen, not
+against every step the replica knows (D3031's wording): steps of other branches are not in that content and meet the
+undo, if at all, when merged, as losers or crossings. An undo meets a step when both set one register, or one removes a
+thing the other writes in or names (`Footprint::overlap`). Characters never meet. The undoing author's later steps on
+the same device that had seen the undone step are exempt; those made at once with it, on another branch, count as
+someone else's. A refused undo makes no step and consumes nothing. Ctrl-Z skips a unit whose undo would be refused and
+undoes the topmost unit allowed now; the skipped unit stays on its stack and can be undone later, when nothing meets it
+any more, and the host is told which units were skipped, so the window can say why.
 
-**Notes.** A marker primitive or a field of the payload were the alternatives for the naming; a field stands beside
+**Notes.** A primitive of its own or a field of the payload were the alternatives for the naming; a field stands beside
 `branch` and `author`, which the stacks read without the command (D3041). Second opinion (Fable) agreed with each
 point; it found that add-then-remove sets of deletes diverge when a peer's revive comes first (hence the revived
 marks), and that the own-steps exemption must require having seen the undone step (merges of branches). Amended
