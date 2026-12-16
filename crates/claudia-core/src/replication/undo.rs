@@ -55,7 +55,7 @@ fn take(stack: &mut Vec<Dot>, step: Dot) -> bool {
 /// The primitives that reverse `step` on `content`, the content of the branch it is undone on, in reverse order (a
 /// batch inverts in reverse order). Inserted characters and ids are deleted; a delete is revived; a revive is deleted
 /// again by the new step; a register is set back to the value its author saw before, replacing what stands now.
-/// `set_by` finds, by id, a step of the branch that set a register, to read the value it set.
+/// `set_by` finds a step by its id, to read the value it set.
 pub(crate) fn inverse<'a>(
     step: &Step<Primitives>,
     content: &Content,
