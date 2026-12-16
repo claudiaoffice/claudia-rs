@@ -3,7 +3,7 @@
 
 use super::{MakeError, Replica};
 use crate::replication::session::Start;
-use crate::replication::{AuthorId, Branch, Dot, Key, LockKind, Primitives, Rights, Session, Step};
+use crate::replication::{AuthorId, Branch, Key, Primitives, Rights, Session, Step};
 use crate::storage::{Store, seal, unseal};
 
 impl<S: Store> Replica<S> {
@@ -137,16 +137,7 @@ impl<S: Store> Replica<S> {
             }
             None => None,
         };
-        let left: Vec<(AuthorId, Dot)> = self
-            .locks
-            .entries()
-            .filter(|entry| {
-                matches!(entry.kind, LockKind::Claim { .. })
-                    && entry.id.device == self.history.device()
-                    && self.locks.release_of(entry.id).is_none()
-            })
-            .map(|claim| (claim.author, claim.id))
-            .collect();
+        let left = self.locks.unreleased_of(self.history.device());
         for (author, claim) in left {
             if let Err(MakeError::Store(error)) = self.release(author, time, claim) {
                 return Err(RecoverError::Store(error));

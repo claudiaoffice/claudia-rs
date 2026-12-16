@@ -27,7 +27,7 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
   one made here is delivered at once, never buffered, so one whose store failed was not made.
 - **Which claim holds.** A claim covers the branch of its parents only. It loses to a claim of another claimant on that
   branch that holds an id it holds, stands before it by (Lamport, device), and was not released before it was made.
-- **Pending steps** (`pending.rs`). A step made on a branch is pending behind a claim covering it that did not lose,
+- **Pending steps** (`locks/pending.rs`). A step made on a branch is pending behind a claim covering it that did not lose,
   holds an id the step touches, is not of the step's claimant (author and device), and had not seen the step; and whose
   release is not here, or is stamped at or after the step. Without the release the step is hidden: not applied, no head,
   and it passes on nothing it had seen. With it, its sets stand one past the release's timestamp. A merge touches the

@@ -1,10 +1,22 @@
-//! The lock stream of a replica (D3032): the claims and releases it has, delivered in causal order beside the history.
+//! The lock stream of a replica (D3032): the claims and releases it has, delivered in causal order beside the history,
+//! and every question asked of them (P2P design, decisions 22–25): which claims hold, what they refuse where a step is
+//! made (`rule`), which steps are pending (`pending`) and which claims can be pruned (`pruning`). It reads the history
+//! and the footprint index it is given, never a branch view.
+
+mod pending;
+mod pruning;
+mod rule;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{AuthorId, Branch, DeviceId, Dot, History, LockEntry, LockKind, Primitives, VersionVector};
+pub use pending::Pending;
+pub(crate) use rule::Attempt;
+
+use super::{Branch, DeviceId, Dot, History, LockEntry, LockKind, Primitives, VersionVector};
 
 /// A claim or release delivered, with the branch it covers.
 #[derive(Debug, Clone)]
@@ -156,44 +168,6 @@ impl Locks {
     /// The branch the entry `id` covers.
     pub(crate) fn branch(&self, id: Dot) -> Option<&Branch> {
         self.delivered.get(&id).map(|delivered| &delivered.branch)
-    }
-
-    /// Whether `claim`, on `branch`, lost to another claim of it (P2P design, decision 24): one of another claimant
-    /// that holds an id it holds, stands before it, and was not released before it was made (its release, if here, is
-    /// not stamped before it). Pairwise: a claim that lost may still beat another. A claimant's own claims never beat
-    /// each other, so that a lock handed over to a new session before the old one's release keeps holding.
-    pub(crate) fn is_beaten(&self, claim: &LockEntry, branch: &Branch) -> bool {
-        self.claims_on(branch).any(|other| self.beats(other, claim))
-    }
-
-    /// Whether the claim `winner` beats `claim`, of the same branch.
-    pub(crate) fn beats(&self, winner: &LockEntry, claim: &LockEntry) -> bool {
-        winner.claimant() != claim.claimant()
-            && winner.stamp() < claim.stamp()
-            && winner
-                .holds()
-                .iter()
-                .any(|&held| claim.holds().iter().any(|&mine| mine.overlaps(held)))
-            && self
-                .release_of(winner.id)
-                .is_none_or(|release| release.lamport >= claim.lamport)
-    }
-
-    /// The claims that block a step of `author` on `device` on `branch` made at `now` (P2P design, decision 25): of
-    /// another claimant, not lost, not released, and not older than `longest`.
-    pub(crate) fn blocking<'a>(
-        &'a self,
-        branch: &'a Branch,
-        claimant: (AuthorId, DeviceId),
-        now: u64,
-        longest: u64,
-    ) -> impl Iterator<Item = &'a LockEntry> + 'a {
-        self.claims_on(branch).filter(move |claim| {
-            claim.claimant() != claimant
-                && self.release_of(claim.id).is_none()
-                && claim.time.saturating_add(longest) >= now
-                && !self.is_beaten(claim, branch)
-        })
     }
 
     /// Forgets the claims `pruned` and their releases (D3032); they stay counted as delivered.

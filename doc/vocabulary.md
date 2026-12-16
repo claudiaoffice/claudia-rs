@@ -127,6 +127,10 @@ _not_: holder (glossary), which is where an object is.
 **Lock stream**
 The claims and releases of a document, in the order they came after one another; not part of the history.
 
+**Attempt**
+A step about to be made, as its locks are checked where it is made: who makes it, when, on which branch, and what it
+touches. A claim refuses an attempt it holds a part of (P2P design, decision 25).
+
 **Lock session**
 The time from a claim to its release while a person types, and what belongs to it: keystrokes go into the locked
 text, not into steps; at the release its result becomes one step (D3028).
