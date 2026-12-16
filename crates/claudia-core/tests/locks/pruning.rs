@@ -129,3 +129,20 @@ fn a_claim_that_beats_one_kept_is_kept() {
     };
     assert_eq!(ana.prune_locks(&[without_locks]), Ok(vec![]));
 }
+
+#[test]
+fn claims_of_different_ids_are_pruned_together() {
+    let (mut ana, mut ben, _) = hello_world();
+    let holds = stretch(&ana, 0, 1);
+    let first = claim(&mut ana, HER, holds);
+    let holds = stretch(&ana, 8, 9);
+    let second = claim(&mut ana, HER, holds);
+    for claim in [first.id, second.id] {
+        release(&mut ana, HER, claim);
+    }
+    for entry in ana.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
+        receive_lock(&mut ben, &entry);
+    }
+    let members = [ana.acknowledged(), ben.acknowledged()];
+    assert_eq!(ana.prune_locks(&members), Ok(vec![first.id, second.id]));
+}

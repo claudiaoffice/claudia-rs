@@ -185,4 +185,22 @@ times would need milliseconds for keystrokes only. The defaults are a first gues
 
 ## Mutants
 
-See the section added after the run below.
+`cargo mutants` on the sixteen changed source files of `claudia-core` (`lock.rs`, `locks.rs`, `pending.rs`,
+`session.rs`, `branch.rs`, `branches.rs`, `footprint.rs`, `history.rs`, `primitive.rs`, `content.rs`, `replica.rs`,
+`replica/locking.rs`, `replica/sessions.rs`, `version_vector.rs`, `storage/sealed.rs`, `storage/memory.rs`): 542
+mutants, 395 caught, 128 unviable, 1 timeout (an endless rebuild, which counts as caught), 18 missed. Again after the
+review fixes, on the six files they changed (`pending.rs`, `locks.rs`, `session.rs`, `sequence.rs`,
+`replica/sessions.rs`, `replica/locking.rs`): 270 mutants, 217 caught, 44 unviable, 5 timeouts, 4 missed.
+
+- Killed by tests added after the runs: a merge's check reading only the second step (`BranchView::numbers`); a lock
+  entry replayed although the step it follows is not stored (`Locks::replay`); a refused step judged pending; a step
+  stamped after the release judged pending (the test typed after a character the claim did not hold); claims on a
+  branch other than main (`made_on`, both arms); an undo unit's pause boundary; removed characters apart joined into
+  one range; a session holding characters before its border (`dots_between`); two claims pruned at once; the display
+  of `RecoverError`.
+- Removed from the code: `claim_had_seen`'s `parent == number` (`has_seen` answers it), a check that a claim does not
+  beat itself (it never does: same holder), and `Session::heads` (the draft records the branch now).
+- Equivalent: the three in `History::has_seen`'s pruning, as in `e18-1-branches.md`; `Locks::beats`'s `<` to `<=`
+  (two entries with one stamp are of one device, and its entries never share a timestamp); `History::brought_in`'s
+  `< 2` to `> 2`, which only spares the walk for a step whose parents are on one branch (the first step of a branch
+  would get its whole past, which no claim on that branch can have seen).

@@ -321,3 +321,40 @@ fn a_refused_step_in_a_held_part_is_not_pending() {
     assert!(!ana.main().pending().contains_key(&refused.id));
     assert_eq!(ana.claims(&Branch::Main)[0].id, hers.id);
 }
+
+#[test]
+fn only_the_merge_is_pending_not_the_steps_it_brings_in() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let holds = stretch(&ana, 3, 7);
+    let hers = claim(&mut ana, HER, holds);
+    let started = ben
+        .make_on(
+            HIM,
+            0,
+            &Branch::From([typed.last()].into()),
+            typing(&ben, Some(4), "X"),
+            &AllowAll,
+        )
+        .expect("nothing holds the branch")
+        .clone();
+    let merge = ben
+        .merge(
+            HIM,
+            0,
+            &Branch::Main,
+            &[Branch::Id(started.id)],
+            Primitives::default(),
+            &AllowAll,
+        )
+        .expect("he does not know her claim")
+        .clone();
+    receive(&mut ana, &started);
+    receive(&mut ana, &merge);
+    let released = release(&mut ana, HER, hers.id);
+    let after = Pending::After {
+        claim: hers.id,
+        lamport: released.lamport + 1,
+    };
+    assert_eq!(ana.main().pending(), [(merge.id, after)].into());
+    assert_eq!(text(&ana), "helloX world");
+}

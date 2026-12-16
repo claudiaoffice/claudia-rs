@@ -165,10 +165,7 @@ impl<S: Store> Replica<S> {
         let acknowledged = members
             .iter()
             .all(|member| member.locks.contains(release.id) && self.history.version_vector().includes(&member.steps));
-        let beats_one = self
-            .locks
-            .claims_on(branch)
-            .any(|other| other.id != claim.id && self.locks.beats(claim, other));
+        let beats_one = self.locks.claims_on(branch).any(|other| self.locks.beats(claim, other));
         (acknowledged && !beats_one && !self.branches.made_pending(branch, claim, &self.history, &self.locks))
             .then_some(release.id)
     }

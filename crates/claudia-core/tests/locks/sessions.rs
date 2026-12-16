@@ -110,6 +110,15 @@ fn a_session_holds_its_stretch_and_releases_after_its_result() {
         Err(MakeError::Held { claim }),
         "the character before counts"
     );
+    let before = claudia_core::replication::Primitives(vec![Primitive::Insert {
+        sequence: body(),
+        after: Some(at(&ben, 1)),
+        text: "Y".to_owned(),
+    }]);
+    assert!(
+        ben.make(HIM, 0, before, &AllowAll).is_ok(),
+        "what comes before the stretch is free"
+    );
     session.type_text("!", 1);
     let step = end(&mut ana, &mut session).expect("the session changed something");
     let release = ana
