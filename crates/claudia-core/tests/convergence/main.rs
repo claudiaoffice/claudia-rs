@@ -24,10 +24,10 @@ impl Stores for InMemory {
 
 proptest! {
     /// Must not break: E18.1. The key risk of the kernel: replicas that diverge. Several replicas make edits of every
-    /// kind at once (texts with paragraph markers, row and column ids, register sets, moves in a list, parents), some
-    /// refused, and pass on what they have to each other in partial syncs, in any order and with duplicates; a
-    /// newcomer catches up from one peer. Every replica ends with the same content, heads, version vector and applied
-    /// steps, and so does each replica opened again from its store.
+    /// kind at once (texts with paragraph markers, row and column ids, register sets, moves in a list, parents), undo
+    /// and redo them, some refused, and pass on what they have to each other in partial syncs, in any order and with
+    /// duplicates; a newcomer catches up from one peer. Every replica ends with the same content, heads, version
+    /// vector, applied steps and undo stacks, and so does each replica opened again from its store.
     #[test]
     fn must_not_break_replicas_that_exchange_their_steps_in_any_order_end_identical(
         scenario in scenario(0..60, false),

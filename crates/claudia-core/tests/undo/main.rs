@@ -1,6 +1,7 @@
 //! Undo per user and device (D3031), case by case: core.md's behaviours of undo. Texts and stacks here; registers,
-//! rows and branches in `work.rs`.
+//! rows and branches in `work.rs`; three authors undoing and redoing everything in `property.rs`.
 
+mod property;
 mod work;
 
 use claudia_core::replication::{
