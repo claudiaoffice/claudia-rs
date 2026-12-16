@@ -4,7 +4,8 @@ Data that more than one language reads: the TypeScript of `web/` and `layout/` t
 built (transition plan, "The loop for one step", step 3). A change here is a change of behaviour on every side that
 reads it, so the tests on each side fail until all agree.
 
-Everything here was copied from `claudiaoffice/claudia` at commit 52af93e, where the Python side kept it.
+Everything here was copied from `claudiaoffice/claudia` at commit 52af93e, where the Python side kept it, or made by
+its writers at that commit (`tests/golden/record.py`, D3018).
 
 | File                                     | From (at 52af93e)                                                   | Read by                                    |
 | ---------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------ |
@@ -16,6 +17,8 @@ Everything here was copied from `claudiaoffice/claudia` at commit 52af93e, where
 | `computes/number_format_cases.json`      | `packages/claudia-computes/tests/number_format_cases.json`          | `web/tests/number-format.test.ts`          |
 | `computes/chart_move_cases.json`         | `packages/claudia-computes/tests/chart_move_cases.json`             | `web/tests/chart-moves.test.ts`            |
 | `menus/menu-collapse.json`               | `clients/contract/fixtures/menu-collapse.json`                      | `web/tests/assemble.test.ts`               |
+| `office/small.<fmt>` (6 formats)         | made by `office_file` of the server's `test_server_formats.py`      | `tests/conformance/suite/uploads.py`      |
+| `fonts/made/*.ttf` (9 fonts)             | made by `claudia_fonts.testing.make_font`                           | `tests/conformance/suite/fonts.py`        |
 | `help/<app>/searching-and-replacing.md`  | `packages/claudia-<app>/src/claudia_<app>/help/`                    | `web/tests/search-panel-wording.test.ts`   |
 
 The help texts are here only until help itself moves to the Rust crates (M8). The Selawik fonts are under the SIL Open

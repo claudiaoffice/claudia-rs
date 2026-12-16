@@ -128,8 +128,8 @@ def _kept(ws, family=SERIF):
 
 # -- import ------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("fmt", ["odt", "docx"])
-def test_the_fonts_a_file_carries_are_kept_in_the_document(server, doc, http, tmp_path, fmt):
-    serif = font(tmp_path)
+def test_the_fonts_a_file_carries_are_kept_in_the_document(server, doc, http, fmt):
+    serif = font()
     ws = _opened(server, http, _made(fmt, serif), f"Letter.{fmt}", doc)
     assert _row(ws, SERIF)["status"] == "kept"
     assert _kept(ws) == (len(serif), {hashlib.sha256(serif).hexdigest()})
@@ -137,10 +137,10 @@ def test_the_fonts_a_file_carries_are_kept_in_the_document(server, doc, http, tm
     ws.close()
 
 
-def test_fonts_in_document_names_the_file_it_was_imported_from_and_what_the_document_keeps(server, doc, http, tmp_path):
+def test_fonts_in_document_names_the_file_it_was_imported_from_and_what_the_document_keeps(server, doc, http):
     """What Fonts… says above and below the list (fonts-3-fonts-in-this-document.svg): "imported from Letter.odt", a
     kept font this server does not have, and the size of what the document keeps."""
-    serif = font(tmp_path)
+    serif = font()
     ws = _opened(server, http, _made("odt", serif), "Letter.odt", doc)
     answer = ws.ok("fonts_in_document")
     ws.close()
@@ -155,9 +155,9 @@ def test_fonts_in_document_names_the_file_it_was_imported_from_and_what_the_docu
     [("creates", "odp", SlideModel, slides_to_odp), ("computes", "ods", WorkbookModel, workbook_to_ods)],
 )
 def test_a_presentation_and_a_workbook_bring_their_fonts_too_and_give_them_back(
-    server, doc, http, tmp_path, app, fmt, model, write
+    server, doc, http, app, fmt, model, write
 ):
-    deck, serif = model.empty(), font(tmp_path)
+    deck, serif = model.empty(), font()
     deck.styles.set_css(deck.styles.ids()[0], {"font-family": SERIF})
     data = _odf_carrying(write(deck), SERIF, [serif])
     ws = _opened(server, http, data, f"Talk.{fmt}", doc, app=app, keep_original=False)
@@ -169,19 +169,19 @@ def test_a_presentation_and_a_workbook_bring_their_fonts_too_and_give_them_back(
 
 @pytest.mark.parametrize(("fs_type", "problem"), [(0x0004, "preview-and-print"), (0x0002, "forbids-embedding")])
 def test_a_font_whose_rules_do_not_let_a_document_people_edit_keep_it_is_missing_with_the_reason(
-    server, doc, http, tmp_path, fs_type, problem
+    server, doc, http, fs_type, problem
 ):
-    ws = _opened(server, http, _made("docx", font(tmp_path, fs_type=fs_type)), "Letter.docx", doc)
+    ws = _opened(server, http, _made("docx", font(fs_type=fs_type)), "Letter.docx", doc)
     serif = _row(ws, SERIF)
     assert (serif["status"], serif["problem"]) == ("missing", problem)
     assert _kept(ws) == (0, set())
     ws.close()
 
 
-def test_a_font_word_carried_only_the_used_letters_of_is_not_kept_and_says_why(server, doc, http, tmp_path):
+def test_a_font_word_carried_only_the_used_letters_of_is_not_kept_and_says_why(server, doc, http):
     """The owner's decision of 2026-11-30: a subset has no shapes for letters typed later, so keeping it would show
     the document as written while new words fall back to another font."""
-    data = _docx_carrying(text_to_docx(_text(body="Arial", title=SERIF)), SERIF, font(tmp_path), subsetted=True)
+    data = _docx_carrying(text_to_docx(_text(body="Arial", title=SERIF)), SERIF, font(), subsetted=True)
     ws = _opened(server, http, data, "Letter.docx", doc)
     serif = _row(ws, SERIF)
     assert (serif["status"], serif["problem"]) == ("missing", "subsetted")
@@ -189,8 +189,8 @@ def test_a_font_word_carried_only_the_used_letters_of_is_not_kept_and_says_why(s
     ws.close()
 
 
-def test_a_font_the_server_already_has_is_not_kept_from_the_file(server, doc, http, tmp_path):
-    ws = _opened(server, http, _made("odt", font(tmp_path, "Inter"), family="Inter"), "Letter.odt", doc)
+def test_a_font_the_server_already_has_is_not_kept_from_the_file(server, doc, http):
+    ws = _opened(server, http, _made("odt", font("Inter"), family="Inter"), "Letter.odt", doc)
     inter = _row(ws, "Inter")
     assert (inter["status"], inter["problem"]) == ("as-written", None)
     assert ws.ok("fonts_in_document")["keep_server"]["kept"] == 0
@@ -204,19 +204,19 @@ def test_a_file_with_a_damaged_font_still_opens_and_says_the_font_could_not_be_r
     assert (serif["status"], serif["problem"]) == ("missing", "unreadable")
 
 
-def test_an_oversized_font_is_kept_out_and_says_why(server, doc, http, tmp_path):
-    ws = _opened(server, http, _made("odt", font(tmp_path, padding=10 * 1024 * 1024)), "Letter.odt", doc)
+def test_an_oversized_font_is_kept_out_and_says_why(server, doc, http):
+    ws = _opened(server, http, _made("odt", font(padding=10 * 1024 * 1024)), "Letter.odt", doc)
     serif = _row(ws, SERIF)
     ws.close()
     assert (serif["status"], serif["problem"]) == ("missing", "too-large")
 
 
-def test_fonts_past_what_a_document_keeps_in_all_are_kept_out_and_say_why(server, doc, http, tmp_path):
+def test_fonts_past_what_a_document_keeps_in_all_are_kept_out_and_say_why(server, doc, http):
     """24 MB a document (D1044): three fonts of 7 MB fit, a fourth does not."""
     model = _text(body="Arial", **{f"heading-{n}": f"Big {n}" for n in range(1, 5)})
     data = text_to_odt(model)
     for n in range(1, 5):
-        data = _odf_carrying(data, f"Big {n}", [font(tmp_path, f"Big {n}", padding=7 * 1024 * 1024)])
+        data = _odf_carrying(data, f"Big {n}", [font(f"Big {n}", padding=7 * 1024 * 1024)])
     ws = _opened(server, http, data, "Letter.odt", doc)
     found = {n: _row(ws, f"Big {n}") for n in range(1, 5)}
     ws.close()
@@ -224,8 +224,8 @@ def test_fonts_past_what_a_document_keeps_in_all_are_kept_out_and_say_why(server
     assert [r["problem"] for r in found.values() if r["status"] == "missing"] == ["document-full"]
 
 
-def test_a_font_just_under_the_limit_of_a_file_is_kept(server, doc, http, tmp_path):
-    serif = font(tmp_path)
+def test_a_font_just_under_the_limit_of_a_file_is_kept(server, doc, http):
+    serif = font()
     data = _made("odt", serif + b"\0" * (MAX_KEPT_FONT_BYTES - len(serif)))
     ws = _opened(server, http, data, "Letter.odt", doc)
     assert _row(ws, SERIF)["status"] == "kept"
@@ -239,8 +239,8 @@ def _office_export(ws, fmt):
 
 @pytest.mark.parametrize("keep_original", [False, True])
 @pytest.mark.parametrize("fmt", ["odt", "docx"])
-def test_a_round_trip_keeps_the_fonts_and_the_original_names(server, doc, http, tmp_path, fmt, keep_original):
-    serif = font(tmp_path)
+def test_a_round_trip_keeps_the_fonts_and_the_original_names(server, doc, http, fmt, keep_original):
+    serif = font()
     ws = _opened(server, http, _made(fmt, serif), f"Letter.{fmt}", doc, keep_original=keep_original)
     data = _office_export(ws, fmt)
     ws.close()
@@ -252,10 +252,10 @@ def test_a_round_trip_keeps_the_fonts_and_the_original_names(server, doc, http, 
 
 
 @pytest.mark.parametrize("fmt", ["odt", "docx"])
-def test_an_export_embeds_a_kept_font_that_was_never_in_a_file_and_never_a_stand_in(server, doc, tmp_path, fmt):
+def test_an_export_embeds_a_kept_font_that_was_never_in_a_file_and_never_a_stand_in(server, doc, fmt):
     """A font a person keeps (slice k) goes into the export too: here kept beside a new document by hand. Calibri is
     shown in Carlito on this server: the file names Calibri, and neither carries nor names Carlito."""
-    serif = font(tmp_path)
+    serif = font()
     ws = Peer(server, doc=doc, user=ANN, password=ANN_PW, create=True)
     assert ws.request("change_style", {"style": "title", "set": {"font-family": SERIF}})["ok"]
     # The source put the file beside the document in the server's process; a window keeps it with Add font….
@@ -270,8 +270,8 @@ def test_an_export_embeds_a_kept_font_that_was_never_in_a_file_and_never_a_stand
     assert b"Calibri" in written and b"Carlito" not in written
 
 
-def test_a_font_no_style_asks_for_any_more_is_not_exported(server, doc, http, tmp_path):
-    ws = _opened(server, http, _made("odt", font(tmp_path)), "Letter.odt", doc, keep_original=False)
+def test_a_font_no_style_asks_for_any_more_is_not_exported(server, doc, http):
+    ws = _opened(server, http, _made("odt", font()), "Letter.odt", doc, keep_original=False)
     assert ws.request("change_style", {"style": "title", "set": {"font-family": "Inter"}})["ok"]
     data = _office_export(ws, "odt")
     ws.close()
@@ -279,8 +279,8 @@ def test_a_font_no_style_asks_for_any_more_is_not_exported(server, doc, http, tm
 
 
 # -- the unencrypted Claudia export (D1270) ----------------------------------------------------------------------------
-def test_a_claudia_export_carries_the_kept_fonts_and_importing_it_keeps_them_again(server, doc, http, tmp_path):
-    serif = font(tmp_path)
+def test_a_claudia_export_carries_the_kept_fonts_and_importing_it_keeps_them_again(server, doc, http):
+    serif = font()
     ws = _opened(server, http, _made("odt", serif), "Letter.odt", doc)
     data = base64.b64decode(ws.ok("export_claudia", {})["data"])
     ws.close()
@@ -290,8 +290,8 @@ def test_a_claudia_export_carries_the_kept_fonts_and_importing_it_keeps_them_aga
     again.close()
 
 
-def test_a_claudia_export_with_history_carries_the_fonts_of_its_checkpoints(server, doc, http, tmp_path):
-    serif = font(tmp_path)
+def test_a_claudia_export_with_history_carries_the_fonts_of_its_checkpoints(server, doc, http):
+    serif = font()
     ws = _opened(server, http, _made("odt", serif), "Letter.odt", doc)
     assert ws.request("save_checkpoint", {"label": "Draft 1"})["ok"]
     assert ws.request("change_style", {"style": "title", "set": {"font-family": "Inter"}})["ok"]

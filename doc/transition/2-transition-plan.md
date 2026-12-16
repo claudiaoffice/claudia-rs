@@ -55,7 +55,7 @@ A step is one module, or one group of methods from the checklist.
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The kernel (ids, steps, log, locks, branches) | New Rust tests: ported from the peer-text spike, property tests (`proptest`) that random edits on several replicas converge, and the Gherkin specs. The Python kernel tests serve as a list of behaviours to cover, not as a harness.     |
 | The protocol                                  | The 56 server test files that use only the WebSocket get a fixture that connects to a running server by URL. Adapted to protocol 4, they become the conformance suite of the Rust server.                                                 |
-| Import and export                             | Golden files: the Python exporters run once over the test-document corpus and their outputs are kept. The Rust exporters must produce equivalent files (normalised XML compared part by part); imports must produce equivalent documents. |
+| Import and export                             | Golden files (D3018): the Python exporters run once over the test-document corpus and their fresh exports are kept. The Rust exporters are compared with them part by part, as normalised XML (`claudia-golden`); in M10 that grows into what a person sees. Imports are checked by the corpus’s `spec.py` facts, ported. |
 
 ## Learning from the Python core
 
@@ -193,7 +193,7 @@ Each milestone takes its methods from the checklist, one module at a time, throu
 ### M10 · Import, export, printing
 
 - It starts with the rethink of kept office files (see “Learning from the Python core”). The proposal: import fully into claudia’s model, export fresh files, and put the effort into mapping more of each format.
-- One format at a time against its golden files: docx, xlsx, pptx, ODF, the claudia export, font compression. Golden files compare what a person sees (content, styles, layout properties), not bytes.
+- One format at a time against its golden files: docx, xlsx, pptx, ODF, the claudia export, font compression. Golden files compare what a person sees (content, styles, layout properties), not bytes: the part-by-part comparison of M0 (D3018), with each difference a person does not see accepted for its case by a decision.
 - The base is `zip` and `quick-xml`, with shared package layers for OOXML and ODF.
 
 ### M11 · Administration of a shared server

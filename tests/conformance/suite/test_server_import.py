@@ -17,7 +17,7 @@ from windows import made
 
 EXTRA = "customXml/claudia-test.xml"  # a part Claudia does not know: it must survive the round trip
 # The source's library of office files, in the source checked out beside the suite (tests/conformance/README.md).
-LIBRARY = Path(__file__).resolve().parents[3] / "source" / "test-documents"
+GOLDEN = Path(__file__).resolve().parents[2] / "golden"  # the source's test documents, one case to a folder (D3018)
 TOO_LARGE = 64 * 1024 * 1024 + 1  # one byte past what a standard server takes in an upload
 
 
@@ -336,7 +336,7 @@ def test_a_workbook_with_charts_comes_back_patched_with_a_chart_moved_and_descri
     from claudia_computes import CellAnchor
     from claudia_computes_io import ods_to_workbook, xlsx_to_workbook
 
-    original = (LIBRARY / fmt / "charts" / f"source.{fmt}").read_bytes()
+    original = (GOLDEN / fmt / "charts" / f"source.{fmt}").read_bytes()
     token = uploaded(http, original, name=f"Sales.{fmt}")
     peer = imported(server, doc, token)
     peer.ok("move_object", {"id": "o1", "row": 14, "col": 2})
