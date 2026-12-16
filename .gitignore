@@ -33,3 +33,7 @@ __pycache__/
 
 # The Python source at 52af93e, checked out beside the target for the PyO3 loop and the conformance suite
 /source
+
+# Python tool caches (Ruff, mypy)
+.ruff_cache/
+.mypy_cache/
