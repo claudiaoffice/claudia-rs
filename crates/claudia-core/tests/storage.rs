@@ -5,8 +5,8 @@
 use std::cell::Cell;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, Key, MakeError, OpenError, Primitive, Primitives, ReceiveError, Replica,
-    Rights, Sequence, Step, UndoError,
+    AllowAll, AuthorId, Branch, DeviceId, Dot, Key, MakeError, OpenError, Primitive, Primitives, ReceiveError,
+    RecoverError, Replica, Rights, Sequence, Step, UndoError,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, UnsealError};
 
@@ -316,4 +316,43 @@ fn an_undo_whose_store_fails_did_not_happen() {
     ana.store().work();
     ana.undo(AUTHOR, 0, &Branch::Main, &AllowAll).unwrap();
     assert_eq!(words(&ana), "");
+}
+
+#[test]
+fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    // The draft naming the result and the result are kept; the release is not.
+    ana.store().fail_after(2);
+    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    assert_eq!(words(&ana), "hell!o");
+    assert_eq!(ana.claims(&Branch::Main).len(), 1);
+    ana.store().work();
+    let mut opened = Replica::open(ANA, ana.store().inner.clone(), &AllowAll).unwrap();
+    let recovered = opened.recover_session(3, &AllowAll).unwrap();
+    assert_eq!(
+        recovered.map(|step| step.id),
+        Some(dot(ANA, 6)),
+        "the result made before"
+    );
+    assert_eq!(words(&opened), "hell!o", "made once");
+    assert_eq!(opened.claims(&Branch::Main).len(), 0);
+    assert!(ana.end_session(&mut session, 4, &AllowAll).unwrap().is_some());
+    assert_eq!(words(&ana), "hell!o");
+}
+
+#[test]
+fn a_draft_that_cannot_be_unsealed_is_named_and_kept() {
+    let mut store = MemoryStore::default();
+    let Ok(()) = store.save_draft(&[9, 9]);
+    let mut ana = Replica::open(ANA, store, &AllowAll).unwrap();
+    let error = ana.recover_session(0, &AllowAll).unwrap_err();
+    assert_eq!(error, RecoverError::Unseal(UnsealError::NewerFormat { found: 9 }));
+    assert_eq!(
+        error.to_string(),
+        "the draft could not be unsealed: the step is in format 9, newer than format 1 that this version reads"
+    );
+    assert_eq!(ana.store().draft(), Ok(Some(vec![9, 9])));
 }

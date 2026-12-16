@@ -3,7 +3,7 @@
 
 use super::{MakeError, Replica};
 use crate::replication::session::Start;
-use crate::replication::{AuthorId, Branch, Dot, Key, Primitives, Rights, Session, Step};
+use crate::replication::{AuthorId, Branch, Key, Primitives, Rights, Session, Step};
 use crate::storage::{Store, seal, unseal};
 
 impl<S: Store> Replica<S> {
@@ -30,7 +30,6 @@ impl<S: Store> Replica<S> {
     ) -> Result<Session, MakeError<S::Error>> {
         let empty = crate::replication::Sequence::default();
         let view = self.branches.view(branch, &self.history, &self.locks);
-        let heads: Vec<Dot> = view.heads().iter().copied().collect();
         let sequence = view.content().text(&text).unwrap_or(&empty).clone();
         let claim = match branch {
             Branch::From(_) => None,
@@ -43,7 +42,7 @@ impl<S: Store> Replica<S> {
             author,
             time,
             claim,
-            heads,
+            branch: branch.clone(),
             key: text,
             text: &sequence,
             stretch,
@@ -66,23 +65,27 @@ impl<S: Store> Replica<S> {
     /// Ends `session` (D3028): makes its result, if it changed anything, as one step on its branch, after the branch's
     /// heads, then releases its claim, so that the release follows the result; then forgets the draft. The result is
     /// made even if the claim lost or expired meanwhile: it is pending wherever that matters, never lost (P2P design,
-    /// decision 25). Returns the step made, if any, to be sent with the release.
+    /// decision 25). The draft names the result's id before it is made, so that ending again after a failure or a
+    /// crash makes it once. Returns the step made, if any, to be sent with the release.
     ///
     /// # Errors
     ///
     /// When the store fails: what was stored before stays, and the draft with it.
     pub fn end_session(
         &mut self,
-        session: &Session,
+        session: &mut Session,
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<Option<Step<Primitives>>, S::Error> {
-        let branch = self.branch_of_session(session);
         let result = session.result();
         let step = if result.0.is_empty() {
             None
+        } else if let Some(made) = session.result_id().and_then(|id| self.history.number_of(id)) {
+            Some(self.history.steps()[made].clone())
         } else {
-            let step = self.make_after(session.author(), time, &branch, &[], result, None, rights)?;
+            session.making(self.history.next_id());
+            self.save_session(session)?;
+            let step = self.make_after(session.author(), time, session.branch(), &[], result, None, rights)?;
             Some(step.clone())
         };
         if let Some(claim) = session.claim() {
@@ -109,16 +112,9 @@ impl<S: Store> Replica<S> {
         let Some(bytes) = self.store.draft().map_err(RecoverError::Store)? else {
             return Ok(None);
         };
-        let session: Session = unseal(&bytes).map_err(RecoverError::Unseal)?;
-        self.end_session(&session, time, rights).map_err(RecoverError::Store)
-    }
-
-    /// The branch `session` is on: its claim's, or, without a claim, the branch not started yet from its heads.
-    fn branch_of_session(&self, session: &Session) -> Branch {
-        session
-            .claim()
-            .and_then(|claim| self.locks.branch(claim).cloned())
-            .unwrap_or_else(|| Branch::From(session.heads().iter().copied().collect()))
+        let mut session: Session = unseal(&bytes).map_err(RecoverError::Unseal)?;
+        self.end_session(&mut session, time, rights)
+            .map_err(RecoverError::Store)
     }
 }
 

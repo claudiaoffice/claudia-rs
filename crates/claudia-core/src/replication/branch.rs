@@ -2,11 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
+
 use super::locks::Locks;
 use super::{AuthorId, Content, DeviceId, Dot, Footprint, History, Payload, Pending, Primitives, Step};
 
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Branch {
     /// Main: the steps made on no other branch.
     Main,

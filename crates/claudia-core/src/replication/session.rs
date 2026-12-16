@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AuthorId, Dot, DotRange, Key, Primitive, Primitives, Sequence};
+use super::{AuthorId, Branch, Dot, DotRange, Key, Primitive, Primitives, Sequence};
 
 /// One place in a session's working copy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,8 +49,10 @@ pub struct Session {
     author: AuthorId,
     /// Its claim; none on a branch not started yet, where nobody else can be (agreed on Taiga #1014).
     claim: Option<Dot>,
-    /// The heads of its branch when it began: a session recovered after a crash goes back onto its branch.
-    heads: Vec<Dot>,
+    /// Its branch: a session recovered after a crash goes back onto it.
+    branch: Branch,
+    /// The id its result takes, once it is being made: a session recovered after a crash in between is not made twice.
+    result: Option<Dot>,
     text: Key,
     /// The character before the stretch, which the first new characters go after; `None` at the start of the text.
     left: Option<Dot>,
@@ -69,7 +71,7 @@ pub(crate) struct Start<'a> {
     pub(crate) author: AuthorId,
     pub(crate) time: u64,
     pub(crate) claim: Option<Dot>,
-    pub(crate) heads: Vec<Dot>,
+    pub(crate) branch: Branch,
     pub(crate) key: Key,
     pub(crate) text: &'a Sequence<char>,
     pub(crate) stretch: std::ops::Range<usize>,
@@ -101,7 +103,8 @@ impl Session {
         Self {
             author: start.author,
             claim: start.claim,
-            heads: start.heads.clone(),
+            branch: start.branch.clone(),
+            result: None,
             text: start.key.clone(),
             left,
             copy: Copy { slots, cursor },
@@ -113,16 +116,20 @@ impl Session {
         }
     }
 
-    /// The ids a session on the visible characters `stretch` of `text` holds: those characters, and the one before
-    /// them, which typing at the start of the stretch goes after.
+    /// The ids a session on the visible characters `stretch` of `text` holds: the character before them, which typing
+    /// at the start of the stretch goes after, and every character from there to the last of them, deleted ones
+    /// included, which a colleague who had not seen the delete may still type after.
     pub(crate) fn holds(text: &Sequence<char>, stretch: std::ops::Range<usize>) -> Vec<DotRange> {
-        let before = stretch.start.checked_sub(1);
-        before
-            .into_iter()
-            .chain(stretch)
-            .filter_map(|position| text.id_at(position))
-            .map(DotRange::of)
-            .collect()
+        let first = stretch.start.checked_sub(1).unwrap_or(stretch.start);
+        let last = stretch.end.checked_sub(1).filter(|&last| last >= first);
+        let (Some(first), Some(last)) = (text.id_at(first), last.and_then(|last| text.id_at(last))) else {
+            return Vec::new();
+        };
+        let mut ranges = Vec::new();
+        for dot in text.dots_between(first, last) {
+            extend(&mut ranges, dot);
+        }
+        ranges
     }
 
     /// Who types in it.
@@ -137,10 +144,20 @@ impl Session {
         self.claim
     }
 
-    /// The heads of its branch when it began.
+    /// The branch it is on.
     #[must_use]
-    pub fn heads(&self) -> &[Dot] {
-        &self.heads
+    pub fn branch(&self) -> &Branch {
+        &self.branch
+    }
+
+    /// The id its result takes, once it is being made.
+    pub(crate) fn result_id(&self) -> Option<Dot> {
+        self.result
+    }
+
+    /// Records that its result takes the id `id`.
+    pub(crate) fn making(&mut self, id: Dot) {
+        self.result = Some(id);
     }
 
     /// The text it holds a stretch of.

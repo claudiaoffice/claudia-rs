@@ -18,7 +18,7 @@ fn session(ana: &mut Replica) -> Session {
         .expect("nothing else holds it")
 }
 
-fn end(ana: &mut Replica, session: &Session) -> Option<Step<claudia_core::replication::Primitives>> {
+fn end(ana: &mut Replica, session: &mut Session) -> Option<Step<claudia_core::replication::Primitives>> {
     let Ok(step) = ana.end_session(session, 10, &AllowAll);
     step
 }
@@ -34,7 +34,7 @@ fn typing_and_deleting_in_a_session_leaves_only_the_result() {
     session.type_text("he", 1);
     assert_eq!(session.preview(), "lo,the w", "what the others see");
     assert_eq!(text(&ana), "hello world", "nothing is in the history yet");
-    let step = end(&mut ana, &session).expect("the session changed something");
+    let step = end(&mut ana, &mut session).expect("the session changed something");
     assert_eq!(
         step.payload.0,
         [Primitive::Insert {
@@ -66,7 +66,7 @@ fn removing_old_characters_leaves_one_delete_and_the_edge_stays() {
     assert!(session.delete_forward(1));
     assert!(!session.delete_forward(1));
     session.type_text("ab", 2);
-    let step = end(&mut ana, &session).expect("the session changed something");
+    let step = end(&mut ana, &mut session).expect("the session changed something");
     let first = typed.id.counter;
     assert_eq!(
         step.payload.0,
@@ -111,7 +111,7 @@ fn a_session_holds_its_stretch_and_releases_after_its_result() {
         "the character before counts"
     );
     session.type_text("!", 1);
-    let step = end(&mut ana, &session).expect("the session changed something");
+    let step = end(&mut ana, &mut session).expect("the session changed something");
     let release = ana
         .lock_entries()
         .into_iter()
@@ -152,12 +152,12 @@ fn ctrl_z_with_nothing_left_in_the_session_ends_it_and_the_session_is_one_undo_u
     let mut first = session(&mut ana);
     first.type_text("ab", 1);
     first.type_text(" cd", 1);
-    end(&mut ana, &first);
+    end(&mut ana, &mut first);
     assert_eq!(text(&ana), "helloab cd world");
     let mut second = session(&mut ana);
     // Ctrl-Z: nothing to undo in the session, so it ends, leaving nothing, and the history's undo goes on.
     assert!(!second.undo());
-    assert_eq!(end(&mut ana, &second), None);
+    assert_eq!(end(&mut ana, &mut second), None);
     second.move_to(0);
     assert!(ana.undo(HER, 11, &Branch::Main, &AllowAll).is_ok());
     assert_eq!(text(&ana), "hello world", "the whole first session is one unit");
@@ -204,7 +204,7 @@ fn a_session_on_a_branch_not_started_yet_claims_nothing_and_its_result_starts_th
     assert_eq!(session.claim(), None);
     assert_eq!(ana.lock_entries().len(), 0);
     session.type_text("!", 1);
-    let step = end(&mut ana, &session).expect("the session changed something");
+    let step = end(&mut ana, &mut session).expect("the session changed something");
     assert_eq!(step.branch, Some(step.id));
     assert_eq!(text(&ana), "hello world", "main is untouched");
 }
@@ -219,11 +219,37 @@ fn a_session_whose_claim_lost_still_leaves_its_result_pending() {
         .expect("he knows no claim");
     receive_lock(&mut ben, &hers);
     his.type_text("X", 1);
-    let Ok(step) = ben.end_session(&his, 2, &AllowAll);
+    let Ok(step) = ben.end_session(&mut his, 2, &AllowAll);
     let step = step.expect("his typing is never lost");
     assert_eq!(
         ben.main().pending(),
         [(step.id, Pending::Hidden { claim: hers.id })].into()
     );
     assert_eq!(text(&ben), "hello world");
+}
+
+#[test]
+fn a_session_holds_the_deleted_characters_inside_its_stretch() {
+    let (mut ana, mut ben, _) = hello_world();
+    let o = at(&ana, 4);
+    let deleting = claudia_core::replication::Primitives(vec![Primitive::Delete {
+        sequence: body(),
+        ranges: vec![DotRange::of(o)],
+    }]);
+    ana.make(HER, 0, deleting, &AllowAll).expect("nothing holds it");
+    assert_eq!(text(&ana), "hell world");
+    let session = ana
+        .begin_session(HER, 0, &Branch::Main, body(), 3..6, 0)
+        .expect("nothing holds it");
+    // Ben has not seen the delete, and types after the "o" he still sees.
+    let typed = claudia_core::replication::Primitives(vec![Primitive::Insert {
+        sequence: body(),
+        after: Some(o),
+        text: "X".to_owned(),
+    }]);
+    let his = ben.make(HIM, 0, typed, &AllowAll).expect("he knows no claim").clone();
+    receive(&mut ana, &his);
+    let claim = session.claim().expect("a session on main claims");
+    assert_eq!(ana.main().pending(), [(his.id, Pending::Hidden { claim })].into());
+    assert_eq!(text(&ana), "hell world");
 }

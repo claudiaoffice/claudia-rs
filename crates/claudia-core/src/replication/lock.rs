@@ -86,13 +86,13 @@ pub struct LockTimes {
 }
 
 impl Default for LockTimes {
-    /// Five seconds idle, two minutes at most, and undo units a second apart: a first guess, to be set by experiment
-    /// (D3028).
+    /// Five seconds idle, two minutes at most, and undo units two seconds apart (times are whole seconds, so a pause
+    /// of one would cut a word at every tick of the clock): a first guess, to be set by experiment (D3028).
     fn default() -> Self {
         Self {
             idle: 5,
             longest: 120,
-            pause: 1,
+            pause: 2,
         }
     }
 }

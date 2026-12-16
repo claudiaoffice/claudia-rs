@@ -120,10 +120,7 @@ impl<P: Payload> History<P> {
         undoes: Option<Dot>,
         branch: impl FnOnce(Dot) -> Option<Dot>,
     ) -> Step<P> {
-        let id = Dot {
-            device: self.device,
-            counter: self.version_vector.last(self.device) + 1,
-        };
+        let id = self.next_id();
         Step {
             id,
             author,
@@ -134,6 +131,14 @@ impl<P: Payload> History<P> {
             // A peer's timestamp is taken unchecked (D3043): at the greatest value, the new step ties with it.
             lamport: self.lamport.saturating_add(1),
             payload,
+        }
+    }
+
+    /// The id of the next step this device makes.
+    pub(crate) fn next_id(&self) -> Dot {
+        Dot {
+            device: self.device,
+            counter: self.version_vector.last(self.device) + 1,
         }
     }
 
