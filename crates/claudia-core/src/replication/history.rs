@@ -139,6 +139,12 @@ impl<P: Payload> History<P> {
         self.delivered.iter().filter(|step| !self.refused.contains(&step.id))
     }
 
+    /// Whether the step `id` was delivered and refused by the rights check (D3042).
+    #[must_use]
+    pub fn is_refused(&self, id: Dot) -> bool {
+        self.refused.contains(&id)
+    }
+
     /// How far this replica has the steps of each device.
     #[must_use]
     pub fn version_vector(&self) -> &VersionVector {
