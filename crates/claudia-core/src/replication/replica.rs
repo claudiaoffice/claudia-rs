@@ -7,14 +7,13 @@ mod sessions;
 pub use errors::{MakeError, OpenError, ReceiveError, UndoError};
 pub use sessions::RecoverError;
 
-use super::branches::Branches;
 use super::locks::{LockFloor, Locks};
-use super::undo::inverse;
+use super::replicated::{Replicated, StoreFirst};
 use super::{
-    AuthorId, Branch, BranchView, Content, DeviceId, Dot, Footprint, History, LockTimes, Primitives, ReplayError,
+    AuthorId, Branch, BranchView, Content, DeviceId, Dot, Footprint, History, LockEntry, Primitives, ReplayError,
     Rights, Stacks, Step, VersionVector,
 };
-use crate::storage::{BlobAddress, MemoryStore, SealedStep, Store, unseal};
+use crate::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, unseal};
 
 /// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
 /// the content their applied steps make, and the store it keeps its steps in. Every step is stored before it is
@@ -28,10 +27,7 @@ use crate::storage::{BlobAddress, MemoryStore, SealedStep, Store, unseal};
 /// takes the counter the failed one would have had.
 #[derive(Debug, Clone)]
 pub struct Replica<S = MemoryStore> {
-    history: History<Primitives>,
-    branches: Branches,
-    locks: Locks,
-    lock_times: LockTimes,
+    replicated: Replicated,
     store: S,
 }
 
@@ -40,10 +36,7 @@ impl Replica {
     #[must_use]
     pub fn new(device: DeviceId) -> Self {
         Self {
-            history: History::new(device),
-            branches: Branches::default(),
-            locks: Locks::default(),
-            lock_times: LockTimes::default(),
+            replicated: Replicated::new(device),
             store: MemoryStore::default(),
         }
     }
@@ -69,16 +62,10 @@ impl<S: Store> Replica<S> {
                 .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
             steps.push(step);
         }
-        let mut history = History::replay(device, steps, rights).map_err(OpenError::Replay)?;
+        let history = History::replay(device, steps, rights).map_err(OpenError::Replay)?;
         let locks = Self::open_locks(&store, &history)?;
-        history.witness(locks.lamport());
-        let mut branches = Branches::default();
-        branches.take_in(&history, &locks, 0);
         Ok(Self {
-            history,
-            branches,
-            locks,
-            lock_times: LockTimes::default(),
+            replicated: Replicated::open(history, locks),
             store,
         })
     }
@@ -121,7 +108,8 @@ impl<S: Store> Replica<S> {
     ///
     /// `time`, the author's clock, is also when the step is checked against the locks this replica knows: a step that
     /// touches a part someone else holds on the branch is refused (P2P design, decision 25), a whole batch for one held
-    /// part; the claimant may edit, and a claim older than the longest session time ([`LockTimes`]) holds no more here.
+    /// part; the claimant may edit, and a claim older than the longest session time
+    /// ([`LockTimes`](super::LockTimes)) holds no more here.
     ///
     /// # Errors
     ///
@@ -134,7 +122,7 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
-        self.check_free(author, time, branch, &[], &Footprint::of(&primitives))
+        self.refused(author, time, branch, &[], &Footprint::of(&primitives))
             .map_err(|claim| MakeError::Held { claim })?;
         self.make_after(author, time, branch, &[], primitives, None, rights)
             .map_err(MakeError::Store)
@@ -163,7 +151,7 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
-        self.check_free(author, time, branch, merged, &Footprint::of(&primitives))
+        self.refused(author, time, branch, merged, &Footprint::of(&primitives))
             .map_err(|claim| MakeError::Held { claim })?;
         self.make_after(author, time, branch, merged, primitives, None, rights)
             .map_err(MakeError::Store)
@@ -172,9 +160,7 @@ impl<S: Store> Replica<S> {
     /// The undo and redo stacks of `author` on `device` on `branch` (D3031), derived from the steps the branch holds.
     /// The branch is made from the history the first time it is read, as [`Replica::branch`] does.
     pub fn stacks(&mut self, branch: &Branch, author: AuthorId, device: DeviceId) -> Stacks {
-        let view = self.branches.view(branch, &self.history, &self.locks);
-        let steps = view.made_by(author, device).map(|number| &self.history.steps()[number]);
-        Stacks::of(steps, &self.history)
+        self.replicated.stacks(branch, author, device)
     }
 
     /// Undoes the last step of `author` on this device on `branch` that is not undone (D3031): makes a new step on the
@@ -192,7 +178,11 @@ impl<S: Store> Replica<S> {
         branch: &Branch,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
-        let next = self.stacks(branch, author, self.history.device()).undo.last().copied();
+        let next = self
+            .stacks(branch, author, self.replicated.history().device())
+            .undo
+            .last()
+            .copied();
         self.reverse(author, time, branch, next, rights)
     }
 
@@ -209,7 +199,11 @@ impl<S: Store> Replica<S> {
         branch: &Branch,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
-        let next = self.stacks(branch, author, self.history.device()).redo.last().copied();
+        let next = self
+            .stacks(branch, author, self.replicated.history().device())
+            .redo
+            .last()
+            .copied();
         self.reverse(author, time, branch, next, rights)
     }
 
@@ -222,22 +216,9 @@ impl<S: Store> Replica<S> {
         reversed: Option<Dot>,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
-        let history = &self.history;
-        let (reversed, number) = reversed
-            .and_then(|id| Some((id, history.number_of(id)?)))
-            .ok_or(UndoError::Nothing)?;
-        let view = self.branches.view(branch, history, &self.locks);
-        // The sets a set replaced stood when it was made: they are applied steps of the branch (D3048).
-        let step = |id| Some(&history.steps()[history.number_of(id)?]);
-        let primitives = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);
+        let (reversed, primitives) = self.replicated.reversal(branch, reversed)?;
         let footprint = Footprint::of(&primitives);
-        let meeting = self
-            .branches
-            .meeting(branch, number, &footprint, &self.history, &self.locks);
-        if !meeting.is_empty() {
-            return Err(UndoError::Refused { by: meeting });
-        }
-        self.check_free(author, time, branch, &[], &footprint)
+        self.refused(author, time, branch, &[], &footprint)
             .map_err(|claim| UndoError::Held { claim })?;
         self.make_after(author, time, branch, &[], primitives, Some(reversed), rights)
             .map_err(UndoError::Store)
@@ -261,17 +242,11 @@ impl<S: Store> Replica<S> {
         undoes: Option<Dot>,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, S::Error> {
-        let parents = self.branches.parents_of(branch, merged, &self.history, &self.locks);
         let step = self
-            .history
-            .next_step(author, time, primitives, parents.into_iter().collect(), undoes, |id| {
-                branch.of_step_made(id)
-            });
+            .replicated
+            .next_step(author, time, branch, merged, primitives, undoes);
         self.store.append(SealedStep::seal(&step))?;
-        let delivered = self.history.steps().len();
-        self.history.deliver_checked(step, rights);
-        self.branches.take_in(&self.history, &self.locks, delivered);
-        Ok(&self.history.steps()[delivered])
+        Ok(self.replicated.deliver_made(step, rights))
     }
 
     /// Takes in a step from another replica as [`History::receive`] does, stores every step it delivers before
@@ -287,19 +262,9 @@ impl<S: Store> Replica<S> {
         step: Step<Primitives>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Vec<Dot>, ReceiveError<S::Error>> {
-        let delivered = self.history.steps().len();
-        let store = &mut self.store;
-        let result = self
-            .history
-            .receive_persisted(step, rights, |step| store.append(SealedStep::seal(step)));
-        self.branches.take_in(&self.history, &self.locks, delivered);
-        let steps = result.map_err(|(delivered, error)| ReceiveError { delivered, error })?;
-        // Lock entries waiting for these steps, as their parents, are delivered now.
-        self.deliver_locks(None).map_err(|error| ReceiveError {
-            delivered: steps.clone(),
-            error: error.error,
-        })?;
-        Ok(steps)
+        self.replicated
+            .receive(step, rights, &mut self.store)
+            .map_err(|(delivered, error)| ReceiveError { delivered, error })
     }
 
     /// Keeps `bytes`, such as a picture, as a blob at `address`, the hash of its sealed bytes.
@@ -314,7 +279,7 @@ impl<S: Store> Replica<S> {
     /// The history of the replica.
     #[must_use]
     pub fn history(&self) -> &History<Primitives> {
-        &self.history
+        self.replicated.history()
     }
 
     /// The content of main: texts, id lists and registers.
@@ -326,13 +291,13 @@ impl<S: Store> Replica<S> {
     /// Main: its content, heads and crossed removals.
     #[must_use]
     pub fn main(&self) -> &BranchView {
-        self.branches.main()
+        self.replicated.main()
     }
 
     /// The branch `branch`: its content, heads and crossed removals. The first time a branch other than main is
     /// asked for, it is made from the history (linear in it); from then on it is kept up to date as steps come.
     pub fn branch(&mut self, branch: &Branch) -> &BranchView {
-        self.branches.view(branch, &self.history, &self.locks)
+        self.replicated.branch(branch)
     }
 
     /// Whether `others` went on: whether it holds a step that `branch` has not seen (D3027). When a device meets the
@@ -341,12 +306,25 @@ impl<S: Store> Replica<S> {
     /// branch and main, it tells whether the branch has anything main has not. Each branch is made from the history
     /// the first time it is asked for, as [`Replica::branch`] does.
     pub fn went_on(&mut self, branch: &Branch, others: &Branch) -> bool {
-        self.branches.went_on(branch, others, &self.history, &self.locks)
+        self.replicated.went_on(branch, others)
     }
 
     /// The store the replica keeps its steps in, to read what another replica is missing, or a blob.
     #[must_use]
     pub fn store(&self) -> &S {
         &self.store
+    }
+}
+
+/// The replica's store, as [`Replicated`] stores what it delivers: sealed, before it is delivered (D3050).
+impl<S: Store> StoreFirst for S {
+    type Error = S::Error;
+
+    fn step(&mut self, step: &Step<Primitives>) -> Result<(), S::Error> {
+        self.append(SealedStep::seal(step))
+    }
+
+    fn lock(&mut self, entry: &LockEntry) -> Result<(), S::Error> {
+        self.append_lock(SealedLock::seal(entry))
     }
 }

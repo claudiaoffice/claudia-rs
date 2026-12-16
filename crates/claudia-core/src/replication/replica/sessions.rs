@@ -30,7 +30,7 @@ impl<S: Store> Replica<S> {
         cursor: usize,
     ) -> Result<Session, MakeError<S::Error>> {
         let empty = crate::replication::Sequence::default();
-        let view = self.branches.view(branch, &self.history, &self.locks);
+        let view = self.replicated.branch(branch);
         let sequence = view.content().text(&text).unwrap_or(&empty).clone();
         // What is past the end of the text is not there to hold.
         let length = sequence.text().chars().count();
@@ -51,7 +51,7 @@ impl<S: Store> Replica<S> {
             text: &sequence,
             stretch,
             cursor,
-            pause: self.lock_times.pause,
+            pause: self.replicated.lock_times().pause,
         });
         self.save_session(&session).map_err(MakeError::Store)?;
         Ok(session)
@@ -88,7 +88,7 @@ impl<S: Store> Replica<S> {
         } else if let Some(made) = self.made_before(session, &result) {
             Some(made.clone())
         } else {
-            session.making(Some(self.history.next_id()));
+            session.making(Some(self.replicated.history().next_id()));
             self.save_session(session)?;
             match self.make_after(session.author(), time, session.branch(), &[], result, None, rights) {
                 Ok(step) => Some(step.clone()),
@@ -112,7 +112,8 @@ impl<S: Store> Replica<S> {
     /// The result of `session` made before an ending that failed or a crash: the step with the id its saved session
     /// names, if it is that result, and not another step that took the id after making the result failed.
     fn made_before(&self, session: &Session, result: &Primitives) -> Option<&Step<Primitives>> {
-        let made = &self.history.steps()[self.history.number_of(session.result_id()?)?];
+        let history = self.replicated.history();
+        let made = &history.steps()[history.number_of(session.result_id()?)?];
         (made.author == session.author() && made.payload == *result).then_some(made)
     }
 
@@ -137,7 +138,10 @@ impl<S: Store> Replica<S> {
             }
             None => None,
         };
-        let left = self.locks.unreleased_of(self.history.device());
+        let left = self
+            .replicated
+            .locks()
+            .unreleased_of(self.replicated.history().device());
         for (author, claim) in left {
             if let Err(MakeError::Store(error)) = self.release(author, time, claim) {
                 return Err(RecoverError::Store(error));

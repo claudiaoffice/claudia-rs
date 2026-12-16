@@ -57,3 +57,33 @@ that callers had to keep in step by hand into one module, behind an interface it
   release; hidden outranks made after a release; pruning with the release after its claim, not while a member lacks
   the release, not a claim that beats one kept, not one that made a step pending.
 - **Mutants.** 80 on the diff: 66 caught, 14 unviable.
+
+## #1070 · History, lock stream and branch views kept in step
+
+| Item | What it is |
+| --- | --- |
+| `Replicated` (`replicated.rs`) | Owns the history with its causal buffer, the lock stream, the branch views with the footprint index (`replicated/branches.rs`), and the lock times |
+| `StoreFirst` | The store as `Replicated` uses it: one method for a step, one for a lock entry, each called before it is delivered |
+| `next_step` / `deliver_made`, `next_lock_entry` / `deliver_made_lock` | Making here: the step or entry, then, once the replica stored it, delivering it |
+| `receive`, `receive_lock`, `prunable` / `prune` | Taking in from others and pruning, each keeping the views in step |
+| `refusing`, `stacks`, `reversal`, `is_started` | The questions `Replica` asks before it makes a step, an undo or a claim |
+
+- **Before.** `Replica` held the history, the lock stream and `Branches` side by side, and followed the rule that keeps
+  them in step by hand: eight calls in six places (`take_in` with the count from before, `take_locks`, `witness`, and
+  delivering the lock entries that waited for the steps just received). Forgetting one left a view stale without an
+  error. Every `Branches` method was handed the history and the lock stream.
+- **What `Replica` keeps.** The store (D3050 unchanged: `Replicated` is handed the store, never owns it), the rights,
+  the checks where a step is made, and the lock sessions. Its public interface is unchanged.
+- **One store seam with two methods.** A received step can free waiting lock entries, so receiving stores both;
+  `impl<S: Store> StoreFirst for S` is the replica's adapter, and a recording fake is the tests'. Two behaviours of
+  before stay: when a step cannot be stored, no lock entry is delivered in that call; when a lock entry cannot be
+  stored, the error names the steps delivered.
+- **Undo inside.** `stacks` and `reversal` read a view and the history at once, which only compiled while they were
+  separate fields of `Replica`; they moved in. `inverse` and `Stacks::of` stay in `undo.rs` unchanged.
+- **Views stay lazy.** A branch other than main is built from the history when first read, so `branch`, `went_on` and
+  `stacks` take `&mut self`, as before.
+- **Tests** (`replicated/tests.rs`). A proptest: Ana and Ben type on main and on a branch, merge, claim and release,
+  and exchange; every step and lock entry then arrives at a new `Replicated` in a mixed order, once with the views read
+  first and kept up, once with them read at the end; the views of main, the branch and a restored checkpoint are the
+  same (D3056). It has no removals, so no crossings. Two tests of the store seam: a step and the lock entry that waited
+  for it are stored in the order delivered; a lock entry that cannot be stored waits, and the error names the steps.

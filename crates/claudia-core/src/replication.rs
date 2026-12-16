@@ -15,7 +15,6 @@
 //! that touched a part someone held, without knowing it, is [`Pending`] on every replica until the release.
 
 mod branch;
-mod branches;
 mod content;
 mod dot;
 mod footprint;
@@ -29,6 +28,7 @@ mod primitive;
 mod register;
 mod registers;
 mod replica;
+mod replicated;
 mod sequence;
 mod session;
 mod step;

@@ -1,17 +1,18 @@
-//! The branches a replica keeps up to date (D3036), with the footprint index of its steps (D3030).
+//! The branch views a replica keeps up to date (D3036), with the footprint index of its steps (D3030): the part of
+//! [`Replicated`](super::Replicated) that its steps and lock entries are taken into.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::branch::Steps;
-use super::footprint_index::FootprintIndex;
-use super::locks::Locks;
-use super::{Branch, BranchView, Dot, Footprint, History, Primitives};
+use crate::replication::branch::Steps;
+use crate::replication::footprint_index::FootprintIndex;
+use crate::replication::locks::Locks;
+use crate::replication::{Branch, BranchView, Dot, Footprint, History, Primitives};
 
 /// The views of the branches in use on a replica: main always, others from when they are first read or made on, each
 /// kept up to date as steps are delivered. With them, the footprint index of the steps delivered, so that a crossing
 /// is found without a walk through the history.
 #[derive(Debug, Clone)]
-pub(crate) struct Branches {
+pub(super) struct Branches {
     views: BTreeMap<Branch, BranchView>,
     index: FootprintIndex,
 }
@@ -28,7 +29,7 @@ impl Default for Branches {
 impl Branches {
     /// Takes in the steps of `history` delivered from number `first` on. The index takes them all in first: a view
     /// taking in a step finds others in the index only among the steps it holds.
-    pub(crate) fn take_in(&mut self, history: &History<Primitives>, locks: &Locks, first: usize) {
+    pub(super) fn take_in(&mut self, history: &History<Primitives>, locks: &Locks, first: usize) {
         self.index.take_in(history, first);
         let steps = Steps {
             history,
@@ -45,7 +46,7 @@ impl Branches {
     /// Takes in that lock entries were delivered or pruned: makes again each branch in use whose pending steps they
     /// change (P2P design, decision 25). Linear in the branch, and only when a claim or a release changes what is
     /// pending.
-    pub(crate) fn take_locks(&mut self, history: &History<Primitives>, locks: &Locks) {
+    pub(super) fn take_locks(&mut self, history: &History<Primitives>, locks: &Locks) {
         let steps = Steps {
             history,
             index: &self.index,
@@ -59,7 +60,7 @@ impl Branches {
     }
 
     /// The view of `branch`, built from the history when it is first asked for.
-    pub(crate) fn view(&mut self, branch: &Branch, history: &History<Primitives>, locks: &Locks) -> &BranchView {
+    pub(super) fn view(&mut self, branch: &Branch, history: &History<Primitives>, locks: &Locks) -> &BranchView {
         if !self.views.contains_key(branch) {
             let steps = Steps {
                 history,
@@ -74,7 +75,7 @@ impl Branches {
 
     /// The steps a step made on `branch` now, merging `merged`, would bring in (P2P design, decision 21), counted from
     /// the parents it will have as every replica counts them when it arrives; none when it merges nothing.
-    pub(crate) fn bringing_in(
+    pub(super) fn bringing_in(
         &mut self,
         branch: &Branch,
         merged: &[Branch],
@@ -90,7 +91,7 @@ impl Branches {
     }
 
     /// The parents of the next step made on `branch`, merging `merged`: the heads of each.
-    pub(crate) fn parents_of(
+    pub(super) fn parents_of(
         &mut self,
         branch: &Branch,
         merged: &[Branch],
@@ -105,7 +106,7 @@ impl Branches {
     }
 
     /// Whether `others` holds a step `branch` has not (D3027).
-    pub(crate) fn went_on(
+    pub(super) fn went_on(
         &mut self,
         branch: &Branch,
         others: &Branch,
@@ -121,7 +122,7 @@ impl Branches {
     /// that `undone` had not seen and whose footprint the undo's meets, save the undone step's author's later steps
     /// on the same device that had seen it, which its stacks order. Found by the things and registers they touch,
     /// not by a walk through the history. A removal held out of the branch removes nothing there.
-    pub(crate) fn meeting(
+    pub(super) fn meeting(
         &mut self,
         branch: &Branch,
         undone: usize,
@@ -158,13 +159,13 @@ impl Branches {
             .collect()
     }
 
-    /// The footprint index of the steps delivered, for the lock stream's questions.
-    pub(crate) fn index(&self) -> &FootprintIndex {
+    /// The footprint index of the steps delivered.
+    pub(super) fn index(&self) -> &FootprintIndex {
         &self.index
     }
 
     /// The view of main.
-    pub(crate) fn main(&self) -> &BranchView {
+    pub(super) fn main(&self) -> &BranchView {
         &self.views[&Branch::Main]
     }
 }

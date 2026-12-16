@@ -141,6 +141,12 @@ touches. A claim refuses an attempt it holds a part of (P2P design, decision 25)
 
 ## Storage
 
+**Replicated**
+What a replica keeps of its document as delivered: the history with its causal buffer, the lock stream, the footprint
+index and the branch views, kept in step with each other. Storing them is the replica's: each is stored before it is
+delivered (D3050).
+_not_: replica (glossary), which is the whole of one document as one device keeps it, its store included.
+
 **Store**
 Where a replica keeps its steps, blobs, lock stream and lock session, behind one interface; the kernel never does
 I/O itself (D3035).
