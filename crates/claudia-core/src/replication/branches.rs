@@ -104,8 +104,8 @@ impl Branches {
     }
 
     /// Whether `primitives` made on `branch` now, or the steps they would bring in from `merged`, touch an id of
-    /// `held` (D3030). What a merge brings in is counted from its parents, the heads of `branch` and of `merged`, as
-    /// every replica counts it when the merge arrives (#1067).
+    /// `held` (D3030). What a merge brings in is counted from the parents it will have, as every replica counts it
+    /// when the merge arrives.
     #[expect(
         clippy::too_many_arguments,
         reason = "where, merging what, the footprint, the ids held, and what the branches are read from"
@@ -125,17 +125,27 @@ impl Branches {
         if merged.is_empty() {
             return false;
         }
-        let mut parents = BTreeSet::new();
-        for heads_of in std::iter::once(branch).chain(merged) {
-            let heads = self.view(heads_of, history, locks).heads();
-            parents.extend(heads.iter().filter_map(|&head| history.number(head)));
-        }
-        let parents: Vec<usize> = parents.into_iter().collect();
+        let parents = self.parents_of(branch, merged, history, locks);
         let own = branch.of_step_made(history.next_id());
         history
-            .bringing_in(&parents, own)
+            .brought_in_by(parents.iter().filter_map(|&parent| history.number(parent)), own)
             .into_iter()
             .any(|number| self.footprints[number].meets(held))
+    }
+
+    /// The parents of the next step made on `branch`, merging `merged`: the heads of each.
+    pub(crate) fn parents_of(
+        &mut self,
+        branch: &Branch,
+        merged: &[Branch],
+        history: &History<Primitives>,
+        locks: &Locks,
+    ) -> BTreeSet<Dot> {
+        let mut parents = BTreeSet::new();
+        for heads_of in std::iter::once(branch).chain(merged) {
+            parents.extend(self.view(heads_of, history, locks).heads());
+        }
+        parents
     }
 
     /// Whether `others` holds a step `branch` has not (D3027).

@@ -184,7 +184,7 @@ fn a_merge_waits_only_for_locks_on_its_target() {
 }
 
 /// A merge brings in what its parents had seen and the heads of its target had not, as every replica counts it when
-/// the merge arrives (#1067). Ben's step inside Ana's part, made before he knew her claim, is hidden on main, so main's
+/// the merge arrives. Ben's step inside Ana's part, made before he knew her claim, is hidden on main, so main's
 /// heads have not seen it; his branch had. Merging the branch brings the hidden step in, so it is held where it is made,
 /// rather than made and then pending on every replica, his own too.
 #[test]
@@ -212,7 +212,7 @@ fn a_merge_that_brings_in_a_step_hidden_on_its_target_is_held() {
 }
 
 /// A refused step passes on nothing, so a merge never brings one in (D3042): a refused step inside Ana's part on Ben's
-/// branch holds no merge of that branch, where it is made as where it arrives (#1067).
+/// branch holds no merge of that branch, where it is made as where it arrives.
 #[test]
 fn a_refused_step_on_the_merged_branch_holds_no_merge() {
     struct RefuseZ;
@@ -249,6 +249,7 @@ fn a_refused_step_on_the_merged_branch_holds_no_merge() {
         .merge(HIM, 0, &Branch::Main, &[branch], Primitives::default(), &RefuseZ)
         .expect("the refused step is not brought in")
         .clone();
+    assert!(!ben.main().pending().contains_key(&merge.id));
     for step in ben.history().steps().to_vec() {
         let Ok(_) = ana.receive(step, &RefuseZ);
     }

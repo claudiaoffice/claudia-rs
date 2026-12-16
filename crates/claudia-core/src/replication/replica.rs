@@ -4,8 +4,6 @@ mod errors;
 mod locking;
 mod sessions;
 
-use std::collections::BTreeSet;
-
 pub use errors::{MakeError, OpenError, ReceiveError, UndoError};
 pub use sessions::RecoverError;
 
@@ -263,10 +261,7 @@ impl<S: Store> Replica<S> {
         undoes: Option<Dot>,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, S::Error> {
-        let mut parents: BTreeSet<Dot> = BTreeSet::new();
-        for heads_of in std::iter::once(branch).chain(merged) {
-            parents.extend(self.branches.view(heads_of, &self.history, &self.locks).heads());
-        }
+        let parents = self.branches.parents_of(branch, merged, &self.history, &self.locks);
         let step = self
             .history
             .next_step(author, time, primitives, parents.into_iter().collect(), undoes, |id| {

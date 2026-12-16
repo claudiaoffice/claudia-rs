@@ -245,14 +245,14 @@ impl<P: Payload> History<P> {
     /// had seen that its parents on its own branch had not, in the order delivered. None for a step whose parents are
     /// all on one branch, or a refused step. It walks the past of the parents: a merge is rare.
     pub(crate) fn brought_in(&self, number: usize) -> Vec<usize> {
-        let parents: Vec<usize> = self.seen_by(number).collect();
-        self.bringing_in(&parents, self.delivered[number].branch)
+        self.brought_in_by(self.seen_by(number), self.delivered[number].branch)
     }
 
     /// The numbers of the steps a step with the delivered steps `parents` as parents, made on the branch named `own`,
-    /// brings in as a merge, as [`History::brought_in`] counts them when it is delivered: where a merge is made, its
-    /// locks are checked against what every replica will count (#1067).
-    pub(crate) fn bringing_in(&self, parents: &[usize], own: Option<Dot>) -> Vec<usize> {
+    /// brings in as a merge, counted as [`History::brought_in`] counts them once it is delivered: where a merge is
+    /// made, its locks are checked against what every replica will count.
+    pub(crate) fn brought_in_by(&self, parents: impl IntoIterator<Item = usize>, own: Option<Dot>) -> Vec<usize> {
+        let parents: Vec<usize> = parents.into_iter().collect();
         let branch = |number: usize| self.delivered[number].branch;
         let branches: BTreeSet<Option<Dot>> = parents.iter().map(|&parent| branch(parent)).collect();
         if branches.len() < 2 {
