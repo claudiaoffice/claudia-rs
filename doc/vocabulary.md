@@ -1,0 +1,148 @@
+# Technical vocabulary
+
+The words of the code for concepts that the glossary does not define: how the kernel and the other crates work
+inside, which people using claudia never see. The glossary (`glossary.md`) is the language of the domain; this file
+only adds to it. How to pick a name is in `coding-standards.md`, §5.
+
+Each entry is a word and what it means. Where a glossary concept is close, a `_not_` line names it, so the two are
+not taken for each other. A word that is a glossary concept is not repeated here: use the glossary's word.
+
+A new word is added in the same patch that first uses it, and needs no approval. It must not be a glossary word used
+for another concept.
+
+## Ids and order
+
+**Dot**
+The id of one thing a device made: the device's id and a counter that only grows on that device. A step's id is the
+dot of its first change; each character it inserts takes a dot of its own (D3024).
+
+**Device id**
+The random number that names one device within a document; part of every dot.
+
+**Lamport timestamp**
+A number on every step, greater than that of each step it came after. It orders steps without a clock (D3043).
+
+**Stamp**
+A step's Lamport timestamp and its device id together: the total order the kernel uses to settle concurrent changes.
+"Greatest stamp" says nothing about which change was made later in real time.
+
+**Parents**
+The steps a step came directly after: the heads its device had seen when it was made (D3029).
+_not_: holder (glossary), which is where an object is.
+
+**Heads**
+The steps of a branch that no later step on it came after.
+
+**Version vector**
+For each device, the greatest counter seen from it: what a replica has, in one small value.
+
+**Causal buffer**
+Where a received step waits until every step it came after has arrived.
+_not_: pending step (glossary), a step held back by a lock.
+
+**Concurrent**
+Said of two steps when neither came after the other: made at once, each without knowing the other.
+
+## Content
+
+**Merge primitive**
+One of the few changes the kernel merges without knowing any app: insert into or delete from a sequence, set a
+register, and the revives of undo. The app lowers each command into them (D3022).
+_not_: command (glossary), which says what a person did, in the app's terms.
+
+**Lowering**
+Turning a command into merge primitives. The app does it; the kernel never reads the command.
+
+**Sequence**
+An ordered list of characters (a text) or of ids (rows, columns), each named by its dot, that several people can
+insert into and delete from at once.
+
+**Chunk**
+Characters of one step with consecutive dots, kept together in a sequence while they are all deleted or none is.
+_not_: run (glossary), a stretch of a paragraph written by one author.
+
+**Tombstone**
+A deleted character or id that the sequence keeps, so that later inserts after it still find their place and an undo
+can revive it.
+
+**Paragraph break**
+The character U+2029 at the start of a paragraph in a text's sequence; its dot is the paragraph's id (D3045).
+_not_: marker (glossary), the bullet or number of a list item.
+
+**Register**
+A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
+replaces; of those that stand, the one with the greatest stamp gives the value (D3048).
+
+**Loser**
+A set of a register that stands beside the winning one because neither saw the other. It is kept until a set that
+saw it replaces it, so its author can be told.
+
+**Position key**
+A value that places a thing in a list: a fraction between its neighbours' keys, with the device's id at the end so
+two keys never tie (D3047).
+
+**Footprint**
+What a step uses and removes: the things it writes in or names, and the things it takes away. Two steps meet when one
+removes what the other uses, or both set one register (D3030).
+
+## Branches
+
+**Branch view**
+What a replica holds of one branch: its content and heads, kept up to date as steps arrive (D3056).
+
+**Crossing**
+A removal and the work it crossed: work made at once with a removal, in or on what the removal takes away. The
+removal is held out of the branch and put on one of its own (D3058).
+
+## Undo
+
+**Undo unit**
+What one Ctrl-Z reverses in the history: one step. A lock session's whole result is one step, so one unit.
+
+**Undo stacks**
+The undo and redo units of one author on one device and branch, folded from the history, the same on every replica
+(D3059).
+
+**Revive**
+To undo a delete: the deleted characters come back with their old dots.
+
+## Locks
+
+**Claim**
+The entry that starts a lock: who claims and which ids. Its parents, like a step's, say which branch it is on
+(D3032).
+
+**Release**
+The entry that ends a claim.
+
+**Claimant**
+The author and device that made a claim.
+_not_: holder (glossary), which is where an object is.
+
+**Lock stream**
+The claims and releases of a document, in the order they came after one another; not part of the history.
+
+**Lock session**
+The time from a claim to its release while a person types, and what belongs to it: keystrokes go into the locked
+text, not into steps; at the release its result becomes one step (D3028).
+
+**Locked text**
+The text inside a lock as the claimant has changed it so far: the characters it had, with their dots, and those
+typed since. The others see it as the preview (glossary).
+
+## Storage
+
+**Store**
+Where a replica keeps its steps, blobs, lock stream and lock session, behind one interface; the kernel never does
+I/O itself (D3035).
+
+**Sealed step**
+A step's bytes as the store keeps and peers exchange them. Until M9 sealing does nothing; from then on only the
+document's users can read them (glossary: sealed).
+
+**Blob**
+Bytes too big for a step, such as a picture, kept once in the store and named by an address the caller gives.
+
+**Snapshot**
+A replica's content saved at a point, so that opening need not replay every step; a cache only.
+_not_: checkpoint (glossary), which a person sets.
