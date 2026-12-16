@@ -236,3 +236,45 @@ fn a_device_undoes_what_it_did_not_what_its_author_did_elsewhere() {
     assert_eq!(text(&laptop), "");
     assert_eq!(text(&phone), "ab");
 }
+
+#[test]
+fn work_on_another_branch_does_not_refuse_an_undo() {
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    let set = setting(&ana, name(), 1);
+    make(&mut ana, HER, vec![set]);
+    pass_on(&ana, &mut ben);
+    let restored = Branch::From(ben.main().heads().clone());
+    let set = setting(&ben, name(), 2);
+    let Ok(_) = ben.make_on(HIM, 0, &restored, Primitives(vec![set]), &AllowAll);
+    pass_on(&ben, &mut ana);
+    undo(&mut ana, HER).expect("Ben's set is on his branch, not on main");
+    assert_eq!(value(&ana, &name()), None);
+}
+
+#[test]
+fn a_removal_held_out_of_the_branch_does_not_refuse_an_undo() {
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    insert_rows(&mut ana, HER, 1);
+    pass_on(&ana, &mut ben);
+    let set = setting(&ana, cell(&ana, 0), 1);
+    make(&mut ana, HER, vec![set]);
+    let row = rows(&ben).and_then(|rows| rows.id_at(0)).expect("a row");
+    let remove = Primitive::DeleteIds {
+        sequence: rows_key(),
+        ranges: vec![DotRange {
+            device: row.device,
+            first: row.counter,
+            last: row.counter,
+        }],
+    };
+    let his = make(&mut ben, HIM, vec![remove]);
+    pass_on(&ben, &mut ana);
+    assert!(
+        ana.main().crossings().contains_key(&his.id),
+        "the removal crossed Ana's writing"
+    );
+    undo(&mut ana, HER).expect("the row is still there on main");
+    assert_eq!(value(&ana, &Key::of(row, "cell")), None);
+}
