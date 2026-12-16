@@ -2,10 +2,12 @@
 
 use std::num::NonZeroU32;
 
+use serde::{Deserialize, Serialize};
+
 use super::{DeviceId, Dot};
 
 /// The user who made a step (glossary: author). An opaque number the host passes in, until users have keys (M9).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct AuthorId(pub u64);
 
 /// What a step carries besides its place in the history: its command and the command lowered into merge primitives
@@ -17,7 +19,7 @@ pub trait Payload {
 }
 
 /// One command as it happened in a document (glossary: step), made and checked on its author's device (D3023).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step<P> {
     /// The step's first dot. A step that uses several dots, such as an inserted run, uses this one and the ones after
     /// it, up to [`Step::last`].

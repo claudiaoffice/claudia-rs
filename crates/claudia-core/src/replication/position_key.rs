@@ -1,5 +1,7 @@
 //! Position keys (P2P design, decision 8; D3047): places in an ordered list that are made between two others.
 
+use serde::{Deserialize, Serialize};
+
 use super::DeviceId;
 
 /// The last byte of every key made here. A key that ends in a byte greater than 0 always has room after it before
@@ -13,7 +15,7 @@ const END: u8 = 0x80;
 /// A key made here is the shortest fraction between its neighbours, then the device that made it, then the item's
 /// number in its move: the items one step places at one spot share a beginning that no other device's key has, so two
 /// moves made at once never interleave. Keys from peers are taken as they are; any bytes sort.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PositionKey(pub Vec<u8>);
 
 impl PositionKey {

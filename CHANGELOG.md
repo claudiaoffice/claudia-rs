@@ -5,6 +5,14 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### Steps and the document file
+
+- Step format 1 (D3052): a sealed step is one byte naming its format, then the step encoded with `postcard`. Until
+  M9 sealing is the identity (D3025). A newer format is refused.
+- File format 1 of the unencrypted store of development (D3053): a document is a folder with one file per step,
+  numbered in the order appended, and one per blob; every file names its kind, its format and its length. A newer
+  format is refused and the file left as it is. No migration: nothing was stored before.
+
 ### Protocol 4
 
 - The types of protocol 4 are Rust types in `claudia-protocol` (D3014): the handshake, the 19 methods and 12 events of
