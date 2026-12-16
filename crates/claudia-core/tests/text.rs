@@ -41,8 +41,14 @@ fn delete(device: DeviceId, first: u64, last: u64) -> Primitive {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
 fn make(replica: &mut Replica, primitives: Vec<Primitive>) -> Step<Primitives> {
-    let Ok(step) = replica.make(AUTHOR, 1_700_000_000, Primitives(primitives), &AllowAll);
+    let step = replica
+        .make(AUTHOR, 1_700_000_000, Primitives(primitives), &AllowAll)
+        .expect("nothing holds what it touches");
     step.clone()
 }
 
@@ -109,7 +115,9 @@ impl Rights<Primitives> for RefuseDeletes {
 #[test]
 fn a_refused_step_changes_the_text_nowhere_also_where_it_was_made() {
     let mut ana = hello();
-    let Ok(refused) = ana.make(AUTHOR, 0, Primitives(vec![delete(ANA, 1, 5)]), &RefuseDeletes);
+    let refused = ana
+        .make(AUTHOR, 0, Primitives(vec![delete(ANA, 1, 5)]), &RefuseDeletes)
+        .expect("nothing holds what it touches");
     let refused = refused.clone();
     assert_eq!(body(&ana).text(), "hello");
     let mut ben = Replica::new(BEN);

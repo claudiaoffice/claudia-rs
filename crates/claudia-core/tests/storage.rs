@@ -5,10 +5,10 @@
 use std::cell::Cell;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, Key, OpenError, Primitive, Primitives, ReceiveError, Replica, Rights,
-    Sequence, Step, UndoError,
+    AllowAll, AuthorId, Branch, DeviceId, Dot, Key, MakeError, OpenError, Primitive, Primitives, ReceiveError,
+    RecoverError, Replica, Rights, Sequence, Step, UndoError,
 };
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedStep, Store, UnsealError};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, UnsealError};
 
 const ANA: DeviceId = DeviceId::from_random(0xa11a);
 const BEN: DeviceId = DeviceId::from_random(0xbe11);
@@ -51,11 +51,7 @@ impl Store for Flaky {
     type Error = Failed;
 
     fn append(&mut self, step: SealedStep) -> Result<(), Failed> {
-        match self.succeeding.get() {
-            Some(0) => return Err(Failed),
-            Some(left) => self.succeeding.set(Some(left - 1)),
-            None => {}
-        }
+        self.write()?;
         let Ok(()) = self.inner.append(step);
         Ok(())
     }
@@ -85,6 +81,57 @@ impl Store for Flaky {
         let Ok(blob) = self.inner.blob(address);
         Ok(blob)
     }
+
+    fn append_lock(&mut self, entry: SealedLock) -> Result<(), Failed> {
+        self.write()?;
+        let Ok(()) = self.inner.append_lock(entry);
+        Ok(())
+    }
+
+    fn locks(&self) -> Result<Vec<SealedLock>, Failed> {
+        let Ok(locks) = self.inner.locks();
+        Ok(locks)
+    }
+
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Failed> {
+        self.write()?;
+        let Ok(()) = self.inner.prune_locks(pruned, floor);
+        Ok(())
+    }
+
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, Failed> {
+        let Ok(floor) = self.inner.lock_floor();
+        Ok(floor)
+    }
+
+    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Failed> {
+        self.write()?;
+        let Ok(()) = self.inner.save_draft(draft);
+        Ok(())
+    }
+
+    fn draft(&self) -> Result<Option<Vec<u8>>, Failed> {
+        let Ok(draft) = self.inner.draft();
+        Ok(draft)
+    }
+
+    fn clear_draft(&mut self) -> Result<(), Failed> {
+        self.write()?;
+        let Ok(()) = self.inner.clear_draft();
+        Ok(())
+    }
+}
+
+impl Flaky {
+    /// Counts a write: fails once the writes that succeed are used up.
+    fn write(&self) -> Result<(), Failed> {
+        match self.succeeding.get() {
+            Some(0) => return Err(Failed),
+            Some(left) => self.succeeding.set(Some(left - 1)),
+            None => {}
+        }
+        Ok(())
+    }
 }
 
 fn text() -> Key {
@@ -108,11 +155,17 @@ fn dot(device: DeviceId, counter: u64) -> Dot {
 }
 
 /// Three steps Ana made, typing "abc" a letter at a time.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
 fn abc() -> Vec<Step<Primitives>> {
     let mut ana = Replica::new(ANA);
     let mut after = None;
     for letter in ["a", "b", "c"] {
-        let Ok(step) = ana.make(AUTHOR, 0, typing(after, letter), &AllowAll);
+        let step = ana
+            .make(AUTHOR, 0, typing(after, letter), &AllowAll)
+            .expect("nothing holds what it touches");
         after = Some(step.id);
     }
     ana.history().steps().to_vec()
@@ -146,7 +199,9 @@ impl Rights<Primitives> for RefuseBen {
 #[test]
 fn a_refused_step_is_stored_and_refused_again_when_opened() {
     let mut ben = Replica::new(BEN);
-    let Ok(refused) = ben.make(AUTHOR, 0, typing(None, "no"), &RefuseBen);
+    let refused = ben
+        .make(AUTHOR, 0, typing(None, "no"), &RefuseBen)
+        .expect("nothing holds what it touches");
     let refused = refused.id;
     let opened = Replica::open(BEN, ben.store().clone(), &RefuseBen).unwrap();
     assert!(opened.history().is_refused(refused));
@@ -158,7 +213,10 @@ fn a_step_whose_store_failed_did_not_happen() {
     let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
     ana.make(AUTHOR, 0, typing(None, "a"), &AllowAll).unwrap();
     ana.store().fail_after(0);
-    assert_eq!(ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err(), Failed);
+    assert_eq!(
+        ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err(),
+        MakeError::Store(Failed)
+    );
     assert_eq!(words(&ana), "a");
     assert_eq!(ana.history().steps().len(), 1);
     assert!(!ana.history().version_vector().contains(dot(ANA, 2)));
@@ -258,4 +316,133 @@ fn an_undo_whose_store_fails_did_not_happen() {
     ana.store().work();
     ana.undo(AUTHOR, 0, &Branch::Main, &AllowAll).unwrap();
     assert_eq!(words(&ana), "");
+}
+
+#[test]
+fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    // The draft naming the result and the result are kept; the release is not.
+    ana.store().fail_after(2);
+    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    assert_eq!(words(&ana), "hell!o");
+    assert_eq!(ana.claims(&Branch::Main).len(), 1);
+    ana.store().work();
+    let mut opened = Replica::open(ANA, ana.store().inner.clone(), &AllowAll).unwrap();
+    let recovered = opened.recover_session(3, &AllowAll).unwrap();
+    assert_eq!(
+        recovered.map(|step| step.id),
+        Some(dot(ANA, 6)),
+        "the result made before"
+    );
+    assert_eq!(words(&opened), "hell!o", "made once");
+    assert_eq!(opened.claims(&Branch::Main).len(), 0);
+    assert!(ana.end_session(&mut session, 4, &AllowAll).unwrap().is_some());
+    assert_eq!(words(&ana), "hell!o");
+}
+
+#[test]
+fn a_draft_that_cannot_be_unsealed_is_named_and_kept() {
+    let mut store = MemoryStore::default();
+    let Ok(()) = store.save_draft(&[9, 9]);
+    let mut ana = Replica::open(ANA, store, &AllowAll).unwrap();
+    let error = ana.recover_session(0, &AllowAll).unwrap_err();
+    assert_eq!(error, RecoverError::Unseal(UnsealError::NewerFormat { found: 9 }));
+    assert_eq!(
+        error.to_string(),
+        "the draft could not be unsealed: the step is in format 9, newer than format 1 that this version reads"
+    );
+    assert_eq!(ana.store().draft(), Ok(Some(vec![9, 9])));
+}
+
+#[test]
+fn opening_names_the_lock_entry_that_follows_a_step_not_stored() {
+    let mut ana = Replica::new(ANA);
+    ana.make(AUTHOR, 0, typing(None, "hi"), &AllowAll).unwrap();
+    let holds = vec![claudia_core::replication::DotRange::of(dot(ANA, 1))];
+    let claim = ana.claim(AUTHOR, 0, &Branch::Main, holds).unwrap().clone();
+    let mut store = MemoryStore::default();
+    let Ok(()) = store.append_lock(SealedLock::seal(&claim));
+    let error = Replica::open(ANA, store, &AllowAll).unwrap_err();
+    assert_eq!(
+        error,
+        OpenError::Replay(claudia_core::replication::ReplayError { step: claim.id })
+    );
+}
+
+#[test]
+fn a_claim_whose_store_failed_did_not_happen_and_never_comes_back() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let first = vec![claudia_core::replication::DotRange::of(dot(ANA, 1))];
+    let second = vec![claudia_core::replication::DotRange::of(dot(ANA, 5))];
+    ana.store().fail_after(0);
+    assert_eq!(
+        ana.claim(AUTHOR, 0, &Branch::Main, first).map(|_| ()),
+        Err(MakeError::Store(Failed))
+    );
+    ana.store().work();
+    let made = ana.claim(AUTHOR, 0, &Branch::Main, second.clone()).unwrap().clone();
+    assert_eq!(
+        made.holds(),
+        second.as_slice(),
+        "the claim asked for, not the one that failed"
+    );
+    ana.receive(abc()[0].clone(), &AllowAll).unwrap();
+    assert_eq!(ana.lock_entries(), [&made]);
+    assert_eq!(ana.locks_buffered(), 0);
+}
+
+#[test]
+fn a_session_whose_draft_cannot_be_saved_leaves_no_claim() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    ana.store().fail_after(1);
+    let failure = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).map(|_| ());
+    assert_eq!(failure, Err(MakeError::Store(Failed)));
+    ana.store().work();
+    assert_eq!(ana.recover_session(1, &AllowAll), Ok(None));
+    assert_eq!(
+        ana.claims(&Branch::Main).len(),
+        0,
+        "nobody is held by a session that did not begin"
+    );
+}
+
+#[test]
+fn a_session_ended_again_after_its_result_failed_does_not_take_another_step_as_its_result() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let typed = ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap().clone();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    // The draft naming the result is kept; the result is not.
+    ana.store().fail_after(1);
+    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    ana.store().work();
+    ana.make(AUTHOR, 2, typing(Some(typed.last()), "?"), &AllowAll).unwrap();
+    let result = ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
+    assert_eq!(result.payload, session.result());
+    assert_eq!(words(&ana), "hell!o?");
+}
+
+#[test]
+fn a_session_ended_again_does_not_take_the_same_typing_of_another_author_as_its_result() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    ana.store().fail_after(1);
+    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    ana.store().work();
+    // Long after the claim, which no longer blocks him.
+    ana.make(AuthorId(8), 200, session.result(), &AllowAll).unwrap();
+    let mut opened = Replica::open(ANA, ana.store().inner.clone(), &AllowAll).unwrap();
+    let recovered = opened.recover_session(201, &AllowAll).unwrap().unwrap();
+    assert_eq!(recovered.author, AUTHOR, "the draft names the id his step took");
+    assert_eq!(words(&opened), "hell!!o");
+    let result = ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
+    assert_eq!(result.author, AUTHOR);
+    assert_eq!(words(&ana), "hell!!o");
 }

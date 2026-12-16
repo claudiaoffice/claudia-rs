@@ -12,6 +12,13 @@ exclude_re = [
     "replace < with == in History<P>::has_seen",
     "replace < with <= in History<P>::has_seen",
     "replace \\|\\| with && in History<P>::has_seen",
+    # Two claims with the same stamp are the same entry: a replica stamps each lock entry with a Lamport of its own,
+    # and the stamp names the device, so `<=` in `Locks::beats` differs from `<` only for a claim and itself, which the
+    # differing holders already exclude. See doc/implementation-notes/e18-1-locks.md.
+    "replace < with <= in Locks::beats",
+    # A view judged otherwise is built again from the same steps: always building it again gives the same view, only
+    # slower. Nothing counts in-memory work yet. See doc/implementation-notes/e18-1-locks.md.
+    "replace BranchView::is_judged_otherwise -> bool with true",
     # Flushing the folder after a rename matters only when the machine stops before the disk flushes on its own; no
     # test can see it without a crash harness that cuts power (coding standards §13). Goes away with crash-injection
     # tests. See doc/implementation-notes/e18-1-storage.md.

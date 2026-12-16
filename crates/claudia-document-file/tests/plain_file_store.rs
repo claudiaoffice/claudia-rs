@@ -9,9 +9,9 @@
 use std::path::{Path, PathBuf};
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, Key, Primitive, Primitives, Replica, Sequence, VersionVector,
+    AllowAll, AuthorId, DeviceId, Dot, Key, MakeError, Primitive, Primitives, Replica, Sequence, VersionVector,
 };
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedStep, Store};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
 use claudia_document_file::{Error, FILE_FORMAT, PlainFileStore};
 
 const ANA: DeviceId = DeviceId::from_random(0xa11a);
@@ -78,6 +78,38 @@ where
     store.put_blob(address, b"other").unwrap();
     assert_eq!(store.blob(&address).unwrap(), Some(b"picture".to_vec()));
     assert_eq!(store.blob(&BlobAddress([0; 32])).unwrap(), None);
+    keeps_locks_and_a_draft(&mut store);
+}
+
+fn lock(device: DeviceId, counter: u64) -> SealedLock {
+    SealedLock {
+        id: dot(device, counter),
+        bytes: vec![3, u8::from(counter == 2)],
+    }
+}
+
+/// Lock entries appended and pruned with a floor, and a draft saved and forgotten (D3032, D3028).
+fn keeps_locks_and_a_draft<S: Store>(store: &mut S)
+where
+    S::Error: std::fmt::Debug,
+{
+    for entry in [lock(ANA, 1), lock(BEN, 1), lock(ANA, 2)] {
+        store.append_lock(entry).unwrap();
+    }
+    assert_eq!(store.lock_floor().unwrap(), None);
+    store.prune_locks(&[dot(ANA, 1), dot(BEN, 7)], b"floor").unwrap();
+    assert_eq!(store.locks().unwrap(), [lock(BEN, 1), lock(ANA, 2)]);
+    assert_eq!(store.lock_floor().unwrap(), Some(b"floor".to_vec()));
+    store.append_lock(lock(BEN, 2)).unwrap();
+    assert_eq!(store.locks().unwrap(), [lock(BEN, 1), lock(ANA, 2), lock(BEN, 2)]);
+    assert_eq!(store.draft().unwrap(), None);
+    store.save_draft(b"one").unwrap();
+    store.save_draft(b"two").unwrap();
+    assert_eq!(store.draft().unwrap(), Some(b"two".to_vec()));
+    store.clear_draft().unwrap();
+    store.clear_draft().unwrap();
+    assert_eq!(store.draft().unwrap(), None);
+    store.save_draft(b"left").unwrap();
 }
 
 #[test]
@@ -99,6 +131,19 @@ fn the_plain_file_store_keeps_its_steps_and_blobs_when_opened_again() {
     assert_eq!(store.missing_from(&VersionVector::default()).unwrap().len(), 4);
     assert_eq!(store.step(dot(ANA, 2)).unwrap(), Some(sealed(ANA, 2)));
     assert_eq!(store.blob(&BlobAddress([0xa5; 32])).unwrap(), Some(b"picture".to_vec()));
+    assert_eq!(store.locks().unwrap(), [lock(BEN, 1), lock(ANA, 2), lock(BEN, 2)]);
+    assert_eq!(store.lock_floor().unwrap(), Some(b"floor".to_vec()));
+    assert_eq!(store.draft().unwrap(), Some(b"left".to_vec()));
+}
+
+/// A draft that cannot be read or forgotten, for a reason other than its absence, is an error, not "no draft".
+#[test]
+fn a_draft_the_store_cannot_reach_is_an_error_not_an_absent_draft() {
+    let folder = Folder::new("unreachable-draft");
+    let mut store = PlainFileStore::open(&folder.0).unwrap();
+    std::fs::create_dir_all(folder.0.join("draft").join("in-the-way")).unwrap();
+    assert!(store.draft().is_err());
+    assert!(store.clear_draft().is_err());
 }
 
 fn typing(after: Option<Dot>, text: &str) -> Primitives {
@@ -142,7 +187,9 @@ fn a_step_whose_file_could_not_be_written_did_not_happen() {
     ana.make(AUTHOR, 0, typing(None, "a"), &AllowAll).unwrap();
     // A folder where the next step's file goes makes renaming into place fail.
     std::fs::create_dir(folder.step_file(2)).unwrap();
-    let error = ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err();
+    let MakeError::Store(error) = ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err() else {
+        panic!("nothing holds what it touches");
+    };
     assert!(matches!(&error, Error::Io { path, .. } if *path == folder.step_file(2)));
     assert!(std::error::Error::source(&error).is_some());
     assert_eq!(words(&ana), "a");

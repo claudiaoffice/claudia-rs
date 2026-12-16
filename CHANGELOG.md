@@ -12,6 +12,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
   deleting ids from an id list is a primitive of its own, apart from deleting characters (D3058). Reviving the
   characters or ids of a delete, which an undo does, are primitives of their own, and a step names the step it undoes
   (D3031, D3059).
+- Lock claims and releases (P2P design, decisions 22–25; #1014): a stream of `LockEntry`s beside the steps, sealed in
+  step format 1 and passed between peers; a document's store keeps them, the floor of the entries pruned, and the
+  draft of a lock session. In the plain-file store: `locks/`, `lock-floor` and `draft`, framed as every file is. Steps
+  are unchanged.
 - File format 1 of the unencrypted store of development (D3053): a document is a folder with one file per step,
   numbered in the order appended, and one per blob; every file names its kind, its format and its length. A newer
   format is refused and the file left as it is. No migration: nothing was stored before.

@@ -120,10 +120,7 @@ impl<P: Payload> History<P> {
         undoes: Option<Dot>,
         branch: impl FnOnce(Dot) -> Option<Dot>,
     ) -> Step<P> {
-        let id = Dot {
-            device: self.device,
-            counter: self.version_vector.last(self.device) + 1,
-        };
+        let id = self.next_id();
         Step {
             id,
             author,
@@ -134,6 +131,14 @@ impl<P: Payload> History<P> {
             // A peer's timestamp is taken unchecked (D3043): at the greatest value, the new step ties with it.
             lamport: self.lamport.saturating_add(1),
             payload,
+        }
+    }
+
+    /// The id of the next step this device makes.
+    pub(crate) fn next_id(&self) -> Dot {
+        Dot {
+            device: self.device,
+            counter: self.version_vector.last(self.device) + 1,
         }
     }
 
@@ -234,6 +239,46 @@ impl<P: Payload> History<P> {
             &step.parents[..]
         };
         parents.iter().filter_map(|&parent| self.number(parent))
+    }
+
+    /// The numbers of the steps that step `number` brings in as a merge (P2P design, decision 21): those its parents
+    /// had seen that its parents on its own branch had not, in the order delivered. None for a step whose parents are
+    /// all on one branch, or a refused step. It walks the past of the parents: a merge is rare.
+    pub(crate) fn brought_in(&self, number: usize) -> Vec<usize> {
+        let branch = |number: usize| self.delivered[number].branch;
+        let parents: Vec<usize> = self.seen_by(number).collect();
+        let branches: BTreeSet<Option<Dot>> = parents.iter().map(|&parent| branch(parent)).collect();
+        if branches.len() < 2 {
+            return Vec::new();
+        }
+        let own = branch(number);
+        let on_own = parents.iter().copied().filter(|&parent| branch(parent) == own);
+        let had = self.past(on_own);
+        self.past(parents.iter().copied()).difference(&had).copied().collect()
+    }
+
+    /// The numbers of `from` and of every step they had seen, by parents.
+    fn past(&self, from: impl Iterator<Item = usize>) -> BTreeSet<usize> {
+        let mut past = BTreeSet::new();
+        let mut walking: Vec<usize> = from.collect();
+        while let Some(number) = walking.pop() {
+            if past.insert(number) {
+                walking.extend(self.seen_by(number));
+            }
+        }
+        past
+    }
+
+    /// Raises the clock to `lamport`, the timestamp of a lock entry delivered or pruned (D3032): every step made later
+    /// is stamped after it.
+    pub(crate) fn witness(&mut self, lamport: u64) {
+        self.lamport = self.lamport.max(lamport);
+    }
+
+    /// The next Lamport timestamp this device stamps a step or lock entry with, and takes it.
+    pub(crate) fn tick(&mut self) -> u64 {
+        self.lamport = self.lamport.saturating_add(1);
+        self.lamport
     }
 
     /// Whether the step `id` was delivered and refused by the rights check (D3042).

@@ -1,0 +1,116 @@
+//! Why a replica could not make, undo, receive or open.
+
+use std::collections::BTreeSet;
+
+use crate::replication::{Dot, ReplayError};
+use crate::storage::UnsealError;
+
+/// Why a step, a claim or a release was not made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MakeError<E> {
+    /// Someone else holds a part it touches (P2P design, decisions 22 and 25): the claim named.
+    Held {
+        /// The claim that holds it.
+        claim: Dot,
+    },
+    /// A claim on a branch not started yet: nobody else can be on it until its first step is made, so a lock session
+    /// there needs no claim, and its result starts the branch.
+    Unstarted,
+    /// A release of a claim that is not here, or released already.
+    NotHeld,
+    /// The store failed.
+    Store(E),
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for MakeError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Held { claim } => write!(formatter, "the part is held by the claim {claim:?}"),
+            Self::Unstarted => write!(formatter, "a branch not started yet takes no claim"),
+            Self::NotHeld => write!(formatter, "the claim is not held"),
+            Self::Store(error) => write!(formatter, "the store failed: {error}"),
+        }
+    }
+}
+
+impl<E: std::error::Error> std::error::Error for MakeError<E> {}
+
+/// Why an undo or a redo made no step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoError<E> {
+    /// There is nothing to undo, or to redo.
+    Nothing,
+    /// It would meet the work of colleagues (D3031): the steps named, which the step it reverses had not seen.
+    Refused {
+        /// The steps it would meet.
+        by: BTreeSet<Dot>,
+    },
+    /// Someone else holds a part it touches (core.md, "Undo"): it waits until the release.
+    Held {
+        /// The claim that holds it.
+        claim: Dot,
+    },
+    /// The store failed.
+    Store(E),
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for UndoError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Nothing => write!(formatter, "there is nothing to undo or redo"),
+            Self::Refused { by } => write!(formatter, "it would overwrite the work of the steps {by:?}"),
+            Self::Held { claim } => write!(formatter, "the part is held by the claim {claim:?}"),
+            Self::Store(error) => write!(formatter, "the store failed: {error}"),
+        }
+    }
+}
+
+impl<E: std::error::Error> std::error::Error for UndoError<E> {}
+
+/// Why a replica could not be opened from its store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError<E> {
+    /// The store failed.
+    Store(E),
+    /// A stored step or lock entry could not be unsealed.
+    Unseal {
+        /// The id it is stored under.
+        step: Dot,
+        /// Why.
+        error: UnsealError,
+    },
+    /// The stored floor of the lock stream could not be unsealed.
+    Floor(UnsealError),
+    /// A stored step or lock entry comes before what it follows, or twice.
+    Replay(ReplayError),
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for OpenError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Store(error) => write!(formatter, "the store failed: {error}"),
+            Self::Unseal { step, error } => write!(formatter, "step {step:?} could not be unsealed: {error}"),
+            Self::Floor(error) => write!(formatter, "the floor of the lock stream could not be unsealed: {error}"),
+            Self::Replay(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl<E: std::error::Error> std::error::Error for OpenError<E> {}
+
+/// The store failed while a received step was delivered. The steps delivered before the failure stay delivered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceiveError<E> {
+    /// The ids of the steps delivered before the store failed, in order.
+    pub delivered: Vec<Dot>,
+    /// Why the store failed.
+    pub error: E,
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for ReceiveError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "the store failed while receiving a step: {}", self.error)
+    }
+}
+
+impl<E: std::error::Error> std::error::Error for ReceiveError<E> {}

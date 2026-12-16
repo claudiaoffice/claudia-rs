@@ -6,9 +6,10 @@ use std::cell::Cell;
 use std::convert::Infallible;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Key, Primitive, Primitives, Replica, Rights, Sequence, Step, Value, VersionVector,
+    AllowAll, AuthorId, DeviceId, Dot, Key, Primitive, Primitives, Replica, Rights, Sequence, Step, Value,
+    VersionVector,
 };
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedStep, Store};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
 
 const ANA: DeviceId = DeviceId::from_random(0xa11a);
 const BEN: DeviceId = DeviceId::from_random(0xbe11);
@@ -40,7 +41,7 @@ impl Store for Counting {
         self.inner.append(step)
     }
 
-    fn step(&self, id: claudia_core::replication::Dot) -> Result<Option<SealedStep>, Infallible> {
+    fn step(&self, id: Dot) -> Result<Option<SealedStep>, Infallible> {
         self.reads.set(self.reads.get() + 1);
         self.inner.step(id)
     }
@@ -59,6 +60,37 @@ impl Store for Counting {
     fn blob(&self, address: &BlobAddress) -> Result<Option<Vec<u8>>, Infallible> {
         self.reads.set(self.reads.get() + 1);
         self.inner.blob(address)
+    }
+
+    fn append_lock(&mut self, entry: SealedLock) -> Result<(), Infallible> {
+        self.appends.set(self.appends.get() + 1);
+        self.inner.append_lock(entry)
+    }
+
+    fn locks(&self) -> Result<Vec<SealedLock>, Infallible> {
+        self.reads.set(self.reads.get() + 1);
+        self.inner.locks()
+    }
+
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Infallible> {
+        self.inner.prune_locks(pruned, floor)
+    }
+
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, Infallible> {
+        self.reads.set(self.reads.get() + 1);
+        self.inner.lock_floor()
+    }
+
+    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Infallible> {
+        self.inner.save_draft(draft)
+    }
+
+    fn draft(&self) -> Result<Option<Vec<u8>>, Infallible> {
+        self.inner.draft()
+    }
+
+    fn clear_draft(&mut self) -> Result<(), Infallible> {
+        self.inner.clear_draft()
     }
 }
 
@@ -108,11 +140,16 @@ fn edit(replica: &Replica<Counting>) -> Primitives {
     clippy::unwrap_used,
     reason = "a helper of the tests: an empty store that does not open is the failure wanted"
 )]
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
 fn ana_with(steps: usize, rights: &CountingRights) -> Replica<Counting> {
     let mut ana = Replica::open(ANA, Counting::default(), rights).unwrap();
     for _ in 0..steps {
         let primitives = edit(&ana);
-        let Ok(_) = ana.make(AUTHOR, 0, primitives, rights);
+        ana.make(AUTHOR, 0, primitives, rights)
+            .expect("nothing holds what it touches");
     }
     work(&ana, rights);
     ana
@@ -126,7 +163,8 @@ fn making_a_step_asks_the_same_however_long_the_history() {
             let rights = CountingRights::default();
             let mut ana = ana_with(steps, &rights);
             let primitives = edit(&ana);
-            let Ok(_) = ana.make(AUTHOR, 0, primitives, &rights);
+            ana.make(AUTHOR, 0, primitives, &rights)
+                .expect("nothing holds what it touches");
             work(&ana, &rights)
         })
         .collect();
@@ -149,7 +187,9 @@ fn receiving_a_step_asks_the_same_however_long_the_history_and_a_duplicate_asks_
         }
         work(&ben, &rights);
         let primitives = edit(&ana);
-        let Ok(step) = ana.make(AUTHOR, 0, primitives, &AllowAll);
+        let step = ana
+            .make(AUTHOR, 0, primitives, &AllowAll)
+            .expect("nothing holds what it touches");
         let step = step.clone();
         let Ok(_) = ben.receive(step.clone(), &rights);
         assert_eq!(
@@ -180,7 +220,8 @@ fn opening_reads_the_store_once_and_checks_each_step_once() {
         assert_eq!(
             work(&opened, &rights),
             Work {
-                reads: 1,
+                // The steps, the floor of the lock stream and its entries: each read once.
+                reads: 3,
                 steps_read: steps,
                 checks: steps,
                 ..Work::default()

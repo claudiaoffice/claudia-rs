@@ -2,15 +2,16 @@
 //! kernel does no I/O; it defines what a store does and keeps one in memory. Stores that write files live in the
 //! crates above it.
 //!
-//! A store holds sealed steps (D3025), appended in the order a replica delivers them, and content-addressed blobs.
-//! Lock claims, snapshots with their undo units, the saved working copies of lock sessions and redaction come with
-//! the tasks that make what they hold.
+//! A store holds sealed steps (D3025), appended in the order a replica delivers them, content-addressed blobs, the
+//! lock stream with how far its pruned entries went (D3032), and the saved working copy of a lock session (D3028).
+//! Snapshots with their undo units and redaction come with the tasks that make what they hold.
 
 mod memory;
 mod sealed;
 
 pub use memory::MemoryStore;
-pub use sealed::{STEP_FORMAT, SealedStep, UnsealError};
+pub use sealed::{STEP_FORMAT, SealedLock, SealedStep, UnsealError};
+pub(crate) use sealed::{seal, unseal};
 
 use crate::replication::{Dot, VersionVector};
 
@@ -58,6 +59,57 @@ pub trait Store {
     ///
     /// When the store could not be read.
     fn blob(&self, address: &BlobAddress) -> Result<Option<Vec<u8>>, Self::Error>;
+
+    /// Keeps the lock claim or release `entry` after those appended before it (D3032), as `append` keeps a step: when
+    /// it returns, the entry is durable; when it fails, the entry is not here.
+    ///
+    /// # Errors
+    ///
+    /// When the entry could not be kept durably.
+    fn append_lock(&mut self, entry: SealedLock) -> Result<(), Self::Error>;
+
+    /// Every lock entry here, in the order appended, pruned ones left out.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn locks(&self) -> Result<Vec<SealedLock>, Self::Error>;
+
+    /// Forgets the lock entries `pruned` and keeps `floor`, sealed bytes of how far the lock stream went, in place of
+    /// the floor kept before (D3032). Either both happen or neither does.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Self::Error>;
+
+    /// The floor the last prune kept, if any.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, Self::Error>;
+
+    /// Keeps `draft`, the sealed working copy of the device's lock session, in place of the one kept before (D3028).
+    ///
+    /// # Errors
+    ///
+    /// When the draft could not be kept durably; then the one before stays.
+    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Self::Error>;
+
+    /// The draft kept, if a session was live when it was saved last.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn draft(&self) -> Result<Option<Vec<u8>>, Self::Error>;
+
+    /// Forgets the draft, once its session's result and release are kept.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written.
+    fn clear_draft(&mut self) -> Result<(), Self::Error>;
 }
 
 /// The address of a blob, such as a picture: a 256-bit hash of its sealed bytes. The caller computes it; hashing is

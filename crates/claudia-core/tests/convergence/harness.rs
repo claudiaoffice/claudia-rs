@@ -1,8 +1,10 @@
 //! The convergence harness of the kernel (coding standards §2, "Copies converge"): three to five replicas make random
 //! edits of every kind, some of them refused, and pass on to each other what they have in random partial syncs, with
-//! duplicates and in any order (P2P design, decision 7), and undo and redo their steps; then everyone meets everyone,
-//! and a newcomer catches up from one peer alone. [`assert_converged`] checks that every replica ends identical, undo
-//! stacks included, and that each, opened again from its store, is identical too.
+//! duplicates and in any order (P2P design, decision 7), undo and redo their steps, and claim and release parts, so
+//! that some steps are refused where made and some pending everywhere (decisions 22–25); then everyone meets everyone,
+//! a newcomer catches up from one peer alone, and every replica prunes its lock stream. [`assert_converged`] checks
+//! that every replica ends identical, undo stacks and pending steps included, and that each, opened again from its
+//! store, is identical too.
 //!
 //! It uses only the public interface of `claudia-core`, and is generic over the store, so that the plain-file store's
 //! tests run it too (they include this file by its path).
@@ -11,6 +13,8 @@
     reason = "helpers of the tests, where a failing store or a store that does not open is the failure wanted"
 )]
 
+#[path = "locking.rs"]
+mod locking;
 #[path = "lowering.rs"]
 mod lowering;
 
@@ -18,9 +22,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
 use claudia_core::replication::{
-    AuthorId, Branch, Content, DeviceId, Dot, Primitive, Primitives, Replica, Rights, Stacks, Step,
+    Acknowledged, AuthorId, Branch, Content, DeviceId, Dot, LockEntry, MakeError, Pending, Primitive, Primitives,
+    Replica, Rights, Stacks, Step,
 };
 use claudia_core::storage::Store;
+use locking::{claim, lock_entries, release_all, release_oldest};
 use lowering::{Edit, PARENT, PLACE, edit, lower, place_of, row_edit, things};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -69,8 +75,13 @@ pub(crate) enum Event {
     /// A peer undoes, or redoes, its last step on the branch it is on, as a reader or a writer (D3031); refused when
     /// it would meet someone's work, or when there is nothing to undo.
     Undo { peer: usize, reader: bool, redo: bool },
-    /// The peer `to` receives part of what `from` has (about `share` quarters of it, at least one quarter), in an
-    /// order drawn from `seed`, some steps twice.
+    /// A peer claims a thing, a few characters or a row on the branch it is on (P2P design, decision 23); its program
+    /// refuses the claim when someone it knows holds one of them, or on a branch not started yet.
+    Claim { peer: usize, what: u64, position: usize },
+    /// A peer releases its oldest claim.
+    Release { peer: usize },
+    /// The peer `to` receives part of what `from` has (about `share` quarters of it, at least one quarter), steps and
+    /// lock entries, in an order drawn from `seed`, some twice.
     Sync {
         from: usize,
         to: usize,
@@ -99,6 +110,10 @@ pub(crate) fn scenario(events: std::ops::Range<usize>, on_rows: bool) -> impl St
             .prop_map(|(from, to, share, seed)| Event::Sync { from, to, share, seed }),
         1 => (0..5_usize, prop::bool::weighted(0.1), prop::bool::weighted(0.3))
             .prop_map(|(peer, reader, redo)| Event::Undo { peer, reader, redo }),
+        1 => prop_oneof![
+            (0..5_usize, any::<u64>(), any::<usize>()).prop_map(|(peer, what, position)| Event::Claim { peer, what, position }),
+            (0..5_usize).prop_map(|peer| Event::Release { peer }),
+        ],
         1 => prop_oneof![
             (0..5_usize, any::<usize>()).prop_map(|(peer, step)| Event::Restore { peer, step }),
             (0..5_usize, any::<usize>()).prop_map(|(peer, to)| Event::Switch { peer, to }),
@@ -137,6 +152,7 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
     let mut made = Vec::new();
     let mut replicas: Vec<Replica<S::Store>> = (0..scenario.peers).map(|number| empty(number, stores)).collect();
     let mut on = vec![Branch::Main; scenario.peers];
+    let mut holding: Vec<Vec<Dot>> = vec![Vec::new(); scenario.peers];
     for event in &scenario.events {
         match event {
             Event::Edit { peer, reader, edits } => {
@@ -149,10 +165,11 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
                         .flat_map(|edit| lower(content, device(peer), edit))
                         .collect()
                 };
-                made.push(make(&mut replicas[peer], &mut on[peer], &[], author, primitives));
+                made.extend(make(&mut replicas[peer], &mut on[peer], &[], author, primitives));
             }
             Event::Restore { peer, step } => {
                 let peer = peer % scenario.peers;
+                release_all(&mut replicas[peer], &mut holding[peer]);
                 let steps = replicas[peer].history().steps();
                 if let Some(step) = steps.get(step % steps.len().max(1)) {
                     on[peer] = Branch::From([step.last()].into());
@@ -160,51 +177,82 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
             }
             Event::Switch { peer, to } => {
                 let peer = peer % scenario.peers;
+                release_all(&mut replicas[peer], &mut holding[peer]);
                 on[peer] = known(&replicas[peer], *to);
             }
             Event::Merge { peer, from } => {
                 let peer = peer % scenario.peers;
                 let merged = known(&replicas[peer], *from);
-                made.push(make(&mut replicas[peer], &mut on[peer], &[merged], WRITER, vec![]));
+                made.extend(make(&mut replicas[peer], &mut on[peer], &[merged], WRITER, vec![]));
             }
             Event::Undo { peer, reader, redo } => {
                 let peer = peer % scenario.peers;
                 made.extend(reverse(&mut replicas[peer], &mut on[peer], *reader, *redo));
             }
+            Event::Claim { peer, what, position } => {
+                let peer = peer % scenario.peers;
+                let holds = lowering::held(replicas[peer].branch(&on[peer]).content(), *what, *position);
+                holding[peer].extend(claim(&mut replicas[peer], &on[peer], holds));
+            }
+            Event::Release { peer } => {
+                let peer = peer % scenario.peers;
+                release_oldest(&mut replicas[peer], &mut holding[peer]);
+            }
             Event::Sync { from, to, share, seed } => {
-                let steps = replicas[from % scenario.peers].history().steps().to_vec();
-                pass_on(&steps, &mut replicas[to % scenario.peers], *share, *seed);
+                let from = &replicas[from % scenario.peers];
+                let (steps, entries) = (from.history().steps().to_vec(), lock_entries(from));
+                pass_on(&steps, &entries, &mut replicas[to % scenario.peers], *share, *seed);
             }
         }
     }
+    finish(scenario, replicas, made, stores)
+}
+
+/// Everyone meets everyone, a newcomer catches up from one peer, and every replica prunes its lock stream.
+fn finish<S: Stores>(
+    scenario: &Scenario,
+    mut replicas: Vec<Replica<S::Store>>,
+    made: Vec<(Dot, bool)>,
+    stores: &mut S,
+) -> Played<S::Store> {
     let mut shuffler = Shuffler::new(scenario.seed);
     for (from, to) in shuffler.deal(&pairs(scenario.peers), 0) {
-        let steps = replicas[from].history().steps().to_vec();
-        pass_on(&steps, &mut replicas[to], 4, shuffler.next());
+        let (steps, entries) = (replicas[from].history().steps().to_vec(), lock_entries(&replicas[from]));
+        pass_on(&steps, &entries, &mut replicas[to], 4, shuffler.next());
     }
     let mut newcomer = empty(scenario.peers, stores);
-    let steps = replicas[scenario.newcomer_from].history().steps().to_vec();
-    pass_on(&steps, &mut newcomer, 4, shuffler.next());
+    let from = &replicas[scenario.newcomer_from];
+    let (steps, entries) = (from.history().steps().to_vec(), lock_entries(from));
+    pass_on(&steps, &entries, &mut newcomer, 4, shuffler.next());
     replicas.push(newcomer);
+    // Every member acknowledges what it has; each prunes what can no longer matter (D3032).
+    let members: Vec<Acknowledged> = replicas.iter().map(Replica::acknowledged).collect();
+    for replica in &mut replicas {
+        let before = replica.content().clone();
+        replica.prune_locks(&members).expect("the store failed");
+        assert_eq!(replica.content(), &before, "pruning changes no content");
+    }
     Played { replicas, made }
 }
 
 /// Makes a step of `primitives` on the branch `on`, merging `merged`; a step that starts a branch puts its maker on
-/// it. Returns its id and whether a writer made it.
+/// it. Returns its id and whether a writer made it; `None` when someone it knows holds a part it touches.
 fn make<S: Store<Error: Debug>>(
     replica: &mut Replica<S>,
     on: &mut Branch,
     merged: &[Branch],
     author: AuthorId,
     primitives: Vec<Primitive>,
-) -> (Dot, bool) {
-    let step = replica
-        .merge(author, 0, on, merged, Primitives(primitives), &RefuseReaders)
-        .expect("the store failed");
+) -> Option<(Dot, bool)> {
+    let step = match replica.merge(author, 0, on, merged, Primitives(primitives), &RefuseReaders) {
+        Ok(step) => step,
+        Err(MakeError::Held { .. }) => return None,
+        Err(error) => unreachable!("the step failed: {error:?}"),
+    };
     if step.branch == Some(step.id) {
         *on = Branch::Id(step.id);
     }
-    (step.id, author == WRITER)
+    Some((step.id, author == WRITER))
 }
 
 /// Undoes, or redoes, the last step of a reader or a writer on the branch `on`, if there is one and nothing it would
@@ -266,16 +314,21 @@ fn pairs(peers: usize) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// `to` receives about `share` quarters of `steps`, in an order drawn from `seed`, about a third of them twice.
-fn pass_on<S: Store<Error: Debug>>(steps: &[Step<Primitives>], to: &mut Replica<S>, share: u8, seed: u64) {
+/// `to` receives about `share` quarters of `steps`, then of `entries`, each in an order drawn from `seed`, about a
+/// third of them twice.
+fn pass_on<S: Store<Error: Debug>>(
+    steps: &[Step<Primitives>],
+    entries: &[LockEntry],
+    to: &mut Replica<S>,
+    share: u8,
+    seed: u64,
+) {
     let mut shuffler = Shuffler::new(seed);
-    let shared: Vec<Step<Primitives>> = steps
-        .iter()
-        .filter(|_| shuffler.below(4) < usize::from(share))
-        .cloned()
-        .collect();
-    for step in shuffler.deal(&shared, 3) {
+    for step in shuffler.share(steps, share) {
         to.receive(step, &RefuseReaders).expect("the store failed");
+    }
+    for entry in shuffler.share(entries, share) {
+        to.receive_lock(entry).expect("the store failed");
     }
 }
 
@@ -296,6 +349,16 @@ impl Shuffler {
 
     fn below(&mut self, bound: usize) -> usize {
         usize::try_from(self.next() % u64::try_from(bound).unwrap_or(u64::MAX)).unwrap_or_default()
+    }
+
+    /// About `share` quarters of `items`, in a random order, about a third of them twice.
+    fn share<T: Clone>(&mut self, items: &[T], share: u8) -> Vec<T> {
+        let shared: Vec<T> = items
+            .iter()
+            .filter(|_| self.below(4) < usize::from(share))
+            .cloned()
+            .collect();
+        self.deal(&shared, 3)
     }
 
     /// `items` in a random order; with `twice` above 0, about one in `twice` of them a second time.
@@ -330,6 +393,8 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
     prop_assert_eq!(applied(first), allowed);
     for replica in replicas {
         prop_assert_eq!(replica.history().buffered(), 0);
+        prop_assert_eq!(replica.locks_buffered(), 0);
+        prop_assert_eq!(lock_entries(replica), lock_entries(first));
         prop_assert_eq!(replica.content(), first.content());
         prop_assert_eq!(replica.history().version_vector(), first.history().version_vector());
         prop_assert_eq!(replica.history().heads(), first.history().heads());
@@ -345,6 +410,7 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
         prop_assert_eq!(opened.history().heads(), replica.history().heads());
         prop_assert_eq!(opened.history().version_vector(), replica.history().version_vector());
         prop_assert_eq!(applied(&opened), applied(replica));
+        prop_assert_eq!(lock_entries(&opened), lock_entries(replica));
         reopened.push(opened);
     }
     assert_parents_end(first)?;
@@ -353,12 +419,13 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
     assert_same_branches(played.replicas.iter_mut().chain(&mut reopened))
 }
 
-/// What a branch holds on a replica: content, heads, crossed removals, and the undo stacks of every author on every
-/// device.
+/// What a branch holds on a replica: content, heads, crossed removals, pending steps, and the undo stacks of every
+/// author on every device.
 type Held = (
     Content,
     BTreeSet<Dot>,
     BTreeMap<Dot, BTreeSet<Dot>>,
+    BTreeMap<Dot, Pending>,
     BTreeMap<(AuthorId, DeviceId), Stacks>,
 );
 
@@ -378,12 +445,13 @@ fn held<S: Store>(replica: &mut Replica<S>, branch: &Branch) -> Held {
         view.content().clone(),
         view.heads().clone(),
         view.crossings().clone(),
+        view.pending(),
         stacks,
     )
 }
 
-/// Every replica knows the same branches as the first, each with the same content, heads, crossed removals (D3036)
-/// and undo stacks (D3031).
+/// Every replica knows the same branches as the first, each with the same content, heads, crossed removals (D3036),
+/// pending steps (P2P design, decision 25) and undo stacks (D3031).
 fn assert_same_branches<'a, S: Store + 'a>(
     mut replicas: impl Iterator<Item = &'a mut Replica<S>>,
 ) -> Result<(), TestCaseError> {

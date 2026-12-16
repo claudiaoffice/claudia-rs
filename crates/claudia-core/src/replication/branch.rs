@@ -2,10 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AuthorId, Content, DeviceId, Dot, Footprint, History, Payload, Primitives, Step};
+use serde::{Deserialize, Serialize};
+
+use super::locks::Locks;
+use super::{AuthorId, Content, DeviceId, Dot, Footprint, History, Payload, Pending, Primitives, Step};
 
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Branch {
     /// Main: the steps made on no other branch.
     Main,
@@ -57,8 +60,14 @@ pub struct BranchView {
     /// The numbers of its crossed removals, whose `DeleteIds` it does not apply.
     held_out: BTreeSet<usize>,
     crossings: BTreeMap<Dot, BTreeSet<Dot>>,
+    /// The numbers of its pending steps (P2P design, decision 25): hidden ones are not applied and pass on nothing
+    /// they had seen; released ones count as made after the release.
+    pending: Judged,
     content: Content,
 }
+
+/// The pending steps of a branch, by number, with their ids.
+type Judged = BTreeMap<usize, (Dot, Pending)>;
 
 /// What a branch view reads of the replica: the history, and the footprint of every step delivered with an index of
 /// the things they use and remove.
@@ -69,6 +78,10 @@ pub(crate) struct Steps<'a> {
     pub(crate) users: &'a BTreeMap<Dot, Vec<usize>>,
     /// The steps that remove ids, by the first id of each range they remove.
     pub(crate) removers: &'a BTreeMap<Dot, Vec<usize>>,
+    /// The lock stream, for pending steps.
+    pub(crate) locks: &'a Locks,
+    /// The steps each merge brings in: those its parents had seen that its parents on its own branch had not.
+    pub(crate) brought: &'a BTreeMap<usize, Vec<usize>>,
 }
 
 impl BranchView {
@@ -84,7 +97,7 @@ impl BranchView {
     /// Takes in the delivered step `number` if it joins `branch` by itself.
     pub(crate) fn take(&mut self, branch: &Branch, number: usize, step: &Step<Primitives>, steps: &Steps<'_>) {
         if branch.takes(step) {
-            self.join(number, steps);
+            self.join(branch, number, steps);
         }
     }
 
@@ -95,6 +108,11 @@ impl BranchView {
             .heads
             .iter()
             .all(|&head| history.number(head).is_some_and(|number| self.steps.contains(&number)))
+    }
+
+    /// The numbers of its steps, in the order delivered.
+    pub(crate) fn numbers(&self) -> impl Iterator<Item = usize> + '_ {
+        self.steps.iter().copied()
     }
 
     /// Whether it holds the delivered step `number`.
@@ -133,15 +151,51 @@ impl BranchView {
         &self.crossings
     }
 
+    /// The steps of the branch that are pending (P2P design, decision 25), by id: hidden until their claim is released,
+    /// or made after the release. Both their authors and the holder are to be told.
+    #[must_use]
+    pub fn pending(&self) -> BTreeMap<Dot, Pending> {
+        self.pending.values().copied().collect()
+    }
+
+    /// Whether `steps` now judge the steps here pending otherwise than when they joined (P2P design, decision 25): a
+    /// claim or a release came. Then the branch is to be made again.
+    pub(crate) fn is_judged_otherwise(&self, branch: &Branch, steps: &Steps<'_>) -> bool {
+        let judged: Judged = self
+            .steps
+            .iter()
+            .filter_map(|&number| Some((number, (steps.history.steps()[number].id, steps.judge(branch, number)?))))
+            .collect();
+        judged != self.pending
+    }
+
+    /// Whether the step `number` here is hidden, pending a claim not released.
+    fn is_hidden(&self, number: usize) -> bool {
+        matches!(self.pending.get(&number), Some((_, Pending::Hidden { .. })))
+    }
+
+    /// The Lamport timestamp the sets of step `number` stand at: one past its claim's release when it was pending.
+    fn lamport_of(&self, number: usize, step: &Step<Primitives>) -> u64 {
+        match self.pending.get(&number) {
+            Some(&(_, Pending::After { lamport, .. })) => lamport,
+            _ => step.lamport,
+        }
+    }
+
     /// Takes in step `number` with every step it had seen that is not here yet, in the order they were delivered: a
-    /// merge brings in the branch it merges this way, unless it is refused.
-    fn join(&mut self, number: usize, steps: &Steps<'_>) {
+    /// merge brings in the branch it merges this way, unless it is refused or hidden.
+    fn join(&mut self, branch: &Branch, number: usize, steps: &Steps<'_>) {
         let history = steps.history;
         let mut joining = BTreeSet::new();
         let mut walking = vec![number];
         while let Some(at) = walking.pop() {
             if !self.steps.contains(&at) && joining.insert(at) {
-                walking.extend(history.seen_by(at));
+                if let Some(pending) = steps.judge(branch, at) {
+                    self.pending.insert(at, (history.steps()[at].id, pending));
+                }
+                if !self.is_hidden(at) {
+                    walking.extend(history.seen_by(at));
+                }
             }
         }
         let mut replay = false;
@@ -152,16 +206,19 @@ impl BranchView {
                 .entry((step.author, step.id.device))
                 .or_default()
                 .insert(at);
-            // A refused step brings nothing in and is no head: the next step made here does not follow it (D3042).
-            if !history.is_refused(step.id) {
+            // A refused or hidden step brings nothing in and is no head: the next step made here does not follow it
+            // (D3042), and a removal made here does not count as having seen it.
+            let shown = !history.is_refused(step.id) && !self.is_hidden(at);
+            if shown {
                 for parent in &step.parents {
                     self.heads.remove(parent);
                 }
                 self.heads.insert(step.last());
             }
             replay |= self.cross(at, steps);
-            if !replay && !history.is_refused(step.id) {
-                self.content.apply(step, !self.held_out.contains(&at));
+            if !replay && shown {
+                self.content
+                    .apply(step, !self.held_out.contains(&at), self.lamport_of(at, step));
             }
         }
         if replay {
@@ -235,8 +292,9 @@ impl BranchView {
         self.content = Content::default();
         for &number in &self.steps {
             let step = &history.steps()[number];
-            if !history.is_refused(step.id) {
-                self.content.apply(step, !self.held_out.contains(&number));
+            if !history.is_refused(step.id) && !self.is_hidden(number) {
+                self.content
+                    .apply(step, !self.held_out.contains(&number), self.lamport_of(number, step));
             }
         }
     }

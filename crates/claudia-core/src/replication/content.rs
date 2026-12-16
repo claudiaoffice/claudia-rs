@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{Dot, DotRange, Key, Primitive, Primitives, Registers, Sequence, Step};
+use super::{Dot, DotRange, Key, Primitive, Primitives, Registers, Sequence, Stamp, Step};
 
 /// Every container of a document, by key: texts, id lists such as the rows and columns of a table, and registers.
 /// Applying a step changes them and always succeeds, the same on every replica (D3023): a character or id a step
@@ -34,9 +34,14 @@ impl Content {
     }
 
     /// Applies the primitives of `step`, in order, its removals (`DeleteIds`) only when `removals` is true: a crossed
-    /// removal is held out (D3036). The inserts take the step's dots one after the other; what a peer's step inserts
+    /// removal is held out (D3036). Its sets stand at `lamport`: the step's own, or later for a step that was pending
+    /// (P2P design, decision 25). The inserts take the step's dots one after the other; what a peer's step inserts
     /// past its last dot (D3041) is passed over, so that no dot is ever used twice.
-    pub(crate) fn apply(&mut self, step: &Step<Primitives>, removals: bool) {
+    pub(crate) fn apply(&mut self, step: &Step<Primitives>, removals: bool, lamport: u64) {
+        let stamp = Stamp {
+            lamport,
+            device: step.id.device,
+        };
         let mut next = step.id.counter;
         for (primitive, taken) in step.payload.0.iter().zip(taken(step)) {
             let first = Dot {
@@ -79,9 +84,7 @@ impl Content {
                     register,
                     value,
                     replaces,
-                } => self
-                    .registers
-                    .set(register, step.id, step.stamp(), value.clone(), replaces),
+                } => self.registers.set(register, step.id, stamp, value.clone(), replaces),
             }
             next = next.saturating_add(count(taken));
         }

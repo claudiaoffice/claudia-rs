@@ -164,7 +164,8 @@ fn the_memory_store_finds_steps_by_id_and_by_version_vector_in_the_order_appende
     assert_eq!(store.missing_from(&VersionVector::default()), Ok(appended.to_vec()));
     let mut ana = Replica::new(ANA);
     for _ in 0..2 {
-        let Ok(_) = ana.make(AuthorId(7), 0, Primitives::default(), &AllowAll);
+        ana.make(AuthorId(7), 0, Primitives::default(), &AllowAll)
+            .expect("nothing holds what it touches");
     }
     assert_eq!(
         store.missing_from(ana.history().version_vector()),

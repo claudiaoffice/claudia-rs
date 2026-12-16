@@ -209,6 +209,23 @@ impl<T: Clone> Sequence<T> {
         self.tree.join_neighbours(at);
     }
 
+    /// The dots of every element from `first` to `last`, both included, tombstones too, in order; none when `first`
+    /// is not here or `last` does not follow it. Linear in the sequence.
+    pub(crate) fn dots_between(&self, first: Dot, last: Dot) -> Vec<Dot> {
+        let mut dots = Vec::new();
+        let mut inside = false;
+        for (dot, _, _) in self.elements() {
+            inside |= dot == first;
+            if inside {
+                dots.push(dot);
+                if dot == last {
+                    return dots;
+                }
+            }
+        }
+        Vec::new()
+    }
+
     /// Every element with its dot and its deletes, tombstones included, in order.
     fn elements(&self) -> impl Iterator<Item = (Dot, &T, &Deletes)> {
         self.runs().flat_map(|run| {

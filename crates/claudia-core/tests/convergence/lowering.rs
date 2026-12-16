@@ -253,3 +253,15 @@ fn moving(registers: &Registers, device: DeviceId, first: u64, count: u64, place
         .map(|(moved, key)| registers.setting(Key::of(moved, PLACE), Some(Value::Position(key))))
         .collect()
 }
+
+/// What a claim holds, drawn from `what` and `position` (any numbers) on `content`: a thing, up to three characters
+/// of the body, or a row; none when there is nothing there. The domain will hold n words around a cursor (D3028).
+pub(crate) fn held(content: &Content, what: u64, position: usize) -> Vec<DotRange> {
+    let (no_text, no_ids) = (Sequence::default(), Sequence::default());
+    let dots: Vec<Dot> = match what % 3 {
+        0 => vec![thing(what / 3)],
+        1 => place_in(content.text(&Key::of_document("body")).unwrap_or(&no_text), position, 3).1,
+        _ => place_in(content.id_list(&ids_key(false)).unwrap_or(&no_ids), position, 1).1,
+    };
+    dots.into_iter().map(DotRange::of).collect()
+}

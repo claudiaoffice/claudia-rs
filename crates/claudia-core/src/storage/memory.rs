@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
-use super::{BlobAddress, SealedStep, Store};
+use super::{BlobAddress, SealedLock, SealedStep, Store};
 use crate::replication::{Dot, VersionVector};
 
 /// A store that keeps everything in memory and never fails. What it holds is gone when it is dropped.
@@ -12,6 +12,9 @@ pub struct MemoryStore {
     steps: Vec<SealedStep>,
     places: BTreeMap<Dot, usize>,
     blobs: BTreeMap<BlobAddress, Vec<u8>>,
+    locks: Vec<SealedLock>,
+    lock_floor: Option<Vec<u8>>,
+    draft: Option<Vec<u8>>,
 }
 
 impl Store for MemoryStore {
@@ -43,5 +46,38 @@ impl Store for MemoryStore {
 
     fn blob(&self, address: &BlobAddress) -> Result<Option<Vec<u8>>, Infallible> {
         Ok(self.blobs.get(address).cloned())
+    }
+
+    fn append_lock(&mut self, entry: SealedLock) -> Result<(), Infallible> {
+        self.locks.push(entry);
+        Ok(())
+    }
+
+    fn locks(&self) -> Result<Vec<SealedLock>, Infallible> {
+        Ok(self.locks.clone())
+    }
+
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Infallible> {
+        self.locks.retain(|entry| !pruned.contains(&entry.id));
+        self.lock_floor = Some(floor.to_vec());
+        Ok(())
+    }
+
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, Infallible> {
+        Ok(self.lock_floor.clone())
+    }
+
+    fn save_draft(&mut self, draft: &[u8]) -> Result<(), Infallible> {
+        self.draft = Some(draft.to_vec());
+        Ok(())
+    }
+
+    fn draft(&self) -> Result<Option<Vec<u8>>, Infallible> {
+        Ok(self.draft.clone())
+    }
+
+    fn clear_draft(&mut self) -> Result<(), Infallible> {
+        self.draft = None;
+        Ok(())
     }
 }
