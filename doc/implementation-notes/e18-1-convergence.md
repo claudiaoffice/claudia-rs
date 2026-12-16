@@ -107,7 +107,8 @@ a test. Those the kernel can cover now have one; the others name what brings the
 | 26 | Lock sessions | #1014 |
 | 27 | Redaction | M9 |
 
-Undo (#1012) is named by none of decisions 4–27; its tests come with it (D3031).
+Undo (#1012) is named by none of decisions 4–27; its tests came with it (D3031, D3059, `e18-1-undo.md`), and the
+harness undoes and redoes too.
 
 ## Design questions
 
@@ -128,8 +129,8 @@ Asked of a second opinion (Fable), which agreed with each choice; none shapes an
 
 ## Left for later tasks
 
-- Undo (#1012) and locks (#1014) add their primitives and pending steps to the harness's edits and checks: an undo's
-  steps, a pending step hidden until its release, all identical on every replica. Branches came with #1013.
+- Locks (#1014) add their pending steps to the harness's edits and checks: a pending step hidden until its release,
+  identical on every replica. Branches came with #1013, undo and redo with #1012.
 - Peers that send what a version vector misses (`Store::missing_from`) instead of their whole history: M2's sync.
 - Dishonest peers (anchors, deletes, `replaces` outside a step's causal past) are not generated: an honest lowering
   only names what its replica has. M9.

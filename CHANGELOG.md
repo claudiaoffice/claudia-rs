@@ -10,7 +10,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - Step format 1 (D3052): a sealed step is one byte naming its format, then the step encoded with `postcard`. Until
   M9 sealing is the identity (D3025). A newer format is refused. A step names the branch it was made on (D3055), and
   deleting ids from an id list is a primitive of its own, apart from deleting characters (D3058). Reviving the
-  characters or ids of a delete, which an undo does, are primitives of their own (D3031).
+  characters or ids of a delete, which an undo does, are primitives of their own, and a step names the step it undoes
+  (D3031, D3059).
 - File format 1 of the unencrypted store of development (D3053): a document is a folder with one file per step,
   numbered in the order appended, and one per blob; every file names its kind, its format and its length. A newer
   format is refused and the file left as it is. No migration: nothing was stored before.
