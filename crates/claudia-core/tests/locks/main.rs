@@ -278,3 +278,59 @@ fn a_claim_on_a_branch_not_started_yet_is_not_made() {
     assert_eq!(error, Err(claudia_core::replication::MakeError::Unstarted));
     assert_eq!(ana.lock_entries().len(), 0);
 }
+
+#[test]
+fn of_two_releases_of_one_claim_the_smaller_stamp_counts_on_every_replica() {
+    let (mut ana, mut ben, _) = hello_world();
+    let holds = stretch(&ana, 3, 7);
+    let hers = claim(&mut ana, HER, holds);
+    let primitives = typing(&ben, Some(4), "X");
+    let crossing = make(&mut ben, HIM, primitives);
+    receive_lock(&mut ben, &hers);
+    receive(&mut ana, &crossing);
+    let mut hers_since = Vec::new();
+    for _ in 0..3 {
+        let primitives = typing(&ana, Some(0), "a");
+        hers_since.push(make(&mut ana, HER, primitives));
+    }
+    // Ben, an owner, ends her lock while she does.
+    let by_him = release(&mut ben, HIM, hers.id);
+    let by_her = release(&mut ana, HER, hers.id);
+    receive_lock(&mut ana, &by_him);
+    for step in &hers_since {
+        receive(&mut ben, step);
+    }
+    receive_lock(&mut ben, &by_her);
+    assert!(by_him.lamport < by_her.lamport);
+    assert_eq!(ana.main().pending(), ben.main().pending());
+    assert_eq!(text(&ana), text(&ben));
+}
+
+/// Refuses every step on a branch.
+struct RefuseBranches;
+
+impl claudia_core::replication::Rights<Primitives> for RefuseBranches {
+    fn allows(&self, step: &Step<Primitives>) -> bool {
+        step.branch.is_none()
+    }
+}
+
+#[test]
+fn a_claim_on_a_branch_whose_steps_were_all_refused_is_not_made() {
+    let (_, mut ben, typed) = hello_world();
+    let primitives = typing(&ben, Some(4), "X");
+    let started = ben
+        .make_on(
+            HIM,
+            0,
+            &Branch::From([typed.last()].into()),
+            primitives,
+            &RefuseBranches,
+        )
+        .expect("nothing holds what it touches")
+        .clone();
+    let holds = stretch(&ben, 3, 7);
+    let error = ben.claim(HIM, 0, &Branch::Id(started.id), holds).map(|_| ());
+    assert_eq!(error, Err(claudia_core::replication::MakeError::Unstarted));
+    assert_eq!(ben.claims(&Branch::Main).len(), 0, "main is not held");
+}

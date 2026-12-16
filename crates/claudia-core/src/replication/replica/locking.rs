@@ -1,6 +1,7 @@
 //! A replica's locks (P2P design, decisions 22–25; D3032): claims and releases made, received and checked.
 
 use super::{MakeError, ReceiveError, Replica};
+use crate::replication::locks::branch_of;
 use crate::replication::{Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes};
 use crate::storage::{SealedLock, Store, seal};
 
@@ -14,7 +15,8 @@ impl<S: Store> Replica<S> {
     /// # Errors
     ///
     /// When someone else holds one of the ids already (the author's program refuses a held part); when the branch is
-    /// not started yet ([`MakeError::Unstarted`]); when the store fails. Then no claim is made.
+    /// not started yet, or none of its own steps is applied ([`MakeError::Unstarted`]): a claim covers the branch of
+    /// its parents, which would be another; when the store fails. Then no claim is made.
     pub fn claim(
         &mut self,
         author: AuthorId,
@@ -22,7 +24,7 @@ impl<S: Store> Replica<S> {
         branch: &Branch,
         holds: Vec<DotRange>,
     ) -> Result<&LockEntry, MakeError<S::Error>> {
-        if matches!(branch, Branch::From(_)) {
+        if matches!(branch, Branch::From(_)) || branch_of(&self.heads(branch), &self.history) != *branch {
             return Err(MakeError::Unstarted);
         }
         let footprint = Footprint {
@@ -51,7 +53,18 @@ impl<S: Store> Replica<S> {
         self.make_lock(author, time, &branch, LockKind::Release { claim })
     }
 
-    /// Makes, stores and delivers a lock entry of `kind` after the heads of `branch`.
+    /// The heads of `branch`.
+    fn heads(&mut self, branch: &Branch) -> Vec<Dot> {
+        self.branches
+            .view(branch, &self.history, &self.locks)
+            .heads()
+            .iter()
+            .copied()
+            .collect()
+    }
+
+    /// Makes, stores and delivers a lock entry of `kind` after the heads of `branch`. It is ready at once, so it
+    /// never waits: an entry whose store failed was not made.
     fn make_lock(
         &mut self,
         author: AuthorId,
@@ -59,24 +72,20 @@ impl<S: Store> Replica<S> {
         branch: &Branch,
         kind: LockKind,
     ) -> Result<&LockEntry, MakeError<S::Error>> {
-        let parents = self
-            .branches
-            .view(branch, &self.history, &self.locks)
-            .heads()
-            .iter()
-            .copied()
-            .collect();
         let entry = LockEntry {
             id: self.locks.next_id(self.history.device()),
             author,
             time,
-            parents,
+            parents: self.heads(branch),
             lamport: self.history.tick(),
             kind,
         };
+        self.store
+            .append_lock(SealedLock::seal(&entry))
+            .map_err(MakeError::Store)?;
         let id = entry.id;
-        self.deliver_locks(Some(entry))
-            .map_err(|error| MakeError::Store(error.error))?;
+        self.locks.deliver(entry, &self.history);
+        self.branches.take_locks(&self.history, &self.locks);
         self.locks.entry(id).ok_or(MakeError::NotHeld)
     }
 
@@ -99,7 +108,12 @@ impl<S: Store> Replica<S> {
             .locks
             .receive(entry, &self.history, |entry| store.append_lock(SealedLock::seal(entry)));
         self.history.witness(self.locks.lamport());
-        self.branches.take_locks(&self.history, &self.locks);
+        let delivered = match &result {
+            Ok(delivered) | Err((delivered, _)) => delivered,
+        };
+        if !delivered.is_empty() {
+            self.branches.take_locks(&self.history, &self.locks);
+        }
         result.map_err(|(delivered, error)| ReceiveError { delivered, error })
     }
 
@@ -142,32 +156,39 @@ impl<S: Store> Replica<S> {
             .filter(|entry| matches!(entry.kind, LockKind::Claim { .. }))
             .cloned()
             .collect();
-        let pruned: Vec<(Dot, Dot)> = claims
+        let pruned: Vec<Dot> = claims
             .iter()
-            .filter_map(|claim| Some((claim.id, self.prunable(claim, members)?)))
+            .filter(|claim| self.is_prunable(claim, members))
+            .map(|claim| claim.id)
             .collect();
         if pruned.is_empty() {
             return Ok(Vec::new());
         }
         // A claim before its release: a prune cut short leaves no release without its claim's place.
-        let ids: Vec<Dot> = pruned.iter().flat_map(|&(claim, release)| [claim, release]).collect();
+        let ids: Vec<Dot> = pruned
+            .iter()
+            .flat_map(|&claim| std::iter::once(claim).chain(self.locks.releases_of(claim).map(|release| release.id)))
+            .collect();
         self.store.prune_locks(&ids, &seal(&self.locks.floor()))?;
-        let claims: Vec<Dot> = pruned.into_iter().map(|(claim, _)| claim).collect();
-        self.locks.prune(&claims);
+        self.locks.prune(&pruned);
         self.branches.take_locks(&self.history, &self.locks);
-        Ok(claims)
+        Ok(pruned)
     }
 
-    /// The release of `claim`, if the claim can be pruned given what `members` acknowledged.
-    fn prunable(&self, claim: &LockEntry, members: &[Acknowledged]) -> Option<Dot> {
-        let release = self.locks.release_of(claim.id)?;
-        let branch = self.locks.branch(claim.id)?;
-        let acknowledged = members
-            .iter()
-            .all(|member| member.locks.contains(release.id) && self.history.version_vector().includes(&member.steps));
+    /// Whether `claim` can be pruned given what `members` acknowledged: every member has its release, and this
+    /// replica has every step and lock entry a member has, so that no step stamped before the release, and no claim
+    /// it beats, can still come.
+    fn is_prunable(&self, claim: &LockEntry, members: &[Acknowledged]) -> bool {
+        let (Some(release), Some(branch)) = (self.locks.release_of(claim.id), self.locks.branch(claim.id)) else {
+            return false;
+        };
+        let acknowledged = members.iter().all(|member| {
+            member.locks.contains(release.id)
+                && self.history.version_vector().includes(&member.steps)
+                && self.locks.has_all(&member.locks)
+        });
         let beats_one = self.locks.claims_on(branch).any(|other| self.locks.beats(claim, other));
-        (acknowledged && !beats_one && !self.branches.made_pending(branch, claim, &self.history, &self.locks))
-            .then_some(release.id)
+        acknowledged && !beats_one && !self.branches.made_pending(branch, claim, &self.history, &self.locks)
     }
 
     /// How many lock entries wait for what they follow.

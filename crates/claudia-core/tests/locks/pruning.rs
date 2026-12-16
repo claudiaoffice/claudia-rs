@@ -146,3 +146,42 @@ fn claims_of_different_ids_are_pruned_together() {
     let members = [ana.acknowledged(), ben.acknowledged()];
     assert_eq!(ana.prune_locks(&members), Ok(vec![first.id, second.id]));
 }
+
+#[test]
+fn a_claim_is_kept_until_every_lock_entry_a_member_acknowledged_is_here() {
+    let (mut ana, mut ben, _) = hello_world();
+    let holds = stretch(&ana, 3, 7);
+    let hers = claim(&mut ana, HER, holds);
+    let holds = stretch(&ben, 3, 7);
+    let his = claim(&mut ben, HIM, holds);
+    let gone = release(&mut ana, HER, hers.id);
+    receive_lock(&mut ben, &hers);
+    receive_lock(&mut ben, &gone);
+    let members = [ana.acknowledged(), ben.acknowledged()];
+    assert_eq!(
+        ana.prune_locks(&members),
+        Ok(vec![]),
+        "Ben's claim, which hers beats, is not here yet"
+    );
+    receive_lock(&mut ana, &his);
+    assert_eq!(ana.claims(&Branch::Main).len(), 0, "his claim lost, as on Ben's");
+    assert_eq!(ben.claims(&Branch::Main).len(), 0);
+}
+
+#[test]
+fn a_release_whose_claim_a_prune_cut_short_removed_is_not_kept() {
+    let (mut ana, mut ben, _) = hello_world();
+    let (_, gone) = released(&mut ana, &mut ben);
+    let members = [ana.acknowledged(), ben.acknowledged()];
+    assert_eq!(ana.prune_locks(&members).map(|pruned| pruned.len()), Ok(1));
+    // The release's file is left, as a prune cut short after the claim's leaves it.
+    let mut store = ana.store().clone();
+    let Ok(()) = store.append_lock(claudia_core::storage::SealedLock::seal(&gone));
+    let opened = Replica::open(ANA, store, &AllowAll).expect("her store opens");
+    assert_eq!(
+        opened.lock_entries().len(),
+        0,
+        "nobody is sent a release without its claim"
+    );
+    assert_eq!(opened.acknowledged(), ana.acknowledged());
+}

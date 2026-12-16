@@ -20,8 +20,9 @@ pub(crate) struct Delivered {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Locks {
     delivered: BTreeMap<Dot, Delivered>,
-    /// The release of each claim released, by the claim.
-    releases: BTreeMap<Dot, Dot>,
+    /// The releases of each claim released, by the claim: usually one, but its holder and an owner may end it at
+    /// once.
+    releases: BTreeMap<Dot, Vec<Dot>>,
     version_vector: VersionVector,
     lamport: u64,
     buffer: Vec<LockEntry>,
@@ -103,12 +104,16 @@ impl Locks {
         Ok(delivered)
     }
 
-    /// Delivers `entry`, which is ready.
+    /// Delivers `entry`, which is ready. A release whose claim was pruned is counted and not kept: it can matter to
+    /// no one, and a peer sent it could never deliver it.
     pub(crate) fn deliver(&mut self, entry: LockEntry, history: &History<Primitives>) {
         self.version_vector.advance_to(entry.id);
         self.lamport = self.lamport.max(entry.lamport);
         if let LockKind::Release { claim } = entry.kind {
-            self.releases.entry(claim).or_insert(entry.id);
+            if !self.delivered.contains_key(&claim) {
+                return;
+            }
+            self.releases.entry(claim).or_default().push(entry.id);
         }
         let branch = branch_of(&entry.parents, history);
         self.delivered.insert(entry.id, Delivered { entry, branch });
@@ -124,9 +129,19 @@ impl Locks {
         self.delivered.values().map(|delivered| &delivered.entry)
     }
 
-    /// The release of `claim`, if it is here.
+    /// The release of `claim` that counts, if one is here: of two releases at once, the one with the smaller stamp,
+    /// so that every replica takes the same.
     pub(crate) fn release_of(&self, claim: Dot) -> Option<&LockEntry> {
-        self.releases.get(&claim).and_then(|&release| self.entry(release))
+        self.releases_of(claim).min_by_key(|release| release.stamp())
+    }
+
+    /// Every release of `claim` here.
+    pub(crate) fn releases_of(&self, claim: Dot) -> impl Iterator<Item = &LockEntry> {
+        self.releases
+            .get(&claim)
+            .into_iter()
+            .flatten()
+            .filter_map(|&release| self.entry(release))
     }
 
     /// The claims that cover `branch`, released or not, each with the claims of the same branch.
@@ -184,7 +199,7 @@ impl Locks {
     /// Forgets the claims `pruned` and their releases (D3032); they stay counted as delivered.
     pub(crate) fn prune(&mut self, pruned: &[Dot]) {
         for claim in pruned {
-            if let Some(release) = self.releases.remove(claim) {
+            for release in self.releases.remove(claim).unwrap_or_default() {
                 self.delivered.remove(&release);
             }
             self.delivered.remove(claim);
@@ -197,6 +212,11 @@ impl Locks {
             version_vector: self.version_vector.clone(),
             lamport: self.lamport,
         }
+    }
+
+    /// Whether every entry counted in `version_vector` is here, delivered or pruned.
+    pub(crate) fn has_all(&self, version_vector: &VersionVector) -> bool {
+        self.version_vector.includes(version_vector)
     }
 
     /// The greatest Lamport timestamp of an entry delivered, pruned ones included.
