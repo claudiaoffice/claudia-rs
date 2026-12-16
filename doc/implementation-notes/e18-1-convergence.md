@@ -64,7 +64,7 @@ rights check:
 | ------------------------ | --------------------------------------------------------------------- |
 | Making a step            | 1 append, 0 reads, 1 rights check                                    |
 | Receiving a ready step   | 1 append, 0 reads, 1 rights check; a duplicate: nothing; nothing waits |
-| Opening                  | 1 read of the store, each step read once and checked once             |
+| Opening                  | 3 reads of the store (steps, lock floor, lock entries), each step read once and checked once |
 
 The text's lookups are guarded since #1010: `check()` asserts after every edit of the sequence's property tests that
 the tree's depth is at most 2 + log₈(runs), and a lookup is one step per level.
@@ -99,12 +99,12 @@ a test. Those the kernel can cover now have one; the others name what brings the
 | 18 | Words in boxes and notes by character operations | `text.rs`: `two_people_typing_in_one_box_at_once_keep_both_words` (new); a box's words in the harness |
 | 19 | Derived values are not steps | M3+ (no derived values exist in the kernel) |
 | 20 | Restoring a checkpoint starts a branch | `branches.rs`: `restoring_a_checkpoint_shows_what_it_had_seen_and_makes_no_step`, `the_first_step_on_a_restored_checkpoint_starts_a_branch_named_by_it`, `switching_back_and_forth_loses_nothing_and_changes_no_id`; restores, switches and merges in the harness |
-| 21 | Merging a branch back waits for locks | The merge: `branches.rs`: `a_merge_is_one_step_after_the_heads_of_both_and_the_branch_left_stays`; it is made on the path of every step, where #1014's locks hold it back |
-| 22 | Locks stay and forbid editing | #1014 |
-| 23 | What can be held | #1014 (footprints), M3+ for the domain's parts |
-| 24 | Two claims at once: the smaller (Lamport, device) wins | #1014 |
-| 25 | Every replica checks locks; pending steps | #1014; the rights hook it builds on is the same on every replica: the harness's refused steps, `history.rs`: `a_refused_step_is_kept_and_passed_on_but_never_applied` |
-| 26 | Lock sessions | #1014 |
+| 21 | Merging a branch back waits for locks | The merge: `branches.rs`: `a_merge_is_one_step_after_the_heads_of_both_and_the_branch_left_stays`; waiting (#1014): `locks/refusal.rs`: `a_merge_waits_only_for_locks_on_its_target`, `locks/pending.rs`: `a_merge_that_touches_a_held_part_is_pending_as_a_whole` |
+| 22 | Locks stay and forbid editing | `locks/refusal.rs`: `my_own_program_refuses_a_held_part`, `the_owner_of_a_lock_may_edit_it`, `one_held_part_blocks_a_whole_batch`, `an_expired_lock_stops_blocking`, `presence_alone_never_blocks`, `an_undo_is_held_while_someone_else_holds_the_part`; the harness refuses held edits |
+| 23 | What can be held | By ids (#1014): characters, ids of rows, things and what names them (`locks/refusal.rs`, the harness's claims of things, characters and rows); `a_session_holds_the_deleted_characters_inside_its_stretch`; the domain's parts (blocks, slides, styles): M3+ |
+| 24 | Two claims at once: the smaller (Lamport, device) wins | `locks/main.rs`: `of_two_claims_at_once_the_smaller_stamp_wins_on_every_replica`, `a_claim_made_after_the_others_release_holds`, `a_lock_handed_over_to_a_new_session_before_the_old_release_keeps_holding`; `locks/pending.rs`: `a_claim_that_lost_makes_nothing_pending` |
+| 25 | Every replica checks locks; pending steps | `locks/pending.rs`: `a_crossing_step_is_pending_on_every_replica_until_the_release`, `a_pending_set_counts_as_made_after_the_release_and_wins_over_the_holders`, `a_newcomer_and_a_replica_opened_again_decide_alike`; `locks/pruning.rs` (D3032); the harness: pending steps and lock entries identical everywhere, also opened again and after pruning |
+| 26 | Lock sessions | `locks/sessions.rs`: `typing_and_deleting_in_a_session_leaves_only_the_result`, `removing_old_characters_leaves_one_delete_and_the_edge_stays`, `a_session_left_by_a_crash_is_recovered_onto_its_branch`, undo in a session (Taiga #1012); `storage.rs`: `a_session_ended_again_after_its_store_failed_leaves_its_result_once` |
 | 27 | Redaction | M9 |
 
 Undo (#1012) is named by none of decisions 4–27; its tests came with it (D3031, D3059, `e18-1-undo.md`), and the
@@ -129,8 +129,8 @@ Asked of a second opinion (Fable), which agreed with each choice; none shapes an
 
 ## Left for later tasks
 
-- Locks (#1014) add their pending steps to the harness's edits and checks: a pending step hidden until its release,
-  identical on every replica. Branches came with #1013, undo and redo with #1012.
+- Locks came with #1014 (`e18-1-locks.md`): claims and releases among the events, lock entries in the syncs, pruning
+  at the end, pending steps and lock entries in the checks. Branches came with #1013, undo and redo with #1012.
 - Peers that send what a version vector misses (`Store::missing_from`) instead of their whole history: M2's sync.
 - Dishonest peers (anchors, deletes, `replaces` outside a step's causal past) are not generated: an honest lowering
   only names what its replica has. M9.
