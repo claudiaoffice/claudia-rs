@@ -6,21 +6,21 @@ use crate::replication::{DeviceId, Dot};
 /// none. A step's insert starts as one run and is split when typed into or partly deleted. Every character of a run
 /// has the step's Lamport timestamp (D3043).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Run {
+pub(super) struct Run<T> {
     /// The dot of the first character; the n-th character has the counter after it n times.
     pub(super) first: Dot,
     /// The Lamport timestamp of the step that inserted the run.
     pub(super) lamport: u64,
-    /// The characters, as `char`s so that the run can be cut at any character.
-    pub(super) text: Vec<char>,
+    /// The characters (or ids, which are only their dots), one element each, so that the run can be cut anywhere.
+    pub(super) items: Vec<T>,
     /// Whether the run is a tombstone: deleted, kept so that what is keyed to it keeps its place.
     pub(super) deleted: bool,
 }
 
-impl Run {
+impl<T> Run<T> {
     /// How many characters the run has, tombstones counted.
     pub(super) fn len(&self) -> usize {
-        self.text.len()
+        self.items.len()
     }
 
     /// How many of its characters are visible: all or none.
@@ -60,7 +60,7 @@ impl Run {
         Self {
             first: self.dot_at(offset),
             lamport: self.lamport,
-            text: self.text.split_off(offset),
+            items: self.items.split_off(offset),
             deleted: self.deleted,
         }
     }

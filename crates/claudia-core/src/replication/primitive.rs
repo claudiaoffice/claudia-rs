@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use super::{DeviceId, Dot, Payload};
+use super::{DeviceId, Dot, Key, Payload, Value};
 
 /// Consecutive dots of one device: the counters from `first` to `last`, both included. Empty when `first` is greater
 /// than `last`.
@@ -16,20 +16,49 @@ pub struct DotRange {
     pub last: u64,
 }
 
-/// One change to the text, in terms every replica merges alike, whatever arrived before it.
+/// One change to a container, in terms every replica merges alike, whatever arrived before it. Each names its
+/// container by a [`Key`]; the kind of container is the primitive's (D3046).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Primitive {
-    /// Insert `text` right after the character `after`, or at the start when it is `None`. The characters are named
-    /// by the step's dots, in order: the first insert of a step takes its id and the dots after it, the next insert
-    /// the dots after those.
+    /// Insert `text` into the text `sequence` right after the character `after`, or at the start when it is `None`.
+    /// The characters are named by the step's dots, in order: the first insert of a step takes its id and the dots
+    /// after it, the next insert the dots after those.
     Insert {
+        /// The text inserted into.
+        sequence: Key,
         /// The character the text goes after.
         after: Option<Dot>,
         /// The characters inserted; a [`PARAGRAPH_MARKER`](super::PARAGRAPH_MARKER) among them starts a paragraph.
         text: String,
     },
-    /// Delete the characters of these ranges: they stay as tombstones. A delete uses no dot; the step's id names it.
-    Delete(Vec<DotRange>),
+    /// Insert `count` new ids, such as rows or columns of a table, into the id list `sequence` right after the id
+    /// `after`, or at the start. They take the step's dots as an insert of characters does.
+    InsertIds {
+        /// The id list inserted into.
+        sequence: Key,
+        /// The id the new ones go after.
+        after: Option<Dot>,
+        /// How many ids are inserted.
+        count: u32,
+    },
+    /// Delete the characters or ids of these ranges from the text or id list `sequence`: they stay as tombstones. A
+    /// delete uses no dot; the step's id names it.
+    Delete {
+        /// The text or id list deleted from: dots are never used twice, so it is whichever has them.
+        sequence: Key,
+        /// The dots deleted.
+        ranges: Vec<DotRange>,
+    },
+    /// Set the register `register` to `value`, or clear it, replacing the sets of it that the author saw standing
+    /// (D3048). A set uses no dot; the step's id names it.
+    Set {
+        /// The register set.
+        register: Key,
+        /// The new value; `None` clears the register.
+        value: Option<Value>,
+        /// The ids of the steps whose sets of this register stood when the step was made.
+        replaces: Vec<Dot>,
+    },
 }
 
 /// The payload of a step in M1: the merge primitives its command was lowered into, applied in order. The command
@@ -38,16 +67,15 @@ pub enum Primitive {
 pub struct Primitives(pub Vec<Primitive>);
 
 impl Payload for Primitives {
-    /// One dot per inserted character, and at least the step's id: a step that inserts nothing uses one.
+    /// One dot per inserted character or id, and at least the step's id: a step that inserts nothing uses one.
     fn span(&self) -> NonZeroU32 {
-        let inserted: usize = self
-            .0
-            .iter()
-            .map(|primitive| match primitive {
-                Primitive::Insert { text, .. } => text.chars().count(),
-                Primitive::Delete(_) => 0,
+        let inserted = self.0.iter().fold(0_u32, |inserted, primitive| {
+            inserted.saturating_add(match primitive {
+                Primitive::Insert { text, .. } => u32::try_from(text.chars().count()).unwrap_or(u32::MAX),
+                Primitive::InsertIds { count, .. } => *count,
+                Primitive::Delete { .. } | Primitive::Set { .. } => 0,
             })
-            .sum();
-        NonZeroU32::new(u32::try_from(inserted).unwrap_or(u32::MAX)).unwrap_or(NonZeroU32::MIN)
+        });
+        NonZeroU32::new(inserted).unwrap_or(NonZeroU32::MIN)
     }
 }

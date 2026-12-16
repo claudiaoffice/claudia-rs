@@ -1,4 +1,5 @@
-//! Character sequences (P2P design, decisions 8–10): text whose characters are named by dots, never by position.
+//! Sequences (P2P design, decisions 8–10): texts whose characters, and id lists whose ids, are named by dots, never
+//! by position.
 
 mod run;
 mod tree;
@@ -14,20 +15,40 @@ use super::{DeviceId, Dot, DotRange};
 /// to it is kept (D3034).
 pub const PARAGRAPH_MARKER: char = '\u{2029}';
 
-/// The characters of one text, every one named by the dot of the step that inserted it, in an order every replica
-/// agrees on. A deleted character stays as an invisible tombstone, so that inserts after it still have their place;
-/// its dot is never used again.
+/// The elements of one sequence, every one named by the dot of the step that inserted it, in an order every replica
+/// agrees on: the characters of a text (`Sequence<char>`), or the ids of an id list such as a table's rows
+/// (`Sequence<()>`, whose elements are only their dots). A deleted element stays as an invisible tombstone, so that
+/// inserts after it still have their place; its dot is never used again. Below, "character" stands for either.
 ///
 /// The characters are kept as runs, the characters of one step that stand together, in a tree that finds a
 /// character's position from its dot and a dot from its position in one step per level (P2P design, decision 10).
 /// Two sequences are equal when they hold the same characters, tombstones included, in the same order, however
 /// they are cut into runs.
-#[derive(Debug, Clone, Default)]
-pub struct Sequence {
-    tree: RunTree,
+#[derive(Debug, Clone)]
+pub struct Sequence<T> {
+    tree: RunTree<T>,
 }
 
-impl Sequence {
+impl<T> Default for Sequence<T> {
+    fn default() -> Self {
+        Self {
+            tree: RunTree::default(),
+        }
+    }
+}
+
+impl Sequence<char> {
+    /// The visible characters, in order.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.runs()
+            .filter(|run| !run.deleted)
+            .flat_map(|run| run.items.iter())
+            .collect()
+    }
+}
+
+impl<T: Clone> Sequence<T> {
     /// How many characters are visible.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -38,15 +59,6 @@ impl Sequence {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-
-    /// The visible characters, in order.
-    #[must_use]
-    pub fn text(&self) -> String {
-        self.runs()
-            .filter(|run| !run.deleted)
-            .flat_map(|run| run.text.iter())
-            .collect()
     }
 
     /// Whether the character `dot` is here, visible or a tombstone.
@@ -73,11 +85,11 @@ impl Sequence {
     /// Inserts `text` right after the character `after`, or at the start, as one run whose characters are named
     /// `first` and the dots after it, ordered among other inserts at that place by `lamport` (D3033). Changes nothing
     /// when `after` is not here, when `text` is empty, or when one of the dots is here already.
-    pub(crate) fn insert(&mut self, after: Option<Dot>, first: Dot, lamport: u64, text: &[char]) {
-        if text.is_empty() {
+    pub(crate) fn insert(&mut self, after: Option<Dot>, first: Dot, lamport: u64, items: &[T]) {
+        if items.is_empty() {
             return;
         }
-        let Some(last) = first.counter.checked_add(as_counter(text.len()) - 1) else {
+        let Some(last) = first.counter.checked_add(as_counter(items.len()) - 1) else {
             return;
         };
         if self.uses_any(first, last) {
@@ -95,7 +107,7 @@ impl Sequence {
         let run = Run {
             first,
             lamport,
-            text: text.to_vec(),
+            items: items.to_vec(),
             deleted: false,
         };
         let at = self.tree.insert_run(leaf, index, run).at(index);
@@ -181,28 +193,30 @@ impl Sequence {
         self.tree.join_neighbours(at);
     }
 
-    fn runs(&self) -> impl Iterator<Item = &Run> {
-        std::iter::successors(self.tree.first_run(), |&at| self.tree.next_run(at)).map(|at| self.tree.run(at))
-    }
-
-    /// Every character with its dot and whether it is deleted, tombstones included, in order.
-    fn characters(&self) -> impl Iterator<Item = (Dot, char, bool)> {
+    /// Every element with its dot and whether it is deleted, tombstones included, in order.
+    fn elements(&self) -> impl Iterator<Item = (Dot, &T, bool)> {
         self.runs().flat_map(|run| {
-            run.text
+            run.items
                 .iter()
                 .enumerate()
-                .map(move |(offset, &character)| (run.dot_at(offset), character, run.deleted))
+                .map(move |(offset, item)| (run.dot_at(offset), item, run.deleted))
         })
     }
 }
 
-impl PartialEq for Sequence {
-    fn eq(&self, other: &Self) -> bool {
-        self.characters().eq(other.characters())
+impl<T> Sequence<T> {
+    fn runs(&self) -> impl Iterator<Item = &Run<T>> {
+        std::iter::successors(self.tree.first_run(), |&at| self.tree.next_run(at)).map(|at| self.tree.run(at))
     }
 }
 
-impl Eq for Sequence {}
+impl<T: Clone + PartialEq> PartialEq for Sequence<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.elements().eq(other.elements())
+    }
+}
+
+impl<T: Clone + Eq> Eq for Sequence<T> {}
 
 #[cfg(test)]
 mod tests;

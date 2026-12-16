@@ -19,26 +19,26 @@ fn chars(text: &str) -> Vec<char> {
     text.chars().collect()
 }
 
-fn insert(sequence: &mut Sequence, after: Option<Dot>, first: Dot, lamport: u64, text: &str) {
+fn insert(sequence: &mut Sequence<char>, after: Option<Dot>, first: Dot, lamport: u64, text: &str) {
     sequence.insert(after, first, lamport, &chars(text));
     sequence.tree.check();
 }
 
-fn delete(sequence: &mut Sequence, device: DeviceId, first: u64, last: u64) {
+fn delete(sequence: &mut Sequence<char>, device: DeviceId, first: u64, last: u64) {
     sequence.delete(DotRange { device, first, last });
     sequence.tree.check();
 }
 
 /// "hello" by Ana, one step.
-fn hello() -> Sequence {
-    let mut sequence = Sequence::default();
+fn hello() -> Sequence<char> {
+    let mut sequence = Sequence::<char>::default();
     insert(&mut sequence, None, dot(ANA, 1), 1, "hello");
     sequence
 }
 
 #[test]
 fn a_leaf_is_split_only_when_more_runs_than_it_holds_come() {
-    let mut sequence = Sequence::default();
+    let mut sequence = Sequence::<char>::default();
     let mut lamport = 0;
     while sequence.tree.run_count() < MAX_RUNS {
         lamport += 1;
@@ -58,7 +58,7 @@ fn the_characters_of_one_insert_are_one_run() {
 
 #[test]
 fn two_inserts_of_one_step_one_after_the_other_join_into_one_run() {
-    let mut sequence = Sequence::default();
+    let mut sequence = Sequence::<char>::default();
     insert(&mut sequence, None, dot(ANA, 1), 1, "he");
     insert(&mut sequence, Some(dot(ANA, 2)), dot(ANA, 3), 1, "llo");
     assert_eq!(sequence.text(), "hello");
@@ -67,7 +67,7 @@ fn two_inserts_of_one_step_one_after_the_other_join_into_one_run() {
 
 #[test]
 fn keystrokes_of_separate_steps_stay_separate_runs() {
-    let mut sequence = Sequence::default();
+    let mut sequence = Sequence::<char>::default();
     insert(&mut sequence, None, dot(ANA, 1), 1, "h");
     insert(&mut sequence, Some(dot(ANA, 1)), dot(ANA, 2), 2, "i");
     assert_eq!(sequence.text(), "hi");
@@ -117,7 +117,7 @@ fn deleting_twice_changes_nothing() {
 
 #[test]
 fn a_range_ending_at_the_greatest_counter_ends_there() {
-    let mut sequence = Sequence::default();
+    let mut sequence = Sequence::<char>::default();
     insert(&mut sequence, None, dot(ANA, u64::MAX - 1), 1, "ab");
     delete(&mut sequence, ANA, u64::MAX, u64::MAX);
     assert_eq!(sequence.text(), "a");
@@ -127,7 +127,7 @@ fn a_range_ending_at_the_greatest_counter_ends_there() {
 
 #[test]
 fn a_deleted_character_still_anchors_inserts() {
-    let mut sequence = Sequence::default();
+    let mut sequence = Sequence::<char>::default();
     insert(&mut sequence, None, dot(ANA, 1), 1, "x");
     delete(&mut sequence, ANA, 1, 1);
     insert(&mut sequence, Some(dot(ANA, 1)), dot(BEN, 1), 2, "y");
@@ -149,8 +149,8 @@ fn an_insert_after_a_character_not_here_or_with_dots_taken_changes_nothing() {
 
 #[test]
 fn concurrent_inserts_at_one_place_are_ordered_alike_in_either_order() {
-    let mut one = Sequence::default();
-    let mut two = Sequence::default();
+    let mut one = Sequence::<char>::default();
+    let mut two = Sequence::<char>::default();
     insert(&mut one, None, dot(ANA, 1), 1, "A");
     insert(&mut one, None, dot(BEN, 1), 1, "B");
     insert(&mut two, None, dot(BEN, 1), 1, "B");
@@ -162,20 +162,20 @@ fn concurrent_inserts_at_one_place_are_ordered_alike_in_either_order() {
 /// The spike's worked example: Ana types X after "a" while Ben types Y and then Z after "a". Both end with "aYZXb".
 #[test]
 fn the_worked_example_of_the_spike() {
-    let base = |sequence: &mut Sequence| {
+    let base = |sequence: &mut Sequence<char>| {
         insert(sequence, None, dot(ANA, 1), 1, "a");
         insert(sequence, Some(dot(ANA, 1)), dot(ANA, 2), 2, "b");
     };
-    let x = |sequence: &mut Sequence| insert(sequence, Some(dot(ANA, 1)), dot(ANA, 3), 3, "X");
-    let y = |sequence: &mut Sequence| insert(sequence, Some(dot(ANA, 1)), dot(BEN, 1), 3, "Y");
-    let z = |sequence: &mut Sequence| insert(sequence, Some(dot(BEN, 1)), dot(BEN, 2), 4, "Z");
-    let mut ana = Sequence::default();
+    let x = |sequence: &mut Sequence<char>| insert(sequence, Some(dot(ANA, 1)), dot(ANA, 3), 3, "X");
+    let y = |sequence: &mut Sequence<char>| insert(sequence, Some(dot(ANA, 1)), dot(BEN, 1), 3, "Y");
+    let z = |sequence: &mut Sequence<char>| insert(sequence, Some(dot(BEN, 1)), dot(BEN, 2), 4, "Z");
+    let mut ana = Sequence::<char>::default();
     base(&mut ana);
     x(&mut ana);
     y(&mut ana);
     assert_eq!(ana.text(), "aYXb");
     z(&mut ana);
-    let mut ben = Sequence::default();
+    let mut ben = Sequence::<char>::default();
     base(&mut ben);
     y(&mut ben);
     z(&mut ben);
@@ -199,12 +199,12 @@ fn positions_and_dots_answer_each_other() {
     assert_eq!(sequence.position_of(dot(BEN, 2)), Some(3));
     assert_eq!(sequence.position_of(dot(ANA, 4)), Some(5));
     assert_eq!(sequence.position_of(dot(CEM, 1)), None);
-    assert!(Sequence::default().is_empty());
+    assert!(Sequence::<char>::default().is_empty());
 }
 
 #[test]
 fn sequences_cut_into_different_runs_are_equal_when_their_characters_are() {
-    let mut joined = Sequence::default();
+    let mut joined = Sequence::<char>::default();
     insert(&mut joined, None, dot(ANA, 1), 1, "ab");
     let mut cut = joined.clone();
     cut.tree.split_run((0, 0), 1);
@@ -288,10 +288,10 @@ fn edit() -> impl Strategy<Value = Edit> {
 
 /// Makes `edits` to a sequence and to the reference, and checks after each that they agree and the tree keeps its
 /// rules. Returns the sequence.
-fn check_against_the_reference(edits: &[Edit]) -> Sequence {
+fn check_against_the_reference(edits: &[Edit]) -> Sequence<char> {
     let devices = [ANA, BEN, CEM];
     let mut counters = [0_u64; 3];
-    let mut sequence = Sequence::default();
+    let mut sequence = Sequence::<char>::default();
     let mut reference = Reference::default();
     for (number, edit) in edits.iter().enumerate() {
         let all: Vec<Dot> = reference.items.iter().map(|item| item.0).collect();
@@ -325,12 +325,8 @@ fn check_against_the_reference(edits: &[Edit]) -> Sequence {
             Edit::Delete { .. } => {}
         }
         sequence.tree.check();
-        let expected: Vec<(Dot, char, bool)> = reference.items.iter().map(|item| (item.0, item.1, item.3)).collect();
-        assert_eq!(
-            sequence.characters().collect::<Vec<_>>(),
-            expected,
-            "after edit {number}"
-        );
+        let expected: Vec<(Dot, &char, bool)> = reference.items.iter().map(|item| (item.0, &item.1, item.3)).collect();
+        assert_eq!(sequence.elements().collect::<Vec<_>>(), expected, "after edit {number}");
         let visible = reference.visible();
         assert_eq!(sequence.len(), visible.len());
         if let Some(&probe) = visible.get(number % (visible.len() + 1)) {

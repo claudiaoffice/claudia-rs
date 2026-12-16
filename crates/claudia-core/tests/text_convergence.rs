@@ -2,7 +2,8 @@
 //! the same text in every order of delivery, and words typed at one place at once never interleave (D3033).
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, DotRange, PARAGRAPH_MARKER, Primitive, Primitives, Replica, Rights, Step,
+    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PARAGRAPH_MARKER, Primitive, Primitives, Replica, Rights,
+    Sequence, Step,
 };
 use proptest::prelude::*;
 
@@ -12,6 +13,16 @@ const DEVICES: [DeviceId; 3] = [
     DeviceId::from_random(0xce11),
 ];
 const AUTHOR: AuthorId = AuthorId(7);
+
+/// The key of the text the tests type in.
+fn key() -> Key {
+    Key::of_document("body")
+}
+
+/// The text of `replica`, empty if nothing was ever typed.
+fn body(replica: &Replica) -> Sequence<char> {
+    replica.content().text(&key()).cloned().unwrap_or_default()
+}
 
 /// One thing that happens while three devices work on one text. Positions are picked among the visible characters
 /// of the device's replica when it happens.
@@ -82,7 +93,7 @@ fn ranges(mut dots: Vec<Dot>) -> Vec<DotRange> {
 
 /// What typing `text` at `position` and deleting `length` characters from there lowers into, on `replica`.
 fn lower(replica: &Replica, position: usize, length: usize, text: String) -> Primitives {
-    let sequence = replica.text();
+    let sequence = body(replica);
     let position = position % (sequence.len() + 1);
     let deleted: Vec<Dot> = (position..position + length)
         .filter_map(|at| sequence.id_at(at))
@@ -90,9 +101,16 @@ fn lower(replica: &Replica, position: usize, length: usize, text: String) -> Pri
     let after = position.checked_sub(1).and_then(|before| sequence.id_at(before));
     let mut primitives = Vec::new();
     if !deleted.is_empty() {
-        primitives.push(Primitive::Delete(ranges(deleted)));
+        primitives.push(Primitive::Delete {
+            sequence: key(),
+            ranges: ranges(deleted),
+        });
     }
-    primitives.push(Primitive::Insert { after, text });
+    primitives.push(Primitive::Insert {
+        sequence: key(),
+        after,
+        text,
+    });
     Primitives(primitives)
 }
 
@@ -163,7 +181,7 @@ proptest! {
     ) {
         let replicas = everyone_after_delivery(events, &order, &AllowAll);
         for replica in &replicas {
-            prop_assert_eq!(replica.text(), replicas[0].text());
+            prop_assert_eq!(body(replica), body(&replicas[0]));
         }
     }
 
@@ -174,7 +192,7 @@ proptest! {
     ) {
         let replicas = everyone_after_delivery(events, &order, &RefuseEveryFourth);
         for replica in &replicas {
-            prop_assert_eq!(replica.text(), replicas[0].text());
+            prop_assert_eq!(body(replica), body(&replicas[0]));
         }
     }
 
@@ -188,11 +206,13 @@ proptest! {
         order in proptest::collection::vec(any::<usize>(), 64),
     ) {
         let [mut ana, mut ben, _] = DEVICES.map(Replica::new);
-        ana.make(AUTHOR, 0, Primitives(vec![Primitive::Insert { after: None, text: "xy".to_owned() }]), &AllowAll);
+        ana.make(AUTHOR, 0, Primitives(vec![Primitive::Insert {
+        sequence: key(), after: None, text: "xy".to_owned() }]), &AllowAll);
         ben.receive(ana.history().steps()[0].clone(), &AllowAll);
         for _ in 0..ben_before {
-            let end = ben.text().id_at(ben.text().len() - 1);
-            ben.make(AUTHOR, 0, Primitives(vec![Primitive::Insert { after: end, text: "z".to_owned() }]), &AllowAll);
+            let end = body(&ben).id_at(body(&ben).len() - 1);
+            ben.make(AUTHOR, 0, Primitives(vec![Primitive::Insert {
+        sequence: key(), after: end, text: "z".to_owned() }]), &AllowAll);
         }
         let ana_word = type_word(&mut ana, ana_keys);
         let ben_word = type_word(&mut ben, ben_keys);
@@ -202,9 +222,9 @@ proptest! {
         for step in deal(ana.history().steps(), &order) {
             ben.receive(step, &AllowAll);
         }
-        prop_assert_eq!(ana.text(), ben.text());
+        prop_assert_eq!(body(&ana), body(&ben));
         for word in [ana_word, ben_word] {
-            let positions: Vec<usize> = word.iter().filter_map(|&dot| ana.text().position_of(dot)).collect();
+            let positions: Vec<usize> = word.iter().filter_map(|&dot| body(&ana).position_of(dot)).collect();
             let whole: Vec<usize> = (positions[0]..positions[0] + word.len()).collect();
             prop_assert_eq!(positions, whole);
         }
@@ -214,10 +234,11 @@ proptest! {
 /// Types `keys` characters after the first character of `replica`'s text, each a step after the one before.
 /// Returns their dots.
 fn type_word(replica: &mut Replica, keys: usize) -> Vec<Dot> {
-    let mut after = replica.text().id_at(0);
+    let mut after = body(replica).id_at(0);
     let mut word = Vec::new();
     for _ in 0..keys {
         let insert = Primitive::Insert {
+            sequence: key(),
             after,
             text: "k".to_owned(),
         };

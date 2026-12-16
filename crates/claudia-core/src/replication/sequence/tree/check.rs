@@ -2,7 +2,7 @@
 
 use super::{MAX_CHILDREN, MAX_RUNS, Node, Run, RunTree};
 
-impl RunTree {
+impl<T> RunTree<T> {
     /// Panics on the first broken rule: counts, parents, sizes, leaf links, the map of first dots, the run count and
     /// the bound on the depth.
     pub(in crate::replication::sequence) fn check(&self) {

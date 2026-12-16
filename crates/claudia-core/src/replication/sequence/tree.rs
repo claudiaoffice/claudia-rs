@@ -31,9 +31,9 @@ enum Node {
     Inner(usize),
 }
 
-#[derive(Debug, Clone, Default)]
-struct Leaf {
-    runs: Vec<Run>,
+#[derive(Debug, Clone)]
+struct Leaf<T> {
+    runs: Vec<Run<T>>,
     visible: usize,
     parent: Option<usize>,
     next: Option<usize>,
@@ -64,18 +64,23 @@ impl Placement {
 
 /// The runs of one sequence, tombstones included, in document order.
 #[derive(Debug, Clone)]
-pub(super) struct RunTree {
-    leaves: Vec<Leaf>,
+pub(super) struct RunTree<T> {
+    leaves: Vec<Leaf<T>>,
     inners: Vec<Inner>,
     root: Node,
     /// The first dot of every run, and the leaf that holds the run.
     by_first: BTreeMap<Dot, usize>,
 }
 
-impl Default for RunTree {
+impl<T> Default for RunTree<T> {
     fn default() -> Self {
         Self {
-            leaves: vec![Leaf::default()],
+            leaves: vec![Leaf {
+                runs: Vec::new(),
+                visible: 0,
+                parent: None,
+                next: None,
+            }],
             inners: Vec::new(),
             root: Node::Leaf(0),
             by_first: BTreeMap::new(),
@@ -83,9 +88,9 @@ impl Default for RunTree {
     }
 }
 
-impl RunTree {
+impl<T> RunTree<T> {
     /// The run at `at`.
-    pub(super) fn run(&self, at: RunAt) -> &Run {
+    pub(super) fn run(&self, at: RunAt) -> &Run<T> {
         &self.leaves[at.0].runs[at.1]
     }
 
@@ -168,7 +173,7 @@ impl RunTree {
     }
 
     /// Puts `run` into `leaf` at `index`.
-    pub(super) fn insert_run(&mut self, leaf: usize, index: usize, run: Run) -> Placement {
+    pub(super) fn insert_run(&mut self, leaf: usize, index: usize, run: Run<T>) -> Placement {
         self.by_first.insert(run.first, leaf);
         self.leaves[leaf].runs.insert(index, run);
         if self.leaf_len(leaf) > MAX_RUNS {
@@ -213,7 +218,7 @@ impl RunTree {
     fn absorb_next(&mut self, leaf: usize, index: usize) {
         let next = self.leaves[leaf].runs.remove(index + 1);
         self.by_first.remove(&next.first);
-        self.leaves[leaf].runs[index].text.extend(next.text);
+        self.leaves[leaf].runs[index].items.extend(next.items);
     }
 
     fn visible(&self, node: Node) -> usize {
