@@ -47,7 +47,10 @@ tests/golden/<fmt>/<feature>/{source,export}.<ext> ──▶ claudia_golden::cas
   2 while pyo3's macros are on `syn` 3; `deny.toml` lets the two stand side by side, build-time only, until
   `zeroize_derive` moves.
 - **Fixtures for the conformance suite.** The six small files of `office_file` and the nine fonts of `font()` are
-  written to `tests/fixtures/office/` and `tests/fixtures/fonts/made/`; the suite does not read them yet.
+  written to `tests/fixtures/office/` and `tests/fixtures/fonts/made/`, and the suite reads them there; its charts
+  test reads the workbooks of `tests/golden/<fmt>/charts/` in place of `source/test-documents/`. Its harness tests
+  check that the helpers give the fixtures' bytes and load none of the source's packages. Two test files still
+  write and read office files with the source's packages (`test_server_embedded_fonts.py`, `test_server_import.py`).
 
 ## Assumptions
 
@@ -63,6 +66,5 @@ tests/golden/<fmt>/<feature>/{source,export}.<ext> ──▶ claudia_golden::cas
 ## What could not be run
 
 - A Rust exporter: there is none until M10; the stub stands in for one.
-- The conformance suite on the new fixtures: switching it is a follow-up, so that this slice does not change its files.
 - `record.py` in CI: by D3018 it runs by hand; Ruff and mypy (`--strict`) were run on it locally, and nothing in CI
   checks it.
