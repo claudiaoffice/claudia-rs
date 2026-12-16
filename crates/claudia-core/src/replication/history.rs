@@ -1,6 +1,6 @@
 //! A replica's history: the steps it has, made on its device or received, delivered in causal order.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AuthorId, DeviceId, Dot, Payload, Step, VersionVector};
 
@@ -48,6 +48,8 @@ impl std::error::Error for ReplayError {}
 pub struct History<P> {
     device: DeviceId,
     delivered: Vec<Step<P>>,
+    /// The number of each delivered step in `delivered`, by its last dot: the dot its followers name as a parent.
+    numbers: BTreeMap<Dot, usize>,
     refused: BTreeSet<Dot>,
     version_vector: VersionVector,
     heads: BTreeSet<Dot>,
@@ -62,6 +64,7 @@ impl<P: Payload> History<P> {
         Self {
             device,
             delivered: Vec::new(),
+            numbers: BTreeMap::new(),
             refused: BTreeSet::new(),
             version_vector: VersionVector::default(),
             heads: BTreeSet::new(),
@@ -91,25 +94,37 @@ impl<P: Payload> History<P> {
         Ok(history)
     }
 
-    /// Makes a step on this device, after everything this replica has, and delivers it checked by `rights`, as every
-    /// other replica will (D3042). Its command was checked before (D3023); the step is returned so that it can be sent
-    /// to the others.
+    /// Makes a step on this device, after everything this replica has, on main, and delivers it checked by `rights`,
+    /// as every other replica will (D3042). Its command was checked before (D3023); the step is returned so that it
+    /// can be sent to the others. A replica with branches makes its steps with [`Replica::make`](super::Replica::make)
+    /// instead, after what the branch has seen.
     pub fn make(&mut self, author: AuthorId, time: u64, payload: P, rights: &impl Rights<P>) -> &Step<P> {
-        let step = self.next_step(author, time, payload);
+        let parents = self.heads.iter().copied().collect();
+        let step = self.next_step(author, time, payload, parents, |_| None);
         self.deliver_checked(step, rights);
         &self.delivered[self.delivered.len() - 1]
     }
 
-    /// The step this device makes next of `payload`, after everything this replica has; not delivered yet.
-    pub(crate) fn next_step(&self, author: AuthorId, time: u64, payload: P) -> Step<P> {
+    /// The step this device makes next of `payload` after `parents`, on the branch `branch` gives for the step's id;
+    /// not delivered yet.
+    pub(crate) fn next_step(
+        &self,
+        author: AuthorId,
+        time: u64,
+        payload: P,
+        parents: Vec<Dot>,
+        branch: impl FnOnce(Dot) -> Option<Dot>,
+    ) -> Step<P> {
+        let id = Dot {
+            device: self.device,
+            counter: self.version_vector.last(self.device) + 1,
+        };
         Step {
-            id: Dot {
-                device: self.device,
-                counter: self.version_vector.last(self.device) + 1,
-            },
+            id,
             author,
             time,
-            parents: self.heads.iter().copied().collect(),
+            parents,
+            branch: branch(id),
             // A peer's timestamp is taken unchecked (D3043): at the greatest value, the new step ties with it.
             lamport: self.lamport.saturating_add(1),
             payload,
@@ -158,6 +173,47 @@ impl<P: Payload> History<P> {
     /// The steps delivered and applied, in the order they were: all but the refused ones.
     pub fn applied(&self) -> impl Iterator<Item = &Step<P>> {
         self.delivered.iter().filter(|step| !self.refused.contains(&step.id))
+    }
+
+    /// The number in [`History::steps`] of the delivered step whose last dot is `dot`, as parents name steps. A parent
+    /// that names another dot of a step, which no honest step does, is not followed, the same on every replica.
+    #[must_use]
+    pub(crate) fn number(&self, dot: Dot) -> Option<usize> {
+        self.numbers.get(&dot).copied()
+    }
+
+    /// Whether the delivered step number `earlier` is in the causal past of number `later` by their parents: whether
+    /// `later`'s author had seen it. Only the parents count, not the device's previous step, which may be on another
+    /// branch, nor what a refused step had seen. The walk passes over steps stamped before `earlier`, which cannot
+    /// follow it.
+    #[must_use]
+    pub(crate) fn has_seen(&self, later: usize, earlier: usize) -> bool {
+        let lamport = self.delivered[earlier].lamport;
+        let mut walked = BTreeSet::new();
+        let mut walking = vec![later];
+        while let Some(number) = walking.pop() {
+            if number == earlier {
+                return true;
+            }
+            let step = &self.delivered[number];
+            if step.lamport < lamport || !walked.insert(number) {
+                continue;
+            }
+            walking.extend(self.seen_by(number));
+        }
+        false
+    }
+
+    /// The numbers of the delivered steps that step `number` names as parents; none for a refused step, which
+    /// passes on nothing it had seen (D3042), so that a refused merge brings nothing in.
+    pub(crate) fn seen_by(&self, number: usize) -> impl Iterator<Item = usize> + '_ {
+        let step = &self.delivered[number];
+        let parents = if self.refused.contains(&step.id) {
+            &[][..]
+        } else {
+            &step.parents[..]
+        };
+        parents.iter().filter_map(|&parent| self.number(parent))
     }
 
     /// Whether the step `id` was delivered and refused by the rights check (D3042).
@@ -213,6 +269,7 @@ impl<P: Payload> History<P> {
         if !allowed {
             self.refused.insert(step.id);
         }
+        self.numbers.insert(last, self.delivered.len());
         self.delivered.push(step);
     }
 }

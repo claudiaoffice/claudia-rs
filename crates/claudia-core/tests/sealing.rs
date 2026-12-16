@@ -19,6 +19,7 @@ fn step() -> Step<Primitives> {
         author: AuthorId(7),
         time: 1_700_000_000,
         parents: vec![dot(BEN, 1)],
+        branch: Some(dot(ANA, 3)),
         lamport: 4,
         payload: Primitives(vec![
             Primitive::Insert {
@@ -37,6 +38,14 @@ fn step() -> Step<Primitives> {
                     device: BEN,
                     first: 1,
                     last: 1,
+                }],
+            },
+            Primitive::DeleteIds {
+                sequence: Key::of(dot(ANA, 1), "rows"),
+                ranges: vec![DotRange {
+                    device: ANA,
+                    first: 4,
+                    last: 4,
                 }],
             },
             Primitive::Set {
@@ -66,9 +75,10 @@ fn a_sealed_step_unseals_to_itself() {
 fn the_bytes_of_format_1_do_not_change() {
     let bytes = SealedStep::seal(&step()).bytes;
     let golden: &[u8] = &[
-        1, 154, 194, 2, 3, 7, 128, 226, 207, 170, 6, 1, 145, 252, 2, 1, 4, 4, 0, 4, 116, 101, 120, 116, 0, 0, 2, 104,
-        105, 1, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 2, 2, 2, 4, 116, 101, 120, 116, 0, 1, 145,
-        252, 2, 1, 1, 3, 4, 110, 97, 109, 101, 1, 154, 194, 2, 1, 1, 1, 1, 120, 0,
+        1, 154, 194, 2, 3, 7, 128, 226, 207, 170, 6, 1, 145, 252, 2, 1, 1, 154, 194, 2, 3, 4, 5, 0, 4, 116, 101, 120,
+        116, 0, 0, 2, 104, 105, 1, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 2, 2, 2, 4, 116, 101, 120,
+        116, 0, 1, 145, 252, 2, 1, 1, 3, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 4, 4, 4, 4, 110, 97,
+        109, 101, 1, 154, 194, 2, 1, 1, 1, 1, 120, 0,
     ];
     assert_eq!(bytes, golden);
 }

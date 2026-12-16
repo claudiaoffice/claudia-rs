@@ -215,7 +215,7 @@ fn rows_take_the_steps_dots_and_are_deleted_like_characters() {
     };
     make(
         &mut ana,
-        vec![Primitive::Delete {
+        vec![Primitive::DeleteIds {
             sequence: rows(),
             ranges: vec![DotRange {
                 device: ANA,

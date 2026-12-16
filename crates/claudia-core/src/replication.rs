@@ -6,9 +6,16 @@
 //! delivers the same steps, each after its parents, and ends with the same version vector and heads. A [`Replica`]
 //! applies each delivered step to its [`Content`]: texts and id lists, each a [`Sequence`], and [`Registers`], from
 //! which views read ordered lists by [`PositionKey`] and parents. Each replica ends with the same content.
+//!
+//! A step is made on a [`Branch`] (D3036): main, a restored checkpoint, or a removal that crossed someone's work,
+//! found by every replica alike from the steps' [`Footprint`]s. A [`BranchView`] holds what a branch's steps had seen
+//! and the content they make.
 
+mod branch;
+mod branches;
 mod content;
 mod dot;
+mod footprint;
 mod history;
 mod key;
 mod position_key;
@@ -20,8 +27,10 @@ mod sequence;
 mod step;
 mod version_vector;
 
+pub use branch::{Branch, BranchView};
 pub use content::Content;
 pub use dot::{DeviceId, Dot};
+pub use footprint::Footprint;
 pub use history::{AllowAll, History, ReplayError, Rights};
 pub use key::{Key, Value};
 pub use position_key::PositionKey;

@@ -45,6 +45,9 @@ pub(crate) enum Edit {
         position: usize,
         length: usize,
     },
+    /// Write in a row: set a register keyed by its id, such as a cell, which a removal of the row made at once
+    /// crosses (D3036).
+    WriteInRow { position: usize, value: Option<Value> },
     /// Set a property of a thing, or clear it.
     Set {
         thing: u64,
@@ -80,15 +83,33 @@ pub(crate) fn edit() -> impl Strategy<Value = Edit> {
     prop_oneof![
         4 => (any::<bool>(), any::<usize>(), 0..4_usize, typed_text())
             .prop_map(|(in_box, position, length, text)| Edit::Text { in_box, position, length, text }),
-        1 => (any::<bool>(), any::<usize>(), 1..3_u32)
+        2 => (any::<bool>(), any::<usize>(), 1..3_u32)
             .prop_map(|(columns, position, count)| Edit::InsertIds { columns, position, count }),
-        1 => (any::<bool>(), any::<usize>(), 1..3_usize)
+        2 => (any::<bool>(), any::<usize>(), 1..3_usize)
             .prop_map(|(columns, position, length)| Edit::DeleteIds { columns, position, length }),
+        3 => (any::<usize>(), value()).prop_map(|(position, value)| Edit::WriteInRow { position, value }),
         2 => (any::<u64>(), 0..2_u8, value())
             .prop_map(|(thing, property, value)| Edit::Set { thing, property, value }),
         2 => (any::<u64>(), 1..3_u64, any::<usize>())
             .prop_map(|(thing, count, place)| Edit::Move { thing, count, place }),
         2 => (any::<u64>(), any::<u64>()).prop_map(|(thing, parent)| Edit::Reparent { thing, parent }),
+    ]
+}
+
+/// A random edit of rows: inserting, removing and writing in them.
+pub(crate) fn row_edit() -> impl Strategy<Value = Edit> {
+    prop_oneof![
+        (any::<usize>(), 1..3_u32).prop_map(|(position, count)| Edit::InsertIds {
+            columns: false,
+            position,
+            count
+        }),
+        (any::<usize>(), 1..3_usize).prop_map(|(position, length)| Edit::DeleteIds {
+            columns: false,
+            position,
+            length
+        }),
+        (any::<usize>(), value()).prop_map(|(position, value)| Edit::WriteInRow { position, value }),
     ]
 }
 
@@ -115,7 +136,7 @@ pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Pri
                 after,
                 text: text.clone(),
             };
-            deleting(key, deleted).into_iter().chain([insert]).collect()
+            deleting(key, deleted, false).into_iter().chain([insert]).collect()
         }
         Edit::InsertIds {
             columns,
@@ -139,8 +160,9 @@ pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Pri
             let key = ids_key(*columns);
             let empty = Sequence::default();
             let (_, deleted) = place_in(content.id_list(&key).unwrap_or(&empty), *position, *length);
-            deleting(key, deleted).into_iter().collect()
+            deleting(key, deleted, true).into_iter().collect()
         }
+        Edit::WriteInRow { position, value } => writing_in_row(content, *position, value.clone()),
         Edit::Set {
             thing: of,
             property,
@@ -151,6 +173,16 @@ pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Pri
             vec![registers.setting(Key::of(thing(*of), PARENT), Some(Value::Id(thing(*parent))))]
         }
     }
+}
+
+/// Setting the cell of the row at `position` (any number, taken modulo the rows) to `value`; nothing without rows.
+fn writing_in_row(content: &Content, position: usize, value: Option<Value>) -> Vec<Primitive> {
+    let empty = Sequence::default();
+    let rows = content.id_list(&ids_key(false)).unwrap_or(&empty);
+    let (row, _) = place_in(rows, position % rows.len().max(1) + 1, 0);
+    row.map(|row| content.registers().setting(Key::of(row, "cell"), value))
+        .into_iter()
+        .collect()
 }
 
 fn ids_key(columns: bool) -> Key {
@@ -168,8 +200,8 @@ fn place_in<T: Clone + PartialEq>(sequence: &Sequence<T>, position: usize, lengt
     (after, deleted)
 }
 
-/// The delete of `dots` from `key`, as ranges of consecutive dots of one device; none when there are no dots.
-fn deleting(key: Key, mut dots: Vec<Dot>) -> Option<Primitive> {
+/// The delete of `dots` from `key`, the ids of an id list if `ids`, as ranges of consecutive dots of one device; none when there are no dots.
+fn deleting(key: Key, mut dots: Vec<Dot>, ids: bool) -> Option<Primitive> {
     dots.sort();
     let mut ranges: Vec<DotRange> = Vec::new();
     for dot in dots {
@@ -182,7 +214,11 @@ fn deleting(key: Key, mut dots: Vec<Dot>) -> Option<Primitive> {
             }),
         }
     }
-    (!ranges.is_empty()).then_some(Primitive::Delete { sequence: key, ranges })
+    (!ranges.is_empty()).then_some(if ids {
+        Primitive::DeleteIds { sequence: key, ranges }
+    } else {
+        Primitive::Delete { sequence: key, ranges }
+    })
 }
 
 /// The place key of `thing`, if it is in the list.

@@ -14,12 +14,14 @@
 #[path = "lowering.rs"]
 mod lowering;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
-use claudia_core::replication::{AuthorId, DeviceId, Dot, Primitives, Replica, Rights, Step};
+use claudia_core::replication::{
+    AuthorId, Branch, Content, DeviceId, Dot, Primitive, Primitives, Replica, Rights, Step,
+};
 use claudia_core::storage::Store;
-use lowering::{Edit, PARENT, PLACE, edit, lower, place_of, things};
+use lowering::{Edit, PARENT, PLACE, edit, lower, place_of, row_edit, things};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 
@@ -57,6 +59,13 @@ pub(crate) enum Event {
         reader: bool,
         edits: Vec<Edit>,
     },
+    /// A peer restores the checkpoint after the `step`-th step it has, as many as there are, and goes on there: a
+    /// branch from it starts with the first step made there (P2P design, decision 20).
+    Restore { peer: usize, step: usize },
+    /// A peer goes over to main or to one of the branches it knows, without a step (D3036).
+    Switch { peer: usize, to: usize },
+    /// A peer merges one of the branches it knows into the one it is on, in one step (D3036).
+    Merge { peer: usize, from: usize },
     /// The peer `to` receives part of what `from` has (about `share` quarters of it, at least one quarter), in an
     /// order drawn from `seed`, some steps twice.
     Sync {
@@ -76,13 +85,20 @@ pub(crate) struct Scenario {
     newcomer_from: usize,
 }
 
-/// A random scenario: three to five peers, `events` events among them.
-pub(crate) fn scenario(events: std::ops::Range<usize>) -> impl Strategy<Value = Scenario> {
+/// A random scenario: three to five peers, `events` events among them; their edits are of every kind, or only on
+/// rows when `on_rows`, so that removals often cross work (D3036).
+pub(crate) fn scenario(events: std::ops::Range<usize>, on_rows: bool) -> impl Strategy<Value = Scenario> {
+    let edit = if on_rows { row_edit().boxed() } else { edit().boxed() };
     let event = prop_oneof![
-        3 => (0..5_usize, prop::bool::weighted(0.15), prop::collection::vec(edit(), 1..3))
+        3 => (0..5_usize, prop::bool::weighted(0.15), prop::collection::vec(edit, 1..3))
             .prop_map(|(peer, reader, edits)| Event::Edit { peer, reader, edits }),
         2 => (0..5_usize, 0..5_usize, 1..5_u8, any::<u64>())
             .prop_map(|(from, to, share, seed)| Event::Sync { from, to, share, seed }),
+        1 => prop_oneof![
+            (0..5_usize, any::<usize>()).prop_map(|(peer, step)| Event::Restore { peer, step }),
+            (0..5_usize, any::<usize>()).prop_map(|(peer, to)| Event::Switch { peer, to }),
+            (0..5_usize, any::<usize>()).prop_map(|(peer, from)| Event::Merge { peer, from }),
+        ],
     ];
     (
         3..=5_usize,
@@ -115,19 +131,36 @@ pub(crate) struct Played<S> {
 pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::Store> {
     let mut made = Vec::new();
     let mut replicas: Vec<Replica<S::Store>> = (0..scenario.peers).map(|number| empty(number, stores)).collect();
+    let mut on = vec![Branch::Main; scenario.peers];
     for event in &scenario.events {
         match event {
             Event::Edit { peer, reader, edits } => {
-                let replica = &mut replicas[peer % scenario.peers];
-                let primitives = edits
-                    .iter()
-                    .flat_map(|edit| lower(replica.content(), device(peer % scenario.peers), edit))
-                    .collect();
+                let peer = peer % scenario.peers;
                 let author = if *reader { READER } else { WRITER };
-                let step = replica
-                    .make(author, 0, Primitives(primitives), &RefuseReaders)
-                    .expect("the store failed");
-                made.push((step.id, !*reader));
+                let primitives = {
+                    let content = replicas[peer].branch(&on[peer]).content();
+                    edits
+                        .iter()
+                        .flat_map(|edit| lower(content, device(peer), edit))
+                        .collect()
+                };
+                made.push(make(&mut replicas[peer], &mut on[peer], &[], author, primitives));
+            }
+            Event::Restore { peer, step } => {
+                let peer = peer % scenario.peers;
+                let steps = replicas[peer].history().steps();
+                if let Some(step) = steps.get(step % steps.len().max(1)) {
+                    on[peer] = Branch::From([step.last()].into());
+                }
+            }
+            Event::Switch { peer, to } => {
+                let peer = peer % scenario.peers;
+                on[peer] = known(&replicas[peer], *to);
+            }
+            Event::Merge { peer, from } => {
+                let peer = peer % scenario.peers;
+                let merged = known(&replicas[peer], *from);
+                made.push(make(&mut replicas[peer], &mut on[peer], &[merged], WRITER, vec![]));
             }
             Event::Sync { from, to, share, seed } => {
                 let steps = replicas[from % scenario.peers].history().steps().to_vec();
@@ -145,6 +178,50 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
     pass_on(&steps, &mut newcomer, 4, shuffler.next());
     replicas.push(newcomer);
     Played { replicas, made }
+}
+
+/// Makes a step of `primitives` on the branch `on`, merging `merged`; a step that starts a branch puts its maker on
+/// it. Returns its id and whether a writer made it.
+fn make<S: Store<Error: Debug>>(
+    replica: &mut Replica<S>,
+    on: &mut Branch,
+    merged: &[Branch],
+    author: AuthorId,
+    primitives: Vec<Primitive>,
+) -> (Dot, bool) {
+    let step = replica
+        .merge(author, 0, on, merged, Primitives(primitives), &RefuseReaders)
+        .expect("the store failed");
+    if step.branch == Some(step.id) {
+        *on = Branch::Id(step.id);
+    }
+    (step.id, author == WRITER)
+}
+
+/// Every branch `replica` knows, in order: main, those started by a step, and those after the removals held out of
+/// main.
+fn branches<S: Store>(replica: &Replica<S>) -> Vec<Branch> {
+    let started = replica
+        .history()
+        .steps()
+        .iter()
+        .filter(|step| step.branch == Some(step.id))
+        .map(|step| Branch::Id(step.id));
+    let removals = replica.main().crossings();
+    let crossed = replica
+        .history()
+        .steps()
+        .iter()
+        .filter(|step| removals.contains_key(&step.id))
+        .map(Branch::after);
+    let known: BTreeSet<Branch> = std::iter::once(Branch::Main).chain(started).chain(crossed).collect();
+    known.into_iter().collect()
+}
+
+/// The `number`-th of the branches `replica` knows, as many as there are.
+fn known<S: Store>(replica: &Replica<S>, number: usize) -> Branch {
+    let mut branches = branches(replica);
+    branches.swap_remove(number % branches.len())
 }
 
 fn empty<S: Stores>(number: usize, stores: &mut S) -> Replica<S::Store> {
@@ -208,7 +285,7 @@ impl Shuffler {
 /// heads, the steps it has, which of them are applied and which refused, and nothing waiting. The first has every
 /// step made, and applies exactly those of the writer (D3042). Each, opened again from its store, is identical to
 /// itself. Parents read never loop, and the list is in one total order.
-pub(crate) fn assert_converged<S: Stores>(played: &Played<S::Store>, stores: &mut S) -> Result<(), TestCaseError> {
+pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores: &mut S) -> Result<(), TestCaseError> {
     let replicas = &played.replicas;
     let first = &replicas[0];
     let made: BTreeSet<Dot> = played.made.iter().map(|&(id, _)| id).collect();
@@ -228,6 +305,7 @@ pub(crate) fn assert_converged<S: Stores>(played: &Played<S::Store>, stores: &mu
         prop_assert_eq!(ids(replica, |_| true), ids(first, |_| true));
         prop_assert_eq!(applied(replica), applied(first));
     }
+    let mut reopened = Vec::new();
     for (number, replica) in replicas.iter().enumerate() {
         let opened = Replica::open(device(number), stores.reopen(number, replica.store()), &RefuseReaders)
             .expect("a replica's own store opens");
@@ -236,9 +314,37 @@ pub(crate) fn assert_converged<S: Stores>(played: &Played<S::Store>, stores: &mu
         prop_assert_eq!(opened.history().heads(), replica.history().heads());
         prop_assert_eq!(opened.history().version_vector(), replica.history().version_vector());
         prop_assert_eq!(applied(&opened), applied(replica));
+        reopened.push(opened);
     }
     assert_parents_end(first)?;
-    assert_one_total_order(first)
+    assert_one_total_order(first)?;
+    // The branches peers worked on were kept up step by step; opened, every branch is made from the history at once.
+    assert_same_branches(played.replicas.iter_mut().chain(&mut reopened))
+}
+
+/// What a branch holds on a replica: content, heads and crossed removals.
+type Held = (Content, BTreeSet<Dot>, BTreeMap<Dot, BTreeSet<Dot>>);
+
+fn held<S: Store>(replica: &mut Replica<S>, branch: &Branch) -> Held {
+    let view = replica.branch(branch);
+    (view.content().clone(), view.heads().clone(), view.crossings().clone())
+}
+
+/// Every replica knows the same branches as the first, each with the same content, heads and crossed removals
+/// (D3036).
+fn assert_same_branches<'a, S: Store + 'a>(
+    mut replicas: impl Iterator<Item = &'a mut Replica<S>>,
+) -> Result<(), TestCaseError> {
+    let first = replicas.next().expect("there are peers");
+    let known = branches(first);
+    let expected: Vec<Held> = known.iter().map(|branch| held(first, branch)).collect();
+    for replica in replicas {
+        prop_assert_eq!(branches(replica), known.clone());
+        for (branch, expected) in known.iter().zip(&expected) {
+            prop_assert_eq!(&held(replica, branch), expected, "on {:?}", branch);
+        }
+    }
+    Ok(())
 }
 
 fn ids<S: Store>(replica: &Replica<S>, keep: impl Fn(Dot) -> bool) -> BTreeSet<Dot> {

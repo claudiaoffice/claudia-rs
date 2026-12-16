@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{Dot, Key, Primitive, Primitives, Registers, Sequence, Step};
+use super::{Dot, DotRange, Key, Primitive, Primitives, Registers, Sequence, Step};
 
 /// Every container of a document, by key: texts, id lists such as the rows and columns of a table, and registers.
 /// Applying a step changes them and always succeeds, the same on every replica (D3023): a character or id a step
@@ -33,9 +33,10 @@ impl Content {
         &self.registers
     }
 
-    /// Applies the primitives of `step`, in order. The inserts take the step's dots one after the other; what a peer's
-    /// step inserts past its last dot (D3041) is passed over, so that no dot is ever used twice.
-    pub(crate) fn apply(&mut self, step: &Step<Primitives>) {
+    /// Applies the primitives of `step`, in order, its removals (`DeleteIds`) only when `removals` is true: a crossed
+    /// removal is held out (D3036). The inserts take the step's dots one after the other; what a peer's step inserts
+    /// past its last dot (D3041) is passed over, so that no dot is ever used twice.
+    pub(crate) fn apply(&mut self, step: &Step<Primitives>, removals: bool) {
         let mut next = step.id.counter;
         let mut left = step.last().counter - step.id.counter + 1;
         for primitive in &step.payload.0 {
@@ -57,7 +58,12 @@ impl Content {
                     target.insert(*after, first, step.lamport, &ids);
                     next = next.saturating_add(self::count(ids.len()));
                 }
-                Primitive::Delete { sequence, ranges } => self.delete(sequence, ranges),
+                Primitive::Delete { sequence, ranges } => delete(self.texts.get_mut(sequence), ranges),
+                Primitive::DeleteIds { sequence, ranges } => {
+                    if removals {
+                        delete(self.id_lists.get_mut(sequence), ranges);
+                    }
+                }
                 Primitive::Set {
                     register,
                     value,
@@ -68,16 +74,13 @@ impl Content {
             }
         }
     }
+}
 
-    /// Deletes the dots of `ranges` from the text and the id list `key`: only one of them can have them.
-    fn delete(&mut self, key: &Key, ranges: &[super::DotRange]) {
+/// Deletes the dots of `ranges` from `sequence`, if it is there.
+fn delete<T: Clone>(sequence: Option<&mut Sequence<T>>, ranges: &[DotRange]) {
+    if let Some(sequence) = sequence {
         for &range in ranges {
-            if let Some(text) = self.texts.get_mut(key) {
-                text.delete(range);
-            }
-            if let Some(ids) = self.id_lists.get_mut(key) {
-                ids.delete(range);
-            }
+            sequence.delete(range);
         }
     }
 }

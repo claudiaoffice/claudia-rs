@@ -1,18 +1,27 @@
 //! A replica: a history, the content its steps make, and the store that keeps them.
 
-use super::{AuthorId, Content, DeviceId, Dot, History, Primitives, ReplayError, Rights, Step, VersionVector};
+use std::collections::BTreeSet;
+
+use super::branches::Branches;
+use super::{
+    AuthorId, Branch, BranchView, Content, DeviceId, Dot, History, Primitives, ReplayError, Rights, Step, VersionVector,
+};
 use crate::storage::{BlobAddress, MemoryStore, SealedStep, Store, UnsealError};
 
-/// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, the content its
-/// applied steps make, and the store it keeps its steps in. Every step is stored before it is delivered, and is
-/// applied when it is delivered; applying always succeeds and gives the same result on every replica (D3023).
+/// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
+/// the content their applied steps make, and the store it keeps its steps in. Every step is stored before it is
+/// delivered, and is applied to the branches it joins when it is delivered; applying always succeeds and gives the
+/// same result on every replica (D3023).
+///
+/// Which branch each person is on is the host's to keep, not the replica's: switching makes no step (D3036), and a
+/// branch is named to [`Replica::make_on`] and [`Replica::branch`]. A branch left behind stays in the history.
 ///
 /// A store failure means the step did not happen (D3050): the replica stays as it was, and the device's next step
 /// takes the counter the failed one would have had.
 #[derive(Debug, Clone)]
 pub struct Replica<S = MemoryStore> {
     history: History<Primitives>,
-    content: Content,
+    branches: Branches,
     store: S,
 }
 
@@ -22,7 +31,7 @@ impl Replica {
     pub fn new(device: DeviceId) -> Self {
         Self {
             history: History::new(device),
-            content: Content::default(),
+            branches: Branches::default(),
             store: MemoryStore::default(),
         }
     }
@@ -48,17 +57,16 @@ impl<S: Store> Replica<S> {
             steps.push(step);
         }
         let history = History::replay(device, steps, rights).map_err(OpenError::Replay)?;
-        let mut replica = Self {
+        let mut branches = Branches::default();
+        branches.take_in(&history, 0);
+        Ok(Self {
             history,
-            content: Content::default(),
+            branches,
             store,
-        };
-        replica.apply_from(0);
-        Ok(replica)
+        })
     }
 
-    /// Makes a step of `primitives`, checked before (D3023), stores it, then delivers it as [`History::make`] does
-    /// and applies it unless `rights` refuses it. Returns the step, to be sent to the others.
+    /// Makes a step of `primitives` on main, as [`Replica::make_on`] does.
     ///
     /// # Errors
     ///
@@ -70,11 +78,79 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, S::Error> {
-        let step = self.history.next_step(author, time, primitives);
+        self.make_after(author, time, &Branch::Main, &[], primitives, rights)
+    }
+
+    /// Makes a step of `primitives`, checked before (D3023), on `branch`, after what it has seen; stores it, then
+    /// delivers it as [`History::make`] does and applies it unless `rights` refuses it. The first step made on a
+    /// branch not started yet starts it. Returns the step, to be sent to the others.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails; then the step did not happen.
+    pub fn make_on(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        primitives: Primitives,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<&Step<Primitives>, S::Error> {
+        self.make_after(author, time, branch, &[], primitives, rights)
+    }
+
+    /// Merges the branches `merged` into `branch` (glossary: merge): makes one step on `branch`, as
+    /// [`Replica::make_on`] does, whose parents are the heads of `branch` and of each merged branch, so that it
+    /// brings in every step they had seen. A merge is an edit like any other (P2P design, decision 21): it goes the
+    /// way of every step made, where the locks of #1014 will hold it back. A removal held out of a branch is merged by
+    /// repeating it in `primitives`, after the work it crossed (decision 14).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails; then the step did not happen.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "who makes the step and when, on which branch, merging which, what it holds and the rights check"
+    )]
+    pub fn merge(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        merged: &[Branch],
+        primitives: Primitives,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<&Step<Primitives>, S::Error> {
+        self.make_after(author, time, branch, merged, primitives, rights)
+    }
+
+    /// Makes a step on `branch` after the heads of `branch` and of `merged`, stores, delivers and applies it.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "who makes the step and when, on which branch, merging which, what it holds and the rights check"
+    )]
+    fn make_after(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        merged: &[Branch],
+        primitives: Primitives,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<&Step<Primitives>, S::Error> {
+        let mut parents: BTreeSet<Dot> = BTreeSet::new();
+        for heads_of in std::iter::once(branch).chain(merged) {
+            parents.extend(self.branches.view(heads_of, &self.history).heads());
+        }
+        let step = self
+            .history
+            .next_step(author, time, primitives, parents.into_iter().collect(), |id| {
+                branch.of_step_made(id)
+            });
         self.store.append(SealedStep::seal(&step))?;
         let delivered = self.history.steps().len();
         self.history.deliver_checked(step, rights);
-        self.apply_from(delivered);
+        self.branches.take_in(&self.history, delivered);
         Ok(&self.history.steps()[delivered])
     }
 
@@ -96,7 +172,7 @@ impl<S: Store> Replica<S> {
         let result = self
             .history
             .receive_persisted(step, rights, |step| store.append(SealedStep::seal(step)));
-        self.apply_from(delivered);
+        self.branches.take_in(&self.history, delivered);
         result.map_err(|(delivered, error)| ReceiveError { delivered, error })
     }
 
@@ -115,25 +191,37 @@ impl<S: Store> Replica<S> {
         &self.history
     }
 
-    /// The content the applied steps make: texts, id lists and registers.
+    /// The content of main: texts, id lists and registers.
     #[must_use]
     pub fn content(&self) -> &Content {
-        &self.content
+        self.main().content()
+    }
+
+    /// Main: its content, heads and crossed removals.
+    #[must_use]
+    pub fn main(&self) -> &BranchView {
+        self.branches.main()
+    }
+
+    /// The branch `branch`: its content, heads and crossed removals. The first time a branch other than main is
+    /// asked for, it is made from the history (linear in it); from then on it is kept up to date as steps come.
+    pub fn branch(&mut self, branch: &Branch) -> &BranchView {
+        self.branches.view(branch, &self.history)
+    }
+
+    /// Whether `others` went on: whether it holds a step that `branch` has not seen (D3027). When a device meets the
+    /// others again, the host asks it of main and the branch its offline work is on, after receiving what they have:
+    /// if main did not go on, merging the branch joins main as it is; if it did, the branch is one to merge. Asked of a
+    /// branch and main, it tells whether the branch has anything main has not. Each branch is made from the history
+    /// the first time it is asked for, as [`Replica::branch`] does.
+    pub fn went_on(&mut self, branch: &Branch, others: &Branch) -> bool {
+        self.branches.went_on(branch, others, &self.history)
     }
 
     /// The store the replica keeps its steps in, to read what another replica is missing, or a blob.
     #[must_use]
     pub fn store(&self) -> &S {
         &self.store
-    }
-
-    /// Applies the steps delivered from number `first` on that were not refused.
-    fn apply_from(&mut self, first: usize) {
-        for step in &self.history.steps()[first..] {
-            if !self.history.is_refused(step.id) {
-                self.content.apply(step);
-            }
-        }
     }
 }
 

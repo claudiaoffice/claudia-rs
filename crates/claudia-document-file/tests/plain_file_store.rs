@@ -389,9 +389,9 @@ proptest::proptest! {
     /// The convergence harness of the kernel, smaller, with every replica in its own folder: each, opened again from
     /// the files, is identical to the others.
     #[test]
-    fn replicas_kept_in_folders_converge_and_open_identical(scenario in harness::scenario(0..20)) {
+    fn replicas_kept_in_folders_converge_and_open_identical(scenario in harness::scenario(0..20, false)) {
         let mut stores = InFolders(Folder::new("convergence"));
-        let played = harness::play(&scenario, &mut stores);
-        harness::assert_converged(&played, &mut stores)?;
+        let mut played = harness::play(&scenario, &mut stores);
+        harness::assert_converged(&mut played, &mut stores)?;
     }
 }

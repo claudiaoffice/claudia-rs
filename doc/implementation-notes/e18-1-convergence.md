@@ -20,7 +20,12 @@ that makes them, as the domain will.
 - **Edits.** A step holds one or two edits of any kind, so that one step can change several containers: typing and
   deleting in the document's body or in a box's words, paragraph markers included; inserting and deleting row and
   column ids; setting registers to every kind of value, or clearing them; moving one or two things in a list; giving a
-  thing a parent. Five things only, so that edits made at once often meet on one thing.
+  thing a parent; writing in a row (a register keyed by its id). Five things only, so that edits made at once often
+  meet on one thing.
+- **Branches** (#1013). A peer may restore the checkpoint after one of its steps, switch to main or a branch it knows
+  (those started by a step, and the removals held out of main), or merge one into the branch it is on; its edits
+  are lowered on the branch it is on. A second property, `replicas_that_remove_rows_while_others_write_in_them_end_identical`,
+  has only row edits, so that removals often cross work (main has a crossed removal in about one case in ten; with edits of every kind, one in forty).
 - **Refused steps.** About one step in seven is made by a reader, whom the rights check refuses on every replica,
   also where the step is made (D3042).
 - **Gossip** (P2P design, decision 7). A sync passes part of what one peer has (one to four quarters of its steps) to
@@ -32,7 +37,9 @@ that makes them, as the domain will.
   still passed, since its replicas agreed. Every replica, the newcomer included, has nothing waiting and the same
   content (texts, id lists, registers with their losers), version vector, heads, steps and applied steps. Each replica opened
   again from its store has the same content, the same steps in the same order, heads, version vector and applied
-  steps. Following parents never loops, and the list is strictly ordered by (place key, dot).
+  steps. Following parents never loops, and the list is strictly ordered by (place key, dot). Every replica, and each
+  opened again, knows the same branches, each with the same content, heads and crossed removals: the branches peers
+  worked on were kept up step by step, the others, and all of an opened replica's, are made from the history at once.
 - **The marked test** is `must_not_break_replicas_that_exchange_their_steps_in_any_order_end_identical`, 256 cases of
   up to 60 events: about 0.9 s in a debug build. The plain-file run has 16 cases of up to 20 events (0.05 s on
   tmpfs; every step costs two flushes on a disk).
@@ -83,16 +90,16 @@ a test. Those the kernel can cover now have one; the others name what brings the
 | 9 | Paragraphs are markers | `text.rs`: `enter_inserts_a_paragraph_marker_…`, `joining_paragraphs_deletes_a_marker_…`, `a_paragraph_split_by_one_device_while_another_types_in_it_keeps_both`; markers in the harness |
 | 10 | Runs in a B+ tree counting characters | `sequence/tests.rs`: `the_tree_agrees_with_a_plain_list` with the depth guard |
 | 11 | One register per property | `containers.rs`: `different_properties_of_one_thing_set_at_once_both_stand` (new) |
-| 12 | Lossless merges by themselves, else a branch | By themselves: the harness, `of_two_sets_made_at_once_the_later_wins_and_the_other_is_told` (losers kept); the branch: #1013 |
-| 13 | Offline work arrives as a branch | #1013 |
-| 14 | A removal crossing an edit goes to a branch | Kernel part: `sequence/tests.rs`: `a_deleted_character_still_anchors_inserts`; the branch: #1013 |
+| 12 | Lossless merges by themselves, else a branch | By themselves: the harness, `of_two_sets_made_at_once_the_later_wins_and_the_other_is_told` (losers kept); the branch: `crossed_removals.rs` (#1013); two moves of one thing at once and loops of parents stay merged by the later set (D3049), their branch is M4–M5's |
+| 13 | Offline work arrives as a branch | `branches.rs`: `offline_work_on_a_branch_is_merged_by_one_step_when_others_went_on` (D3027's stand-in: merged by itself); offline work on main merging by itself: the harness's partial syncs. The offer: M9 |
+| 14 | A removal crossing an edit goes to a branch | `crossed_removals.rs`: `a_row_removed_while_someone_writes_in_it_stays_and_the_removal_goes_to_a_branch`, `a_removal_crossing_a_new_use_goes_to_a_branch`, `joining_paragraphs_while_someone_sets_one_is_no_crossing` (D3034), `a_removal_is_merged_by_repeating_it_after_the_work`; the harness: `replicas_that_remove_rows_while_others_write_in_them_end_identical`. Removals of objects, entries, names: M3+ |
 | 15 | Same name at once: a suffix | M3+ (the domain's names) |
 | 16 | A sort is a setting | M7 (the grid's sort, a register the domain reads) |
 | 17 | Marks from character id to id, Peritext | M3+ (composes: proposals, languages) |
 | 18 | Words in boxes and notes by character operations | `text.rs`: `two_people_typing_in_one_box_at_once_keep_both_words` (new); a box's words in the harness |
 | 19 | Derived values are not steps | M3+ (no derived values exist in the kernel) |
-| 20 | Restoring a checkpoint starts a branch | #1013 |
-| 21 | Merging a branch back waits for locks | #1013 with #1014 |
+| 20 | Restoring a checkpoint starts a branch | `branches.rs`: `restoring_a_checkpoint_shows_what_it_had_seen_and_makes_no_step`, `the_first_step_on_a_restored_checkpoint_starts_a_branch_named_by_it`, `switching_back_and_forth_loses_nothing_and_changes_no_id`; restores, switches and merges in the harness |
+| 21 | Merging a branch back waits for locks | The merge: `branches.rs`: `a_merge_is_one_step_after_the_heads_of_both_and_the_branch_left_stays`; it is made on the path of every step, where #1014's locks hold it back |
 | 22 | Locks stay and forbid editing | #1014 |
 | 23 | What can be held | #1014 (footprints), M3+ for the domain's parts |
 | 24 | Two claims at once: the smaller (Lamport, device) wins | #1014 |
@@ -121,8 +128,8 @@ Asked of a second opinion (Fable), which agreed with each choice; none shapes an
 
 ## Left for later tasks
 
-- Branches (#1013), undo (#1012) and locks (#1014) add their primitives and pending steps to the harness's edits and
-  checks: a branch's steps, an undo's, a pending step hidden until its release, all identical on every replica.
+- Undo (#1012) and locks (#1014) add their primitives and pending steps to the harness's edits and checks: an undo's
+  steps, a pending step hidden until its release, all identical on every replica. Branches came with #1013.
 - Peers that send what a version vector misses (`Store::missing_from`) instead of their whole history: M2's sync.
 - Dishonest peers (anchors, deletes, `replaces` outside a step's causal past) are not generated: an honest lowering
   only names what its replica has. M9.

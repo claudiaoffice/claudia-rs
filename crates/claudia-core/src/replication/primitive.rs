@@ -43,12 +43,20 @@ pub enum Primitive {
         /// How many ids are inserted.
         count: u32,
     },
-    /// Delete the characters or ids of these ranges from the text or id list `sequence`: they stay as tombstones. A
-    /// delete uses no dot; the step's id names it.
+    /// Delete the characters of these ranges from the text `sequence`: they stay as tombstones, which undo can revive,
+    /// so deleting characters never crosses anyone's work (D3034). A delete uses no dot; the step's id names it.
     Delete {
-        /// The text or id list deleted from: dots are never used twice, so it is whichever has them.
+        /// The text deleted from.
         sequence: Key,
-        /// The dots deleted.
+        /// The characters deleted.
+        ranges: Vec<DotRange>,
+    },
+    /// Delete the ids of these ranges, such as rows, from the id list `sequence`: they stay as tombstones, as
+    /// characters do, but this removes the things they name, and so can cross someone's work on them (D3036).
+    DeleteIds {
+        /// The id list deleted from.
+        sequence: Key,
+        /// The ids deleted.
         ranges: Vec<DotRange>,
     },
     /// Set the register `register` to `value`, or clear it, replacing the sets of it that the author saw standing
@@ -75,7 +83,7 @@ impl Payload for Primitives {
             inserted.saturating_add(match primitive {
                 Primitive::Insert { text, .. } => u32::try_from(text.chars().count()).unwrap_or(u32::MAX),
                 Primitive::InsertIds { count, .. } => *count,
-                Primitive::Delete { .. } | Primitive::Set { .. } => 0,
+                Primitive::Delete { .. } | Primitive::DeleteIds { .. } | Primitive::Set { .. } => 0,
             })
         });
         NonZeroU32::new(inserted).unwrap_or(NonZeroU32::MIN)
