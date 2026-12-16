@@ -5,19 +5,19 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
-from claudia_fonts.testing import make_font
-
 from peer import Peer
+
+MADE = Path(__file__).resolve().parents[2] / "fixtures" / "fonts" / "made"
+"""The fonts with one letter that ``claudia_fonts.testing.make_font`` made at 52af93e (``tests/golden/record.py``)."""
 
 SERIF = "Source Serif 4"
 """A family the standard server does not have."""
 
 
-def font(tmp_path: Path, family: str = SERIF, *, fs_type: int = 0, padding: int = 0) -> bytes:
-    """A font file of ``family`` with the embedding rules ``fs_type``, ``padding`` zero bytes longer."""
-    path = make_font(tmp_path / f"{family.replace(' ', '')}-{fs_type}.ttf", family, fs_type=fs_type)
-    data: bytes = path.read_bytes()
-    return data + b"\0" * padding
+def font(family: str = SERIF, *, fs_type: int = 0, padding: int = 0) -> bytes:
+    """The font file of ``family`` with the embedding rules ``fs_type`` from the fixtures, ``padding`` zero bytes
+    longer."""
+    return (MADE / f"{family.replace(' ', '')}-{fs_type}.ttf").read_bytes() + b"\0" * padding
 
 
 def keep(peer: Peer, family: str, data: bytes, name: str = "font.ttf") -> None:

@@ -29,9 +29,11 @@ cd source && uv sync --frozen --all-packages && cd ..    # the source checked ou
 source/.venv/bin/python -m pytest -p claudia_conformance --python-server tests/conformance
 ```
 
-The suite still needs the source beside it, even against another server: some tests build the files they upload with
-the source's own writers (`suite/uploads.py`, `suite/fonts.py`) and read workbooks from `source/test-documents/`. That
-tie goes when those files become fixtures of the golden-file corpus.
+The small office files and fonts the tests upload are fixtures (`tests/fixtures/office/`, `tests/fixtures/fonts/made/`),
+and the workbooks with charts come from the golden-file corpus (`tests/golden/`, D3018). The suite still needs the
+source's packages beside it, even against another server: `test_server_embedded_fonts.py` and some tests of
+`test_server_import.py` write files with the source's writers and read the server's exports with its readers. That tie
+goes as those tests move to golden files of their own.
 
 A server holds at most 16 uploads at once, for 300 seconds, for all its clients together. A test that uploads makes a
 document of its upload when it is done (`uploads.used_up`); three tests cannot, and hold one each for the rest of the

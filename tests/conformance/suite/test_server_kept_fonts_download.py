@@ -25,7 +25,7 @@ def _use(peer, family, style="body"):
 
 def test_a_download_leaves_out_a_kept_font_no_style_asks_for_any_more(server, doc, tmp_path):
     ann = Peer(server, doc=doc, user=ANN, password=ANN_PW, create=True)
-    serif, sans = font(tmp_path), font(tmp_path, "Kept Sans")
+    serif, sans = font(), font("Kept Sans")
     _use(ann, SERIF)
     # The source put the files beside the document in the server's process; a window keeps them as Add font… does.
     keep(ann, SERIF, serif)
@@ -42,7 +42,7 @@ def test_a_download_leaves_out_a_kept_font_no_style_asks_for_any_more(server, do
 
 def test_a_download_with_the_history_keeps_the_fonts_a_checkpoint_asked_for(server, doc, tmp_path):
     ann = Peer(server, doc=doc, user=ANN, password=ANN_PW, create=True)
-    serif = font(tmp_path)
+    serif = font()
     _use(ann, SERIF)
     keep(ann, SERIF, serif)
     assert ann.request("save_checkpoint", {"label": "Draft 1"})["ok"]

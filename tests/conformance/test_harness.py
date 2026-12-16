@@ -1,5 +1,7 @@
 """The harness's own tests: the client, the fixtures and the stub, against the stub of protocol 4."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,6 +10,7 @@ from peer import Peer, Server, refused
 from stub import STUB_PASSWORD, Stub
 
 HARNESS = Path(__file__).parent
+FIXTURES = HARNESS.parents[0] / "fixtures"
 ANN = "Annabelle"
 BEN = "Bertram"
 
@@ -222,3 +225,38 @@ def test_the_mark_of_a_tests_key_risk_is_known(pytester, run_suite, stub):
     )
     result = run_suite("--server-url", stub.url, "-W", "error::pytest.PytestUnknownMarkWarning")
     result.assert_outcomes(passed=1)
+
+
+@pytest.mark.parametrize("fmt", ["docx", "odt", "xlsx", "ods", "pptx", "odp"])
+def test_the_suite_uploads_the_small_office_files_of_the_fixtures(monkeypatch, fmt):
+    monkeypatch.syspath_prepend(str(HARNESS / "suite"))
+    from uploads import office_file
+
+    assert office_file(fmt) == (FIXTURES / "office" / f"small.{fmt}").read_bytes()
+
+
+def test_the_suite_keeps_the_fonts_of_the_fixtures_padded_as_asked(monkeypatch):
+    monkeypatch.syspath_prepend(str(HARNESS / "suite"))
+    from fonts import font
+
+    made = FIXTURES / "fonts" / "made"
+    assert font() == (made / "SourceSerif4-0.ttf").read_bytes()
+    assert font(fs_type=2) == (made / "SourceSerif4-2.ttf").read_bytes()
+    assert font("Kept Sans") == (made / "KeptSans-0.ttf").read_bytes()
+    assert font("Big 3", padding=5) == (made / "Big3-0.ttf").read_bytes() + b"\0" * 5
+
+
+def test_the_suites_files_and_fonts_need_none_of_the_sources_packages():
+    found = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, fonts, uploads; print(sorted(m for m in sys.modules if m.startswith('claudia')))",
+        ],
+        cwd=HARNESS / "suite",
+        env={"PYTHONPATH": str(HARNESS)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert found.stdout.strip() == "[]"
