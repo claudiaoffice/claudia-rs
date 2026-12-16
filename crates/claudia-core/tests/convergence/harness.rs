@@ -1,8 +1,8 @@
 //! The convergence harness of the kernel (coding standards §2, "Copies converge"): three to five replicas make random
 //! edits of every kind, some of them refused, and pass on to each other what they have in random partial syncs, with
-//! duplicates and in any order (P2P design, decision 7); then everyone meets everyone, and a newcomer catches up
-//! from one peer alone. [`assert_converged`] checks that every replica ends identical, and that each, opened again
-//! from its store, is identical too.
+//! duplicates and in any order (P2P design, decision 7), and undo and redo their steps; then everyone meets everyone,
+//! and a newcomer catches up from one peer alone. [`assert_converged`] checks that every replica ends identical, undo
+//! stacks included, and that each, opened again from its store, is identical too.
 //!
 //! It uses only the public interface of `claudia-core`, and is generic over the store, so that the plain-file store's
 //! tests run it too (they include this file by its path).
@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
 use claudia_core::replication::{
-    AuthorId, Branch, Content, DeviceId, Dot, Primitive, Primitives, Replica, Rights, Step,
+    AuthorId, Branch, Content, DeviceId, Dot, Primitive, Primitives, Replica, Rights, Stacks, Step,
 };
 use claudia_core::storage::Store;
 use lowering::{Edit, PARENT, PLACE, edit, lower, place_of, row_edit, things};
@@ -66,6 +66,9 @@ pub(crate) enum Event {
     Switch { peer: usize, to: usize },
     /// A peer merges one of the branches it knows into the one it is on, in one step (D3036).
     Merge { peer: usize, from: usize },
+    /// A peer undoes, or redoes, its last step on the branch it is on, as a reader or a writer (D3031); refused when
+    /// it would meet someone's work, or when there is nothing to undo.
+    Undo { peer: usize, reader: bool, redo: bool },
     /// The peer `to` receives part of what `from` has (about `share` quarters of it, at least one quarter), in an
     /// order drawn from `seed`, some steps twice.
     Sync {
@@ -94,6 +97,8 @@ pub(crate) fn scenario(events: std::ops::Range<usize>, on_rows: bool) -> impl St
             .prop_map(|(peer, reader, edits)| Event::Edit { peer, reader, edits }),
         2 => (0..5_usize, 0..5_usize, 1..5_u8, any::<u64>())
             .prop_map(|(from, to, share, seed)| Event::Sync { from, to, share, seed }),
+        1 => (0..5_usize, prop::bool::weighted(0.1), prop::bool::weighted(0.3))
+            .prop_map(|(peer, reader, redo)| Event::Undo { peer, reader, redo }),
         1 => prop_oneof![
             (0..5_usize, any::<usize>()).prop_map(|(peer, step)| Event::Restore { peer, step }),
             (0..5_usize, any::<usize>()).prop_map(|(peer, to)| Event::Switch { peer, to }),
@@ -162,6 +167,10 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
                 let merged = known(&replicas[peer], *from);
                 made.push(make(&mut replicas[peer], &mut on[peer], &[merged], WRITER, vec![]));
             }
+            Event::Undo { peer, reader, redo } => {
+                let peer = peer % scenario.peers;
+                made.extend(reverse(&mut replicas[peer], &mut on[peer], *reader, *redo));
+            }
             Event::Sync { from, to, share, seed } => {
                 let steps = replicas[from % scenario.peers].history().steps().to_vec();
                 pass_on(&steps, &mut replicas[to % scenario.peers], *share, *seed);
@@ -196,6 +205,28 @@ fn make<S: Store<Error: Debug>>(
         *on = Branch::Id(step.id);
     }
     (step.id, author == WRITER)
+}
+
+/// Undoes, or redoes, the last step of a reader or a writer on the branch `on`, if there is one and nothing it would
+/// meet; an undo that starts a branch puts its maker on it, as [`make`] does. Returns its id and whether a writer
+/// made it.
+fn reverse<S: Store<Error: Debug>>(
+    replica: &mut Replica<S>,
+    on: &mut Branch,
+    reader: bool,
+    redo: bool,
+) -> Option<(Dot, bool)> {
+    let author = if reader { READER } else { WRITER };
+    let reversed = if redo {
+        replica.redo(author, 0, on, &RefuseReaders)
+    } else {
+        replica.undo(author, 0, on, &RefuseReaders)
+    };
+    let step = reversed.ok()?;
+    if step.branch == Some(step.id) {
+        *on = Branch::Id(step.id);
+    }
+    Some((step.id, !reader))
 }
 
 /// Every branch `replica` knows, in order: main, those started by a step, and those after the removals held out of
@@ -322,16 +353,37 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
     assert_same_branches(played.replicas.iter_mut().chain(&mut reopened))
 }
 
-/// What a branch holds on a replica: content, heads and crossed removals.
-type Held = (Content, BTreeSet<Dot>, BTreeMap<Dot, BTreeSet<Dot>>);
+/// What a branch holds on a replica: content, heads, crossed removals, and the undo stacks of every author on every
+/// device.
+type Held = (
+    Content,
+    BTreeSet<Dot>,
+    BTreeMap<Dot, BTreeSet<Dot>>,
+    BTreeMap<(AuthorId, DeviceId), Stacks>,
+);
 
 fn held<S: Store>(replica: &mut Replica<S>, branch: &Branch) -> Held {
+    let makers: BTreeSet<(AuthorId, DeviceId)> = replica
+        .history()
+        .steps()
+        .iter()
+        .map(|step| (step.author, step.id.device))
+        .collect();
+    let stacks = makers
+        .into_iter()
+        .map(|(author, device)| ((author, device), replica.stacks(branch, author, device)))
+        .collect();
     let view = replica.branch(branch);
-    (view.content().clone(), view.heads().clone(), view.crossings().clone())
+    (
+        view.content().clone(),
+        view.heads().clone(),
+        view.crossings().clone(),
+        stacks,
+    )
 }
 
-/// Every replica knows the same branches as the first, each with the same content, heads and crossed removals
-/// (D3036).
+/// Every replica knows the same branches as the first, each with the same content, heads, crossed removals (D3036)
+/// and undo stacks (D3031).
 fn assert_same_branches<'a, S: Store + 'a>(
     mut replicas: impl Iterator<Item = &'a mut Replica<S>>,
 ) -> Result<(), TestCaseError> {

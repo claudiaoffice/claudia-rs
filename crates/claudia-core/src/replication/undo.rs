@@ -1,0 +1,138 @@
+//! Undo per user and device (D3031): the stacks, derived from the steps a branch holds, and the inverse of a step.
+
+use std::collections::BTreeSet;
+
+use super::content::taken;
+use super::{Content, Dot, DotRange, History, Key, Primitive, Primitives, Step, Value};
+
+/// The undo and redo stacks of one author on one device, on one branch (D3031). They are derived from the steps the
+/// branch holds, so every replica with those steps has the same stacks, and a replica opened again has them too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Stacks {
+    /// The steps an undo would reverse, the next one last: steps done, and redos.
+    pub undo: Vec<Dot>,
+    /// The steps a redo would reverse, the next one last: undos.
+    pub redo: Vec<Dot>,
+}
+
+impl Stacks {
+    /// The stacks that `steps` make, the steps of one author on one device that a branch holds, in the order made.
+    /// A step done goes on the undo stack and clears the redo stack; an undo moves the step it names from one stack to
+    /// the other, as itself. A refused step (D3042), a step that does nothing, and an undo that names a step on
+    /// neither stack change nothing. One step is one unit, a batch included; a lock session's result is one step
+    /// (D3028), so one unit too.
+    pub(crate) fn of<'a>(steps: impl Iterator<Item = &'a Step<Primitives>>, history: &History<Primitives>) -> Self {
+        let mut stacks = Self::default();
+        for step in steps.filter(|step| !history.is_refused(step.id)) {
+            match step.undoes {
+                None if !step.payload.0.is_empty() => {
+                    stacks.undo.push(step.id);
+                    stacks.redo.clear();
+                }
+                None => {}
+                Some(reversed) => {
+                    if take(&mut stacks.undo, reversed) {
+                        stacks.redo.push(step.id);
+                    } else if take(&mut stacks.redo, reversed) {
+                        stacks.undo.push(step.id);
+                    }
+                }
+            }
+        }
+        stacks
+    }
+}
+
+/// Takes `step` off `stack`, searched from the top. Returns whether it was there.
+fn take(stack: &mut Vec<Dot>, step: Dot) -> bool {
+    let Some(index) = stack.iter().rposition(|&on| on == step) else {
+        return false;
+    };
+    stack.remove(index);
+    true
+}
+
+/// The primitives that reverse `step` on `content`, the content of the branch it is undone on, in reverse order (a
+/// batch inverts in reverse order). Inserted characters and ids are deleted; a delete is revived; a revive is deleted
+/// again by the new step; a register is set back to the value its author saw before, replacing what stands now.
+/// A removal `held_out` of the branch removed nothing there, so it revives nothing: else its redo, having seen the
+/// work it crossed, would remove that work (D3058). `set_by` finds a step by its id, to read the value it set.
+pub(crate) fn inverse<'a>(
+    step: &Step<Primitives>,
+    held_out: bool,
+    content: &Content,
+    set_by: impl Fn(Dot) -> Option<&'a Step<Primitives>>,
+) -> Primitives {
+    let mut inverse = Vec::new();
+    let mut registers = BTreeSet::new();
+    let mut next = step.id.counter;
+    let mut inserted = Vec::new();
+    for taken in taken(step) {
+        let first = next;
+        next = next.saturating_add(u64::try_from(taken).unwrap_or(u64::MAX));
+        inserted.push((taken > 0).then(|| DotRange {
+            device: step.id.device,
+            first,
+            last: next - 1,
+        }));
+    }
+    for (primitive, inserted) in step.payload.0.iter().zip(inserted) {
+        let reversed = match primitive {
+            Primitive::Insert { sequence, .. } => inserted.map(|range| Primitive::Delete {
+                sequence: sequence.clone(),
+                ranges: vec![range],
+            }),
+            Primitive::InsertIds { sequence, .. } => inserted.map(|range| Primitive::DeleteIds {
+                sequence: sequence.clone(),
+                ranges: vec![range],
+            }),
+            Primitive::Delete { sequence, ranges } => Some(Primitive::Revive {
+                sequence: sequence.clone(),
+                ranges: ranges.clone(),
+                of: step.id,
+            }),
+            Primitive::DeleteIds { .. } if held_out => None,
+            Primitive::DeleteIds { sequence, ranges } => Some(Primitive::ReviveIds {
+                sequence: sequence.clone(),
+                ranges: ranges.clone(),
+                of: step.id,
+            }),
+            Primitive::Revive { sequence, ranges, .. } => Some(Primitive::Delete {
+                sequence: sequence.clone(),
+                ranges: ranges.clone(),
+            }),
+            Primitive::ReviveIds { sequence, ranges, .. } => Some(Primitive::DeleteIds {
+                sequence: sequence.clone(),
+                ranges: ranges.clone(),
+            }),
+            // A step that sets one register twice is set back once, to what its author saw before the first.
+            Primitive::Set { register, replaces, .. } => registers.insert(register.clone()).then(|| {
+                content
+                    .registers()
+                    .setting(register.clone(), before(register, replaces, &set_by))
+            }),
+        };
+        inverse.extend(reversed);
+    }
+    inverse.reverse();
+    Primitives(inverse)
+}
+
+/// The value of the register `register` before a set that replaced the sets of `replaces`: the value of the one that
+/// stood with the greatest stamp, as the register reads it (D3037), or none.
+fn before<'a>(register: &Key, replaces: &[Dot], set_by: impl Fn(Dot) -> Option<&'a Step<Primitives>>) -> Option<Value> {
+    replaces
+        .iter()
+        .filter_map(|&id| {
+            let step = set_by(id)?;
+            let value = step.payload.0.iter().rev().find_map(|primitive| match primitive {
+                Primitive::Set {
+                    register: set, value, ..
+                } if set == register => Some(value),
+                _ => None,
+            })?;
+            Some(((step.stamp(), id), value))
+        })
+        .max_by_key(|&(order, _)| order)
+        .and_then(|(_, value)| value.clone())
+}

@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use super::{Dot, DotRange, Primitive, Primitives, Value};
+use super::{Dot, DotRange, Key, Primitive, Primitives, Value};
 
-/// What a step touches, by id, computed from its primitives alone (D3030). Crossed removals are its first use
-/// (D3036); locks, pending steps and undo come next.
+/// What a step touches, by id, computed from its primitives alone (D3030). Crossed removals (D3036) and undo (D3031)
+/// use it; locks and pending steps come next.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Footprint {
+    /// The registers it sets.
+    pub sets: BTreeSet<Key>,
     /// The things whose containers it changes: the thing of each primitive's key.
     pub writes: BTreeSet<Dot>,
     /// The things it names as values, which it needs to exist: a parent, a style, a layout.
@@ -26,15 +28,17 @@ impl Footprint {
             | Primitive::InsertIds { sequence: key, .. }
             | Primitive::Delete { sequence: key, .. }
             | Primitive::DeleteIds { sequence: key, .. }
+            | Primitive::Revive { sequence: key, .. }
+            | Primitive::ReviveIds { sequence: key, .. }
             | Primitive::Set { register: key, .. }) = primitive;
             footprint.writes.extend(key.thing);
             match primitive {
                 Primitive::DeleteIds { ranges, .. } => footprint.removes.extend(ranges),
-                Primitive::Set {
-                    value: Some(Value::Id(thing)),
-                    ..
-                } => {
-                    footprint.needs.insert(*thing);
+                Primitive::Set { register, value, .. } => {
+                    footprint.sets.insert(register.clone());
+                    if let Some(Value::Id(thing)) = value {
+                        footprint.needs.insert(*thing);
+                    }
                 }
                 _ => {}
             }
@@ -64,4 +68,32 @@ impl Footprint {
     pub fn crosses(&self, other: &Self) -> bool {
         other.uses().any(|thing| self.removes_thing(thing))
     }
+
+    /// How an undo with this footprint would meet `theirs`, the footprint of a colleague's step it had not seen
+    /// (D3030, D3031): `None` when it would not, and the undo may be made. Characters never meet: an undo deletes
+    /// only the characters its step inserted and revives only its own deletes, and a character stays hidden while any
+    /// delete of it stands.
+    #[must_use]
+    pub fn overlap(&self, theirs: &Self) -> Option<Overlap> {
+        if !self.sets.is_disjoint(&theirs.sets) {
+            Some(Overlap::Wrote)
+        } else if self.crosses(theirs) {
+            Some(Overlap::RemovesUsed)
+        } else if theirs.crosses(self) {
+            Some(Overlap::UsesRemoved)
+        } else {
+            None
+        }
+    }
+}
+
+/// How an undo meets a colleague's step it had not seen, so that it is refused (D3031).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overlap {
+    /// Both set one register: the undo would overwrite their value.
+    Wrote,
+    /// The undo removes a thing they wrote in or named.
+    RemovesUsed,
+    /// They removed a thing the undo writes in or names.
+    UsesRemoved,
 }

@@ -4,7 +4,7 @@
 mod run;
 mod tree;
 
-use run::{Run, as_counter, as_offset};
+use run::{Deletes, Run, as_counter, as_offset};
 use tree::{RunAt, RunTree};
 
 use super::{DeviceId, Dot, DotRange};
@@ -18,12 +18,14 @@ pub const PARAGRAPH_MARKER: char = '\u{2029}';
 /// The elements of one sequence, every one named by the dot of the step that inserted it, in an order every replica
 /// agrees on: the characters of a text (`Sequence<char>`), or the ids of an id list such as a table's rows
 /// (`Sequence<()>`, whose elements are only their dots). A deleted element stays as an invisible tombstone, so that
-/// inserts after it still have their place; its dot is never used again. Below, "character" stands for either.
+/// inserts after it still have their place; its dot is never used again. A tombstone knows the steps that deleted it,
+/// and an undo of one of them revives it from that delete: it is visible again when every delete of it is revived
+/// (D3031). Below, "character" stands for either.
 ///
 /// The characters are kept as runs, the characters of one step that stand together, in a tree that finds a
 /// character's position from its dot and a dot from its position in one step per level (P2P design, decision 10).
-/// Two sequences are equal when they hold the same characters, tombstones included, in the same order, however
-/// they are cut into runs.
+/// Two sequences are equal when they hold the same characters, tombstones and their deletes included, in the same
+/// order, however they are cut into runs.
 #[derive(Debug, Clone)]
 pub struct Sequence<T> {
     tree: RunTree<T>,
@@ -42,7 +44,7 @@ impl Sequence<char> {
     #[must_use]
     pub fn text(&self) -> String {
         self.runs()
-            .filter(|run| !run.deleted)
+            .filter(|run| !run.deletes.hide())
             .flat_map(|run| run.items.iter())
             .collect()
     }
@@ -108,14 +110,27 @@ impl<T: Clone> Sequence<T> {
             first,
             lamport,
             items: items.to_vec(),
-            deleted: false,
+            deletes: Deletes::default(),
         };
         let at = self.tree.insert_run(leaf, index, run).at(index);
         self.tree.join_neighbours(at);
     }
 
-    /// Makes every character of `range` that is here a tombstone; deleting one twice changes nothing.
-    pub(crate) fn delete(&mut self, range: DotRange) {
+    /// Takes in the delete of step `by` of every character of `range` that is here: each becomes a tombstone, if it is
+    /// not one already, until every delete of it is revived. Deleting one twice changes nothing.
+    pub(crate) fn delete(&mut self, range: DotRange, by: Dot) {
+        self.change(range, |deletes| deletes.delete(by));
+    }
+
+    /// Takes in the revive of the delete of step `of` of every character of `range` that is here (D3031): a character
+    /// whose every delete is revived is visible again. Reviving one twice changes nothing.
+    pub(crate) fn revive(&mut self, range: DotRange, of: Dot) {
+        self.change(range, |deletes| deletes.revive(of));
+    }
+
+    /// Changes the deletes of every character of `range` that is here by `change`, which returns whether it changed
+    /// them.
+    fn change(&mut self, range: DotRange, change: impl Fn(&mut Deletes) -> bool) {
         let mut counter = range.first;
         while counter <= range.last {
             let dot = Dot {
@@ -130,7 +145,7 @@ impl<T: Clone> Sequence<T> {
                 continue;
             };
             let end = self.tree.run(at).last_counter().min(range.last);
-            self.delete_in_run(at, offset, as_offset(end - counter) + 1);
+            self.change_in_run(at, offset, as_offset(end - counter) + 1, &change);
             let Some(next) = end.checked_add(1) else { return };
             counter = next;
         }
@@ -178,9 +193,10 @@ impl<T: Clone> Sequence<T> {
         }
     }
 
-    /// Makes `count` characters of the run at `at` a tombstone, from `offset` on.
-    fn delete_in_run(&mut self, mut at: RunAt, offset: usize, count: usize) {
-        if self.tree.run(at).deleted {
+    /// Changes the deletes of `count` characters of the run at `at`, from `offset` on, by `change`.
+    fn change_in_run(&mut self, mut at: RunAt, offset: usize, count: usize, change: impl Fn(&mut Deletes) -> bool) {
+        let mut deletes = self.tree.run(at).deletes.clone();
+        if !change(&mut deletes) {
             return;
         }
         if offset > 0 {
@@ -189,17 +205,17 @@ impl<T: Clone> Sequence<T> {
         if self.tree.run(at).len() > count {
             at = self.tree.split_run(at, count).0;
         }
-        self.tree.set_deleted(at);
+        self.tree.set_deletes(at, deletes);
         self.tree.join_neighbours(at);
     }
 
-    /// Every element with its dot and whether it is deleted, tombstones included, in order.
-    fn elements(&self) -> impl Iterator<Item = (Dot, &T, bool)> {
+    /// Every element with its dot and its deletes, tombstones included, in order.
+    fn elements(&self) -> impl Iterator<Item = (Dot, &T, &Deletes)> {
         self.runs().flat_map(|run| {
             run.items
                 .iter()
                 .enumerate()
-                .map(move |(offset, item)| (run.dot_at(offset), item, run.deleted))
+                .map(move |(offset, item)| (run.dot_at(offset), item, &run.deletes))
         })
     }
 }

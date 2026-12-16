@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 
-use super::run::{Run, as_offset};
+use super::run::{Deletes, Run, as_offset};
 use crate::replication::Dot;
 
 /// At most this many runs in a leaf.
@@ -149,7 +149,7 @@ impl<T> RunTree<T> {
     pub(super) fn visible_before(&self, at: RunAt, offset: usize) -> usize {
         let runs = &self.leaves[at.0].runs;
         let in_leaf: usize = runs[..at.1].iter().map(Run::visible_len).sum();
-        let in_run = if runs[at.1].deleted { 0 } else { offset };
+        let in_run = if runs[at.1].deletes.hide() { 0 } else { offset };
         in_leaf + in_run + self.visible_left_of(Node::Leaf(at.0))
     }
 
@@ -193,9 +193,9 @@ impl<T> RunTree<T> {
         (placement.at(at.1), placement.at(at.1 + 1))
     }
 
-    /// Makes the run at `at` a tombstone.
-    pub(super) fn set_deleted(&mut self, at: RunAt) {
-        self.leaves[at.0].runs[at.1].deleted = true;
+    /// Gives the run at `at` the deletes `deletes`.
+    pub(super) fn set_deletes(&mut self, at: RunAt, deletes: Deletes) {
+        self.leaves[at.0].runs[at.1].deletes = deletes;
         self.recount_from(Node::Leaf(at.0));
     }
 

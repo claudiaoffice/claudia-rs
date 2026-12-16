@@ -1,9 +1,11 @@
 //! Runs: characters of one step that stand together in a sequence.
 
+use std::collections::BTreeMap;
+
 use crate::replication::{DeviceId, Dot};
 
-/// Characters inserted by one step with consecutive dots, standing next to each other in the sequence, all deleted or
-/// none. A step's insert starts as one run and is split when typed into or partly deleted. Every character of a run
+/// Characters inserted by one step with consecutive dots, standing next to each other in the sequence, all with the
+/// same deletes. A step's insert starts as one run and is split when typed into or partly deleted. Every character of a run
 /// has the step's Lamport timestamp (D3043).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Run<T> {
@@ -13,8 +15,9 @@ pub(super) struct Run<T> {
     pub(super) lamport: u64,
     /// The characters (or ids, which are only their dots), one element each, so that the run can be cut anywhere.
     pub(super) items: Vec<T>,
-    /// Whether the run is a tombstone: deleted, kept so that what is keyed to it keeps its place.
-    pub(super) deleted: bool,
+    /// The deletes of its characters: while one of them is not undone, the run is a tombstone, kept so that what is
+    /// keyed to it keeps its place.
+    pub(super) deletes: Deletes,
 }
 
 impl<T> Run<T> {
@@ -25,7 +28,7 @@ impl<T> Run<T> {
 
     /// How many of its characters are visible: all or none.
     pub(super) fn visible_len(&self) -> usize {
-        if self.deleted { 0 } else { self.len() }
+        if self.deletes.hide() { 0 } else { self.len() }
     }
 
     /// The counter of its last character.
@@ -52,7 +55,7 @@ impl<T> Run<T> {
         self.first.device == next.first.device
             && self.last_counter().checked_add(1) == Some(next.first.counter)
             && self.lamport == next.lamport
-            && self.deleted == next.deleted
+            && self.deletes == next.deletes
     }
 
     /// Cuts the run at `offset`: it keeps the characters before it, and the rest is returned.
@@ -61,8 +64,35 @@ impl<T> Run<T> {
             first: self.dot_at(offset),
             lamport: self.lamport,
             items: self.items.split_off(offset),
-            deleted: self.deleted,
+            deletes: self.deletes.clone(),
         }
+    }
+}
+
+/// The deletes of a character (D3031): the id of each step that deleted it, and whether an undo revived it since.
+/// The character is visible only when every delete of it is revived. Each delete and each revive only ever adds to
+/// what is known, so the deletes are the same in whatever order they came, even a revive before its delete.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Deletes(BTreeMap<Dot, bool>);
+
+impl Deletes {
+    /// Whether they hide the character: whether one of them is not revived.
+    pub(super) fn hide(&self) -> bool {
+        self.0.values().any(|&revived| !revived)
+    }
+
+    /// Takes in the delete of step `by`. Returns whether that changed them.
+    pub(super) fn delete(&mut self, by: Dot) -> bool {
+        if self.0.contains_key(&by) {
+            return false;
+        }
+        self.0.insert(by, false);
+        true
+    }
+
+    /// Takes in the revive of the delete of step `of`. Returns whether that changed them.
+    pub(super) fn revive(&mut self, of: Dot) -> bool {
+        self.0.insert(of, true) != Some(true)
     }
 }
 

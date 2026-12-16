@@ -3,8 +3,10 @@
 use std::collections::BTreeSet;
 
 use super::branches::Branches;
+use super::undo::inverse;
 use super::{
-    AuthorId, Branch, BranchView, Content, DeviceId, Dot, History, Primitives, ReplayError, Rights, Step, VersionVector,
+    AuthorId, Branch, BranchView, Content, DeviceId, Dot, Footprint, History, Primitives, ReplayError, Rights, Stacks,
+    Step, VersionVector,
 };
 use crate::storage::{BlobAddress, MemoryStore, SealedStep, Store, UnsealError};
 
@@ -78,7 +80,7 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, S::Error> {
-        self.make_after(author, time, &Branch::Main, &[], primitives, rights)
+        self.make_after(author, time, &Branch::Main, &[], primitives, None, rights)
     }
 
     /// Makes a step of `primitives`, checked before (D3023), on `branch`, after what it has seen; stores it, then
@@ -96,7 +98,7 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, S::Error> {
-        self.make_after(author, time, branch, &[], primitives, rights)
+        self.make_after(author, time, branch, &[], primitives, None, rights)
     }
 
     /// Merges the branches `merged` into `branch` (glossary: merge): makes one step on `branch`, as
@@ -121,13 +123,87 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, S::Error> {
-        self.make_after(author, time, branch, merged, primitives, rights)
+        self.make_after(author, time, branch, merged, primitives, None, rights)
     }
 
-    /// Makes a step on `branch` after the heads of `branch` and of `merged`, stores, delivers and applies it.
+    /// The undo and redo stacks of `author` on `device` on `branch` (D3031), derived from the steps the branch holds.
+    /// The branch is made from the history the first time it is read, as [`Replica::branch`] does.
+    pub fn stacks(&mut self, branch: &Branch, author: AuthorId, device: DeviceId) -> Stacks {
+        let view = self.branches.view(branch, &self.history);
+        let steps = view.made_by(author, device).map(|number| &self.history.steps()[number]);
+        Stacks::of(steps, &self.history)
+    }
+
+    /// Undoes the last step of `author` on this device on `branch` that is not undone (D3031): makes a new step on the
+    /// branch that reverses it and names it, as [`Replica::make_on`] does. A batch is one step, so it is undone whole.
+    ///
+    /// # Errors
+    ///
+    /// When there is nothing to undo; when the undo would meet a colleague's step that the undone step had not seen
+    /// (it would overwrite their work), which it names; or when the store fails. Then no step is made and the stacks
+    /// stay as they were.
+    pub fn undo(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
+        let next = self.stacks(branch, author, self.history.device()).undo.last().copied();
+        self.reverse(author, time, branch, next, rights)
+    }
+
+    /// Redoes the last undo of `author` on this device on `branch`: makes a new step that reverses the undo, as
+    /// [`Replica::undo`] does. A new step done by the author clears what there is to redo.
+    ///
+    /// # Errors
+    ///
+    /// As [`Replica::undo`].
+    pub fn redo(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
+        let next = self.stacks(branch, author, self.history.device()).redo.last().copied();
+        self.reverse(author, time, branch, next, rights)
+    }
+
+    /// Makes the step that reverses `reversed` on `branch`, unless it would meet a colleague's work.
+    fn reverse(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        reversed: Option<Dot>,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
+        let history = &self.history;
+        let (reversed, number) = reversed
+            .and_then(|id| Some((id, history.number_of(id)?)))
+            .ok_or(UndoError::Nothing)?;
+        let view = self.branches.view(branch, history);
+        // The sets a set replaced stood when it was made: they are applied steps of the branch (D3048).
+        let step = |id| Some(&history.steps()[history.number_of(id)?]);
+        let primitives = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);
+        let meeting = self
+            .branches
+            .meeting(branch, number, &Footprint::of(&primitives), &self.history);
+        if !meeting.is_empty() {
+            return Err(UndoError::Refused { by: meeting });
+        }
+        self.make_after(author, time, branch, &[], primitives, Some(reversed), rights)
+            .map_err(UndoError::Store)
+    }
+
+    /// Makes a step on `branch` after the heads of `branch` and of `merged`, reversing `undoes` if it is an undo,
+    /// stores, delivers and applies it. Every step made goes this way, undos and merges included: the place for the
+    /// pending check of #1014's locks.
     #[expect(
         clippy::too_many_arguments,
-        reason = "who makes the step and when, on which branch, merging which, what it holds and the rights check"
+        reason = "who makes the step and when, on which branch, merging which, what it holds, what it undoes and the \
+                  rights check"
     )]
     fn make_after(
         &mut self,
@@ -136,6 +212,7 @@ impl<S: Store> Replica<S> {
         branch: &Branch,
         merged: &[Branch],
         primitives: Primitives,
+        undoes: Option<Dot>,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, S::Error> {
         let mut parents: BTreeSet<Dot> = BTreeSet::new();
@@ -144,7 +221,7 @@ impl<S: Store> Replica<S> {
         }
         let step = self
             .history
-            .next_step(author, time, primitives, parents.into_iter().collect(), |id| {
+            .next_step(author, time, primitives, parents.into_iter().collect(), undoes, |id| {
                 branch.of_step_made(id)
             });
         self.store.append(SealedStep::seal(&step))?;
@@ -224,6 +301,32 @@ impl<S: Store> Replica<S> {
         &self.store
     }
 }
+
+/// Why an undo or a redo made no step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoError<E> {
+    /// There is nothing to undo, or to redo.
+    Nothing,
+    /// It would meet the work of colleagues (D3031): the steps named, which the step it reverses had not seen.
+    Refused {
+        /// The steps it would meet.
+        by: BTreeSet<Dot>,
+    },
+    /// The store failed.
+    Store(E),
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for UndoError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Nothing => write!(formatter, "there is nothing to undo or redo"),
+            Self::Refused { by } => write!(formatter, "it would overwrite the work of the steps {by:?}"),
+            Self::Store(error) => write!(formatter, "the store failed: {error}"),
+        }
+    }
+}
+
+impl<E: std::error::Error> std::error::Error for UndoError<E> {}
 
 /// Why a replica could not be opened from its store.
 #[derive(Debug, Clone, PartialEq, Eq)]

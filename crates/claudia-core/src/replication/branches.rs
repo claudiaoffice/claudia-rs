@@ -1,9 +1,9 @@
 //! The branches a replica keeps up to date, and the footprints of its steps (D3030, D3036).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::branch::Steps;
-use super::{Branch, BranchView, Dot, Footprint, History, Primitives};
+use super::{Branch, BranchView, Dot, Footprint, History, Key, Primitives};
 
 /// The views of the branches in use on a replica: main always, others from when they are first read or made on, each
 /// kept up to date as steps are delivered. With them, the footprint of every step delivered and an index of the
@@ -14,6 +14,8 @@ pub(crate) struct Branches {
     footprints: Vec<Footprint>,
     users: BTreeMap<Dot, Vec<usize>>,
     removers: BTreeMap<Dot, Vec<usize>>,
+    /// The steps that set each register.
+    setters: BTreeMap<Key, Vec<usize>>,
 }
 
 impl Default for Branches {
@@ -23,6 +25,7 @@ impl Default for Branches {
             footprints: Vec::new(),
             users: BTreeMap::new(),
             removers: BTreeMap::new(),
+            setters: BTreeMap::new(),
         }
     }
 }
@@ -36,11 +39,10 @@ impl Branches {
                 self.users.entry(thing).or_default().push(number);
             }
             for range in &footprint.removes {
-                let first = Dot {
-                    device: range.device,
-                    counter: range.first,
-                };
-                self.removers.entry(first).or_default().push(number);
+                self.removers.entry(range.first_dot()).or_default().push(number);
+            }
+            for register in &footprint.sets {
+                self.setters.entry(register.clone()).or_default().push(number);
             }
             self.footprints.push(footprint);
             let steps = Steps {
@@ -75,6 +77,57 @@ impl Branches {
         self.view(branch, history);
         self.view(others, history);
         !self.views[branch].has_all_of(&self.views[others], history)
+    }
+
+    /// The steps of `branch` that an undo of step `undone` with the footprint `undo` would meet (D3031): applied steps
+    /// that `undone` had not seen and whose footprint the undo's meets, save the undone step's author's later steps
+    /// on the same device that had seen it, which its stacks order. Found by the things and registers they touch,
+    /// not by a walk through the history. A removal held out of the branch removes nothing there.
+    pub(crate) fn meeting(
+        &mut self,
+        branch: &Branch,
+        undone: usize,
+        undo: &Footprint,
+        history: &History<Primitives>,
+    ) -> BTreeSet<Dot> {
+        self.view(branch, history);
+        let view = &self.views[branch];
+        let reversed = &history.steps()[undone];
+        let removed = undo
+            .removes
+            .iter()
+            .filter(|range| range.first <= range.last)
+            .flat_map(|range| {
+                let (first, last) = (range.first_dot(), range.last_dot());
+                self.users.range(first..=last).flat_map(|(_, users)| users)
+            });
+        let removing = undo.uses().flat_map(|thing| {
+            let start = Dot {
+                device: thing.device,
+                counter: 0,
+            };
+            self.removers.range(start..=thing).flat_map(|(_, removers)| removers)
+        });
+        let setting = undo.sets.iter().filter_map(|key| self.setters.get(key)).flatten();
+        let candidates: BTreeSet<usize> = removed.chain(removing).chain(setting).copied().collect();
+        candidates
+            .into_iter()
+            .filter(|&number| {
+                let step = &history.steps()[number];
+                let mut theirs = self.footprints[number].clone();
+                if view.holds_out(number) {
+                    theirs.removes.clear();
+                }
+                let own = step.author == reversed.author && step.id.device == reversed.id.device;
+                number != undone
+                    && view.holds(number)
+                    && !history.is_refused(step.id)
+                    && !history.has_seen(undone, number)
+                    && !(own && history.has_seen(number, undone))
+                    && undo.overlap(&theirs).is_some()
+            })
+            .map(|number| history.steps()[number].id)
+            .collect()
     }
 
     /// The view of main.

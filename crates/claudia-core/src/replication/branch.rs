@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Content, Dot, Footprint, History, Payload, Primitives, Step};
+use super::{AuthorId, Content, DeviceId, Dot, Footprint, History, Payload, Primitives, Step};
 
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -51,6 +51,8 @@ impl Branch {
 pub struct BranchView {
     /// The numbers of its steps in the history.
     steps: BTreeSet<usize>,
+    /// The same, by the author and device that made them: what their undo stacks are made of (D3031).
+    made_by: BTreeMap<(AuthorId, DeviceId), BTreeSet<usize>>,
     heads: BTreeSet<Dot>,
     /// The numbers of its crossed removals, whose `DeleteIds` it does not apply.
     held_out: BTreeSet<usize>,
@@ -95,6 +97,21 @@ impl BranchView {
             .all(|&head| history.number(head).is_some_and(|number| self.steps.contains(&number)))
     }
 
+    /// Whether it holds the delivered step `number`.
+    pub(crate) fn holds(&self, number: usize) -> bool {
+        self.steps.contains(&number)
+    }
+
+    /// Whether it holds out the removals of the delivered step `number`: whether they crossed someone's work.
+    pub(crate) fn holds_out(&self, number: usize) -> bool {
+        self.held_out.contains(&number)
+    }
+
+    /// The numbers of the steps it holds that `author` made on `device`, in the order made.
+    pub(crate) fn made_by(&self, author: AuthorId, device: DeviceId) -> impl Iterator<Item = usize> + '_ {
+        self.made_by.get(&(author, device)).into_iter().flatten().copied()
+    }
+
     /// The content of the branch: texts, id lists and registers, with its crossed removals held out.
     #[must_use]
     pub fn content(&self) -> &Content {
@@ -131,6 +148,10 @@ impl BranchView {
         for at in joining {
             let step = &history.steps()[at];
             self.steps.insert(at);
+            self.made_by
+                .entry((step.author, step.id.device))
+                .or_default()
+                .insert(at);
             // A refused step brings nothing in and is no head: the next step made here does not follow it (D3042).
             if !history.is_refused(step.id) {
                 for parent in &step.parents {
@@ -162,15 +183,10 @@ impl BranchView {
             .iter()
             .filter(|range| range.first <= range.last)
             .flat_map(|range| {
-                let first = Dot {
-                    device: range.device,
-                    counter: range.first,
-                };
-                let last = Dot {
-                    device: range.device,
-                    counter: range.last,
-                };
-                steps.users.range(first..=last).flat_map(|(_, users)| users)
+                steps
+                    .users
+                    .range(range.first_dot()..=range.last_dot())
+                    .flat_map(|(_, users)| users)
             });
         for &user in used {
             // The step joining is not applied yet: holding it out needs no new content.
