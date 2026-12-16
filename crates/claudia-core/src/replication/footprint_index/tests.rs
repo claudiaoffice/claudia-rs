@@ -135,16 +135,17 @@ proptest! {
     }
 }
 
-/// Taking steps in from a later number extends the index as taking them in at once does.
+fn insert_into(thing: Dot) -> Primitives {
+    Primitives(vec![Primitive::Insert {
+        sequence: Key::of(thing, "text"),
+        after: None,
+        text: "a".to_owned(),
+    }])
+}
+
+/// Taking steps in from a later number indexes them as taking them all in at once does.
 #[test]
 fn taking_steps_in_twice_indexes_them_as_once() {
-    let insert = |counter| {
-        Primitives(vec![Primitive::Insert {
-            sequence: Key::of(Dot { device: ANA, counter }, "text"),
-            after: None,
-            text: "a".to_owned(),
-        }])
-    };
     let removal = Primitives(vec![Primitive::DeleteIds {
         sequence: Key::of_document("rows"),
         ranges: vec![DotRange {
@@ -154,11 +155,73 @@ fn taking_steps_in_twice_indexes_them_as_once() {
         }],
     }]);
     let mut history = History::new(CEM);
-    history.make(AuthorId(1), 0, insert(1), &AllowAll);
+    history.make(
+        AuthorId(1),
+        0,
+        insert_into(Dot {
+            device: ANA,
+            counter: 1,
+        }),
+        &AllowAll,
+    );
+    let mut twice = FootprintIndex::default();
+    twice.take_in(&history, 0);
+    history.make(
+        AuthorId(1),
+        0,
+        insert_into(Dot {
+            device: ANA,
+            counter: 2,
+        }),
+        &AllowAll,
+    );
+    history.make(AuthorId(1), 0, removal.clone(), &AllowAll);
+    twice.take_in(&history, 1);
+    let mut once = FootprintIndex::default();
+    once.take_in(&history, 0);
+    let removal = Footprint::of(&removal);
+    let using = |index: &FootprintIndex| index.using_removed(&removal).collect::<Vec<_>>();
+    assert_eq!(using(&twice), [0, 1]);
+    assert_eq!(using(&twice), using(&once));
+    let used = Footprint::of(&insert_into(Dot {
+        device: ANA,
+        counter: 2,
+    }));
+    let removing = |index: &FootprintIndex| index.removing_used(&used).collect::<Vec<_>>();
+    assert_eq!(removing(&twice), [2]);
+    assert_eq!(removing(&twice), removing(&once));
+}
+
+/// A merge touches what it brings in (P2P design, decision 21): the steps of the merged branch, not those of its own.
+#[test]
+fn a_merge_touches_what_it_brings_in() {
+    let (on_main, on_branch) = (
+        Dot {
+            device: ANA,
+            counter: 1,
+        },
+        Dot {
+            device: BEN,
+            counter: 1,
+        },
+    );
+    let mut history = History::new(CEM);
+    let first = history.make(AuthorId(1), 0, insert_into(on_main), &AllowAll).last();
+    let started = history.next_step(AuthorId(1), 0, insert_into(on_branch), vec![first], None, Some);
+    let branch_head = started.last();
+    history.deliver_checked(started, &AllowAll);
+    let merge = history.next_step(
+        AuthorId(1),
+        0,
+        Primitives(Vec::new()),
+        vec![first, branch_head],
+        None,
+        |_| None,
+    );
+    history.deliver_checked(merge, &AllowAll);
     let mut index = FootprintIndex::default();
     index.take_in(&history, 0);
-    history.make(AuthorId(1), 0, insert(2), &AllowAll);
-    index.take_in(&history, 1);
-    let found: Vec<usize> = index.using_removed(&Footprint::of(&removal)).collect();
-    assert_eq!(found, [0, 1]);
+    assert!(index.touches(2, &[DotRange::of(on_branch)]));
+    assert!(!index.touches(2, &[DotRange::of(on_main)]));
+    assert!(!index.touches(0, &[DotRange::of(on_branch)]));
 }
