@@ -17,8 +17,8 @@ its writers at that commit (`tests/golden/record.py`, D3018).
 | `computes/number_format_cases.json`      | `packages/claudia-computes/tests/number_format_cases.json`          | `web/tests/number-format.test.ts`          |
 | `computes/chart_move_cases.json`         | `packages/claudia-computes/tests/chart_move_cases.json`             | `web/tests/chart-moves.test.ts`            |
 | `menus/menu-collapse.json`               | `clients/contract/fixtures/menu-collapse.json`                      | `web/tests/assemble.test.ts`               |
-| `office/small.<fmt>` (6 formats)         | made by `office_file` of the server's `test_server_formats.py`      | to be read by `tests/conformance/`         |
-| `fonts/made/*.ttf` (9 fonts)             | made by `claudia_fonts.testing.make_font`                           | to be read by `tests/conformance/`         |
+| `office/small.<fmt>` (6 formats)         | made by `office_file` of the server's `test_server_formats.py`      | `tests/conformance/suite/uploads.py`      |
+| `fonts/made/*.ttf` (9 fonts)             | made by `claudia_fonts.testing.make_font`                           | `tests/conformance/suite/fonts.py`        |
 | `help/<app>/searching-and-replacing.md`  | `packages/claudia-<app>/src/claudia_<app>/help/`                    | `web/tests/search-panel-wording.test.ts`   |
 
 The help texts are here only until help itself moves to the Rust crates (M8). The Selawik fonts are under the SIL Open

@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import io
 import zipfile
+from pathlib import Path
 from typing import Any
 
 import httpx
 
 from peer import Peer, Server
 from people import ANN, ANN_PW
+
+OFFICE = Path(__file__).resolve().parents[2] / "fixtures" / "office"
 
 
 def upload(http: httpx.Client, data: bytes, name: str = "Budget 2026.xlsx") -> httpx.Response:
@@ -57,29 +60,9 @@ def used_up(server: Server, doc: str, token: str, app: str = "computes") -> None
 
 
 def office_file(fmt: str) -> bytes:
-    """A small file of ``fmt``, written by Claudia's own writers (``made`` of the source's test_server_formats.py)."""
-    if fmt in ("xlsx", "ods"):
-        from claudia_computes import AddSheet, SetCells, WorkbookModel, parse_input
-        from claudia_computes_io import workbook_to_ods, workbook_to_xlsx
-        from claudia_core import Document, MemoryStore
-
-        doc = Document(WorkbookModel(), store=MemoryStore())
-        doc.execute(AddSheet("s1", "Sheet1"), author="ann")
-        doc.execute(SetCells("s1", ((0, 0, parse_input("41")), (1, 0, parse_input("=A1+1")))), author="ann")
-        data: bytes = workbook_to_xlsx(doc.model) if fmt == "xlsx" else workbook_to_ods(doc.model)
-        return data
-    if fmt in ("docx", "odt"):
-        from claudia_composes import TextModel
-        from claudia_composes_io import text_to_docx, text_to_odt
-
-        model = TextModel.restore({**TextModel.empty().serialize()})
-        data = text_to_docx(model) if fmt == "docx" else text_to_odt(model)
-        return data
-    from claudia_creates import SlideModel
-    from claudia_creates_io import slides_to_odp, slides_to_pptx
-
-    data = slides_to_pptx(SlideModel.empty()) if fmt == "pptx" else slides_to_odp(SlideModel.empty())
-    return data
+    """A small file of ``fmt`` from the fixtures, which Claudia's own writers made at 52af93e (``made`` of the source's
+    test_server_formats.py, written down by ``tests/golden/record.py``)."""
+    return (OFFICE / f"small.{fmt}").read_bytes()
 
 
 def unzipped(data: bytes) -> dict[str, bytes]:
