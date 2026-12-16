@@ -3,7 +3,7 @@
 
 use super::{MakeError, Replica};
 use crate::replication::session::Start;
-use crate::replication::{AuthorId, Branch, Key, Primitives, Rights, Session, Step};
+use crate::replication::{AuthorId, Branch, Dot, Key, LockKind, Primitives, Rights, Session, Step};
 use crate::storage::{Store, seal, unseal};
 
 impl<S: Store> Replica<S> {
@@ -14,7 +14,8 @@ impl<S: Store> Replica<S> {
     ///
     /// # Errors
     ///
-    /// When someone else holds one of the characters; when the store fails. Then no session begins.
+    /// When someone else holds one of the characters; when the store fails. Then no session begins; a claim made
+    /// before the draft failed is released by [`Replica::recover_session`].
     #[expect(
         clippy::too_many_arguments,
         reason = "who and when, on which branch, in which text, which stretch and where the cursor is"
@@ -31,6 +32,9 @@ impl<S: Store> Replica<S> {
         let empty = crate::replication::Sequence::default();
         let view = self.branches.view(branch, &self.history, &self.locks);
         let sequence = view.content().text(&text).unwrap_or(&empty).clone();
+        // What is past the end of the text is not there to hold.
+        let length = sequence.text().chars().count();
+        let stretch = stretch.start.min(length)..stretch.end.min(length);
         let claim = match branch {
             Branch::From(_) => None,
             _ => Some(
@@ -80,13 +84,19 @@ impl<S: Store> Replica<S> {
         let result = session.result();
         let step = if result.0.is_empty() {
             None
-        } else if let Some(made) = session.result_id().and_then(|id| self.history.number_of(id)) {
-            Some(self.history.steps()[made].clone())
+        } else if let Some(made) = self.made_before(session, &result) {
+            Some(made.clone())
         } else {
-            session.making(self.history.next_id());
+            session.making(Some(self.history.next_id()));
             self.save_session(session)?;
-            let step = self.make_after(session.author(), time, session.branch(), &[], result, None, rights)?;
-            Some(step.clone())
+            match self.make_after(session.author(), time, session.branch(), &[], result, None, rights) {
+                Ok(step) => Some(step.clone()),
+                Err(error) => {
+                    // The id was not taken; another step may take it.
+                    session.making(None);
+                    return Err(error);
+                }
+            }
         };
         if let Some(claim) = session.claim() {
             // A claim an owner released already needs no release.
@@ -98,8 +108,16 @@ impl<S: Store> Replica<S> {
         Ok(step)
     }
 
+    /// The result of `session` made before an ending that failed or a crash: the step with the id its draft names,
+    /// if it is that result, and not another step that took the id after making the result failed.
+    fn made_before(&self, session: &Session, result: &Primitives) -> Option<&Step<Primitives>> {
+        let made = &self.history.steps()[self.history.number_of(session.result_id()?)?];
+        (made.author == session.author() && made.payload == *result).then_some(made)
+    }
+
     /// Ends the session a crash left as the device's draft, if any, onto the branch it was on, as
-    /// [`Replica::end_session`] does. Returns the step made, if any.
+    /// [`Replica::end_session`] does; then releases every other claim of this device, which no session ends any more:
+    /// one handed over before a crash, or made before a draft that could not be saved. Returns the step made, if any.
     ///
     /// # Errors
     ///
@@ -109,12 +127,30 @@ impl<S: Store> Replica<S> {
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<Option<Step<Primitives>>, RecoverError<S::Error>> {
-        let Some(bytes) = self.store.draft().map_err(RecoverError::Store)? else {
-            return Ok(None);
+        let step = match self.store.draft().map_err(RecoverError::Store)? {
+            Some(bytes) => {
+                let mut session: Session = unseal(&bytes).map_err(RecoverError::Unseal)?;
+                self.end_session(&mut session, time, rights)
+                    .map_err(RecoverError::Store)?
+            }
+            None => None,
         };
-        let mut session: Session = unseal(&bytes).map_err(RecoverError::Unseal)?;
-        self.end_session(&mut session, time, rights)
-            .map_err(RecoverError::Store)
+        let left: Vec<(AuthorId, Dot)> = self
+            .locks
+            .entries()
+            .filter(|entry| {
+                matches!(entry.kind, LockKind::Claim { .. })
+                    && entry.id.device == self.history.device()
+                    && self.locks.release_of(entry.id).is_none()
+            })
+            .map(|claim| (claim.author, claim.id))
+            .collect();
+        for (author, claim) in left {
+            if let Err(MakeError::Store(error)) = self.release(author, time, claim) {
+                return Err(RecoverError::Store(error));
+            }
+        }
+        Ok(step)
     }
 }
 

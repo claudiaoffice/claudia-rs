@@ -155,9 +155,9 @@ impl Session {
         self.result
     }
 
-    /// Records that its result takes the id `id`.
-    pub(crate) fn making(&mut self, id: Dot) {
-        self.result = Some(id);
+    /// Records that its result takes the id `id`, or that it is not being made after all.
+    pub(crate) fn making(&mut self, id: Option<Dot>) {
+        self.result = id;
     }
 
     /// The text it holds a stretch of.

@@ -371,3 +371,78 @@ fn opening_names_the_lock_entry_that_follows_a_step_not_stored() {
         OpenError::Replay(claudia_core::replication::ReplayError { step: claim.id })
     );
 }
+
+#[test]
+fn a_claim_whose_store_failed_did_not_happen_and_never_comes_back() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let first = vec![claudia_core::replication::DotRange::of(dot(ANA, 1))];
+    let second = vec![claudia_core::replication::DotRange::of(dot(ANA, 5))];
+    ana.store().fail_after(0);
+    assert_eq!(
+        ana.claim(AUTHOR, 0, &Branch::Main, first).map(|_| ()),
+        Err(MakeError::Store(Failed))
+    );
+    ana.store().work();
+    let made = ana.claim(AUTHOR, 0, &Branch::Main, second.clone()).unwrap().clone();
+    assert_eq!(
+        made.holds(),
+        second.as_slice(),
+        "the claim asked for, not the one that failed"
+    );
+    ana.receive(abc()[0].clone(), &AllowAll).unwrap();
+    assert_eq!(ana.lock_entries(), [&made]);
+    assert_eq!(ana.locks_buffered(), 0);
+}
+
+#[test]
+fn a_session_whose_draft_cannot_be_saved_leaves_no_claim() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    ana.store().fail_after(1);
+    let failure = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).map(|_| ());
+    assert_eq!(failure, Err(MakeError::Store(Failed)));
+    ana.store().work();
+    assert_eq!(ana.recover_session(1, &AllowAll), Ok(None));
+    assert_eq!(
+        ana.claims(&Branch::Main).len(),
+        0,
+        "nobody is held by a session that did not begin"
+    );
+}
+
+#[test]
+fn a_session_ended_again_after_its_result_failed_does_not_take_another_step_as_its_result() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let typed = ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap().clone();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    // The draft naming the result is kept; the result is not.
+    ana.store().fail_after(1);
+    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    ana.store().work();
+    ana.make(AUTHOR, 2, typing(Some(typed.last()), "?"), &AllowAll).unwrap();
+    let result = ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
+    assert_eq!(result.payload, session.result());
+    assert_eq!(words(&ana), "hell!o?");
+}
+
+#[test]
+fn a_session_ended_again_does_not_take_the_same_typing_of_another_author_as_its_result() {
+    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    ana.store().fail_after(1);
+    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    ana.store().work();
+    // Long after the claim, which no longer blocks him.
+    ana.make(AuthorId(8), 200, session.result(), &AllowAll).unwrap();
+    let mut opened = Replica::open(ANA, ana.store().inner.clone(), &AllowAll).unwrap();
+    let recovered = opened.recover_session(201, &AllowAll).unwrap().unwrap();
+    assert_eq!(recovered.author, AUTHOR, "the draft names the id his step took");
+    assert_eq!(words(&opened), "hell!!o");
+    let result = ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
+    assert_eq!(result.author, AUTHOR);
+    assert_eq!(words(&ana), "hell!!o");
+}

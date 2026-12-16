@@ -290,3 +290,35 @@ fn keystrokes_a_pause_apart_are_two_units_and_removed_characters_apart_two_range
         }]
     );
 }
+
+#[test]
+fn a_session_on_a_stretch_past_the_end_of_the_text_holds_what_there_is() {
+    let (mut ana, mut ben, _) = hello_world();
+    let session = ana
+        .begin_session(HER, 0, &Branch::Main, body(), 6..40, 0)
+        .expect("nothing else holds it");
+    assert_eq!(session.preview(), "world");
+    let claimed = ana.lock_entries()[0].clone();
+    assert_eq!(claimed.holds(), super::stretch(&ana, 5, 10).as_slice());
+    receive_lock(&mut ben, &claimed);
+    let primitives = super::typing(&ben, Some(10), "!");
+    assert!(matches!(
+        ben.make(HIM, 0, primitives, &AllowAll),
+        Err(MakeError::Held { .. })
+    ));
+}
+
+#[test]
+fn recovering_releases_only_this_devices_claims() {
+    let (mut ana, mut ben, _) = hello_world();
+    let holds = super::stretch(&ben, 0, 1);
+    let his = claim(&mut ben, HIM, holds);
+    receive_lock(&mut ana, &his);
+    let holds = super::stretch(&ana, 6, 9);
+    claim(&mut ana, HER, holds);
+    let Ok(None) = ana.recover_session(5, &AllowAll) else {
+        panic!("no draft to recover");
+    };
+    let holding: Vec<_> = ana.claims(&Branch::Main).iter().map(|claim| claim.id).collect();
+    assert_eq!(holding, [his.id], "her claim no session ends is released, his stays");
+}

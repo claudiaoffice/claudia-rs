@@ -21,9 +21,10 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
 ## How it works
 
 - **The lock stream** (`locks.rs`). Entries are delivered like steps: the next of their device, after the steps they
-  follow, and a release after its claim; a duplicate, or an entry pruned already, is ignored. They take dots of a
-  counter of their own, so a step's counters keep no gaps, and are stamped on the history's Lamport clock, which
-  receiving one raises: a step made after a release is stamped after it. Each is stored before it is delivered or sent.
+  follow, and a release after its claim; a duplicate, or an entry pruned already, is ignored; a release whose claim
+  was pruned is counted and not kept. They take dots of a counter of their own, so a step's counters keep no gaps, and are stamped on the history's Lamport clock, which
+  receiving one raises: a step made after a release is stamped after it. Each is stored before it is delivered or sent;
+  one made here is delivered at once, never buffered, so one whose store failed was not made.
 - **Which claim holds.** A claim covers the branch of its parents only. It loses to a claim of another holder on that
   branch that holds an id it holds, stands before it by (Lamport, device), and was not released before it was made.
 - **Pending steps** (`pending.rs`). A step made on a branch is pending behind a claim covering it that did not lose,
@@ -38,8 +39,8 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
   longest session time before the step's own time. One held id refuses the whole step; a merge is checked with what it
   brings in, against claims on its target only. A lock session's result is not checked: its typing is never lost; it
   is pending wherever its claim lost.
-- **Pruning.** A claim and its release go when every member acknowledged the release, this replica has every step any
-  member acknowledged, the claim made no step pending, and it beats no claim kept (else that claim would hold again
+- **Pruning.** A claim and its releases go when every member acknowledged the release, this replica has every step
+  and lock entry any member acknowledged, the claim made no step pending, and it beats no claim kept (else that claim would hold again
   here and not elsewhere). The store keeps a floor (the lock version vector and the greatest timestamp), so a pruned
   entry is never taken in again, no id is used twice, and no step is stamped at or before a pruned release.
 - **Lock sessions** (`session.rs`, `replica/sessions.rs`). `begin_session` claims a visible stretch, the character
@@ -57,7 +58,7 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
 - **Stores.** The plain-file store keeps `locks/` (one file per entry, numbered, with the gaps pruning leaves),
   `lock-floor` and `draft`, all written atomically. A prune writes the floor first and deletes a claim before its
   release; a prune cut short leaves entries the floor counts already, which a replica opening takes in as before the
-  prune.
+  prune, except a release whose claim is gone, which it counts and does not keep (its file stays).
 
 ## Proposals for the owner
 
@@ -77,7 +78,9 @@ lock version vector kept forever (done) and for each claim to be stored before i
 the owner that a claim cannot name its branch and covers one branch only; every head of a started branch is a step
 of it, so all parents of an honest claim agree. On a branch not started yet nobody else can be, so `claim` returns
 `MakeError::Unstarted`, and a session there claims nothing; its result starts the branch. *Fable:* agreed;
-"covers every branch that holds its parents" was rejected for covering branches merged or restored later.
+"covers every branch that holds its parents" was rejected for covering branches merged or restored later. A claim
+on a started branch none of whose own steps is applied (all refused) would have main's heads as parents and cover
+main, so `claim` refuses it with `Unstarted` too (found in review; Fable: check in `claim`, never refuse a release).
 
 **P3 · Two claims at once: pairwise, the smaller (Lamport, device) wins, unless it was released before the other
 was made; a holder's own claims never beat each other.** *Why:* decision 24, made a function of the entries alone.
@@ -106,7 +109,8 @@ the longest session time stops blocking here, and steps made then are pending ev
 25.4). *Why:* every step goes through `make_after`, the seam #1012 and #1013 left; the domain cannot forget the check.
 
 **P7 · Pruning takes each member's acknowledgement (its step and lock version vectors, taken at once) and prunes a
-released claim only if every member has the release, this replica has every step a member has, it made no step
+released claim only if every member has the release, this replica has every step and lock entry a member has (else a
+claim it beats may still come, holding here and losing elsewhere: found in review), it made no step
 pending and it beats no claim kept; the store keeps a floor.** *Fable:* found the three counter-examples these
 conditions answer (a pruned winner reviving a loser; a pruned pair coming back; a step stamped at or before a pruned
 release after reopening).
@@ -124,12 +128,24 @@ sessions side by side overlap on it; Fable's better option, a hold of the anchor
 touch and claims ignore when they overlap, is left for when the domain claims words (M3). The result is never
 refused: a lost, expired or owner-released claim would lose typing. Recording the result's id first means ending
 again after a store failure or a crash makes it once (Fable found the double result), and recording the branch keeps a
-session whose claim was pruned off another branch.
+session whose claim was pruned off another branch. Found in review: the step with that id counts as the result
+only if its author and payload are the result's (another step may take the id when making the result failed); a
+stretch past the end of the text is cut to the text, so that it holds what the session keeps; and
+`recover_session` also releases every other unreleased claim of its device, which no session ends any more (one
+handed over before a crash, or made before a draft that could not be saved). *Fable:* agreed; releasing at once in
+`begin_session` was rejected, as the store that just failed would likely fail the release too.
 
 **P10 · `LockTimes { idle, longest, pause }` on the replica, set by the host; defaults 5 s, 120 s and 2 s.** *Why:*
 D3028 makes the times parameters; the pause that ends an undo unit inside a session is one more (Taiga #1012: "grouped
 by word or pause"). Times are whole seconds, so a pause of one second would cut a word at each tick (Fable); finer
 times would need milliseconds for keystrokes only. The defaults are a first guess for experiment.
+
+**P11 · Of two releases of one claim, the one with the smaller (Lamport, device) counts.** Its holder and an owner,
+or two devices of its author, may end a claim at once; keeping the first to arrive made pending steps count at
+different timestamps on different replicas (found in review). Pruning forgets every release of the claim; one that
+comes after its claim was pruned is counted and not kept, as is the release a plain-file prune cut short leaves
+without its claim. *Fable:* agreed; safe with pruning, as a replica holding only the later release judges more
+pending and so prunes later.
 
 ## Assumptions
 
@@ -141,7 +157,8 @@ times would need milliseconds for keystrokes only. The defaults are a first gues
 - A claim may hold any ids; nothing checks that they exist.
 - Steps of the same author on another device count as someone else's: the holder is author and device.
 - A merge's own sets are restamped when it was pending; the steps it brings in keep their timestamps.
-- Making a branch view again when a claim or release changes what is pending is linear in the branch; judging a step
+- Making a branch view again when a claim or release changes what is pending is linear in the branch, and is done only
+  when an entry was delivered (a step alone never changes how an earlier step is judged; Fable checked); judging a step
   walks the claim's parents back to it (`History::has_seen`); the brought-in steps of a merge walk its past once when
   it is delivered. To measure with M2's cost guards.
 
@@ -175,7 +192,12 @@ times would need milliseconds for keystrokes only. The defaults are a first gues
   left ends the session, which is one undo unit; idle and longest; recovery after a crash; a session on a branch not
   started; a result whose claim lost is pending, never lost; the deleted characters inside a stretch are held.
 - `tests/storage.rs`: a session ended again after its store failed, or recovered after it, leaves its result once; a
-  draft that cannot be unsealed is named and kept.
+  draft that cannot be unsealed is named and kept; a claim whose store failed is not made later; a session whose
+  draft failed leaves no claim once recovered; a result whose making failed is not confused with a step that took
+  its id.
+- From the review: a claim is kept until every lock entry a member acknowledged is here; a release whose claim a
+  prune cut short removed is not kept; of two releases the smaller stamp counts everywhere; a claim on a branch whose
+  steps were all refused is not made; a stretch past the end of the text holds what there is.
 - `claudia-document-file/tests/plain_file_store.rs`: both stores keep lock entries, the floor and the draft, also
   opened again.
 - The convergence harness claims and releases (and releases before a restore or switch), passes lock entries in its
@@ -204,3 +226,8 @@ review fixes, on the six files they changed (`pending.rs`, `locks.rs`, `session.
   (two entries with one stamp are of one device, and its entries never share a timestamp); `History::brought_in`'s
   `< 2` to `> 2`, which only spares the walk for a step whose parents are on one branch (the first step of a branch
   would get its whole past, which no claim on that branch can have seen).
+
+Again after the review of the whole branch, on the four files its fixes changed (`locks.rs`, `replica/locking.rs`,
+`replica/sessions.rs`, `session.rs`): 195 mutants, 151 caught, 40 unviable, 4 missed. Three were killed by tests added
+after the run (a recovery that released another device's claim, both arms; a recovered result taken from another
+author's step that took its id). The fourth is `Locks::beats`'s `<` to `<=`, equivalent as above.
