@@ -6,6 +6,7 @@ The project's working memory. Agents read it instead of a chat's context.
 | ----------------------- | --------------------------------------------------------------------------------------------------------- |
 | `product-vision.md`     | Who claudia is for and what makes it different                                                            |
 | `glossary.md`           | The shared language of the domain; changes need the owner's approval                                      |
+| `vocabulary.md`         | The code's words for technical concepts the glossary does not define; added to freely, never clashing     |
 | `coding-standards.md`   | How code is written, tested and checked, and what enforces each rule                                      |
 | `decisions/`            | The decision log: one file per decision; its `README.md` has the rules, `ranges.md` the numbers           |
 | `protocol/`             | The protocol between the core and its clients (protocol 4), as the reviewed design the Rust types implement |

@@ -2,5 +2,6 @@
 # A floor may only go up. A new crate starts no lower than the lowest floor here.
 [floors]
 claudia-core = 98.0
+claudia-golden = 99.0
 claudia-protocol = 98.0
 xtask = 98.0
