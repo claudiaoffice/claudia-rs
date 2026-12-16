@@ -80,12 +80,20 @@ pub struct LockTimes {
     /// whose release has not come, stops blocking its author's colleagues: its device is gone (P2P design, decision
     /// 25.4). Steps made then are still pending on every replica until a release comes.
     pub longest: u64,
+    /// After how long without a keystroke an undo unit of a session ends, if no word ended it before (agreed on Taiga
+    /// #1012).
+    pub pause: u64,
 }
 
 impl Default for LockTimes {
-    /// Five seconds idle and two minutes at most: a first guess, to be set by experiment (D3028).
+    /// Five seconds idle, two minutes at most, and undo units a second apart: a first guess, to be set by experiment
+    /// (D3028).
     fn default() -> Self {
-        Self { idle: 5, longest: 120 }
+        Self {
+            idle: 5,
+            longest: 120,
+            pause: 1,
+        }
     }
 }
 

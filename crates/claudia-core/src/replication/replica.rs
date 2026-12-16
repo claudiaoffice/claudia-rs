@@ -2,10 +2,12 @@
 
 mod errors;
 mod locking;
+mod sessions;
 
 use std::collections::BTreeSet;
 
 pub use errors::{MakeError, OpenError, ReceiveError, UndoError};
+pub use sessions::RecoverError;
 
 use super::branches::Branches;
 use super::locks::{LockFloor, Locks};

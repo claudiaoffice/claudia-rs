@@ -4,6 +4,7 @@
 mod pending;
 mod pruning;
 mod refusal;
+mod sessions;
 
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, LockEntry, LockKind, Primitive, Primitives, Replica,

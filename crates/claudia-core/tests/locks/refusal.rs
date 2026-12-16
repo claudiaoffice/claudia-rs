@@ -72,7 +72,10 @@ fn one_held_part_blocks_a_whole_batch() {
 #[test]
 fn an_expired_lock_stops_blocking() {
     let (_, mut ben, hers) = ben_knowing_her_claim();
-    ben.set_lock_times(LockTimes { idle: 5, longest: 60 });
+    ben.set_lock_times(LockTimes {
+        longest: 60,
+        ..LockTimes::default()
+    });
     assert_eq!(ben.lock_times().longest, 60);
     let inside = typing(&ben, Some(4), "X");
     assert_eq!(
