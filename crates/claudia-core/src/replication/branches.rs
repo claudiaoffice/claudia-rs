@@ -104,7 +104,8 @@ impl Branches {
     }
 
     /// Whether `primitives` made on `branch` now, or the steps they would bring in from `merged`, touch an id of
-    /// `held` (D3030).
+    /// `held` (D3030). What a merge brings in is counted from its parents, the heads of `branch` and of `merged`, as
+    /// every replica counts it when the merge arrives (#1067).
     #[expect(
         clippy::too_many_arguments,
         reason = "where, merging what, the footprint, the ids held, and what the branches are read from"
@@ -121,19 +122,20 @@ impl Branches {
         if footprint.meets(held) {
             return true;
         }
-        for other in merged {
-            self.view(branch, history, locks);
-            self.view(other, history, locks);
-            let (target, source) = (&self.views[branch], &self.views[other]);
-            if source
-                .numbers()
-                .filter(|&number| !target.holds(number))
-                .any(|number| self.footprints[number].meets(held))
-            {
-                return true;
-            }
+        if merged.is_empty() {
+            return false;
         }
-        false
+        let mut parents = BTreeSet::new();
+        for heads_of in std::iter::once(branch).chain(merged) {
+            let heads = self.view(heads_of, history, locks).heads();
+            parents.extend(heads.iter().filter_map(|&head| history.number(head)));
+        }
+        let parents: Vec<usize> = parents.into_iter().collect();
+        let own = branch.of_step_made(history.next_id());
+        history
+            .bringing_in(&parents, own)
+            .into_iter()
+            .any(|number| self.footprints[number].meets(held))
     }
 
     /// Whether `others` holds a step `branch` has not (D3027).

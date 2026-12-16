@@ -218,9 +218,11 @@ fn a_refused_step_on_the_merged_branch_holds_no_merge() {
     struct RefuseZ;
     impl claudia_core::replication::Rights<Primitives> for RefuseZ {
         fn allows(&self, step: &claudia_core::replication::Step<Primitives>) -> bool {
-            !step.payload.0.iter().any(|primitive| {
-                matches!(primitive, Primitive::Insert { text, .. } if text == "Z")
-            })
+            !step
+                .payload
+                .0
+                .iter()
+                .any(|primitive| matches!(primitive, Primitive::Insert { text, .. } if text == "Z"))
         }
     }
     let (mut ana, mut ben, typed) = hello_world();
