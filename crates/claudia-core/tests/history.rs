@@ -230,3 +230,35 @@ fn a_replay_failure_names_its_step() {
     assert!(error.to_string().contains("could not be replayed"));
 }
 
+/// A step after nothing is delivered only as the creating step of an empty history (D3055): a second document's
+/// creating step, or a step after nothing that starts no main, waits, so that two documents never mix.
+#[test]
+fn only_the_creating_step_of_an_empty_history_comes_after_nothing() {
+    let mut ana = document(ANA);
+    let other_document = History::new(BEN).make(AUTHOR, 0, toy(1), &AllowAll).clone();
+    assert!(other_document.is_creating());
+    assert_eq!(ana.receive(other_document, &AllowAll), NOTHING);
+    assert_eq!(ana.buffered(), 1);
+
+    let mut after_nothing = own(&typed(CEM, &[1]))[0].clone();
+    after_nothing.parents.clear();
+    assert!(!after_nothing.is_creating());
+    let mut empty = History::new(BEN);
+    assert_eq!(empty.receive(after_nothing, &AllowAll), NOTHING);
+    assert_eq!(empty.creating_step(), None);
+    assert_eq!(empty.receive(creating_step(), &AllowAll), [creating_step().id]);
+    assert_eq!(empty.creating_step(), Some(creating_step().id));
+}
+
+/// The first step made on an empty history is the creating step; every later one names it as its branch (D3055).
+#[test]
+fn a_history_names_main_by_its_creating_step() {
+    let mut ana = History::new(ANA);
+    let creating = ana.make(AUTHOR, 0, toy(1), &AllowAll).clone();
+    assert!(creating.is_creating());
+    assert_eq!(ana.creating_step(), Some(creating.id));
+    let next = ana.make(AUTHOR, 0, toy(2), &AllowAll).clone();
+    assert!(!next.is_creating());
+    assert_eq!(next.branch, creating.id);
+    assert_eq!(own(&typed(BEN, &[1]))[0].branch, creating_step().id);
+}
