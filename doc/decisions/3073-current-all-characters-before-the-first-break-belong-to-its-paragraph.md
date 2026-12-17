@@ -1,7 +1,7 @@
 ---
 id: D3073
 title: "Characters before the first visible paragraph break belong to its paragraph: a rule of reading"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: characters before the first paragraph break (#1027)"
@@ -18,9 +18,10 @@ tombstone, so the paragraph keeps its id and what hangs on it (its style, its co
 has no paragraphs. The rule only reads the sequence: the kernel changes nothing and refuses nothing for it, so every
 replica that holds the same characters gives each one the same paragraph. `Sequence::paragraph_of` answers it.
 
-**Notes.** Amends the open question of D3045, "what the characters before the first visible break belong to". It also
-answers whether a text always starts with a break: no; the creating step's break is the domain's (D3055), and the
-kernel does not keep it there. Reading a character's paragraph in one step per level stays open (Taiga #1075).
+**Notes.** Agreed with the owner on 2026-12-17 (Taiga #1027). Amends the open question of D3045, "what the characters
+before the first visible break belong to". It also answers whether a text always starts with a break: no; the creating
+step's break is the domain's (D3055), and the kernel does not keep it there. Reading a character's paragraph in one step
+per level stays open (Taiga #1075).
 
 What it means for E18.3 (theirs to decide): the rule fits Enter at the very start of a paragraph putting the new break
 before that paragraph's break, at the head of the text for the first paragraph, so that the new, empty paragraph comes
