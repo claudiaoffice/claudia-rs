@@ -128,7 +128,8 @@ impl Locks {
             }
             self.releases.entry(claim).or_default().push(entry.id);
         }
-        let branch = branch_of(&entry.parents, history);
+        // An entry after nothing, which no honest claim is once a document has its creating step, counts on main.
+        let branch = branch_of(&entry.parents, history).unwrap_or(Branch::Main);
         self.delivered.insert(entry.id, Delivered { entry, branch });
     }
 
@@ -217,12 +218,9 @@ pub struct LockFloor {
 }
 
 /// The branch that an entry or a step with `parents` is on, derived as a step's (agreed on Taiga #1014): that of its
-/// first parent, main when it has none. Every head of a branch that started is a step of it, so every parent of an
-/// honest claim names the same branch.
-pub(crate) fn branch_of(parents: &[Dot], history: &History<Primitives>) -> Branch {
-    parents
-        .first()
-        .and_then(|&parent| history.number(parent))
-        .and_then(|number| history.steps()[number].branch)
-        .map_or(Branch::Main, Branch::Id)
+/// first parent; none when it has no parents delivered. Every head of a branch that started is a step of it, so every
+/// parent of an honest claim names the same branch.
+pub(crate) fn branch_of(parents: &[Dot], history: &History<Primitives>) -> Option<Branch> {
+    let number = history.number(*parents.first()?)?;
+    Some(history.branch_of_step(&history.steps()[number]))
 }

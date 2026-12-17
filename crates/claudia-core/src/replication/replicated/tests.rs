@@ -19,6 +19,33 @@ const CEM: DeviceId = DeviceId::from_random(0xce11);
 const HER: AuthorId = AuthorId(1);
 const HIM: AuthorId = AuthorId(2);
 
+/// The device the test document was created on: none of the tests' own.
+const CREATED_ON: DeviceId = DeviceId::from_random(0xd0c);
+
+/// The creating step of the test document (D3055), holding nothing.
+fn creating_step() -> Step<Primitives> {
+    Replica::new(CREATED_ON)
+        .create(HER, 0, Primitives::default(), &AllowAll)
+        .expect("an empty replica creates a document")
+        .clone()
+}
+
+/// An empty replica on `device` that has received the creating step.
+fn replica(device: DeviceId) -> Replica {
+    let mut replica = Replica::new(device);
+    let Ok(_) = replica.receive(creating_step(), &AllowAll);
+    replica
+}
+
+/// Nothing delivered on `device` but the creating step.
+fn replicated(device: DeviceId) -> Replicated {
+    let mut replicated = Replicated::new(device);
+    replicated
+        .receive(creating_step(), &AllowAll, &mut Recording::default())
+        .expect("the recording stores everything");
+    replicated
+}
+
 fn body() -> Key {
     Key::of_document("body")
 }
@@ -167,7 +194,7 @@ fn on_rows(replica: &Replica, act: &Act) -> Option<Primitives> {
 
 /// Ana's and Ben's replicas after `acts`, with Ben's branch, if he started one. A step a lock refuses is not made.
 fn play(acts: &[Act]) -> (Replica, Replica, Option<Branch>) {
-    let (mut ana, mut ben) = (Replica::new(ANA), Replica::new(BEN));
+    let (mut ana, mut ben) = (replica(ANA), replica(BEN));
     let mut branch: Option<Branch> = None;
     let mut claim: Option<Dot> = None;
     for act in acts {
@@ -333,7 +360,7 @@ proptest! {
 
 /// Ana's "hello" and her claim of it, made after it, as Ben receives them: the claim first, so that it waits.
 fn hello_and_her_claim() -> (Step<Primitives>, LockEntry) {
-    let mut ana = Replica::new(ANA);
+    let mut ana = replica(ANA);
     let primitives = Primitives(vec![Primitive::Insert {
         sequence: body(),
         after: None,
@@ -354,7 +381,7 @@ fn hello_and_her_claim() -> (Step<Primitives>, LockEntry) {
 #[test]
 fn a_step_and_the_lock_entry_that_waited_for_it_are_stored_in_the_order_delivered() {
     let (typed, claim) = hello_and_her_claim();
-    let mut ben = Replicated::new(BEN);
+    let mut ben = replicated(BEN);
     let mut store = Recording::default();
     assert_eq!(
         ben.receive_lock(Some(claim.clone()), &mut store),
@@ -370,7 +397,7 @@ fn a_step_and_the_lock_entry_that_waited_for_it_are_stored_in_the_order_delivere
 #[test]
 fn a_lock_entry_that_cannot_be_stored_waits_and_the_error_names_the_steps_delivered() {
     let (typed, claim) = hello_and_her_claim();
-    let mut ben = Replicated::new(BEN);
+    let mut ben = replicated(BEN);
     let mut store = Recording {
         refuse_locks: true,
         ..Recording::default()
@@ -394,8 +421,8 @@ fn a_lock_entry_that_cannot_be_stored_waits_and_the_error_names_the_steps_delive
 #[test]
 fn a_release_made_here_changes_the_views_kept_up_here() {
     let (typed, _) = hello_and_her_claim();
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = replica(ANA);
+    let mut ben = replica(BEN);
     let Ok(_) = ana.receive(typed.clone(), &AllowAll);
     let Ok(_) = ben.receive(typed.clone(), &AllowAll);
     let hers = ana

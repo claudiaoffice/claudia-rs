@@ -74,7 +74,8 @@ impl Branches {
     }
 
     /// The steps a step made on `branch` now, merging `merged`, would bring in (P2P design, decision 21), counted from
-    /// the parents it will have as every replica counts them when it arrives; none when it merges nothing.
+    /// the parents it will have as every replica counts them when it arrives; none when it merges nothing or the
+    /// document has no creating step yet.
     pub(super) fn bringing_in(
         &mut self,
         branch: &Branch,
@@ -82,11 +83,11 @@ impl Branches {
         history: &History<Primitives>,
         locks: &Locks,
     ) -> Vec<usize> {
-        if merged.is_empty() {
+        let Some(main) = history.creating_step().filter(|_| !merged.is_empty()) else {
             return Vec::new();
-        }
+        };
         let parents = self.parents_of(branch, merged, history, locks);
-        let own = branch.of_step_made(history.next_id());
+        let own = branch.of_step_made(history.next_id(), main);
         history.brought_in_by(parents.iter().filter_map(|&parent| history.number(parent)), own)
     }
 

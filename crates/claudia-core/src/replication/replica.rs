@@ -32,7 +32,8 @@ pub struct Replica<S = MemoryStore> {
 }
 
 impl Replica {
-    /// An empty replica on `device` that keeps its steps in memory only.
+    /// An empty replica on `device` that keeps its steps in memory only. It has no document until it makes the
+    /// creating step with [`Replica::create`] or receives it (D3055).
     #[must_use]
     pub fn new(device: DeviceId) -> Self {
         Self {
@@ -87,6 +88,26 @@ impl<S: Store> Replica<S> {
         Ok(locks)
     }
 
+    /// Creates the document (D3055): makes its creating step of `primitives`, after nothing, named by its own id,
+    /// which names main and, in the kernel, the document. It is stored, then delivered checked by `rights` as every
+    /// other replica will check it, and returned, to be sent to the others first: every later step comes after it.
+    /// What a new document holds, such as the first paragraph break of a compose (D3045), is the domain's to lower.
+    ///
+    /// # Errors
+    ///
+    /// [`MakeError::HasDocument`] when a step is here already, delivered or waiting in the causal buffer; when the
+    /// store fails. Then no step is made.
+    pub fn create(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        primitives: Primitives,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
+        let step = self.replicated.creating_step(author, time, primitives)?;
+        self.store_and_deliver(step, rights)
+    }
+
     /// Makes a step of `primitives` on main, as [`Replica::make_on`] does.
     ///
     /// # Errors
@@ -113,7 +134,8 @@ impl<S: Store> Replica<S> {
     ///
     /// # Errors
     ///
-    /// When it touches a held part; when the store fails. Then the step did not happen.
+    /// When it touches a held part; [`MakeError::NoDocument`] before the creating step is here;
+    /// [`MakeError::Unstarted`] when the branch has no heads here; when the store fails. Then the step did not happen.
     pub fn make_on(
         &mut self,
         author: AuthorId,
@@ -126,7 +148,6 @@ impl<S: Store> Replica<S> {
             .check_free(author, time, branch, &[], &Footprint::of(&primitives))
             .map_err(|claim| MakeError::Held { claim })?;
         self.make_after(author, time, branch, &[], primitives, None, rights)
-            .map_err(MakeError::Store)
     }
 
     /// Merges the branches `merged` into `branch` (glossary: merge): makes one step on `branch`, as
@@ -156,7 +177,6 @@ impl<S: Store> Replica<S> {
             .check_free(author, time, branch, merged, &Footprint::of(&primitives))
             .map_err(|claim| MakeError::Held { claim })?;
         self.make_after(author, time, branch, merged, primitives, None, rights)
-            .map_err(MakeError::Store)
     }
 
     /// The undo and redo stacks of `author` on `device` on `branch` (D3031), derived from the steps the branch holds.
@@ -224,12 +244,20 @@ impl<S: Store> Replica<S> {
             .check_free(author, time, branch, &[], &footprint)
             .map_err(|claim| UndoError::Held { claim })?;
         self.make_after(author, time, branch, &[], primitives, Some(reversed), rights)
-            .map_err(UndoError::Store)
+            .map_err(|error| match error {
+                MakeError::Store(error) => UndoError::Store(error),
+                MakeError::Held { claim } => UndoError::Held { claim },
+                // A branch with no heads, or a replica with no document, has no step applied to reverse.
+                MakeError::NoDocument | MakeError::HasDocument | MakeError::Unstarted | MakeError::NotHeld => {
+                    UndoError::Nothing
+                }
+            })
     }
 
     /// Makes a step on `branch` after the heads of `branch` and of `merged`, reversing `undoes` if it is an undo,
     /// stores, delivers and applies it. Every step made goes this way, undos, merges and lock sessions' results
-    /// included; all but a session's result are checked against the locks first.
+    /// included; all but a session's result are checked against the locks first. It fails as
+    /// [`Replicated::next_step`] does, or when the store fails.
     #[expect(
         clippy::too_many_arguments,
         reason = "who makes the step and when, on which branch, merging which, what it holds, what it undoes and the \
@@ -244,11 +272,20 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         undoes: Option<Dot>,
         rights: &impl Rights<Primitives>,
-    ) -> Result<&Step<Primitives>, S::Error> {
+    ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
         let step = self
             .replicated
-            .next_step(author, time, branch, merged, primitives, undoes);
-        StoreFirst::step(&mut self.store, &step)?;
+            .next_step(author, time, branch, merged, primitives, undoes)?;
+        self.store_and_deliver(step, rights)
+    }
+
+    /// Stores `step`, made here, then delivers and applies it unless `rights` refuses it.
+    fn store_and_deliver(
+        &mut self,
+        step: Step<Primitives>,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
+        StoreFirst::step(&mut self.store, &step).map_err(MakeError::Store)?;
         Ok(self.replicated.deliver_made(step, rights))
     }
 

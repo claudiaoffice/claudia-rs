@@ -14,8 +14,10 @@ impl<S: Store> Replica<S> {
     ///
     /// # Errors
     ///
-    /// When someone else holds one of the characters; when the store fails. Then no session begins; a claim made
-    /// before the saved session failed is released by [`Replica::recover_session`].
+    /// When someone else holds one of the characters; before the creating step is here ([`MakeError::NoDocument`]);
+    /// when the branch has no heads here ([`MakeError::Unstarted`]), so that its result would come after nothing;
+    /// when the store fails. Then no session begins; a claim made before the saved session failed is released by
+    /// [`Replica::recover_session`].
     #[expect(
         clippy::too_many_arguments,
         reason = "who and when, on which branch, in which text, which stretch and where the cursor is"
@@ -29,6 +31,13 @@ impl<S: Store> Replica<S> {
         stretch: std::ops::Range<usize>,
         cursor: usize,
     ) -> Result<Session, MakeError<S::Error>> {
+        if self.replicated.history().creating_step().is_none() {
+            return Err(MakeError::NoDocument);
+        }
+        let branch = &self.replicated.resolve(branch);
+        if self.replicated.branch(branch).heads().is_empty() {
+            return Err(MakeError::Unstarted);
+        }
         let empty = crate::replication::Sequence::default();
         let view = self.replicated.branch(branch);
         let sequence = view.content().text(&text).unwrap_or(&empty).clone();
@@ -95,7 +104,16 @@ impl<S: Store> Replica<S> {
                 Err(error) => {
                     // The id was not taken; another step may take it.
                     session.making(None);
-                    return Err(error);
+                    return match error {
+                        MakeError::Store(error) => Err(error),
+                        // The branch had heads when the session began, and a branch keeps them: this is not
+                        // reached. Were it, the session stays saved, and its result with it, for a later ending.
+                        MakeError::NoDocument
+                        | MakeError::HasDocument
+                        | MakeError::Unstarted
+                        | MakeError::NotHeld
+                        | MakeError::Held { .. } => Ok(None),
+                    };
                 }
             }
         };

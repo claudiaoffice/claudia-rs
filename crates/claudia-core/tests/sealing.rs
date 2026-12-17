@@ -1,7 +1,9 @@
 //! Sealed steps (D3025, D3051, D3052): the bytes storage and peers hold, and the in-memory store.
 
+mod document;
+
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, Primitive, Primitives, Replica, Step, Value, VersionVector,
+    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, Primitive, Primitives, Step, Value, VersionVector,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, STEP_FORMAT, SealedStep, Store, UnsealError};
 
@@ -19,7 +21,7 @@ fn step() -> Step<Primitives> {
         author: AuthorId(7),
         time: 1_700_000_000,
         parents: vec![dot(BEN, 1)],
-        branch: Some(dot(ANA, 3)),
+        branch: dot(ANA, 3),
         undoes: Some(dot(ANA, 2)),
         lamport: 4,
         payload: Primitives(vec![
@@ -94,11 +96,11 @@ fn a_sealed_step_unseals_to_itself() {
 fn the_bytes_of_format_1_do_not_change() {
     let bytes = SealedStep::seal(&step()).bytes;
     let golden: &[u8] = &[
-        1, 154, 194, 2, 3, 7, 128, 226, 207, 170, 6, 1, 145, 252, 2, 1, 1, 154, 194, 2, 3, 1, 154, 194, 2, 2, 4, 7, 0,
-        4, 116, 101, 120, 116, 0, 0, 2, 104, 105, 1, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 2, 2, 2,
-        4, 116, 101, 120, 116, 0, 1, 145, 252, 2, 1, 1, 3, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 4,
-        4, 4, 4, 110, 97, 109, 101, 1, 154, 194, 2, 1, 1, 1, 1, 120, 0, 5, 4, 116, 101, 120, 116, 0, 1, 145, 252, 2, 2,
-        2, 145, 252, 2, 3, 6, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 5, 5, 145, 252, 2, 4,
+        1, 154, 194, 2, 3, 7, 128, 226, 207, 170, 6, 1, 145, 252, 2, 1, 154, 194, 2, 3, 1, 154, 194, 2, 2, 4, 7, 0, 4,
+        116, 101, 120, 116, 0, 0, 2, 104, 105, 1, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 2, 2, 2, 4,
+        116, 101, 120, 116, 0, 1, 145, 252, 2, 1, 1, 3, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 4, 4,
+        4, 4, 110, 97, 109, 101, 1, 154, 194, 2, 1, 1, 1, 1, 120, 0, 5, 4, 116, 101, 120, 116, 0, 1, 145, 252, 2, 2, 2,
+        145, 252, 2, 3, 6, 4, 114, 111, 119, 115, 1, 154, 194, 2, 1, 1, 154, 194, 2, 5, 5, 145, 252, 2, 4,
     ];
     assert_eq!(bytes, golden);
 }
@@ -162,7 +164,7 @@ fn the_memory_store_finds_steps_by_id_and_by_version_vector_in_the_order_appende
     assert_eq!(store.step(dot(BEN, 2)), Ok(Some(sealed_at(BEN, 2))));
     assert_eq!(store.step(dot(BEN, 3)), Ok(None));
     assert_eq!(store.missing_from(&VersionVector::default()), Ok(appended.to_vec()));
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     for _ in 0..2 {
         ana.make(AuthorId(7), 0, Primitives::default(), &AllowAll)
             .expect("nothing holds what it touches");

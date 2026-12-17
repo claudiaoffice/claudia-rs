@@ -216,7 +216,7 @@ fn a_session_on_a_branch_not_started_yet_claims_nothing_and_its_result_starts_th
     assert_eq!(ana.lock_entries().len(), 0);
     session.type_text("!", 1);
     let step = end(&mut ana, &mut session).expect("the session changed something");
-    assert_eq!(step.branch, Some(step.id));
+    assert_eq!(step.branch, step.id);
     assert_eq!(text(&ana), "hello world", "main is untouched");
 }
 

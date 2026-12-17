@@ -38,7 +38,11 @@ fn my_own_program_refuses_a_held_part() {
     assert_eq!(ben.make(HIM, 0, naming, &AllowAll).map(|_| ()), held);
     assert_eq!(ben.claim(HIM, 0, &Branch::Main, stretch(&ben, 7, 9)).map(|_| ()), held);
     assert_eq!(text(&ben), "hello world");
-    assert_eq!(ben.history().steps().len(), 1, "nothing was made");
+    assert_eq!(
+        ben.history().steps().len(),
+        2,
+        "the creating step and her typing: nothing was made"
+    );
 }
 
 #[test]

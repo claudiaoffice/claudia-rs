@@ -7,7 +7,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use claudia_core::replication::{AllowAll, DeviceId, Dot, History, Rights, Step};
-use common::{ANA, AUTHOR, BEN, CEM, RefuseSpan, Toy, toy, typed};
+use common::{ANA, AUTHOR, BEN, CEM, RefuseSpan, Toy, document, own, toy, typed};
 use proptest::prelude::*;
 
 const DEVICES: [DeviceId; 3] = [ANA, BEN, CEM];
@@ -53,7 +53,7 @@ impl Shuffler {
 
 /// The histories of the three devices after `events`, every step received under `rights`.
 fn work(events: &[Event], rights: &impl Rights<Toy>) -> [History<Toy>; 3] {
-    let mut histories = DEVICES.map(History::new);
+    let mut histories = DEVICES.map(document);
     for event in events {
         match *event {
             Event::Make { device, span } => {
@@ -120,7 +120,7 @@ proptest! {
 #[test]
 fn a_device_that_typed_alone_needs_nothing_from_others() {
     let ana = typed(ANA, &[1, 2, 3]);
-    let mut ben = History::new(BEN);
-    deliver_all(&mut ben, ana.steps(), 7, &AllowAll);
+    let mut ben = document(BEN);
+    deliver_all(&mut ben, &own(&ana), 7, &AllowAll);
     assert_eq!(ben.version_vector(), ana.version_vector());
 }

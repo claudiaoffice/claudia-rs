@@ -1,4 +1,6 @@
-//! The convergence harness of the kernel (coding standards §2, "Copies converge"): three to five replicas make random
+//! The convergence harness of the kernel (coding standards §2, "Copies converge"): the first peer creates the document,
+//! with the first paragraph break of its body, and every other peer receives the creating step first (D3055); then
+//! three to five replicas make random
 //! edits of every kind, some of them refused, and pass on to each other what they have in random partial syncs, with
 //! duplicates and in any order (P2P design, decision 7), undo and redo their steps, and claim and release parts, so
 //! that some steps are refused where made and some pending everywhere (decisions 22–25); then everyone meets everyone,
@@ -22,8 +24,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
 use claudia_core::replication::{
-    Acknowledged, AuthorId, Branch, Content, DeviceId, Dot, LockEntry, MakeError, Pending, Primitive, Primitives,
-    Replica, Rights, Stacks, Step,
+    Acknowledged, AuthorId, Branch, Content, DeviceId, Dot, Key, LockEntry, MakeError, PARAGRAPH_BREAK, Pending,
+    Primitive, Primitives, Replica, Rights, Stacks, Step,
 };
 use claudia_core::storage::Store;
 use locking::{claim, lock_entries, release_all, release_oldest};
@@ -149,8 +151,8 @@ pub(crate) struct Played<S> {
 
 /// What `scenario` leaves.
 pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::Store> {
-    let mut made = Vec::new();
     let mut replicas: Vec<Replica<S::Store>> = (0..scenario.peers).map(|number| empty(number, stores)).collect();
+    let mut made = vec![(create(&mut replicas), true)];
     let mut on = vec![Branch::Main; scenario.peers];
     let mut holding: Vec<Vec<Dot>> = vec![Vec::new(); scenario.peers];
     for event in &scenario.events {
@@ -235,8 +237,29 @@ fn finish<S: Stores>(
     Played { replicas, made }
 }
 
+/// The first replica creates the document, its body holding one paragraph break, and the others receive the creating
+/// step (D3055). Returns its id.
+fn create<S: Store<Error: Debug>>(replicas: &mut [Replica<S>]) -> Dot {
+    let first_break = Primitive::Insert {
+        sequence: Key::of_document("body"),
+        after: None,
+        text: PARAGRAPH_BREAK.to_string(),
+    };
+    let creating = replicas[0]
+        .create(WRITER, 0, Primitives(vec![first_break]), &RefuseReaders)
+        .expect("an empty replica creates the document")
+        .clone();
+    for replica in &mut replicas[1..] {
+        replica
+            .receive(creating.clone(), &RefuseReaders)
+            .expect("the store failed");
+    }
+    creating.id
+}
+
 /// Makes a step of `primitives` on the branch `on`, merging `merged`; a step that starts a branch puts its maker on
-/// it. Returns its id and whether a writer made it; `None` when someone it knows holds a part it touches.
+/// it. Returns its id and whether a writer made it; `None` when someone it knows holds a part it touches, or when the
+/// branch has no heads, as one whose only steps were refused: a step there would come after nothing (D3055).
 fn make<S: Store<Error: Debug>>(
     replica: &mut Replica<S>,
     on: &mut Branch,
@@ -246,10 +269,10 @@ fn make<S: Store<Error: Debug>>(
 ) -> Option<(Dot, bool)> {
     let step = match replica.merge(author, 0, on, merged, Primitives(primitives), &RefuseReaders) {
         Ok(step) => step,
-        Err(MakeError::Held { .. }) => return None,
+        Err(MakeError::Held { .. } | MakeError::Unstarted) => return None,
         Err(error) => unreachable!("the step failed: {error:?}"),
     };
-    if step.branch == Some(step.id) {
+    if step.branch == step.id {
         *on = Branch::Id(step.id);
     }
     Some((step.id, author == WRITER))
@@ -271,7 +294,7 @@ fn reverse<S: Store<Error: Debug>>(
         replica.undo(author, 0, on, &RefuseReaders)
     };
     let step = reversed.ok()?;
-    if step.branch == Some(step.id) {
+    if step.branch == step.id {
         *on = Branch::Id(step.id);
     }
     Some((step.id, !reader))
@@ -284,7 +307,7 @@ fn branches<S: Store>(replica: &Replica<S>) -> Vec<Branch> {
         .history()
         .steps()
         .iter()
-        .filter(|step| step.branch == Some(step.id))
+        .filter(|step| step.branch == step.id)
         .map(|step| Branch::Id(step.id));
     let removals = replica.main().crossings();
     let crossed = replica
@@ -391,7 +414,10 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
         .collect();
     prop_assert_eq!(ids(first, |_| true), made);
     prop_assert_eq!(applied(first), allowed);
+    prop_assert!(first.history().creating_step().is_some());
     for replica in replicas {
+        // Main is named by the creating step on every replica (D3055).
+        prop_assert_eq!(replica.history().creating_step(), first.history().creating_step());
         prop_assert_eq!(replica.history().buffered(), 0);
         prop_assert_eq!(replica.locks_buffered(), 0);
         prop_assert_eq!(lock_entries(replica), lock_entries(first));
