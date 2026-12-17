@@ -88,7 +88,7 @@ regression seeds (D3040).
 | 7       | D3030, D3031, D3059, D3065, D3071, D3072, D3074                               |
 | 8       | D3012, D3030, D3032, D3060, D3061, D3062, D3063, D3064, D3065, D3066, D3069, D3070, D3074 |
 | 9       | D3028, D3065, D3067, D3068, D3069, D3074                                      |
-| 10      | D3025, D3035, D3050, D3051, D3052, D3053, D3054, D3067, D3074                 |
+| 10      | D3025, D3035, D3050, D3051, D3052, D3053, D3054, D3067, D3074, D3087, D3088   |
 | 11      | D3034, D3045, D3055, D3073                                                     |
 
 Left out, as not about the kernel's design: the gate, toolchain, lints, coverage and licences (D3000–D3004); the

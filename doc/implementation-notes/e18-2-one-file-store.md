@@ -1,0 +1,107 @@
+# E18.2 · A document is one file
+
+Task #1098, of the first P2P cut. A document's store is one file of JSON Lines, unencrypted, readable with `jq`,
+behind the same `Store` trait, so the kernel and the document host are untouched. It replaces the plain-file store's
+folder (D3053), which could not be mailed or copied as one file. Decisions: D3087 (the file; undecided until the owner
+confirms its layout), D3088 (the saved session stays beside the file; agreed with the owner on 2026-12-17), D3086
+amended in place (the program's document folder holds the file).
+
+| Item | Where | What it is |
+| --- | --- | --- |
+| `JsonLinesStore` | `claudia-document-file`, `json_lines` | The store: `open(file, session)`, and the `Store` trait |
+| `Error` | `error` | `Io`, `NewerFormat`, `Damaged` (a line, by number), `Failed` (after a failed flush), `Corrupt` |
+| `FILE_FORMAT` | `record` | 2: the format of the document's file and the session file |
+| lines | `record` | A record per line, its type `t` first, its CRC-32C last; the first line names the format |
+| index | `index` | Ids, offsets and lengths of the live lines; the scan at opening, torn tail and damage |
+| compaction | `compact` | At opening, past 1 MiB and a quarter of the file dead |
+| saved session | `session` | `session` beside the file, written atomically |
+| `crc32c`, `base64` | `crc`, `base64` | Written in the crate, against the published check values |
+| `DocumentFolder::file`, `::session` | `claudia-server` | `document.jsonl` and `session` in the document's folder, in place of `store()` |
+
+`PlainFileStore`, its frame and its tests are removed; its tests live on as the contract every store passes
+(`behaves_as_a_store`, run against `MemoryStore` and `JsonLinesStore`), and the kernel's convergence harness runs
+against replicas kept in files.
+
+## How it works
+
+- **The file.** `{"claudia":2,"kind":"document-store"}`, then a line per step, lock entry, prune (its ids and the
+  floor) or blob. Ids are `{"o":"<16 hex>","n":<counter>}`; sealed bytes and blobs are base64 with padding. Each
+  line ends in `,"crc":"<8 hex>"}`: the CRC-32C of the bytes before `,"crc"`, so the line read is checked without
+  writing it again. Unknown types, fields and values are refused.
+- **Appending.** One `write_all` of the line to the file opened for appending, then `sync_data`, before the store
+  returns. Before each write the store compares the file's length with the length it vouches for: longer means a torn
+  tail or what a failed write left, cut off with `set_len`; shorter means someone else cut the file, refused. A failed
+  flush sets `failed`, and every later write is refused until the store is opened again.
+- **Opening.** Makes the file's folder and the file with its first line (atomically) if missing. Reads the first line:
+  a newer format is refused before anything is changed. Reads every line once; a line that is not a whole record with
+  its CRC right is torn if no good line follows it, damage otherwise. Then deletes `document.jsonl.tmp` and
+  `session.tmp` that a crash left, and compacts if worth it, opening the compacted file anew.
+- **Reading.** A step, lock entry, floor or blob is read at its offset (`read_exact_at`, which leaves the appends
+  alone; Windows: `seek_read`), and its CRC checked again.
+- **Pruning.** One line, written whole or not at all, naming the entries pruned of those here and holding the floor.
+  The lines of the entries it names, and the prune it replaces, are dead.
+- **Compaction.** The first line and the live lines, copied byte for byte in order to `document.jsonl.tmp`, flushed,
+  renamed over the file, the folder flushed. Any failure leaves the file as it was and is not an error.
+- **The saved session.** `{"claudia":2,"kind":"saved-session","b":"<base64>"}` in the file `session`, written as
+  `author.toml` is; `clear_session` deletes it. Never a line of the document's file, so the file that travels carries
+  no unfinished typing (D3088).
+
+## Dependencies
+
+`serde` and `serde_json`, which the workspace has already (`claudia-protocol`, `xtask`). Base64 and CRC-32C are
+written in the crate (about 150 lines with their tests), so no new dependency needs the owner's approval; a crate such
+as `base64` or `crc32c` can take their place later without changing the format. `claudia-server` takes
+`claudia-document-file` as a dev-dependency for its copied-file test; the document host (#1042) will make it a
+dependency.
+
+## Assumptions
+
+- **Counters as JSON numbers.** A counter above 2⁵³ would lose precision in `jq` only; Rust reads it exactly, and no
+  opening counts that far.
+- **The last line's bit rot** looks like a torn tail and is dropped: an acknowledged record can be lost. D3074 makes
+  that harmless (no id is used again, and the others hand the step back).
+- **Lowercase hexadecimal** only, as written; anything else is refused.
+- **Compaction at opening only**, as nothing in the file dies while typing with the session beside it.
+- **The file's name** is `document.jsonl`, which says what it is; M9's encrypted file can take a name of its own.
+- **One writer** per file: the program's lock on its data folder (D3084). A lock on the file itself is left for files
+  that live outside the data folder.
+- **A failed write** that wrote part of a line leaves it in the file until the next write cuts it off; a reader in
+  between sees a torn tail, which it passes over.
+- **A step appended whose flush failed** may be in the file after a crash, though `append` returned an error; the
+  plain-file store had the same, and D3074 makes it harmless.
+
+## Tests
+
+- `tests/json_lines_store.rs`: the `Store` contract, against `MemoryStore` and `JsonLinesStore`; everything kept when
+  opened again; the saved session beside the file, not in it; a replica opened from its file; the convergence harness
+  with replicas in files.
+- `tests/json_lines_store/crashes.rs`: the bytes of format 2, their CRCs worked out apart from the code; a torn last
+  line (part of a line, zeros, no line feed) passed over and cut off at the next write; a damaged line refused and left
+  as it is; a newer format refused with its temporary file kept; files not the store's; a step kept twice; temporary
+  files a crash left; a failed write cut off; a file cut shorter while open; a line changed while open.
+- `tests/json_lines_store/compaction.rs`: compacted past the threshold, not below it; a crash during compaction; a
+  compaction that cannot write its temporary file (Unix, as a user the folder's permissions bind).
+- `tests/json_lines_store/session.rs`: the session file's text; newer, not the store's, out of reach.
+- In the modules: CRC-32C and base64 against the published values; each record's line; lines cut short, changed, or
+  with a type, field or value this version does not write; after a failed flush, nothing written until reopened (a
+  failed flush itself cannot be caused without a file system that fails on purpose).
+- `claudia-server`, `tests/copied_file.rs` (must not break): Ana's file copied into Ben's data folder opens as the same
+  document under Ben's author id and a new opening id, without Ana's saved session; `tests/document_folder.rs`: the
+  file and the session beside it.
+
+## Second opinion
+
+Fable, before the code, on the questions of the task: a minimal first line, typed lines, hex opening ids, a CRC per
+line; lazy truncation to the length vouched for, and a poisoned store after a failed flush; compaction at opening only,
+by a temporary file and a rename, a failure harmless; blobs inside; `PlainFileStore` removed, its tests kept as a
+contract; the saved session beside the file. All followed. The owner chose the saved session beside the file on
+2026-12-17.
+
+## Left open
+
+- A file restored from a backup alone, without its session file, can meet a session that names a claim and characters
+  it lacks; Fable proposes setting such a session aside, which needs the kernel.
+- A copied file carries its author's unreleased claim: on the copy, steps in that stretch stay hidden (D3063) until
+  the release arrives, which never happens if the copies never meet.
+- A restored file that lacks a claim the others already have: nobody releases it once the opening has left the list
+  (#1088's case, in every option).
