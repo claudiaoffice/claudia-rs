@@ -221,3 +221,36 @@ impl Store for JsonLinesStore {
         session::remove(&self.session)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::OpeningId;
+
+    use super::*;
+
+    /// A failed flush cannot be caused without a file system that fails on purpose; what follows it can.
+    #[test]
+    fn after_a_failed_flush_the_store_writes_nothing_until_opened_again() {
+        let folder = std::env::temp_dir().join(format!("claudia-document-file-failed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+        store.failed = true;
+        let step = SealedStep {
+            id: Dot {
+                opening: OpeningId::from_random(1),
+                counter: 1,
+            },
+            bytes: vec![1],
+        };
+        let error = store.append(step.clone()).unwrap_err();
+        assert!(matches!(&error, Error::Failed { .. }));
+        assert!(
+            error
+                .to_string()
+                .ends_with("the store writes nothing more until it is opened again")
+        );
+        let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+        store.append(step).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

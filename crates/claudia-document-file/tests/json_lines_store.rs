@@ -5,8 +5,12 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+#[path = "json_lines_store/compaction.rs"]
+mod compaction;
 #[path = "json_lines_store/crashes.rs"]
 mod crashes;
+#[path = "json_lines_store/session.rs"]
+mod session;
 
 use std::path::PathBuf;
 

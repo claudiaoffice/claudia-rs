@@ -88,7 +88,9 @@ fn a_damaged_line_with_a_good_one_after_it_is_refused_and_left_as_it_is() {
     let second_line = damaged.iter().position(|&byte| byte == b'\n').unwrap() + 1;
     damaged[second_line + 40] ^= 0x01;
     std::fs::write(folder.file(), &damaged).unwrap();
-    assert!(matches!(open_error(&folder), Error::Damaged { line: 2, .. }));
+    let error = open_error(&folder);
+    assert!(matches!(error, Error::Damaged { line: 2, .. }));
+    assert!(error.to_string().ends_with("line 2 is damaged"));
     assert_eq!(std::fs::read(folder.file()).unwrap(), damaged);
 }
 
