@@ -1,9 +1,9 @@
 # The first P2P cut: where the code goes
 
-Dec 17, 2026 · a proposal for the owner, before Step 1 of the cut (`2026-12-16-p2p-cut-plan.md`, Taiga tag `p2p-cut`)
+Dec 17, 2026 · agreed with the owner, before Step 1 of the cut (`2026-12-16-p2p-cut-plan.md`, Taiga tag `p2p-cut`)
 
 The cut adds the first code that is not the kernel: a program per device, the work with the browser's windows, one
-task per open document, and connections between devices. This note proposes where each goes and how they meet, so
+task per open document, and connections between devices. This note says where each goes and how they meet, so
 that the sessions of Step 1 build one design rather than three. It decides nothing about typing (#1050) or the wire
 between devices (#1058); those come to the owner on their own. What the owner agrees here becomes decisions from
 E18.2's block (D3080–D3119), written by #1041. Second opinion: Fable, whose points are folded in.
@@ -130,7 +130,8 @@ case; a fresh id per opening rules them out. (Second opinion: Fable, which found
   replica, shown in its history and not secret (the owner, 2026-12-17; Taiga #1081). One person on two devices in one
   document shows as two authors unless they sign.
 - **Program run.** A connection's hello needs to tell that a program reached itself, or that two devices dialled each
-  other at once. Proposal: a random number per run of the program, never kept, so nothing new can be followed.
+  other at once. *Decided by the owner, 2026-12-17:* a random number per run of the program, never kept, so nothing
+  new can be followed.
 
 Randomness is the program's (`getrandom`); the kernel draws none.
 
@@ -174,33 +175,35 @@ What the connections put on the wire, and with which crate, is #1058's.
 ## Words, for the owner
 
 1. **"Host".** D3028, D3057 and the kernel's comments say "the host" for whatever runs the kernel: in the cut, the
-   `claudia` program. The glossary's *Server* avoids "host" for a server. Proposal: two words for `vocabulary.md`.
+   `claudia` program. The glossary's *Server* avoids "host" for a server. Agreed: two words for `vocabulary.md`.
    *Host*: the code above the kernel that drives it, never a name for a server. *Document host*: the task of the host
    that owns one open replica. The code always says "document host" for the task, never "host" alone.
 2. **"Peer".** The glossary's *Device* avoids "peer", yet the plan, the tasks, CONTRIBUTING rule 5 and the coding
-   standards (§6, §7) say "peers". Proposal: the code says "device", never "peer"; the documents and Taiga titles are
+   standards (§6, §7) say "peers". Agreed: the code says "device", never "peer"; the documents and Taiga titles are
    renamed when the owner says so.
 3. **"Link".** The glossary avoids "link" twice (for *Pin* and *Reference*). The plan's "peer link" becomes
-   *connection* (to another device): the glossary's *Device* says devices "connect". Proposal: `vocabulary.md` gets
+   *connection* (to another device): the glossary's *Device* says devices "connect". Agreed: `vocabulary.md` gets
    *Connection*: a connection between two devices over which they pass each other the steps of their documents. The
    module is `connection`. A window's WebSocket is called the window's, never "a connection" alone.
 4. **"Joining" (#1062).** The glossary's *Merge* avoids "join", and "joining" two paragraphs is D3034's. The glossary's
    *Device* already says how it happens: connecting to another device "is also one way to get a first replica".
-   Proposal: #1062 becomes "A second device gets its first replica from another device", and the code says "first
+   Agreed: #1062 becomes "A second device gets its first replica from another device", and the code says "first
    replica". "Newcomer", the convergence tests' word, stays in the tests.
 5. **Is the program a server?** The glossary's *Server* is a device with "no screens of its own", run as a shared
    service; a *web client* is "served by a device". In the cut, `claudia` is a device that serves web clients on one's
-   own computer. Proposal: in the cut it is a device and is called one; the crate keeps the transition plan's name
+   own computer. Agreed: in the cut it is a device and is called one; the crate keeps the transition plan's name
    `claudia-server`, which is a name of code, not of the glossary's server.
 
-## Questions for the owner
+## Questions for the owner, answered
+
+The owner answered yes to all four on 2026-12-17, with question 3 decided as an opening id (see "Ids").
 
 1. Crates: `claudia-server` with the binary `claudia`, and `claudia-composes` for the text model, as the transition
-   plan names them; document host and connections as modules of the server in the cut. *Recommended.*
+   plan names them; document host and connections as modules of the server in the cut. *Agreed.*
 2. One document host per open document, a synchronous core in a thin task, windows and connections reaching it only
-   by channels, as above. *Recommended*, as the transition plan says.
-3. A random id per program run for the connections' hello. *Recommended.* (Decided by the owner, 2026-12-17: an
+   by channels, as above. *Agreed.*
+3. A random id per program run for the connections' hello. *Agreed.* (Decided by the owner, 2026-12-17: an
    opening id drawn anew at every opening of a replica, with the list of openings not closed cleanly and recovery
    before editing, and author ids per document; #1041's text changes accordingly.)
 4. The words: *host* and *document host*, *device* instead of "peer", *connection* instead of "link", *first
-   replica* instead of "joining", and the program called a device. *Recommended.*
+   replica* instead of "joining", and the program called a device. *Agreed.*
