@@ -51,10 +51,11 @@ record why, and what signing must keep when it comes (M9).
   the text comes back under the new id; Ben sees the result hidden until the release; the undo stack holds it; a
   second `recover` finds nothing. Recovering leaves one claim kept for good (D3032). Only the openings named are
   released.
-- `tests/storage.rs`: two crashes in a row, the second while it recovered (the result made, nothing released): the
-  third opening names both, finds the second's result instead of making another, and releases the session's claim and
-  one handed over. A new opening counts from 1, and undo reaches back to its start only. The tests of a failing store
+- `tests/recovery.rs`, split from `tests/storage.rs` with the failing store (`tests/flaky/`): two crashes in a row,
+  the second while it recovered (the result made, nothing released): the third opening names both, finds the second's
+  result instead of making another, and releases the session's claim and one handed over. The tests of a failing store
   open again with a new id.
+- `tests/storage.rs`: a new opening counts from 1, and undo reaches back to its start only.
 
 ## Second opinion
 
