@@ -1,0 +1,106 @@
+# E18.2 · The claudia program
+
+Task #1041, the first of the first P2P cut's program track, after the architecture note
+`doc/notes/p2p-cut-architecture.md` (agreed with the owner, Taiga #1078). It builds the crate `claudia-server` and its
+binary `claudia`: the command line, the locked data folder, the settings, what the program keeps beside each
+document's store, the run id, logs, and the web server with a placeholder for the documents' route. It writes the
+note's agreed points as D3080–D3085, and D3086 for a document's folder.
+
+| Item | Where | What it is |
+| --- | --- | --- |
+| `CommandLine` | `program::command_line` | `--data`, `--port` (8765), `--author-name`, `--device` (repeated), `--web` |
+| `Program`, `RunId`, `run` | `program` | Starts: locks the data folder, reads the settings, draws the run id; serves until Ctrl-C (D3080, D3083) |
+| `DataFolder` | `program::data_folder` | Locked by `<data>/lock` (D3084); its settings; a document's folder by id |
+| `Settings` | `program::settings` | `<data>/settings.toml`: lock times, radius, the author's name (D3085) |
+| `DocumentFolder` | `program::document_folder` | The author id, a new opening id, the list of openings not closed cleanly (D3074, D3082, D3086) |
+| `web::router` | `web` | The web build at `/`; `/api/docs/{id}/ws` closes with 4501 for now (D3080) |
+| `Error` | `error` | The program's errors; the lock's says what to do |
+
+`window`, `documents`, `host` and `connection` are absent: they come with #1042, #1043 and #1059, which build on
+`Program`, `DataFolder::open_document` and `DocumentFolder`.
+
+## How it works
+
+- **Start.** `main.rs` parses the command line and calls `program::run`, which sends the logs to the standard error
+  (level info, coloured only on a terminal), starts the `Program` (locks the data folder, reads or writes the
+  settings, draws the run id), binds 127.0.0.1 at the port, logs `listening` with the address, and serves until
+  Ctrl-C. An error ends the program with its message on the standard error and a failing exit code.
+- **The lock.** `<data>/lock`, opened and locked with `File::try_lock`, held in `DataFolder` for the program's life.
+  The system releases it when the program ends, a crash included; the file is never deleted, as another program may be
+  waiting on it.
+- **A document's folder** (D3086). `DataFolder::open_document(id)` accepts an id of ASCII letters, digits, `-` and `_`
+  only, so a URL's id can name no other folder, and opens `<data>/documents/<id>/` as a `DocumentFolder`:
+  1. reads `author.toml`, or draws an author id and writes it, before anything else is made there;
+  2. reads `openings.toml`, the list, empty when missing;
+  3. draws a new opening id, again while it is on the list.
+
+  `add_this_opening` puts this opening on the list, on the disk before it returns, once only; the document host calls
+  it before its first claim (D3074). `remove_openings(&[…])` takes openings off it in one write, after recovery
+  released their claims (#1045). `store()` names `store/` for the document host to open; `DocumentFolder` never opens
+  the store, as the document host alone touches it.
+- **Files.** Every file the program writes names `format = 1` first; a newer format is refused (`Error::NewerFormat`)
+  and the file left as it is, one the program did not write is refused (`Error::Corrupt`), never replaced. Ids are 16
+  hexadecimal digits in strings, as TOML's integers are signed. Writes are atomic: `<name>.tmp`, flushed, renamed,
+  the folder flushed; every folder made on the way is flushed into the one that holds it.
+- **The author's name** stays out of the logs: `Settings`' `Debug` leaves it out and `CommandLine` has no `Debug`.
+  Nothing logs a path, a document's id or the run id.
+
+## New dependencies (coding standards §7)
+
+All are maintained by their projects (tokio-rs, clap-rs, rust-random, toml-rs) with releases this year, and pass
+`cargo deny`; MIT, or MIT or Apache-2.0, which fit GPL-3.0.
+
+| Crate | Licence | Why | The alternative |
+| --- | --- | --- | --- |
+| `tokio` 1.54 | MIT | The runtime, sockets, the signal, later channels and timers (transition plan) | `async-std`, given up by its makers; threads by hand, for hundreds of sockets |
+| `axum` 0.8 | MIT | The web server and its `WebSocket`; `http1`, `tokio`, `ws` only | `hyper` alone, with routing and the upgrade by hand; `actix-web`, its own runtime |
+| `tower-http` 0.7 | MIT | Serving the web build (`ServeDir`); `fs` only | Files served by hand: types, ranges, paths that climb out |
+| `tracing`, `tracing-subscriber` | MIT | Logs, as coding standards §6 asks; `fmt` and `ansi` only, no filter from the environment | `log` and `env_logger`, without spans |
+| `clap` 4.6 | MIT or Apache-2.0 | The command line, with help and errors; `derive`, `help`, `usage`, `error-context` | Arguments read by hand, without help |
+| `getrandom` 0.4 | MIT or Apache-2.0 | Author, opening and run ids from the system; already in the tree (`rand`, `zip`) | `rand`, more than needed |
+| `toml` 1.2 | MIT or Apache-2.0 | The settings and the program's files; already used by `xtask` | JSON, which people edit badly |
+| `tokio-tungstenite` 0.29 (tests) | MIT | A `WebSocket` client for the route's test, the version `axum` uses | A handshake written by hand |
+| `futures-util` 0.3 (tests) | MIT or Apache-2.0 | `StreamExt` to read that client; already in the tree | Polling by hand |
+
+`axum`'s `WebSocket` brings `tungstenite` 0.29, which is on `rand` 0.9, while the rest of the tree is on `rand_core`
+0.10 and `getrandom` 0.4. `deny.toml` skips `getrandom@0.3`, `rand_core@0.9` and `r-efi@5`, with that reason; the skips
+go when `axum` moves to `tungstenite` 0.30, which is on `rand` 0.10.
+
+## Assumptions
+
+- **One author per device** in the cut: a document's folder keeps one author id. Several users on one device (M9)
+  would key it by user.
+- **The author's name**: the command line's wins over the settings file's for that run, and is not written to the file.
+  A new settings file has no name; an empty name means none given, and what presence shows then is the web client's.
+- **The settings** carry the pause besides idle, longest and radius (D3069 makes it the host's), and refuse what cannot
+  work: a zero, or idle longer than longest. The radius is in words, 5 by default; nothing reads it yet (#1051).
+- **127.0.0.1 only.** The program serves windows on this computer. Where it listens for other devices is #1058's and
+  #1059's; `--device` addresses are kept as given, as text.
+- **The close code 4501**, "not in this build", is this task's placeholder for the documents' route, until #1042. It is
+  not in `claudia-protocol`.
+- **Without `--web`** nothing is served at `/`, so the programs of #1042's and #1059's tests need no web build.
+
+## Tests
+
+- `tests/document_folder.rs`: a restart keeps the author and draws a new opening (must not break); an opening not
+  closed cleanly is listed after a restart (must not break), once only, and removed openings stay removed; the store's
+  folder; files of a newer format refused and left as they are; files the program did not write refused; the files'
+  exact text. In the module: an opening id on the list is drawn again.
+- `tests/settings.rs`: defaults written, short times read, a value left out, unknown settings, times that cannot work,
+  a newer format.
+- `tests/data_folder.rs`: a second program on one data folder is refused (must not break), and allowed once the first
+  ends; a new data folder; a document's folder; ids that could name another folder.
+- `tests/program.rs`: each run draws its own run id and no file keeps it; the command line's name wins; the devices
+  are kept.
+- `tests/web.rs`, over real sockets on 127.0.0.1: the web build at `/`, a 404 without one, the documents' route
+  closing with 4501.
+- `tests/claudia.rs` runs the binary: it says where it listens, and a second one on its data folder fails with the
+  lock's message; without `--data` it says what is missing.
+
+## Second opinion
+
+Fable, before the code: the store in `store/`; two TOML files with a format and hex ids; a small copy of the atomic
+write rather than the store's, whose error is the store's; `add_this_opening` without an argument and idempotent,
+`remove_openings` of many in one write, a struct from `open`, a redraw if the id is on the list; a new author for a
+folder without one, never a refusal; `<data>/lock` rather than the settings file; 4501 as a local constant. All
+followed.

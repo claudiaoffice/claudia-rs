@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{Dot, OpeningId};
 
-/// The user who made a step (glossary: author). An opaque number the host passes in, until users have keys (M9).
+/// The user who made a step (glossary: author). An opaque number the host passes in, until users have keys (M9): drawn
+/// once per author and document and kept beside the document's store, the same at every opening (D3082).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct AuthorId(pub u64);
 
