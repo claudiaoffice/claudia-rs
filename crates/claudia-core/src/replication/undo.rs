@@ -1,4 +1,5 @@
-//! Undo per user and device (D3031): the stacks, derived from the steps a branch holds, and the inverse of a step.
+//! Undo per user and device (D3031): the stacks, derived from the steps a branch holds, the inverse of a step, and
+//! what an undo passed over (D3059).
 
 use std::collections::BTreeSet;
 
@@ -41,6 +42,37 @@ impl Stacks {
         }
         stacks
     }
+}
+
+/// What an undo or a redo did: the step it made, and the units above the one it reversed that it passed over, top
+/// first, so that the window can say why they were not undone (D3059).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undone<'a> {
+    /// The step made: the undo, or the redo.
+    pub step: &'a Step<Primitives>,
+    /// The units above the one reversed whose reversal was refused, top first; empty when it reversed the top.
+    pub passed_over: Vec<PassedOver>,
+}
+
+/// A unit an undo or a redo passed over (D3059): its reversal would meet steps it had not seen, so it stays on its
+/// stack, and Ctrl-Z reversed a unit beneath it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassedOver {
+    /// The unit: the step that would have been reversed.
+    pub unit: Dot,
+    /// The steps its reversal would meet: a colleague's work it would overwrite, or a unit above it, of its own
+    /// author, that was passed over too and is still done.
+    pub by: BTreeSet<Dot>,
+}
+
+/// The unit an undo or a redo reverses, with the primitives that reverse it, and the units above it passed over.
+pub(crate) struct Reversal {
+    /// The step reversed.
+    pub(crate) unit: Dot,
+    /// The primitives that reverse it on the branch.
+    pub(crate) primitives: Primitives,
+    /// The units above it passed over, top first.
+    pub(crate) passed_over: Vec<PassedOver>,
 }
 
 /// Takes `step` off `stack`, searched from the top. Returns whether it was there.

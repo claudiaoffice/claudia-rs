@@ -5,6 +5,7 @@
 mod document;
 
 mod property;
+mod skipping;
 mod work;
 
 use claudia_core::replication::{
@@ -84,11 +85,15 @@ fn delete(replica: &mut Replica, author: AuthorId, first: usize, last: usize) ->
 }
 
 fn undo(replica: &mut Replica, author: AuthorId) -> Result<Step<Primitives>, UndoError<std::convert::Infallible>> {
-    replica.undo(author, 0, &Branch::Main, &AllowAll).cloned()
+    replica
+        .undo(author, 0, &Branch::Main, &AllowAll)
+        .map(|undone| undone.step.clone())
 }
 
 fn redo(replica: &mut Replica, author: AuthorId) -> Result<Step<Primitives>, UndoError<std::convert::Infallible>> {
-    replica.redo(author, 0, &Branch::Main, &AllowAll).cloned()
+    replica
+        .redo(author, 0, &Branch::Main, &AllowAll)
+        .map(|undone| undone.step.clone())
 }
 
 fn stacks(replica: &mut Replica, author: AuthorId, device: DeviceId) -> Stacks {

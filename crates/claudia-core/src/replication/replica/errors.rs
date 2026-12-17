@@ -1,8 +1,6 @@
 //! Why a replica could not make, undo, receive or open.
 
-use std::collections::BTreeSet;
-
-use crate::replication::{Dot, ReplayError};
+use crate::replication::{Dot, PassedOver, ReplayError};
 use crate::storage::UnsealError;
 
 /// Why a step, a claim or a release was not made.
@@ -49,10 +47,11 @@ impl<E: std::error::Error> std::error::Error for MakeError<E> {}
 pub enum UndoError<E> {
     /// There is nothing to undo, or to redo.
     Nothing,
-    /// It would meet the work of colleagues (D3031): the steps named, which the step it reverses had not seen.
+    /// Every unit on the stack was passed over (D3059): the reversal of each would meet steps it had not seen, a
+    /// colleague's work it would overwrite or a unit above it still done.
     Refused {
-        /// The steps it would meet.
-        by: BTreeSet<Dot>,
+        /// The units passed over, top first; never empty.
+        passed_over: Vec<PassedOver>,
     },
     /// Someone else holds a part it touches (core.md, "Undo"): it waits until the release.
     Held {
@@ -67,7 +66,9 @@ impl<E: std::fmt::Display> std::fmt::Display for UndoError<E> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Nothing => write!(formatter, "there is nothing to undo or redo"),
-            Self::Refused { by } => write!(formatter, "it would overwrite the work of the steps {by:?}"),
+            Self::Refused { passed_over } => {
+                write!(formatter, "every unit would overwrite work done since: {passed_over:?}")
+            }
             Self::Held { claim } => write!(formatter, "the part is held by the claim {claim:?}"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
