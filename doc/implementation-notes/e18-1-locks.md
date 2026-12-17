@@ -63,8 +63,8 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
 ## Decisions
 
 The choices that shape an interface were written here first as proposals P1–P11, as no decision numbers were left.
-Task #1023 made them decisions, each describing the code as it stands. The owner agreed D3060–D3067 on 2026-12-17, so
-they are current; D3068–D3070 are undecided until the owner confirms each. The proposal numbers map in order:
+Task #1023 made them decisions, each describing the code as it stands. The owner agreed all of them on 2026-12-17:
+they are current. The proposal numbers map in order:
 
 | Proposal | Decision | What |
 | --- | --- | --- |

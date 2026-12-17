@@ -1,7 +1,7 @@
 ---
 id: D3072
 title: "Undoing a removal held out of the branch revives nothing"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: per-author undo with footprints (#1012), proposal written as a decision in #1023"
@@ -20,8 +20,10 @@ in the check (D3059). Deleted characters are no removals (D3034), so a delete of
 
 **Notes.** Found in the review of #1012. Before, the undo of such a removal revived ids that were never removed there,
 changing nothing visible, and its redo, having seen the work the removal crossed, removed that row and the colleague's
-work in it. *Fable:* invert it to nothing, as built. It amends D3059's inverses in part ("of a delete, revives it") once
-confirmed. The unit is still consumed: the undo step is made, with an empty or smaller payload. Code: `undo.rs`
-(`inverse`, `held_out`), `replicated.rs` (`reversal`), `replicated/branches.rs` (`meeting`). Tests:
-`tests/undo/work.rs`, `a_removal_held_out_of_the_branch_does_not_refuse_an_undo` and
-`redoing_a_removal_held_out_of_the_branch_does_not_remove_what_it_crossed`. Undecided until the owner confirms it.
+work in it. *Fable:* invert it to nothing, as built. Supersedes D3059 in part: the inverse of a removal of ids that the
+branch holds out revives none of them; D3059's inverse of every other delete, which revives it, stands. The unit is
+still consumed: the undo step is made, with an empty or smaller payload. Code: `undo.rs` (`inverse`, `held_out`),
+`replicated.rs` (`reversal`), `replicated/branches.rs` (`meeting`). Tests: `tests/undo/work.rs`,
+`a_removal_held_out_of_the_branch_does_not_refuse_an_undo` and
+`redoing_a_removal_held_out_of_the_branch_does_not_remove_what_it_crossed`. Agreed with the owner on 2026-12-17 (Taiga
+#1023).

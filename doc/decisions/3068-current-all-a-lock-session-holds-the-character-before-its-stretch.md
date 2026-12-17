@@ -1,7 +1,7 @@
 ---
 id: D3068
 title: "A lock session holds the character before its stretch; its result is made unchecked, once"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P9, written as a decision in #1023"
@@ -29,4 +29,4 @@ inserts after it touch and claims ignore when they overlap, is left for when the
 result's id first makes ending again after a store failure or a crash make it once (Fable found the double result);
 recording the branch keeps a session whose claim was pruned off another branch. Releasing at once in `begin_session`
 after a failed save was rejected, as the store that just failed would likely fail the release too. Code: `session.rs`,
-`replica/sessions.rs`. Undecided until the owner confirms it.
+`replica/sessions.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023).

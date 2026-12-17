@@ -27,7 +27,7 @@ user and device, into `crates/claudia-core/src/replication/`.
   stamp and id, among the sets it replaced, found by id (they stood when it was made, so they are applied steps
   of the branch), or none.
   A removal held out of the branch the undo is made on (D3058) removed nothing there, so it revives nothing
-  (D3072, undecided).
+  (D3072).
 - **Stacks** are folded on demand over the steps the branch holds of that author and device. The branch view keeps
   its steps by maker; one device's steps are delivered in the order made, so the fold is the same on every replica
   and after opening. Folding incrementally as steps join would not be: a merge can bring in an older step of the
@@ -43,7 +43,7 @@ user and device, into `crates/claudia-core/src/replication/`.
 ## Passing over a refused unit (#1023)
 
 Agreed with the owner on Taiga #1012 and written into D3059: a refused unit is skipped, not blocking. Task #1023
-builds it (D3071, undecided):
+builds it (D3071):
 
 - `Replica::undo` and `redo` share one walk (`Replicated::reversal`): from the top of the stack, a unit whose reversal
   meets something is passed over and stays on its stack; the first that meets nothing is reversed. The result,
@@ -142,14 +142,14 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 | Stacks per branch, refold on merges | Agreed; fold lazily | Folded on each read |
 | Undo of `DeleteIds` and of merges | (asked with the inverses) | Undoable: `ReviveIds`; a merge's primitives are undone, the merging is not; an empty merge is no unit |
 | Snapshots with undo units | None exist; record what is missing | Not built (below) |
-| Undo of a removal held out of the branch (found in review) | Invert it to nothing: computed once by the maker, it travels as the undo's payload; any branch holding the undo holds the crossing too | Nothing revived (D3072, undecided) |
+| Undo of a removal held out of the branch (found in review) | Invert it to nothing: computed once by the maker, it travels as the undo's payload; any branch holding the undo holds the crossing too | Nothing revived (D3072) |
 
 ## Assumptions
 
 - **Words.** "Stacks", "unit", "revive" and "deletes" are the kernel's; the glossary has "undo" only as a behaviour.
 - A refusal mostly lasts: the steps the undone step had not seen only grow (Fable). Since #1023 a refused unit is
   passed over instead of blocking the units beneath it. A colleague's undo of the step it meets is such a step too, so
-  it does not make the unit undoable again, unlike Taiga #1023's example ("once Ben undoes his change"); the owner's.
+  it does not make the unit undoable again, unlike Taiga #1023's example ("once Ben undoes his change"), as D3071 says.
 - The walk computes the inverse and the check of each unit passed over, so an undo costs as many checks as units it
   passes over; the stacks are unbounded. To measure with M2's cost guards, as the fold.
 - The stacks are unbounded; Python kept 200 units. A limit is a rule of the fold, the same everywhere, when wanted.
@@ -161,8 +161,8 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 - An undo of rows inserted is a removal: work made at once on another replica crosses it, and it is held out of the
   branch like any removal (D3058). The unit is consumed though nothing changed; the crossing tells.
 - An undo whose inverse is empty (an insert of nothing) is still made and consumes its unit.
-- The inverse of a step whose removals the branch holds out revives none of them: D3072, undecided, which would amend
-  D3059's inverses once confirmed.
+- The inverse of a step whose removals the branch holds out revives none of them: D3072, which supersedes
+  D3059's inverses in part.
 - A revived tombstone stays cut from its neighbours' chunks, its revived mark being state.
 
 ## Left for later tasks

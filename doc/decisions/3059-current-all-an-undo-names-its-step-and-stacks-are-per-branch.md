@@ -43,3 +43,9 @@ point; it found that add-then-remove sets of deletes diverge when a peer's reviv
 marks), and that the own-steps exemption must require having seen the undone step (merges of branches). Amended
 2026-12-16 with the owner: a refused unit is skipped, not blocking; skipping needs neither a new step nor local state,
 since the stacks stay derived from the history (E18.1, Taiga #1012).
+
+Superseded in part, 2026-12-17, by D3071: the exemption of the undoing author's later steps that had seen the undone
+step no longer covers units passed over above it, which are still done, so a unit beneath them is checked against them;
+the rest of the check, the skip and the stacks stand.
+Superseded in part, 2026-12-17, by D3072: the inverse of a removal of ids that the branch holds out (D3058) revives none
+of them; every other inverse stands.

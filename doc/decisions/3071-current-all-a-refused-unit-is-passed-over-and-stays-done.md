@@ -1,7 +1,7 @@
 ---
 id: D3071
 title: "A refused unit is passed over and named; it stays done, so a unit beneath it is checked against it"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: skip a refused undo (#1023)"
@@ -29,5 +29,7 @@ removes the rows. A hold is temporary and core.md says an undo "is held while so
 unit waits rather than reorder the user's undo; whether it should be passed over instead is the owner's. A refusal
 mostly lasts: the steps a unit had not seen only grow, and a colleague's undo of the step it meets is such a step too,
 so "once Ben undoes his change" (Taiga #1023) does not make the unit undoable under D3059's check; that is the owner's.
-Would amend D3059 in part (its exemption of own later steps) once confirmed. Code: `undo.rs`, `replicated.rs`
-(`reversal`), `replicated/branches.rs` (`meeting`), `replica.rs`. Undecided until the owner confirms it.
+Supersedes D3059 in part: the undoing author's later steps that had seen the undone step are exempt from the check only
+when they are not units passed over above it; the rest of D3059's check, its skip and its stacks stand. Code: `undo.rs`,
+`replicated.rs` (`reversal`), `replicated/branches.rs` (`meeting`), `replica.rs`. Agreed with the owner on 2026-12-17
+(Taiga #1023).

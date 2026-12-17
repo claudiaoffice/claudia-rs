@@ -1,7 +1,7 @@
 ---
 id: D3070
 title: "Of two releases of one claim, the one with the smaller (Lamport, device) counts"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P11, written as a decision in #1023"
@@ -18,5 +18,5 @@ plain-file prune cut short leaves without its claim.
 
 **Notes.** Proposal P11 of `e18-1-locks.md`, found in review: keeping the first release to arrive made pending steps
 count at different timestamps on different replicas. *Fable:* agreed; safe with pruning, as a replica holding only the
-later release judges more pending and so prunes later. Code: `locks.rs` (`release_of`). Undecided until the owner
-confirms it.
+later release judges more pending and so prunes later. Code: `locks.rs` (`release_of`). Agreed with the owner on
+2026-12-17 (Taiga #1023).
