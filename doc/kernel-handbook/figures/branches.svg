@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 260" width="720" height="260" role="img" aria-labelledby="title">
+  <title id="title">Main holds "abcd"; a branch restored from the checkpoint after "ab" holds "abxy" and is named by its first step, A5</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: #1f2937; }
+    .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .small { font-size: 12px; fill: #4b5563; }
+    .lane { font-weight: 600; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="719" height="259" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+
+  <text x="20" y="40" class="lane">main</text>
+  <text x="20" y="58" class="small">named by N1</text>
+  <text x="20" y="178" class="lane">branch A5</text>
+  <text x="20" y="196" class="small">named by its first step</text>
+
+  <g stroke="#6b7280" stroke-width="1.5" fill="none" marker-end="url(#arrow)">
+    <path d="M 270 66 L 232 66"/>
+    <path d="M 410 66 L 372 66"/>
+    <path d="M 410 186 L 330 96"/>
+    <path d="M 550 186 L 512 186"/>
+  </g>
+
+  <rect x="150" y="40" width="82" height="52" rx="6" fill="#f3f4f6" stroke="#9ca3af"/>
+  <text x="162" y="62" class="id">N1</text>
+  <text x="162" y="80" class="small">creating</text>
+
+  <rect x="270" y="40" width="102" height="52" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="282" y="62" class="id">A1–A2</text>
+  <text x="282" y="80" class="small">"ab"</text>
+
+  <rect x="410" y="40" width="102" height="52" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="422" y="62" class="id">A3–A4</text>
+  <text x="422" y="80" class="small">"cd"</text>
+
+  <!-- checkpoint flag on A2 -->
+  <line x1="372" y1="40" x2="372" y2="16" stroke="#047857" stroke-width="2"/>
+  <path d="M 372 16 L 392 22 L 372 28 z" fill="#047857"/>
+  <text x="398" y="26" class="small">checkpoint: heads { A2 }</text>
+
+  <rect x="410" y="160" width="102" height="52" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="422" y="182" class="id">A5</text>
+  <text x="422" y="200" class="small">"x" · branch A5</text>
+
+  <rect x="550" y="160" width="102" height="52" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="562" y="182" class="id">A6</text>
+  <text x="562" y="200" class="small">"y" · branch A5</text>
+
+  <text x="540" y="62">main reads <tspan class="mono">abcd</tspan></text>
+  <text x="560" y="240">branch reads <tspan class="mono">abxy</tspan></text>
+  <text x="150" y="240" class="small">Restoring the checkpoint makes no step; "x" starts the branch.</text>
+</svg>

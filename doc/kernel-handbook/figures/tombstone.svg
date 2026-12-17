@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 200" width="560" height="200" role="img" aria-labelledby="title">
+  <title id="title">Ana's deleted "i" stays as a tombstone, and Ben's "!" after it keeps its place</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; fill: #1f2937; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 18px; }
+    .small { font-size: 12px; fill: #4b5563; }
+    .gone { fill: #9ca3af; text-decoration: line-through; }
+    .ben { fill: #1d4ed8; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/>
+    </marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="559" height="199" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+
+  <path d="M 214 82 C 200 40, 150 40, 138 78" fill="none" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="140" y="36" class="small">Ben's insert: after A2</text>
+
+  <rect x="40" y="82" width="56" height="44" rx="5" fill="#f3f4f6" stroke="#9ca3af"/>
+  <text x="61" y="110" class="mono">h</text>
+  <rect x="112" y="82" width="56" height="44" rx="5" fill="#ffffff" stroke="#9ca3af" stroke-dasharray="4 3"/>
+  <text x="135" y="110" class="mono gone">i</text>
+  <rect x="184" y="82" width="56" height="44" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+  <text x="207" y="110" class="mono ben">!</text>
+
+  <text x="56" y="148" class="small">A1</text>
+  <text x="128" y="148" class="small">A2</text>
+  <text x="200" y="148" class="small">B1</text>
+  <text x="104" y="168" class="small">deleted by A3</text>
+
+  <text x="290" y="92">The sequence keeps the "i"</text>
+  <text x="290" y="112">as a tombstone: invisible, but</text>
+  <text x="290" y="132">still there to anchor the "!".</text>
+  <text x="290" y="162">Visible text: <tspan class="mono" style="font-size:16px">h</tspan><tspan class="mono ben" style="font-size:16px">!</tspan></text>
+</svg>

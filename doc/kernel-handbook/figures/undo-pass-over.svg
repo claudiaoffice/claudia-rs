@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 270" width="720" height="270" role="img" aria-labelledby="title">
+  <title id="title">Ana's Ctrl-Z passes over her colour, which Ben set since, and undoes her typing beneath it</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: #1f2937; }
+    .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .small { font-size: 12px; fill: #4b5563; }
+    .head { font-weight: 600; }
+    .pass { fill: #b91c1c; }
+    .done { fill: #047857; }
+  </style>
+  <rect x="0.5" y="0.5" width="719" height="269" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+
+  <text x="20" y="32" class="head">Ana's undo stack, top first</text>
+
+  <rect x="20" y="46" width="260" height="52" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="32" y="68" class="id">A6</text>
+  <text x="62" y="68">colour := 5</text>
+  <text x="32" y="88" class="small">her undo would set "none" over Ben's 6</text>
+
+  <rect x="20" y="106" width="260" height="52" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="32" y="128" class="id">A1–A5</text>
+  <text x="92" y="128">"hello"</text>
+  <text x="32" y="148" class="small">its undo deletes A1–A5: meets nothing</text>
+
+  <text x="296" y="76" class="pass">① passed over: meets B1</text>
+  <text x="296" y="136" class="done">② undone by A7</text>
+
+  <rect x="20" y="186" width="260" height="52" rx="6" fill="#dbeafe" stroke="#1d4ed8"/>
+  <text x="32" y="208" class="id">B1</text>
+  <text x="62" y="208">Ben: colour := 6</text>
+  <text x="32" y="228" class="small">made after seeing A6</text>
+
+  <line x1="466" y1="20" x2="466" y2="250" stroke="#e5e7eb"/>
+
+  <text x="484" y="32" class="head">After one Ctrl-Z</text>
+  <text x="484" y="62">text: <tspan class="mono">""</tspan></text>
+  <text x="484" y="84">colour: <tspan class="mono">6</tspan>, Ben's, untouched</text>
+  <text x="484" y="116">undo stack: <tspan class="id">A6</tspan></text>
+  <text x="484" y="138">redo stack: <tspan class="id">A7</tspan></text>
+  <text x="484" y="170" class="small">The result names A6 as passed over,</text>
+  <text x="484" y="188" class="small">with B1, so the window can say why.</text>
+  <text x="484" y="220" class="small">A6 stays done and stays on the stack.</text>
+</svg>
