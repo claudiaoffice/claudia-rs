@@ -1,0 +1,57 @@
+//! Writing a file so that a crash at any point leaves either the old file or the new one, whole (coding standards
+//! §13): a temporary file beside it, flushed, renamed into place, and the folder flushed. As
+//! `claudia-document-file` writes its own files.
+
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use crate::Error;
+use crate::error::io_error;
+
+/// Writes `bytes` to `path` atomically and durably, making its folder if it is missing.
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let folder = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
+    make_folder(&folder)?;
+    let temporary = temporary(path);
+    let mut file = File::create(&temporary).map_err(io_error(&temporary))?;
+    file.write_all(bytes).map_err(io_error(&temporary))?;
+    file.sync_all().map_err(io_error(&temporary))?;
+    drop(file);
+    std::fs::rename(&temporary, path).map_err(io_error(path))?;
+    sync_folder(&folder).map_err(io_error(&folder))
+}
+
+/// Makes `folder` if it is missing, and flushes the folder that holds it, so that a file written in it is not lost
+/// with the folder's own entry.
+pub(crate) fn make_folder(folder: &Path) -> Result<(), Error> {
+    if folder.as_os_str().is_empty() || folder.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(folder).map_err(io_error(folder))?;
+    match folder.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => sync_folder(parent).map_err(io_error(parent)),
+        _ => Ok(()),
+    }
+}
+
+/// The temporary file beside `path`: its whole name and `.tmp`, so that `settings.toml` and a `settings` file
+/// never share one.
+fn temporary(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    path.with_file_name(name)
+}
+
+/// Flushing a folder, so that a rename in it is on the disk: Unix allows opening a folder to flush it.
+#[cfg(unix)]
+fn sync_folder(folder: &Path) -> std::io::Result<()> {
+    File::open(folder)?.sync_all()
+}
+
+/// Flushing a folder, so that a rename in it is on the disk: Windows cannot open a folder as a file; its rename is
+/// on the disk once the call returns.
+#[cfg(not(unix))]
+fn sync_folder(_folder: &Path) -> std::io::Result<()> {
+    Ok(())
+}

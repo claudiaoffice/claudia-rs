@@ -96,6 +96,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-server"
+version = "0.0.0"
+dependencies = [
+ "claudia-core",
+ "getrandom",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "cobs"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

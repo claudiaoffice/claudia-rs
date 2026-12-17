@@ -1,0 +1,62 @@
+//! The program's errors (coding standards §6).
+
+use std::path::{Path, PathBuf};
+
+/// What went wrong when the program started or kept its files.
+#[derive(Debug)]
+pub enum Error {
+    /// The file system failed.
+    Io {
+        /// The file or folder.
+        path: PathBuf,
+        /// What the system said.
+        source: std::io::Error,
+    },
+    /// The file was written in a newer format than this version reads. It is left as it is.
+    NewerFormat {
+        /// The file.
+        path: PathBuf,
+        /// The format it names.
+        found: i64,
+    },
+    /// The file is not what this program writes.
+    Corrupt {
+        /// The file.
+        path: PathBuf,
+        /// What is wrong.
+        reason: String,
+    },
+    /// The system gave no random numbers.
+    NoRandomness(getrandom::Error),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::NewerFormat { path, found } => {
+                write!(f, "{}: format {found} is newer than this program reads", path.display())
+            }
+            Self::Corrupt { path, reason } => write!(f, "{}: {reason}", path.display()),
+            Self::NoRandomness(source) => write!(f, "no random numbers: {source}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::NoRandomness(source) => Some(source),
+            Self::NewerFormat { .. } | Self::Corrupt { .. } => None,
+        }
+    }
+}
+
+/// Turns an I/O error on `path` into the program's.
+pub(crate) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
+    move |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}

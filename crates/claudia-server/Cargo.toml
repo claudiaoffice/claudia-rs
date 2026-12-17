@@ -1,0 +1,22 @@
+[package]
+name = "claudia-server"
+description = "The claudia program: one device that keeps replicas, serves the web build and connects to other devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "claudia"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+claudia-core.workspace = true
+getrandom = "0.4.4"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
