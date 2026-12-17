@@ -110,11 +110,6 @@ impl BranchView {
             .all(|&head| history.number(head).is_some_and(|number| self.steps.contains(&number)))
     }
 
-    /// The numbers of its steps, in the order delivered.
-    pub(crate) fn numbers(&self) -> impl Iterator<Item = usize> + '_ {
-        self.steps.iter().copied()
-    }
-
     /// Whether it holds the delivered step `number`.
     pub(crate) fn holds(&self, number: usize) -> bool {
         self.steps.contains(&number)
