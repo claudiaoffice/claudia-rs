@@ -1,7 +1,7 @@
 ---
 id: D3065
 title: "The kernel refuses a held part where a step is made"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P6, written as a decision in #1023"
@@ -28,4 +28,4 @@ someone else holds a part its unit touches: it waits, and nothing beneath it is 
 so the domain cannot forget the check. `NoDocument`, `HasDocument` and the wider `Unstarted` came with the creating step
 (#1021, D3055); an undo maps them and `NotHeld` to `UndoError::Nothing`, as a branch with no heads or a replica without
 a document has nothing to reverse. Code: `replicated.rs` (`check_free`), `locks/rule.rs` (`refusing`), `replica.rs`,
-`replica/errors.rs`, `replica/locking.rs`, `replica/sessions.rs`. Undecided until the owner confirms it.
+`replica/errors.rs`, `replica/locking.rs`, `replica/sessions.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023).

@@ -1,7 +1,7 @@
 ---
 id: D3063
 title: "A pending step is decided from the steps and the lock stream alone; the step format does not change"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P4, written as a decision in #1023"
@@ -28,4 +28,4 @@ from the history; a step alone never changes how an earlier step is judged.
 was rejected: it changes the step format and breaks with pruning. *Fable:* judging brought-in steps by their own
 timestamps diverges once a replica prunes, hence the merge judged whole; a hidden step must be no head, else a removal
 made there "had seen" it and crosses nothing. Agreed after these fixes. Code: `locks/pending.rs`, `branch.rs`,
-`replicated.rs`. Undecided until the owner confirms it.
+`replicated.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023).

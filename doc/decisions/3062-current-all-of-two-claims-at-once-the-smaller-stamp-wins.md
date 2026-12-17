@@ -1,7 +1,7 @@
 ---
 id: D3062
 title: "Of two claims at once, the smaller (Lamport, device) wins, unless it was released before the other was made"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P3, written as a decision in #1023"
@@ -18,4 +18,5 @@ that lost holds nothing and may still beat another; its claimant's typing is pen
 
 **Notes.** Proposal P3 of `e18-1-locks.md`: P2P design decision 24, made a function of the entries alone, so every
 replica decides alike. The claimant exemption keeps a lock handed over to a new session before the old one's release
-holding (Fable found it). Code: `locks/rule.rs` (`is_beaten`, `beats`). Undecided until the owner confirms it.
+holding (Fable found it). Code: `locks/rule.rs` (`is_beaten`, `beats`). Agreed with the owner on 2026-12-17 (Taiga
+#1023).

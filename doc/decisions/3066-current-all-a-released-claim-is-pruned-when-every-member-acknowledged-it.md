@@ -1,7 +1,7 @@
 ---
 id: D3066
 title: "A released claim is pruned when every member acknowledged it; the store keeps a floor"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P7, written as a decision in #1023"
@@ -22,4 +22,4 @@ pruned release, also after opening again. A release that comes after its claim w
 pruned winner reviving a loser; a pruned pair coming back; a step stamped at or before a pruned release after reopening.
 The condition that this replica has every entry a member has was found in review: else a claim it beats may still come,
 holding here and losing elsewhere. Joining from a pruned peer is left to sync (#1029). Code: `locks/pruning.rs`,
-`locks.rs`, `replica/locking.rs`. Undecided until the owner confirms it.
+`locks.rs`, `replica/locking.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023).

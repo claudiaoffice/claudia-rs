@@ -1,7 +1,7 @@
 ---
 id: D3067
 title: "The store keeps the lock stream and one saved session"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P8, written as a decision in #1023"
@@ -18,4 +18,5 @@ The `Store` interface (D3035) has `append_lock`, `locks`, `prune_locks(pruned, f
 atomically; a prune writes the floor first and deletes a claim before its releases.
 
 **Notes.** Proposal P8 of `e18-1-locks.md`. The saved session was called the draft until the renames of #1022. Code:
-`storage.rs`, `storage/memory.rs`, `storage/sealed.rs`, `claudia-document-file`. Undecided until the owner confirms it.
+`storage.rs`, `storage/memory.rs`, `storage/sealed.rs`, `claudia-document-file`. Agreed with the owner on 2026-12-17
+(Taiga #1023).

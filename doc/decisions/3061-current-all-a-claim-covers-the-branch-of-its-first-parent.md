@@ -1,7 +1,7 @@
 ---
 id: D3061
 title: "A claim covers the branch of its first parent; a branch not started yet takes no claim"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P2, written as a decision in #1023"
@@ -24,5 +24,5 @@ refused for its branch: it is made after the heads of the branch its claim cover
 covers one branch only. *Fable:* agreed; "covers every branch that holds its parents" was rejected, as it would cover
 branches merged or restored later. The refusal of a claim on a branch whose steps were all refused was found in review
 (Fable: check it in `claim`, never refuse a release). `MakeError::NoDocument` and the wider `Unstarted` came with the
-creating step (#1021, D3055). Code: `locks.rs` (`branch_of`), `replica/locking.rs`, `replica/sessions.rs`. Undecided
-until the owner confirms it.
+creating step (#1021, D3055). Code: `locks.rs` (`branch_of`), `replica/locking.rs`, `replica/sessions.rs`. Agreed with
+the owner on 2026-12-17 (Taiga #1023).
