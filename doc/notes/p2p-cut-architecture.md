@@ -100,8 +100,10 @@ in the data folder") is made precise, not reversed (checked on 2026-12-17; the o
   with that document's store, so a restarted device is the same participant in each of its documents.
 - **Author id.** *Decided by the owner, 2026-12-17:* drawn per author and document, as claudia's privacy model wants,
   and kept with the store like the device id. A stable identity across documents comes only when a person chooses to
-  sign with their own key (an option of M9). The author's name comes from the settings, travels in presence, and stays
-  out of the logs (§6). One person on two devices in one document shows as two authors unless they sign.
+  sign with their own key (an option of M9). In the cut the author's name comes from the settings, travels in presence,
+  and stays out of the logs (§6). Later a person chooses a user name per replica, shown in its history and not secret
+  (the owner, 2026-12-17; Taiga #1081). One person on two devices in one document shows as two authors unless they
+  sign.
 - **Program run.** A connection's hello needs to tell that a program reached itself, or that two devices dialled each
   other at once. Proposal: a random number per run of the program, never kept, so nothing new can be followed.
 
