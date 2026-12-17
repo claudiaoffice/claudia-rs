@@ -71,7 +71,7 @@ folder:
 
 ```
 my-document/
-  steps/00000000000000000001     one file per step, numbered in the order appended
+  steps/00000000000000000001      one file per step, numbered in the order appended
   steps/00000000000000000002
   blobs/<hex address>             one file per blob
   locks/<number>                  one file per lock entry, with the gaps pruning leaves
