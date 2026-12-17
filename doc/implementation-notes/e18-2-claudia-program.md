@@ -37,8 +37,9 @@ it.
 
   `add_this_opening` puts this opening on the list, on the disk before it returns, once only; the document host calls
   it before its first claim (D3074). `remove_openings(&[…])` takes openings off it in one write, after recovery
-  released their claims (#1045). `store()` names `store/` for the document host to open; `DocumentFolder` never opens
-  the store, as the document host alone touches it.
+  released their claims (#1045). `file()` names the document's file, `document.jsonl`, and `session()` the saved
+  session beside it, for the document host to open (D3087, D3088, #1098; `store()` named `store/` before);
+  `DocumentFolder` never opens the store, as the document host alone touches it.
 - **Files.** Every file the program writes names `format = 1` first; a newer format is refused (`Error::NewerFormat`)
   and the file left as it is, one the program did not write is refused (`Error::Corrupt`), never replaced. Ids are 16
   hexadecimal digits in strings, as TOML's integers are signed. Writes are atomic: `<name>.tmp`, flushed, renamed,

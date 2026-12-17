@@ -1,5 +1,6 @@
-//! What the program keeps beside a document's store (D3074, D3082): the author id, drawn once per author and
-//! document, and the list of the openings not closed cleanly, which crash recovery (Taiga #1045) releases.
+//! What the program keeps beside a document's file (D3074, D3082, D3086): the author id, drawn once per author and
+//! document, and the list of the openings not closed cleanly, which crash recovery (Taiga #1045) releases; and where
+//! the document's file and its saved session are.
 
 use std::path::{Path, PathBuf};
 
@@ -12,9 +13,11 @@ use crate::Error;
 /// The file of the author id, in a document's folder.
 const AUTHOR: &str = "author.toml";
 
-/// The folder of the store, in a document's folder: the store keeps its own names, and M9's document file can take
-/// its place without touching the program's files (D3086).
-const STORE: &str = "store";
+/// The document's file, in a document's folder: its store, one file of JSON Lines, the one that travels (D3086, D3087).
+const FILE: &str = "document.jsonl";
+
+/// The file of the saved session, beside the document's file and never in it (D3088).
+const SESSION: &str = "session";
 
 /// The file of the list of openings not closed cleanly, in a document's folder.
 const OPENINGS: &str = "openings.toml";
@@ -110,11 +113,17 @@ impl DocumentFolder {
         self.keep(list)
     }
 
-    /// The folder of the document's store, for the document host to open (`PlainFileStore`); this type never opens
-    /// it, as the document host alone touches its replica and store.
+    /// The document's file, its store, for the document host to open (`JsonLinesStore`, D3087); this type never
+    /// opens it, as the document host alone touches its replica and store.
     #[must_use]
-    pub fn store(&self) -> PathBuf {
-        self.folder.join(STORE)
+    pub fn file(&self) -> PathBuf {
+        self.folder.join(FILE)
+    }
+
+    /// The file of the saved session, beside the document's file, which the store opened on that file keeps (D3088).
+    #[must_use]
+    pub fn session(&self) -> PathBuf {
+        self.folder.join(SESSION)
     }
 
     /// Writes `list` as the list, and keeps it once it is on the disk.

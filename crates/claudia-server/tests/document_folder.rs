@@ -57,11 +57,13 @@ fn openings_removed_once_recovered_stay_removed() {
     assert_eq!(fourth.not_closed_cleanly(), [third.opening()]);
 }
 
+/// The document's store is one file, the one that travels; its saved session is a file beside it (D3086, D3088).
 #[test]
-fn the_store_has_a_folder_of_its_own_inside_the_documents() {
+fn the_store_is_one_file_with_the_saved_session_beside_it() {
     let scratch = Scratch::new("store");
     let folder = DocumentFolder::open(scratch.path()).unwrap();
-    assert_eq!(folder.store(), scratch.path().join("store"));
+    assert_eq!(folder.file(), scratch.path().join("document.jsonl"));
+    assert_eq!(folder.session(), scratch.path().join("session"));
 }
 
 #[test]

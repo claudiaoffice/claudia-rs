@@ -33,8 +33,8 @@ fn a_document_has_a_folder_of_its_own() {
     let data = DataFolder::lock(scratch.path()).unwrap();
     let folder = data.open_document("abc").unwrap();
     assert_eq!(
-        folder.store(),
-        scratch.path().join("documents").join("abc").join("store")
+        folder.file(),
+        scratch.path().join("documents").join("abc").join("document.jsonl")
     );
 }
 

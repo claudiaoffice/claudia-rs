@@ -206,6 +206,7 @@ dependencies = [
  "axum",
  "clap",
  "claudia-core",
+ "claudia-document-file",
  "getrandom",
  "serde",
  "tokio",
