@@ -8,15 +8,15 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
 
 | Item | What it is |
 | --- | --- |
-| `LockEntry`, `LockKind` | A claim of ids, or the release of a claim: id, author, time, parents, Lamport timestamp (P1) |
+| `LockEntry`, `LockKind` | A claim of ids, or the release of a claim: id, author, time, parents, Lamport timestamp (D3060) |
 | `Replica::claim`, `release`, `receive_lock`, `claims`, `lock_entries` | Make, take in and read the lock stream |
-| `Pending`, `BranchView::pending` | A step hidden until a release, or made after it (P4) |
-| `Footprint::places`, `meets`, `DotRange::of`, `overlaps` | What a step changes at, and whether it touches held ids (P5) |
-| `MakeError`, `UndoError::Held` | A step, claim or undo refused because someone else holds a part it touches (P6) |
-| `Acknowledged`, `Replica::acknowledged`, `prune_locks`, `LockFloor` | Pruning the lock stream (P7) |
-| `Store::append_lock`, `locks`, `prune_locks`, `lock_floor`, `save_session`, `session`, `clear_session`, `SealedLock` | What the stores keep of locks and sessions (P8) |
-| `Session`, `Replica::begin_session`, `save_session`, `end_session`, `recover_session`, `RecoverError` | Lock sessions (P9) |
-| `LockTimes`, `Replica::set_lock_times` | Idle and longest session times, and the pause that ends an undo unit (P10) |
+| `Pending`, `BranchView::pending` | A step hidden until a release, or made after it (D3063) |
+| `Footprint::places`, `meets`, `DotRange::of`, `overlaps` | What a step changes at, and whether it touches held ids (D3064) |
+| `MakeError`, `UndoError::Held` | A step, claim or undo refused because someone else holds a part it touches (D3065) |
+| `Acknowledged`, `Replica::acknowledged`, `prune_locks`, `LockFloor` | Pruning the lock stream (D3066) |
+| `Store::append_lock`, `locks`, `prune_locks`, `lock_floor`, `save_session`, `session`, `clear_session`, `SealedLock` | What the stores keep of locks and sessions (D3067) |
+| `Session`, `Replica::begin_session`, `save_session`, `end_session`, `recover_session`, `RecoverError` | Lock sessions (D3068) |
+| `LockTimes`, `Replica::set_lock_times` | Idle and longest session times, and the pause that ends an undo unit (D3069) |
 
 ## How it works
 
@@ -60,92 +60,27 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
   release; a prune cut short leaves entries the floor counts already, which a replica opening takes in as before the
   prune, except a release whose claim is gone, which it counts and does not keep (its file stays).
 
-## Proposals for the owner
+## Decisions
 
-No decision numbers were left (D3059 was the last reserved). Each choice that shapes an interface is written here as
-a proposal, in decision style, to become a decision once the owner reserves numbers. All had a second opinion from
-Fable.
+The choices that shape an interface were written here first as proposals P1–P11, as no decision numbers were left.
+Task #1023 made them decisions, each describing the code as it stands, all *undecided* until the owner confirms each;
+the proposal numbers map in order:
 
-**P1 · Claims and releases are entries of a stream of their own, on the history's clock.** A `LockEntry` has an id
-from the lock stream's own counter on its device (D3024's one kind of id, another counter), author, time, parents
-(the heads of its branch), a Lamport timestamp on the clock steps use, and a kind: a claim of ranges of ids, or the
-release of a claim. Entries of a device are delivered in order, after the steps they follow; a release after its
-claim. *Why:* the step counters must stay gapless; a release must follow the session's result; a pending step counts
-after the release by timestamp, so both must be on one clock. *Fable:* agreed; asked for gapless delivery with a
-lock version vector kept forever (done) and for each claim to be stored before it is sent (done).
+| Proposal | Decision | What |
+| --- | --- | --- |
+| P1 | D3060 | Claims and releases are entries of a stream of their own, on the history's clock |
+| P2 | D3061 | A claim covers the branch of its first parent; a branch not started yet takes no claim |
+| P3 | D3062 | Of two claims at once, the smaller (Lamport, device) wins, unless released before the other was made |
+| P4 | D3063 | A pending step is decided from the steps and the lock stream alone |
+| P5 | D3064 | What a step touches for locks: its footprint and its places |
+| P6 | D3065 | The kernel refuses a held part where a step is made |
+| P7 | D3066 | A released claim is pruned when every member acknowledged it; the store keeps a floor |
+| P8 | D3067 | The store keeps the lock stream and one saved session |
+| P9 | D3068 | A lock session holds the character before its stretch; its result is made unchecked, once |
+| P10 | D3069 | Lock times are set by the host: idle, longest and pause |
+| P11 | D3070 | Of two releases of one claim, the smaller (Lamport, device) counts |
 
-**P2 · A claim covers the branch of its first parent; a branch not started yet takes no claim.** *Why:* agreed with
-the owner that a claim cannot name its branch and covers one branch only; every head of a started branch is a step
-of it, so all parents of an honest claim agree. On a branch not started yet nobody else can be, so `claim` returns
-`MakeError::Unstarted`, and a session there claims nothing; its result starts the branch. *Fable:* agreed;
-"covers every branch that holds its parents" was rejected for covering branches merged or restored later. A claim
-on a started branch none of whose own steps is applied (all refused) would have main's heads as parents and cover
-main, so `claim` refuses it with `Unstarted` too (found in review; Fable: check in `claim`, never refuse a release).
-
-**P3 · Two claims at once: pairwise, the smaller (Lamport, device) wins, unless it was released before the other
-was made; a claimant's own claims never beat each other.** *Why:* decision 24, made a function of the entries alone.
-The claimant exemption keeps a lock handed over to a new session before the old release holding (Fable found it). A
-claim that lost holds nothing; its claimant's typing is pending behind the winner.
-
-**P4 · A pending step is decided from the steps and the lock stream alone, and the step format does not change.**
-The rule is the one under "How it works". Whether the step had seen the claim is not checked: that would need a lock
-version vector in every step and breaks with pruning. Instead a step stamped after the release is not pending once the
-release is here; a step that knew the claim and ignored it is pending, as a dishonest one should be. A step made after
-a release that has not reached some replica is hidden there until it does; nothing changes once it has. A pending
-step's sets stand at the release's timestamp plus one (device as tie-break); its text keeps its own timestamp, as
-text merges by ids (decision 25); behind several released claims, the latest release counts; hidden wins over made
-after. A merge is judged as a whole by what it and the steps it brings in touch (Fable: judging brought-in steps by
-their own timestamps diverges once a replica prunes). A hidden step is no head (Fable: else a removal made there "had
-seen" it and crosses nothing). *Fable:* agreed after these fixes.
-
-**P5 · What a step touches for locks: its footprint's writes, needs and removals, and new `places`: the id each insert
-goes after and the ids each delete or revive names.** *Why:* D3030's "its writes meet held ids" at the grain of
-characters, without changing what crossings and undo read. An insert at the very start of a text goes after no id;
-only a claim of the thing whose text it is holds it.
-
-**P6 · The kernel refuses where a step is made.** `make`, `make_on`, `merge` return `MakeError` (`Held`, `Unstarted`,
-`NotHeld`, `Store`); `UndoError::Held`. The step's time, the author's clock, is "now" for expiry: a claim older than
-the longest session time stops blocking here, and steps made then are pending everywhere until a release (decision
-25.4). *Why:* every step goes through `make_after`, the seam #1012 and #1013 left; the domain cannot forget the check.
-
-**P7 · Pruning takes each member's acknowledgement (its step and lock version vectors, taken at once) and prunes a
-released claim only if every member has the release, this replica has every step and lock entry a member has (else a
-claim it beats may still come, holding here and losing elsewhere: found in review), it made no step
-pending and it beats no claim kept; the store keeps a floor.** *Fable:* found the three counter-examples these
-conditions answer (a pruned winner reviving a loser; a pruned pair coming back; a step stamped at or before a pruned
-release after reopening).
-
-**P8 · The store keeps the lock stream and one saved session.** `append_lock`, `locks`, `prune_locks(ids, floor)`,
-`lock_floor`, `save_session`, `session`, `clear_session`; entries, floor and saved session sealed in step format 1. One
-saved session per store: a device has one session at a time.
-
-**P9 · A session holds the character before its stretch and every character from there to its last, deleted ones
-included; its result is made unchecked, once; its saved session records its claim, its branch and, before the result is
-made, the result's id.** *Why:* typing at the start of the stretch goes after the character before it, so it must count
-as inside (the spike's left border); a colleague who had not seen a delete inside the stretch may still type after the
-deleted character (Fable found this). The cost: a colleague's delete of the border character is held too, and two
-sessions side by side overlap on it; Fable's better option, a hold of the anchor alone that only inserts after it touch
-and claims ignore when they overlap, is left for when the domain claims words (M3). The result is never refused: a lost,
-expired or owner-released claim would lose typing. Recording the result's id first means ending again after a store
-failure or a crash makes it once (Fable found the double result), and recording the branch keeps a session whose claim
-was pruned off another branch. Found in review: the step with that id counts as the result only if its author and
-payload are the result's (another step may take the id when making the result failed); a stretch past the end of the
-text is cut to the text, so that it holds what the session keeps; and `recover_session` also releases every other
-unreleased claim of its device, which no session ends any more (one handed over before a crash, or made before a saved
-session that could not be kept). *Fable:* agreed; releasing at once in `begin_session` was rejected, as the store that
-just failed would likely fail the release too.
-
-**P10 · `LockTimes { idle, longest, pause }` on the replica, set by the host; defaults 5 s, 120 s and 2 s.** *Why:*
-D3028 makes the times parameters; the pause that ends an undo unit inside a session is one more (Taiga #1012: "grouped
-by word or pause"). Times are whole seconds, so a pause of one second would cut a word at each tick (Fable); finer
-times would need milliseconds for keystrokes only. The defaults are a first guess for experiment.
-
-**P11 · Of two releases of one claim, the one with the smaller (Lamport, device) counts.** Its claimant and an owner,
-or two devices of its author, may end a claim at once; keeping the first to arrive made pending steps count at
-different timestamps on different replicas (found in review). Pruning forgets every release of the claim; one that
-comes after its claim was pruned is counted and not kept, as is the release a plain-file prune cut short leaves
-without its claim. *Fable:* agreed; safe with pruning, as a replica holding only the later release judges more
-pending and so prunes later.
+Each decision keeps the proposal's reasons and Fable's second opinion in its notes.
 
 ## Assumptions
 
