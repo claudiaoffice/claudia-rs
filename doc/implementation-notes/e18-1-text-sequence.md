@@ -86,7 +86,8 @@ number, because a leaf never empties, so there are never more leaves than chunks
 - Primitives name no sequence (#1011); the command joins the payload with the shared domain (M3); a replica built
   from storage (`History::replay` plus applying, #1015).
 - Row and column ids (#1011) may reuse the sequence by making it generic over what a chunk holds.
-- What a paragraph holds, before the first paragraph break, and a character's paragraph in one step per level (M3, D3045).
+- What a paragraph holds (M3, D3045). The characters before the first paragraph break: done in #1027
+  (`e18-1-first-paragraph-break.md`, D3073); a character's paragraph in one step per level: #1075 (M3).
 - Locks' "n words around the cursor" and global positions with tombstones (the spike's `around`, `global_index`): #1014.
 - The key risk of E18.1 (replicas that diverge) stays with #1016; no `must_not_break_` test here.
 
