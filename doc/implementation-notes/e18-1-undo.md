@@ -27,7 +27,7 @@ user and device, into `crates/claudia-core/src/replication/`.
   stamp and id, among the sets it replaced, found by id (they stood when it was made, so they are applied steps
   of the branch), or none.
   A removal held out of the branch the undo is made on (D3058) removed nothing there, so it revives nothing
-  (proposal below).
+  (D3072, undecided).
 - **Stacks** are folded on demand over the steps the branch holds of that author and device. The branch view keeps
   its steps by maker; one device's steps are delivered in the order made, so the fold is the same on every replica
   and after opening. Folding incrementally as steps join would not be: a merge can bring in an older step of the
@@ -142,7 +142,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 | Stacks per branch, refold on merges | Agreed; fold lazily | Folded on each read |
 | Undo of `DeleteIds` and of merges | (asked with the inverses) | Undoable: `ReviveIds`; a merge's primitives are undone, the merging is not; an empty merge is no unit |
 | Snapshots with undo units | None exist; record what is missing | Not built (below) |
-| Undo of a removal held out of the branch (found in review) | Invert it to nothing: computed once by the maker, it travels as the undo's payload; any branch holding the undo holds the crossing too | Nothing revived; proposal, not a decision (no numbers left) |
+| Undo of a removal held out of the branch (found in review) | Invert it to nothing: computed once by the maker, it travels as the undo's payload; any branch holding the undo holds the crossing too | Nothing revived (D3072, undecided) |
 
 ## Assumptions
 
@@ -160,10 +160,9 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 - A merge may bring in an own step made after an undo on main, which then clears main's redo: deterministic.
 - An undo of rows inserted is a removal: work made at once on another replica crosses it, and it is held out of the
   branch like any removal (D3058). The unit is consumed though nothing changed; the crossing tells.
-- An undo whose inverse is empty (an insert passed over) is still made and consumes its unit.
-- **Proposal for the owner (amends D3059's inverses).** The inverse of a step whose removals the branch holds out
-  revives none of them. Before, the undo revived nothing visible and its redo, having seen the work the removal
-  crossed, removed that row and the colleague's work with it. The rest of such a step is inverted as usual.
+- An undo whose inverse is empty (an insert of nothing) is still made and consumes its unit.
+- The inverse of a step whose removals the branch holds out revives none of them: D3072, undecided, which would amend
+  D3059's inverses once confirmed.
 - A revived tombstone stays cut from its neighbours' chunks, its revived mark being state.
 
 ## Left for later tasks
