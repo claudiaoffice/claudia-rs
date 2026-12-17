@@ -115,3 +115,16 @@ fn the_files_are_readable_text() {
     let digits = format!("{:016x}", u64::from_be_bytes(folder.opening().to_bytes()));
     assert_eq!(openings, format!("format = 1\nnot_closed_cleanly = [\"{digits}\"]\n"));
 }
+
+#[test]
+fn an_id_with_a_sign_is_refused() {
+    let scratch = Scratch::new("signed");
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    std::fs::write(
+        scratch.path().join("author.toml"),
+        "format = 1\nauthor = \"+00000000000001f\"\n",
+    )
+    .unwrap();
+    let error = DocumentFolder::open(scratch.path()).unwrap_err();
+    assert!(matches!(error, claudia_server::Error::Corrupt { .. }), "{error}");
+}

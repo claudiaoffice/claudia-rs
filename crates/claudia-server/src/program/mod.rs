@@ -120,18 +120,15 @@ pub fn run(line: CommandLine) -> Result<(), Error> {
     let program = Program::start(line)?;
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Serve)?;
     runtime.block_on(async move {
+        // Before the program says it listens, so that a Ctrl-C from then on stops it cleanly.
+        let interrupted = interrupted().map_err(Error::Serve)?;
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let listener = TcpListener::bind(address)
             .await
             .map_err(|source| Error::Bind { address, source })?;
         let address = listener.local_addr().map_err(Error::Serve)?;
         tracing::info!(%address, "listening");
-        program
-            .serve(listener, async {
-                // Without a handler for Ctrl-C, the program stops as the system stops it.
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await
+        program.serve(listener, interrupted).await
     })
 }
 
@@ -144,4 +141,22 @@ fn log_to_standard_error() {
         .with_ansi(std::io::stderr().is_terminal())
         .with_max_level(tracing::Level::INFO)
         .try_init();
+}
+
+/// Completes at the first Ctrl-C (SIGINT), whose handler is in place when this returns.
+#[cfg(unix)]
+fn interrupted() -> std::io::Result<impl Future<Output = ()> + Send + 'static> {
+    let mut signal = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    Ok(async move {
+        signal.recv().await;
+    })
+}
+
+/// Completes at the first Ctrl-C, whose handler is in place when this returns.
+#[cfg(windows)]
+fn interrupted() -> std::io::Result<impl Future<Output = ()> + Send + 'static> {
+    let mut signal = tokio::signal::windows::ctrl_c()?;
+    Ok(async move {
+        signal.recv().await;
+    })
 }

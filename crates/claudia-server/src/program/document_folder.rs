@@ -175,7 +175,7 @@ fn hex_of(bytes: [u8; 8]) -> String {
 
 /// The number written as 16 hexadecimal digits in the file at `path`.
 fn hex(path: &Path, digits: &str) -> Result<u64, Error> {
-    if digits.len() != 16 {
+    if digits.len() != 16 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
         return Err(corrupt(path, digits));
     }
     u64::from_str_radix(digits, 16).map_err(|_| corrupt(path, digits))

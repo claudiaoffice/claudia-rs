@@ -13,7 +13,7 @@ note's agreed points as D3080–D3085, and D3086 for a document's folder.
 | `DataFolder` | `program::data_folder` | Locked by `<data>/lock` (D3084); its settings; a document's folder by id |
 | `Settings` | `program::settings` | `<data>/settings.toml`: lock times, radius, the author's name (D3085) |
 | `DocumentFolder` | `program::document_folder` | The author id, a new opening id, the list of openings not closed cleanly (D3074, D3082, D3086) |
-| `web::router` | `web` | The web build at `/`; `/api/docs/{id}/ws` closes with 4501 for now (D3080) |
+| `web::router` | `web` | The web build at `/`, its `index.html` for any path that names no file (the client's own, `/admin`); `/api/docs/{id}/ws` closes with 4501 for now (D3080) |
 | `Error` | `error` | The program's errors; the lock's says what to do |
 
 `window`, `documents`, `host` and `connection` are absent: they come with #1042, #1043 and #1059, which build on
@@ -24,7 +24,7 @@ note's agreed points as D3080–D3085, and D3086 for a document's folder.
 - **Start.** `main.rs` parses the command line and calls `program::run`, which sends the logs to the standard error
   (level info, coloured only on a terminal), starts the `Program` (locks the data folder, reads or writes the
   settings, draws the run id), binds 127.0.0.1 at the port, logs `listening` with the address, and serves until
-  Ctrl-C. An error ends the program with its message on the standard error and a failing exit code.
+  Ctrl-C, whose handler is in place before `listening` is logged. An error ends the program with its message on the standard error and a failing exit code.
 - **The lock.** `<data>/lock`, opened and locked with `File::try_lock`, held in `DataFolder` for the program's life.
   The system releases it when the program ends, a crash included; the file is never deleted, as another program may be
   waiting on it.
@@ -41,7 +41,8 @@ note's agreed points as D3080–D3085, and D3086 for a document's folder.
 - **Files.** Every file the program writes names `format = 1` first; a newer format is refused (`Error::NewerFormat`)
   and the file left as it is, one the program did not write is refused (`Error::Corrupt`), never replaced. Ids are 16
   hexadecimal digits in strings, as TOML's integers are signed. Writes are atomic: `<name>.tmp`, flushed, renamed,
-  the folder flushed; every folder made on the way is flushed into the one that holds it.
+  the folder flushed; every folder made on the way is flushed into the one that holds it. A temporary file a crash
+  left is never read, and the next write of its file overwrites it.
 - **The author's name** stays out of the logs: `Settings`' `Debug` leaves it out and `CommandLine` has no `Debug`.
   Nothing logs a path, a document's id or the run id.
 
@@ -78,6 +79,8 @@ go when `axum` moves to `tungstenite` 0.30, which is on `rand` 0.10.
   #1059's; `--device` addresses are kept as given, as text.
 - **The close code 4501**, "not in this build", is this task's placeholder for the documents' route, until #1042. It is
   not in `claudia-protocol`.
+- **Document ids** are checked for their alphabet only; Windows' reserved names (`CON`, `NUL`, …) are #1046's to
+  rule out when it chooses the form.
 - **Without `--web`** nothing is served at `/`, so the programs of #1042's and #1059's tests need no web build.
 
 ## Tests
@@ -92,7 +95,8 @@ go when `axum` moves to `tungstenite` 0.30, which is on `rand` 0.10.
   ends; a new data folder; a document's folder; ids that could name another folder.
 - `tests/program.rs`: each run draws its own run id and no file keeps it; the command line's name wins; the devices
   are kept.
-- `tests/web.rs`, over real sockets on 127.0.0.1: the web build at `/`, a 404 without one, the documents' route
+- `tests/web.rs`, over real sockets on 127.0.0.1: the web build at `/`, its page for a path of the client's, a 404
+  without a build, the documents' route
   closing with 4501.
 - `tests/claudia.rs` runs the binary: it says where it listens, and a second one on its data folder fails with the
   lock's message; without `--data` it says what is missing.

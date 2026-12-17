@@ -7,17 +7,21 @@ use axum::Router;
 use axum::extract::ws::{CloseFrame, Message, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::get;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
 /// The close code of a document's `WebSocket` while this build has no windows: 4501, "not in this build", after HTTP's
 /// 501. For now only; Taiga #1042 fills the route (D3080).
 const NOT_IN_THIS_BUILD: u16 = 4501;
 
-/// The routes: the documents' `WebSocket`s, and the web build in `web`, if given, for every other path.
+/// The routes: the documents' `WebSocket`s, and the web build in `web`, if given, for every other path; a path that
+/// names no file is the web client's own (`/admin`), answered with its page, `index.html`.
 pub(crate) fn router(web: Option<&Path>) -> Router {
     let router = Router::new().route("/api/docs/{id}/ws", get(document_socket));
     match web {
-        Some(folder) => router.fallback_service(ServeDir::new(folder)),
+        Some(folder) => {
+            let page = ServeFile::new(folder.join("index.html"));
+            router.fallback_service(ServeDir::new(folder).fallback(page))
+        }
         None => router,
     }
 }

@@ -64,7 +64,7 @@ async fn the_web_build_is_served_at_the_root() {
         ("HTTP/1.1 200 OK".into(), "<p>claudia</p>".into())
     );
     assert_eq!(get(&address, "/_nuxt/app.js").await.1, "let a = 1;");
-    assert_eq!(get(&address, "/missing.js").await.0, "HTTP/1.1 404 Not Found");
+    assert_eq!(get(&address, "/missing.js").await.1, "<p>claudia</p>");
 }
 
 #[tokio::test]
@@ -86,4 +86,14 @@ async fn a_documents_websocket_is_closed_as_not_in_this_build() {
     };
     assert_eq!(close.code, CloseCode::from(4501));
     assert_eq!(close.reason, "not in this build");
+}
+
+#[tokio::test]
+async fn a_path_of_the_web_client_is_answered_with_its_page() {
+    let scratch = Scratch::new("web-client-path");
+    let web = scratch.path().join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), "<p>claudia</p>").unwrap();
+    let (address, _stop) = serve(&scratch, Some(&web)).await;
+    assert_eq!(get(&address, "/admin").await.1, "<p>claudia</p>");
 }
