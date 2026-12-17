@@ -111,7 +111,7 @@ spike showed that sessions make steps fewer and larger (D3028).
 
 **Holding only the stretch.** Ben could then type right at the start of Ana's stretch, after the character before it,
 which is the same place Ana types at. The cost of holding that character: Ben's delete of it is held too, and two
-sessions side by side overlap on it. A finer hold, of the anchor alone, that only inserts after it would touch, is left
+sessions side by side overlap on it. A finer claim, of the anchor alone, that only inserts after it would touch, is left
 for when the app claims words (M3; D3068).
 
 **Checking the result for held parts.** A result refused because its claim lost or expired would lose typing. Making

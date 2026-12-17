@@ -8,7 +8,7 @@ Ctrl-Z.
 - **Whose step?** Ana's Ctrl-Z must reverse *her* last step, never Ben's: undo is personal.
 - **Not Ben's work.** Ana's last step is the colour. Setting it back would overwrite Ben's 6, which he set after seeing
   hers. That is not undoing; it is erasing a colleague.
-- **Then what?** Should Ctrl-Z do nothing, and keep doing nothing until Ben's change goes away? Or go past the colour
+- **Then what?** Should Ctrl-Z do nothing, and keep doing nothing until Ben's set goes away? Or go past the colour
   and undo the typing beneath it?
 
 And a delete raises its own question: when Ana undoes deleting "ell", should "ell" come back as the same characters,
@@ -106,7 +106,7 @@ that was passed over is checked against it (D3071). Worked through
 
 **A unit someone else holds waits.** If a unit touches a part someone else's lock holds (chapter 8), the undo is not
 passed over: it returns `UndoError::Held` and nothing beneath it is undone (D3065, D3071). A lock ends soon; passing
-over it would reorder the user's undo for a moment's hold.
+over it would reorder the user's undo for a lock that lasts a moment.
 
 ### Undo and branches
 
@@ -146,7 +146,7 @@ vanish (`tests/footprint.rs` ports the predecessor's table and marks which answe
 cannot be overwritten here. The check covers the undo's own branch only (D3031, amended; D3059).
 
 **Blocking on a refused unit.** The first version stopped at a refused unit: Ctrl-Z did nothing until the colleague's
-change went away. A refusal mostly lasts, though: the steps a unit had not seen only grow (even Ben undoing his own set
+step went away. A refusal mostly lasts, though: the steps a unit had not seen only grow (even Ben undoing his own set
 adds one more step it had not seen), so the user would be stuck. The owner chose to pass over instead (D3059 amended,
 D3071).
 

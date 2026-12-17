@@ -105,7 +105,7 @@ replica that owns its store has one path (D3050).
 **An in-memory `make` beside a stored one.** An unstored path in the public interface invites the problem above. The
 memory store is a store like any other (D3050).
 
-**One log file, appended to.** A torn tail needs a checksum and a repair. One file rewritten per append grows in cost
+**One file, appended to.** A torn tail needs a checksum and a repair. One file rewritten per append grows in cost
 with the history. A file per step, renamed into place, costs the same for every append (D3053).
 
 **JSON or `bincode` for the bytes.** JSON is larger and not one encoding per value, which matters for bytes that are

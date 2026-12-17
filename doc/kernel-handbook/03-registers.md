@@ -5,7 +5,7 @@
 Not everything in a document is text. A paragraph has a style, a box has a colour, a slide has a place in its deck,
 an object sits inside a group. Each of these is one value, and two people can set it at once.
 
-Ana makes a box red. At the same moment Ben, who has not seen her change, makes it blue. Both laptops must show the
+Ana makes a box red. At the same moment Ben, who has not seen her step, makes it blue. Both laptops must show the
 same colour once they meet. Whoever lost should be told, so they can look. And if Ana sets the colour while Ben sets
 the box's *size*, nobody lost anything: both values should simply stand.
 
@@ -113,7 +113,7 @@ always ends. The test is `a_loop_of_parents_made_at_once_is_broken_the_same_way_
 
 ## Why this way
 
-**A branch for every two sets at once.** The P2P design (decision 12) first had concurrent changes go to a branch.
+**A branch for every two sets at once.** The P2P design (decision 12) first had concurrent sets go to a branch.
 For one property that is too much: the losing value is not lost work. It stays in the history, the loser is known, and
 undo can bring it back. So the later set wins, its loser is told, and no branch is made. Branches stay for removals
 (chapter 6), moves and merges of table boxes (D3037).
@@ -131,7 +131,7 @@ blue, so losers kept as state give one answer (D3048).
 **Asking the history who saw what.** Whether one set's author saw another could be answered by walking the history,
 for every set. `replaces` carries what the author saw in the step itself, which costs a few ids and no walk (D3048).
 
-**A list or a tree the kernel keeps.** A list of slots (Kleppmann's move operation) never interleaves, but a slot
+**A list or a tree the kernel keeps.** A list of slots (Kleppmann's move for lists) never interleaves, but a slot
 belongs to one list. If Ana moves a box to another slide while Ben moves it up in the stack of the first slide, it
 could end up at a slot of a list it is no longer in. A position key in a register is valid in any list, and a move to another holder is
 two sets in one step: the holder and the place (D3047, D3049).

@@ -108,7 +108,7 @@ Where the step arrives before the claim, the replica shows it, and hides it agai
 **Pending sets count after the release.** In `a_pending_set_counts_as_made_after_the_release_and_wins_over_the_claimants`
 Ana claims a thing; Ben, not knowing, sets its colour to 2 (stamped 3); Ana then sets it to 1 (stamped 4). Without the
 lock, Ana's later stamp would win. With it, Ben's set is pending, and once Ana releases, it stands at the release's
-timestamp plus one, after hers: the colour is 2. Ana chose to lock and let go; Ben's change, made in good faith, comes
+timestamp plus one, after hers: the colour is 2. Ana chose to lock and let go; Ben's set, made in good faith, comes
 after.
 
 **Not pending:** the claimant's own steps, steps the claim had seen, steps made after the release, steps the rights

@@ -150,5 +150,5 @@ break is visible, the first break of the sequence may be an undone Enter's rathe
 - D3055: the creating step of a compose holds the first break; the app puts it there.
 - D3073: characters before the first visible break belong to its paragraph: a rule of reading.
 - Tests: `tests/paragraphs.rs` (each case above, and a property test that every character has one paragraph on both
-  replicas after any edits), `tests/text.rs` (Enter, joining).
+  replicas after any typing and deleting), `tests/text.rs` (Enter, joining).
 - Still open: reading a character's paragraph in one step per tree level instead of a walk (Taiga #1075, M3).
