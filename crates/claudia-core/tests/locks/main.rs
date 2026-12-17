@@ -17,6 +17,8 @@ use claudia_core::replication::{
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
 const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const CARL: OpeningId = OpeningId::from_random(0xca11);
+/// Ana's replica opened again, after a crash: a new opening, with an id of its own (D3074).
+const REOPENED: OpeningId = OpeningId::from_random(0xa12a);
 /// Ana, the author on her device.
 const HER: AuthorId = AuthorId(1);
 /// Ben, the author on his.

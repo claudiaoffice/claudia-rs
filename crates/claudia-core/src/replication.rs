@@ -47,7 +47,7 @@ pub use position_key::PositionKey;
 pub use primitive::{DotRange, Primitive, Primitives};
 pub use register::Register;
 pub use registers::Registers;
-pub use replica::{MakeError, OpenError, ReceiveError, RecoverError, Replica, UndoError};
+pub use replica::{MakeError, OpenError, ReceiveError, RecoverError, Recovered, Replica, UndoError};
 pub use sequence::{PARAGRAPH_BREAK, Sequence};
 pub use session::Session;
 pub use step::{AuthorId, Payload, Stamp, Step};

@@ -41,8 +41,8 @@ impl Locks {
         (entry.is_claim() && self.unreleased(entry)).then(|| self.branch(claim).cloned().unwrap_or(Branch::Main))
     }
 
-    /// The claims made on `device` that have no release here, by any author, lost or not, each with its author: those
-    /// a device recovering from a crash releases.
+    /// The claims made in `opening` that have no release here, by any author, lost or not, each with its author: those
+    /// a later opening recovering from a crash releases (D3074).
     pub(crate) fn unreleased_of(&self, opening: OpeningId) -> Vec<(AuthorId, Dot)> {
         self.entries()
             .filter(|entry| entry.is_claim() && entry.id.opening == opening && self.unreleased(entry))

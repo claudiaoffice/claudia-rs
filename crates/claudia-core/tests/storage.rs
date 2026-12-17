@@ -14,6 +14,9 @@ use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, St
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
 const BEN: OpeningId = OpeningId::from_random(0xbe11);
+/// Ana's replica opened again after a crash, and again after a second one: each opening has an id of its own (D3074).
+const SECOND: OpeningId = OpeningId::from_random(0xa12a);
+const THIRD: OpeningId = OpeningId::from_random(0xa13a);
 const AUTHOR: AuthorId = AuthorId(7);
 
 /// A store failure, injected.
@@ -184,6 +187,37 @@ fn flaky(opening: OpeningId) -> Replica<Flaky> {
     replica
 }
 
+/// The replica in `store` opened again as `opening`, after a crash, over a store that fails when told to.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of the tests, where a store that does not open is the failure wanted"
+)]
+fn reopened(opening: OpeningId, store: &Flaky) -> Replica<Flaky> {
+    let store = Flaky {
+        inner: store.inner.clone(),
+        succeeding: Cell::new(None),
+    };
+    Replica::open(opening, store, &AllowAll).unwrap()
+}
+
+#[test]
+fn a_new_opening_counts_from_one_after_the_stored_steps() {
+    let mut ana = document::replica(ANA);
+    ana.make(AUTHOR, 0, typing(None, "a"), &AllowAll).unwrap();
+    let mut opened = Replica::open(SECOND, ana.store().clone(), &AllowAll).unwrap();
+    let next = opened
+        .make(AUTHOR, 0, typing(Some(dot(ANA, 1)), "b"), &AllowAll)
+        .unwrap()
+        .id;
+    assert_eq!(next, dot(SECOND, 1));
+    assert_eq!(words(&opened), "ab");
+    assert_eq!(
+        opened.stacks(&Branch::Main, AUTHOR, SECOND).undo,
+        [next],
+        "undo reaches back to the start of the opening only"
+    );
+}
+
 #[test]
 fn a_replica_opened_from_its_store_is_the_one_that_was_stored() {
     let mut ben = Replica::open(BEN, MemoryStore::default(), &AllowAll).unwrap();
@@ -198,7 +232,11 @@ fn a_replica_opened_from_its_store_is_the_one_that_was_stored() {
     assert_eq!(opened.history().steps(), ben.history().steps());
     assert_eq!(opened.history().heads(), ben.history().heads());
     let next = opened.make(AUTHOR, 0, Primitives::default(), &AllowAll).unwrap();
-    assert_eq!(next.id, dot(BEN, 2), "the device goes on after its own stored steps");
+    assert_eq!(
+        next.id,
+        dot(BEN, 2),
+        "an id used before, which the host never opens with again (D3074), goes on after its stored steps"
+    );
 }
 
 /// Refuses every step of Ben's.
@@ -345,12 +383,12 @@ fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
     assert_eq!(words(&ana), "hell!o");
     assert_eq!(ana.claims(&Branch::Main).len(), 1);
     ana.store().work();
-    let mut opened = Replica::open(ANA, ana.store().inner.clone(), &AllowAll).unwrap();
-    let recovered = opened.recover_session(3, &AllowAll).unwrap();
+    let mut opened = Replica::open(SECOND, ana.store().inner.clone(), &AllowAll).unwrap();
+    let recovered = opened.recover(&[ANA], 3, &AllowAll).unwrap();
     assert_eq!(
-        recovered.map(|step| step.id),
+        recovered.step.map(|step| step.id),
         Some(dot(ANA, 6)),
-        "the result made before"
+        "the result made in the opening before"
     );
     assert_eq!(words(&opened), "hell!o", "made once");
     assert_eq!(opened.claims(&Branch::Main).len(), 0);
@@ -363,7 +401,7 @@ fn a_saved_session_that_cannot_be_unsealed_is_named_and_kept() {
     let mut store = MemoryStore::default();
     let Ok(()) = store.save_session(&[9, 9]);
     let mut ana = Replica::open(ANA, store, &AllowAll).unwrap();
-    let error = ana.recover_session(0, &AllowAll).unwrap_err();
+    let error = ana.recover(&[], 0, &AllowAll).unwrap_err();
     assert_eq!(error, RecoverError::Unseal(UnsealError::NewerFormat { found: 9 }));
     assert_eq!(
         error.to_string(),
@@ -418,7 +456,9 @@ fn a_session_that_cannot_be_saved_leaves_no_claim() {
     let failure = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).map(|_| ());
     assert_eq!(failure, Err(MakeError::Store(Failed)));
     ana.store().work();
-    assert_eq!(ana.recover_session(1, &AllowAll), Ok(None));
+    let recovered = ana.recover(&[ANA], 1, &AllowAll).unwrap();
+    assert_eq!(recovered.step, None);
+    assert_eq!(recovered.releases.len(), 1, "the claim made before the saving failed");
     assert_eq!(
         ana.claims(&Branch::Main).len(),
         0,
@@ -453,11 +493,49 @@ fn a_session_ended_again_does_not_take_the_same_typing_of_another_author_as_its_
     ana.store().work();
     // Long after the claim, which no longer blocks him.
     ana.make(AuthorId(8), 200, session.result(), &AllowAll).unwrap();
-    let mut opened = Replica::open(ANA, ana.store().inner.clone(), &AllowAll).unwrap();
-    let recovered = opened.recover_session(201, &AllowAll).unwrap().unwrap();
+    let mut opened = Replica::open(SECOND, ana.store().inner.clone(), &AllowAll).unwrap();
+    let recovered = opened.recover(&[ANA], 201, &AllowAll).unwrap().step.unwrap();
     assert_eq!(recovered.author, AUTHOR, "the saved session names the id his step took");
     assert_eq!(words(&opened), "hell!!o");
     let result = ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
     assert_eq!(result.author, AUTHOR);
     assert_eq!(words(&ana), "hell!!o");
+}
+
+#[test]
+fn a_crash_before_the_last_one_was_recovered_is_recovered_with_it() {
+    let mut first = flaky(ANA);
+    first.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let handed_over = vec![claudia_core::replication::DotRange::of(dot(ANA, 5))];
+    let other = first.claim(AUTHOR, 0, &Branch::Main, handed_over).unwrap().id;
+    let mut session = first.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..3, 2).unwrap();
+    session.type_text("!", 1);
+    first.save_session(&session).unwrap();
+    // The first crash. The second opening makes the result, then crashes before it releases anything.
+    let mut second = reopened(SECOND, first.store());
+    second.store().fail_after(2);
+    assert_eq!(second.recover(&[ANA], 2, &AllowAll), Err(RecoverError::Store(Failed)));
+    assert_eq!(
+        words(&second),
+        "hello",
+        "the result is another opening's step, hidden behind the claim not released"
+    );
+    assert_eq!(second.claims(&Branch::Main).len(), 2, "nothing released");
+    let mut third = reopened(THIRD, second.store());
+    let recovered = third.recover(&[ANA, SECOND], 3, &AllowAll).unwrap();
+    assert_eq!(
+        recovered.step.map(|step| step.id),
+        Some(dot(SECOND, 1)),
+        "the result the second opening made, made once"
+    );
+    assert_eq!(words(&third), "hel!lo");
+    assert_eq!(third.claims(&Branch::Main).len(), 0);
+    let released: Vec<_> = recovered
+        .releases
+        .iter()
+        .map(|release| (release.id.opening, release.kind.clone()))
+        .collect();
+    let expected =
+        [session.claim().unwrap(), other].map(|claim| (THIRD, claudia_core::replication::LockKind::Release { claim }));
+    assert_eq!(released, expected, "the session's claim, then the one handed over");
 }
