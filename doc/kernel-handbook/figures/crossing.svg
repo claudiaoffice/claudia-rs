@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" width="720" height="300" role="img" aria-labelledby="title">
+  <title id="title">Ana's removal of row A1 crosses Ben's cell in it: main keeps both rows and the cell; the branch after the removal has one row</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: #1f2937; }
+    .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .small { font-size: 12px; fill: #4b5563; }
+    .head { font-weight: 600; }
+    .out { fill: #b91c1c; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="719" height="299" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+
+  <text x="20" y="30" class="head">The steps</text>
+  <g stroke="#6b7280" stroke-width="1.5" fill="none" marker-end="url(#arrow)">
+    <path d="M 160 86 L 140 120"/>
+    <path d="M 160 206 L 140 168"/>
+  </g>
+  <rect x="20" y="120" width="140" height="48" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="32" y="140" class="id">A1–A2</text>
+  <text x="32" y="158" class="small">two rows: A1, A2</text>
+  <rect x="160" y="50" width="150" height="48" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="172" y="70" class="id">A3</text>
+  <text x="172" y="88" class="small">remove row A1</text>
+  <rect x="160" y="196" width="150" height="48" rx="6" fill="#dbeafe" stroke="#1d4ed8"/>
+  <text x="172" y="216" class="id">B1</text>
+  <text x="172" y="234" class="small">cell of row A1 := 5</text>
+  <text x="20" y="276" class="small">A3 and B1 are concurrent, and A3 removes what B1 writes in.</text>
+
+  <line x1="340" y1="20" x2="340" y2="280" stroke="#e5e7eb"/>
+
+  <text x="370" y="30" class="head">main</text>
+  <text x="420" y="30" class="small">A3's removal held out; crossing: A3 crossed B1</text>
+  <g>
+    <rect x="370" y="44" width="140" height="28" fill="#f9fafb" stroke="#9ca3af"/>
+    <text x="380" y="63" class="mono">row A1</text>
+    <rect x="510" y="44" width="80" height="28" fill="#dbeafe" stroke="#9ca3af"/>
+    <text x="545" y="63" class="mono">5</text>
+    <rect x="370" y="72" width="140" height="28" fill="#f9fafb" stroke="#9ca3af"/>
+    <text x="380" y="91" class="mono">row A2</text>
+    <rect x="510" y="72" width="80" height="28" fill="#ffffff" stroke="#9ca3af"/>
+  </g>
+
+  <text x="370" y="160" class="head">branch after A3</text>
+  <text x="490" y="160" class="small">A3's past and A3, whole</text>
+  <g>
+    <rect x="370" y="174" width="140" height="28" fill="#f9fafb" stroke="#9ca3af"/>
+    <text x="380" y="193" class="mono">row A2</text>
+    <rect x="510" y="174" width="80" height="28" fill="#ffffff" stroke="#9ca3af"/>
+  </g>
+  <text x="370" y="232">Nobody's work is lost: Ben's 5 stays on main,</text>
+  <text x="370" y="250">and Ana's removal waits on its own branch.</text>
+  <text x="370" y="268">Both are to be told.</text>
+</svg>

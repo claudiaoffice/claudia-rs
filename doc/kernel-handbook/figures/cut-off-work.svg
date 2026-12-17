@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800" role="img" aria-labelledby="title">
+  <title id="title">Ana types x on a train, on a branch A3; Ben types y on main; after they meet both replicas hold all four steps, main reads aby, branch A3 reads abx, and went_on says yes</title>
+  <defs>
+    <marker id="arrowhead" orient="auto" markerWidth="5" markerHeight="5" refX="9" refY="5" viewBox="0 0 10 10" style="overflow:visible">
+      <path d="M 0,0 L 10,5 L 0,10 Z" style="fill:#1f3a93;stroke:none"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: sans-serif; font-size: 20px; fill: #1b2447; }
+    .b { font-weight: bold; }
+    .mid { text-anchor: middle; }
+    .name { font-size: 24px; font-weight: bold; }
+    .label { font-size: 18px; }
+    .doc { fill: #f5f7fd; stroke: #1f3a93; stroke-width: 2.5; }
+    .device { fill: #e3e8f7; stroke: #1f3a93; stroke-width: 2.5; }
+    .arrow { fill: none; stroke: #1f3a93; stroke-width: 2.5; marker-end: url(#arrowhead); }
+  </style>
+  <rect width="1200" height="800" style="fill:#ffffff"/>
+
+  <text class="mid" x="600" y="52" style="font-size:22px">Work done cut off:</text>
+  <text class="mid" x="600" y="82" style="font-size:22px">Ana on a train, Ben in the office</text>
+
+  <rect class="device" x="80" y="110" width="360" height="56" rx="14"/>
+  <rect class="device" x="760" y="110" width="360" height="56" rx="14"/>
+  <text class="mid" x="260" y="145">Ana's laptop, no connection</text>
+  <text class="mid" x="940" y="145">Ben's laptop, connected</text>
+
+  <rect class="doc" x="80" y="166" width="360" height="264" rx="6"/>
+  <rect class="doc" x="760" y="166" width="360" height="264" rx="6"/>
+
+  <text class="b" x="110" y="208">History:</text>
+  <text x="130" y="243">N1 creates the document</text>
+  <text x="130" y="275">A1 types “ab”, on main</text>
+  <text x="130" y="307">A3 types “x”, starts</text>
+  <text x="158" y="333">branch A3</text>
+  <text class="b" x="110" y="380">Reads:</text>
+  <text x="185" y="380">main “ab”,</text>
+  <text x="185" y="408">branch A3 “abx”</text>
+
+  <text class="b" x="790" y="208">History:</text>
+  <text x="810" y="243">N1 creates the document</text>
+  <text x="810" y="275">A1 types “ab”, on main</text>
+  <text x="810" y="307">B1 types “y”, on main</text>
+  <text class="b" x="790" y="380">Reads:</text>
+  <text x="865" y="380">main “aby”</text>
+
+  <path class="arrow" d="M 260,430 L 400,530"/>
+  <path class="arrow" d="M 940,430 L 800,530"/>
+  <text class="label mid" x="600" y="480">they meet and pass</text>
+  <text class="label mid" x="600" y="504">each other their steps</text>
+
+  <rect class="doc" x="240" y="530" width="720" height="236" rx="6"/>
+  <text class="b mid" x="600" y="572">After they meet, both replicas hold</text>
+  <text class="mid" x="600" y="604">N1, A1, A3 and B1</text>
+  <text class="mid" x="600" y="652">main reads “aby”; branch A3 reads “abx”</text>
+  <text class="mid" x="600" y="700">went_on(branch A3, main): yes, Ben went on,</text>
+  <text class="mid" x="600" y="730">so branch A3 is one to offer for merging</text>
+</svg>

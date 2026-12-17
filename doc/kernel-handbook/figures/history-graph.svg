@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" width="720" height="280" role="img" aria-labelledby="title">
+  <title id="title">A history: each step points to its parents; Ana's A7 comes after her A4 and Ben's B1</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: #1f2937; }
+    .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+    .small { font-size: 12px; fill: #4b5563; }
+    .axis { font-size: 12px; fill: #6b7280; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="719" height="279" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+
+  <text x="20" y="30" class="axis">Lamport timestamp</text>
+  <text x="62" y="52" class="axis">1</text>
+  <text x="192" y="52" class="axis">2</text>
+  <text x="322" y="52" class="axis">3</text>
+  <text x="452" y="52" class="axis">4</text>
+  <text x="582" y="52" class="axis">5</text>
+
+  <!-- arrows from a step to its parents -->
+  <g stroke="#6b7280" stroke-width="1.5" fill="none" marker-end="url(#arrow)">
+    <path d="M 150 92 L 108 128"/>
+    <path d="M 280 82 L 240 82"/>
+    <path d="M 410 82 L 370 82"/>
+    <path d="M 280 196 L 236 112"/>
+    <path d="M 540 82 L 500 82"/>
+    <path d="M 560 112 L 372 196"/>
+  </g>
+
+  <!-- creating step -->
+  <rect x="20" y="126" width="90" height="56" rx="6" fill="#f3f4f6" stroke="#9ca3af"/>
+  <text x="32" y="148" class="id">N1</text>
+  <text x="32" y="168" class="small">creating step</text>
+
+  <!-- Ana -->
+  <rect x="150" y="60" width="90" height="56" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="162" y="82" class="id">A1–A2</text>
+  <text x="162" y="102" class="small">"hi"</text>
+  <rect x="280" y="60" width="90" height="56" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="292" y="82" class="id">A3</text>
+  <text x="292" y="102" class="small">" " after A2</text>
+  <rect x="410" y="60" width="90" height="56" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="422" y="82" class="id">A4–A6</text>
+  <text x="422" y="102" class="small">"you" after A3</text>
+  <rect x="540" y="60" width="90" height="56" rx="6" fill="#fef3c7" stroke="#b45309"/>
+  <text x="552" y="82" class="id">A7</text>
+  <text x="552" y="102" class="small">"." after A6</text>
+
+  <!-- Ben -->
+  <rect x="280" y="180" width="90" height="56" rx="6" fill="#dbeafe" stroke="#1d4ed8"/>
+  <text x="292" y="202" class="id">B1</text>
+  <text x="292" y="222" class="small">"!" after A2</text>
+
+  <text x="420" y="196">A3 and B1 are concurrent:</text>
+  <text x="420" y="214">neither had seen the other.</text>
+  <text x="420" y="242">A7's parents are A6 and B1,</text>
+  <text x="420" y="260">the heads Ana had seen.</text>
+</svg>
