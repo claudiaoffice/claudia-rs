@@ -3,7 +3,7 @@
 //! waits (`tests/locks/refusal.rs`).
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Key, PassedOver, Primitive, Primitives, Replica, Step, UndoError, Value,
+    AllowAll, AuthorId, Branch, DotRange, Key, PassedOver, Primitive, Primitives, Replica, Step, UndoError, Value,
 };
 
 use super::{ANA, BEN, HER, HIM, make, pass_on, stacks, text, type_at_end};
@@ -168,4 +168,27 @@ fn a_refused_redo_is_passed_over_too() {
     );
     assert_eq!(value(&ana, &name()), Some(&Value::Integer(1)));
     assert_eq!(value(&ana, &colour()), Some(&Value::Integer(6)));
+}
+
+#[test]
+fn a_held_unit_beneath_one_passed_over_waits_and_nothing_beneath_it_is_undone() {
+    let mut ana = crate::document::replica(ANA);
+    let typed = type_at_end(&mut ana, HER, "hello");
+    let set = setting(&ana, colour(), 5);
+    make(&mut ana, HER, vec![set]);
+    let mut ben = crate::document::replica(BEN);
+    pass_on(&ana, &mut ben);
+    let set = setting(&ben, colour(), 6);
+    make(&mut ben, HIM, vec![set]);
+    let his = ben
+        .claim(HIM, 0, &Branch::Main, vec![DotRange::of(typed.id)])
+        .expect("nothing else holds it")
+        .clone();
+    pass_on(&ben, &mut ana);
+    let Ok(_) = ana.receive_lock(his.clone());
+    let before = ana.history().steps().len();
+
+    assert_eq!(undo(&mut ana, HER), Err(UndoError::Held { claim: his.id }));
+    assert_eq!(ana.history().steps().len(), before);
+    assert_eq!(text(&ana), "hello");
 }

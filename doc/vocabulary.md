@@ -125,6 +125,7 @@ To undo a delete: the deleted characters come back with their old dots.
 **Refused** (of a unit)
 A unit whose undo, or redo, would meet a step it had not seen: a colleague's work it would overwrite, or a unit above
 it that is passed over and so still done (D3059, D3071).
+_not_: a refused step (D3042), which the rights hook refused on receipt and which is no unit at all.
 
 **Passed over**
 A refused unit that Ctrl-Z goes past to undo the topmost unit allowed now. It stays on its stack, and the undo names it

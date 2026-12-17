@@ -53,7 +53,8 @@ pub enum UndoError<E> {
         /// The units passed over, top first; never empty.
         passed_over: Vec<PassedOver>,
     },
-    /// Someone else holds a part it touches (core.md, "Undo"): it waits until the release.
+    /// Someone else holds a part it touches (core.md, "Undo"): it waits until the release. Units passed over above the
+    /// held one are not named: the undo waits for the claim first (D3071).
     Held {
         /// The claim that holds it.
         claim: Dot,
