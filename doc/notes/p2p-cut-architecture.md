@@ -178,9 +178,10 @@ What the connections put on the wire, and with which crate, is #1058's.
    `claudia` program. The glossary's *Server* avoids "host" for a server. Agreed: two words for `vocabulary.md`.
    *Host*: the code above the kernel that drives it, never a name for a server. *Document host*: the task of the host
    that owns one open replica. The code always says "document host" for the task, never "host" alone.
-2. **"Peer".** The glossary's *Device* avoids "peer", yet the plan, the tasks, CONTRIBUTING rule 5 and the coding
-   standards (§6, §7) say "peers". Agreed: the code says "device", never "peer"; the documents and Taiga titles are
-   renamed when the owner says so.
+2. **"Peer".** The plan, the tasks, `CONTRIBUTING.md` and the coding standards say "peer" for another device, as one
+   device sees it ("steps from peers"). *Decided by the owner, 2026-12-17:* the glossary defines it so (*Peer*:
+   another device, as one device sees it; never a person), and *Device* no longer avoids it. Nothing is renamed. The
+   code says "device" for the thing, and "peer" only for the relation (`steps_from_peers`), never as a type.
 3. **"Link".** The glossary avoids "link" twice (for *Pin* and *Reference*). The plan's "peer link" becomes
    *connection* (to another device): the glossary's *Device* says devices "connect". Agreed: `vocabulary.md` gets
    *Connection*: a connection between two devices over which they pass each other the steps of their documents. The
@@ -205,5 +206,6 @@ The owner answered yes to all four on 2026-12-17, with question 3 decided as an 
 3. A random id per program run for the connections' hello. *Agreed.* (Decided by the owner, 2026-12-17: an
    opening id drawn anew at every opening of a replica, with the list of openings not closed cleanly and recovery
    before editing, and author ids per document; #1041's text changes accordingly.)
-4. The words: *host* and *document host*, *device* instead of "peer", *connection* instead of "link", *first
-   replica* instead of "joining", and the program called a device. *Agreed.*
+4. The words: *host* and *document host*, *peer* for another device as one device sees it (the owner's own
+   definition, 2026-12-17), *connection* instead of "link", *first replica* instead of "joining", and the program
+   called a device. *Agreed.*
