@@ -90,6 +90,10 @@ Worked through on the problem (`a_refused_unit_is_passed_over_and_the_one_beneat
 **Figure 1.** Ana's Ctrl-Z passes over her colour (its undo would overwrite Ben's 6) and undoes her typing beneath it.
 The colour stays done and stays on her stack.
 
+This holds even when Ana's set won. If Ben set the colour at the same time as Ana and lost, his value stands as a loser
+(chapter 3), and Ana's undo would replace what stands, his loser with it. So her undo meets his set, and the unit is
+passed over (`an_undo_meets_a_set_made_at_once_that_lost` in `tests/undo/work.rs`).
+
 When every unit is passed over, nothing is made and `UndoError::Refused` names them all, top first.
 `UndoError::Nothing` means only that the stack is empty.
 
