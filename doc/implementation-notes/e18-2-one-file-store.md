@@ -91,6 +91,14 @@ dependency.
   document under Ben's author id and a new opening id, without Ana's saved session; `tests/document_folder.rs`: the
   file and the session beside it.
 
+## Mutants
+
+`cargo mutants` on the changed lines: 248 mutants, none missed; one times out (`==` in the scan's end of file, which
+loops for ever). Excluded with their reasons in `.cargo/mutants.toml`: `sync_parent` (as `sync_folder`, it shows only
+when power is cut); Windows' loops that read and write at an offset, not built on Linux, where the tests run (not
+checked on Windows either: no Windows target here); `|` for `^` in base64, whose bits never overlap; `>=` for `>`
+before the cut and in compaction's thresholds, which change nothing or one byte.
+
 ## Second opinion
 
 Fable, before the code, on the questions of the task: a minimal first line, typed lines, hex opening ids, a CRC per

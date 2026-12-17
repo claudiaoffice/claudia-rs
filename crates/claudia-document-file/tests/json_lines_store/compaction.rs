@@ -52,17 +52,59 @@ fn dead_lines_past_a_mebibyte_and_a_quarter_of_the_file_are_compacted_at_opening
     assert_eq!(folder.open().step(dot(ANA, 2)).unwrap(), Some(sealed(ANA, 2)));
 }
 
-#[test]
-fn a_file_with_few_dead_lines_is_not_compacted() {
-    let folder = Folder::new("not-compacted");
-    let mut store = folder.open();
-    store.append_lock(big_lock(1)).unwrap();
-    store.append_lock(lock(BEN, 1)).unwrap();
-    store.prune_locks(&[dot(BEN, 1)], b"floor").unwrap();
-    drop(store);
+/// The file's bytes before and after opening it.
+fn opened(folder: &Folder) -> (Vec<u8>, Vec<u8>) {
     let before = std::fs::read(folder.file()).unwrap();
     drop(folder.open());
-    assert_eq!(std::fs::read(folder.file()).unwrap(), before);
+    (before, std::fs::read(folder.file()).unwrap())
+}
+
+/// Less than 1 MiB dead is not worth a rewrite, though it is most of the file.
+#[test]
+fn a_file_with_less_than_a_mebibyte_dead_is_not_compacted() {
+    let folder = Folder::new("not-compacted-small");
+    let mut store = folder.open();
+    store.append_lock(big_lock(1)).unwrap();
+    store.prune_locks(&[dot(ANA, 1)], b"floor").unwrap();
+    drop(store);
+    let (before, after) = opened(&folder);
+    assert_eq!(after, before);
+}
+
+/// More than 1 MiB dead is not worth a rewrite either while it is less than a quarter of the file.
+#[test]
+fn a_file_with_less_than_a_quarter_dead_is_not_compacted() {
+    let folder = Folder::new("not-compacted-big");
+    let mut store = folder.open();
+    store.put_blob(BlobAddress([2; 32]), &vec![9; 5_000_000]).unwrap();
+    for counter in 1..=3 {
+        store.append_lock(big_lock(counter)).unwrap();
+    }
+    store
+        .prune_locks(&[dot(ANA, 1), dot(ANA, 2), dot(ANA, 3)], b"floor")
+        .unwrap();
+    drop(store);
+    let (before, after) = opened(&folder);
+    assert_eq!(after, before);
+}
+
+/// A prune a later prune replaced is dead too, with the floor it held.
+#[test]
+fn prunes_replaced_by_later_ones_are_compacted() {
+    let folder = Folder::new("replaced-prunes");
+    let mut store = folder.open();
+    for _ in 0..3 {
+        store.prune_locks(&[], &vec![5; 400_000]).unwrap();
+    }
+    drop(store);
+    let (before, after) = opened(&folder);
+    assert!(
+        after.len() * 2 < before.len(),
+        "{} of {} bytes left",
+        after.len(),
+        before.len()
+    );
+    assert_eq!(folder.open().lock_floor().unwrap(), Some(vec![5; 400_000]));
 }
 
 /// A crash before the compacted file was renamed into place leaves the old file whole, and the temporary file, which

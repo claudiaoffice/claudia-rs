@@ -66,9 +66,16 @@ fn a_torn_last_line_is_passed_over_and_cut_off_at_the_next_write() {
         assert_eq!(steps(&store), 2, "{test}");
         assert_eq!(std::fs::read(folder.file()).unwrap(), torn, "opening changes nothing");
         store.append(sealed(ANA, 3)).unwrap();
-        assert_eq!(steps(&folder.open()), 3, "{test}");
-        assert!(std::fs::read(folder.file()).unwrap().starts_with(&whole));
+        assert_eq!(std::fs::read(folder.file()).unwrap(), three_steps(test), "{test}");
     }
+}
+
+/// The bytes of a file with three steps, written without a crash, in a folder named after `test`.
+fn three_steps(test: &str) -> Vec<u8> {
+    let folder = Folder::new(&format!("{test}-three-steps"));
+    two_steps(&folder);
+    folder.open().append(sealed(ANA, 3)).unwrap();
+    std::fs::read(folder.file()).unwrap()
 }
 
 /// The last line whole but changed looks as a torn one does: it is passed over. D3074 makes that harmless.
@@ -163,9 +170,33 @@ fn what_a_failed_write_left_is_cut_off_before_the_next_write() {
     two_steps(&folder);
     let mut store = folder.open();
     let mut file = std::fs::OpenOptions::new().append(true).open(folder.file()).unwrap();
-    std::io::Write::write_all(&mut file, b"{\"t\":\"step\",\"id\"").unwrap();
+    std::io::Write::write_all(
+        &mut file,
+        b"{\"t\":\"step\",\"id\":{\"o\":\"000000000000a11a\",\"n\":3},\"b\":",
+    )
+    .unwrap();
     store.append(sealed(ANA, 3)).unwrap();
-    assert_eq!(steps(&folder.open()), 3);
+    assert_eq!(std::fs::read(folder.file()).unwrap(), three_steps("failed-write"));
+}
+
+#[test]
+fn a_blob_kept_twice_is_refused() {
+    let folder = Folder::new("blob-twice");
+    folder.open().put_blob(BlobAddress([3; 32]), b"picture").unwrap();
+    let mut twice = std::fs::read(folder.file()).unwrap();
+    let second_line = twice.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+    twice.extend_from_within(second_line..);
+    std::fs::write(folder.file(), &twice).unwrap();
+    assert!(matches!(open_error(&folder), Error::Corrupt { reason, .. } if reason.contains("blob")));
+}
+
+/// A folder in the way of the temporary file is no temporary file: opening says so, and deletes nothing.
+#[test]
+fn a_folder_where_the_temporary_file_goes_is_an_error() {
+    let folder = Folder::new("temporary-folder");
+    two_steps(&folder);
+    std::fs::create_dir(folder.0.join("document.jsonl.tmp")).unwrap();
+    assert!(matches!(open_error(&folder), Error::Io { .. }));
 }
 
 #[test]

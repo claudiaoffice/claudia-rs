@@ -110,9 +110,15 @@ mod platform {
         Ok(())
     }
 
-    /// Reads at `offset` until `bytes` is full: Windows reads at an offset by moving the file's position, which
-    /// appends do not use.
-    pub(crate) fn read_exact_at(file: &std::fs::File, mut bytes: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+    pub(crate) use {windows_read_exact_at as read_exact_at, windows_write_all_at as write_all_at};
+
+    /// Reads at `offset` until `bytes` is full: Windows reads at an offset by moving the file's position, which the
+    /// writes, each at an offset of its own, do not use.
+    pub(crate) fn windows_read_exact_at(
+        file: &std::fs::File,
+        mut bytes: &mut [u8],
+        mut offset: u64,
+    ) -> std::io::Result<()> {
         use std::os::windows::fs::FileExt;
         while !bytes.is_empty() {
             match file.seek_read(bytes, offset)? {
@@ -127,7 +133,7 @@ mod platform {
     }
 
     /// Writes at `offset` until all of `bytes` is written.
-    pub(crate) fn write_all_at(file: &std::fs::File, mut bytes: &[u8], mut offset: u64) -> std::io::Result<()> {
+    pub(crate) fn windows_write_all_at(file: &std::fs::File, mut bytes: &[u8], mut offset: u64) -> std::io::Result<()> {
         use std::os::windows::fs::FileExt;
         while !bytes.is_empty() {
             match file.seek_write(bytes, offset)? {

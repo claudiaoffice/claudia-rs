@@ -23,6 +23,19 @@ exclude_re = [
     # test can see it without a crash harness that cuts power (coding standards §13). Goes away with crash-injection
     # tests. See doc/implementation-notes/e18-1-storage.md.
     "replace platform::sync_folder -> std::io::Result<\\(\\)> with Ok\\(\\(\\)\\)",
+    # The same for `sync_parent`, which flushes the folder of a file written or deleted (D3087, D3088).
+    "replace sync_parent -> Result<\\(\\), Error> with Ok\\(\\(\\)\\)",
+    # Windows reads and writes at an offset with loops of its own, which are not built where the tests run (Linux).
+    # Goes away with a Windows job in CI. See doc/implementation-notes/e18-2-one-file-store.md.
+    "in platform::windows_(read_exact_at|write_all_at)",
+    "replace platform::windows_(read_exact_at|write_all_at)",
+    # Base64 joins bits that never overlap: `|` and `^` give the same value there.
+    "replace \\| with \\^ in (encode|decode)",
+    # Cutting the file to the length it has already changes nothing: `>=` in place of `>` before the cut.
+    "replace > with >= in JsonLinesStore::write",
+    # Compaction's thresholds are where it starts to pay, not boundaries anything depends on to the byte: `>=` in
+    # place of `>` moves them by one byte (D3087).
+    "replace > with >= in is_worth_it",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job
