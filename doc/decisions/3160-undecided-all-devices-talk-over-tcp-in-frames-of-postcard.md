@@ -31,7 +31,8 @@ step format 1, and the decoder is fuzzed (coding standards §7).
 Sealed steps and lock entries travel as the bytes their store keeps, never encoded again: the message holds their id,
 in the clear, and their bytes (`SealedStep`, `SealedLock`). The module `connection` checks their sizes and never
 unseals them; the document host unseals them, checks them and takes them in. The step format (D3052) and the peer
-protocol are versioned apart: the hello lists the step formats an end reads (D3161). The cut carries no blobs.
+protocol are versioned apart: the hello lists the step formats an end reads (D3161). Both ends set `TCP_NODELAY`,
+so that a small frame, such as presence or a ping, is not held back to go with others. The cut carries no blobs.
 
 **Notes.**
 

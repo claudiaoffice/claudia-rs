@@ -21,7 +21,8 @@ The limits are constants of the peer protocol's major version (D3160), the same 
 | Parents of one step or lock entry | 1,024 | the document host, when it unseals |
 | Steps and lock entries one connection brought that wait in the causal buffer | 1,000, or 16 MiB | the document host |
 | Openings with presence, per document | 256; presence of more is not kept | the document host |
-| A presence or preview body | 1 MiB; a larger one is not kept | `connection` |
+| Previews whose claim is not here yet, per connection | 64; more are not kept | the document host |
+| A presence or preview body | 64 KiB; a larger one is not kept | `connection` |
 
 **Where a step is made.** A step or lock entry larger than the limit, or with more parents, is never made: the program
 refuses it where it would be made, with the same numbers. Otherwise its maker would have it, no peer would take it,
@@ -51,9 +52,13 @@ opening for good; a broken limit can never be accepted, so offering it again is 
 only, as in M9 a device passing on ciphertext can check nothing else. Raising a limit later must reach receivers
 before makers; lowering one is a break, so a new major version.
 
-The numbers are first guesses, to be measured. A sealed step of 4 MiB holds a paste of about four million
-characters; a larger paste is refused in the cut with a message saying so, and splitting it is the domain's later
-choice. 1,024 parents means as many heads made at once on one branch. The frame is the largest step and room for the
-message around it; a hello and a have stay far below it, as version vectors grow 16 bytes per editing opening (D3074),
-about 160 KB after 10,000. Rates, such as how much a peer may send in a minute, wait for peers that are known (M9).
-Dishonest steps within the limits are Taiga #1030's.
+A single step of the largest size holds presence back while it travels (D3162), about 40 ms on a gigabit LAN and
+seconds on slow Wi-Fi: an exception accepted for the cut; splitting a step over frames would take new kinds, a later
+minor version. The body limit for presence and previews is 64 KiB (Fable), as they are sent first and often.
+
+The numbers are first guesses, to be measured. A sealed step of 4 MiB holds a paste of about four million characters; a
+larger paste is refused in the cut with a message saying so, and splitting it is the domain's later choice. 1,024
+parents means as many heads made at once on one branch. The frame is the largest step and room for the message around
+it; a hello and a have stay far below it, as version vectors grow 16 bytes per editing opening (D3074), about 160 KB
+after 10,000. Rates, such as how much a peer may send in a minute, wait for peers that are known (M9). Dishonest steps
+within the limits are Taiga #1030's.
