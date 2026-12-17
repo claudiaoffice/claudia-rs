@@ -87,7 +87,8 @@ idle 5 s, longest 120 s, pause 2 s. The longest time also says how old a claim m
 ### Undo inside a session
 
 While a session is live, Ctrl-Z works on the locked text, a word, a series of deletes, or what was typed before a
-**pause** at a time; a keystroke clears redo (`undo_in_a_session_takes_a_word_or_a_pause_at_a_time_and_a_keystroke_clears_redo`):
+**pause** at a time; a keystroke clears redo
+(`undo_in_a_session_takes_a_word_or_a_pause_at_a_time_and_a_keystroke_clears_redo`):
 
 ```
 type "ab", " cd" (at 1 s), "e" (at 9 s)    preview  loab cde w

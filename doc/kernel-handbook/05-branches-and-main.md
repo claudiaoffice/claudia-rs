@@ -72,8 +72,8 @@ come after it.
 
 ### Restoring a checkpoint
 
-A **checkpoint** is a set of heads (D3057). Restoring it is reading `Branch::From(heads)`, which makes no step. The first
-step made on it starts a branch named by that step's id.
+A **checkpoint** is a set of heads (D3057). Restoring it is reading `Branch::From(heads)`, which makes no step. The
+first step made on it starts a branch named by that step's id.
 
 Worked through, as in the figure:
 
@@ -116,8 +116,9 @@ a connection on `Branch::From(main's heads)`, which becomes `Id(first step)` onc
 laptop meets the others again, after receiving what they have, the host asks `went_on(offline, Main)`: does main hold
 steps the offline branch has not seen?
 
-Worked through, both ways (`a_replica_that_was_offline_merges_its_work_back_as_a_branch_or_joins_main_when_nobody_else_went_on`
-in `tests/branches.rs`):
+Worked through, both ways
+(`a_replica_that_was_offline_merges_its_work_back_as_a_branch_or_joins_main_when_nobody_else_went_on` in
+`tests/branches.rs`):
 
 1. Ana and Ben both have "ab". Ana goes offline and types "x" on her offline branch: it reads "abx".
 2. *Ben went on:* he typed "y" on main. Back online, Ana receives it. `went_on` says yes: main reads "aby", the branch

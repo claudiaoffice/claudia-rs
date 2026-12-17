@@ -85,8 +85,8 @@ version vector as an opaque `version` string, compared only for equality (D3010)
 ### A refused step still counts
 
 A step the rights check refused (chapter 1) is delivered like any other: it is in the history, the version vector and
-the history's heads, it is passed on, and it moves the Lamport clock. Only its primitives are not applied (D3042). It is no head of its branch, though: the next step made on the branch
-does not name it as a parent (chapter 5). Tests:
+the history's heads, it is passed on, and it moves the Lamport clock. Only its primitives are not applied (D3042). It is
+no head of its branch, though: the next step made on the branch does not name it as a parent (chapter 5). Tests:
 `a_refused_step_is_kept_and_passed_on_but_never_applied` and `a_refused_step_still_moves_the_lamport_clock` in
 `tests/history.rs`.
 

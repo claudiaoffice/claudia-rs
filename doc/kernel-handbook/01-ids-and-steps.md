@@ -115,8 +115,8 @@ whose dots are taken already all change nothing; they do not raise an error (D30
 There is one exception to "applied": the **rights check** on receipt (D3038). Every replica asks it, for every step,
 whether the author was allowed to make it. Until M9 it allows everything; M9 fills it in with signatures and roles. A
 step the check refuses is **delivered but not applied** (D3042): it is kept, passed on, counted in the version vector
-and the history's heads, and moves the Lamport clock (chapter 4), but it changes no text and no register. This holds on its
-author's replica too.
+and the history's heads, and moves the Lamport clock (chapter 4), but it changes no text and no register. This holds on
+its author's replica too.
 
 Worked through: Ana is a viewer, and the rights check refuses her deletes. She deletes "hello" anyway.
 

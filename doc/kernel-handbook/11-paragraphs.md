@@ -98,7 +98,8 @@ dots   A1 A2 A3 A4 A5 A6
 
 The rule fits how the app should place a new break when Enter is pressed at the start of a paragraph: **before** that
 paragraph's break, so the new, empty paragraph comes above and the text keeps its paragraph's id. For the first
-paragraph that means at the head of the text (`enter_at_the_start_with_the_new_break_before_the_first_keeps_the_texts_paragraph`):
+paragraph that means at the head of the text
+(`enter_at_the_start_with_the_new_break_before_the_first_keeps_the_texts_paragraph`):
 
 ```
 before   ¶  a  b          "ab" in paragraph A1

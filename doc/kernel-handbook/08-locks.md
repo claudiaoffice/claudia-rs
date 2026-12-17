@@ -45,7 +45,8 @@ Note the direction: for inserts and sets the greater stamp wins (chapters 2 and 
 insert lands first and a later set wins, but the earlier claim holds, as the P2P design says (decision 24).
 
 A claimant (one author on one device) never beats their own claims. When a lock is handed over to a new session before
-the old one's release, the new claim keeps holding (`a_lock_handed_over_to_a_new_session_before_the_old_release_keeps_holding`).
+the old one's release, the new claim keeps holding
+(`a_lock_handed_over_to_a_new_session_before_the_old_release_keeps_holding`).
 
 ### What a step touches
 
@@ -105,11 +106,11 @@ Where the step arrives before the claim, the replica shows it, and hides it when
 (`a_pending_step_waits_also_where_it_arrives_before_the_claim`). The protocol tells the window: a step's answer says
 `waiting: true`, and events say when it waited and when it was let through (D3012).
 
-**Pending sets count after the release.** In `a_pending_set_counts_as_made_after_the_release_and_wins_over_the_claimants`
-Ana claims a thing; Ben, not knowing, sets its colour to 2 (stamped 3); Ana then sets it to 1 (stamped 4). Without the
-lock, Ana's later stamp would win. With it, Ben's set is pending, and once Ana releases, it stands at the release's
-timestamp plus one, after hers: the colour is 2. Ana chose to lock and let go; Ben's set, made in good faith, comes
-after.
+**Pending sets count after the release.** In
+`a_pending_set_counts_as_made_after_the_release_and_wins_over_the_claimants` Ana claims a thing; Ben, not knowing, sets
+its colour to 2 (stamped 3); Ana then sets it to 1 (stamped 4). Without the lock, Ana's later stamp would win. With it,
+Ben's set is pending, and once Ana releases, it stands at the release's timestamp plus one, after hers: the colour is 2.
+Ana chose to lock and let go; Ben's set, made in good faith, comes after.
 
 **Not pending:** the claimant's own steps, steps the claim had seen, steps made after the release, steps the rights
 check refused, and anything behind a claim that lost.

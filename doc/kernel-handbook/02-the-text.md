@@ -19,8 +19,9 @@ Ben's step arrives at Ana's laptop, the character it goes after is gone. Where d
 A text is a **sequence**: its characters, each named by its dot, in an order every replica agrees on (D3044). A text
 lives under a key, such as the document's body or the words of a table box (D3046).
 
-The primitive `Insert { sequence, after, text }` puts the characters of `text` right after the character `after`, or at the
-start when `after` is none. The characters of one insert stay together as one **chunk**: consecutive dots of one step.
+The primitive `Insert { sequence, after, text }` puts the characters of `text` right after the character `after`, or at
+the start when `after` is none. The characters of one insert stay together as one **chunk**: consecutive dots of one
+step.
 
 ### Deleted characters stay, as tombstones
 
@@ -88,10 +89,10 @@ The order does not depend on the order of arrival, and Ben's word stays whole. T
 as the test `the_worked_example_of_the_spike` in `src/replication/sequence/tests.rs` (the test gives the "a" and the "b"
 stamps of their own, which changes nothing here).
 
-The same rule keeps whole words apart. In
-`two_people_typing_in_one_box_at_once_keep_both_words` (`tests/text.rs`), a table box holds "[]"; Ana types "ana" and
-Ben types "ben" after the "[" at once; both laptops end with "[benana]". The property test
-`words_typed_at_one_place_at_once_never_interleave` tries it with one keystroke per step, words of one to five keys, and any order of delivery.
+The same rule keeps whole words apart. In `two_people_typing_in_one_box_at_once_keep_both_words` (`tests/text.rs`), a
+table box holds "[]"; Ana types "ana" and Ben types "ben" after the "[" at once; both laptops end with "[benana]". The
+property test `words_typed_at_one_place_at_once_never_interleave` tries it with one keystroke per step, words of one to
+five keys, and any order of delivery.
 
 ### Chunks and the tree
 

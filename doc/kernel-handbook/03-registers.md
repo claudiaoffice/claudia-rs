@@ -106,10 +106,10 @@ it is read, the same way everywhere:
 > On a loop, the thing whose holder was set last (by the stamp of the winning set, then by the thing's dot) reads as
 > having none. A thing that only leads into a loop keeps its holder.
 
-Worked through: X is `A9`, Y is `B9`. Ana sets X's holder to Y, and Ben sets Y's holder to X, both
-with the same Lamport timestamp. On both laptops Ben's set is the later (his device id is the larger), so Y reads as having no holder, and X stays in Y. Following holders
-always ends. The test is `a_loop_of_parents_made_at_once_is_broken_the_same_way_everywhere` in
-`tests/registers_and_id_sequences.rs`.
+Worked through: X is `A9`, Y is `B9`. Ana sets X's holder to Y, and Ben sets Y's holder to X, both with the same Lamport
+timestamp. On both laptops Ben's set is the later (his device id is the larger), so Y reads as having no holder, and X
+stays in Y. Following holders always ends. The test is
+`a_loop_of_parents_made_at_once_is_broken_the_same_way_everywhere` in `tests/registers_and_id_sequences.rs`.
 
 ## Why this way
 
@@ -132,9 +132,9 @@ blue, so losers kept as state give one answer (D3048).
 for every set. `replaces` carries what the author saw in the step itself, which costs a few ids and no walk (D3048).
 
 **A list or a tree the kernel keeps.** A list of slots (Kleppmann's move for lists) never interleaves, but a slot
-belongs to one list. If Ana moves a box to another slide while Ben moves it up in the stack of the first slide, it
-could end up at a slot of a list it is no longer in. A position key in a register is valid in any list, and a move to another holder is
-two sets in one step: the holder and the place (D3047, D3049).
+belongs to one list. If Ana moves a box to another slide while Ben moves it up in the stack of the first slide, it could
+end up at a slot of a list it is no longer in. A position key in a register is valid in any list, and a move to another
+holder is two sets in one step: the holder and the place (D3047, D3049).
 
 **Random suffixes on keys.** Other systems end a key with random digits so two keys never tie. The kernel makes no
 randomness of its own; the device id already differs, and it also keeps one move's items together (D3047).

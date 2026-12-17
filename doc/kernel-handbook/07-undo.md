@@ -25,9 +25,9 @@ undo of an undo; there is no third kind. Nothing is taken out of the history.
 
 Each author has an undo stack and a redo stack per device and per branch: you undo what you did on this device, on the
 branch you are on (D3031, D3059). The stacks are not kept anywhere. They are folded from the steps the branch holds of
-that author and device, in the order made: a step done goes on the undo stack and clears redo; an undo takes the step
-it names off the undo stack and goes on the redo stack itself; a redo does the reverse. Steps the rights check refused, and steps without primitives, are no
-units. Every replica, and every replica opened again, derives the same stacks.
+that author and device, in the order made: a step done goes on the undo stack and clears redo; an undo takes the step it
+names off the undo stack and goes on the redo stack itself; a redo does the reverse. Steps the rights check refused, and
+steps without primitives, are no units. Every replica, and every replica opened again, derives the same stacks.
 
 Two authors on one device have a stack each; one author's steps on another device are someone else's to this stack.
 
@@ -133,9 +133,9 @@ step, so one unit; inside a live session, undo works on the locked text instead 
 **Global undo.** Ctrl-Z reversing the document's last step would undo Ben's work from Ana's keyboard. Undo is per user
 and device (D3031).
 
-**Re-insert instead of revive.** Undoing a delete by inserting the text again makes new dots. Anchors, marks and proposals
-on the old characters would be lost, and Ben's insert after a deleted character would no longer stand next to it.
-Reviving the tombstones keeps the old dots (D3031).
+**Re-insert instead of revive.** Undoing a delete by inserting the text again makes new dots. Anchors, marks and
+proposals on the old characters would be lost, and Ben's insert after a deleted character would no longer stand next to
+it. Reviving the tombstones keeps the old dots (D3031).
 
 **A plain set of deletes per character.** Adding a delete and removing it on undo looks simpler. But a peer's step may
 carry a revive of a delete that is not here yet; removing a delete that is not there
