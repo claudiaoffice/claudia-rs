@@ -2,11 +2,11 @@
 //! result as a few inserts and at most one delete, undo inside a session, and a saved session recovered after a crash.
 
 use claudia_core::replication::{
-    AllowAll, Branch, DotRange, LockKind, MakeError, Pending, Primitive, Replica, Session, Step,
+    AllowAll, Branch, DotRange, LockKind, MakeError, Pending, Primitive, Recovered, Replica, Session, Step,
 };
 use claudia_core::storage::Store;
 
-use super::{ANA, HER, HIM, at, body, claim, hello_world, receive, receive_lock, text};
+use super::{ANA, HER, HIM, REOPENED, at, body, claim, hello_world, receive, receive_lock, text};
 
 /// Ana's session on "lo w" of "hello world", her cursor after "lo".
 #[expect(
@@ -74,7 +74,7 @@ fn removing_old_characters_leaves_one_delete_and_the_edge_stays() {
             Primitive::Insert {
                 sequence: body(),
                 after: Some(claudia_core::replication::Dot {
-                    device: ANA,
+                    opening: ANA,
                     counter: first + 6
                 }),
                 text: "ab".to_owned(),
@@ -82,7 +82,7 @@ fn removing_old_characters_leaves_one_delete_and_the_edge_stays() {
             Primitive::Delete {
                 sequence: body(),
                 ranges: vec![DotRange {
-                    device: ANA,
+                    opening: ANA,
                     first: first + 3,
                     last: first + 6,
                 }],
@@ -184,25 +184,77 @@ fn a_session_is_over_after_its_idle_time_or_its_longest_time() {
 }
 
 #[test]
-fn a_session_left_by_a_crash_is_recovered_onto_its_branch() {
-    let (mut ana, _, _) = hello_world();
+fn a_session_left_by_a_crash_is_recovered_onto_its_branch_in_the_next_opening() {
+    let (mut ana, mut ben, _) = hello_world();
     let mut session = session(&mut ana);
+    let held = session.claim().expect("a session on main claims");
+    receive_lock(&mut ben, &ana.lock_entries()[0].clone());
     session.type_text("!", 1);
     ana.save_session(&session).expect("the store keeps it");
-    let mut opened = Replica::open(ANA, ana.store().clone(), &AllowAll).expect("her store opens");
+    let mut opened = Replica::open(REOPENED, ana.store().clone(), &AllowAll).expect("her store opens");
     assert_eq!(
         opened.claims(&Branch::Main).len(),
         1,
         "the claim was kept before it was sent"
     );
-    let step = opened
-        .recover_session(20, &AllowAll)
+    let typing = super::typing(&opened, Some(4), "?");
+    assert!(
+        matches!(opened.make(HER, 20, typing, &AllowAll), Err(MakeError::Held { claim }) if claim == held),
+        "the claim of the crashed opening holds her new typing until it is recovered"
+    );
+    let recovered = opened
+        .recover(&[ANA], 20, &AllowAll)
         .expect("the saved session is whole");
-    assert!(step.is_some());
+    let step = recovered.step.expect("the session changed something");
+    assert_eq!(step.id.opening, REOPENED, "made in the opening that recovers");
     assert_eq!(text(&opened), "hello! world");
     assert_eq!(opened.claims(&Branch::Main).len(), 0);
-    let again = opened.recover_session(21, &AllowAll).expect("the store works");
-    assert_eq!(again, None, "nothing is left to recover");
+    let [release] = recovered.releases.as_slice() else {
+        panic!("one release: the session's claim");
+    };
+    assert_eq!(release.kind, LockKind::Release { claim: held });
+    assert_eq!(release.id.opening, REOPENED);
+    receive(&mut ben, &step);
+    assert_eq!(
+        ben.main().pending(),
+        [(step.id, Pending::Hidden { claim: held })].into(),
+        "the result is another opening's step behind the claim until its release"
+    );
+    receive_lock(&mut ben, release);
+    assert_eq!(text(&ben), "hello! world");
+    assert_eq!(
+        opened.stacks(&Branch::Main, HER, REOPENED).undo,
+        [step.id],
+        "she can undo the recovered typing, and nothing from before the crash"
+    );
+    let again = opened.recover(&[ANA], 21, &AllowAll).expect("the store works");
+    assert_eq!(again, Recovered::default(), "nothing is left to recover");
+}
+
+#[test]
+fn recovering_leaves_one_claim_kept_for_good_per_crash() {
+    let (mut ana, mut ben, _) = hello_world();
+    let mut session = session(&mut ana);
+    let held = session.claim().expect("a session on main claims");
+    receive_lock(&mut ben, &ana.lock_entries()[0].clone());
+    session.type_text("!", 1);
+    ana.save_session(&session).expect("the store keeps it");
+    let mut opened = Replica::open(REOPENED, ana.store().clone(), &AllowAll).expect("her store opens");
+    let recovered = opened
+        .recover(&[ANA], 20, &AllowAll)
+        .expect("the saved session is whole");
+    receive(&mut ben, &recovered.step.expect("the session changed something"));
+    for release in &recovered.releases {
+        receive_lock(&mut ben, release);
+    }
+    let members = [opened.acknowledged(), ben.acknowledged()];
+    assert_eq!(
+        opened.prune_locks(&members),
+        Ok(vec![]),
+        "the claim made the recovered result pending (D3032)"
+    );
+    assert_eq!(ben.prune_locks(&members), Ok(vec![]));
+    assert!(opened.lock_entries().iter().any(|entry| entry.id == held));
 }
 
 #[test]
@@ -280,7 +332,7 @@ fn keystrokes_a_pause_apart_are_two_units_and_removed_characters_apart_two_range
     assert!(session.backspace(6));
     let step = end(&mut ana, &mut session).expect("the session changed something");
     let one = |counter| DotRange {
-        device: ANA,
+        opening: ANA,
         first: typed.id.counter + counter,
         last: typed.id.counter + counter,
     };
@@ -311,16 +363,23 @@ fn a_session_on_a_stretch_past_the_end_of_the_text_holds_what_there_is() {
 }
 
 #[test]
-fn recovering_releases_only_this_devices_claims() {
+fn recovering_releases_the_claims_of_the_openings_named_and_no_others() {
     let (mut ana, mut ben, _) = hello_world();
     let holds = super::stretch(&ben, 0, 1);
     let his = claim(&mut ben, HIM, holds);
     receive_lock(&mut ana, &his);
     let holds = super::stretch(&ana, 6, 9);
-    claim(&mut ana, HER, holds);
-    let Ok(None) = ana.recover_session(5, &AllowAll) else {
-        panic!("no saved session to recover");
+    let hers = claim(&mut ana, HER, holds);
+    let Ok(nothing) = ana.recover(&[], 5, &AllowAll) else {
+        panic!("the store works");
     };
+    assert_eq!(nothing, Recovered::default(), "no opening named, nothing released");
+    let Ok(recovered) = ana.recover(&[ANA], 5, &AllowAll) else {
+        panic!("the store works");
+    };
+    assert_eq!(recovered.step, None, "no saved session to recover");
+    let released: Vec<_> = recovered.releases.iter().map(|entry| entry.kind.clone()).collect();
+    assert_eq!(released, [LockKind::Release { claim: hers.id }]);
     let holding: Vec<_> = ana.claims(&Branch::Main).iter().map(|claim| claim.id).collect();
     assert_eq!(holding, [his.id], "her claim no session ends is released, his stays");
 }

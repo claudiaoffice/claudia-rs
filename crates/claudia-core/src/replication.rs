@@ -37,7 +37,7 @@ mod version_vector;
 
 pub use branch::{Branch, BranchView};
 pub use content::Content;
-pub use dot::{DeviceId, Dot};
+pub use dot::{Dot, OpeningId};
 pub use footprint::{Footprint, Overlap};
 pub use history::{AllowAll, History, ReplayError, Rights};
 pub use key::{Key, Value};
@@ -47,7 +47,7 @@ pub use position_key::PositionKey;
 pub use primitive::{DotRange, Primitive, Primitives};
 pub use register::Register;
 pub use registers::Registers;
-pub use replica::{MakeError, OpenError, ReceiveError, RecoverError, Replica, UndoError};
+pub use replica::{MakeError, OpenError, ReceiveError, RecoverError, Recovered, Replica, UndoError};
 pub use sequence::{PARAGRAPH_BREAK, Sequence};
 pub use session::Session;
 pub use step::{AuthorId, Payload, Stamp, Step};

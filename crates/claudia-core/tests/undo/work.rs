@@ -3,7 +3,7 @@
 //! branch only (D3059).
 
 use claudia_core::replication::{
-    AllowAll, Branch, DeviceId, Dot, DotRange, Key, PassedOver, Primitive, Primitives, Replica, Sequence, Step,
+    AllowAll, Branch, Dot, DotRange, Key, OpeningId, PassedOver, Primitive, Primitives, Replica, Sequence, Step,
     UndoError, Value,
 };
 
@@ -164,7 +164,7 @@ fn undoing_a_row_removal_brings_the_rows_back_with_their_ids() {
     let remove = Primitive::DeleteIds {
         sequence: rows_key(),
         ranges: vec![DotRange {
-            device: ANA,
+            opening: ANA,
             first: ids[0].counter,
             last: ids[1].counter,
         }],
@@ -190,7 +190,7 @@ fn an_undo_that_names_a_row_a_colleague_removed_is_refused() {
     let remove = Primitive::DeleteIds {
         sequence: rows_key(),
         ranges: vec![DotRange {
-            device: row.device,
+            opening: row.opening,
             first: row.counter,
             last: row.counter,
         }],
@@ -258,9 +258,9 @@ fn my_own_step_made_at_once_on_another_branch_counts_as_someone_elses() {
 }
 
 #[test]
-fn a_device_undoes_what_it_did_not_what_its_author_did_elsewhere() {
+fn an_opening_undoes_what_it_did_not_what_its_author_did_elsewhere() {
     let mut laptop = crate::document::replica(ANA);
-    let mut phone = crate::document::replica(DeviceId::from_random(0xf0e));
+    let mut phone = crate::document::replica(OpeningId::from_random(0xf0e));
     type_at_end(&mut laptop, HER, "ab");
     pass_on(&laptop, &mut phone);
     assert_eq!(undo(&mut phone, HER), Err(UndoError::Nothing));
@@ -297,7 +297,7 @@ fn a_removal_held_out_of_the_branch_does_not_refuse_an_undo() {
     let remove = Primitive::DeleteIds {
         sequence: rows_key(),
         ranges: vec![DotRange {
-            device: row.device,
+            opening: row.opening,
             first: row.counter,
             last: row.counter,
         }],
@@ -313,7 +313,7 @@ fn a_removal_held_out_of_the_branch_does_not_refuse_an_undo() {
 }
 
 #[test]
-fn another_authors_later_set_on_my_device_refuses_my_undo() {
+fn another_authors_later_set_in_my_opening_refuses_my_undo() {
     let mut ana = crate::document::replica(ANA);
     let set = setting(&ana, name(), 1);
     let mine = make(&mut ana, HER, vec![set]);
@@ -347,7 +347,7 @@ fn redoing_a_removal_held_out_of_the_branch_does_not_remove_what_it_crossed() {
     let remove = Primitive::DeleteIds {
         sequence: rows_key(),
         ranges: vec![DotRange {
-            device: row.device,
+            opening: row.opening,
             first: row.counter,
             last: row.counter,
         }],

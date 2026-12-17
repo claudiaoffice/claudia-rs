@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AuthorId, Branch, DeviceId, Dot, Payload, Step, VersionVector};
+use super::{AuthorId, Branch, Dot, OpeningId, Payload, Step, VersionVector};
 
 /// The rights check on receipt (D3038): was the author allowed to make this step? The step names its author, its
 /// payload and, by its parents, its causal past. A refused step is kept and passed on but never applied, the same on
@@ -41,13 +41,13 @@ impl std::fmt::Display for ReplayError {
 
 impl std::error::Error for ReplayError {}
 
-/// The steps one replica has of a document, on one device: each delivered only after its parents, so in an order
+/// The steps one replica has of a document, in one opening: each delivered only after its parents, so in an order
 /// that respects causality, whatever order they arrived in. A step that arrives before its parents waits in the
 /// causal buffer; a step that is here already is ignored. The first step delivered is the document's creating step,
 /// and every other step comes after it (D3055).
 #[derive(Debug, Clone)]
 pub struct History<P> {
-    device: DeviceId,
+    opening: OpeningId,
     delivered: Vec<Step<P>>,
     /// The number of each delivered step in `delivered`, by its last dot: the dot its followers name as a parent.
     numbers: BTreeMap<Dot, usize>,
@@ -59,11 +59,11 @@ pub struct History<P> {
 }
 
 impl<P: Payload> History<P> {
-    /// An empty history on `device`.
+    /// An empty history opened as `opening`.
     #[must_use]
-    pub fn new(device: DeviceId) -> Self {
+    pub fn new(opening: OpeningId) -> Self {
         Self {
-            device,
+            opening,
             delivered: Vec::new(),
             numbers: BTreeMap::new(),
             refused: BTreeSet::new(),
@@ -74,18 +74,18 @@ impl<P: Payload> History<P> {
         }
     }
 
-    /// The history on `device` that `steps` make when delivered in the order given, each checked by `rights`: a
+    /// The history opened as `opening` that `steps` make when delivered in the order given, each checked by `rights`: a
     /// history read back from storage. Unlike [`History::receive`] it holds nothing back.
     ///
     /// # Errors
     ///
     /// The first step that comes before a step it follows, or a second time.
     pub fn replay(
-        device: DeviceId,
+        opening: OpeningId,
         steps: impl IntoIterator<Item = Step<P>>,
         rights: &impl Rights<P>,
     ) -> Result<Self, ReplayError> {
-        let mut history = Self::new(device);
+        let mut history = Self::new(opening);
         for step in steps {
             if !history.is_ready(&step) {
                 return Err(ReplayError { step: step.id });
@@ -95,7 +95,7 @@ impl<P: Payload> History<P> {
         Ok(history)
     }
 
-    /// Makes a step on this device, after everything this replica has, on main, and delivers it checked by `rights`,
+    /// Makes a step in this opening, after everything this replica has, on main, and delivers it checked by `rights`,
     /// as every other replica will (D3042): the creating step, a new document, when nothing is delivered yet, even if
     /// another document's steps wait (a replica refuses that: [`Replica::create`](super::Replica::create)). Its command was checked
     /// before (D3023); the step is returned so that it can be sent to the others. A replica with branches makes its
@@ -108,7 +108,7 @@ impl<P: Payload> History<P> {
         &self.delivered[self.delivered.len() - 1]
     }
 
-    /// The step this device makes next of `payload` after `parents`, reversing `undoes` if it is an undo, on the
+    /// The step this opening makes next of `payload` after `parents`, reversing `undoes` if it is an undo, on the
     /// branch `branch` gives for the step's id; not delivered yet.
     #[expect(
         clippy::too_many_arguments,
@@ -137,11 +137,11 @@ impl<P: Payload> History<P> {
         }
     }
 
-    /// The id of the next step this device makes.
+    /// The id of the next step this opening makes.
     pub(crate) fn next_id(&self) -> Dot {
         Dot {
-            device: self.device,
-            counter: self.version_vector.last(self.device) + 1,
+            opening: self.opening,
+            counter: self.version_vector.last(self.opening) + 1,
         }
     }
 
@@ -209,10 +209,10 @@ impl<P: Payload> History<P> {
         self.delivered.iter().filter(|step| !self.refused.contains(&step.id))
     }
 
-    /// The device this history makes its steps on.
+    /// The opening this history makes its steps in (D3074).
     #[must_use]
-    pub fn device(&self) -> DeviceId {
-        self.device
+    pub fn opening(&self) -> OpeningId {
+        self.opening
     }
 
     /// The number in [`History::steps`] of the delivered step whose id is `id`, as sets name the sets they replace
@@ -231,7 +231,7 @@ impl<P: Payload> History<P> {
     }
 
     /// Whether the delivered step number `earlier` is in the causal past of number `later` by their parents: whether
-    /// `later`'s author had seen it. Only the parents count, not the device's previous step, which may be on another
+    /// `later`'s author had seen it. Only the parents count, not the opening's previous step, which may be on another
     /// branch, nor what a refused step had seen. The walk passes over steps stamped before `earlier`, which cannot
     /// follow it.
     #[must_use]
@@ -304,7 +304,7 @@ impl<P: Payload> History<P> {
         self.lamport = self.lamport.max(lamport);
     }
 
-    /// The next Lamport timestamp this device stamps a step or lock entry with, and takes it.
+    /// The next Lamport timestamp this opening stamps a step or lock entry with, and takes it.
     pub(crate) fn tick(&mut self) -> u64 {
         self.lamport = self.lamport.saturating_add(1);
         self.lamport
@@ -316,7 +316,7 @@ impl<P: Payload> History<P> {
         self.refused.contains(&id)
     }
 
-    /// How far this replica has the steps of each device.
+    /// How far this replica has the steps of each opening.
     #[must_use]
     pub fn version_vector(&self) -> &VersionVector {
         &self.version_vector
@@ -339,7 +339,7 @@ impl<P: Payload> History<P> {
         self.version_vector.contains(step.id) || self.buffer.iter().any(|waiting| waiting.id == step.id)
     }
 
-    /// Whether `step` can be delivered now: it is the next step of its device, and its parents are here. A step
+    /// Whether `step` can be delivered now: it is the next step of its opening, and its parents are here. A step
     /// after nothing is ready only as the creating step of an empty history (D3055): two documents never mix, and
     /// which step is the creating step never depends on the order steps arrived in.
     fn is_ready(&self, step: &Step<P>) -> bool {
@@ -348,17 +348,17 @@ impl<P: Payload> History<P> {
         } else {
             step.parents.iter().all(|&parent| self.version_vector.contains(parent))
         };
-        in_place && step.id.counter == self.version_vector.last(step.id.device) + 1
+        in_place && step.id.counter == self.version_vector.last(step.id.opening) + 1
     }
 
     /// Delivers `step`, which is ready, checked by `rights`.
     pub(crate) fn deliver_checked(&mut self, step: Step<P>, rights: &impl Rights<P>) {
         let allowed = rights.allows(&step);
         let last = step.last();
-        // The device's previous step is followed even when a step does not name it (see `is_ready`).
+        // The opening's previous step is followed even when a step does not name it (see `is_ready`).
         self.heads.remove(&Dot {
-            device: step.id.device,
-            counter: self.version_vector.last(step.id.device),
+            opening: step.id.opening,
+            counter: self.version_vector.last(step.id.opening),
         });
         self.version_vector.advance_to(last);
         for parent in &step.parents {

@@ -3,15 +3,15 @@
 mod document;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, Primitive, Primitives, Step, Value, VersionVector,
+    AllowAll, AuthorId, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Step, Value, VersionVector,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, STEP_FORMAT, SealedStep, Store, UnsealError};
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 
-fn dot(device: DeviceId, counter: u64) -> Dot {
-    Dot { device, counter }
+fn dot(opening: OpeningId, counter: u64) -> Dot {
+    Dot { opening, counter }
 }
 
 /// A step with one primitive of each kind.
@@ -38,7 +38,7 @@ fn step() -> Step<Primitives> {
             Primitive::Delete {
                 sequence: Key::of_document("text"),
                 ranges: vec![DotRange {
-                    device: BEN,
+                    opening: BEN,
                     first: 1,
                     last: 1,
                 }],
@@ -46,7 +46,7 @@ fn step() -> Step<Primitives> {
             Primitive::DeleteIds {
                 sequence: Key::of(dot(ANA, 1), "rows"),
                 ranges: vec![DotRange {
-                    device: ANA,
+                    opening: ANA,
                     first: 4,
                     last: 4,
                 }],
@@ -59,7 +59,7 @@ fn step() -> Step<Primitives> {
             Primitive::Revive {
                 sequence: Key::of_document("text"),
                 ranges: vec![DotRange {
-                    device: BEN,
+                    opening: BEN,
                     first: 2,
                     last: 2,
                 }],
@@ -68,7 +68,7 @@ fn step() -> Step<Primitives> {
             Primitive::ReviveIds {
                 sequence: Key::of(dot(ANA, 1), "rows"),
                 ranges: vec![DotRange {
-                    device: ANA,
+                    opening: ANA,
                     first: 5,
                     last: 5,
                 }],
@@ -142,9 +142,9 @@ fn a_step_kept_under_another_id_is_refused() {
     assert!(error.to_string().contains("not the one named"));
 }
 
-fn sealed_at(device: DeviceId, counter: u64) -> SealedStep {
+fn sealed_at(opening: OpeningId, counter: u64) -> SealedStep {
     SealedStep {
-        id: dot(device, counter),
+        id: dot(opening, counter),
         bytes: counter.to_be_bytes().to_vec(),
     }
 }

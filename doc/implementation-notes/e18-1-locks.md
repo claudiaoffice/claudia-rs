@@ -15,7 +15,7 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
 | `MakeError`, `UndoError::Held` | A step, claim or undo refused because someone else holds a part it touches (D3065) |
 | `Acknowledged`, `Replica::acknowledged`, `prune_locks`, `LockFloor` | Pruning the lock stream (D3066) |
 | `Store::append_lock`, `locks`, `prune_locks`, `lock_floor`, `save_session`, `session`, `clear_session`, `SealedLock` | What the stores keep of locks and sessions (D3067) |
-| `Session`, `Replica::begin_session`, `save_session`, `end_session`, `recover_session`, `RecoverError` | Lock sessions (D3068) |
+| `Session`, `Replica::begin_session`, `save_session`, `end_session`, `recover` (`recover_session` until D3074), `RecoverError` | Lock sessions (D3068) |
 | `LockTimes`, `Replica::set_lock_times` | Idle and longest session times, and the pause that ends an undo unit (D3069) |
 
 ## How it works
@@ -50,8 +50,8 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
   then the release after it, then forgets the saved session. The session's undo works on the locked text, a word, a series of
   deletes or what was typed before a pause at a time; a keystroke clears its redo; `Session::undo` returning false is
   the host's cue to end the session and undo in the history (Taiga #1012). The saved session, saved by the host as the session
-  goes, records the claim, the branch and, before the result is made, the result's id; `recover_session` ends it
-  after a crash onto that branch, without making the result twice.
+  goes, records the claim, the branch and, before the result is made, the result's id; `recover` ends it
+  after a crash onto that branch, in the next opening, without making the result twice (see `e18-1-opening-ids.md`).
 - **Switching branch** (agreed on Taiga #1014) is the host's: it ends the device's sessions (result on the branch
   left, then the release) before it changes the branch; switching back claims nothing. The harness releases every
   claim of a peer before it restores or switches.

@@ -10,13 +10,15 @@ mod refusal;
 mod sessions;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, LockEntry, LockKind, Primitive, Primitives, Replica,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, LockKind, OpeningId, Primitive, Primitives, Replica,
     Sequence, Step,
 };
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
-const CARL: DeviceId = DeviceId::from_random(0xca11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
+const CARL: OpeningId = OpeningId::from_random(0xca11);
+/// Ana's replica opened again, after a crash: a new opening, with an id of its own (D3074).
+const REOPENED: OpeningId = OpeningId::from_random(0xa12a);
 /// Ana, the author on her device.
 const HER: AuthorId = AuthorId(1);
 /// Ben, the author on his.
@@ -48,7 +50,7 @@ fn at(replica: &Replica, position: usize) -> Dot {
 fn stretch(replica: &Replica, first: usize, last: usize) -> Vec<DotRange> {
     let (first, last) = (at(replica, first), at(replica, last));
     vec![DotRange {
-        device: first.device,
+        opening: first.opening,
         first: first.counter,
         last: last.counter,
     }]
@@ -121,7 +123,7 @@ fn a_claim_is_an_entry_of_the_lock_stream_after_the_branchs_heads_and_takes_no_s
     assert_eq!(
         claimed.id,
         Dot {
-            device: ANA,
+            opening: ANA,
             counter: 1
         }
     );
@@ -162,7 +164,7 @@ fn a_release_follows_its_claim_and_the_heads_of_its_branch() {
     assert_eq!(
         released.id,
         Dot {
-            device: ANA,
+            opening: ANA,
             counter: 2
         }
     );
@@ -237,7 +239,7 @@ fn of_two_claims_at_once_the_smaller_stamp_wins_on_every_replica() {
     receive_lock(&mut ana, &his);
     receive_lock(&mut ben, &hers);
     let winner: Vec<Dot> = ana.claims(&Branch::Main).iter().map(|claim| claim.id).collect();
-    assert_eq!(winner, [hers.id], "the same timestamp: the smaller device wins");
+    assert_eq!(winner, [hers.id], "the same timestamp: the smaller opening id wins");
     let elsewhere: Vec<Dot> = ben.claims(&Branch::Main).iter().map(|claim| claim.id).collect();
     assert_eq!(elsewhere, winner);
 }

@@ -7,14 +7,14 @@ use proptest::prelude::*;
 use super::Sequence;
 use super::tree::MAX_CHUNKS;
 use super::tree::check::depth_bound;
-use crate::replication::{DeviceId, Dot, DotRange};
+use crate::replication::{Dot, DotRange, OpeningId};
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
-const CEM: DeviceId = DeviceId::from_random(0xce11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
+const CEM: OpeningId = OpeningId::from_random(0xce11);
 
-fn dot(device: DeviceId, counter: u64) -> Dot {
-    Dot { device, counter }
+fn dot(opening: OpeningId, counter: u64) -> Dot {
+    Dot { opening, counter }
 }
 
 fn chars(text: &str) -> Vec<char> {
@@ -28,22 +28,22 @@ fn insert(sequence: &mut Sequence<char>, after: Option<Dot>, first: Dot, lamport
 
 /// The step that deletes in most tests.
 const DELETER: Dot = Dot {
-    device: CEM,
+    opening: CEM,
     counter: 100,
 };
 
-fn delete(sequence: &mut Sequence<char>, device: DeviceId, first: u64, last: u64) {
-    sequence.delete(DotRange { device, first, last }, DELETER);
+fn delete(sequence: &mut Sequence<char>, opening: OpeningId, first: u64, last: u64) {
+    sequence.delete(DotRange { opening, first, last }, DELETER);
     sequence.tree.check();
 }
 
-fn delete_by(sequence: &mut Sequence<char>, by: Dot, device: DeviceId, first: u64, last: u64) {
-    sequence.delete(DotRange { device, first, last }, by);
+fn delete_by(sequence: &mut Sequence<char>, by: Dot, opening: OpeningId, first: u64, last: u64) {
+    sequence.delete(DotRange { opening, first, last }, by);
     sequence.tree.check();
 }
 
-fn revive(sequence: &mut Sequence<char>, of: Dot, device: DeviceId, first: u64, last: u64) {
-    sequence.revive(DotRange { device, first, last }, of);
+fn revive(sequence: &mut Sequence<char>, of: Dot, opening: OpeningId, first: u64, last: u64) {
+    sequence.revive(DotRange { opening, first, last }, of);
     sequence.tree.check();
 }
 
@@ -288,7 +288,7 @@ impl Reference {
     }
 
     fn insert(&mut self, after: Option<Dot>, first: Dot, lamport: u64, text: &[char]) {
-        let taken = |counter| self.index(dot(first.device, counter)).is_some();
+        let taken = |counter| self.index(dot(first.opening, counter)).is_some();
         let counters = first.counter..first.counter + text.len() as u64;
         let mut index = match after {
             None => 0,
@@ -300,13 +300,15 @@ impl Reference {
         if counters.clone().any(taken) {
             return;
         }
-        let key = (lamport, first.device);
-        while index < self.items.len() && (self.items[index].2, self.items[index].0.device) > key {
+        let key = (lamport, first.opening);
+        while index < self.items.len() && (self.items[index].2, self.items[index].0.opening) > key {
             index += 1;
         }
         for (counter, &character) in counters.zip(text) {
-            self.items
-                .insert(index, (dot(first.device, counter), character, lamport, BTreeMap::new()));
+            self.items.insert(
+                index,
+                (dot(first.opening, counter), character, lamport, BTreeMap::new()),
+            );
             index += 1;
         }
     }
@@ -314,7 +316,7 @@ impl Reference {
     /// Takes in the delete of step `by` of `range`, or its revive.
     fn change(&mut self, range: DotRange, by: Dot, revived: bool) {
         for item in &mut self.items {
-            if item.0.device == range.device && (range.first..=range.last).contains(&item.0.counter) {
+            if item.0.opening == range.opening && (range.first..=range.last).contains(&item.0.counter) {
                 let known = item.3.entry(by).or_insert(revived);
                 *known |= revived;
             }
@@ -334,7 +336,7 @@ impl Reference {
 #[derive(Debug, Clone)]
 enum Edit {
     Insert {
-        device: usize,
+        opening: usize,
         anchor: Option<usize>,
         length: usize,
         lamport: u64,
@@ -351,7 +353,7 @@ enum Edit {
 fn edit() -> impl Strategy<Value = Edit> {
     prop_oneof![
         3 => (0..3_usize, proptest::option::weighted(0.9, any::<usize>()), 1..5_usize, 0..40_u64)
-            .prop_map(|(device, anchor, length, lamport)| Edit::Insert { device, anchor, length, lamport }),
+            .prop_map(|(opening, anchor, length, lamport)| Edit::Insert { opening, anchor, length, lamport }),
         1 => (any::<usize>(), 0..6_u64, 0..3_u64, any::<bool>())
             .prop_map(|(target, length, by, revive)| Edit::Delete { target, length, by, revive }),
     ]
@@ -360,7 +362,7 @@ fn edit() -> impl Strategy<Value = Edit> {
 /// Makes `edits` to a sequence and to the reference, and checks after each that they agree and the tree keeps its
 /// rules. Returns the sequence.
 fn check_against_the_reference(edits: &[Edit]) -> Sequence<char> {
-    let devices = [ANA, BEN, CEM];
+    let openings = [ANA, BEN, CEM];
     let mut counters = [0_u64; 3];
     let mut sequence = Sequence::<char>::default();
     let mut reference = Reference::default();
@@ -368,7 +370,7 @@ fn check_against_the_reference(edits: &[Edit]) -> Sequence<char> {
         let all: Vec<Dot> = reference.items.iter().map(|item| item.0).collect();
         match *edit {
             Edit::Insert {
-                device,
+                opening,
                 anchor,
                 length,
                 lamport,
@@ -378,8 +380,8 @@ fn check_against_the_reference(edits: &[Edit]) -> Sequence<char> {
                 let text: Vec<char> = (0..length)
                     .map(|offset| char::from(b'a' + u8::try_from((number + offset) % 26).unwrap()))
                     .collect();
-                let first = dot(devices[device], counters[device] + 1);
-                counters[device] += length as u64;
+                let first = dot(openings[opening], counters[opening] + 1);
+                counters[opening] += length as u64;
                 sequence.insert(after, first, lamport, &text);
                 reference.insert(after, first, lamport, &text);
             }
@@ -391,7 +393,7 @@ fn check_against_the_reference(edits: &[Edit]) -> Sequence<char> {
             } if !all.is_empty() => {
                 let first = all[target % all.len()];
                 let range = DotRange {
-                    device: first.device,
+                    opening: first.opening,
                     first: first.counter,
                     last: first.counter + length,
                 };
@@ -463,7 +465,7 @@ fn three_thousand_random_edits_agree_with_a_plain_list() {
                 revive: random(3) == 0,
             },
             _ => Edit::Insert {
-                device: index(random(3)),
+                opening: index(random(3)),
                 anchor: (random(10) != 0).then(|| index(random(1 << 20))),
                 length: 1 + index(random(4)),
                 lamport: random(3_000),

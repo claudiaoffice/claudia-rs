@@ -1,15 +1,15 @@
 //! The views of lists and parents, case by case.
 
 use super::Registers;
-use crate::replication::{DeviceId, Dot, Key, PositionKey, Primitive, Stamp, Value};
+use crate::replication::{Dot, Key, OpeningId, PositionKey, Primitive, Stamp, Value};
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const PARENT: &str = "parent";
 const PLACE: &str = "place";
 
 fn thing(counter: u64) -> Dot {
-    Dot { device: ANA, counter }
+    Dot { opening: ANA, counter }
 }
 
 /// Sets `property` of `of` to `value` in a step of Ben's with Lamport timestamp `lamport`, replacing what stands.
@@ -17,10 +17,10 @@ fn set(registers: &mut Registers, of: Dot, property: &str, value: Value, lamport
     let key = Key::of(of, property);
     let replaces = registers.get(&key).map_or_default(super::Register::standing);
     let id = Dot {
-        device: BEN,
+        opening: BEN,
         counter: lamport,
     };
-    let stamp = Stamp { lamport, device: BEN };
+    let stamp = Stamp { lamport, opening: BEN };
     registers.set(&key, id, stamp, Some(value), &replaces);
 }
 
@@ -64,7 +64,7 @@ fn a_list_holds_only_things_with_a_position_of_its_property() {
         thing(9),
         Stamp {
             lamport: 4,
-            device: ANA,
+            opening: ANA,
         },
         Some(Value::Position(PositionKey(vec![1]))),
         &[],
@@ -137,7 +137,7 @@ fn a_loop_closed_by_one_step_is_broken_at_the_greater_dot() {
     let mut registers = Registers::default();
     let stamp = Stamp {
         lamport: 1,
-        device: BEN,
+        opening: BEN,
     };
     for (of, to) in [(thing(1), thing(2)), (thing(2), thing(1))] {
         registers.set(&Key::of(of, PARENT), thing(7), stamp, Some(Value::Id(to)), &[]);
@@ -165,7 +165,7 @@ fn setting_replaces_what_stands() {
     assert_eq!(
         replaces,
         [Dot {
-            device: BEN,
+            opening: BEN,
             counter: 1
         }]
     );

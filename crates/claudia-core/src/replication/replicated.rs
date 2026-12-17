@@ -18,8 +18,8 @@ use branches::{Branches, Undoing};
 use super::locks::{Attempt, Locks, Prune, branch_of};
 use super::undo::{Reversal, inverse};
 use super::{
-    Acknowledged, AuthorId, Branch, BranchView, DeviceId, Dot, DotRange, Footprint, History, LockEntry, LockKind,
-    LockTimes, MakeError, PassedOver, Primitives, Rights, Stacks, Step, UndoError,
+    Acknowledged, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, LockEntry, LockKind, LockTimes,
+    MakeError, OpeningId, PassedOver, Primitives, Rights, Stacks, Step, UndoError,
 };
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
@@ -44,9 +44,9 @@ pub(crate) struct Replicated {
 }
 
 impl Replicated {
-    /// Nothing delivered yet, on `device`.
-    pub(crate) fn new(device: DeviceId) -> Self {
-        Self::open(History::new(device), Locks::default())
+    /// Nothing delivered yet, opened as `opening`.
+    pub(crate) fn new(opening: OpeningId) -> Self {
+        Self::open(History::new(opening), Locks::default())
     }
 
     /// What `history` and `locks`, replayed from a store, make: the clock raised past every lock entry, and main's
@@ -119,7 +119,7 @@ impl Replicated {
         !matches!(branch, Branch::From(_)) && branch_of(&self.heads(&branch), &self.history) == Some(branch)
     }
 
-    /// Whether a step of `author` on this device on `branch` at `now`, with `footprint`, merging `merged`, is free of
+    /// Whether a step of `author` in this opening on `branch` at `now`, with `footprint`, merging `merged`, is free of
     /// others' locks; else the claim that refuses it (P2P design, decision 25). What a merge brings in is counted only
     /// if a claim asks.
     pub(crate) fn check_free(
@@ -132,7 +132,7 @@ impl Replicated {
     ) -> Result<(), Dot> {
         let (branch, merged) = (&self.resolve(branch), &self.resolve_all(merged));
         let attempt = Attempt {
-            claimant: (author, self.history.device()),
+            claimant: (author, self.history.opening()),
             time: now,
             branch,
             footprint,
@@ -149,7 +149,7 @@ impl Replicated {
         locks.refusing(&attempt, longest, brought_touches).map_or(Ok(()), Err)
     }
 
-    /// The step this device makes next of `primitives` on `branch`, after the heads of `branch` and of `merged`,
+    /// The step this opening makes next of `primitives` on `branch`, after the heads of `branch` and of `merged`,
     /// reversing `undoes` if it is an undo; not delivered yet, so that it can be stored first. Every step but the
     /// creating step comes after another (D3055): a step that would come after nothing is not made.
     ///
@@ -234,7 +234,7 @@ impl Replicated {
         Ok(steps)
     }
 
-    /// The lock entry this device makes next of `kind` on `branch`, after its heads; not delivered yet, so that it can
+    /// The lock entry this opening makes next of `kind` on `branch`, after its heads; not delivered yet, so that it can
     /// be stored first. It takes the next tick of the clock, stored or not.
     pub(crate) fn next_lock_entry(
         &mut self,
@@ -245,7 +245,7 @@ impl Replicated {
     ) -> LockEntry {
         let branch = &self.resolve(branch);
         LockEntry {
-            id: self.locks.next_id(self.history.device()),
+            id: self.locks.next_id(self.history.opening()),
             author,
             time,
             parents: self.heads(branch),
@@ -293,11 +293,13 @@ impl Replicated {
         self.branches.take_locks(&self.history, &self.locks);
     }
 
-    /// The undo and redo stacks of `author` on `device` on `branch` (D3031).
-    pub(crate) fn stacks(&mut self, branch: &Branch, author: AuthorId, device: DeviceId) -> Stacks {
+    /// The undo and redo stacks of `author` in `opening` on `branch` (D3031, D3074).
+    pub(crate) fn stacks(&mut self, branch: &Branch, author: AuthorId, opening: OpeningId) -> Stacks {
         let branch = self.resolve(branch);
         let view = self.branches.view(&branch, &self.history, &self.locks);
-        let steps = view.made_by(author, device).map(|number| &self.history.steps()[number]);
+        let steps = view
+            .made_by(author, opening)
+            .map(|number| &self.history.steps()[number]);
         Stacks::of(steps, &self.history)
     }
 

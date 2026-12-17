@@ -1,13 +1,13 @@
-//! Undo per user and device (D3031): the stacks, derived from the steps a branch holds, the inverse of a step, and
-//! what an undo passed over (D3059).
+//! Undo per author and opening (D3031, D3074): the stacks, derived from the steps a branch holds, the inverse of a
+//! step, and what an undo passed over (D3059).
 
 use std::collections::BTreeSet;
 
 use super::content::taken;
 use super::{Content, Dot, DotRange, History, Key, Primitive, Primitives, Step, Value};
 
-/// The undo and redo stacks of one author on one device, on one branch (D3031). They are derived from the steps the
-/// branch holds, so every replica with those steps has the same stacks, and a replica opened again has them too.
+/// The undo and redo stacks of one author in one opening, on one branch (D3031, D3074). They are derived from the steps
+/// the branch holds, so every replica with those steps has the same stacks, and a replica opened again has them too.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stacks {
     /// The steps an undo would reverse, the next one last: steps done, and redos.
@@ -17,7 +17,7 @@ pub struct Stacks {
 }
 
 impl Stacks {
-    /// The stacks that `steps` make, the steps of one author on one device that a branch holds, in the order made.
+    /// The stacks that `steps` make, the steps of one author in one opening that a branch holds, in the order made.
     /// A step done goes on the undo stack and clears the redo stack; an undo moves the step it names from one stack to
     /// the other, as itself. A refused step (D3042), a step that does nothing, and an undo that names a step on
     /// neither stack change nothing. One step is one unit, a batch included; a lock session's result is one step
@@ -103,7 +103,7 @@ pub(crate) fn inverse<'a>(
         let first = next;
         next = next.saturating_add(u64::try_from(taken).unwrap_or(u64::MAX));
         inserted.push((taken > 0).then(|| DotRange {
-            device: step.id.device,
+            opening: step.id.opening,
             first,
             last: next - 1,
         }));

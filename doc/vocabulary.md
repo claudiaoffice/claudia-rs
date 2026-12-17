@@ -13,17 +13,23 @@ for another concept.
 ## Ids and order
 
 **Dot**
-The id of one thing a device made: the device's id and a counter that only grows on that device. A step's id is the
+The id of one thing an opening made: the opening id and a counter that only grows in that opening. A step's id is the
 dot of its first change; each character it inserts takes a dot of its own (D3024).
 
-**Device id**
-The random number that names one device within a document; part of every dot.
+**Opening**
+One time a replica is opened, until it is closed or the program stops, a crash included. Undo reaches back to the
+start of the opening (D3074).
+
+**Opening id**
+The random number that names one opening of a replica, drawn anew every time it is opened and never used again; part
+of every dot (D3074).
+_not_: author id, which stays the same across openings.
 
 **Lamport timestamp**
 A number on every step, greater than that of each step it came after. It orders steps without a clock (D3043).
 
 **Stamp**
-A step's Lamport timestamp and its device id together: the total order the kernel uses to settle concurrent changes.
+A step's Lamport timestamp and its opening id together: the total order the kernel uses to settle concurrent changes.
 "Greatest stamp" says nothing about which change was made later in real time.
 
 **Parents**
@@ -39,7 +45,7 @@ names main on every replica and, in the kernel, the document. Every other replic
 every other step comes after it (D3055).
 
 **Version vector**
-For each device, the greatest counter seen from it: what a replica has, in one small value.
+For each opening, the greatest counter seen from it: what a replica has, in one small value.
 
 **Causal buffer**
 Where a received step waits until every step it came after has arrived.
@@ -89,7 +95,7 @@ A set of a register that stands beside the winning one because neither saw the o
 saw it replaces it, so its author can be told.
 
 **Position key**
-A value that places a thing in a list: a fraction between its neighbours' keys, with the device's id at the end so
+A value that places a thing in a list: a fraction between its neighbours' keys, with the opening id at the end so
 two keys never tie (D3047).
 
 **Footprint**
@@ -116,8 +122,8 @@ removal is held out of the branch and put on one of its own (D3058).
 What one Ctrl-Z reverses in the history: one step. A lock session's whole result is one step, so one unit.
 
 **Undo stacks**
-The undo and redo units of one author on one device and branch, folded from the history, the same on every replica
-(D3059).
+The undo and redo units of one author in one opening and on one branch, folded from the history, the same on every
+replica (D3059, D3074).
 
 **Revive**
 To undo a delete: the deleted characters come back with their old dots.
@@ -141,7 +147,7 @@ The entry that starts a lock: who claims and which ids. Its parents, like a step
 The entry that ends a claim.
 
 **Claimant**
-The author and device that made a claim.
+The author and opening that made a claim: the same author in a later opening is another claimant (D3074).
 _not_: holder (glossary), which is where an object is.
 
 **Lock stream**

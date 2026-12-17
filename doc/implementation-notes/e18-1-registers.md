@@ -22,8 +22,8 @@ M1's sequences and registers (D3021) and their primitives (D3022), in `crates/cl
   removes those and adds itself. The standing set with the greatest stamp, then step id, is the value; the others are
   the losers (D3037): state that stays until a set that saw them replaces them. `Registers::setting` builds a set that
   replaces what stands on the replica, so the domain's lowering need not.
-- **Position keys.** `between` finds the shortest digits between two neighbours, then appends the device id, the
-  item's number and 0x80. The items one step places at one spot share a beginning no other device's keys have, so
+- **Position keys.** `between` finds the shortest digits between two neighbours, then appends the opening id, the
+  item's number and 0x80. The items one step places at one spot share a beginning no other opening's keys have, so
   moves made at once do not interleave. A list sorts by (key, item's dot).
 - **Parents.** A parent is a register holding an id. `parent` walks up from the thing; on a loop, the thing whose
   parent was set last (stamp of its winning set, then its dot) reads as having none. A thing leading into a loop keeps

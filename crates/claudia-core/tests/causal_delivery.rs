@@ -6,11 +6,11 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, DeviceId, Dot, History, Rights, Step};
+use claudia_core::replication::{AllowAll, Dot, History, OpeningId, Rights, Step};
 use common::{ANA, AUTHOR, BEN, CEM, RefuseSpan, Toy, document, own, toy, typed};
 use proptest::prelude::*;
 
-const DEVICES: [DeviceId; 3] = [ANA, BEN, CEM];
+const OPENINGS: [OpeningId; 3] = [ANA, BEN, CEM];
 
 /// One thing that happens while three devices work on one document.
 #[derive(Debug, Clone)]
@@ -53,7 +53,7 @@ impl Shuffler {
 
 /// The histories of the three devices after `events`, every step received under `rights`.
 fn work(events: &[Event], rights: &impl Rights<Toy>) -> [History<Toy>; 3] {
-    let mut histories = DEVICES.map(document);
+    let mut histories = OPENINGS.map(document);
     for event in events {
         match *event {
             Event::Make { device, span } => {
@@ -107,8 +107,8 @@ proptest! {
 
     #[test]
     fn a_history_replays_to_itself(events in prop::collection::vec(event(), 0..40)) {
-        for (device, history) in DEVICES.iter().zip(work(&events, &RefuseSpan(2))) {
-            let replayed = History::replay(*device, history.steps().to_vec(), &RefuseSpan(2)).unwrap();
+        for (opening, history) in OPENINGS.iter().zip(work(&events, &RefuseSpan(2))) {
+            let replayed = History::replay(*opening, history.steps().to_vec(), &RefuseSpan(2)).unwrap();
             prop_assert_eq!(replayed.steps(), history.steps());
             prop_assert_eq!(replayed.version_vector(), history.version_vector());
             prop_assert_eq!(replayed.heads(), history.heads());

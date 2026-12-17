@@ -131,7 +131,7 @@ impl Branches {
     }
 
     /// The steps of `branch` that the undo `undoing` would meet (D3031, D3059): applied steps that the undone step had
-    /// not seen and whose footprint the undo's meets, save the undone step's author's later steps on the same device
+    /// not seen and whose footprint the undo's meets, save the undone step's author's later steps in the same opening
     /// that had seen it, which its stacks order, unless they are still done above it (passed over). Found by the
     /// things and registers they touch, not by a walk through the history. A removal held out of the branch removes
     /// nothing there.
@@ -161,7 +161,7 @@ impl Branches {
                 if view.holds_out(number) {
                     theirs.removes.clear();
                 }
-                let own = step.author == reversed.author && step.id.device == reversed.id.device;
+                let own = step.author == reversed.author && step.id.opening == reversed.id.opening;
                 // D3071: a unit passed over is still done, so the undo beneath it must not overwrite it.
                 let exempt = own && history.has_seen(number, undone) && !undoing.still_done.contains(&step.id);
                 number != undone

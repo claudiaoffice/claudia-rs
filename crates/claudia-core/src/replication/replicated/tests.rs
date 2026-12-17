@@ -8,19 +8,19 @@ use proptest::prelude::*;
 use super::{Replicated, StoreFirst};
 use crate::replication::branch::Steps;
 use crate::replication::{
-    AllowAll, AuthorId, Branch, BranchView, DeviceId, Dot, DotRange, Key, LockEntry, Pending, Primitive, Primitives,
+    AllowAll, AuthorId, Branch, BranchView, Dot, DotRange, Key, LockEntry, OpeningId, Pending, Primitive, Primitives,
     Replica, Sequence, Step, Value,
 };
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
-/// The device that only receives.
-const CEM: DeviceId = DeviceId::from_random(0xce11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
+/// The opening that only receives.
+const CEM: OpeningId = OpeningId::from_random(0xce11);
 const HER: AuthorId = AuthorId(1);
 const HIM: AuthorId = AuthorId(2);
 
-/// The device the test document was created on: none of the tests' own.
-const CREATED_ON: DeviceId = DeviceId::from_random(0xd0c);
+/// The opening the test document was created in: none of the tests' own.
+const CREATED_ON: OpeningId = OpeningId::from_random(0xd0c);
 
 /// The creating step of the test document (D3055), holding nothing.
 fn creating_step() -> Step<Primitives> {
@@ -30,16 +30,16 @@ fn creating_step() -> Step<Primitives> {
         .clone()
 }
 
-/// An empty replica on `device` that has received the creating step.
-fn replica(device: DeviceId) -> Replica {
-    let mut replica = Replica::new(device);
+/// An empty replica opened as `opening` that has received the creating step.
+fn replica(opening: OpeningId) -> Replica {
+    let mut replica = Replica::new(opening);
     let Ok(_) = replica.receive(creating_step(), &AllowAll);
     replica
 }
 
-/// Nothing delivered on `device` but the creating step.
-fn replicated(device: DeviceId) -> Replicated {
-    let mut replicated = Replicated::new(device);
+/// Nothing delivered, opened as `opening`, but the creating step.
+fn replicated(opening: OpeningId) -> Replicated {
+    let mut replicated = Replicated::new(opening);
     replicated
         .receive(creating_step(), &AllowAll, &mut Recording::default())
         .expect("the recording stores everything");
@@ -249,8 +249,8 @@ fn play(acts: &[Act]) -> (Replica, Replica, Option<Branch>) {
 fn claim_stretch(ana: &mut Replica, first: usize, length: usize) -> Option<Dot> {
     let holds = ana.content().text(&body()).and_then(|text| {
         let (from, to) = (text.id_at(first)?, text.id_at(first + length)?);
-        (from.device == to.device && from.counter <= to.counter).then_some(DotRange {
-            device: from.device,
+        (from.opening == to.opening && from.counter <= to.counter).then_some(DotRange {
+            opening: from.opening,
             first: from.counter,
             last: to.counter,
         })
@@ -347,8 +347,8 @@ proptest! {
         (ana, ben, branch, _) in scenario(),
     ) {
         let branches: Vec<Branch> = [Some(Branch::Main), branch].into_iter().flatten().collect();
-        for (mut replica, device) in [(ana, ANA), (ben, BEN)] {
-            let reopened = Replica::open(device, replica.store().clone(), &AllowAll);
+        for (mut replica, opening) in [(ana, ANA), (ben, BEN)] {
+            let reopened = Replica::open(opening, replica.store().clone(), &AllowAll);
             prop_assert!(reopened.is_ok());
             let mut reopened = reopened.expect("checked");
             for branch in &branches {

@@ -5,13 +5,13 @@
 mod document;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights,
+    AllowAll, AuthorId, Dot, DotRange, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights,
     Sequence, Step,
 };
 use proptest::prelude::*;
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const AUTHOR: AuthorId = AuthorId(7);
 
 /// The key of the text the tests type in.
@@ -24,8 +24,8 @@ fn body(replica: &Replica) -> Sequence<char> {
     replica.content().text(&key()).cloned().unwrap_or_default()
 }
 
-fn dot(device: DeviceId, counter: u64) -> Dot {
-    Dot { device, counter }
+fn dot(opening: OpeningId, counter: u64) -> Dot {
+    Dot { opening, counter }
 }
 
 fn insert(after: Option<Dot>, text: &str) -> Primitive {
@@ -36,10 +36,10 @@ fn insert(after: Option<Dot>, text: &str) -> Primitive {
     }
 }
 
-fn delete(device: DeviceId, first: u64, last: u64) -> Primitive {
+fn delete(opening: OpeningId, first: u64, last: u64) -> Primitive {
     Primitive::Delete {
         sequence: key(),
-        ranges: vec![DotRange { device, first, last }],
+        ranges: vec![DotRange { opening, first, last }],
     }
 }
 

@@ -5,10 +5,10 @@ Task #1009, the first of the kernel (D3026). It builds the bottom of the replica
 
 | Item               | What it is                                                                                            |
 | ------------------ | ----------------------------------------------------------------------------------------------------- |
-| `DeviceId`, `Dot`  | The one kind of id (D3024): 64 random bits passed in, and a counter from 1 without gaps                |
+| `OpeningId`, `Dot` | The one kind of id (D3024): 64 random bits passed in, and a counter from 1 without gaps; `DeviceId` until the id became per opening (D3074) |
 | `Step<P>`, `Payload` | A step: id, author, time for people, parents, Lamport timestamp and a payload that says its span (D3041) |
-| `Stamp`            | (Lamport timestamp, device): the order every replica agrees on, in which a step follows its parents   |
-| `VersionVector`    | For each device, the last counter a replica has (D3029)                                                |
+| `Stamp`            | (Lamport timestamp, opening): the order every replica agrees on, in which a step follows its parents   |
+| `VersionVector`    | For each opening, the last counter a replica has (D3029)                                                |
 | `History<P>`       | Makes, receives and replays steps; holds the causal buffer, the heads and the version vector           |
 | `Rights`, `AllowAll` | The rights hook (D3038); M1 allows everything                                                       |
 

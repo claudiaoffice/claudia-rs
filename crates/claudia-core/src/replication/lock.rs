@@ -2,14 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AuthorId, DeviceId, Dot, DotRange, Stamp, VersionVector};
+use super::{AuthorId, Dot, DotRange, OpeningId, Stamp, VersionVector};
 
 /// One entry of the lock stream (D3032): a claim of a part of a document, or the release of a claim. Entries travel
 /// between replicas as steps do, causally ordered, but they are not steps: they are never content, and a claim and
 /// its release are pruned once they cannot matter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockEntry {
-    /// Its id: a dot of the lock stream's own counter on its device, 1, 2, 3, … without gaps. The counters of steps are
+    /// Its id: a dot of the lock stream's own counter in its opening, 1, 2, 3, … without gaps. The counters of steps are
     /// not used, so that they stay without gaps too (D3024).
     pub id: Dot,
     /// Who claims or releases: the lock's claimant, or an owner ending a lock whose device is gone (M9).
@@ -45,12 +45,12 @@ pub enum LockKind {
 }
 
 impl LockEntry {
-    /// Where it stands among claims (P2P design, decision 24): by Lamport timestamp, then by device.
+    /// Where it stands among claims (P2P design, decision 24): by Lamport timestamp, then by opening.
     #[must_use]
     pub fn stamp(&self) -> Stamp {
         Stamp {
             lamport: self.lamport,
-            device: self.id.device,
+            opening: self.id.opening,
         }
     }
 
@@ -68,10 +68,10 @@ impl LockEntry {
         }
     }
 
-    /// The claimant it names: its author on its device.
+    /// The claimant it names: its author in its opening.
     #[must_use]
-    pub fn claimant(&self) -> (AuthorId, DeviceId) {
-        (self.author, self.id.device)
+    pub fn claimant(&self) -> (AuthorId, OpeningId) {
+        (self.author, self.id.opening)
     }
 }
 

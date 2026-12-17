@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
-use super::{DeviceId, Dot};
+use super::{Dot, OpeningId};
 
 /// The user who made a step (glossary: author). An opaque number the host passes in, until users have keys (M9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -52,7 +52,7 @@ impl<P: Payload> Step<P> {
     pub fn last(&self) -> Dot {
         let dots_after_the_first = u64::from(self.payload.span().get()) - 1;
         Dot {
-            device: self.id.device,
+            opening: self.id.opening,
             counter: self.id.counter.saturating_add(dots_after_the_first),
         }
     }
@@ -65,13 +65,13 @@ impl<P> Step<P> {
         self.parents.is_empty() && self.branch == self.id
     }
 
-    /// Where the step stands in the order every replica agrees on: by Lamport timestamp, then by device (D3033,
+    /// Where the step stands in the order every replica agrees on: by Lamport timestamp, then by opening (D3033,
     /// D3037). A step always stands after its parents.
     #[must_use]
     pub fn stamp(&self) -> Stamp {
         Stamp {
             lamport: self.lamport,
-            device: self.id.device,
+            opening: self.id.opening,
         }
     }
 }
@@ -81,6 +81,6 @@ impl<P> Step<P> {
 pub struct Stamp {
     /// The step's Lamport timestamp, which orders first.
     pub lamport: u64,
-    /// The device that made the step, which orders steps with the same timestamp.
-    pub device: DeviceId,
+    /// The opening that made the step, which orders steps with the same timestamp.
+    pub opening: OpeningId,
 }

@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
 use claudia_core::replication::{
-    Acknowledged, AuthorId, Branch, Content, DeviceId, Dot, Key, LockEntry, MakeError, PARAGRAPH_BREAK, Pending,
+    Acknowledged, AuthorId, Branch, Content, Dot, Key, LockEntry, MakeError, OpeningId, PARAGRAPH_BREAK, Pending,
     Primitive, Primitives, Replica, Rights, Stacks, Step,
 };
 use claudia_core::storage::Store;
@@ -139,9 +139,9 @@ pub(crate) fn scenario(events: std::ops::Range<usize>, on_rows: bool) -> impl St
         })
 }
 
-/// The device of replica number `replica`; the newcomer's number is the number of peers.
-fn device(replica: usize) -> DeviceId {
-    DeviceId::from_random(0x5eed_0000 + u64::try_from(replica).unwrap_or_default())
+/// The opening of replica number `replica`; the newcomer's number is the number of peers.
+fn opening(replica: usize) -> OpeningId {
+    OpeningId::from_random(0x5eed_0000 + u64::try_from(replica).unwrap_or_default())
 }
 
 /// The replicas after a scenario, and the steps the peers made.
@@ -167,7 +167,7 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
                     let content = replicas[peer].branch(&on[peer]).content();
                     edits
                         .iter()
-                        .flat_map(|edit| lower(content, device(peer), edit))
+                        .flat_map(|edit| lower(content, opening(peer), edit))
                         .collect()
                 };
                 made.extend(make(&mut replicas[peer], &mut on[peer], &[], author, primitives));
@@ -330,7 +330,7 @@ fn known<S: Store>(replica: &Replica<S>, number: usize) -> Branch {
 }
 
 fn empty<S: Stores>(number: usize, stores: &mut S) -> Replica<S::Store> {
-    Replica::open(device(number), stores.empty(number), &RefuseReaders).expect("an empty store opens")
+    Replica::open(opening(number), stores.empty(number), &RefuseReaders).expect("an empty store opens")
 }
 
 /// Every ordered pair of different peers.
@@ -389,7 +389,7 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
     }
     let mut reopened = Vec::new();
     for (number, replica) in replicas.iter().enumerate() {
-        let opened = Replica::open(device(number), stores.reopen(number, replica.store()), &RefuseReaders)
+        let opened = Replica::open(opening(number), stores.reopen(number, replica.store()), &RefuseReaders)
             .expect("a replica's own store opens");
         prop_assert_eq!(opened.content(), replica.content());
         prop_assert_eq!(opened.history().steps(), replica.history().steps());
@@ -412,19 +412,19 @@ type Held = (
     BTreeSet<Dot>,
     BTreeMap<Dot, BTreeSet<Dot>>,
     BTreeMap<Dot, Pending>,
-    BTreeMap<(AuthorId, DeviceId), Stacks>,
+    BTreeMap<(AuthorId, OpeningId), Stacks>,
 );
 
 fn held<S: Store>(replica: &mut Replica<S>, branch: &Branch) -> Held {
-    let makers: BTreeSet<(AuthorId, DeviceId)> = replica
+    let makers: BTreeSet<(AuthorId, OpeningId)> = replica
         .history()
         .steps()
         .iter()
-        .map(|step| (step.author, step.id.device))
+        .map(|step| (step.author, step.id.opening))
         .collect();
     let stacks = makers
         .into_iter()
-        .map(|(author, device)| ((author, device), replica.stacks(branch, author, device)))
+        .map(|(author, opening)| ((author, opening), replica.stacks(branch, author, opening)))
         .collect();
     let view = replica.branch(branch);
     (

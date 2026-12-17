@@ -4,25 +4,25 @@
 use super::{Attempt, Locks, Pending};
 use crate::replication::footprint_index::FootprintIndex;
 use crate::replication::{
-    Acknowledged, AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Footprint, History, Key, LockEntry, LockKind,
+    Acknowledged, AllowAll, AuthorId, Branch, Dot, DotRange, Footprint, History, Key, LockEntry, LockKind, OpeningId,
     Primitive, Primitives, Step,
 };
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const HER: AuthorId = AuthorId(1);
 const HIM: AuthorId = AuthorId(2);
 /// How long a claim refuses steps where they are made.
 const LONGEST: u64 = 120;
 
-fn dot(device: DeviceId, counter: u64) -> Dot {
-    Dot { device, counter }
+fn dot(opening: OpeningId, counter: u64) -> Dot {
+    Dot { opening, counter }
 }
 
 /// "lo wo" of Ana's "hello world": her characters 4 to 8.
 fn her_part() -> Vec<DotRange> {
     vec![DotRange {
-        device: ANA,
+        opening: ANA,
         first: 4,
         last: 8,
     }]
@@ -52,10 +52,10 @@ fn indexed(history: &History<Primitives>) -> FootprintIndex {
     index
 }
 
-/// A claim of `holds` on main by `author` on `device`, its `counter`th entry, after Ana's "hello world".
-fn claim(device: DeviceId, author: AuthorId, counter: u64, lamport: u64, holds: Vec<DotRange>) -> LockEntry {
+/// A claim of `holds` on main by `author` in `opening`, its `counter`th entry, after Ana's "hello world".
+fn claim(opening: OpeningId, author: AuthorId, counter: u64, lamport: u64, holds: Vec<DotRange>) -> LockEntry {
     LockEntry {
-        id: dot(device, counter),
+        id: dot(opening, counter),
         author,
         time: 0,
         parents: vec![dot(ANA, 11)],
@@ -66,7 +66,7 @@ fn claim(device: DeviceId, author: AuthorId, counter: u64, lamport: u64, holds: 
 
 fn release_of(claim: &LockEntry, counter: u64, lamport: u64) -> LockEntry {
     LockEntry {
-        id: dot(claim.id.device, counter),
+        id: dot(claim.id.opening, counter),
         author: claim.author,
         time: 0,
         parents: claim.parents.clone(),
@@ -108,7 +108,7 @@ fn a_claim_that_lost_refuses_nothing_and_makes_nothing_pending() {
     let (mut history, his_step) = hello_world_and_his_step(5);
     history.receive(his_step, &AllowAll);
     let index = indexed(&history);
-    let carls = claim(DeviceId::from_random(0xca11), AuthorId(3), 1, 1, her_part());
+    let carls = claim(OpeningId::from_random(0xca11), AuthorId(3), 1, 1, her_part());
     let hers = claim(ANA, HER, 1, 2, her_part());
     let locks = delivered(&history, &[&carls, &hers]);
     let inside = places(vec![DotRange::of(dot(ANA, 5))]);
@@ -255,7 +255,7 @@ fn a_step_behind_a_held_claim_and_a_released_one_is_hidden() {
     let index = indexed(&history);
     let hers = claim(ANA, HER, 1, 2, her_part());
     let released = release_of(&hers, 2, 4);
-    let carls = claim(DeviceId::from_random(0xca11), AuthorId(3), 1, 5, her_part());
+    let carls = claim(OpeningId::from_random(0xca11), AuthorId(3), 1, 5, her_part());
     let locks = delivered(&history, &[&hers, &released, &carls]);
     assert_eq!(
         locks.pending(&Branch::Main, 1, &history, &index),

@@ -7,12 +7,12 @@
 )]
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, MakeError, PARAGRAPH_BREAK, Primitive, Primitives,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, MakeError, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives,
     Replica, Rights, Step, UndoError,
 };
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const HER: AuthorId = AuthorId(1);
 const HIM: AuthorId = AuthorId(2);
 
@@ -196,7 +196,7 @@ fn a_second_documents_creating_step_never_mixes_in() {
 fn a_step_on_a_branch_with_no_heads_here_is_not_made() {
     let (mut ana, _) = new_compose();
     let unknown = Branch::Id(Dot {
-        device: BEN,
+        opening: BEN,
         counter: 9,
     });
     let made = ana
