@@ -1,13 +1,13 @@
-//! Undo per author and opening (D3031, D3074): the stacks, derived from the steps a branch holds, the inverse of a step, and
-//! what an undo passed over (D3059).
+//! Undo per author and opening (D3031, D3074): the stacks, derived from the steps a branch holds, the inverse of a
+//! step, and what an undo passed over (D3059).
 
 use std::collections::BTreeSet;
 
 use super::content::taken;
 use super::{Content, Dot, DotRange, History, Key, Primitive, Primitives, Step, Value};
 
-/// The undo and redo stacks of one author in one opening, on one branch (D3031, D3074). They are derived from the steps the
-/// branch holds, so every replica with those steps has the same stacks, and a replica opened again has them too.
+/// The undo and redo stacks of one author in one opening, on one branch (D3031, D3074). They are derived from the steps
+/// the branch holds, so every replica with those steps has the same stacks, and a replica opened again has them too.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stacks {
     /// The steps an undo would reverse, the next one last: steps done, and redos.

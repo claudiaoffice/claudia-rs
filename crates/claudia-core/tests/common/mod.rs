@@ -67,8 +67,8 @@ pub(crate) fn own(history: &History<Toy>) -> Vec<Step<Toy>> {
         .collect()
 }
 
-/// A history opened as `opening` of the test document with `spans.len()` steps of its own, one after the other, using `spans`
-/// dots each.
+/// A history opened as `opening` of the test document with `spans.len()` steps of its own, one after the other, using
+/// `spans` dots each.
 #[must_use]
 pub(crate) fn typed(opening: OpeningId, spans: &[u32]) -> History<Toy> {
     let mut history = document(opening);

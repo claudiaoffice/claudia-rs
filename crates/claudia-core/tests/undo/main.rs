@@ -1,5 +1,5 @@
-//! Undo per author and opening (D3031, D3074), case by case: core.md's behaviours of undo. Texts and stacks here; registers,
-//! rows and branches in `work.rs`; three authors undoing and redoing everything in `property.rs`.
+//! Undo per author and opening (D3031, D3074), case by case: core.md's behaviours of undo. Texts and stacks here;
+//! registers, rows and branches in `work.rs`; three authors undoing and redoing everything in `property.rs`.
 
 #[path = "../document/mod.rs"]
 mod document;

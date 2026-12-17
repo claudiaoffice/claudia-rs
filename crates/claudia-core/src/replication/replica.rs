@@ -45,10 +45,10 @@ impl Replica {
 }
 
 impl<S: Store> Replica<S> {
-    /// The replica opened as `opening` (D3074) that the steps in `store` make, replayed in the order they were stored, each checked by
-    /// `rights` as when it was first delivered (D3042), with the lock stream it stored after its pruned entries
-    /// (D3032). An empty store gives an empty replica. Opening reads every step and lock entry once (core.md: opening
-    /// is linear).
+    /// The replica opened as `opening` (D3074) that the steps in `store` make, replayed in the order they were stored,
+    /// each checked by `rights` as when it was first delivered (D3042), with the lock stream it stored after its pruned
+    /// entries (D3032). An empty store gives an empty replica. Opening reads every step and lock entry once (core.md:
+    /// opening is linear).
     ///
     /// # Errors
     ///
@@ -180,8 +180,8 @@ impl<S: Store> Replica<S> {
         self.make_after(author, time, branch, merged, primitives, None, rights)
     }
 
-    /// The undo and redo stacks of `author` in `opening` on `branch` (D3031, D3074), derived from the steps the branch holds.
-    /// The branch is made from the history the first time it is read, as [`Replica::branch`] does.
+    /// The undo and redo stacks of `author` in `opening` on `branch` (D3031, D3074), derived from the steps the branch
+    /// holds. The branch is made from the history the first time it is read, as [`Replica::branch`] does.
     pub fn stacks(&mut self, branch: &Branch, author: AuthorId, opening: OpeningId) -> Stacks {
         self.replicated.stacks(branch, author, opening)
     }

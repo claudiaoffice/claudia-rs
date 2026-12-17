@@ -148,7 +148,8 @@ impl<S: Store> Replica<S> {
     /// # Errors
     ///
     /// When the store fails, or the saved session cannot be unsealed (then it stays, for a newer version to read).
-    /// What was made before the failure stays, and recovering again goes on from there.
+    /// What was made before the failure stays, and recovering again goes on from there; releases made before the
+    /// failure are not returned then, and reach the others with the replica's lock entries ([`Replica::lock_entries`]).
     pub fn recover(
         &mut self,
         openings: &[OpeningId],
