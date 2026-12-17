@@ -84,3 +84,62 @@ pub(crate) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_
         source,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+
+    use super::*;
+
+    fn io() -> std::io::Error {
+        std::io::Error::other("the disk is gone")
+    }
+
+    #[test]
+    fn every_error_says_what_happened_and_where() {
+        let path = PathBuf::from("data/x.toml");
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], 8765));
+        let cases = [
+            (io_error(&path)(io()), "data/x.toml: the disk is gone", true),
+            (
+                Error::NewerFormat {
+                    path: path.clone(),
+                    found: 2,
+                },
+                "data/x.toml: format 2 is newer than this program reads",
+                false,
+            ),
+            (
+                Error::Corrupt {
+                    path: path.clone(),
+                    reason: "no format 1".into(),
+                },
+                "data/x.toml: no format 1",
+                false,
+            ),
+            (
+                Error::Locked { path: "data".into() },
+                "data: another claudia program uses this data folder; stop it, or give this one another folder",
+                false,
+            ),
+            (Error::NotADocumentId, "not a document's id", false),
+            (
+                Error::Bind { address, source: io() },
+                "cannot serve at 127.0.0.1:8765: the disk is gone",
+                true,
+            ),
+            (Error::Serve(io()), "serving failed: the disk is gone", true),
+        ];
+        for (error, said, has_source) in cases {
+            assert_eq!(error.to_string(), said);
+            assert_eq!(error.source().is_some(), has_source, "{said}");
+        }
+    }
+
+    #[test]
+    fn no_randomness_is_said_with_its_cause() {
+        let error = Error::NoRandomness(getrandom::Error::UNSUPPORTED);
+        assert!(error.to_string().starts_with("no random numbers: "), "{error}");
+        assert!(error.source().is_some());
+    }
+}

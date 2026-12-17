@@ -48,3 +48,13 @@ fn a_document_id_that_could_name_another_folder_is_refused() {
     }
     data.open_document("Az09-_").unwrap();
 }
+
+#[test]
+fn a_data_folder_that_cannot_be_made_is_refused() {
+    let scratch = Scratch::new("data-unmade");
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    let file = scratch.path().join("a-file");
+    std::fs::write(&file, "").unwrap();
+    let error = DataFolder::lock(file.join("data")).unwrap_err();
+    assert!(matches!(error, Error::Io { .. }), "{error}");
+}

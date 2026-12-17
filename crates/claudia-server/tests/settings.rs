@@ -103,3 +103,21 @@ fn settings_of_a_newer_format_are_refused() {
     let error = Settings::load(scratch.path()).unwrap_err();
     assert!(matches!(error, Error::NewerFormat { found: 2, .. }), "{error}");
 }
+
+#[test]
+fn the_authors_name_is_left_out_of_what_is_logged() {
+    let scratch = Scratch::new("settings-debug");
+    write(&scratch, "format = 1\nauthor_name = \"Ann Example\"\n").unwrap();
+    let settings = Settings::load(scratch.path()).unwrap();
+    let logged = format!("{settings:?}");
+    assert!(!logged.contains("Ann"), "{logged}");
+    assert!(logged.contains("idle: 5"), "{logged}");
+}
+
+#[test]
+fn a_settings_file_that_cannot_be_read_is_refused() {
+    let scratch = Scratch::new("settings-unreadable");
+    std::fs::create_dir_all(scratch.path().join("settings.toml")).unwrap();
+    let error = Settings::load(scratch.path()).unwrap_err();
+    assert!(matches!(error, Error::Io { .. }), "{error}");
+}
