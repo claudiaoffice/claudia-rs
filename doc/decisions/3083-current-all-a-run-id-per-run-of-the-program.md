@@ -1,0 +1,20 @@
+---
+id: D3083
+title: "A random run id per run of the program, never kept"
+status: current
+applies-to: all
+date: 2026-12-17
+round: "E18.2 Server shell: the claudia program (#1041), from the talk on the first P2P cut's architecture (#1078)"
+supersedes: []
+superseded-by: []
+---
+
+# D3083 · A random run id per run of the program, never kept
+
+At start the program draws a random 64-bit **run id** (`RunId`) and keeps it only in memory. A connection's hello
+carries it, so that a program can tell that it reached itself, or that two devices dialled each other at once. It is
+never written to the data folder, and not logged.
+
+**Notes.** Kept nowhere, it adds nothing that can be followed from one run to the next. What the hello carries and
+how a tie is broken is Taiga #1058's and #1059's. Randomness is the program's (`getrandom`); the kernel draws none.
+The architecture note `doc/notes/p2p-cut-architecture.md`, "Ids". Decided by the owner on 2026-12-17 (Taiga #1078).
