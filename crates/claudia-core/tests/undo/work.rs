@@ -1,5 +1,6 @@
 //! Undo that would overwrite a colleague's work is refused, consuming nothing (D3031): registers and rows by their
-//! footprints (D3030). And undo on branches: stacks follow the branch (D3036).
+//! footprints (D3030). And undo on branches: stacks follow the branch (D3036), and an undo is checked against its own
+//! branch only (D3059).
 
 use claudia_core::replication::{
     AllowAll, Branch, DeviceId, DotRange, Key, Primitive, Primitives, Replica, Sequence, UndoError, Value,
@@ -332,4 +333,52 @@ fn redoing_a_removal_held_out_of_the_branch_does_not_remove_what_it_crossed() {
     redo(&mut ben, HIM).expect("nothing redone");
     assert_eq!(row_count(&ben), 1, "the redo removed the row Ana wrote in");
     assert_eq!(value(&ben, &Key::of(row, "cell")), Some(&Value::Integer(1)));
+}
+
+/// The value of the name on `branch` of `replica`.
+fn name_on(replica: &mut Replica, branch: &Branch) -> Option<Value> {
+    replica.branch(branch).content().registers().value(&name()).cloned()
+}
+
+#[test]
+fn an_undo_on_main_and_an_undo_on_an_offline_branch_never_touch_each_other() {
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
+    let set = setting(&ana, name(), 1);
+    make(&mut ana, HER, vec![set]);
+    pass_on(&ana, &mut ben);
+    // Ben goes offline on a branch of his own and sets the name there; Ana sets it on main meanwhile.
+    let restored = Branch::From(ben.main().heads().clone());
+    let set = setting(&ben, name(), 2);
+    let started = ben
+        .make_on(HIM, 0, &restored, Primitives(vec![set]), &AllowAll)
+        .expect("nothing holds what it touches")
+        .clone();
+    let offline = Branch::Id(started.id);
+    let set = setting(&ana, name(), 3);
+    make(&mut ana, HER, vec![set]);
+    pass_on(&ben, &mut ana);
+    pass_on(&ana, &mut ben);
+
+    // Ana's undo on main is not refused by Ben's set on his branch, and leaves his branch as it was.
+    undo(&mut ana, HER).expect("Ben's set is on his branch, not on main");
+    assert_eq!(name_on(&mut ana, &Branch::Main), Some(Value::Integer(1)));
+    assert_eq!(name_on(&mut ana, &offline), Some(Value::Integer(2)));
+    assert_eq!(ana.stacks(&offline, HIM, BEN).undo, [started.id]);
+    assert_eq!(
+        ana.stacks(&offline, HER, ANA).undo.len(),
+        1,
+        "her set before the branch, not those after"
+    );
+
+    // Ben's undo on his branch is not refused by Ana's set on main, and leaves main as it was.
+    pass_on(&ana, &mut ben);
+    let main_before = ben.main().content().clone();
+    let her_stacks = stacks(&mut ben, HER, ANA);
+    ben.undo(HIM, 0, &offline, &AllowAll)
+        .expect("Ana's set is on main, not on his branch");
+    assert_eq!(name_on(&mut ben, &offline), Some(Value::Integer(1)));
+    assert_eq!(ben.main().content(), &main_before);
+    assert_eq!(stacks(&mut ben, HER, ANA), her_stacks);
+    assert!(stacks(&mut ben, HIM, BEN).undo.is_empty(), "Ben did nothing on main");
 }
