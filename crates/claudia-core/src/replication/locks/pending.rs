@@ -1,8 +1,9 @@
 //! Pending steps (P2P design, decision 25): which steps of a branch touched a part someone held, decided by every
 //! replica alike from the steps and the lock stream.
 
-use super::branch::Steps;
-use super::{Branch, Dot, LockEntry, Primitives, Step};
+use super::Locks;
+use crate::replication::footprint_index::FootprintIndex;
+use crate::replication::{Branch, Dot, History, LockEntry, Primitives, Step};
 
 /// What a lock does to a step that touched the part it held, made by someone else without the claim in the step's
 /// past (P2P design, decision 25).
@@ -23,39 +24,50 @@ pub enum Pending {
     },
 }
 
-impl Steps<'_> {
-    /// Whether the delivered step `number`, made on `branch`, is pending, and how. It is when a claim covering the
-    /// branch, which did not lose (decision 24), holds an id the step touches (D3030), the claim is not of the step's
-    /// own claimant and had not seen the step, and the claim is not released or the step is not stamped after its
-    /// release. A step that had seen the release is stamped after it, so it is never pending once the release is
-    /// here. A merge touches what it brings in too (decision 21), and only the merge is pending: the steps it brings
-    /// in join with it.
-    pub(crate) fn judge(&self, branch: &Branch, number: usize) -> Option<Pending> {
+impl Locks {
+    /// Whether the delivered step `number` of `history`, made on `branch`, is pending, and how. It is when a claim
+    /// covering the branch, which did not lose (decision 24), holds an id the step touches (D3030), the claim is not
+    /// of the step's own claimant and had not seen the step, and the claim is not released or the step is not stamped
+    /// after its release. A step that had seen the release is stamped after it, so it is never pending once the
+    /// release is here. A merge touches what it brings in too (decision 21), and only the merge is pending: the steps
+    /// it brings in join with it.
+    pub(crate) fn pending(
+        &self,
+        branch: &Branch,
+        number: usize,
+        history: &History<Primitives>,
+        index: &FootprintIndex,
+    ) -> Option<Pending> {
         // Hidden behind any claim, else made after the latest release.
         let rank = |pending: &Pending| match *pending {
             Pending::Hidden { .. } => u64::MAX,
             Pending::After { lamport, .. } => lamport,
         };
-        self.locks
-            .claims_on(branch)
-            .filter_map(|claim| self.behind(branch, claim, number))
+        self.every_claim_on(branch)
+            .filter_map(|claim| self.behind(branch, claim, number, history, index))
             .max_by_key(rank)
     }
 
     /// Whether the delivered step `number`, made on `branch`, is pending behind `claim`, a claim covering it, and how.
-    pub(crate) fn behind(&self, branch: &Branch, claim: &LockEntry, number: usize) -> Option<Pending> {
-        let history = self.history;
+    pub(super) fn behind(
+        &self,
+        branch: &Branch,
+        claim: &LockEntry,
+        number: usize,
+        history: &History<Primitives>,
+        index: &FootprintIndex,
+    ) -> Option<Pending> {
         let step = &history.steps()[number];
         if !made_on(branch, step)
             || history.is_refused(step.id)
             || claim.claimant() == (step.author, step.id.device)
-            || !self.index.touches(number, claim.holds())
-            || self.claim_had_seen(claim, number)
-            || self.locks.is_beaten(claim, branch)
+            || !index.touches(number, claim.holds())
+            || claim_had_seen(claim, number, history)
+            || self.is_beaten(claim, branch)
         {
             return None;
         }
-        match self.locks.release_of(claim.id) {
+        match self.release_of(claim.id) {
             None => Some(Pending::Hidden { claim: claim.id }),
             Some(release) if step.lamport <= release.lamport => Some(Pending::After {
                 claim: claim.id,
@@ -64,16 +76,15 @@ impl Steps<'_> {
             Some(_) => None,
         }
     }
+}
 
-    /// Whether `claim` had seen step `number`, by its parents.
-    fn claim_had_seen(&self, claim: &LockEntry, number: usize) -> bool {
-        let history = self.history;
-        claim
-            .parents
-            .iter()
-            .filter_map(|&parent| history.number(parent))
-            .any(|parent| history.has_seen(parent, number))
-    }
+/// Whether `claim` had seen step `number`, by its parents.
+fn claim_had_seen(claim: &LockEntry, number: usize, history: &History<Primitives>) -> bool {
+    claim
+        .parents
+        .iter()
+        .filter_map(|&parent| history.number(parent))
+        .any(|parent| history.has_seen(parent, number))
 }
 
 /// Whether `step` was made on `branch` itself, rather than brought into it. A claim covers main or a branch that

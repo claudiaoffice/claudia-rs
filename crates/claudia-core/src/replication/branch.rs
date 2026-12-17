@@ -153,7 +153,15 @@ impl BranchView {
         let judged: Judged = self
             .steps
             .iter()
-            .filter_map(|&number| Some((number, (steps.history.steps()[number].id, steps.judge(branch, number)?))))
+            .filter_map(|&number| {
+                Some((
+                    number,
+                    (
+                        steps.history.steps()[number].id,
+                        steps.locks.pending(branch, number, steps.history, steps.index)?,
+                    ),
+                ))
+            })
             .collect();
         judged != self.pending
     }
@@ -179,7 +187,7 @@ impl BranchView {
         let mut walking = vec![number];
         while let Some(at) = walking.pop() {
             if !self.steps.contains(&at) && joining.insert(at) {
-                if let Some(pending) = steps.judge(branch, at) {
+                if let Some(pending) = steps.locks.pending(branch, at, steps.history, steps.index) {
                     self.pending.insert(at, (history.steps()[at].id, pending));
                 }
                 if !self.is_hidden(at) {

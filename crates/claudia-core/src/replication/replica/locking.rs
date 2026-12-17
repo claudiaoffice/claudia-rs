@@ -1,7 +1,7 @@
 //! A replica's locks (P2P design, decisions 22–25; D3032): claims and releases made, received and checked.
 
 use super::{MakeError, ReceiveError, Replica};
-use crate::replication::locks::branch_of;
+use crate::replication::locks::{Attempt, branch_of};
 use crate::replication::{Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes};
 use crate::storage::{SealedLock, Store, seal};
 
@@ -44,11 +44,8 @@ impl<S: Store> Replica<S> {
     ///
     /// When the claim is not here or released already; when the store fails. Then nothing is released.
     pub fn release(&mut self, author: AuthorId, time: u64, claim: Dot) -> Result<&LockEntry, MakeError<S::Error>> {
-        let branch = match self.locks.entry(claim) {
-            Some(entry) if matches!(entry.kind, LockKind::Claim { .. }) && self.locks.release_of(claim).is_none() => {
-                self.locks.branch(claim).cloned().unwrap_or(Branch::Main)
-            }
-            _ => return Err(MakeError::NotHeld),
+        let Some(branch) = self.locks.releasable(claim) else {
+            return Err(MakeError::NotHeld);
         };
         self.make_lock(author, time, &branch, LockKind::Release { claim })
     }
@@ -120,10 +117,7 @@ impl<S: Store> Replica<S> {
     /// The claims that hold on `branch` now: not released and not lost (P2P design, decision 24), each with what it
     /// holds; what the host shows as others' locks, and what refuses their steps.
     pub fn claims(&self, branch: &Branch) -> Vec<&LockEntry> {
-        self.locks
-            .claims_on(branch)
-            .filter(|claim| self.locks.release_of(claim.id).is_none() && !self.locks.is_beaten(claim, branch))
-            .collect()
+        self.locks.claims(branch).collect()
     }
 
     /// The claims and releases this replica has and has not pruned, by id: what a peer that lacks them is sent.
@@ -150,45 +144,14 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails; then nothing is pruned.
     pub fn prune_locks(&mut self, members: &[Acknowledged]) -> Result<Vec<Dot>, S::Error> {
-        let claims: Vec<LockEntry> = self
-            .locks
-            .entries()
-            .filter(|entry| matches!(entry.kind, LockKind::Claim { .. }))
-            .cloned()
-            .collect();
-        let pruned: Vec<Dot> = claims
-            .iter()
-            .filter(|claim| self.is_prunable(claim, members))
-            .map(|claim| claim.id)
-            .collect();
-        if pruned.is_empty() {
+        let prune = self.locks.prunable(members, &self.history, self.branches.index());
+        if prune.claims.is_empty() {
             return Ok(Vec::new());
         }
-        // A claim before its release: a prune cut short leaves no release without its claim's place.
-        let ids: Vec<Dot> = pruned
-            .iter()
-            .flat_map(|&claim| std::iter::once(claim).chain(self.locks.releases_of(claim).map(|release| release.id)))
-            .collect();
-        self.store.prune_locks(&ids, &seal(&self.locks.floor()))?;
-        self.locks.prune(&pruned);
+        self.store.prune_locks(&prune.entries, &seal(&self.locks.floor()))?;
+        self.locks.prune(&prune.claims);
         self.branches.take_locks(&self.history, &self.locks);
-        Ok(pruned)
-    }
-
-    /// Whether `claim` can be pruned given what `members` acknowledged: every member has its release, and this
-    /// replica has every step and lock entry a member has, so that no step stamped before the release, and no claim
-    /// it beats, can still come.
-    fn is_prunable(&self, claim: &LockEntry, members: &[Acknowledged]) -> bool {
-        let (Some(release), Some(branch)) = (self.locks.release_of(claim.id), self.locks.branch(claim.id)) else {
-            return false;
-        };
-        let acknowledged = members.iter().all(|member| {
-            member.locks.contains(release.id)
-                && self.history.version_vector().includes(&member.steps)
-                && self.locks.has_all(&member.locks)
-        });
-        let beats_one = self.locks.claims_on(branch).any(|other| self.locks.beats(claim, other));
-        acknowledged && !beats_one && !self.branches.made_pending(branch, claim, &self.history, &self.locks)
+        Ok(prune.claims)
     }
 
     /// How many lock entries wait for what they follow.
@@ -218,20 +181,23 @@ impl<S: Store> Replica<S> {
         merged: &[Branch],
         footprint: &Footprint,
     ) -> Result<(), Dot> {
-        let claimant = (author, self.history.device());
-        let blocking: Vec<LockEntry> = self
-            .locks
-            .blocking(branch, claimant, now, self.lock_times.longest)
-            .cloned()
-            .collect();
-        for claim in blocking {
-            if self
-                .branches
-                .touches(branch, merged, footprint, claim.holds(), &self.history, &self.locks)
-            {
-                return Err(claim.id);
-            }
+        let attempt = Attempt {
+            claimant: (author, self.history.device()),
+            time: now,
+            branch,
+            footprint,
+        };
+        let (branches, history, locks) = (&mut self.branches, &self.history, &self.locks);
+        let mut brought: Option<Vec<usize>> = None;
+        let brought_touches = |held: &[DotRange]| {
+            let brought = brought.get_or_insert_with(|| branches.bringing_in(branch, merged, history, locks));
+            brought
+                .iter()
+                .any(|&number| branches.index().footprint(number).meets(held))
+        };
+        match locks.refusing(&attempt, self.lock_times.longest, brought_touches) {
+            Some(claim) => Err(claim),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
