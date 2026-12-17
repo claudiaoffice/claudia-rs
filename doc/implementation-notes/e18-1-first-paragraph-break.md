@@ -67,7 +67,8 @@ Asked of a second opinion (Fable) before building.
 
 - The text layer (#1050, #1051) reads paragraphs through `paragraph_of` or the same rule, so that a paragraph's chunk
   of characters starts at the first visible character for the first paragraph.
-- The cost of a walk is fine until the text app reads paragraphs while typing (M3, #1075).
+- The cost of a walk is fine until the text app reads paragraphs while typing (M3, #1075). Until then a reader of
+  every character's paragraph walks the text once itself rather than calling `paragraph_of` per character.
 
 ## Left for later tasks
 
@@ -81,4 +82,5 @@ Asked of a second opinion (Fable) before building.
 
 ## Mutants
 
-See the end of the task: `cargo mutants` on `sequence.rs` against `origin/e18-1-creating-step`.
+`cargo mutants --in-diff` on the lines this task changed in `sequence.rs`: 11 mutants, 8 caught, 3 unviable, none
+missed.

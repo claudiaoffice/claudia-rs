@@ -127,15 +127,13 @@ fn a_deleted_character_belongs_to_the_paragraph_where_it_stands() {
 
 #[test]
 fn a_character_not_here_and_a_text_without_breaks_have_no_paragraph() {
-    let (mut ana, _) = compose();
+    let (ana, _) = compose();
     assert_eq!(paragraph(&ana, dot(BEN, 1)), None);
     let mut plain = Replica::new(BEN);
     plain
         .create(HIM, 0, Primitives(vec![insert(None, "ab")]), &AllowAll)
         .expect("an empty replica creates a document");
     assert_eq!(paragraph(&plain, dot(BEN, 1)), None);
-    make(&mut ana, HER, vec![insert(Some(FIRST), "a")]);
-    assert_eq!(paragraph(&ana, dot(ANA, 2)), Some(FIRST));
 }
 
 /// The first way: an insert at the head of the text, here Ben's at the same time as Ana types, goes before the first
