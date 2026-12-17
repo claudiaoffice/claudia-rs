@@ -6,7 +6,7 @@ use crate::replication::{Acknowledged, AuthorId, Branch, Dot, DotRange, Footprin
 use crate::storage::{Store, seal};
 
 impl<S: Store> Replica<S> {
-    /// Claims the ids `holds` on `branch` for `author` on this device (P2P design, decision 23): makes a claim after
+    /// Claims the ids `holds` on `branch` for `author` in this opening (P2P design, decision 23): makes a claim after
     /// the branch's heads, stores it, then delivers it. Returns the claim, to be sent to the others. Which ids, such
     /// as n words on each side of a cursor, is the domain's. A claim covers its branch only; the claimant may go on
     /// editing there, and others' steps that touch what it holds are refused where made and pending everywhere else

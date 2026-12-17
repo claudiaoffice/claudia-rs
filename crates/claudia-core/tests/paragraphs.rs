@@ -9,23 +9,24 @@
 use std::collections::BTreeSet;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Sequence,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+    Sequence,
 };
 use proptest::prelude::*;
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const HER: AuthorId = AuthorId(1);
 const HIM: AuthorId = AuthorId(2);
 
 /// The first paragraph break of the compose Ana creates: the first dot of her creating step.
 const FIRST: Dot = Dot {
-    device: ANA,
+    opening: ANA,
     counter: 1,
 };
 
-fn dot(device: DeviceId, counter: u64) -> Dot {
-    Dot { device, counter }
+fn dot(opening: OpeningId, counter: u64) -> Dot {
+    Dot { opening, counter }
 }
 
 fn key() -> Key {
@@ -45,10 +46,10 @@ fn insert(after: Option<Dot>, text: &str) -> Primitive {
     }
 }
 
-fn delete(device: DeviceId, first: u64, last: u64) -> Primitive {
+fn delete(opening: OpeningId, first: u64, last: u64) -> Primitive {
     Primitive::Delete {
         sequence: key(),
-        ranges: vec![DotRange { device, first, last }],
+        ranges: vec![DotRange { opening, first, last }],
     }
 }
 
@@ -232,7 +233,7 @@ fn lower(replica: &Replica, position: usize, length: usize, typed: &str) -> Vec<
     let ranges: Vec<DotRange> = (position..(position + length).min(shown.len()))
         .filter_map(|at| shown.id_at(at))
         .map(|id| DotRange {
-            device: id.device,
+            opening: id.opening,
             first: id.counter,
             last: id.counter,
         })
@@ -279,9 +280,9 @@ proptest! {
                     let (replica, author) = if by_ana { (&mut ana, HER) } else { (&mut ben, HIM) };
                     let id = make(replica, author, lower(replica, position, length, &typed));
                     for (typed, character) in (id.counter..).zip(typed.chars()) {
-                        made.insert(dot(id.device, typed));
+                        made.insert(dot(id.opening, typed));
                         if character == '¶' {
-                            breaks.insert(dot(id.device, typed));
+                            breaks.insert(dot(id.opening, typed));
                         }
                     }
                 }

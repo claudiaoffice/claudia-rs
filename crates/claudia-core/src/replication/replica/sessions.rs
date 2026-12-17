@@ -1,9 +1,9 @@
 //! A replica's lock sessions (D3028): begun with a claim, saved as the device's saved session, ended as one step and a
-//! release, and recovered after a crash onto the branch they were on.
+//! release, and recovered after a crash onto the branch they were on, in the next opening (D3074).
 
 use super::{MakeError, Replica};
 use crate::replication::session::Start;
-use crate::replication::{AuthorId, Branch, Key, Primitives, Rights, Session, Step};
+use crate::replication::{AuthorId, Branch, Key, LockEntry, OpeningId, Primitives, Rights, Session, Step};
 use crate::storage::{Store, seal, unseal};
 
 impl<S: Store> Replica<S> {
@@ -17,7 +17,7 @@ impl<S: Store> Replica<S> {
     /// When someone else holds one of the characters; before the creating step is here ([`MakeError::NoDocument`]);
     /// when the branch has no heads here ([`MakeError::Unstarted`]), so that its result would come after nothing;
     /// when the store fails. Then no session begins; a claim made before the saved session failed is released by
-    /// [`Replica::recover_session`].
+    /// [`Replica::recover`], named with this opening.
     #[expect(
         clippy::too_many_arguments,
         reason = "who and when, on which branch, in which text, which stretch and where the cursor is"
@@ -66,7 +66,7 @@ impl<S: Store> Replica<S> {
         Ok(session)
     }
 
-    /// Saves `session` as the device's saved session, as it goes (D3035): after a crash, [`Replica::recover_session`]
+    /// Saves `session` as the device's saved session, as it goes (D3035): after a crash, [`Replica::recover`]
     /// ends it.
     ///
     /// # Errors
@@ -137,19 +137,27 @@ impl<S: Store> Replica<S> {
         (made.author == session.author() && made.payload == *result).then_some(made)
     }
 
-    /// Ends the session a crash left as the device's saved session, if any, onto the branch it was on, as
-    /// [`Replica::end_session`] does; then releases every other claim of this device, which no session ends any more:
-    /// one handed over before a crash, or made before a saved session that could not be saved. Returns the step made,
-    /// if any.
+    /// Recovers from crashes (D3074): ends the session a crash left as the device's saved session, if any, onto the
+    /// branch it was on, as [`Replica::end_session`] does, as a step of this opening; then releases every claim of the
+    /// openings `openings` that has no release here, which no session ends any more: one handed over before a crash, or
+    /// made before a saved session that could not be saved. The openings are those not closed cleanly, which the
+    /// program keeps beside the store; this opening is released only if named. A result made before, by an opening
+    /// that crashed while it recovered, is not made again. Returns the step made and the releases made, to be sent to
+    /// the others.
     ///
     /// # Errors
     ///
     /// When the store fails, or the saved session cannot be unsealed (then it stays, for a newer version to read).
-    pub fn recover_session(
+    /// What was made before the failure stays, and recovering again goes on from there; releases made before the
+    /// failure are not returned then, and reach the others with the replica's lock entries ([`Replica::lock_entries`]).
+    pub fn recover(
         &mut self,
+        openings: &[OpeningId],
         time: u64,
         rights: &impl Rights<Primitives>,
-    ) -> Result<Option<Step<Primitives>>, RecoverError<S::Error>> {
+    ) -> Result<Recovered, RecoverError<S::Error>> {
+        // The first lock entry this call makes; every one it makes comes after it.
+        let first = self.replicated.locks().next_id(self.replicated.history().opening());
         let step = match self.store.session().map_err(RecoverError::Store)? {
             Some(bytes) => {
                 let mut session: Session = unseal(&bytes).map_err(RecoverError::Unseal)?;
@@ -158,17 +166,34 @@ impl<S: Store> Replica<S> {
             }
             None => None,
         };
-        let left = self
-            .replicated
-            .locks()
-            .unreleased_of(self.replicated.history().device());
+        let left: Vec<_> = openings
+            .iter()
+            .flat_map(|&opening| self.replicated.locks().unreleased_of(opening))
+            .collect();
         for (author, claim) in left {
             if let Err(MakeError::Store(error)) = self.release(author, time, claim) {
                 return Err(RecoverError::Store(error));
             }
         }
-        Ok(step)
+        let releases = self
+            .replicated
+            .locks()
+            .entries()
+            .filter(|entry| entry.id.opening == first.opening && entry.id.counter >= first.counter)
+            .cloned()
+            .collect();
+        Ok(Recovered { step, releases })
     }
+}
+
+/// What [`Replica::recover`] made, to be sent to the others.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recovered {
+    /// The result of the saved session, if it changed anything: made now, or before by an opening that crashed while
+    /// it recovered.
+    pub step: Option<Step<Primitives>>,
+    /// The releases made, in the order made: of the saved session's claim, then of the claims of the openings named.
+    pub releases: Vec<LockEntry>,
 }
 
 /// Why a session left by a crash could not be recovered.

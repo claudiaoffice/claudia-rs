@@ -6,25 +6,25 @@ use proptest::prelude::*;
 
 use super::FootprintIndex;
 use crate::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, DotRange, Footprint, History, Key, Primitive, Primitives, Value,
+    AllowAll, AuthorId, Dot, DotRange, Footprint, History, Key, OpeningId, Primitive, Primitives, Value,
 };
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
-const CEM: DeviceId = DeviceId::from_random(0xce11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
+const CEM: OpeningId = OpeningId::from_random(0xce11);
 
-fn device() -> impl Strategy<Value = DeviceId> {
+fn opening() -> impl Strategy<Value = OpeningId> {
     prop_oneof![Just(ANA), Just(BEN)]
 }
 
-/// A thing of a few, on two devices, so that steps meet often.
+/// A thing of a few, of two openings, so that steps meet often.
 fn thing() -> impl Strategy<Value = Dot> {
-    (device(), 1..6_u64).prop_map(|(device, counter)| Dot { device, counter })
+    (opening(), 1..6_u64).prop_map(|(opening, counter)| Dot { opening, counter })
 }
 
 /// A range of things, sometimes empty (first after last).
 fn range() -> impl Strategy<Value = DotRange> {
-    (device(), 0..7_u64, 0..7_u64).prop_map(|(device, first, last)| DotRange { device, first, last })
+    (opening(), 0..7_u64, 0..7_u64).prop_map(|(opening, first, last)| DotRange { opening, first, last })
 }
 
 fn primitive() -> impl Strategy<Value = Primitive> {
@@ -55,7 +55,7 @@ fn primitives() -> impl Strategy<Value = Primitives> {
     prop::collection::vec(primitive(), 1..4).prop_map(Primitives)
 }
 
-/// The index of a history of `steps`, all made on one device, with the footprint of each.
+/// The index of a history of `steps`, all made in one opening, with the footprint of each.
 fn indexed(steps: Vec<Primitives>) -> (FootprintIndex, Vec<Footprint>) {
     let mut history = History::new(CEM);
     for payload in steps {
@@ -91,7 +91,7 @@ proptest! {
     }
 
     /// Removers are found by the first id of each range they remove: every one is among them, with others whose range
-    /// starts before the thing on its device.
+    /// starts before the thing in its opening.
     #[test]
     fn it_finds_every_step_that_removes_what_a_footprint_uses(
         steps in prop::collection::vec(primitives(), 1..12),
@@ -104,7 +104,7 @@ proptest! {
         prop_assert!(found.is_superset(&numbers(&footprints, removing)));
         let starts_before = |footprint: &Footprint| {
             footprint.removes.iter().any(|range| {
-                query.uses().any(|thing| range.device == thing.device && range.first <= thing.counter)
+                query.uses().any(|thing| range.opening == thing.opening && range.first <= thing.counter)
             })
         };
         prop_assert!(found.is_subset(&numbers(&footprints, starts_before)));
@@ -121,7 +121,7 @@ proptest! {
         prop_assert_eq!(found, numbers(&footprints, |footprint| !footprint.sets.is_disjoint(&query.sets)));
     }
 
-    /// Steps made on one device bring nothing in, so a step touches what its own footprint meets.
+    /// Steps made in one opening bring nothing in, so a step touches what its own footprint meets.
     #[test]
     fn it_keeps_each_steps_footprint_and_what_it_touches(
         steps in prop::collection::vec(primitives(), 1..12),
@@ -149,7 +149,7 @@ fn taking_steps_in_twice_indexes_them_as_once() {
     let removal = Primitives(vec![Primitive::DeleteIds {
         sequence: Key::of_document("rows"),
         ranges: vec![DotRange {
-            device: ANA,
+            opening: ANA,
             first: 1,
             last: 2,
         }],
@@ -159,7 +159,7 @@ fn taking_steps_in_twice_indexes_them_as_once() {
         AuthorId(1),
         0,
         insert_into(Dot {
-            device: ANA,
+            opening: ANA,
             counter: 1,
         }),
         &AllowAll,
@@ -170,7 +170,7 @@ fn taking_steps_in_twice_indexes_them_as_once() {
         AuthorId(1),
         0,
         insert_into(Dot {
-            device: ANA,
+            opening: ANA,
             counter: 2,
         }),
         &AllowAll,
@@ -184,7 +184,7 @@ fn taking_steps_in_twice_indexes_them_as_once() {
     assert_eq!(using(&twice), [0, 1]);
     assert_eq!(using(&twice), using(&once));
     let used = Footprint::of(&insert_into(Dot {
-        device: ANA,
+        opening: ANA,
         counter: 2,
     }));
     let removing = |index: &FootprintIndex| index.removing_used(&used).collect::<Vec<_>>();
@@ -197,11 +197,11 @@ fn taking_steps_in_twice_indexes_them_as_once() {
 fn a_merge_touches_what_it_brings_in() {
     let (on_main, on_branch) = (
         Dot {
-            device: ANA,
+            opening: ANA,
             counter: 1,
         },
         Dot {
-            device: BEN,
+            opening: BEN,
             counter: 1,
         },
     );

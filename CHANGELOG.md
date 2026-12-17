@@ -7,6 +7,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Steps and the document file
 
+- The id in every dot names one opening of a replica, drawn anew each time it is opened and never used again (D3074,
+  #1087), not one device in one document (D3024). Its encoding is unchanged, 8 bytes, so step format 1 and file
+  format 1 stay; a version vector gains an entry per opening that made a change. The kernel's `DeviceId` is
+  `OpeningId`.
 - Step format 1 (D3052): a sealed step is one byte naming its format, then the step encoded with `postcard`. Until
   M9 sealing is the identity (D3025). A newer format is refused. A step names the branch it was made on by a dot, main
   included: a document's first step, its creating step, comes after nothing and names main by its own id (D3055,

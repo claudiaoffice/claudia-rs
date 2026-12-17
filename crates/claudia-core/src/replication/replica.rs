@@ -5,13 +5,13 @@ mod locking;
 mod sessions;
 
 pub use errors::{MakeError, OpenError, ReceiveError, UndoError};
-pub use sessions::RecoverError;
+pub use sessions::{RecoverError, Recovered};
 
 use super::locks::{LockFloor, Locks};
 use super::replicated::{Replicated, StoreFirst};
 use super::undo::Reversal;
 use super::{
-    AuthorId, Branch, BranchView, Content, DeviceId, Dot, Footprint, History, LockEntry, Primitives, ReplayError,
+    AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives, ReplayError,
     Rights, Stacks, Step, Undone, VersionVector,
 };
 use crate::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, unseal};
@@ -24,7 +24,7 @@ use crate::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, un
 /// Which branch each person is on is the host's to keep, not the replica's: switching makes no step (D3036), and a
 /// branch is named to [`Replica::make_on`] and [`Replica::branch`]. A branch left behind stays in the history.
 ///
-/// A store failure means the step did not happen (D3050): the replica stays as it was, and the device's next step
+/// A store failure means the step did not happen (D3050): the replica stays as it was, and the opening's next step
 /// takes the counter the failed one would have had.
 #[derive(Debug, Clone)]
 pub struct Replica<S = MemoryStore> {
@@ -33,27 +33,27 @@ pub struct Replica<S = MemoryStore> {
 }
 
 impl Replica {
-    /// An empty replica on `device` that keeps its steps in memory only. It has no document until it makes the
+    /// An empty replica opened as `opening` that keeps its steps in memory only. It has no document until it makes the
     /// creating step with [`Replica::create`] or receives it (D3055).
     #[must_use]
-    pub fn new(device: DeviceId) -> Self {
+    pub fn new(opening: OpeningId) -> Self {
         Self {
-            replicated: Replicated::new(device),
+            replicated: Replicated::new(opening),
             store: MemoryStore::default(),
         }
     }
 }
 
 impl<S: Store> Replica<S> {
-    /// The replica on `device` that the steps in `store` make, replayed in the order they were stored, each checked by
-    /// `rights` as when it was first delivered (D3042), with the lock stream it stored after its pruned entries
-    /// (D3032). An empty store gives an empty replica. Opening reads every step and lock entry once (core.md: opening
-    /// is linear).
+    /// The replica opened as `opening` (D3074) that the steps in `store` make, replayed in the order they were stored,
+    /// each checked by `rights` as when it was first delivered (D3042), with the lock stream it stored after its pruned
+    /// entries (D3032). An empty store gives an empty replica. Opening reads every step and lock entry once (core.md:
+    /// opening is linear).
     ///
     /// # Errors
     ///
     /// When the store fails, or a step or lock entry cannot be unsealed or replayed; the error names it.
-    pub fn open(device: DeviceId, store: S, rights: &impl Rights<Primitives>) -> Result<Self, OpenError<S::Error>> {
+    pub fn open(opening: OpeningId, store: S, rights: &impl Rights<Primitives>) -> Result<Self, OpenError<S::Error>> {
         let sealed = store
             .missing_from(&VersionVector::default())
             .map_err(OpenError::Store)?;
@@ -64,7 +64,7 @@ impl<S: Store> Replica<S> {
                 .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
             steps.push(step);
         }
-        let history = History::replay(device, steps, rights).map_err(OpenError::Replay)?;
+        let history = History::replay(opening, steps, rights).map_err(OpenError::Replay)?;
         let locks = Self::open_locks(&store, &history)?;
         Ok(Self {
             replicated: Replicated::open(history, locks),
@@ -180,13 +180,13 @@ impl<S: Store> Replica<S> {
         self.make_after(author, time, branch, merged, primitives, None, rights)
     }
 
-    /// The undo and redo stacks of `author` on `device` on `branch` (D3031), derived from the steps the branch holds.
-    /// The branch is made from the history the first time it is read, as [`Replica::branch`] does.
-    pub fn stacks(&mut self, branch: &Branch, author: AuthorId, device: DeviceId) -> Stacks {
-        self.replicated.stacks(branch, author, device)
+    /// The undo and redo stacks of `author` in `opening` on `branch` (D3031, D3074), derived from the steps the branch
+    /// holds. The branch is made from the history the first time it is read, as [`Replica::branch`] does.
+    pub fn stacks(&mut self, branch: &Branch, author: AuthorId, opening: OpeningId) -> Stacks {
+        self.replicated.stacks(branch, author, opening)
     }
 
-    /// Undoes the last step of `author` on this device on `branch` that is not undone and whose undo meets nothing
+    /// Undoes the last step of `author` in this opening on `branch` that is not undone and whose undo meets nothing
     /// (D3031, D3059): makes a new step on the branch that reverses it and names it, as [`Replica::make_on`] does. A
     /// batch is one step, so it is undone whole. A unit above it whose undo would meet work done since is passed over:
     /// it stays on the stack, and the result names it.
@@ -203,11 +203,11 @@ impl<S: Store> Replica<S> {
         branch: &Branch,
         rights: &impl Rights<Primitives>,
     ) -> Result<Undone<'_>, UndoError<S::Error>> {
-        let stack = self.stacks(branch, author, self.replicated.history().device()).undo;
+        let stack = self.stacks(branch, author, self.replicated.history().opening()).undo;
         self.reverse(author, time, branch, &stack, rights)
     }
 
-    /// Redoes the last undo of `author` on this device on `branch` whose redo meets nothing: makes a new step that
+    /// Redoes the last undo of `author` in this opening on `branch` whose redo meets nothing: makes a new step that
     /// reverses the undo, as [`Replica::undo`] does, passing over alike. A new step done by the author clears what
     /// there is to redo.
     ///
@@ -221,7 +221,7 @@ impl<S: Store> Replica<S> {
         branch: &Branch,
         rights: &impl Rights<Primitives>,
     ) -> Result<Undone<'_>, UndoError<S::Error>> {
-        let stack = self.stacks(branch, author, self.replicated.history().device()).redo;
+        let stack = self.stacks(branch, author, self.replicated.history().opening()).redo;
         self.reverse(author, time, branch, &stack, rights)
     }
 

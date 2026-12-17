@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::replication::{DeviceId, Dot};
+use crate::replication::{Dot, OpeningId};
 
 /// Characters inserted by one step with consecutive dots, standing next to each other in the sequence, all with the
 /// same deletes. A step's insert starts as one chunk and is split when typed into or partly deleted. Every character of
@@ -39,20 +39,20 @@ impl<T> Chunk<T> {
     /// The dot of the character at `offset`.
     pub(super) fn dot_at(&self, offset: usize) -> Dot {
         Dot {
-            device: self.first.device,
+            opening: self.first.opening,
             counter: self.first.counter + as_counter(offset),
         }
     }
 
     /// Where the chunk stands among chunks inserted at one place: the greater key goes first (D3033).
-    pub(super) fn key(&self) -> (u64, DeviceId) {
-        (self.lamport, self.first.device)
+    pub(super) fn key(&self) -> (u64, OpeningId) {
+        (self.lamport, self.first.opening)
     }
 
     /// Whether `next` simply continues this chunk, so that the two can be one: the same step, the next dots, the same
     /// state.
     pub(super) fn is_continued_by(&self, next: &Self) -> bool {
-        self.first.device == next.first.device
+        self.first.opening == next.first.opening
             && self.last_counter().checked_add(1) == Some(next.first.counter)
             && self.lamport == next.lamport
             && self.deletes == next.deletes

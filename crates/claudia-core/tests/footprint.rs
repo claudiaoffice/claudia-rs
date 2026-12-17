@@ -2,12 +2,12 @@
 //! seen, from the footprints of the two alone. Ported from the Python kernel's 30 cases (`test_footprint.py`) where
 //! they make sense for ids and primitives; `e18-1-undo.md` says which vanished and why.
 
-use claudia_core::replication::{DeviceId, Dot, DotRange, Footprint, Key, Overlap, Primitive, Primitives, Value};
+use claudia_core::replication::{Dot, DotRange, Footprint, Key, OpeningId, Overlap, Primitive, Primitives, Value};
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
 
 fn thing(counter: u64) -> Dot {
-    Dot { device: ANA, counter }
+    Dot { opening: ANA, counter }
 }
 
 /// Box 1 and box 2, a style, rows 1 and 2, a paragraph's text: things named by dots.
@@ -42,7 +42,7 @@ fn remove(list: &str, removed: u64) -> Primitive {
 
 fn range(first: u64, last: u64) -> DotRange {
     DotRange {
-        device: ANA,
+        opening: ANA,
         first,
         last,
     }

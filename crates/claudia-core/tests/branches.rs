@@ -6,10 +6,12 @@ mod document;
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, AuthorId, Branch, DeviceId, Dot, Key, Primitive, Primitives, Replica, Step};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Branch, Dot, Key, OpeningId, Primitive, Primitives, Replica, Step,
+};
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const AUTHOR: AuthorId = AuthorId(7);
 
 fn body() -> Key {

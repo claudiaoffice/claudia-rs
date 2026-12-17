@@ -4,18 +4,18 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, AuthorId, Branch, DeviceId, Dot, Replica};
+use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, OpeningId, Replica};
 use proptest::prelude::*;
 
 use super::{body, delete, pass_on, text, typing};
 
-const DEVICES: [DeviceId; 3] = [
-    DeviceId::from_random(0xa11a),
-    DeviceId::from_random(0xbe11),
-    DeviceId::from_random(0xce11),
+const OPENINGS: [OpeningId; 3] = [
+    OpeningId::from_random(0xa11a),
+    OpeningId::from_random(0xbe11),
+    OpeningId::from_random(0xce11),
 ];
 
-/// The author on device number `number`.
+/// The author of replica number `number`.
 fn author(number: usize) -> AuthorId {
     AuthorId(u64::try_from(number).unwrap_or_default())
 }
@@ -72,7 +72,10 @@ fn reverse_all(replica: &mut Replica, number: usize, redo: bool) {
 }
 
 fn play(edits: &[Edit]) -> Vec<Replica> {
-    let mut replicas: Vec<Replica> = DEVICES.iter().map(|&device| crate::document::replica(device)).collect();
+    let mut replicas: Vec<Replica> = OPENINGS
+        .iter()
+        .map(|&opening| crate::document::replica(opening))
+        .collect();
     for edit in edits {
         match *edit {
             Edit::Type { by, at } => {
@@ -103,15 +106,15 @@ proptest! {
     ) {
         let mut replicas = play(&edits);
         let before = text(&replicas[0]);
-        for number in 0..DEVICES.len() {
+        for number in 0..OPENINGS.len() {
             let shown = visible(&replicas[number]);
             reverse_all(&mut replicas[number], number, false);
             let hidden: Vec<Dot> = shown.difference(&visible(&replicas[number])).copied().collect();
-            prop_assert!(hidden.iter().all(|dot| dot.device == DEVICES[number]), "only my characters go");
+            prop_assert!(hidden.iter().all(|dot| dot.opening == OPENINGS[number]), "only my characters go");
             sync(&mut replicas);
         }
         prop_assert_eq!(text(&replicas[0]), "");
-        for number in 0..DEVICES.len() {
+        for number in 0..OPENINGS.len() {
             reverse_all(&mut replicas[number], number, true);
             sync(&mut replicas);
         }

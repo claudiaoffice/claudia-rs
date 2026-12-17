@@ -68,17 +68,17 @@ impl Register {
 #[cfg(test)]
 mod tests {
     use super::Register;
-    use crate::replication::{DeviceId, Dot, Stamp, Value};
+    use crate::replication::{Dot, OpeningId, Stamp, Value};
 
-    const ANA: DeviceId = DeviceId::from_random(0xa11a);
-    const BEN: DeviceId = DeviceId::from_random(0xbe11);
+    const ANA: OpeningId = OpeningId::from_random(0xa11a);
+    const BEN: OpeningId = OpeningId::from_random(0xbe11);
 
-    fn id(device: DeviceId, counter: u64) -> Dot {
-        Dot { device, counter }
+    fn id(opening: OpeningId, counter: u64) -> Dot {
+        Dot { opening, counter }
     }
 
-    fn stamp(lamport: u64, device: DeviceId) -> Stamp {
-        Stamp { lamport, device }
+    fn stamp(lamport: u64, opening: OpeningId) -> Stamp {
+        Stamp { lamport, opening }
     }
 
     fn number(value: i64) -> Value {
@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn an_equal_timestamp_is_won_by_the_greater_device() {
+    fn an_equal_timestamp_is_won_by_the_greater_opening() {
         let mut register = Register::default();
         register.set(id(ANA, 1), stamp(2, ANA), Some(number(1)), &[]);
         register.set(id(BEN, 1), stamp(2, BEN), Some(number(2)), &[]);

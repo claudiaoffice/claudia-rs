@@ -7,7 +7,7 @@ mod tree;
 use chunk::{Chunk, Deletes, as_counter, as_offset};
 use tree::{ChunkAt, ChunkTree};
 
-use super::{DeviceId, Dot, DotRange};
+use super::{Dot, DotRange, OpeningId};
 
 /// The character that is a paragraph break (P2P design, decision 9): U+2029, PARAGRAPH SEPARATOR. A paragraph is
 /// its break and the characters after it up to the next break; the break's dot is the paragraph's id. Enter
@@ -136,7 +136,7 @@ impl<T: Clone> Sequence<T> {
                 None => return,
             },
         };
-        let place = self.skip_inserted_later(start, (lamport, first.device));
+        let place = self.skip_inserted_later(start, (lamport, first.opening));
         let (leaf, index) = self.slot(place);
         let chunk = Chunk {
             first,
@@ -166,12 +166,12 @@ impl<T: Clone> Sequence<T> {
         let mut counter = range.first;
         while counter <= range.last {
             let dot = Dot {
-                device: range.device,
+                opening: range.opening,
                 counter,
             };
             let Some((at, offset)) = self.tree.locate(dot) else {
                 match self.tree.first_after(dot) {
-                    Some(next) if next.device == range.device => counter = next.counter,
+                    Some(next) if next.opening == range.opening => counter = next.counter,
                     _ => return,
                 }
                 continue;
@@ -183,13 +183,13 @@ impl<T: Clone> Sequence<T> {
         }
     }
 
-    /// Whether a character with a dot of `first`'s device from `first` to `last` is here.
+    /// Whether a character with a dot of `first`'s opening from `first` to `last` is here.
     fn uses_any(&self, first: Dot, last: u64) -> bool {
         self.contains(first)
             || self
                 .tree
                 .first_after(first)
-                .is_some_and(|next| next.device == first.device && next.counter <= last)
+                .is_some_and(|next| next.opening == first.opening && next.counter <= last)
     }
 
     /// The character right after the one at `offset` of the chunk at `at`.
@@ -206,7 +206,7 @@ impl<T: Clone> Sequence<T> {
     fn skip_inserted_later(
         &self,
         mut place: Option<(ChunkAt, usize)>,
-        key: (u64, DeviceId),
+        key: (u64, OpeningId),
     ) -> Option<(ChunkAt, usize)> {
         while let Some((at, _)) = place {
             if self.tree.chunk(at).key() <= key {

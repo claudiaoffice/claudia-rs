@@ -73,7 +73,7 @@ impl Footprint {
     pub fn removes_thing(&self, dot: Dot) -> bool {
         self.removes
             .iter()
-            .any(|range| range.device == dot.device && (range.first..=range.last).contains(&dot.counter))
+            .any(|range| range.opening == dot.opening && (range.first..=range.last).contains(&dot.counter))
     }
 
     /// The things it writes or needs and does not remove itself: those a removal made at once would cross (D3036).

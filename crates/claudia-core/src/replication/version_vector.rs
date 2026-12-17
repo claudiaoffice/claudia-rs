@@ -1,46 +1,46 @@
-//! Version vectors: how far a replica has the steps of each device (D3029).
+//! Version vectors: how far a replica has the steps of each opening (D3029).
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{DeviceId, Dot};
+use super::{Dot, OpeningId};
 
-/// For each device, the last counter a replica has of it, and so every counter before it as well: the steps of a
-/// device always arrive in the order of their counters. A device the vector does not name is at 0. Computed by a
+/// For each opening, the last counter a replica has of it, and so every counter before it as well: the steps of an
+/// opening always arrive in the order of their counters. An opening the vector does not name is at 0. Computed by a
 /// history for sync and checkpoints, never carried by a step (D3029).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VersionVector(BTreeMap<DeviceId, u64>);
+pub struct VersionVector(BTreeMap<OpeningId, u64>);
 
 impl VersionVector {
-    /// The last counter of `device` that is here, 0 if none is.
+    /// The last counter of `opening` that is here, 0 if none is.
     #[must_use]
-    pub fn last(&self, device: DeviceId) -> u64 {
-        self.0.get(&device).copied().unwrap_or(0)
+    pub fn last(&self, opening: OpeningId) -> u64 {
+        self.0.get(&opening).copied().unwrap_or(0)
     }
 
     /// Whether the thing named `dot` is here.
     #[must_use]
     pub fn contains(&self, dot: Dot) -> bool {
-        dot.counter <= self.last(dot.device)
+        dot.counter <= self.last(dot.opening)
     }
 
     /// Whether everything `other` has is here.
     #[must_use]
     pub fn includes(&self, other: &Self) -> bool {
-        other.0.iter().all(|(&device, &last)| self.last(device) >= last)
+        other.0.iter().all(|(&opening, &last)| self.last(opening) >= last)
     }
 
     /// Takes in that everything `other` has is here too.
     pub(crate) fn join(&mut self, other: &Self) {
-        for (&device, &last) in &other.0 {
-            let here = self.0.entry(device).or_default();
+        for (&opening, &last) in &other.0 {
+            let here = self.0.entry(opening).or_default();
             *here = (*here).max(last);
         }
     }
 
-    /// Takes in that every counter of `last`'s device up to `last` is here.
+    /// Takes in that every counter of `last`'s opening up to `last` is here.
     pub(crate) fn advance_to(&mut self, last: Dot) {
-        self.0.insert(last.device, last.counter);
+        self.0.insert(last.opening, last.counter);
     }
 }

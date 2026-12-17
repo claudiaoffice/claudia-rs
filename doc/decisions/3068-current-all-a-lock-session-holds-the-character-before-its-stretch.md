@@ -30,3 +30,7 @@ result's id first makes ending again after a store failure or a crash make it on
 recording the branch keeps a session whose claim was pruned off another branch. Releasing at once in `begin_session`
 after a failed save was rejected, as the store that just failed would likely fail the release too. Code: `session.rs`,
 `replica/sessions.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023).
+
+Superseded in part, 2026-12-17, by D3074: gone are the name `recover_session` and "of its device"; `recover` ends the
+saved session as a step of the current opening and releases the claims not released of the openings the caller names.
+What stands: the session's result is made once, after a crash too, then released, and the rest of the session.

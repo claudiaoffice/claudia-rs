@@ -61,13 +61,13 @@ impl FootprintIndex {
     }
 
     /// The steps that may remove a thing `footprint` uses: every step whose removed range starts at or before the
-    /// thing on its device, so every step that removes it, and some that do not.
+    /// thing in its opening, so every step that removes it, and some that do not.
     pub(crate) fn removing_used<'a>(&'a self, footprint: &'a Footprint) -> impl Iterator<Item = usize> + 'a {
         footprint
             .uses()
             .flat_map(|thing| {
                 let start = Dot {
-                    device: thing.device,
+                    opening: thing.opening,
                     counter: 0,
                 };
                 self.removers.range(start..=thing)

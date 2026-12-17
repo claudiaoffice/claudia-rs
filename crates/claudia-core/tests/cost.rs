@@ -6,13 +6,13 @@ use std::cell::Cell;
 use std::convert::Infallible;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, Key, Primitive, Primitives, Replica, Rights, Sequence, Step, Value,
+    AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Rights, Sequence, Step, Value,
     VersionVector,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const AUTHOR: AuthorId = AuthorId(7);
 
 /// What a replica asked of its store and its rights check.

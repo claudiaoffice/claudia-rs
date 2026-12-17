@@ -1,5 +1,5 @@
-//! Undo per user and device (D3031), case by case: core.md's behaviours of undo. Texts and stacks here; registers,
-//! rows and branches in `work.rs`; three authors undoing and redoing everything in `property.rs`.
+//! Undo per author and opening (D3031, D3074), case by case: core.md's behaviours of undo. Texts and stacks here;
+//! registers, rows and branches in `work.rs`; three authors undoing and redoing everything in `property.rs`.
 
 #[path = "../document/mod.rs"]
 mod document;
@@ -9,12 +9,12 @@ mod skipping;
 mod work;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, Primitive, Primitives, Replica, Rights, Sequence, Stacks,
-    Step, UndoError,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Replica, Rights, Sequence,
+    Stacks, Step, UndoError,
 };
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 /// Ana, the author on her device.
 const HER: AuthorId = AuthorId(1);
 /// Ben, the author on his.
@@ -69,7 +69,7 @@ fn delete(replica: &mut Replica, author: AuthorId, first: usize, last: usize) ->
     let ranges = (first..=last)
         .filter_map(|position| text.id_at(position))
         .map(|dot| DotRange {
-            device: dot.device,
+            opening: dot.opening,
             first: dot.counter,
             last: dot.counter,
         })
@@ -96,8 +96,8 @@ fn redo(replica: &mut Replica, author: AuthorId) -> Result<Step<Primitives>, Und
         .map(|undone| undone.step.clone())
 }
 
-fn stacks(replica: &mut Replica, author: AuthorId, device: DeviceId) -> Stacks {
-    replica.stacks(&Branch::Main, author, device)
+fn stacks(replica: &mut Replica, author: AuthorId, opening: OpeningId) -> Stacks {
+    replica.stacks(&Branch::Main, author, opening)
 }
 
 /// `to` receives every step `from` has.
@@ -152,7 +152,7 @@ fn my_undo_takes_only_my_steps() {
     assert_eq!(
         undo(&mut ana, HIM),
         Err(UndoError::Nothing),
-        "Ben's steps are on his device's stack"
+        "Ben's steps are on the stack of his opening"
     );
     pass_on(&ana, &mut ben);
     assert_eq!(text(&ben), "cd");
@@ -161,7 +161,7 @@ fn my_undo_takes_only_my_steps() {
 }
 
 #[test]
-fn two_authors_on_one_device_have_a_stack_each() {
+fn two_authors_in_one_opening_have_a_stack_each() {
     let mut ana = document::replica(ANA);
     let hers = type_at_end(&mut ana, HER, "ab");
     let his = type_at_end(&mut ana, HIM, "cd");
@@ -293,7 +293,7 @@ fn an_undo_that_names_a_step_on_no_stack_changes_no_stack() {
         .expect("nothing holds what it touches");
     let mut claim = claim.clone();
     claim.undoes = Some(his.id);
-    let mut cem = document::replica(DeviceId::from_random(0xce11));
+    let mut cem = document::replica(OpeningId::from_random(0xce11));
     pass_on(&ben, &mut cem);
     let Ok(_) = cem.receive(ana.history().steps()[2].clone(), &AllowAll);
     let Ok(_) = cem.receive(claim, &AllowAll);

@@ -10,8 +10,8 @@ use common::{ANA, AUTHOR, BEN, CEM, RefuseSpan, Toy, creating_step, document, ow
 /// What a call delivers when it delivers nothing.
 const NOTHING: [Dot; 0] = [];
 
-fn dot(device: claudia_core::replication::DeviceId, counter: u64) -> Dot {
-    Dot { device, counter }
+fn dot(opening: claudia_core::replication::OpeningId, counter: u64) -> Dot {
+    Dot { opening, counter }
 }
 
 fn steps(history: &History<Toy>) -> Vec<Step<Toy>> {
@@ -29,7 +29,7 @@ fn applied(history: &History<Toy>) -> BTreeSet<Dot> {
 }
 
 #[test]
-fn the_counters_of_a_device_go_on_without_gaps_one_per_dot() {
+fn the_counters_of_an_opening_go_on_without_gaps_one_per_dot() {
     let ana = typed(ANA, &[5, 1, 2]);
     let ids: Vec<Dot> = own(&ana).iter().map(|step| step.id).collect();
     assert_eq!(ids, [dot(ANA, 1), dot(ANA, 6), dot(ANA, 7)]);
@@ -65,32 +65,32 @@ fn a_new_step_is_stamped_after_everything_its_author_had_seen() {
 }
 
 #[test]
-fn steps_are_ordered_by_lamport_timestamp_then_device() {
+fn steps_are_ordered_by_lamport_timestamp_then_opening() {
     let first = Stamp {
         lamport: 1,
-        device: BEN,
+        opening: BEN,
     };
     assert!(
         first
             < Stamp {
                 lamport: 2,
-                device: ANA
+                opening: ANA
             }
     );
     assert!(
         Stamp {
             lamport: 2,
-            device: ANA
+            opening: ANA
         } < Stamp {
             lamport: 2,
-            device: BEN
+            opening: BEN
         }
     );
     assert_eq!(
         own(&typed(BEN, &[2]))[0].stamp(),
         Stamp {
             lamport: 2,
-            device: BEN
+            opening: BEN
         }
     );
 }
@@ -112,7 +112,7 @@ fn a_step_received_before_its_parents_waits_in_the_causal_buffer() {
 }
 
 #[test]
-fn a_step_waits_for_a_parent_of_another_device() {
+fn a_step_waits_for_a_parent_of_another_opening() {
     let mut ana = typed(ANA, &[1]);
     let ben = typed(BEN, &[1]);
     ana.receive(own(&ben)[0].clone(), &AllowAll);
