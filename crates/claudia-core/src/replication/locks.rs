@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use pending::Pending;
+pub(crate) use pruning::Prune;
 pub(crate) use rule::Attempt;
 
 use super::{Branch, DeviceId, Dot, History, LockEntry, LockKind, Primitives, VersionVector};

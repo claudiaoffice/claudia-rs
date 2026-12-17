@@ -1,0 +1,283 @@
+//! What a replica keeps of its document, delivered (D3050, D3056): the history with its causal buffer, the lock stream,
+//! the footprint index and the branch views, kept in step with each other.
+//!
+//! Every step and lock entry goes in through here, so that the views follow the history and the lock stream without
+//! a caller having to remember how: a step delivered is taken into the index and the views; a lock entry delivered or
+//! pruned raises the clock and makes again the views whose pending steps it changes; lock entries that waited for the
+//! steps just delivered are delivered with them. Storing is the replica's: it is handed in as a [`StoreFirst`] and
+//! called before each step or entry is delivered.
+
+mod branches;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+
+use branches::Branches;
+
+use super::locks::{Attempt, Locks, Prune, branch_of};
+use super::undo::inverse;
+use super::{
+    Acknowledged, AuthorId, Branch, BranchView, DeviceId, Dot, DotRange, Footprint, History, LockEntry, LockKind,
+    LockTimes, Primitives, Rights, Stacks, Step, UndoError,
+};
+
+/// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
+pub(crate) trait StoreFirst {
+    /// Why storing failed.
+    type Error;
+
+    /// Stores `step`, about to be delivered.
+    fn step(&mut self, step: &Step<Primitives>) -> Result<(), Self::Error>;
+
+    /// Stores `entry`, about to be delivered.
+    fn lock(&mut self, entry: &LockEntry) -> Result<(), Self::Error>;
+}
+
+/// The steps and lock entries one replica delivered, and the branch views they make, kept in step.
+#[derive(Debug, Clone)]
+pub(crate) struct Replicated {
+    history: History<Primitives>,
+    locks: Locks,
+    branches: Branches,
+    lock_times: LockTimes,
+}
+
+impl Replicated {
+    /// Nothing delivered yet, on `device`.
+    pub(crate) fn new(device: DeviceId) -> Self {
+        Self::open(History::new(device), Locks::default())
+    }
+
+    /// What `history` and `locks`, replayed from a store, make: the clock raised past every lock entry, and main's
+    /// view built.
+    pub(crate) fn open(mut history: History<Primitives>, locks: Locks) -> Self {
+        history.witness(locks.lamport());
+        let mut branches = Branches::default();
+        branches.take_in(&history, &locks, 0);
+        Self {
+            history,
+            locks,
+            branches,
+            lock_times: LockTimes::default(),
+        }
+    }
+
+    /// The history: every step delivered, and those waiting in the causal buffer.
+    pub(crate) fn history(&self) -> &History<Primitives> {
+        &self.history
+    }
+
+    /// The lock stream, to read.
+    pub(crate) fn locks(&self) -> &Locks {
+        &self.locks
+    }
+
+    /// How long lock sessions last.
+    pub(crate) fn lock_times(&self) -> LockTimes {
+        self.lock_times
+    }
+
+    /// Sets how long lock sessions last (D3028).
+    pub(crate) fn set_lock_times(&mut self, times: LockTimes) {
+        self.lock_times = times;
+    }
+
+    /// Main's view.
+    pub(crate) fn main(&self) -> &BranchView {
+        self.branches.main()
+    }
+
+    /// The view of `branch`, built from the history the first time it is asked for, then kept up.
+    pub(crate) fn branch(&mut self, branch: &Branch) -> &BranchView {
+        self.branches.view(branch, &self.history, &self.locks)
+    }
+
+    /// Whether `others` holds a step `branch` has not (D3027).
+    pub(crate) fn went_on(&mut self, branch: &Branch, others: &Branch) -> bool {
+        self.branches.went_on(branch, others, &self.history, &self.locks)
+    }
+
+    /// Whether `branch` has started and the next entry made on it would cover it: a claim covers the branch of its
+    /// parents, which for a branch none of whose own steps is applied would be another.
+    pub(crate) fn is_started(&mut self, branch: &Branch) -> bool {
+        !matches!(branch, Branch::From(_)) && branch_of(&self.heads(branch), &self.history) == *branch
+    }
+
+    /// Whether a step of `author` on this device on `branch` at `now`, with `footprint`, merging `merged`, is free of
+    /// others' locks; else the claim that refuses it (P2P design, decision 25). What a merge brings in is counted only
+    /// if a claim asks.
+    pub(crate) fn check_free(
+        &mut self,
+        author: AuthorId,
+        now: u64,
+        branch: &Branch,
+        merged: &[Branch],
+        footprint: &Footprint,
+    ) -> Result<(), Dot> {
+        let attempt = Attempt {
+            claimant: (author, self.history.device()),
+            time: now,
+            branch,
+            footprint,
+        };
+        let longest = self.lock_times.longest;
+        let (branches, history, locks) = (&mut self.branches, &self.history, &self.locks);
+        let mut brought: Option<Vec<usize>> = None;
+        let brought_touches = |held: &[DotRange]| {
+            let brought = brought.get_or_insert_with(|| branches.bringing_in(branch, merged, history, locks));
+            brought
+                .iter()
+                .any(|&number| branches.index().footprint(number).meets(held))
+        };
+        locks.refusing(&attempt, longest, brought_touches).map_or(Ok(()), Err)
+    }
+
+    /// The step this device makes next of `primitives` on `branch`, after the heads of `branch` and of `merged`,
+    /// reversing `undoes` if it is an undo; not delivered yet, so that it can be stored first.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "who makes the step and when, on which branch, merging which, what it holds and what it undoes"
+    )]
+    pub(crate) fn next_step(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        merged: &[Branch],
+        primitives: Primitives,
+        undoes: Option<Dot>,
+    ) -> Step<Primitives> {
+        let parents = self.branches.parents_of(branch, merged, &self.history, &self.locks);
+        self.history
+            .next_step(author, time, primitives, parents.into_iter().collect(), undoes, |id| {
+                branch.of_step_made(id)
+            })
+    }
+
+    /// Delivers `step`, made here by [`Replicated::next_step`] and stored, checked by `rights`.
+    pub(crate) fn deliver_made(
+        &mut self,
+        step: Step<Primitives>,
+        rights: &impl Rights<Primitives>,
+    ) -> &Step<Primitives> {
+        let first = self.history.steps().len();
+        self.history.deliver_checked(step, rights);
+        self.branches.take_in(&self.history, &self.locks, first);
+        &self.history.steps()[first]
+    }
+
+    /// Takes in a step from another replica, checked by `rights`, and delivers every step it frees, each stored first
+    /// with `store`; then the lock entries that waited for them. Returns the steps delivered. When storing a step
+    /// fails, it and those after it wait, the steps delivered before it come back with the error, and no lock entry
+    /// is delivered; when storing a lock entry fails, the error comes back with the steps delivered.
+    pub(crate) fn receive<S: StoreFirst>(
+        &mut self,
+        step: Step<Primitives>,
+        rights: &impl Rights<Primitives>,
+        store: &mut S,
+    ) -> Result<Vec<Dot>, (Vec<Dot>, S::Error)> {
+        let first = self.history.steps().len();
+        let result = self.history.receive_persisted(step, rights, |step| store.step(step));
+        self.branches.take_in(&self.history, &self.locks, first);
+        let steps = result?;
+        self.receive_lock(None, store)
+            .map_err(|(_, error)| (steps.clone(), error))?;
+        Ok(steps)
+    }
+
+    /// The lock entry this device makes next of `kind` on `branch`, after its heads; not delivered yet, so that it can
+    /// be stored first. It takes the next tick of the clock, stored or not.
+    pub(crate) fn next_lock_entry(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        kind: LockKind,
+    ) -> LockEntry {
+        LockEntry {
+            id: self.locks.next_id(self.history.device()),
+            author,
+            time,
+            parents: self.heads(branch),
+            lamport: self.history.tick(),
+            kind,
+        }
+    }
+
+    /// Delivers `entry`, made here by [`Replicated::next_lock_entry`] and stored. Returns it, unless it is a release
+    /// whose claim was pruned meanwhile: then it is counted and not kept.
+    pub(crate) fn deliver_made_lock(&mut self, entry: LockEntry) -> Option<&LockEntry> {
+        let id = entry.id;
+        self.locks.deliver(entry, &self.history);
+        self.branches.take_locks(&self.history, &self.locks);
+        self.locks.entry(id)
+    }
+
+    /// Takes in `entry`, if any, from another replica, and delivers every lock entry ready, each stored first with
+    /// `store`; then raises the clock and makes again the views whose pending steps changed. Returns the entries
+    /// delivered; when storing one fails, it and those after it wait, and the error comes back with those delivered.
+    pub(crate) fn receive_lock<S: StoreFirst>(
+        &mut self,
+        entry: Option<LockEntry>,
+        store: &mut S,
+    ) -> Result<Vec<Dot>, (Vec<Dot>, S::Error)> {
+        let result = self.locks.receive(entry, &self.history, |entry| store.lock(entry));
+        self.history.witness(self.locks.lamport());
+        let delivered = match &result {
+            Ok(delivered) | Err((delivered, _)) => delivered,
+        };
+        if !delivered.is_empty() {
+            self.branches.take_locks(&self.history, &self.locks);
+        }
+        result
+    }
+
+    /// The claims that can be pruned now, given what `members` acknowledged (D3032), and the entries to forget.
+    pub(crate) fn prunable(&self, members: &[Acknowledged]) -> Prune {
+        self.locks.prunable(members, &self.history, self.branches.index())
+    }
+
+    /// Forgets the claims `claims` and their releases, stored as pruned, and makes again the views they change.
+    pub(crate) fn prune(&mut self, claims: &[Dot]) {
+        self.locks.prune(claims);
+        self.branches.take_locks(&self.history, &self.locks);
+    }
+
+    /// The undo and redo stacks of `author` on `device` on `branch` (D3031).
+    pub(crate) fn stacks(&mut self, branch: &Branch, author: AuthorId, device: DeviceId) -> Stacks {
+        let view = self.branches.view(branch, &self.history, &self.locks);
+        let steps = view.made_by(author, device).map(|number| &self.history.steps()[number]);
+        Stacks::of(steps, &self.history)
+    }
+
+    /// The step `reversed` and the primitives that reverse it on `branch` (D3031): nothing when there is no such step,
+    /// refused when they would meet a colleague's step it had not seen, which are named.
+    pub(crate) fn reversal<E>(
+        &mut self,
+        branch: &Branch,
+        reversed: Option<Dot>,
+    ) -> Result<(Dot, Primitives), UndoError<E>> {
+        let history = &self.history;
+        let (reversed, number) = reversed
+            .and_then(|id| Some((id, history.number_of(id)?)))
+            .ok_or(UndoError::Nothing)?;
+        let view = self.branches.view(branch, history, &self.locks);
+        // The sets a set replaced stood when it was made: they are applied steps of the branch (D3048).
+        let step = |id| Some(&history.steps()[history.number_of(id)?]);
+        let primitives = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);
+        let meeting: BTreeSet<Dot> =
+            self.branches
+                .meeting(branch, number, &Footprint::of(&primitives), &self.history, &self.locks);
+        if meeting.is_empty() {
+            Ok((reversed, primitives))
+        } else {
+            Err(UndoError::Refused { by: meeting })
+        }
+    }
+
+    /// The heads of `branch`.
+    fn heads(&mut self, branch: &Branch) -> Vec<Dot> {
+        self.branch(branch).heads().iter().copied().collect()
+    }
+}
