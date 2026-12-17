@@ -24,7 +24,7 @@ meanwhile*. If nobody did, there is nothing to decide.
 id (D3055). Its id names main on every replica, and, in the kernel, the document.
 
 ```
-let mut ana = Replica::new(ana_device);
+let mut ana = Replica::new(ana_opening);
 ana.create(ana_author, time, primitives, &rights)   // the creating step
 ```
 
@@ -58,8 +58,8 @@ A replica can also reach another device as a file (glossary, *Device*). Worked t
 1. Ana creates a document on her laptop, in a.claudia: its creating step `A1` names it. She is its owner, and adds
    Ben to its list of people as an editor: a user named "ben", with a password she chooses.
 2. She mails Ben b.claudia, holding what her replica holds: `A1`.
-3. Ben opens b.claudia as the user "ben". His device draws its own device id for this document, `B` (D3024), so his
-   first step is `B1`. Ana goes on in a.claudia: `A2`.
+3. Ben opens b.claudia as the user "ben". His program draws a new opening id, `B` (D3074), so his first step is
+   `B1`. Ana goes on in a.claudia: `A2`.
 4. Both files name the document `A1`. When the two replicas meet, they pass each other their steps: a.claudia gets
    `B1`, b.claudia gets `A2`, and both hold the same history. A replica handed the creating step of another document
    never mixes it in (step 5 above). Whether `A2` and `B1` stay on main or one of them is on a branch is the host's
@@ -68,15 +68,18 @@ A replica can also reach another device as a file (glossary, *Device*). Worked t
 ![Figure 1](figures/two-files.svg)
 
 **Figure 1.** One document in two files. Both name the document by its creating step `A1`. Ana goes on in a.claudia
-with device id `A`, Ben in b.claudia with device id `B`, so their steps never share a dot.
+in her opening `A`, Ben in b.claudia in his opening `B`, so their steps never share a dot.
 
 "Ana" and "Ben" are names the two users chose; with its password, a user's name stands for the keys the password
 unlocks (glossary, *User*). The kernel knows neither names nor passwords: a step carries its author's id, and sealing
 with those keys comes with M9 (chapter 10).
 
-The device id must not travel with the file. If b.claudia carried Ana's device id `A`, Ben's first step would be a
-second `A2`: two different steps under one id. In the cut the host passes the device id to `Replica::open`, and a
-store is a folder (chapter 10); how a program tells a file it was handed from one of its own is not designed yet.
+No id travels with the file, because no id outlives its opening. Had b.claudia carried Ana's id `A` for Ben to go on
+counting under, his first step would have been a second `A2`, and the two replicas would never agree again (chapter
+1, "One id per device and document"). Ben's opening draws its own id, so it can never reuse Ana's; nor can Ana's own
+next opening of a.claudia, whose steps are `A'1`, `A'2`, and so on. The program need not tell a file it was handed
+from one of its own. What must still stay behind is the program's list of its openings that did not close cleanly
+(chapter 9); files that travel come with M9 (D3074).
 
 ### Every step names its branch
 
@@ -125,15 +128,15 @@ Which branch each person is on is not in the kernel: switching makes no step, an
 `Replica::make` makes a step on main, `make_on` on a branch the host names, and `branch` reads one. A replica keeps
 main's content up to date as steps come, and another branch's from the first time it is read or made on (D3056).
 
-### What a step had seen: its parents, not its device
+### What a step had seen: its parents, not its opening
 
-A branch holds what its steps had seen *by their parents*. A device's previous step does not count, because the device
-may have made it on another branch (D3056).
+A branch holds what its steps had seen *by their parents*. An opening's previous step does not count, because the
+opening may have made it on another branch (D3056).
 
 Worked through, going on from step 4 of the restore, when the branch reads "abx": Ana switches back and forth on one
 laptop. She types "0" on main, "y" on the branch, "1" on main, "y" on the branch, "2" on main, "y" on the branch. Her
 counters run on across both branches, but main ends "abcd012" and the branch "abxyyy". Her step "1" on main follows
-her first "y" on her device, yet main does not hold that "y": the parents of "1" name only main's heads. The test is
+her first "y" in her opening, yet main does not hold that "y": the parents of "1" name only main's heads. The test is
 `switching_back_and_forth_loses_nothing_and_changes_no_id` in `tests/branches.rs`.
 
 ### Work done cut off
@@ -173,12 +176,12 @@ and no place for the first rights of whoever made it (M9). The creating step giv
 **The kernel writes the first paragraph break.** It would put an app's key into the kernel, which knows no app (D3046),
 and chapter 11 shows it would not even stay first. The app's primitives go into the creating step instead (D3055).
 
-**The past as a version vector.** "Everything this step's device had made" includes the device's own earlier steps.
+**The past as a version vector.** "Everything this step's opening had made" includes the opening's own earlier steps.
 Then Ana's "1" on main would have "seen" her "y" on the branch. Worse: a removal on main that had not seen her work on
 the branch would count as having seen it, and a later merge would hide her work from a removal that never knew it
 (Fable's finding during review; chapter 6). The parents are what the author saw on that branch (D3056).
 
-**A new device id per branch.** That would make version vectors exact again, but a replica would make steps under
+**A new opening id per branch.** That would make version vectors exact again, but a replica would make steps under
 several ids and would have to find them again after opening (D3056).
 
 **The active branch in the replica.** It would not survive opening, so the host would keep it anyway, and the replica
@@ -197,5 +200,6 @@ made again from the steps only when a removal turns out to cross work after it w
 - D3055: a step names its branch; main is named by the creating step.
 - D3056: a branch holds what its steps had seen by their parents.
 - D3057: the host keeps which branch each person is on; a restore is a branch from heads.
+- D3074: a new id at every opening, so a replica's file can travel without its ids.
 - Tests: `tests/creating_step.rs`, `tests/branches.rs`; the convergence harness (`tests/convergence/`) checks that
   every replica holds the same branches, kept up step by step or made at once.

@@ -42,9 +42,9 @@ A tombstone also lets an undo bring a deleted character back with its old dot (c
 
 ### Two inserts at one place: the later stamp first
 
-Every step has a **stamp**: its Lamport timestamp and its device id (chapter 4 explains the timestamp; for now it is a
+Every step has a **stamp**: its Lamport timestamp and its opening id (chapter 4 explains the timestamp; for now it is a
 number that is greater than that of every step its author had seen). All characters of a chunk share their step's
-stamp (D3043). Stamps are compared by timestamp first, then by device id.
+stamp (D3043). Stamps are compared by timestamp first, then by opening id.
 
 The rule for an insert is (D3033):
 
@@ -63,8 +63,8 @@ Worked through on the first problem. The document's creating step had timestamp 
 | `B1` | Ben | "Y" after `A1`      | `B1`      | (3, Ben) |
 | `B2` | Ben | "Z" after `B1`      | `B2`      | (4, Ben) |
 
-Ana and Ben had both seen "ab" (timestamp 2), so both "X" and "Y" get timestamp 3. They tie, and the device id decides.
-In the examples Ben's device id is the larger one, so (3, Ben) is greater than (3, Ana).
+Ana and Ben had both seen "ab" (timestamp 2), so both "X" and "Y" get timestamp 3. They tie, and the opening id decides.
+In the examples Ben's opening id is the larger one, so (3, Ben) is greater than (3, Ana).
 
 On Ana's laptop, in the order she sees the steps:
 
@@ -147,6 +147,7 @@ exists once (D3046).
 - D3043: one Lamport timestamp per step, shared by its characters.
 - D3044: a replica applies the primitives; inserts take the step's dots in order; applying is total.
 - D3046: texts and id lists are sequences, named by keys.
+- D3074: the id in a stamp is an opening id; read it so where D3033 and D3043 say device.
 - Tests: `src/replication/sequence/tests.rs` (`the_worked_example_of_the_spike`,
   `a_deleted_character_still_anchors_inserts`, `concurrent_inserts_at_one_place_are_ordered_alike_in_either_order`),
   `tests/text.rs` (`two_people_typing_in_one_box_at_once_keep_both_words`,

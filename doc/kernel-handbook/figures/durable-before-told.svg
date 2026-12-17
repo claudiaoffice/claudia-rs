@@ -21,7 +21,7 @@
   <text class="mid" x="600" y="52" style="font-size:22px">Durable before told: Ana types “b”, step A2</text>
 
   <rect class="device" x="40" y="90" width="700" height="440" rx="14"/>
-  <text class="b" x="70" y="128">Ana's laptop: device id A</text>
+  <text class="b" x="70" y="128">Ana's laptop, opening A</text>
 
   <rect class="doc" x="80" y="150" width="380" height="160" rx="6"/>
   <text class="name" x="110" y="190">Replica</text>

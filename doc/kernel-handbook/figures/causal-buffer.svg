@@ -51,12 +51,13 @@
   <path class="arrow" d="M 380,253 H 430"/>
   <path class="arrow" d="M 770,253 H 820"/>
 
-  <text class="label mid" x="210" y="420">not Ana's next step: it waits</text>
+  <text class="label mid" x="210" y="420">not the next step</text>
+  <text class="label mid" x="210" y="444">of Ana's opening: it waits</text>
   <text class="label mid" x="600" y="420">still not the next: it waits</text>
   <text class="label mid" x="990" y="420">Ana's first step, parent N1 here:</text>
   <text class="label mid" x="990" y="444">delivered; it frees A3,</text>
   <text class="label mid" x="990" y="468">which frees A4</text>
 
   <rect class="device" x="40" y="496" width="1120" height="60" rx="14"/>
-  <text class="mid" x="600" y="533">Ben's laptop: device id B; it has the creating step N1 already</text>
+  <text class="mid" x="600" y="533">Ben's laptop, opening B: it has the creating step N1 already</text>
 </svg>

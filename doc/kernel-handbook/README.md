@@ -14,12 +14,12 @@ at the end, so a reader knows what may change.
 A document lives as a **replica** on every device that has it; no replica counts for more than another. People change
 a document by **steps**. A step carries its command, which the kernel never reads, and the same command lowered into a
 few **merge primitives** the kernel understands: insert into a text or an id list, delete from one, set a register,
-revive what an undo brings back. Every thing a step makes is named by a **dot**, a device's id and a counter, so
-devices never need to agree on names.
+revive what an undo brings back. Every thing a step makes is named by a **dot**, an id drawn anew every time a replica
+is opened and a counter, so devices never need to agree on names.
 
 Steps travel in any order. Each names the steps its author had seen, and waits until those are here before it is
 applied. Two steps that did not see each other are **concurrent**; where they meet (two inserts at one place, two
-values for one property) a **stamp** (a Lamport timestamp and the device id) decides, the same way on every replica.
+values for one property) a **stamp** (a Lamport timestamp and the opening id) decides, the same way on every replica.
 Applying never fails, so replicas that have the same steps hold the same document.
 
 On top of that sit the parts that make claudia more than a merging engine: **branches** that people restore and merge on
@@ -51,13 +51,15 @@ Read in order: each chapter builds on the ones before.
 The examples follow the tests (`crates/claudia-core/tests/`):
 
 - **Ana** and **Ben** edit, each on a laptop of their own; **Carl** appears where a third replica is needed.
-- A **dot** is written with its device's letter and its counter: `A1` is the first counter on Ana's device, `B2` the
-  second on Ben's. A step that inserts several characters is written by its range, `A1`–`A5`.
+- A **dot** is written with its author's letter and its counter: `A1` is the first counter of the opening Ana works
+  in, `B2` the second of Ben's. An **opening** is one time a replica is opened, and every opening has an id of its own
+  (chapter 1). When Ana opens the document again, her new opening's dots are written `A'1`, `A'2`; a third opening
+  would be `A''1`. A step that inserts several characters is written by its range, `A1`–`A5`.
 - Unless a chapter says otherwise, the document was created on a device of its own, as in the tests
   (`tests/document/mod.rs`): its **creating step** `N1` holds nothing and has Lamport timestamp 1, so Ana's and Ben's
   dots count from 1 and their first steps have timestamp 2. Chapters 5 and 11 let Ana create the document.
-- A **stamp** is written as (Lamport timestamp, device): (3, Ben).
-- In the tests Ben's device id is the larger one. So where two stamps have the same timestamp, Ben's is the greater:
+- A **stamp** is written as (Lamport timestamp, opening): (3, Ben).
+- In the tests Ben's opening id is the larger one. So where two stamps have the same timestamp, Ben's is the greater:
   his insert stands first (chapter 2) and his set wins (chapter 3), while Ana's claim wins (chapter 8), since for claims
   the smaller stamp wins.
 - `¶` stands for a paragraph break, the character U+2029.
@@ -77,16 +79,16 @@ regression seeds (D3040).
 
 | Chapter | Decisions                                                                     |
 | ------- | ----------------------------------------------------------------------------- |
-| 1       | D3007, D3008, D3013, D3020, D3021, D3022, D3023, D3024, D3038, D3041, D3042, D3044, D3046 |
-| 2       | D3033, D3043, D3044, D3046                                                     |
-| 3       | D3037, D3046, D3047, D3048, D3049                                              |
-| 4       | D3010, D3022, D3029, D3042, D3043                                              |
-| 5       | D3027, D3036, D3055, D3056, D3057                                              |
+| 1       | D3007, D3008, D3013, D3020, D3021, D3022, D3023, D3024, D3038, D3041, D3042, D3044, D3046, D3074 |
+| 2       | D3033, D3043, D3044, D3046, D3074                                             |
+| 3       | D3037, D3046, D3047, D3048, D3049, D3074                                      |
+| 4       | D3010, D3022, D3029, D3042, D3043, D3074                                      |
+| 5       | D3027, D3036, D3055, D3056, D3057, D3074                                      |
 | 6       | D3030, D3034, D3036, D3037, D3056, D3058                                       |
-| 7       | D3030, D3031, D3059, D3065, D3071, D3072                                       |
-| 8       | D3012, D3030, D3032, D3060, D3061, D3062, D3063, D3064, D3065, D3066, D3069, D3070 |
-| 9       | D3028, D3065, D3067, D3068, D3069                                              |
-| 10      | D3025, D3035, D3050, D3051, D3052, D3053, D3054, D3067                         |
+| 7       | D3030, D3031, D3059, D3065, D3071, D3072, D3074                               |
+| 8       | D3012, D3030, D3032, D3060, D3061, D3062, D3063, D3064, D3065, D3066, D3069, D3070, D3074 |
+| 9       | D3028, D3065, D3067, D3068, D3069, D3074                                      |
+| 10      | D3025, D3035, D3050, D3051, D3052, D3053, D3054, D3067, D3074                 |
 | 11      | D3034, D3045, D3055, D3073                                                     |
 
 Left out, as not about the kernel's design: the gate, toolchain, lints, coverage and licences (D3000–D3004); the
@@ -100,7 +102,8 @@ These decisions were undecided when the handbook was last brought up to date (17
 them as made; the owner may still change them. Every other decision it cites is current.
 
 - D3044: a replica applies the merge primitives of its steps; inserts take the step's dots in order (chapters 1, 2).
-- D3047: position keys are fractions with the device and the item's number (chapter 3).
+- D3047: position keys are fractions with the device and the item's number; read "opening id" for device (D3074)
+  (chapter 3).
 - D3049: lists and holders are views over registers; a loop is broken at the holder set last (chapter 3).
 
 ## Where to go next

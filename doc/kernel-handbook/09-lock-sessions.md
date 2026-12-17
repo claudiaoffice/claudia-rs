@@ -63,15 +63,44 @@ the "e" before it is allowed.
 expired, or an owner released it, refusing the result would throw away her typing. Instead it is made, and where her
 claim lost it is pending behind the winner (chapter 8; `a_session_whose_claim_lost_still_leaves_its_result_pending`).
 
-The host saves the session as it goes (`save_session`). The store keeps one saved session per device (D3067). The saved
-session records the claim, the branch and, before the result is made, the result's id. After a crash,
-`recover_session` ends the session onto its branch as its result, and releases every other unreleased claim of the
-device. A step with the recorded id counts as the result only if its author and payload are the result's, so ending
-again after a store failure or a crash never makes the result twice.
+The host saves the session as it goes (`save_session`). The store keeps one saved session (D3067). The saved session
+records the claim, the branch and, before the result is made, the result's id. A step with the recorded id counts as
+the result only if its author and payload are the result's, so ending again after a store failure or a crash never
+makes the result twice.
 
-Worked through (`a_session_left_by_a_crash_is_recovered_onto_its_branch`): Ana types "!" in a session; the host saves
-it; the laptop crashes. When it opens again, the claim is there (it was stored before it was sent). `recover_session`
-makes the result, "hello! world", and the release. A second call finds nothing left to recover.
+### After a crash: recovering in the next opening
+
+A crash ends the opening, and the next one has a new id (chapter 1). So the program keeps, beside the document's
+store, the list of its openings that did not close cleanly: an opening goes on the list before its first claim and
+comes off once its claims are released. Before any editing, the new opening calls `Replica::recover` with that list
+(D3074). It ends the saved session, if any, as a step of the current opening, then releases every claim not released
+of the openings named, and returns the step and the releases, to be sent. It releases exactly the openings named, the
+current one only if named (`recovering_releases_the_claims_of_the_openings_named_and_no_others`). The kernel does not
+check who releases a claim, so a release made in one opening for a claim of another counts.
+
+Worked through (`a_session_left_by_a_crash_is_recovered_onto_its_branch_in_the_next_opening` in
+`tests/locks/sessions.rs`):
+
+1. In opening `A`, Ana types "!" into "hello world" in a session; the host saves it; Ben has received her claim. The
+   laptop crashes.
+2. Her program opens the document again, in a new opening `A'`. The claim is there (it was stored before it was sent).
+   It is another claimant's now, Ana in opening `A` (chapter 8), so it refuses her new typing in `A'` until it is
+   recovered.
+3. `recover(&[A])` makes the result as a step of `A'`, "hello! world", then the claim's release, also in `A'`.
+4. On Ben's laptop the result is another opening's step behind Ana's old claim: hidden until the release, which
+   follows at once. Then his text reads "hello! world" too.
+5. The result is on the undo stack of Ana in `A'`: she can undo the recovered typing, but nothing from before the
+   crash (chapter 7). A second `recover` finds nothing left.
+
+The old claim made the result pending, so pruning keeps it for good (D3032): one claim per crash
+(`recovering_leaves_one_claim_kept_for_good_per_crash`). The owner accepted that; making the result under the crashed
+opening's id instead would use an id again (D3074).
+
+A crash while recovering is recovered with the one before
+(`a_crash_before_the_last_one_was_recovered_is_recovered_with_it` in `tests/recovery.rs`). The second opening makes
+the result, then crashes before it releases anything. The third opening names both earlier openings, finds the result
+the second made by the id the saved session recorded instead of making another, and releases the session's claim and
+a claim handed over before the first crash.
 
 ### Times: idle, longest, pause
 
@@ -134,5 +163,6 @@ one second would cut a word at every tick of the clock, so the pause defaults to
 - D3067: the store keeps one saved session.
 - D3068: a session holds the character before its stretch; its result is made unchecked, once.
 - D3069: lock times are set by the host: idle, longest and pause.
-- Tests: `tests/locks/sessions.rs`; `tests/storage.rs` (a session ended again after its store failed, or recovered,
-  leaves its result once).
+- D3074: recovery in the next opening releases the claims of the openings named; supersedes D3068 in part.
+- Tests: `tests/locks/sessions.rs`; `tests/recovery.rs` (a session ended again after its store failed, or recovered
+  after two crashes, leaves its result once).

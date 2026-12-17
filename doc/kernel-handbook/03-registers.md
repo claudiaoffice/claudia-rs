@@ -30,15 +30,14 @@ The primitive is `Set { register, value, replaces }` (D3048). `value` is the new
 `replaces` lists the steps whose sets of this register the author saw standing when they made the step. Applying a set
 removes those and adds itself.
 
-The register keeps every set that **stands**. Of those, the one with the greatest stamp (Lamport timestamp, then
-device) gives the value (D3037). The others are its **losers**: sets made at once with the winner, each without seeing
-it.
+The register keeps every set that **stands**. Of those, the one with the greatest stamp (Lamport timestamp, then opening
+id) gives the value (D3037). The others are its **losers**: sets made at once with the winner, each without seeing it.
 
 Worked through on the problem. The box is `A1`; both laptops have it.
 
 1. Ana sets the colour to red, in step `A2`, stamp (3, Ana). Nothing stood, so `replaces` is empty.
 2. Ben sets it to blue, in step `B1`, stamp (3, Ben). He had not seen Ana's set, so `replaces` is empty too.
-3. Ana's laptop receives Ben's set. Two sets stand: red (3, Ana) and blue (3, Ben). The timestamps tie; Ben's device id
+3. Ana's laptop receives Ben's set. Two sets stand: red (3, Ana) and blue (3, Ben). The timestamps tie; Ben's opening id
    is the larger, so blue wins. Red is a loser.
 4. Ben's laptop receives Ana's set: the same two sets stand, the same one wins. Both show blue, and both know Ana's red
    lost.
@@ -55,8 +54,9 @@ after A3:   stands { A3 green (4,Ana) }                     value green, no lose
 
 The tests are `of_two_sets_made_at_once_the_later_wins_and_the_other_is_told` and
 `a_set_made_after_seeing_both_leaves_nobody_lost` in `tests/registers_and_id_sequences.rs`; the tie broken by the
-device is `an_equal_timestamp_is_won_by_the_greater_device` in `src/replication/register.rs`. Setting another property
-of the same box at once leaves both values standing (`different_properties_of_one_thing_set_at_once_both_stand`).
+opening id is `an_equal_timestamp_is_won_by_the_greater_opening` in `src/replication/register.rs`. Setting another
+property of the same box at once leaves both values standing
+(`different_properties_of_one_thing_set_at_once_both_stand`).
 
 **Losers are state, not events.** A loser stays until a set that saw it replaces it. The app reads the losers to tell
 their authors, and remembers whom it told. `Registers::setting` builds a set that replaces whatever stands on the
@@ -72,7 +72,7 @@ The kernel keeps no list of its own; `Registers::ordered(property)` reads every 
 holds a position key, sorted by key, then by the thing's dot.
 
 A position key is a fraction, written as bytes in base 256 and compared byte by byte (D3047). To place items between two
-neighbours, `PositionKey::between` takes the shortest digits between the neighbours' keys, then appends the device's
+neighbours, `PositionKey::between` takes the shortest digits between the neighbours' keys, then appends the opening
 id, then the item's number in the move, then one final byte.
 
 Worked through in decimal, which is easier to read. Slide P has key 0.3 and slide Q has 0.4. Ana moves three slides to
@@ -85,7 +85,7 @@ Ben's    0.35 · Ben · 1      0.35 · Ben · 2
 Q        0.4
 ```
 
-Both chose "0.35". After that, every key of Ana's move starts with Ana's device id and every key of Ben's with Ben's,
+Both chose "0.35". After that, every key of Ana's move starts with Ana's opening id and every key of Ben's with Ben's,
 so all of Ana's slides sort before all of Ben's (her id is the smaller), each group in its own order. The two moves
 never interleave. The tests are `moves_of_two_devices_to_one_place_at_once_never_interleave` in
 `src/replication/position_key.rs` and `things_moved_by_one_step_stand_together_in_their_list` in
@@ -107,7 +107,7 @@ it is read, the same way everywhere:
 > having none. A thing that only leads into a loop keeps its holder.
 
 Worked through: X is `A9`, Y is `B9`. Ana sets X's holder to Y, and Ben sets Y's holder to X, both with the same Lamport
-timestamp. On both laptops Ben's set is the later (his device id is the larger), so Y reads as having no holder, and X
+timestamp. On both laptops Ben's set is the later (his opening id is the larger), so Y reads as having no holder, and X
 stays in Y. Following holders always ends. The test is
 `a_loop_of_parents_made_at_once_is_broken_the_same_way_everywhere` in `tests/registers_and_id_sequences.rs`.
 
@@ -137,7 +137,7 @@ end up at a slot of a list it is no longer in. A position key in a register is v
 holder is two sets in one step: the holder and the place (D3047, D3049).
 
 **Random suffixes on keys.** Other systems end a key with random digits so two keys never tie. The kernel makes no
-randomness of its own; the device id already differs, and it also keeps one move's items together (D3047).
+randomness of its own; the opening id already differs, and it also keeps one move's items together (D3047).
 
 **Refusing a loop.** A step that closes a loop is not wrong where it is made: only the two together loop. Refusing it
 on receipt would split replicas (chapter 1, D3023). The loop is repaired when read, the same on every replica (D3049).
@@ -146,8 +146,9 @@ on receipt would split replicas (chapter 1, D3023). The loop is repaired when re
 
 - D3037: the same property set twice at once: the later stamp wins; no branch.
 - D3046: keys name sequences and registers; kinds never collide.
-- D3047: position keys are fractions with the device and the item's number.
+- D3047: position keys are fractions with the opening id and the item's number (D3047 says device; D3074).
 - D3048: a set names the sets it replaces; the value and its losers.
 - D3049: lists and holders are views over registers; a loop is broken at the holder set last.
+- D3074: the id in a stamp and a key is an opening id; read it so where D3037 and D3047 say device.
 - Tests: `tests/registers_and_id_sequences.rs`, `src/replication/register.rs`, `src/replication/position_key.rs`,
   `src/replication/registers/tests.rs`.

@@ -25,7 +25,7 @@ D3060). An entry has an id (a dot on a counter of its own, so step counters keep
 parents (the heads of the branch it was made on) and a Lamport timestamp on the same clock as steps. Making or
 receiving an entry raises that clock, so a step made after a release is stamped after it.
 
-Entries are delivered like steps: in order per device, after the steps they follow, a release after its claim. Each
+Entries are delivered like steps: in order per opening, after the steps they follow, a release after its claim. Each
 is stored before it is delivered or sent (chapter 10). They are never content.
 
 A claim names no branch. It covers the branch of its first parent (D3061). A branch restored from a checkpoint and not
@@ -34,17 +34,17 @@ started yet takes no claim: nobody else can be on it.
 ### Of two claims at once, the earlier stamp wins
 
 Two claims on one branch that hold a common id are decided pairwise (D3062): a claim **loses** to one of another
-claimant that holds an id it holds, has the smaller stamp (Lamport timestamp, then device), and was not released before
-it was made. A claim that lost holds nothing.
+claimant that holds an id it holds, has the smaller stamp (Lamport timestamp, then opening id), and was not released
+before it was made. A claim that lost holds nothing.
 
 Worked through (`of_two_claims_at_once_the_smaller_stamp_wins_on_every_replica` in `tests/locks/main.rs`): both have
 "hello world". Ana claims "lo wo"; Ben claims "worl" at the same moment. Both claims are stamped 3, and they share
-"wo". Ana's device id is the smaller, so on both laptops Ana's claim holds and Ben's lost.
+"wo". Ana's opening id is the smaller, so on both laptops Ana's claim holds and Ben's lost.
 
 Note the direction: for inserts and sets the greater stamp wins (chapters 2 and 3), for claims the smaller. A later
 insert lands first and a later set wins, but the earlier claim holds, as the P2P design says (decision 24).
 
-A claimant (one author on one device) never beats their own claims. When a lock is handed over to a new session before
+A claimant (one author in one opening) never beats their own claims. When a lock is handed over to a new session before
 the old one's release, the new claim keeps holding
 (`a_lock_handed_over_to_a_new_session_before_the_old_release_keeps_holding`).
 
@@ -77,7 +77,7 @@ steps and the lock stream alone, the same on every replica. A step made on a bra
 
 - the claim covers the branch and did not lose;
 - it holds an id the step touches;
-- it is not the step's own claimant's (author and device);
+- it is not the step's own claimant's (author and opening);
 - the claim had not seen the step by its parents;
 - and the claim's release is not here, or the step is stamped at or before it.
 
@@ -123,7 +123,7 @@ step alone never changes how an earlier step is judged.
 
 ### Two releases of one claim
 
-A claim may be released twice at once: by its claimant and by an owner, or by two devices of its author. The release
+A claim may be released twice at once: by its claimant and by an owner, or by its author in two openings. The release
 with the smaller stamp counts, on every replica, for pending steps and for pruning (D3070).
 
 ### Pruning the lock stream
@@ -179,5 +179,6 @@ a whole does not. And a hidden step must be no head, or a removal made there wou
 - D3066: a released claim is pruned when every member acknowledged it; the floor.
 - D3069: the longest session time also bounds how long a claim refuses (chapter 9).
 - D3070: of two releases of one claim, the smaller stamp counts.
+- D3074: a claimant is an author in one opening; the same author in a later opening is another claimant.
 - Tests: `tests/locks/main.rs`, `tests/locks/refusal.rs`, `tests/locks/pending.rs`, `tests/locks/pruning.rs`; the
   convergence harness claims, releases and prunes, and checks pending steps on every branch of every replica.

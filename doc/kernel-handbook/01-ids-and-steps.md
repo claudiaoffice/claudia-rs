@@ -23,16 +23,18 @@ different rows get one name.
 
 ### One kind of id: a dot
 
-Every thing in a document is named by a **dot**: the id of the device that made it, and a counter on that device
-(D3024). The device id is a random 64-bit number, drawn by the host once per device *and* per document, and passed
-into the kernel, which makes no randomness of its own. The counter starts at 1 on each device and goes up by one,
-without gaps.
+Every thing in a document is named by a **dot**: the id of the opening that made it, and a counter in that opening
+(D3024, D3074). An **opening** is one time a replica is opened, until it is closed or the program stops, a crash
+included. Every time the host opens a replica it draws a new random 64-bit **opening id**, never used again, and
+passes it into the kernel, which makes no randomness of its own. The counter starts at 1 in each opening and goes up
+by one, without gaps.
 
-In this handbook a dot is written with the first letter of its device: `A1` is the first counter on Ana's device,
-`B1` the first on Ben's.
+In this handbook a dot is written with the first letter of its author: `A1` is the first counter of the opening Ana
+works in, `B1` the first of Ben's. When Ana closes the document and opens it again, her new opening's dots are
+written `A'1`, `A'2`, and so on.
 
-When Ana types "hi", her device names the two characters `A1` and `A2`. Ben's "yo" becomes `B1` and `B2`. Neither had
-to ask the other; the device ids differ, so the dots differ. Ana's "!" is not "at position 2" but "after `A2`", and
+When Ana types "hi", her opening names the two characters `A1` and `A2`. Ben's "yo" becomes `B1` and `B2`. Neither had
+to ask the other; the opening ids differ, so the dots differ. Ana's "!" is not "at position 2" but "after `A2`", and
 `A2` is the "i" on every laptop, whatever came in around it:
 
 ```
@@ -143,10 +145,29 @@ central server or a lot of bookkeeping. A dot never moves: it names the same cha
 
 **Ids made the way each part of the app found convenient.** The Python core made ids in at least eight ways: slugs,
 "largest plus one", random ids checked against those in use. All of them assumed one numbering authority, and one bug
-(CODE-56) was an id given out twice. With a device id in every dot, two devices never make the same id (D3024).
+(CODE-56) was an id given out twice. With an opening id in every dot, two openings never make the same id (D3024,
+D3074).
 
-**One device id for all documents.** A relay that sees device ids could then follow a device from one document to the
-next. A device id per device and document gives it nothing to follow (D3024).
+**One id per device and document.** That was the first design (D3024), and it breaks as soon as a replica's file
+travels, because the id would be kept in the store and travel with it. Worked through:
+
+1. Ana's replica holds her steps up to `A2`, made under her id `A`. She mails its file to Ben.
+2. Ana types "x": `A3`. Ben opens the file he got, goes on counting under `A`, and types "y": also `A3`.
+3. When they meet, each takes the other's `A3` for the step it has already: a step whose first dot is here is
+   ignored (chapter 4). Ana's replica never shows "y", Ben's never shows "x", and no error says so. They never agree
+   again.
+
+A store restored from a backup does the same: it counts on from yesterday and gives out ids that were sent today. No
+check for such files catches every case; a new id at every opening rules them out (D3074). Ids taken from the
+hardware were rejected too: two replicas on one machine would share one, as would cloned virtual machines, and they
+would let a machine be followed.
+
+**One id for all documents.** A relay that sees the ids in dots could then follow a device from one document to the
+next. An opening id is used in one opening of one replica, so it gives nothing to follow (D3024, D3074).
+
+**What a new id per opening costs.** Undo reaches back only to the start of the opening (chapter 7), as office
+programs lose undo on closing. Each opening that makes a change adds one entry to every version vector (chapter 4).
+The owner accepted both (D3074).
 
 **A CRDT library.** Loro, Automerge, yrs and others merge text well. They offer none of what claudia needs besides
 merging: steps held back by a lock (chapter 8), lock sessions (chapter 9), a signature by the author on every step,
@@ -176,9 +197,10 @@ D3044).
 - D3022: a step is its command plus merge primitives; the time is for people.
 - D3023: checked where made, applied everywhere.
 - D3024: one kind of id, a dot.
+- D3074: the id in a dot is drawn anew at every opening of a replica; supersedes D3024 in part.
 - D3038, D3042: the rights check on receipt; a refused step is delivered but not applied.
 - D3041, D3044: a step is generic over its payload; inserts take the step's dots in order.
 - D3046: a primitive names what it changes by a key (chapter 3).
 - Tests: `tests/text.rs` (`the_inserts_of_a_step_take_its_dots_one_after_the_other`,
   `a_step_that_only_deletes_uses_one_dot`, `a_refused_step_changes_the_text_nowhere_also_where_it_was_made`),
-  `tests/history.rs` (`the_counters_of_a_device_go_on_without_gaps_one_per_dot`).
+  `tests/history.rs` (`the_counters_of_an_opening_go_on_without_gaps_one_per_dot`).

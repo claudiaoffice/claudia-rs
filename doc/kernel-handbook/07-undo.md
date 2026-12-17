@@ -21,15 +21,23 @@ with whatever was attached to them, or as new ones?
 An undo is a new step, made like any other, whose field `undoes` names the step it reverses (D3059). A redo is an
 undo of an undo; there is no third kind. Nothing is taken out of the history.
 
-### Stacks per author, device and branch, derived from the history
+### Stacks per author, opening and branch, derived from the history
 
-Each author has an undo stack and a redo stack per device and per branch: you undo what you did on this device, on the
-branch you are on (D3031, D3059). The stacks are not kept anywhere. They are folded from the steps the branch holds of
-that author and device, in the order made: a step done goes on the undo stack and clears redo; an undo takes the step it
-names off the undo stack and goes on the redo stack itself; a redo does the reverse. Steps the rights check refused, and
-steps without primitives, are no units. Every replica, and every replica opened again, derives the same stacks.
+Each author has an undo stack and a redo stack per opening and per branch: you undo what you did in this opening of the
+replica, on the branch you are on (D3031, D3059, D3074). The stacks are not kept anywhere. They are folded from the
+steps the branch holds of that author and opening, in the order made: a step done goes on the undo stack and clears
+redo; an undo takes the step it names off the undo stack and goes on the redo stack itself; a redo does the reverse.
+Steps the rights check refused, and steps without primitives, are no units. Every replica, and every replica opened
+again, derives the same stacks.
 
-Two authors on one device have a stack each; one author's steps on another device are someone else's to this stack.
+Two authors in one opening have a stack each; one author's steps in another opening are someone else's to this stack.
+
+So undo reaches back only to the start of the opening. Worked through
+(`a_new_opening_counts_from_one_after_the_stored_steps` in `tests/storage.rs`): Ana types "a" (`A1`) and closes the
+document. She opens it again and types "b" (`A'1`). Her undo stack in this opening holds only `A'1`: Ctrl-Z can take
+back "b", but not "a", which another opening made. Office programs lose undo on closing too; a person who dislikes
+earlier work can still start a branch from an earlier state (chapter 5). The owner accepted this as the cost of a new id
+per opening (D3074).
 
 ### Inverses: delete what you inserted, revive what you deleted
 
@@ -65,7 +73,7 @@ own deletes, so a colleague's typing beside or inside it is safe.
 Worked through (`a_colleagues_typing_inside_my_passage_stays_when_i_undo_it`): Ana types "hello"; Ben types "XY"
 after the "e", making "heXYllo". Ana's undo deletes her five characters and nothing else: the text is "XY".
 
-The undoing author's own later steps on the same device that had seen the undone step do not count, since they are
+The undoing author's own later steps in the same opening that had seen the undone step do not count, since they are
 undone first, from the top of the stack. There is one exception, below.
 
 ### Ctrl-Z passes over a unit it may not undo
@@ -131,7 +139,7 @@ step, so one unit; inside a live session, undo works on the locked text instead 
 ## Why this way
 
 **Global undo.** Ctrl-Z reversing the document's last step would undo Ben's work from Ana's keyboard. Undo is per user
-and device (D3031).
+and opening (D3031, D3074).
 
 **Re-insert instead of revive.** Undoing a delete by inserting the text again makes new dots. Anchors, marks and
 proposals on the old characters would be lost, and Ben's insert after a deleted character would no longer stand next to
@@ -164,11 +172,12 @@ and the colleague's work in it.
 ## Decisions and tests
 
 - D3030: the footprint decides whether an undo meets a step.
-- D3031: undo per user and device; tombstones revived.
+- D3031: undo per user; tombstones revived.
 - D3059: an undo names its step; deletes kept per character; stacks and checks per branch.
 - D3065: an undo held by someone else's lock waits.
 - D3071: a refused unit is passed over and stays done; supersedes D3059 in part (the exemption of own later steps).
 - D3072: undoing a removal held out of the branch revives nothing; supersedes D3059 in part (that one inverse).
+- D3074: undo is per author and opening, back to the opening's start; supersedes D3031 in part (per device).
 - Tests: `tests/undo/main.rs`, `tests/undo/work.rs`, `tests/undo/skipping.rs`, `tests/undo/property.rs` (three authors
   undo everything, leaving the text empty, and redo it on every replica), `tests/footprint.rs`.
 - Not built yet: snapshots carrying undo units (D3031, D3035); no snapshots exist so far (`e18-1-undo.md`).

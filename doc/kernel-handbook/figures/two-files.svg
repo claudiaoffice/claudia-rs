@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 740" width="1200" height="740" role="img" aria-labelledby="title">
-  <title id="title">One document in two files: a.claudia and b.claudia both name the document A1; Ana goes on in a.claudia with device A, Ben in b.claudia with device B</title>
+  <title id="title">One document in two files: a.claudia and b.claudia both name the document A1; Ana goes on in a.claudia in opening A, Ben in b.claudia in opening B</title>
   <defs>
     <marker id="arrowhead" orient="auto" markerWidth="5" markerHeight="5" refX="9" refY="5" viewBox="0 0 10 10" style="overflow:visible">
       <path d="M 0,0 L 10,5 L 0,10 Z" style="fill:#1f3a93;stroke:none"/>
@@ -30,17 +30,17 @@
   <text class="b" x="110" y="215">Document</text>
   <text x="110" y="245">id A1, its creating step</text>
   <text class="b" x="110" y="305">History:</text>
-  <text x="130" y="345">Ana on device A</text>
+  <text x="130" y="345">Ana, in opening A</text>
   <text x="130" y="370">made step A1: creates it</text>
-  <text x="130" y="423">Ana on device A</text>
+  <text x="130" y="423">Ana, in opening A</text>
   <text x="130" y="448">made step A2: types “hi”</text>
 
   <text class="b" x="790" y="215">Document</text>
   <text x="790" y="245">id A1, its creating step</text>
   <text class="b" x="790" y="305">History:</text>
-  <text x="810" y="345">Ana on device A</text>
+  <text x="810" y="345">Ana, in opening A</text>
   <text x="810" y="370">made step A1: creates it</text>
-  <text x="810" y="423">Ben on device B</text>
+  <text x="810" y="423">Ben, in opening B</text>
   <text x="810" y="448">made step B1: types “yo”</text>
 
   <path class="mail" d="M 440,260 H 760"/>
@@ -50,12 +50,12 @@
   <path class="arrow" d="M 260,630 V 490"/>
   <path class="arrow" d="M 940,630 V 490"/>
   <text class="label" x="282" y="552">Ana works on a.claudia</text>
-  <text class="label" x="282" y="577">with device A</text>
+  <text class="label" x="282" y="577">in opening A</text>
   <text class="label" x="962" y="552">Ben works on b.claudia</text>
-  <text class="label" x="962" y="577">with device B</text>
+  <text class="label" x="962" y="577">in opening B</text>
 
   <rect class="device" x="80" y="630" width="360" height="64" rx="14"/>
   <rect class="device" x="760" y="630" width="360" height="64" rx="14"/>
-  <text class="mid" x="260" y="669">Ana's laptop: device id A</text>
-  <text class="mid" x="940" y="669">Ben's laptop: device id B</text>
+  <text class="mid" x="260" y="669">Ana's laptop, opening A</text>
+  <text class="mid" x="940" y="669">Ben's laptop, opening B</text>
 </svg>

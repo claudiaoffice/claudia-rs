@@ -59,6 +59,6 @@
 
   <text x="390" y="240">An insert goes right after its anchor,</text>
   <text x="390" y="260">past every chunk there whose stamp</text>
-  <text x="390" y="280">(Lamport timestamp, device) is greater,</text>
+  <text x="390" y="280">(Lamport timestamp, opening) is greater,</text>
   <text x="390" y="300">and past what was inserted after those.</text>
 </svg>

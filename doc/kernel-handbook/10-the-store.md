@@ -3,12 +3,14 @@
 ## The problem
 
 Ana types "b". Her laptop makes step `A2`, sends it to Ben, and then the battery dies before `A2` reached her disk.
-When the laptop starts again, Ana's replica knows only `A1`. Her next step takes the next counter: `A2` again, this
-time holding "c". Ben already has an `A2`. A step whose first dot is taken is ignored whole (chapter 4), so Ben never
-gets the "c", and Ana never gets the "b". The two replicas differ for good, and neither can tell.
+Ben's replica has the "b", and he types "!" after it. When Ana's laptop starts again, in a new opening (chapter 1), her
+replica knows only `A1`. Her own "b" is gone from it, and Ben's "!" waits in her causal buffer for a step that only
+the others can hand back. Had her laptop told no one before the disk kept the step, the "b" would simply not have
+happened, on every replica alike.
 
-The same happens with a claim sent before it was stored: after a crash the device would not know it holds a lock that
-everyone else respects.
+A claim sent before it was stored is worse: after a crash the laptop would not know of a lock that everyone else
+respects, and recovery (chapter 9) cannot release a claim it does not know of, so it holds until it expires
+(chapter 8).
 
 ## What the kernel does
 
@@ -23,8 +25,8 @@ The kernel does no I/O. It talks to storage through the trait `Store` (D3035, D3
 | The lock stream            | `append_lock`, `locks`, `prune_locks`, and the floor (`lock_floor`) (D3067) |
 | One saved lock session     | `save_session`, `session`, `clear_session` (D3067)                        |
 
-`Replica<S: Store>` owns its store. `Replica::new(device)` keeps everything in memory (`MemoryStore`);
-`Replica::open(device, store, rights)` reads a stored document back.
+`Replica<S: Store>` owns its store. `Replica::new(opening)` keeps everything in memory (`MemoryStore`);
+`Replica::open(opening, store, rights)` reads a stored document back, in a new opening with a new id (D3074).
 
 The rule is **durable before told** (D3035, D3050):
 
@@ -53,9 +55,12 @@ error names what was delivered (`ReceiveError`). The next `receive`, even of a s
 
 ### Opening replays
 
-`Replica::open` reads every stored step once, in the order appended, unseals it, replays it through the history with
-the same rights check as when it first came (D3042), and applies the allowed ones. Errors name the step that cannot be
-unsealed or replayed (`OpenError`). The device goes on after its own stored steps, so it never makes a counter twice.
+`Replica::open` reads every stored step once, in the order appended, unseals it, replays it through the history with the
+same rights check as when it first came (D3042), and applies the allowed ones. Errors name the step that cannot be
+unsealed or replayed (`OpenError`). The new opening counts from 1 under its own id, so it never makes a dot an earlier
+opening made, whatever the store holds (`a_new_opening_counts_from_one_after_the_stored_steps`). Beside the store the
+program keeps the author id and the list of its openings that did not close cleanly (chapter 9); neither is the kernel's
+(D3074).
 
 ### Sealed bytes with a format byte
 
@@ -101,8 +106,10 @@ address names its content.
 
 ## Why this way
 
-**Tell first, store after.** The problem above: a counter used twice with two contents, which no replica can repair
-(D3035, D3050).
+**Tell first, store after.** The problem above: a replica that lacks its own step until others hand it back, and a
+claim that nobody releases (D3035, D3050). With an id kept per device and document, it was worse: the restarted
+replica made a second `A2` with another content, which no replica can repair. A new id at every opening rules that
+out on its own (D3074).
 
 **A store passed to each call.** One could then make a step without storing it, or store it in another store. A
 replica that owns its store has one path (D3050).
@@ -134,5 +141,7 @@ waits for M9 (D3035, D3050). No snapshots exist yet, so the undo units they will
 - D3053: the plain-file store in `claudia-document-file`.
 - D3054: a blob's address is given by the caller.
 - D3067: the store keeps the lock stream and one saved session.
+- D3074: a replica is opened with a new id every time; the author id and the openings not closed cleanly are kept
+  beside the store.
 - Tests: `tests/storage.rs`, `tests/sealing.rs`, `tests/cost.rs` (making and receiving a step ask the store the same
   however long the history; opening reads it once), `crates/claudia-document-file/tests/plain_file_store.rs`.
