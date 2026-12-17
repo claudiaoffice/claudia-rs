@@ -12,3 +12,10 @@ Python predecessor and are only used by decisions imported from it (`README.md`)
 | D3000–D3019 | E18.0 M0 Groundwork | 2026-12-15 | open |
 | D3020–D3039 | E18.1 M1 Kernel | 2026-12-15 | open |
 | D3040–D3059 | E18.1 M1 Kernel | 2026-12-15 | open |
+| D3060–D3079 | E18.1 M1 Kernel | 2026-12-17 | open |
+| D3080–D3099 | E18.2 M2 Server shell, session and history | 2026-12-17 | open |
+| D3100–D3119 | E18.2 M2 Server shell, session and history | 2026-12-17 | open |
+| D3120–D3139 | E18.3 M3 composes: text | 2026-12-17 | open |
+| D3140–D3159 | E18.3 M3 composes: text | 2026-12-17 | open |
+| D3160–D3179 | E18.9 M9 Cryptography, people and peers | 2026-12-17 | open |
+| D3180–D3199 | E18.9 M9 Cryptography, people and peers | 2026-12-17 | open |
