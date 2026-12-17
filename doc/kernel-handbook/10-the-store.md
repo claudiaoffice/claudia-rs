@@ -9,8 +9,9 @@ the others can hand back. Had her laptop told no one before the disk kept the st
 happened, on every replica alike.
 
 A claim sent before it was stored is worse: after a crash the laptop would not know of a lock that everyone else
-respects, and recovery (chapter 9) cannot release a claim it does not know of, so it holds until it expires
-(chapter 8).
+respects, and recovery (chapter 9) cannot release a claim the replica does not know of. Once the claim is older than
+the longest session time it no longer refuses anyone (chapter 8), but every step that touches the part stays hidden,
+on every replica, until someone releases the claim, and nothing does.
 
 ## What the kernel does
 

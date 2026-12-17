@@ -56,7 +56,7 @@ The tests are `of_two_sets_made_at_once_the_later_wins_and_the_other_is_told` an
 `a_set_made_after_seeing_both_leaves_nobody_lost` in `tests/registers_and_id_sequences.rs`; the tie broken by the
 opening id is `an_equal_timestamp_is_won_by_the_greater_opening` in `src/replication/register.rs`. Setting another
 property of the same box at once leaves both values standing
-(`different_properties_of_one_thing_set_at_once_both_stand`).
+(`different_properties_of_one_thing_set_at_once_both_stand` in `tests/registers_and_id_sequences.rs`).
 
 **Losers are state, not events.** A loser stays until a set that saw it replaces it. The app reads the losers to tell
 their authors, and remembers whom it told. `Registers::setting` builds a set that replaces whatever stands on the

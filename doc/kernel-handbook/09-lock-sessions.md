@@ -84,8 +84,8 @@ Worked through (`a_session_left_by_a_crash_is_recovered_onto_its_branch_in_the_n
 1. In opening `A`, Ana types "!" into "hello world" in a session; the host saves it; Ben has received her claim. The
    laptop crashes.
 2. Her program opens the document again, in a new opening `A'`. The claim is there (it was stored before it was sent).
-   It is another claimant's now, Ana in opening `A` (chapter 8), so it refuses her new typing in `A'` until it is
-   recovered.
+   It is another claimant's now, Ana in opening `A` (chapter 8), so it refuses her new typing in the held part in `A'`
+   until it is recovered.
 3. `recover(&[A])` makes the result as a step of `A'`, "hello! world", then the claim's release, also in `A'`.
 4. On Ben's laptop the result is another opening's step behind Ana's old claim: hidden until the release, which
    follows at once. Then his text reads "hello! world" too.
