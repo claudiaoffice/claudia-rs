@@ -302,7 +302,7 @@ impl Replicated {
     }
 
     /// The topmost unit of `stack` whose reversal on `branch` meets nothing, with the primitives that reverse it, and
-    /// the units above it passed over (D3031, D3059). A unit is passed over when its reversal would meet a
+    /// the units above it passed over (D3031, D3059, D3071). A unit is passed over when its reversal would meet a
     /// colleague's step it had not seen, or a unit above it passed over too, which is still done.
     pub(crate) fn reversal<E>(&mut self, branch: &Branch, stack: &[Dot]) -> Result<Reversal, UndoError<E>> {
         let branch = &self.resolve(branch);

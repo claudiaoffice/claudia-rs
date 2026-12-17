@@ -162,7 +162,7 @@ impl Branches {
                     theirs.removes.clear();
                 }
                 let own = step.author == reversed.author && step.id.device == reversed.id.device;
-                // D3059: a unit passed over is still done, so the undo beneath it must not overwrite it.
+                // D3071: a unit passed over is still done, so the undo beneath it must not overwrite it.
                 let exempt = own && history.has_seen(number, undone) && !undoing.still_done.contains(&step.id);
                 number != undone
                     && view.holds(number)

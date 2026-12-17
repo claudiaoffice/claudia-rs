@@ -122,6 +122,14 @@ The undo and redo units of one author on one device and branch, folded from the 
 **Revive**
 To undo a delete: the deleted characters come back with their old dots.
 
+**Refused** (of a unit)
+A unit whose undo, or redo, would meet a step it had not seen: a colleague's work it would overwrite, or a unit above
+it that is passed over and so still done (D3059, D3071).
+
+**Passed over**
+A refused unit that Ctrl-Z goes past to undo the topmost unit allowed now. It stays on its stack, and the undo names it
+(D3059's "skipped", D3071).
+
 ## Locks
 
 **Claim**
