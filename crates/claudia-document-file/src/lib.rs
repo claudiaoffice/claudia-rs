@@ -8,11 +8,15 @@
 //! numbers.
 
 mod base64;
+mod compact;
 mod crc;
 mod durable;
 mod frame;
+mod index;
+mod json_lines;
 mod locking;
 mod record;
+mod session;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,6 +26,8 @@ use claudia_core::storage::{BlobAddress, SealedLock, SealedStep, Store};
 
 pub use frame::FILE_FORMAT;
 use frame::Kind;
+pub use json_lines::JsonLinesStore;
+pub use record::FORMAT;
 
 /// A document's store in a folder, unencrypted, for development: `steps/` holds the sealed steps, one file each,
 /// numbered in the order they were appended from 1 with twenty digits; `blobs/` holds the blobs, one file each,
@@ -243,6 +249,19 @@ pub enum Error {
         /// The format it names.
         found: u16,
     },
+    /// A line of the document's file is damaged: it is not a whole record with its CRC right, and a good line comes
+    /// after it, so it is no torn tail a crash left. The file is refused, never repaired.
+    Damaged {
+        /// The file.
+        path: PathBuf,
+        /// The line's number, from 1 for the first line.
+        line: usize,
+    },
+    /// A flush failed earlier: the store writes nothing more until it is opened again.
+    Failed {
+        /// The file.
+        path: PathBuf,
+    },
     /// The file or folder is not what this store writes.
     Corrupt {
         /// The file or folder.
@@ -262,6 +281,12 @@ impl std::fmt::Display for Error {
                 "{}: the file is in format {found}, newer than format {FILE_FORMAT} that this version reads",
                 path.display()
             ),
+            Self::Damaged { path, line } => write!(formatter, "{}: line {line} is damaged", path.display()),
+            Self::Failed { path } => write!(
+                formatter,
+                "{}: a flush failed, so the store writes nothing more until it is opened again",
+                path.display()
+            ),
             Self::Corrupt { path, reason } => write!(formatter, "{}: {reason}", path.display()),
         }
     }
@@ -271,7 +296,11 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
-            Self::Torn { .. } | Self::NewerFormat { .. } | Self::Corrupt { .. } => None,
+            Self::Torn { .. }
+            | Self::NewerFormat { .. }
+            | Self::Damaged { .. }
+            | Self::Failed { .. }
+            | Self::Corrupt { .. } => None,
         }
     }
 }

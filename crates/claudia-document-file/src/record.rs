@@ -1,12 +1,53 @@
 //! The lines of a document's file (D3087): the first names the format; each other is one record, checked by the
 //! CRC-32C of its bytes before `,"crc"`.
 
+use std::path::Path;
+
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::{BlobAddress, SealedLock, SealedStep};
 use serde::{Deserialize, Serialize};
 
+use crate::Error;
 use crate::base64;
 use crate::crc::crc32c;
+
+/// The format of the document's file and its saved session that this version writes and reads (D3087, D3088).
+pub const FORMAT: u16 = 2;
+
+/// The kind the first line of a document's file names.
+pub(crate) const DOCUMENT: &str = "document-store";
+
+/// The first line of a file of `kind`, its line feed included.
+pub(crate) fn header(kind: &str) -> String {
+    format!("{{\"claudia\":{FORMAT},\"kind\":\"{kind}\"}}\n")
+}
+
+/// Checks that `line`, the first of the file at `path`, is the first line of a file of `kind` in this format.
+pub(crate) fn check_header(line: &[u8], kind: &str, path: &Path) -> Result<(), Error> {
+    if line == header(kind).as_bytes() {
+        return Ok(());
+    }
+    match format_of(line) {
+        Some(found) if found > FORMAT => Err(Error::NewerFormat {
+            path: path.to_owned(),
+            found,
+        }),
+        _ => Err(Error::Corrupt {
+            path: path.to_owned(),
+            reason: "it is not a file of this store, or not in a format this version reads",
+        }),
+    }
+}
+
+/// The format `json` names in its field `claudia`, whatever else it holds, as a newer format may hold more.
+pub(crate) fn format_of(json: &[u8]) -> Option<u16> {
+    /// The one field every format keeps.
+    #[derive(Deserialize)]
+    struct Format {
+        claudia: u16,
+    }
+    serde_json::from_slice::<Format>(json).ok().map(|format| format.claudia)
+}
 
 /// What one line after the first holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,7 +172,12 @@ impl Id {
 
 /// `bytes` as lowercase hexadecimal digits.
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    bytes
+        .iter()
+        .flat_map(|byte| [DIGITS[usize::from(byte >> 4)], DIGITS[usize::from(byte & 0xf)]])
+        .map(char::from)
+        .collect()
 }
 
 /// The `N` bytes written as `2 * N` lowercase hexadecimal digits in `digits`.

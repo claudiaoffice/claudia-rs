@@ -1,0 +1,43 @@
+//! Compaction of a document's file (D3087): at opening, when its dead lines pass 1 MiB and a quarter of it, its live
+//! lines are copied byte for byte, in order, to a temporary file, which is flushed and renamed over the file.
+
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::Path;
+
+use crate::index::Index;
+use crate::{durable, record};
+
+/// How many dead bytes a file must have before it is compacted, at the least.
+const LEAST_DEAD: u64 = 1 << 20;
+
+/// Whether a file of `length` bytes, with the live lines `index`, is worth compacting.
+pub(crate) fn is_worth_it(index: &Index, length: u64) -> bool {
+    index.dead > LEAST_DEAD && index.dead > length / 4
+}
+
+/// Writes the first line and the live lines of `file`, at `path`, to a temporary file, and renames it over the file.
+/// Whether it did: a failure leaves the file as it was, and the temporary file is deleted at the next opening.
+pub(crate) fn compact(path: &Path, file: &File, index: &Index) -> bool {
+    let temporary = durable::temporary(path);
+    let copied = copy(file, index, &temporary);
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+        return false;
+    }
+    std::fs::rename(&temporary, path).is_ok() && durable::sync_parent(path).is_ok()
+}
+
+/// Copies the first line, which opening found to be this format's, and the live lines of `file` to `temporary`,
+/// flushed.
+fn copy(file: &File, index: &Index, temporary: &Path) -> std::io::Result<()> {
+    let mut writer = BufWriter::new(File::create(temporary)?);
+    writer.write_all(record::header(record::DOCUMENT).as_bytes())?;
+    for place in index.live() {
+        writer.write_all(&durable::read_at(file, place.offset, place.length)?)?;
+    }
+    writer
+        .into_inner()
+        .map_err(std::io::IntoInnerError::into_error)?
+        .sync_all()
+}
