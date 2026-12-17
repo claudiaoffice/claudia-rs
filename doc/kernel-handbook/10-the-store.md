@@ -33,6 +33,11 @@ The rule is **durable before told** (D3035, D3050):
 - `receive` appends each step it is about to deliver, so the store holds the steps in delivery order.
 - A lock entry is stored before it is delivered or sent (D3060).
 
+![Figure 1](figures/durable-before-told.svg)
+
+**Figure 1.** `make` on Ana's laptop: the step is stored (2) before it is delivered and applied (3), and before anyone
+is told (4).
+
 And the other half: **a store failure means the step did not happen**. Worked through
 (`a_step_whose_store_failed_did_not_happen` in `tests/storage.rs`):
 

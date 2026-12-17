@@ -51,6 +51,33 @@ refuses a second `create` while it has a document or is receiving one (`MakeErro
 In the other chapters' examples the document was created on a device of its own, with a creating step `N1` that holds
 nothing, as the tests do (`tests/document/mod.rs`). That keeps Ana's and Ben's dots counting from 1.
 
+### One document in two files
+
+A replica can also reach another device as a file (glossary, *Device*). Worked through, in Figure 1:
+
+1. Ana creates a document on her laptop, in a.claudia: its creating step `A1` names it. She is its owner, and adds
+   Ben to its list of people as an editor: a user named "ben", with a password she chooses.
+2. She mails Ben b.claudia, holding what her replica holds: `A1`.
+3. Ben opens b.claudia as the user "ben". His device draws its own device id for this document, `B` (D3024), so his
+   first step is `B1`. Ana goes on in a.claudia: `A2`.
+4. Both files name the document `A1`. When the two replicas meet, they pass each other their steps: a.claudia gets
+   `B1`, b.claudia gets `A2`, and both hold the same history. A replica handed the creating step of another document
+   never mixes it in (step 5 above). Whether `A2` and `B1` stay on main or one of them is on a branch is the host's
+   ("Work done cut off", below).
+
+![Figure 1](figures/two-files.svg)
+
+**Figure 1.** One document in two files. Both name the document by its creating step `A1`. Ana goes on in a.claudia
+with device id `A`, Ben in b.claudia with device id `B`, so their steps never share a dot.
+
+"Ana" and "Ben" are names the two users chose; with its password, a user's name stands for the keys the password
+unlocks (glossary, *User*). The kernel knows neither names nor passwords: a step carries its author's id, and sealing
+with those keys comes with M9 (chapter 10).
+
+The device id must not travel with the file. If b.claudia carried Ana's device id `A`, Ben's first step would be a
+second `A2`: two different steps under one id. In the cut the host passes the device id to `Replica::open`, and a
+store is a folder (chapter 10); how a program tells a file it was handed from one of its own is not designed yet.
+
 ### Every step names its branch
 
 A **branch** is one path through the history. Every step carries `branch`: the id of the first step of the branch it
@@ -83,9 +110,9 @@ Worked through, as in the figure:
 4. She types "x" there. The step is `A5`, its parents `{A2}`, its branch `A5`: it starts branch `A5`, which reads "abx".
 5. She types "y" on branch `A5` (`A6`). It reads "abxy". Main still reads "abcd".
 
-![Figure 1](figures/branches.svg)
+![Figure 2](figures/branches.svg)
 
-**Figure 1.** Main holds the creating step, "ab" and "cd". Restoring the checkpoint after "ab" makes no step. The first
+**Figure 2.** Main holds the creating step, "ab" and "cd". Restoring the checkpoint after "ab" makes no step. The first
 step made there, `A5`, starts a branch named by its own id; the branch holds what `A5` and `A6` had seen, and reads
 "abxy".
 
@@ -126,6 +153,11 @@ Worked through, both ways
    as a stand-in).
 3. *Nobody went on:* `went_on` says no. One merge step brings the work into main as it is: main then holds what the
    branch holds and nothing else.
+
+![Figure 3](figures/cut-off-work.svg)
+
+**Figure 3.** The first way, with dots: "ab" is Ana's step `A1` (dots `A1`–`A2`); her "x" on the train is `A3` and
+starts branch `A3`; Ben's "y" is `B1`, on main. After they meet, both replicas hold all four steps and read alike.
 
 Merging is chapter 6.
 

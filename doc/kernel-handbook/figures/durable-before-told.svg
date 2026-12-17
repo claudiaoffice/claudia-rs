@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="title">
+  <title id="title">make seals the step, appends it to the store, then delivers and applies it, and only then hands it back to be sent</title>
+  <defs>
+    <marker id="arrowhead" orient="auto" markerWidth="5" markerHeight="5" refX="9" refY="5" viewBox="0 0 10 10" style="overflow:visible">
+      <path d="M 0,0 L 10,5 L 0,10 Z" style="fill:#1f3a93;stroke:none"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: sans-serif; font-size: 20px; fill: #1b2447; }
+    .b { font-weight: bold; }
+    .mid { text-anchor: middle; }
+    .name { font-size: 24px; font-weight: bold; }
+    .label { font-size: 18px; }
+    .mono { font-family: monospace; font-size: 19px; }
+    .doc { fill: #f5f7fd; stroke: #1f3a93; stroke-width: 2.5; }
+    .device { fill: #e3e8f7; stroke: #1f3a93; stroke-width: 2.5; }
+    .arrow { fill: none; stroke: #1f3a93; stroke-width: 2.5; marker-end: url(#arrowhead); }
+  </style>
+  <rect width="1200" height="640" style="fill:#ffffff"/>
+
+  <text class="mid" x="600" y="52" style="font-size:22px">Durable before told: Ana types “b”, step A2</text>
+
+  <rect class="device" x="40" y="90" width="700" height="440" rx="14"/>
+  <text class="b" x="70" y="128">Ana's laptop: device id A</text>
+
+  <rect class="doc" x="80" y="150" width="380" height="160" rx="6"/>
+  <text class="name" x="110" y="190">Replica</text>
+  <text x="110" y="228">1  seals step A2</text>
+  <text x="110" y="290">3  delivers and applies it</text>
+
+  <rect class="doc" x="80" y="370" width="380" height="140" rx="6"/>
+  <text class="name" x="110" y="410">Store</text>
+  <text class="mono" x="110" y="446">steps/…0001   A1 “a”</text>
+  <text class="mono" x="110" y="480">steps/…0002   A2 “b”</text>
+
+  <path class="arrow" d="M 270,310 V 370"/>
+  <text class="label" x="290" y="347">2  appends A2</text>
+
+  <path class="arrow" d="M 460,228 H 880"/>
+  <text class="label mid" x="810" y="185">4  hands it</text>
+  <text class="label mid" x="810" y="209">back to be sent</text>
+
+  <rect class="device" x="880" y="190" width="280" height="80" rx="14"/>
+  <text class="b mid" x="1020" y="225">Ben's laptop</text>
+  <text class="mid" x="1020" y="254">receives A2</text>
+
+  <text x="40" y="578">If step 2 fails, make returns MakeError::Store: nothing is delivered or sent,</text>
+  <text x="40" y="608">and no one ever saw A2, so the next step takes that counter.</text>
+</svg>

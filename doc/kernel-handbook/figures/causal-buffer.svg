@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580" role="img" aria-labelledby="title">
+  <title id="title">Ben's laptop gets A4, then A3, then A1: the first two wait in the causal buffer, and A1 frees A3, which frees A4</title>
+  <defs>
+    <marker id="arrowhead" orient="auto" markerWidth="5" markerHeight="5" refX="9" refY="5" viewBox="0 0 10 10" style="overflow:visible">
+      <path d="M 0,0 L 10,5 L 0,10 Z" style="fill:#1f3a93;stroke:none"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: sans-serif; font-size: 20px; fill: #1b2447; }
+    .b { font-weight: bold; }
+    .mid { text-anchor: middle; }
+    .name { font-size: 24px; font-weight: bold; }
+    .label { font-size: 17px; }
+    .doc { fill: #f5f7fd; stroke: #1f3a93; stroke-width: 2.5; }
+    .device { fill: #e3e8f7; stroke: #1f3a93; stroke-width: 2.5; }
+    .arrow { fill: none; stroke: #1f3a93; stroke-width: 2.5; marker-end: url(#arrowhead); }
+  </style>
+  <rect width="1200" height="580" style="fill:#ffffff"/>
+
+  <text class="mid" x="600" y="52" style="font-size:22px">Ben's laptop gets Ana's steps in reverse order</text>
+
+  <text class="name mid" x="210" y="100">1 · A4 arrives</text>
+  <text class="name mid" x="600" y="100">2 · A3 arrives</text>
+  <text class="name mid" x="990" y="100">3 · A1 arrives</text>
+
+  <rect class="doc" x="40" y="118" width="340" height="270" rx="6"/>
+  <rect class="doc" x="430" y="118" width="340" height="270" rx="6"/>
+  <rect class="doc" x="820" y="118" width="340" height="270" rx="6"/>
+
+  <text class="b" x="70" y="160">History:</text>
+  <text x="90" y="190">N1</text>
+  <text class="b" x="70" y="240">Causal buffer:</text>
+  <text x="90" y="270">A4</text>
+  <text class="b" x="70" y="320">Text:</text>
+  <text x="90" y="350">empty</text>
+
+  <text class="b" x="460" y="160">History:</text>
+  <text x="480" y="190">N1</text>
+  <text class="b" x="460" y="240">Causal buffer:</text>
+  <text x="480" y="270">A4, A3</text>
+  <text class="b" x="460" y="320">Text:</text>
+  <text x="480" y="350">empty</text>
+
+  <text class="b" x="850" y="160">History:</text>
+  <text x="870" y="190">N1, A1, A3, A4</text>
+  <text class="b" x="850" y="240">Causal buffer:</text>
+  <text x="870" y="270">empty</text>
+  <text class="b" x="850" y="320">Text:</text>
+  <text x="870" y="350">“hi you”</text>
+
+  <path class="arrow" d="M 380,253 H 430"/>
+  <path class="arrow" d="M 770,253 H 820"/>
+
+  <text class="label mid" x="210" y="420">not Ana's next step: it waits</text>
+  <text class="label mid" x="600" y="420">still not the next: it waits</text>
+  <text class="label mid" x="990" y="420">Ana's first step, parent N1 here:</text>
+  <text class="label mid" x="990" y="444">delivered; it frees A3,</text>
+  <text class="label mid" x="990" y="468">which frees A4</text>
+
+  <rect class="device" x="40" y="496" width="1120" height="60" rx="14"/>
+  <text class="mid" x="600" y="533">Ben's laptop: device id B; it has the creating step N1 already</text>
+</svg>

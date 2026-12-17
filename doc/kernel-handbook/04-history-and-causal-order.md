@@ -66,6 +66,11 @@ Worked through on Ben's laptop, which has `N1` and gets Ana's three steps in rev
 3. `A1` ("hi") arrives. It is Ana's first step and its parent `N1` is here: delivered. That frees `A3`, which frees
    `A4`. Delivered, in order: `A1`, `A3`, `A4`. The buffer is empty and the text is "hi you".
 
+![Figure 2](figures/causal-buffer.svg)
+
+**Figure 2.** The three arrivals on Ben's laptop. A step waits until it is its device's next and its parents are here;
+one delivery can free several.
+
 The test `a_step_received_before_its_parents_waits_in_the_causal_buffer` in `tests/history.rs` does exactly this (with
 steps that are only their spans: 2, 1 and 3 dots).
 
