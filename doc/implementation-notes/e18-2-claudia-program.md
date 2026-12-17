@@ -4,7 +4,8 @@ Task #1041, the first of the first P2P cut's program track, after the architectu
 `doc/notes/p2p-cut-architecture.md` (agreed with the owner, Taiga #1078). It builds the crate `claudia-server` and its
 binary `claudia`: the command line, the locked data folder, the settings, what the program keeps beside each
 document's store, the run id, logs, and the web server with a placeholder for the documents' route. It writes the
-note's agreed points as D3080–D3085, and D3086 for a document's folder.
+note's agreed points as D3080–D3085, and proposes D3086 for a document's folder, undecided until the owner confirms
+it.
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -13,7 +14,7 @@ note's agreed points as D3080–D3085, and D3086 for a document's folder.
 | `DataFolder` | `program::data_folder` | Locked by `<data>/lock` (D3084); its settings; a document's folder by id |
 | `Settings` | `program::settings` | `<data>/settings.toml`: lock times, radius, the author's name (D3085) |
 | `DocumentFolder` | `program::document_folder` | The author id, a new opening id, the list of openings not closed cleanly (D3074, D3082, D3086) |
-| `web::router` | `web` | The web build at `/`, its `index.html` for any path that names no file (the client's own, `/admin`); `/api/docs/{id}/ws` refuses the upgrade with HTTP 501 for now |
+| `web::router` | `web` | The web build at `/`; a missing path without an extension (the client's own, `/admin`, `/docs/x`) gets its `index.html`, a missing file with one (`/missing.js`) a 404; `/api/docs/{id}/ws` refuses the upgrade with HTTP 501 for now |
 | `Error` | `error` | The program's errors; the lock's says what to do |
 
 `window`, `documents`, `host` and `connection` are absent: they come with #1042, #1043 and #1059, which build on
@@ -93,9 +94,8 @@ rest of the tree is on `rand_core` 0.10 and `getrandom` 0.4, so #1042 will need 
   ends; a new data folder; a document's folder; ids that could name another folder.
 - `tests/program.rs`: each run draws its own run id and no file keeps it; the command line's name wins; the devices
   are kept.
-- `tests/web.rs`, over real sockets on 127.0.0.1: the web build at `/`, its page for a path of the client's, a 404
-  without a build, the documents' route
-  refusing an upgrade with 501.
+- `tests/web.rs`, over real sockets on 127.0.0.1: the web build at `/`, its page for a path of the client's, a 404 for a
+  missing asset, a 404 without a build, the documents' route refusing an upgrade with 501.
 - `tests/claudia.rs` runs the binary: it says where it listens, and a second one on its data folder fails with the
   lock's message; without `--data` it says what is missing.
 

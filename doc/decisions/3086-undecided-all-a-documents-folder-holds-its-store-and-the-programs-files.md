@@ -1,7 +1,7 @@
 ---
 id: D3086
 title: "A document's folder holds its store in a folder of its own, and the program's two files beside it"
-status: current
+status: undecided
 applies-to: all
 date: 2026-12-17
 round: "E18.2 Server shell: the claudia program (#1041)"
@@ -35,4 +35,4 @@ its place without touching the program's files. Two files, not one: the author i
 and the list is what moves into the data folder as M9's recovery token. The atomic write is a small copy of
 `claudia-document-file`'s, whose error type is the store's (sharing it: a Taiga item). Rejected: the store's framed
 binary format (crate-private, and coupled to the store's kinds); plain lines (no format). Second opinion (Fable),
-followed on every point. Taiga #1041.
+followed on every point. Taiga #1041. Undecided until the owner confirms it.

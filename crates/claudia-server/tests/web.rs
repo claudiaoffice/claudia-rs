@@ -66,7 +66,8 @@ async fn the_web_build_is_served_at_the_root() {
         ("HTTP/1.1 200 OK".into(), "<p>claudia</p>".into())
     );
     assert_eq!(get(&address, "/_nuxt/app.js").await.1, "let a = 1;");
-    assert_eq!(get(&address, "/missing.js").await.1, "<p>claudia</p>");
+    assert_eq!(get(&address, "/missing.js").await.0, "HTTP/1.1 404 Not Found");
+    assert_eq!(get(&address, "/_nuxt/x.css").await.0, "HTTP/1.1 404 Not Found");
 }
 
 #[tokio::test]
@@ -98,5 +99,9 @@ async fn a_path_of_the_web_client_is_answered_with_its_page() {
     std::fs::create_dir_all(&web).unwrap();
     std::fs::write(web.join("index.html"), "<p>claudia</p>").unwrap();
     let (address, _stop) = serve(&scratch, Some(&web)).await;
-    assert_eq!(get(&address, "/admin").await.1, "<p>claudia</p>");
+    assert_eq!(
+        get(&address, "/admin").await,
+        ("HTTP/1.1 200 OK".into(), "<p>claudia</p>".into())
+    );
+    assert_eq!(get(&address, "/docs/x").await.1, "<p>claudia</p>");
 }
