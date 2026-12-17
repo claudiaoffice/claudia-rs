@@ -15,10 +15,10 @@ Protocol 4's `replace_text` takes `after: CharId | null`: null puts the text at 
 character. Its answer's `cursor` is null when no text was put in and `after` was null. The kernel's insert already takes
 "after nothing" (`Primitive::Insert { after: None }`); only the protocol cannot say it.
 
-**Notes.** *Why.* D3073 makes Enter at the very start of the first paragraph put the new break at the head of the
-text, before the first break, so that the text keeps its paragraph's id and style. With `after: CharId` alone that
-cannot be sent. The spike (`spikes/typing-session/`) sends `after: null` for it. *Rejected:*
-`add_paragraph_before { paragraph }` (Fable's suggestion), a second method for what `replace_text` says with one
-more value, against M3 answer 2 of protocol 4 (`replace_text` stays one method). *Cost:* a nullable field in the
-generated types; a client must not send null where it means "the start of a paragraph", which is after its break. For
-#1053.
+**Notes.** *Why.* D3073 makes Enter at the very start of the first paragraph put the new break at the head of the text,
+before the first break, so that the text keeps its paragraph's id and style. It is a step of its own, like every edit of
+a break (D3121). With `after: CharId` alone that cannot be sent; no claim holds the head (D3121's costs). The spike
+(`spikes/typing-session/`) sends `after: null` for it. *Rejected:* `add_paragraph_before { paragraph }` (Fable's
+suggestion), a second method for what `replace_text` says with one more value, against M3 answer 2 of protocol 4
+(`replace_text` stays one method). *Cost:* a nullable field in the generated types; a client must not send null where it
+means "the start of a paragraph", which is after its break. For #1053.
