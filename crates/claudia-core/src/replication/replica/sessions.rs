@@ -80,7 +80,9 @@ impl<S: Store> Replica<S> {
     /// heads, then releases its claim, so that the release follows the result; then forgets the saved session. The
     /// result is made even if the claim lost or expired meanwhile: it is pending wherever that matters, never lost (P2P
     /// design, decision 25). The saved session names the result's id before it is made, so that ending again after a
-    /// failure or a crash makes it once. Returns the step made, if any, to be sent with the release.
+    /// failure or a crash makes it once. Returns the step made, if any, to be sent with the release. Should the branch
+    /// have lost its heads since the session began, no step is made and nothing released: the session stays saved,
+    /// its result with it, for a later ending.
     ///
     /// # Errors
     ///

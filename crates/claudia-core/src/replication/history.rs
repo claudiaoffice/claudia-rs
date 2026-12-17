@@ -96,7 +96,8 @@ impl<P: Payload> History<P> {
     }
 
     /// Makes a step on this device, after everything this replica has, on main, and delivers it checked by `rights`,
-    /// as every other replica will (D3042): the creating step when the history is empty. Its command was checked
+    /// as every other replica will (D3042): the creating step, a new document, when nothing is delivered yet, even if
+    /// another document's steps wait (a replica refuses that: [`Replica::create`](super::Replica::create)). Its command was checked
     /// before (D3023); the step is returned so that it can be sent to the others. A replica with branches makes its
     /// steps with [`Replica::make`](super::Replica::make) instead, after what the branch has seen.
     pub fn make(&mut self, author: AuthorId, time: u64, payload: P, rights: &impl Rights<P>) -> &Step<P> {
