@@ -22,17 +22,24 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     sync_folder(&folder).map_err(io_error(&folder))
 }
 
-/// Makes `folder` if it is missing, and flushes the folder that holds it, so that a file written in it is not lost
-/// with the folder's own entry.
+/// Makes `folder` and the folders above it where they are missing, and flushes the folder that holds each one made,
+/// so that a file written in it is not lost with a folder's own entry.
 pub(crate) fn make_folder(folder: &Path) -> Result<(), Error> {
     if folder.as_os_str().is_empty() || folder.is_dir() {
         return Ok(());
     }
-    std::fs::create_dir_all(folder).map_err(io_error(folder))?;
-    match folder.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => sync_folder(parent).map_err(io_error(parent)),
-        _ => Ok(()),
+    let parent = match folder.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    make_folder(parent)?;
+    match std::fs::create_dir(folder) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+            return Err(io_error(folder)(error));
+        }
+        _ => {}
     }
+    sync_folder(parent).map_err(io_error(parent))
 }
 
 /// The temporary file beside `path`: its whole name and `.tmp`, so that `settings.toml` and a `settings` file

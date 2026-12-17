@@ -28,6 +28,13 @@ pub enum Error {
     },
     /// The system gave no random numbers.
     NoRandomness(getrandom::Error),
+    /// Another program holds the data folder (D3084).
+    Locked {
+        /// The data folder.
+        path: PathBuf,
+    },
+    /// A document's id that is not made only of letters, digits, `-` and `_`, so that it could name another folder.
+    NotADocumentId,
 }
 
 impl std::fmt::Display for Error {
@@ -39,6 +46,12 @@ impl std::fmt::Display for Error {
             }
             Self::Corrupt { path, reason } => write!(f, "{}: {reason}", path.display()),
             Self::NoRandomness(source) => write!(f, "no random numbers: {source}"),
+            Self::Locked { path } => write!(
+                f,
+                "{}: another claudia program uses this data folder; stop it, or give this one another folder",
+                path.display()
+            ),
+            Self::NotADocumentId => write!(f, "not a document's id"),
         }
     }
 }
@@ -48,7 +61,7 @@ impl std::error::Error for Error {
         match self {
             Self::Io { source, .. } => Some(source),
             Self::NoRandomness(source) => Some(source),
-            Self::NewerFormat { .. } | Self::Corrupt { .. } => None,
+            Self::NewerFormat { .. } | Self::Corrupt { .. } | Self::Locked { .. } | Self::NotADocumentId => None,
         }
     }
 }
