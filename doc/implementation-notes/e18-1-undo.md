@@ -200,3 +200,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 
 After the fixes, on `undo.rs`, `branches.rs`, `branch.rs` and `replica.rs`: 142 mutants, 97 caught, 42 unviable, 3
 timeouts, none missed.
+
+After #1023 (passing over a refused unit), `cargo mutants --in-diff` against `e18-1-creating-step` on `replica.rs`,
+`replica/errors.rs`, `replicated.rs`, `replicated/branches.rs` and `undo.rs`: 14 mutants, 9 caught, 5 unviable, none
+missed.
