@@ -92,9 +92,9 @@ fn a_compaction_that_fails_leaves_the_file_as_it_was() {
     let after = length(&folder);
     let appended = store.append(sealed(ANA, 2));
     std::fs::set_permissions(&folder.0, writable).unwrap();
+    appended.unwrap();
+    holds_the_live_lines(&folder);
     if unwritable {
         assert_eq!(after, before);
-        appended.unwrap();
-        holds_the_live_lines(&folder);
     }
 }

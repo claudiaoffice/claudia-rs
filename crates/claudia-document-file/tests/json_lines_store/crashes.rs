@@ -185,6 +185,9 @@ fn a_line_changed_while_the_store_is_open_is_an_error() {
     let at = whole.len() - 20;
     whole[at] ^= 0x01;
     std::fs::write(folder.file(), &whole).unwrap();
-    assert!(matches!(store.step(dot(ANA, 2)), Err(Error::Corrupt { .. })));
+    let error = store.step(dot(ANA, 2)).unwrap_err();
+    assert!(matches!(error, Error::Corrupt { .. }));
+    assert!(error.to_string().ends_with("a line changed since the store was opened"));
+    assert!(std::error::Error::source(&error).is_none());
     assert!(store.step(dot(ANA, 1)).is_ok());
 }

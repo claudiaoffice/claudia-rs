@@ -17,15 +17,22 @@ pub(crate) fn is_worth_it(index: &Index, length: u64) -> bool {
 }
 
 /// Writes the first line and the live lines of `file`, at `path`, to a temporary file, and renames it over the file.
-/// Whether it did: a failure leaves the file as it was, and the temporary file is deleted at the next opening.
+/// Whether it renamed it: then the file must be opened anew, as `file` is the one replaced, even if flushing the folder
+/// failed after the rename. A failure before leaves the file as it was; a temporary file it leaves is deleted at the
+/// next opening.
 pub(crate) fn compact(path: &Path, file: &File, index: &Index) -> bool {
     let temporary = durable::temporary(path);
-    let copied = copy(file, index, &temporary);
-    if copied.is_err() {
+    if copy(file, index, &temporary).is_err() {
         let _ = std::fs::remove_file(&temporary);
         return false;
     }
-    std::fs::rename(&temporary, path).is_ok() && durable::sync_parent(path).is_ok()
+    let renamed = std::fs::rename(&temporary, path).is_ok();
+    if renamed {
+        // The file is the compacted one whether or not the rename is on the disk yet; were it not, the old file comes
+        // back after a crash, whole.
+        let _ = durable::sync_parent(path);
+    }
+    renamed
 }
 
 /// Copies the first line, which opening found to be this format's, and the live lines of `file` to `temporary`,

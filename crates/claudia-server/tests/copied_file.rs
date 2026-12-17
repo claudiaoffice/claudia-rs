@@ -1,7 +1,10 @@
 //! A document's file copied to another program's data folder: it opens there as the same document, under a new
 //! opening id and the other program's author id, without the saved session (D3074, D3082, D3088, Taiga #1098).
 
-#![expect(clippy::unwrap_used, reason = "helpers of the tests, where a panic is the failure wanted")]
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
 
 mod common;
 

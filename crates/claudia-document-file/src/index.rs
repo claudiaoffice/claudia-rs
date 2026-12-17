@@ -1,7 +1,7 @@
 //! Where each line of a document's file is, and what it holds, as the store learns it at opening and with each write
 //! (D3087): only ids, offsets and lengths stay in memory; steps and blobs are read from the disk when asked for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufRead;
 use std::path::Path;
 
@@ -56,6 +56,7 @@ impl Index {
             }
             Record::Lock(entry) => self.locks.push((entry.id, place)),
             Record::Prune { ids, .. } => {
+                let ids: BTreeSet<&Dot> = ids.iter().collect();
                 let dead = &mut self.dead;
                 self.locks.retain(|(id, line)| {
                     let pruned = ids.contains(id);

@@ -32,23 +32,24 @@ An opening id is 16 hexadecimal digits, as D3086 writes ids; a counter is a JSON
 happens whole or not at all; it forgets the entries it names that come before it. Base64 is the standard alphabet
 with padding. A type, a field or a value this version does not know is refused, never skipped.
 
-**Appending.** One write of the whole line, then a flush (`sync_data`), before the store returns: the cost of an
-append is that of its line, whatever the history's length. The store remembers how long the file is that it vouches
-for; a write that failed part way is cut off before the next write, and the next append takes its place. A flush that
-failed makes the store refuse every later write until it is opened again, as a flush retried may report success
-without the data.
+**Appending.** One write of the whole line at the end the store vouches for, then a flush (`sync_data`), before the
+store returns: the cost of an append is that of its line, whatever the history's length. The store remembers how long
+the file is that it vouches for; a write that failed part way is cut off before the next write, and the next append
+takes its place. A flush that failed makes the store refuse every later write until it is opened again, as a flush
+retried may report success without the data.
 
-**Opening.** The first line is read first: a newer format is refused, and nothing in the file or beside it is
-changed. Then every line is read once; ids, offsets and lengths stay in memory, and a step or blob is read from the
-disk when asked for, its CRC checked again. A line is kept when it ends in a line feed and its CRC is right. A bad
-line with no good line after it is a torn tail, which only a crash during an append leaves: it is passed over, and
-cut off at the next write, not at opening. A bad line with a good one after it, a bad first line or an empty file is
-damage: refused, never repaired. So is a step or blob kept twice.
+**Opening.** The first line is read first: a newer format is refused, and nothing in the file or beside it is changed.
+Then every line is read once; ids, offsets and lengths stay in memory, and a step or blob is read from the disk when
+asked for, its CRC checked again. A line is kept when it ends in a line feed and its CRC is right. A bad line with no
+good line after it is a torn tail, which only a crash during an append leaves: it is passed over, and cut off at the
+next write, not at opening, unless a compaction at opening leaves it out. A bad line with a good one after it, a bad
+first line or an empty file is damage: refused, never repaired. So is a step or blob kept twice.
 
-**Compaction.** Lines of pruned lock entries, and prunes a later prune replaced, are dead. At opening, when they pass
-1 MiB and a quarter of the file, the live lines are copied byte for byte, in order, to `<file>.tmp`, which is flushed
-and renamed over the file, and the folder flushed. A failure leaves the old file, which opens as before; a `.tmp` that
-a crash left is deleted once the first line was read. Steps and blobs are never dead (coding standards §13).
+**Compaction.** Lines of pruned lock entries, and prunes a later prune replaced, are dead. At opening, when they pass 1
+MiB and a quarter of the file, the live lines are copied byte for byte, in order, to `<file>.tmp`, which is flushed and
+renamed over the file, and the folder flushed. A failure before the rename leaves the old file, which opens as before;
+once renamed, the file is opened anew; a `.tmp` that a crash left is deleted once the first line was read. Steps and
+blobs are never dead (coding standards §13).
 
 **Creating.** The first line is written atomically (a temporary file, flushed, renamed, the folder flushed), so a file
 without it never exists.

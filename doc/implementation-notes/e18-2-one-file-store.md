@@ -28,10 +28,11 @@ against replicas kept in files.
   floor) or blob. Ids are `{"o":"<16 hex>","n":<counter>}`; sealed bytes and blobs are base64 with padding. Each
   line ends in `,"crc":"<8 hex>"}`: the CRC-32C of the bytes before `,"crc"`, so the line read is checked without
   writing it again. Unknown types, fields and values are refused.
-- **Appending.** One `write_all` of the line to the file opened for appending, then `sync_data`, before the store
-  returns. Before each write the store compares the file's length with the length it vouches for: longer means a torn
-  tail or what a failed write left, cut off with `set_len`; shorter means someone else cut the file, refused. A failed
-  flush sets `failed`, and every later write is refused until the store is opened again.
+- **Appending.** One write of the line at the length the store vouches for (`write_all_at`; Windows: `seek_write`, as a
+  handle that only appends can neither cut nor flush there), then `sync_data`, before the store returns. Before each
+  write the store compares the file's length with the length it vouches for: longer means a torn tail or what a failed
+  write left, cut off with `set_len`; shorter means someone else cut the file, refused. A failed flush sets `failed`,
+  and every later write is refused until the store is opened again.
 - **Opening.** Makes the file's folder and the file with its first line (atomically) if missing. Reads the first line:
   a newer format is refused before anything is changed. Reads every line once; a line that is not a whole record with
   its CRC right is torn if no good line follows it, damage otherwise. Then deletes `document.jsonl.tmp` and
@@ -41,7 +42,8 @@ against replicas kept in files.
 - **Pruning.** One line, written whole or not at all, naming the entries pruned of those here and holding the floor.
   The lines of the entries it names, and the prune it replaces, are dead.
 - **Compaction.** The first line and the live lines, copied byte for byte in order to `document.jsonl.tmp`, flushed,
-  renamed over the file, the folder flushed. Any failure leaves the file as it was and is not an error.
+  renamed over the file, the folder flushed. A failure before the rename leaves the file as it was and is not an
+  error; once renamed, the file is opened anew, even if flushing the folder failed.
 - **The saved session.** `{"claudia":2,"kind":"saved-session","b":"<base64>"}` in the file `session`, written as
   `author.toml` is; `clear_session` deletes it. Never a line of the document's file, so the file that travels carries
   no unfinished typing (D3088).

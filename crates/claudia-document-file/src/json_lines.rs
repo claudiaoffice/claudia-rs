@@ -1,7 +1,7 @@
 //! The store of one file of JSON Lines (D3087), its saved session in a file beside it (D3088).
 
 use std::fs::File;
-use std::io::{BufReader, Write};
+use std::io::BufReader;
 use std::path::PathBuf;
 
 use claudia_core::replication::{Dot, VersionVector};
@@ -54,9 +54,10 @@ impl JsonLinesStore {
         if !path.try_exists().map_err(io_error(&path))? {
             durable::write(&path, record::header(record::DOCUMENT).as_bytes())?;
         }
+        // Not opened for appending: Windows lets a handle that only appends neither cut the file nor flush it.
         let file = File::options()
             .read(true)
-            .append(true)
+            .write(true)
             .open(&path)
             .map_err(io_error(&path))?;
         let scanned = index::scan(BufReader::new(&file), &path)?;
@@ -91,11 +92,10 @@ impl JsonLinesStore {
             self.file.set_len(self.length).map_err(io_error(&self.path))?;
         }
         let line = record::line(record);
-        (&self.file).write_all(&line).map_err(io_error(&self.path))?;
-        if let Err(source) = self.file.sync_data() {
-            self.failed = true;
-            return Err(io_error(&self.path)(source));
-        }
+        durable::write_at(&self.file, &line, self.length).map_err(io_error(&self.path))?;
+        let flushed = self.file.sync_data();
+        self.failed = flushed.is_err();
+        flushed.map_err(io_error(&self.path))?;
         let place = Place {
             offset: self.length,
             length: line.len() as u64,
@@ -105,10 +105,12 @@ impl JsonLinesStore {
         Ok(())
     }
 
-    /// The record on the line at `place`.
-    fn read(&self, place: Place) -> Result<Record, Error> {
+    /// What `wanted` takes from the record on the line at `place`, which must be one it takes.
+    fn read<T>(&self, place: Place, wanted: impl FnOnce(Record) -> Option<T>) -> Result<T, Error> {
         let line = durable::read_at(&self.file, place.offset, place.length).map_err(io_error(&self.path))?;
-        record::parse(&line).ok_or_else(|| self.corrupt("a line changed since the store was opened"))
+        record::parse(&line)
+            .and_then(wanted)
+            .ok_or_else(|| self.corrupt("a line changed since the store was opened"))
     }
 
     fn corrupt(&self, reason: &'static str) -> Error {
@@ -119,10 +121,10 @@ impl JsonLinesStore {
     }
 
     fn read_step(&self, place: Place) -> Result<SealedStep, Error> {
-        match self.read(place)? {
-            Record::Step(step) => Ok(step),
-            _ => Err(self.corrupt("a line changed since the store was opened")),
-        }
+        self.read(place, |record| match record {
+            Record::Step(step) => Some(step),
+            _ => None,
+        })
     }
 }
 
@@ -165,10 +167,10 @@ impl Store for JsonLinesStore {
         let Some(&place) = self.index.blobs.get(address) else {
             return Ok(None);
         };
-        match self.read(place)? {
-            Record::Blob { bytes, .. } => Ok(Some(bytes)),
-            _ => Err(self.corrupt("a line changed since the store was opened")),
-        }
+        self.read(place, |record| match record {
+            Record::Blob { bytes, .. } => Some(Some(bytes)),
+            _ => None,
+        })
     }
 
     fn append_lock(&mut self, entry: SealedLock) -> Result<(), Error> {
@@ -179,20 +181,19 @@ impl Store for JsonLinesStore {
         self.index
             .locks
             .iter()
-            .map(|&(_, place)| match self.read(place)? {
-                Record::Lock(entry) => Ok(entry),
-                _ => Err(self.corrupt("a line changed since the store was opened")),
+            .map(|&(_, place)| {
+                self.read(place, |record| match record {
+                    Record::Lock(entry) => Some(entry),
+                    _ => None,
+                })
             })
             .collect()
     }
 
     /// One line names the entries pruned, of those here, and holds the floor: it is written whole or not at all.
     fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Error> {
-        let ids = pruned
-            .iter()
-            .copied()
-            .filter(|id| self.index.locks.iter().any(|(kept, _)| kept == id))
-            .collect();
+        let kept: std::collections::BTreeSet<Dot> = self.index.locks.iter().map(|&(id, _)| id).collect();
+        let ids = pruned.iter().copied().filter(|id| kept.contains(id)).collect();
         self.write(&Record::Prune {
             ids,
             floor: floor.to_vec(),
@@ -203,10 +204,10 @@ impl Store for JsonLinesStore {
         let Some(place) = self.index.floor else {
             return Ok(None);
         };
-        match self.read(place)? {
-            Record::Prune { floor, .. } => Ok(Some(floor)),
-            _ => Err(self.corrupt("a line changed since the store was opened")),
-        }
+        self.read(place, |record| match record {
+            Record::Prune { floor, .. } => Some(Some(floor)),
+            _ => None,
+        })
     }
 
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Error> {

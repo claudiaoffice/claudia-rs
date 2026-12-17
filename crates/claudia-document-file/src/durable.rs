@@ -69,6 +69,11 @@ pub(crate) fn read_at(file: &File, offset: u64, length: u64) -> std::io::Result<
     Ok(bytes)
 }
 
+/// Writes all of `bytes` to `file` at `offset`, without moving where the file's reads go.
+pub(crate) fn write_at(file: &File, bytes: &[u8], offset: u64) -> std::io::Result<()> {
+    platform::write_all_at(file, bytes, offset)
+}
+
 /// Flushing a folder, so that a rename in it is on the disk: Unix allows opening a folder to flush it.
 pub(crate) use platform::sync_folder;
 
@@ -84,6 +89,10 @@ mod platform {
 
     pub(crate) fn read_exact_at(file: &File, bytes: &mut [u8], offset: u64) -> std::io::Result<()> {
         file.read_exact_at(bytes, offset)
+    }
+
+    pub(crate) fn write_all_at(file: &File, bytes: &[u8], offset: u64) -> std::io::Result<()> {
+        file.write_all_at(bytes, offset)
     }
 }
 
@@ -115,5 +124,35 @@ mod platform {
             }
         }
         Ok(())
+    }
+
+    /// Writes at `offset` until all of `bytes` is written.
+    pub(crate) fn write_all_at(file: &std::fs::File, mut bytes: &[u8], mut offset: u64) -> std::io::Result<()> {
+        use std::os::windows::fs::FileExt;
+        while !bytes.is_empty() {
+            match file.seek_write(bytes, offset)? {
+                0 => return Err(std::io::ErrorKind::WriteZero.into()),
+                written => {
+                    bytes = &bytes[written..];
+                    offset += written as u64;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_named_alone_is_in_the_current_folder() {
+        assert_eq!(parent(Path::new("document.jsonl")), PathBuf::from("."));
+        assert_eq!(parent(Path::new("a/document.jsonl")), PathBuf::from("a"));
+        assert_eq!(
+            temporary(Path::new("a/document.jsonl")),
+            PathBuf::from("a/document.jsonl.tmp")
+        );
     }
 }
