@@ -1,7 +1,7 @@
 ---
 id: D3069
 title: "Lock times are set by the host: idle, longest and pause, in whole seconds"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.1 Kernel: locks on every copy (#1014), proposal P10, written as a decision in #1023"
@@ -20,4 +20,4 @@ longest is reached; ending and handing over are the host's. Times are whole seco
 **Notes.** Proposal P10 of `e18-1-locks.md`. D3028 makes the times parameters; the pause is one more, from "grouped by
 word or pause" (Taiga #1012). With whole seconds a pause of one second would cut a word at each tick (Fable); finer
 times would need milliseconds for keystrokes only. The defaults are a first guess for experiment. Code: `lock.rs`,
-`session.rs`. Undecided until the owner confirms it.
+`session.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023).
