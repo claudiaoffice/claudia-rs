@@ -181,3 +181,26 @@ Bytes too big for a step, such as a picture, kept once in the store and named by
 **Snapshot**
 A replica's content saved at a point, so that opening need not replay every step; a cache only.
 _not_: checkpoint (glossary), which a person sets.
+
+## Between devices
+
+**Peer protocol**
+How two devices talk over a connection: the preamble, then frames, each holding one message; versioned apart from
+protocol 4 and from the step format (D3160).
+
+**Frame**
+A message on a connection between devices: its length, the byte naming its kind, then the message (D3160).
+
+**Run id**
+A random number a program draws for a document once per run, to tell in a connection's hello that it reached itself
+or that two devices dialled each other at once; kept in memory only (D3161).
+_not_: opening id, which names one opening of a replica and appears in its dots.
+
+**Replica id**
+A random number per device and document, kept beside the store, that names a replica in its acknowledgements
+(D3162).
+_not_: author id, which names an author; opening id, which changes at every opening.
+
+**Catch-up**
+What one end of a connection sends when it learns what the other has: the steps and lock entries it lacks, and then
+that it is done (D3162).
