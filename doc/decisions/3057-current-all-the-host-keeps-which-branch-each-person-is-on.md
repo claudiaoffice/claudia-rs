@@ -23,4 +23,5 @@ checkpoint is a set of heads, not a version vector, since the steps of a version
 the replica would be a second source of it; a map can be added later, removing one would break callers. Two people
 who restore one checkpoint get two branches; another person can switch to a restored branch once its first step
 came. What a held lock does when its claimant switches is #1014's. Second opinion (Fable) agreed with keeping it in the
-host.
+host. Supersedes D3029 in part (2026-12-17, Taiga #1083): a checkpoint is a set of heads, not a version vector as D3029
+says; version vectors still serve sync.
