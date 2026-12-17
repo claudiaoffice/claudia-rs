@@ -167,8 +167,8 @@ and the colleague's work in it.
 - D3031: undo per user and device; tombstones revived.
 - D3059: an undo names its step; deletes kept per character; stacks and checks per branch.
 - D3065: an undo held by someone else's lock waits.
-- D3071: a refused unit is passed over and stays done.
-- D3072: undoing a removal held out of the branch revives nothing.
+- D3071: a refused unit is passed over and stays done; supersedes D3059 in part (the exemption of own later steps).
+- D3072: undoing a removal held out of the branch revives nothing; supersedes D3059 in part (that one inverse).
 - Tests: `tests/undo/main.rs`, `tests/undo/work.rs`, `tests/undo/skipping.rs`, `tests/undo/property.rs` (three authors
   undo everything, leaving the text empty, and redo it on every replica), `tests/footprint.rs`.
 - Not built yet: snapshots carrying undo units (D3031, D3035); no snapshots exist so far (`e18-1-undo.md`).

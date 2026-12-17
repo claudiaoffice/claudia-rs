@@ -96,18 +96,12 @@ milestone's tasks were built (D3026). D3040 (proptest for the property tests) is
 
 ## Still open when this was written
 
-These decisions were undecided when the handbook was written. The handbook treats them as made; the owner may still
-change them.
+These decisions were undecided when the handbook was last brought up to date (17 December 2026). The handbook treats
+them as made; the owner may still change them. Every other decision it cites is current.
 
 - D3044: a replica applies the merge primitives of its steps; inserts take the step's dots in order (chapters 1, 2).
 - D3047: position keys are fractions with the device and the item's number (chapter 3).
 - D3049: lists and holders are views over registers; a loop is broken at the holder set last (chapter 3).
-- D3068: a lock session holds the character before its stretch; its result is made unchecked, once (chapter 9).
-- D3069: lock times are set by the host: idle, longest and pause (chapters 8, 9).
-- D3070: of two releases of one claim, the smaller stamp counts (chapter 8).
-- D3071: a refused unit is passed over and stays done (chapter 7).
-- D3072: undoing a removal held out of the branch revives nothing (chapter 7).
-- D3073: characters before the first visible paragraph break belong to its paragraph (chapter 11).
 
 ## Where to go next
 
