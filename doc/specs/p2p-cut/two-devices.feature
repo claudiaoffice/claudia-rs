@@ -1,12 +1,17 @@
-# Ana and Ben type in one composes text on two devices (the first P2P cut, Taiga #1065; D3027, D3028, D3062, D3063,
-# D3074). Agreed with the owner in a grilling on 2026-12-17. Each person's window talks only to their own device; the
-# devices pass each other the steps, locks and presence. Offline work that is a branch is merged by itself in the cut
-# (D3027's stand-in); offering it to the person is #1066, and an owner ending the lock of a vanished device is #1034.
-Feature: Ana and Ben type in one text on two devices, and it comes out the same on both
+# Ana and Ben type in one composes text on two devices (the first P2P cut, Taiga #1065; D3027, D3028, D3061, D3062,
+# D3063, D3074; #1099). Agreed with the owner in a grilling on 2026-12-17 and 18. Each person's window talks only to
+# their own device; the devices pass each other the steps, locks and presence. A device that hears from no other
+# device for a few seconds is apart: what its person types from then on starts a branch of its own. When the devices
+# meet again, a branch stays on main as it is if nobody else wrote while apart; if both did, each branch stays a
+# branch, unmerged, and each person goes on on their own (#1099, superseding D3027's merge by itself in part). Locks
+# and presence hold only between people on one branch (D3061). Offering a branch for merging is #1066; an owner ending
+# the lock of a vanished device is #1034.
+Feature: Ana and Ben type in one text on two devices, see each other, and lose nothing apart
   Ana and Ben see each other's caret, the words the other holds and what the other types there. A letter typed inside
-  the other's held words is refused. When the connection breaks, both write on and are told; when it is back, each
-  sees the other's words. When Ana's device is killed while she types, her words are there again after the restart,
-  on both devices.
+  the other's held words is refused. When the connection breaks, both write on and are told. When it is back, what
+  only one of them wrote while apart arrives for both; when both wrote, each goes on with their own work, and is told
+  that the other's can be merged later. When Ana's device is killed while she types, her words are there again after
+  the restart, on both devices.
 
   Background:
     Given Ana's device and Ben's device are connected to each other
@@ -62,7 +67,7 @@ Feature: Ana and Ben type in one text on two devices, and it comes out the same 
       And both windows show a short note that the words of the one whose lock lost waited for the other's
 
   @core @two-devices
-  Rule: When the connection breaks, both are told and write on, and once it is back each sees the other's words
+  Rule: When the connection breaks, both are told and write on; once it is back, what only one wrote arrives for both
 
     Scenario: When the connection breaks, each window says so within 5 seconds
       When the network between the two devices breaks
@@ -70,48 +75,73 @@ Feature: Ana and Ben type in one text on two devices, and it comes out the same 
       And both windows show "Not connected to other devices: what you write is kept and shared when they are back"
       And the connection indicators of both windows say they are not connected to other devices
 
-    Scenario: Both write while apart, and once the connection is back the text is the same on both
+    Scenario: When only Ben wrote while apart, his words arrive once the connection is back
       Given the network between the two devices is broken
-      When Ana types " red" after "brown" and Ben types "!" after "away"
-      Then Ana's window shows the paragraphs "The quick brown red fox jumps over the lazy dog" and "Far away"
-      And Ben's window shows the paragraphs "The quick brown fox jumps over the lazy dog" and "Far away!"
-      When the network is back
+      And both windows show "Not connected to other devices"
+      When Ben types "!" after "away"
+      And the network is back
       Then within 5 seconds neither window shows "Not connected to other devices"
       And each window shows the other's caret again
-      And both windows show the paragraphs "The quick brown red fox jumps over the lazy dog" and "Far away!"
+      And both windows show the paragraphs "The quick brown fox jumps over the lazy dog" and "Far away!"
+      And neither window says that the other also wrote while they were apart
+
+  @core @two-devices
+  Rule: When both wrote while apart, each goes on with their own work, and is told of the other's
+
+    # Both works stay branches, unmerged, until #1066 offers merging; main keeps the text from before the break. Each
+    # person stays on their own branch, so from then on there are no locks and no presence between them.
+    Scenario: Both write while apart, and once the connection is back each keeps their own text and is told
+      Given the network between the two devices is broken
+      And both windows show "Not connected to other devices"
+      When Ana types " red" after "brown" and Ben types "!" after "away"
+      And the network is back
+      Then within 5 seconds neither window shows "Not connected to other devices"
+      And Ana's window shows the paragraphs "The quick brown red fox jumps over the lazy dog" and "Far away"
+      And Ben's window shows the paragraphs "The quick brown fox jumps over the lazy dog" and "Far away!"
+      And Ana's window says "Ben also wrote while you were apart, merging his work from his branch into yours becomes possible later"
+      And Ben's window says "Ana also wrote while you were apart, merging her work from her branch into yours becomes possible later"
+      And neither window shows the other's caret
+      When Ana types "s" after "dog"
+      Then Ben's window still shows "The quick brown fox jumps over the lazy dog", with no mark
 
   @extended @two-devices
-  Rule: Apart, a lock lasts until the longest time; offline words wait for a lock held when they come back
+  Rule: Apart, nobody's words are lost, and what is held ends when a device is apart
 
-    Scenario: The words Ben held when the connection broke stay held on Ana's device until the longest time
+    Scenario: A sentence Ana deletes while apart stays deleted for her, and Ben's change to it stays his
+      Given Ana has also written "It rained all day." as a third paragraph, and Ben's window shows it
+      And the network between the two devices is broken
+      And both windows show "Not connected to other devices"
+      When Ana deletes "It rained all day."
+      And Ben types " hard" after "rained"
+      And the network is back
+      Then within 5 seconds Ana's window shows no "It rained" and no "hard"
+      And Ben's window shows "It rained hard all day."
+      And both windows say that the other also wrote while they were apart
+
+    Scenario: The words Ben held when the connection broke are held on Ana's device only until it is apart
       Given Ben has just typed " big" after "lazy"
       And Ana's window marks the words around "lazy big" as held by Ben
       When the network between the two devices breaks
-      Then Ana's window keeps the mark and " big" until the longest time since Ben's lock began
-      And a letter Ana types after "the" meanwhile does not appear, and her window says "Ben is typing here"
-      When the longest time has passed
-      Then Ana's window shows neither the mark nor " big"
+      Then a letter Ana types after "the" before her window shows "Not connected to other devices" does not appear
+      When her window shows "Not connected to other devices"
+      Then it shows neither the mark nor " big"
       When Ana types "x" after "the"
       Then her window shows "The quick brown fox jumps over thex lazy dog"
       When the network is back
-      Then within 5 seconds both windows show "The quick brown fox jumps over thex lazy big dog"
+      Then within 5 seconds Ana's window shows "The quick brown fox jumps over thex lazy dog"
+      And Ben's window shows "The quick brown fox jumps over the lazy big dog"
+      And both windows say that the other also wrote while they were apart
 
-    Scenario: When only Ben wrote while apart, his words simply arrive once the connection is back
+    # Each device decides on what it had when it caught up: what Ana types after the connection is back is not writing
+    # while apart, and does not turn Ben's words into a branch.
+    Scenario: Ana typing at once when the connection is back does not keep Ben's words from her
       Given the network between the two devices is broken
-      When Ben types "!" after "away"
-      And the network is back
-      Then within 5 seconds both windows show the paragraphs "The quick brown fox jumps over the lazy dog" and "Far away!"
-
-    # Ben's offline work comes in as one merge, and a merge waits for the locks on what it touches, so all of it waits,
-    # also the words far from Ana's (agreed for the cut; waiting for only the part touched is a question for #1063).
-    Scenario: Ben's offline words reach Ana once the lock she holds when they come back has ended
-      Given the network between the two devices is broken
-      And Ben has typed "!" after "fox" and "!" after "away"
-      When Ana types " red" after "brown"
-      And the network is back while Ana goes on typing after "red" without a pause
-      Then Ana's window shows neither "fox!" nor "away!"
-      When Ana pauses longer than the idle time
-      Then within 5 seconds both windows show the same paragraphs, with "fox!" and "Far away!"
+      And both windows show "Not connected to other devices"
+      And Ben has typed "!" after "away"
+      When the network is back
+      And Ana types " red" after "brown" at once
+      Then within 5 seconds both windows show the paragraphs "The quick brown red fox jumps over the lazy dog" and "Far away!"
+      And neither window says that the other also wrote while they were apart
 
   @core @two-devices
   Rule: When Ana's device is killed while she types, her words are there again after the restart, on both
@@ -121,7 +151,7 @@ Feature: Ana and Ben type in one text on two devices, and it comes out the same 
       And Ben's window shows "The quick brown red fox jumps over the lazy dog" as Ana's typing
       When Ana's device is killed half a second after the last letter she typed
       Then Ana's window says it lost the connection to her device and refuses typing
-      And within 5 seconds Ben's window no longer shows Ana's caret
+      And within 5 seconds Ben's window shows "Not connected to other devices", and neither Ana's caret nor her mark
       When Ana's device is started again
       Then Ana's window connects again by itself and shows "The quick brown red fox jumps over the lazy dog"
       And within 5 seconds Ben's window shows "The quick brown red fox jumps over the lazy dog" with no mark
@@ -129,15 +159,17 @@ Feature: Ana and Ben type in one text on two devices, and it comes out the same 
       Then within a second both windows show "The quick brown red fox jumps over the lazy dogs"
 
   @extended @two-devices
-  Rule: While Ana's device is down, her lock lasts on Ben's device until the longest time
+  Rule: While Ana's device is down, Ben may type in her words once his device is apart
 
-    Scenario: Ben may type in Ana's words once her lock has run out, and after her restart both are kept
+    # Ana's words are made on main when her device starts again, before it connects; Ben's typing while apart is then
+    # his own branch, as main went on.
+    Scenario: Ben types in Ana's words while her device is down, and after her restart each keeps their own
       Given Ana has just typed " red" after "brown"
       When Ana's device is killed half a second after the last letter she typed
-      Then Ben's window keeps the mark and " red" until the longest time since Ana's lock began
-      And a letter Ben types after "quick" meanwhile does not appear, and his window says "Ana is typing here"
-      When the longest time has passed
+      And Ben's window shows "Not connected to other devices"
       Then Ben's window shows "The quick brown fox jumps over the lazy dog" with no mark
       When Ben types "x" after "quick"
       And Ana's device is started again
-      Then within 5 seconds both windows show "The quickx brown red fox jumps over the lazy dog"
+      Then within 5 seconds Ana's window shows "The quick brown red fox jumps over the lazy dog"
+      And Ben's window shows "The quickx brown fox jumps over the lazy dog"
+      And both windows say that the other also wrote while they were apart
