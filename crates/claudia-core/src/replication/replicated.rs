@@ -18,8 +18,8 @@ use branches::Branches;
 use super::locks::{Attempt, Locks, Prune, branch_of};
 use super::undo::inverse;
 use super::{
-    AuthorId, Branch, BranchView, DeviceId, Dot, DotRange, Footprint, History, LockEntry, LockKind, LockTimes,
-    Primitives, Rights, Stacks, Step, UndoError,
+    Acknowledged, AuthorId, Branch, BranchView, DeviceId, Dot, DotRange, Footprint, History, LockEntry, LockKind,
+    LockTimes, Primitives, Rights, Stacks, Step, UndoError,
 };
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
@@ -104,16 +104,17 @@ impl Replicated {
         !matches!(branch, Branch::From(_)) && branch_of(&self.heads(branch), &self.history) == *branch
     }
 
-    /// The claim that refuses a step of `author` on this device on `branch` at `now`, with `footprint`, merging
-    /// `merged`, if any (P2P design, decision 25). What a merge brings in is counted only if a claim asks.
-    pub(crate) fn refusing(
+    /// Whether a step of `author` on this device on `branch` at `now`, with `footprint`, merging `merged`, is free of
+    /// others' locks; else the claim that refuses it (P2P design, decision 25). What a merge brings in is counted only
+    /// if a claim asks.
+    pub(crate) fn check_free(
         &mut self,
         author: AuthorId,
         now: u64,
         branch: &Branch,
         merged: &[Branch],
         footprint: &Footprint,
-    ) -> Option<Dot> {
+    ) -> Result<(), Dot> {
         let attempt = Attempt {
             claimant: (author, self.history.device()),
             time: now,
@@ -129,7 +130,7 @@ impl Replicated {
                 .iter()
                 .any(|&number| branches.index().footprint(number).meets(held))
         };
-        locks.refusing(&attempt, longest, brought_touches)
+        locks.refusing(&attempt, longest, brought_touches).map_or(Ok(()), Err)
     }
 
     /// The step this device makes next of `primitives` on `branch`, after the heads of `branch` and of `merged`,
@@ -233,7 +234,7 @@ impl Replicated {
     }
 
     /// The claims that can be pruned now, given what `members` acknowledged (D3032), and the entries to forget.
-    pub(crate) fn prunable(&self, members: &[crate::replication::Acknowledged]) -> Prune {
+    pub(crate) fn prunable(&self, members: &[Acknowledged]) -> Prune {
         self.locks.prunable(members, &self.history, self.branches.index())
     }
 

@@ -122,7 +122,8 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
-        self.refused(author, time, branch, &[], &Footprint::of(&primitives))
+        self.replicated
+            .check_free(author, time, branch, &[], &Footprint::of(&primitives))
             .map_err(|claim| MakeError::Held { claim })?;
         self.make_after(author, time, branch, &[], primitives, None, rights)
             .map_err(MakeError::Store)
@@ -151,7 +152,8 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
-        self.refused(author, time, branch, merged, &Footprint::of(&primitives))
+        self.replicated
+            .check_free(author, time, branch, merged, &Footprint::of(&primitives))
             .map_err(|claim| MakeError::Held { claim })?;
         self.make_after(author, time, branch, merged, primitives, None, rights)
             .map_err(MakeError::Store)
@@ -218,7 +220,8 @@ impl<S: Store> Replica<S> {
     ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
         let (reversed, primitives) = self.replicated.reversal(branch, reversed)?;
         let footprint = Footprint::of(&primitives);
-        self.refused(author, time, branch, &[], &footprint)
+        self.replicated
+            .check_free(author, time, branch, &[], &footprint)
             .map_err(|claim| UndoError::Held { claim })?;
         self.make_after(author, time, branch, &[], primitives, Some(reversed), rights)
             .map_err(UndoError::Store)
@@ -245,7 +248,7 @@ impl<S: Store> Replica<S> {
         let step = self
             .replicated
             .next_step(author, time, branch, merged, primitives, undoes);
-        self.store.append(SealedStep::seal(&step))?;
+        StoreFirst::step(&mut self.store, &step)?;
         Ok(self.replicated.deliver_made(step, rights))
     }
 

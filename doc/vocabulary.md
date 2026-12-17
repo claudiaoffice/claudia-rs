@@ -43,6 +43,12 @@ _not_: pending step (glossary), a step held back by a lock.
 **Concurrent**
 Said of two steps when neither came after the other: made at once, each without knowing the other.
 
+**Replicated**
+What a replica keeps of its document as delivered: the history with its causal buffer, the lock stream, the footprint
+index and the branch views, kept in step with each other. Storing them is the replica's: each is stored before it is
+delivered (D3050).
+_not_: replica (glossary), which is the whole of one document as one device keeps it, its store included.
+
 ## Content
 
 **Merge primitive**
@@ -140,12 +146,6 @@ A step about to be made, as its locks are checked where it is made: who makes it
 touches. A claim refuses an attempt it holds a part of (P2P design, decision 25).
 
 ## Storage
-
-**Replicated**
-What a replica keeps of its document as delivered: the history with its causal buffer, the lock stream, the footprint
-index and the branch views, kept in step with each other. Storing them is the replica's: each is stored before it is
-delivered (D3050).
-_not_: replica (glossary), which is the whole of one document as one device keeps it, its store included.
 
 **Store**
 Where a replica keeps its steps, blobs, lock stream and lock session, behind one interface; the kernel never does

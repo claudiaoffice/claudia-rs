@@ -6,18 +6,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use proptest::prelude::*;
 
 use super::{Replicated, StoreFirst};
+use crate::replication::branch::Steps;
 use crate::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, LockEntry, Pending, Primitive, Primitives, Replica,
-    Sequence, Step,
+    AllowAll, AuthorId, Branch, BranchView, DeviceId, Dot, DotRange, Key, LockEntry, Pending, Primitive, Primitives,
+    Replica, Sequence, Step, Value,
 };
 
 const ANA: DeviceId = DeviceId::from_random(0xa11a);
 const BEN: DeviceId = DeviceId::from_random(0xbe11);
+/// The device that only receives.
+const CEM: DeviceId = DeviceId::from_random(0xce11);
 const HER: AuthorId = AuthorId(1);
 const HIM: AuthorId = AuthorId(2);
 
 fn body() -> Key {
     Key::of_document("body")
+}
+
+fn rows() -> Key {
+    Key::of_document("rows")
 }
 
 /// Records what it is asked to store, in order, and fails lock entries when told to.
@@ -47,15 +54,33 @@ impl StoreFirst for Recording {
 /// What a view shows, to compare two views of one branch.
 type Seen = (
     String,
+    usize,
     BTreeSet<Dot>,
     BTreeMap<Dot, BTreeSet<Dot>>,
     BTreeMap<Dot, Pending>,
 );
 
-fn seen(replicated: &mut Replicated, branch: &Branch) -> Seen {
-    let view = replicated.branch(branch);
-    let text = view.content().text(&body()).map_or_default(Sequence::text);
-    (text, view.heads().clone(), view.crossings().clone(), view.pending())
+fn seen(view: &BranchView) -> Seen {
+    let content = view.content();
+    let text = content.text(&body()).map_or_default(Sequence::text);
+    let rows = content.id_list(&rows()).map_or(0, Sequence::len);
+    (
+        text,
+        rows,
+        view.heads().clone(),
+        view.crossings().clone(),
+        view.pending(),
+    )
+}
+
+/// The view of `branch` built at once from everything `replicated` has delivered.
+fn built(replicated: &Replicated, branch: &Branch) -> BranchView {
+    let steps = Steps {
+        history: &replicated.history,
+        index: replicated.branches.index(),
+        locks: &replicated.locks,
+    };
+    BranchView::build(branch, &steps)
 }
 
 /// Something Ana or Ben does.
@@ -71,6 +96,12 @@ enum Act {
     BenMerges,
     /// Ana claims a stretch of her main, or releases her claim.
     AnaLocks(usize, usize),
+    /// Ana adds two rows to her main.
+    AnaAddsRows,
+    /// Ana writes in a row of her main.
+    AnaWritesInRow(usize),
+    /// Ben removes a row of his main.
+    BenRemovesRow(usize),
     /// They exchange what they have.
     Exchange,
 }
@@ -82,6 +113,9 @@ fn act() -> impl Strategy<Value = Act> {
         (0..12_usize).prop_map(Act::BenTypesOnBranch),
         Just(Act::BenMerges),
         (0..12_usize, 0..4_usize).prop_map(|(first, length)| Act::AnaLocks(first, length)),
+        Just(Act::AnaAddsRows),
+        (0..6_usize).prop_map(Act::AnaWritesInRow),
+        (0..6_usize).prop_map(Act::BenRemovesRow),
         Just(Act::Exchange),
     ]
 }
@@ -100,6 +134,35 @@ fn typing(replica: &mut Replica, branch: &Branch, position: usize) -> Primitives
         after,
         text: "x".to_owned(),
     }])
+}
+
+/// The row at `position` of `replica`'s main, counted round, if it has rows.
+fn row(replica: &Replica, position: usize) -> Option<Dot> {
+    let rows = replica.content().id_list(&rows())?;
+    let count = rows.len();
+    (count > 0).then(|| rows.id_at(position % count)).flatten()
+}
+
+/// The primitives of Ana's or Ben's act on rows, if it has any to act on.
+fn on_rows(replica: &Replica, act: &Act) -> Option<Primitives> {
+    let primitive = match *act {
+        Act::AnaAddsRows => Primitive::InsertIds {
+            sequence: rows(),
+            after: None,
+            count: 2,
+        },
+        Act::AnaWritesInRow(at) => Primitive::Set {
+            register: Key::of(row(replica, at)?, "cell"),
+            value: Some(Value::Integer(1)),
+            replaces: Vec::new(),
+        },
+        Act::BenRemovesRow(at) => Primitive::DeleteIds {
+            sequence: rows(),
+            ranges: vec![DotRange::of(row(replica, at)?)],
+        },
+        _ => return None,
+    };
+    Some(Primitives(vec![primitive]))
 }
 
 /// Ana's and Ben's replicas after `acts`, with Ben's branch, if he started one. A step a lock refuses is not made.
@@ -138,6 +201,16 @@ fn play(acts: &[Act]) -> (Replica, Replica, Option<Branch>) {
                     claim = claim_stretch(&mut ana, first, length);
                 }
             }
+            Act::AnaAddsRows | Act::AnaWritesInRow(_) => {
+                if let Some(primitives) = on_rows(&ana, act) {
+                    let _ = ana.make(HER, 0, primitives, &AllowAll);
+                }
+            }
+            Act::BenRemovesRow(_) => {
+                if let Some(primitives) = on_rows(&ben, act) {
+                    let _ = ben.make(HIM, 0, primitives, &AllowAll);
+                }
+            }
             Act::Exchange => exchange(&mut ana, &mut ben),
         }
     }
@@ -174,67 +247,87 @@ fn pass(from: &Replica, to: &mut Replica) {
     }
 }
 
-/// Every step and lock entry of both, in an order `seed` mixes: each arrives before or after what it follows.
-fn arrivals(ana: &Replica, ben: &Replica, seed: u64) -> Vec<Result<Step<Primitives>, LockEntry>> {
-    let mut all: Vec<Result<Step<Primitives>, LockEntry>> = Vec::new();
+/// A step or a lock entry, as it arrives from another replica.
+#[derive(Debug, Clone)]
+enum Arrival {
+    Step(Step<Primitives>),
+    Lock(LockEntry),
+}
+
+/// Every step and lock entry of both, once each.
+fn arrivals(ana: &Replica, ben: &Replica) -> Vec<Arrival> {
+    let mut all = Vec::new();
     let mut ids = BTreeSet::new();
     for replica in [ana, ben] {
         for step in replica.history().steps() {
             if ids.insert(step.id) {
-                all.push(Ok(step.clone()));
+                all.push(Arrival::Step(step.clone()));
             }
         }
         for entry in replica.lock_entries() {
             if ids.insert(entry.id) {
-                all.push(Err(entry.clone()));
+                all.push(Arrival::Lock(entry.clone()));
             }
         }
-    }
-    let mut state = seed | 1;
-    for at in (1..all.len()).rev() {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        let other = usize::try_from(state >> 33).unwrap_or(0) % (at + 1);
-        all.swap(at, other);
     }
     all
 }
 
-fn take_in(replicated: &mut Replicated, arrivals: &[Result<Step<Primitives>, LockEntry>]) {
+/// Ana's and Ben's replicas after some acts, Ben's branch, and everything they made in a mixed order: each step and
+/// lock entry arrives before or after what it follows.
+fn scenario() -> impl Strategy<Value = (Replica, Replica, Option<Branch>, Vec<Arrival>)> {
+    prop::collection::vec(act(), 1..24).prop_flat_map(|acts| {
+        let (ana, ben, branch) = play(&acts);
+        let all = arrivals(&ana, &ben);
+        (Just(ana), Just(ben), Just(branch), Just(all).prop_shuffle())
+    })
+}
+
+fn take_in(replicated: &mut Replicated, arrivals: &[Arrival]) {
     let mut store = Recording::default();
     for arrival in arrivals {
         let delivered = match arrival {
-            Ok(step) => replicated.receive(step.clone(), &AllowAll, &mut store),
-            Err(entry) => replicated.receive_lock(Some(entry.clone()), &mut store),
+            Arrival::Step(step) => replicated.receive(step.clone(), &AllowAll, &mut store),
+            Arrival::Lock(entry) => replicated.receive_lock(Some(entry.clone()), &mut store),
         };
         assert!(delivered.is_ok(), "the store takes everything");
     }
 }
 
 proptest! {
-    /// A branch view read before anything arrives, and so kept up as each step and lock entry comes, ends as the view
-    /// read only once everything is here (D3056): main, Ben's branch, and a branch restored from main as it ended.
+    /// A view read before anything arrives, and so kept up as each step and lock entry comes, is the view built at
+    /// once from everything delivered (D3056), for main and Ben's branch.
     #[test]
-    fn a_view_kept_up_step_by_step_is_the_view_built_at_once(
-        acts in prop::collection::vec(act(), 1..24),
-        seed in any::<u64>(),
+    fn a_view_kept_up_as_steps_and_lock_entries_arrive_is_the_view_built_at_once(
+        (_, _, branch, arrivals) in scenario(),
     ) {
-        let (ana, ben, branch) = play(&acts);
-        let arrivals = arrivals(&ana, &ben, seed);
         let branches: Vec<Branch> = [Some(Branch::Main), branch].into_iter().flatten().collect();
-        let mut kept_up = Replicated::new(DeviceId::from_random(0xce11));
+        let mut kept_up = Replicated::new(CEM);
         for branch in &branches {
             kept_up.branch(branch);
         }
         take_in(&mut kept_up, &arrivals);
-        let mut at_once = Replicated::new(DeviceId::from_random(0xce11));
-        take_in(&mut at_once, &arrivals);
         for branch in &branches {
-            prop_assert_eq!(seen(&mut kept_up, branch), seen(&mut at_once, branch));
+            let at_once = built(&kept_up, branch);
+            prop_assert_eq!(seen(kept_up.branch(branch)), seen(&at_once));
         }
-        let restored = Branch::From(at_once.main().heads().clone());
-        prop_assert_eq!(seen(&mut kept_up, &restored), seen(&mut at_once, &restored));
+    }
+
+    /// The views of the replicas that made the steps and lock entries, kept up as each was made or received, are the
+    /// views of their stores opened again, built from everything at once.
+    #[test]
+    fn a_view_kept_up_as_steps_and_lock_entries_are_made_is_the_view_opened_again(
+        (ana, ben, branch, _) in scenario(),
+    ) {
+        let branches: Vec<Branch> = [Some(Branch::Main), branch].into_iter().flatten().collect();
+        for (mut replica, device) in [(ana, ANA), (ben, BEN)] {
+            let reopened = Replica::open(device, replica.store().clone(), &AllowAll);
+            prop_assert!(reopened.is_ok());
+            let mut reopened = reopened.expect("checked");
+            for branch in &branches {
+                prop_assert_eq!(seen(replica.branch(branch)), seen(reopened.branch(branch)));
+            }
+        }
     }
 }
 
@@ -294,4 +387,30 @@ fn a_lock_entry_that_cannot_be_stored_waits_and_the_error_names_the_steps_delive
         Ok(vec![claim.id]),
         "it is delivered once stored"
     );
+}
+
+/// A release made here changes at once what is pending in the views kept up here: Ben's step on Ana's part, hidden
+/// behind her claim, counts as made after her release, as it does when her store is opened again (D3056).
+#[test]
+fn a_release_made_here_changes_the_views_kept_up_here() {
+    let (typed, _) = hello_and_her_claim();
+    let mut ana = Replica::new(ANA);
+    let mut ben = Replica::new(BEN);
+    let Ok(_) = ana.receive(typed.clone(), &AllowAll);
+    let Ok(_) = ben.receive(typed.clone(), &AllowAll);
+    let hers = ana
+        .claim(HER, 0, &Branch::Main, vec![DotRange::of(typed.id)])
+        .expect("nothing holds it")
+        .clone();
+    let inside = typing(&mut ben, &Branch::Main, 0);
+    let his = ben.make(HIM, 0, inside, &AllowAll).expect("he knows no claim").clone();
+    let Ok(_) = ana.receive(his.clone(), &AllowAll);
+    assert_eq!(
+        ana.main().pending(),
+        [(his.id, Pending::Hidden { claim: hers.id })].into()
+    );
+    ana.release(HER, 0, hers.id).expect("she holds it");
+    assert!(matches!(ana.main().pending().get(&his.id), Some(Pending::After { .. })));
+    let reopened = Replica::open(ANA, ana.store().clone(), &AllowAll).expect("her store opens");
+    assert_eq!(seen(ana.main()), seen(reopened.main()));
 }

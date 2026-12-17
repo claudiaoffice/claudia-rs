@@ -1,8 +1,9 @@
 //! A replica's locks (P2P design, decisions 22–25; D3032): claims and releases made, received and checked.
 
 use super::{MakeError, ReceiveError, Replica};
+use crate::replication::replicated::StoreFirst;
 use crate::replication::{Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes};
-use crate::storage::{SealedLock, Store, seal};
+use crate::storage::{Store, seal};
 
 impl<S: Store> Replica<S> {
     /// Claims the ids `holds` on `branch` for `author` on this device (P2P design, decision 23): makes a claim after
@@ -30,7 +31,8 @@ impl<S: Store> Replica<S> {
             places: holds.clone(),
             ..Footprint::default()
         };
-        self.refused(author, time, branch, &[], &footprint)
+        self.replicated
+            .check_free(author, time, branch, &[], &footprint)
             .map_err(|claim| MakeError::Held { claim })?;
         self.make_lock(author, time, branch, LockKind::Claim { holds })
     }
@@ -59,9 +61,7 @@ impl<S: Store> Replica<S> {
         kind: LockKind,
     ) -> Result<&LockEntry, MakeError<S::Error>> {
         let entry = self.replicated.next_lock_entry(author, time, branch, kind);
-        self.store
-            .append_lock(SealedLock::seal(&entry))
-            .map_err(MakeError::Store)?;
+        StoreFirst::lock(&mut self.store, &entry).map_err(MakeError::Store)?;
         self.replicated.deliver_made_lock(entry).ok_or(MakeError::NotHeld)
     }
 
@@ -133,20 +133,5 @@ impl<S: Store> Replica<S> {
     /// Sets how long lock sessions last (D3028), from the host's settings.
     pub fn set_lock_times(&mut self, times: LockTimes) {
         self.replicated.set_lock_times(times);
-    }
-
-    /// Whether a step of `author` on this device on `branch` at `now`, with `footprint`, merging `merged`, is free of
-    /// others' locks; else the claim that holds it.
-    pub(super) fn refused(
-        &mut self,
-        author: AuthorId,
-        now: u64,
-        branch: &Branch,
-        merged: &[Branch],
-        footprint: &Footprint,
-    ) -> Result<(), Dot> {
-        self.replicated
-            .refusing(author, now, branch, merged, footprint)
-            .map_or(Ok(()), Err)
     }
 }
