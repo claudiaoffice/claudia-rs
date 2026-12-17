@@ -37,6 +37,7 @@ fn each_run_draws_its_own_run_id_and_keeps_it_nowhere() {
     drop(first);
     let second = start(&scratch, &[]);
     assert_ne!(second.run_id(), run);
+    assert_ne!(second.run_id().to_bytes(), run.to_bytes());
     let bytes = run.to_bytes();
     let hex = format!("{:016x}", u64::from_be_bytes(bytes));
     for file in every_file(scratch.path()) {

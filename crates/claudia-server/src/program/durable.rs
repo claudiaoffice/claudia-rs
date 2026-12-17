@@ -11,34 +11,30 @@ use crate::error::io_error;
 
 /// Writes `bytes` to `path` atomically and durably, making its folder if it is missing.
 pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    let folder = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    make_folder(&folder)?;
+    let path = &std::path::absolute(path).map_err(io_error(path))?;
+    let folder = path.parent().unwrap_or(path);
+    make_folder(folder)?;
     let temporary = temporary(path);
     let mut file = File::create(&temporary).map_err(io_error(&temporary))?;
     file.write_all(bytes).map_err(io_error(&temporary))?;
     file.sync_all().map_err(io_error(&temporary))?;
     drop(file);
     std::fs::rename(&temporary, path).map_err(io_error(path))?;
-    sync_folder(&folder).map_err(io_error(&folder))
+    sync_folder(folder).map_err(io_error(folder))
 }
 
 /// Makes `folder` and the folders above it where they are missing, and flushes the folder that holds each one made,
 /// so that a file written in it is not lost with a folder's own entry.
 pub(crate) fn make_folder(folder: &Path) -> Result<(), Error> {
-    if folder.as_os_str().is_empty() || folder.is_dir() {
+    if folder.is_dir() {
         return Ok(());
     }
-    // A relative path's first folder is held by the current folder.
-    let parent = folder
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    // Absolute, so that every folder but the root, which is there, has one that holds it.
+    let folder = std::path::absolute(folder).map_err(io_error(folder))?;
+    let parent = folder.parent().unwrap_or(&folder);
     make_folder(parent)?;
-    if let Err(error) = std::fs::create_dir(folder)
-        && error.kind() != std::io::ErrorKind::AlreadyExists
-    {
-        return Err(io_error(folder)(error));
-    }
+    // Not `create_dir`: another program's thread may make it at the same time.
+    std::fs::create_dir_all(&folder).map_err(io_error(&folder))?;
     sync_folder(parent).map_err(io_error(parent))
 }
 

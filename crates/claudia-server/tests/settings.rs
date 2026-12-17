@@ -121,3 +121,17 @@ fn a_settings_file_that_cannot_be_read_is_refused() {
     let error = Settings::load(scratch.path()).unwrap_err();
     assert!(matches!(error, Error::Io { .. }), "{error}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_settings_file_the_program_may_not_read_is_refused_and_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("settings-forbidden");
+    let path = write(&scratch, "format = 1\nauthor_name = \"Ann\"\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let result = Settings::load(scratch.path());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let error = result.unwrap_err();
+    assert!(matches!(error, Error::Io { .. }), "{error}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Ann"));
+}
