@@ -120,9 +120,6 @@ empty in ordinary use. These are the app's to build (E18.3).
 gain. A break that is a character keeps the sequence all characters, and a U+2029 pasted or sent by another device
 means exactly what it is (D3045).
 
-**A break at the end of its paragraph**, as Word keeps its paragraph mark. The owner approved the break at the start
-(D3045), together with the creating step of a compose inserting the first one.
-
 **An invariant the kernel enforces:** "the text always starts with a break", refusing steps that delete the first break
 or insert before it. Which break is first depends on what each replica has seen, and a refusal must be the same on
 every replica. The insert at the head is exactly what Enter at the start needs, and undo deletes the first break anyway

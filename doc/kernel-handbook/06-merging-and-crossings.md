@@ -30,7 +30,8 @@ in `tests/branches.rs`):
 2. Ana calls `merge` onto main with her branch. The kernel makes one step on main whose parents are both heads.
 3. Main now holds "x" too. Both "x" and "y" went after "b" at timestamp 3, and Ben's stamp is the greater (chapter 2),
    so main reads "abyx" on every replica. (The test accepts either order; it checks that both letters stay and that
-   both replicas agree.) The branch still reads "abx": a branch merged stays.
+   both replicas agree.) The branch itself is left as it was, still reading "abx": a branch merged stays
+   (D3036).
 
 A merge is checked like every step: it waits for locks on what it touches (chapter 8), and a merge the rights check
 refuses brings nothing in (`a_refused_merge_brings_nothing_in`).

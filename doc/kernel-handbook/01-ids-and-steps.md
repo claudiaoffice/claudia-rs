@@ -115,7 +115,7 @@ whose dots are taken already all change nothing; they do not raise an error (D30
 There is one exception to "applied": the **rights check** on receipt (D3038). Every replica asks it, for every step,
 whether the author was allowed to make it. Until M9 it allows everything; M9 fills it in with signatures and roles. A
 step the check refuses is **delivered but not applied** (D3042): it is kept, passed on, counted in the version vector
-and the heads, and moves the Lamport clock (chapter 4), but it changes no text and no register. This holds on its
+and the history's heads, and moves the Lamport clock (chapter 4), but it changes no text and no register. This holds on its
 author's replica too.
 
 Worked through: Ana is a viewer, and the rights check refuses her deletes. She deletes "hello" anyway.
@@ -130,9 +130,10 @@ That is the test `a_refused_step_changes_the_text_nowhere_also_where_it_was_made
 
 Clients (the web client, the desktop client) get these ids as opaque values. They keep them, send them back, and
 compare them only for equality; they never make one (D3007). Commands name places by ids, never by numbers: "after
-this character", "this row" (D3008). For characters there is one allowance: a text travels in chunks, and a
-character's id on the wire is its chunk's id and a counter, so a client may compute the counter of the k-th character
-of a chunk, and only that. It never compares counters of different chunks and never orders by them (D3013).
+this character", "this row" (D3008). For characters there is one allowance: a text travels in chunks (D3013
+calls them runs), and a character's id on the wire is its chunk's id and a counter, so a client may compute the
+counter of the k-th character of a chunk, and only that. It never compares counters of different chunks and never
+orders by them (D3013).
 
 ## Why this way
 

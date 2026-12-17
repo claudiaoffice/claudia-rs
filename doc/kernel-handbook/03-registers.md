@@ -36,9 +36,9 @@ it.
 
 Worked through on the problem. The box is `A1`; both laptops have it.
 
-1. Ana sets the colour to red, in step `A2`, stamp (2, Ana). Nothing stood, so `replaces` is empty.
-2. Ben sets it to blue, in step `B1`, stamp (2, Ben). He had not seen Ana's set, so `replaces` is empty too.
-3. Ana's laptop receives Ben's set. Two sets stand: red (2, Ana) and blue (2, Ben). The timestamps tie; Ben's device id
+1. Ana sets the colour to red, in step `A2`, stamp (3, Ana). Nothing stood, so `replaces` is empty.
+2. Ben sets it to blue, in step `B1`, stamp (3, Ben). He had not seen Ana's set, so `replaces` is empty too.
+3. Ana's laptop receives Ben's set. Two sets stand: red (3, Ana) and blue (3, Ben). The timestamps tie; Ben's device id
    is the larger, so blue wins. Red is a loser.
 4. Ben's laptop receives Ana's set: the same two sets stand, the same one wins. Both show blue, and both know Ana's red
    lost.
@@ -48,9 +48,9 @@ Worked through on the problem. The box is `A1`; both laptops have it.
 The register after each step on Ana's laptop:
 
 ```
-after A2:   stands { A2 red (2,Ana) }                       value red
-after B1:   stands { A2 red (2,Ana), B1 blue (2,Ben) }      value blue, loser A2
-after A3:   stands { A3 green (3,Ana) }                     value green, no loser
+after A2:   stands { A2 red (3,Ana) }                       value red
+after B1:   stands { A2 red (3,Ana), B1 blue (3,Ben) }      value blue, loser A2
+after A3:   stands { A3 green (4,Ana) }                     value green, no loser
 ```
 
 The tests are `of_two_sets_made_at_once_the_later_wins_and_the_other_is_told` and
@@ -106,8 +106,8 @@ it is read, the same way everywhere:
 > On a loop, the thing whose holder was set last (by the stamp of the winning set, then by the thing's dot) reads as
 > having none. A thing that only leads into a loop keeps its holder.
 
-Worked through: X is `A9`, Y is `B9`. Ana sets X's holder to Y, stamp (2, Ana). Ben sets Y's holder to X, stamp
-(2, Ben). On both laptops Ben's set is the later, so Y reads as having no holder, and X stays in Y. Following holders
+Worked through: X is `A9`, Y is `B9`. Ana sets X's holder to Y, and Ben sets Y's holder to X, both
+with the same Lamport timestamp. On both laptops Ben's set is the later (his device id is the larger), so Y reads as having no holder, and X stays in Y. Following holders
 always ends. The test is `a_loop_of_parents_made_at_once_is_broken_the_same_way_everywhere` in
 `tests/registers_and_id_sequences.rs`.
 
@@ -118,8 +118,8 @@ For one property that is too much: the losing value is not lost work. It stays i
 undo can bring it back. So the later set wins, its loser is told, and no branch is made. Branches stay for removals
 (chapter 6), moves and merges of table boxes (D3037).
 
-**Telling the loser when a set is applied.** It is not the same everywhere. Say Ana sets red (2, Ana), then green
-(3, Ana), which replaces red. Ben sets blue (2, Ben) at once with both.
+**Telling the loser when a set is applied.** It is not the same everywhere. Say Ana sets red (3, Ana), then green
+(4, Ana), which replaces red. Ben sets blue (3, Ben) at once with both.
 
 - A laptop that gets red, blue, green: when blue arrives, red loses, so "tell Ana". Then green arrives and wins, so
   "tell Ben".

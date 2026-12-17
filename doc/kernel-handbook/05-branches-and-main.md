@@ -67,7 +67,8 @@ The kernel speaks of a branch in three ways (D3057):
 
 A branch **holds** the steps made on it and every step they had seen by their parents (D3056). Its content is what
 those steps make, applied in the order the replica delivered them. Its heads are the parents of the next step made on
-it.
+it. A refused step, and a step hidden behind a lock (chapter 8), is no head of its branch, so the next step does not
+come after it.
 
 ### Restoring a checkpoint
 

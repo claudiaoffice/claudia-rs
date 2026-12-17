@@ -123,8 +123,8 @@ session, recovery would make it a second time (D3068).
 **Releasing at once when saving the session fails.** The store that just failed would most likely fail the release
 too (D3068).
 
-**Times of a tenth of a second.** Whole seconds suffice for idle and longest; a pause of one second would cut a word at
-every tick, so the pause defaults to two (D3069).
+**Finer times.** Times finer than a second would need milliseconds, for keystrokes only. With whole seconds, a pause of
+one second would cut a word at every tick of the clock, so the pause defaults to two (D3069).
 
 ## Decisions and tests
 

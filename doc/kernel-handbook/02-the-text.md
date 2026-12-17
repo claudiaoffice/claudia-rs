@@ -19,7 +19,7 @@ Ben's step arrives at Ana's laptop, the character it goes after is gone. Where d
 A text is a **sequence**: its characters, each named by its dot, in an order every replica agrees on (D3044). A text
 lives under a key, such as the document's body or the words of a table box (D3046).
 
-The primitive `Insert { text, after, characters }` puts the characters right after the character `after`, or at the
+The primitive `Insert { sequence, after, text }` puts the characters of `text` right after the character `after`, or at the
 start when `after` is none. The characters of one insert stay together as one **chunk**: consecutive dots of one step.
 
 ### Deleted characters stay, as tombstones
@@ -88,10 +88,10 @@ The order does not depend on the order of arrival, and Ben's word stays whole. T
 as the test `the_worked_example_of_the_spike` in `src/replication/sequence/tests.rs` (the test gives the "a" and the "b"
 stamps of their own, which changes nothing here).
 
-The same rule keeps whole words apart when two people type one keystroke per step. In
+The same rule keeps whole words apart. In
 `two_people_typing_in_one_box_at_once_keep_both_words` (`tests/text.rs`), a table box holds "[]"; Ana types "ana" and
 Ben types "ben" after the "[" at once; both laptops end with "[benana]". The property test
-`words_typed_at_one_place_at_once_never_interleave` tries this with words of any length and any order of delivery.
+`words_typed_at_one_place_at_once_never_interleave` tries it with one keystroke per step, words of one to five keys, and any order of delivery.
 
 ### Chunks and the tree
 
@@ -122,14 +122,14 @@ characters, never places.
 **Removing deleted characters for good.** Ben's "!" would then name a character that is not there. The kernel would
 have to drop it (applying is total: an insert after a missing character changes nothing), and Ben's typing would be
 lost. An undo of Ana's delete could only insert new characters with new dots, and everything attached to the old ones
-(comments, marks, a lock) would be lost with them.
+(anchors, marks, proposals) would be lost with them.
 
 **Ordering by time.** The time on a step is for people only (D3022). Clocks on laptops disagree, and a laptop with a
 clock an hour fast would always win. The Lamport timestamp needs no clock.
 
-**The smaller stamp first.** Either direction converges. The greater-first rule is RGA's, which the spike and
-Weidner's Articulated use on chunks. It means that what you insert after a character lands right after it, in front
-of what was there before, which is what typing at a place should do.
+**Another order at one place.** The greater-stamp-first rule is the one the spike and Weidner's Articulated use (RGA on
+chunks), and the kernel keeps it (D3033). One effect: what you insert after a character you see lands right after it,
+in front of what was already there.
 
 **A timestamp per character.** The spike gave each character its own timestamp but read only the first character's.
 Chunks are ordered as wholes, so one timestamp per step is enough (D3043).

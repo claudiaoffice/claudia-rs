@@ -101,7 +101,7 @@ Worked through on the problem (`a_crossing_step_is_pending_on_every_replica_unti
 **Figure 1.** Ben's "X" goes after a character Ana holds, made before he knew of her claim. Every replica hides it
 until her release, then shows it as made right after the release.
 
-Where the step arrives before the claim, the replica shows it, and hides it again when the claim comes
+Where the step arrives before the claim, the replica shows it, and hides it when the claim comes
 (`a_pending_step_waits_also_where_it_arrives_before_the_claim`). The protocol tells the window: a step's answer says
 `waiting: true`, and events say when it waited and when it was let through (D3012).
 
@@ -161,8 +161,8 @@ smaller stamp is the same everywhere (D3070).
 a whole does not. And a hidden step must be no head, or a removal made there would "have seen" it and cross nothing
 (D3063, Fable's findings).
 
-**Checking held parts only on receipt.** The author's own program can refuse at once, with a message, so most
-crossings never happen. The kernel does the check in the one path every step takes, so no app can forget it (D3065).
+**Leaving the refusal to each app.** An app could forget it. The kernel checks in the one path every step takes
+(`make_after`), so no app can (D3065).
 
 ## Decisions and tests
 
