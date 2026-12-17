@@ -9,6 +9,7 @@ The project's working memory. Agents read it instead of a chat's context.
 | `vocabulary.md`         | The code's words for technical concepts the glossary does not define; added to freely, never clashing     |
 | `coding-standards.md`   | How code is written, tested and checked, and what enforces each rule                                      |
 | `decisions/`            | The decision log: one file per decision; its `README.md` has the rules, `ranges.md` the numbers           |
+| `kernel-handbook/`      | The kernel's decisions explained in order, each with a worked example; read it before the kernel's decisions |
 | `protocol/`             | The protocol between the core and its clients (protocol 4), as the reviewed design the Rust types implement |
 | `specs/`                | Gherkin scenarios of user-visible behaviour, tagged `@core` or `@extended`                                |
 | `implementation-notes/` | What was built and why it looks the way it does, per feature, with the assumptions made                   |
