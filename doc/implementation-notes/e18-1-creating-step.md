@@ -83,3 +83,9 @@ Asked of a second opinion (Fable) before building.
 - Rights for the author of the creating step, so that it is never refused (M9).
 - Characters before the first paragraph break, Enter and Backspace at the very start (#1027).
 - The document's id as the store's folder name (M2, M9).
+
+## Mutants
+
+`cargo mutants --in-diff` on the lines this task changed in `claudia-core`'s sources (`branch.rs`, `history.rs`,
+`locks.rs`, `locks/pending.rs`, `replica.rs`, `replica/errors.rs`, `replica/locking.rs`, `replica/sessions.rs`,
+`replicated.rs`, `replicated/branches.rs`, `step.rs`): 108 mutants, 55 caught, 53 unviable, none missed.
