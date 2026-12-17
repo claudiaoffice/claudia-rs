@@ -74,7 +74,7 @@ fn removing_old_characters_leaves_one_delete_and_the_edge_stays() {
             Primitive::Insert {
                 sequence: body(),
                 after: Some(claudia_core::replication::Dot {
-                    device: ANA,
+                    opening: ANA,
                     counter: first + 6
                 }),
                 text: "ab".to_owned(),
@@ -82,7 +82,7 @@ fn removing_old_characters_leaves_one_delete_and_the_edge_stays() {
             Primitive::Delete {
                 sequence: body(),
                 ranges: vec![DotRange {
-                    device: ANA,
+                    opening: ANA,
                     first: first + 3,
                     last: first + 6,
                 }],
@@ -280,7 +280,7 @@ fn keystrokes_a_pause_apart_are_two_units_and_removed_characters_apart_two_range
     assert!(session.backspace(6));
     let step = end(&mut ana, &mut session).expect("the session changed something");
     let one = |counter| DotRange {
-        device: ANA,
+        opening: ANA,
         first: typed.id.counter + counter,
         last: typed.id.counter + counter,
     };

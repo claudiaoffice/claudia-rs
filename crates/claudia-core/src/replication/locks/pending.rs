@@ -60,7 +60,7 @@ impl Locks {
         let step = &history.steps()[number];
         if !made_on(branch, step, history)
             || history.is_refused(step.id)
-            || claim.claimant() == (step.author, step.id.device)
+            || claim.claimant() == (step.author, step.id.opening)
             || !index.touches(number, claim.holds())
             || claim_had_seen(claim, number, history)
             || self.is_beaten(claim, branch)

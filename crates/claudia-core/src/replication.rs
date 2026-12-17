@@ -37,7 +37,7 @@ mod version_vector;
 
 pub use branch::{Branch, BranchView};
 pub use content::Content;
-pub use dot::{DeviceId, Dot};
+pub use dot::{Dot, OpeningId};
 pub use footprint::{Footprint, Overlap};
 pub use history::{AllowAll, History, ReplayError, Rights};
 pub use key::{Key, Value};

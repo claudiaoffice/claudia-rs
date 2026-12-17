@@ -2,13 +2,13 @@
 //! step is made.
 
 use super::Locks;
-use crate::replication::{AuthorId, Branch, DeviceId, Dot, DotRange, Footprint, LockEntry};
+use crate::replication::{AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, OpeningId};
 
 /// A step about to be made, as its locks are checked where it is made: by whom, when, on which branch, and what it
 /// touches.
 pub(crate) struct Attempt<'a> {
-    /// Its author on this device.
-    pub(crate) claimant: (AuthorId, DeviceId),
+    /// Its author in this opening.
+    pub(crate) claimant: (AuthorId, OpeningId),
     /// The author's clock: "now" for a claim that may have expired.
     pub(crate) time: u64,
     /// The branch it is made on.
@@ -43,9 +43,9 @@ impl Locks {
 
     /// The claims made on `device` that have no release here, by any author, lost or not, each with its author: those
     /// a device recovering from a crash releases.
-    pub(crate) fn unreleased_of(&self, device: DeviceId) -> Vec<(AuthorId, Dot)> {
+    pub(crate) fn unreleased_of(&self, opening: OpeningId) -> Vec<(AuthorId, Dot)> {
         self.entries()
-            .filter(|entry| entry.is_claim() && entry.id.device == device && self.unreleased(entry))
+            .filter(|entry| entry.is_claim() && entry.id.opening == opening && self.unreleased(entry))
             .map(|claim| (claim.author, claim.id))
             .collect()
     }

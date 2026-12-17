@@ -136,11 +136,11 @@ impl<T> ChunkTree<T> {
             .iter()
             .position(|chunk| chunk.first == *first)?;
         let chunk = &self.leaves[leaf].chunks[index];
-        (first.device == dot.device && dot.counter <= chunk.last_counter())
+        (first.opening == dot.opening && dot.counter <= chunk.last_counter())
             .then(|| ((leaf, index), as_offset(dot.counter - first.counter)))
     }
 
-    /// The first dot of the chunk that starts next after `dot` in the order of dots, of any device.
+    /// The first dot of the chunk that starts next after `dot` in the order of dots, of any opening.
     pub(super) fn first_after(&self, dot: Dot) -> Option<Dot> {
         self.by_first
             .range((Excluded(dot), Unbounded))

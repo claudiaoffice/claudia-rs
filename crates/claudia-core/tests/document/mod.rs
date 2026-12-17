@@ -7,11 +7,11 @@
 
 use std::fmt::Debug;
 
-use claudia_core::replication::{AllowAll, AuthorId, DeviceId, Primitives, Replica, Rights, Step};
+use claudia_core::replication::{AllowAll, AuthorId, OpeningId, Primitives, Replica, Rights, Step};
 use claudia_core::storage::Store;
 
-/// The device the test document was created on: none of the tests' own, so that their dots count from 1.
-const CREATED_ON: DeviceId = DeviceId::from_random(0xd0c);
+/// The opening the test document was created in: none of the tests' own, so that their dots count from 1.
+const CREATED_ON: OpeningId = OpeningId::from_random(0xd0c);
 
 /// The creating step of the test document. It holds nothing, so that the texts of the tests start empty; what a new
 /// document holds is the domain's.
@@ -22,9 +22,9 @@ pub(crate) fn creating_step() -> Step<Primitives> {
         .clone()
 }
 
-/// An empty replica on `device` that has received the creating step: a replica of the test document.
-pub(crate) fn replica(device: DeviceId) -> Replica {
-    let mut replica = Replica::new(device);
+/// An empty replica opened as `opening` that has received the creating step: a replica of the test document.
+pub(crate) fn replica(opening: OpeningId) -> Replica {
+    let mut replica = Replica::new(opening);
     receive_document(&mut replica, &AllowAll);
     replica
 }

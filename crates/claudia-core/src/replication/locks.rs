@@ -17,7 +17,7 @@ pub use pending::Pending;
 pub(crate) use pruning::Prune;
 pub(crate) use rule::Attempt;
 
-use super::{Branch, DeviceId, Dot, History, LockEntry, LockKind, Primitives, VersionVector};
+use super::{Branch, Dot, History, LockEntry, LockKind, OpeningId, Primitives, VersionVector};
 
 /// A claim or release delivered, with the branch it covers.
 #[derive(Debug, Clone)]
@@ -28,7 +28,7 @@ pub(crate) struct Delivered {
 }
 
 /// The lock stream as one replica has it: the entries delivered and not pruned, those waiting for what they follow,
-/// how far it has the entries of each device (pruned ones included, so that a pruned entry is never taken in again),
+/// how far it has the entries of each opening (pruned ones included, so that a pruned entry is never taken in again),
 /// and the greatest Lamport timestamp it ever delivered.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Locks {
@@ -63,11 +63,11 @@ impl Locks {
         ready
     }
 
-    /// The id of the next entry made on `device`.
-    pub(crate) fn next_id(&self, device: DeviceId) -> Dot {
+    /// The id of the next entry made in `opening`.
+    pub(crate) fn next_id(&self, opening: OpeningId) -> Dot {
         Dot {
-            device,
-            counter: self.version_vector.last(device) + 1,
+            opening,
+            counter: self.version_vector.last(opening) + 1,
         }
     }
 
@@ -76,14 +76,14 @@ impl Locks {
         self.version_vector.contains(entry.id) || self.buffer.iter().any(|waiting| waiting.id == entry.id)
     }
 
-    /// Whether `entry` can be delivered: it is the next of its device, its parents are in `history`, and a release's
+    /// Whether `entry` can be delivered: it is the next of its opening, its parents are in `history`, and a release's
     /// claim is here.
     fn is_ready(&self, entry: &LockEntry, history: &History<Primitives>) -> bool {
         let claim_here = match entry.kind {
             LockKind::Claim { .. } => true,
             LockKind::Release { claim } => self.version_vector.contains(claim),
         };
-        entry.id.counter == self.version_vector.last(entry.id.device) + 1
+        entry.id.counter == self.version_vector.last(entry.id.opening) + 1
             && entry
                 .parents
                 .iter()
@@ -206,12 +206,12 @@ impl Locks {
     }
 }
 
-/// How far a lock stream went: the last counter of each device and the greatest Lamport timestamp, of the entries
+/// How far a lock stream went: the last counter of each opening and the greatest Lamport timestamp, of the entries
 /// pruned too. A store keeps it when it prunes, so that an id is never used twice and no step made later is stamped
 /// at or before a pruned release.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockFloor {
-    /// The last counter of each device.
+    /// The last counter of each opening.
     pub version_vector: VersionVector,
     /// The greatest Lamport timestamp.
     pub lamport: u64,

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{DeviceId, Dot};
+use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::SealedLock;
 
 use crate::frame::{self, Kind};
@@ -86,7 +86,7 @@ impl PlainFileStore {
 /// The body of a file that names a thing by its dot: the dot, then `bytes`.
 pub(crate) fn body(id: Dot, bytes: &[u8]) -> Vec<u8> {
     let mut body = Vec::with_capacity(16 + bytes.len());
-    body.extend_from_slice(&id.device.to_bytes());
+    body.extend_from_slice(&id.opening.to_bytes());
     body.extend_from_slice(&id.counter.to_be_bytes());
     body.extend_from_slice(bytes);
     body
@@ -98,10 +98,10 @@ pub(crate) fn split_body(body: &[u8], path: &Path) -> Result<(Dot, Vec<u8>), Err
         path: path.to_owned(),
         reason: "it names no step",
     };
-    let (device, rest) = body.split_first_chunk::<8>().ok_or_else(corrupt)?;
+    let (opening, rest) = body.split_first_chunk::<8>().ok_or_else(corrupt)?;
     let (counter, bytes) = rest.split_first_chunk::<8>().ok_or_else(corrupt)?;
     let id = Dot {
-        device: DeviceId::from_random(u64::from_be_bytes(*device)),
+        opening: OpeningId::from_random(u64::from_be_bytes(*opening)),
         counter: u64::from_be_bytes(*counter),
     };
     Ok((id, bytes.to_vec()))

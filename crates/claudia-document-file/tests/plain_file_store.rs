@@ -9,13 +9,13 @@
 use std::path::{Path, PathBuf};
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, Key, MakeError, Primitive, Primitives, Replica, Sequence, VersionVector,
+    AllowAll, AuthorId, Dot, Key, MakeError, OpeningId, Primitive, Primitives, Replica, Sequence, VersionVector,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
 use claudia_document_file::{Error, FILE_FORMAT, PlainFileStore};
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const AUTHOR: AuthorId = AuthorId(7);
 
 /// A folder of its own for one test, deleted when the test ends.
@@ -41,13 +41,13 @@ impl Drop for Folder {
     }
 }
 
-fn dot(device: DeviceId, counter: u64) -> Dot {
-    Dot { device, counter }
+fn dot(opening: OpeningId, counter: u64) -> Dot {
+    Dot { opening, counter }
 }
 
-fn sealed(device: DeviceId, counter: u64) -> SealedStep {
+fn sealed(opening: OpeningId, counter: u64) -> SealedStep {
     SealedStep {
-        id: dot(device, counter),
+        id: dot(opening, counter),
         bytes: vec![1, 2, u8::from(counter == 1)],
     }
 }
@@ -81,9 +81,9 @@ where
     keeps_locks_and_a_saved_session(&mut store);
 }
 
-fn lock(device: DeviceId, counter: u64) -> SealedLock {
+fn lock(opening: OpeningId, counter: u64) -> SealedLock {
     SealedLock {
-        id: dot(device, counter),
+        id: dot(opening, counter),
         bytes: vec![3, u8::from(counter == 2)],
     }
 }
@@ -339,7 +339,7 @@ fn a_file_that_is_not_a_step_of_this_store_is_refused() {
             |bytes| bytes[4..6].copy_from_slice(&[0, 0]),
             "it names no format",
         ),
-        ("no-device", |bytes| reframe(bytes, 7), "it names no step"),
+        ("no-opening", |bytes| reframe(bytes, 7), "it names no step"),
         ("no-counter", |bytes| reframe(bytes, 15), "it names no step"),
     ];
     for (name, change, reason) in cases {

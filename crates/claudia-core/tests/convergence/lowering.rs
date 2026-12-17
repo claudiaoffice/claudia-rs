@@ -2,7 +2,7 @@
 //! as the domain will (D3022): positions are read from what the replica shows when the edit happens.
 
 use claudia_core::replication::{
-    Content, DeviceId, Dot, DotRange, Key, PARAGRAPH_BREAK, PositionKey, Primitive, Registers, Sequence, Value,
+    Content, Dot, DotRange, Key, OpeningId, PARAGRAPH_BREAK, PositionKey, Primitive, Registers, Sequence, Value,
 };
 use proptest::prelude::*;
 
@@ -16,7 +16,7 @@ pub(crate) const PARENT: &str = "parent";
 /// The things of the harness: dots no step uses, so that their registers are all that names them.
 pub(crate) fn thing(number: u64) -> Dot {
     Dot {
-        device: DeviceId::from_random(0xf0),
+        opening: OpeningId::from_random(0xf0),
         counter: number % THINGS + 1,
     }
 }
@@ -113,8 +113,8 @@ pub(crate) fn row_edit() -> impl Strategy<Value = Edit> {
     ]
 }
 
-/// What `edit` lowers into on `content`, made by `device`.
-pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Primitive> {
+/// What `edit` lowers into on `content`, made by `opening`.
+pub(crate) fn lower(content: &Content, opening: OpeningId, edit: &Edit) -> Vec<Primitive> {
     let registers = content.registers();
     match edit {
         Edit::Text {
@@ -168,7 +168,7 @@ pub(crate) fn lower(content: &Content, device: DeviceId, edit: &Edit) -> Vec<Pri
             property,
             value,
         } => vec![registers.setting(Key::of(thing(*of), &format!("p{property}")), value.clone())],
-        Edit::Move { thing, count, place } => moving(registers, device, *thing, *count, *place),
+        Edit::Move { thing, count, place } => moving(registers, opening, *thing, *count, *place),
         Edit::Reparent { thing: of, parent } => {
             vec![registers.setting(Key::of(thing(*of), PARENT), Some(Value::Id(thing(*parent))))]
         }
@@ -200,16 +200,16 @@ fn place_in<T: Clone + PartialEq>(sequence: &Sequence<T>, position: usize, lengt
     (after, deleted)
 }
 
-/// The delete of `dots` from `key`, the ids of an id list if `ids`, as ranges of consecutive dots of one device; none
+/// The delete of `dots` from `key`, the ids of an id list if `ids`, as ranges of consecutive dots of one opening; none
 /// when there are no dots.
 fn deleting(key: Key, mut dots: Vec<Dot>, ids: bool) -> Option<Primitive> {
     dots.sort();
     let mut ranges: Vec<DotRange> = Vec::new();
     for dot in dots {
         match ranges.last_mut() {
-            Some(range) if range.device == dot.device && range.last + 1 == dot.counter => range.last = dot.counter,
+            Some(range) if range.opening == dot.opening && range.last + 1 == dot.counter => range.last = dot.counter,
             _ => ranges.push(DotRange {
-                device: dot.device,
+                opening: dot.opening,
                 first: dot.counter,
                 last: dot.counter,
             }),
@@ -231,7 +231,7 @@ pub(crate) fn place_of(registers: &Registers, thing: Dot) -> Option<PositionKey>
 }
 
 /// Moving `count` things from `first` on to `place` among the others in the list, in one step (D3047).
-fn moving(registers: &Registers, device: DeviceId, first: u64, count: u64, place: usize) -> Vec<Primitive> {
+fn moving(registers: &Registers, opening: OpeningId, first: u64, count: u64, place: usize) -> Vec<Primitive> {
     let first = first % THINGS;
     let moved: Vec<Dot> = (first..first + count).map(thing).collect();
     let others: Vec<Dot> = registers
@@ -245,7 +245,7 @@ fn moving(registers: &Registers, device: DeviceId, first: u64, count: u64, place
     let keys = PositionKey::between(
         before.as_ref(),
         after.as_ref(),
-        device,
+        opening,
         u32::try_from(count).unwrap_or(1),
     );
     moved

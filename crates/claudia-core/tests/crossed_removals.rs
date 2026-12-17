@@ -6,26 +6,26 @@ mod document;
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, DotRange, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights,
     Step, Value,
 };
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const AUTHOR: AuthorId = AuthorId(7);
 const READER: AuthorId = AuthorId(8);
 /// The table whose rows the tests remove.
 const TABLE: Dot = Dot {
-    device: DeviceId::from_random(0x7ab1e),
+    opening: OpeningId::from_random(0x7ab1e),
     counter: 1,
 };
 /// The first row Ana inserts, and the second.
 const ROW: Dot = Dot {
-    device: ANA,
+    opening: ANA,
     counter: 1,
 };
 const OTHER_ROW: Dot = Dot {
-    device: ANA,
+    opening: ANA,
     counter: 2,
 };
 
@@ -52,7 +52,7 @@ fn remove(row: Dot) -> Primitive {
     Primitive::DeleteIds {
         sequence: rows(),
         ranges: vec![DotRange {
-            device: row.device,
+            opening: row.opening,
             first: row.counter,
             last: row.counter,
         }],
@@ -209,7 +209,7 @@ fn joining_paragraphs_while_someone_sets_one_is_no_crossing() {
         }],
     );
     let paragraph_break = Dot {
-        device: ANA,
+        opening: ANA,
         counter: typed.id.counter + 1,
     };
     let mut ben = document::replica(BEN);
@@ -219,7 +219,7 @@ fn joining_paragraphs_while_someone_sets_one_is_no_crossing() {
         vec![Primitive::Delete {
             sequence: body.clone(),
             ranges: vec![DotRange {
-                device: ANA,
+                opening: ANA,
                 first: paragraph_break.counter,
                 last: paragraph_break.counter,
             }],
@@ -273,7 +273,7 @@ fn a_removal_is_merged_by_repeating_it_after_the_work() {
     assert_eq!(crossings(&ben).keys().copied().collect::<Vec<_>>(), [removal.id]);
 }
 
-/// The past that counts is the parents', not the device's: one device writes in a row on a branch, then removes the
+/// The past that counts is the parents', not the opening's: one opening writes in a row on a branch, then removes the
 /// row on main; merging the branch brings in work the removal had not seen.
 #[test]
 fn a_merge_that_brings_in_work_a_removal_had_not_seen_holds_the_removal_out() {
@@ -331,7 +331,7 @@ fn an_empty_range_removes_nothing() {
     let empty = Primitive::DeleteIds {
         sequence: rows(),
         ranges: vec![DotRange {
-            device: ANA,
+            opening: ANA,
             first: 2,
             last: 1,
         }],

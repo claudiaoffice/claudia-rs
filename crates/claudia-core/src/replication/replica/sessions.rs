@@ -161,7 +161,7 @@ impl<S: Store> Replica<S> {
         let left = self
             .replicated
             .locks()
-            .unreleased_of(self.replicated.history().device());
+            .unreleased_of(self.replicated.history().opening());
         for (author, claim) in left {
             if let Err(MakeError::Store(error)) = self.release(author, time, claim) {
                 return Err(RecoverError::Store(error));

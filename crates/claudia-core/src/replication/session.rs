@@ -335,7 +335,7 @@ impl Session {
 /// Adds `dot` to `ranges`, joining it to the last range when it follows it.
 fn extend(ranges: &mut Vec<DotRange>, dot: Dot) {
     match ranges.last_mut() {
-        Some(range) if range.device == dot.device && range.last.checked_add(1) == Some(dot.counter) => {
+        Some(range) if range.opening == dot.opening && range.last.checked_add(1) == Some(dot.counter) => {
             range.last = dot.counter;
         }
         _ => ranges.push(DotRange::of(dot)),

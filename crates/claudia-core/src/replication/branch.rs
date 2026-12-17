@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::footprint_index::FootprintIndex;
 use super::locks::Locks;
-use super::{AuthorId, Content, DeviceId, Dot, History, Payload, Pending, Primitives, Step};
+use super::{AuthorId, Content, Dot, History, OpeningId, Payload, Pending, Primitives, Step};
 
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -64,8 +64,8 @@ impl Branch {
 pub struct BranchView {
     /// The numbers of its steps in the history.
     steps: BTreeSet<usize>,
-    /// The same, by the author and device that made them: what their undo stacks are made of (D3031).
-    made_by: BTreeMap<(AuthorId, DeviceId), BTreeSet<usize>>,
+    /// The same, by the author and opening that made them: what their undo stacks are made of (D3031).
+    made_by: BTreeMap<(AuthorId, OpeningId), BTreeSet<usize>>,
     heads: BTreeSet<Dot>,
     /// The numbers of its crossed removals, whose `DeleteIds` it does not apply.
     held_out: BTreeSet<usize>,
@@ -123,9 +123,9 @@ impl BranchView {
         self.held_out.contains(&number)
     }
 
-    /// The numbers of the steps it holds that `author` made on `device`, in the order made.
-    pub(crate) fn made_by(&self, author: AuthorId, device: DeviceId) -> impl Iterator<Item = usize> + '_ {
-        self.made_by.get(&(author, device)).into_iter().flatten().copied()
+    /// The numbers of the steps it holds that `author` made in `opening`, in the order made.
+    pub(crate) fn made_by(&self, author: AuthorId, opening: OpeningId) -> impl Iterator<Item = usize> + '_ {
+        self.made_by.get(&(author, opening)).into_iter().flatten().copied()
     }
 
     /// The content of the branch: texts, id lists and registers, with its crossed removals held out.
@@ -209,7 +209,7 @@ impl BranchView {
             let step = &history.steps()[at];
             self.steps.insert(at);
             self.made_by
-                .entry((step.author, step.id.device))
+                .entry((step.author, step.id.opening))
                 .or_default()
                 .insert(at);
             // A refused or hidden step brings nothing in and is no head: the next step made here does not follow it

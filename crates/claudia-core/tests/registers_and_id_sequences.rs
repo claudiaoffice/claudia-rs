@@ -4,14 +4,14 @@
 mod document;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PositionKey, Primitive, Primitives, Replica, Rights, Step, Value,
+    AllowAll, AuthorId, Dot, DotRange, Key, OpeningId, PositionKey, Primitive, Primitives, Replica, Rights, Step, Value,
 };
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const AUTHOR: AuthorId = AuthorId(7);
 const THING: Dot = Dot {
-    device: ANA,
+    opening: ANA,
     counter: 1,
 };
 
@@ -166,7 +166,7 @@ fn a_refused_set_changes_no_register() {
 #[test]
 fn things_moved_by_one_step_stand_together_in_their_list() {
     let mut ana = document::replica(ANA);
-    let things: Vec<Dot> = (1..=3).map(|counter| Dot { device: BEN, counter }).collect();
+    let things: Vec<Dot> = (1..=3).map(|counter| Dot { opening: BEN, counter }).collect();
     let keys = PositionKey::between(None, None, ANA, 3);
     let primitives = things
         .iter()
@@ -185,11 +185,11 @@ fn things_moved_by_one_step_stand_together_in_their_list() {
 #[test]
 fn a_loop_of_parents_made_at_once_is_broken_the_same_way_everywhere() {
     let one = Dot {
-        device: ANA,
+        opening: ANA,
         counter: 9,
     };
     let two = Dot {
-        device: BEN,
+        opening: BEN,
         counter: 9,
     };
     let mut ana = document::replica(ANA);
@@ -218,12 +218,12 @@ fn rows_take_the_steps_dots_and_are_deleted_like_characters() {
     assert_eq!(
         step.last(),
         Dot {
-            device: ANA,
+            opening: ANA,
             counter: 3
         }
     );
     let second = Dot {
-        device: ANA,
+        opening: ANA,
         counter: 2,
     };
     make(
@@ -231,7 +231,7 @@ fn rows_take_the_steps_dots_and_are_deleted_like_characters() {
         vec![Primitive::DeleteIds {
             sequence: rows(),
             ranges: vec![DotRange {
-                device: ANA,
+                opening: ANA,
                 first: 2,
                 last: 2,
             }],
@@ -243,7 +243,7 @@ fn rows_take_the_steps_dots_and_are_deleted_like_characters() {
     assert_eq!(
         rows.id_at(1),
         Some(Dot {
-            device: ANA,
+            opening: ANA,
             counter: 3
         })
     );
@@ -272,7 +272,7 @@ fn the_inserts_of_a_step_take_its_dots_across_texts_and_id_lists() {
     assert_eq!(
         step.last(),
         Dot {
-            device: ANA,
+            opening: ANA,
             counter: 4
         }
     );
@@ -280,13 +280,13 @@ fn the_inserts_of_a_step_take_its_dots_across_texts_and_id_lists() {
     assert_eq!(
         text.id_at(0),
         Some(Dot {
-            device: ANA,
+            opening: ANA,
             counter: 3
         })
     );
 }
 
-/// A step's span counts at most `u32::MAX` dots; inserts past them are passed over, so that the device's next step
+/// A step's span counts at most `u32::MAX` dots; inserts past them are passed over, so that the opening's next step
 /// never names a character or id with a dot used already.
 #[test]
 fn inserts_past_the_last_dot_of_a_step_are_passed_over() {

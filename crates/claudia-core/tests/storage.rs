@@ -7,13 +7,13 @@ mod document;
 use std::cell::Cell;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, DeviceId, Dot, Key, MakeError, OpenError, Primitive, Primitives, ReceiveError,
+    AllowAll, AuthorId, Branch, Dot, Key, MakeError, OpenError, OpeningId, Primitive, Primitives, ReceiveError,
     RecoverError, Replica, Rights, Sequence, Step, UndoError,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, UnsealError};
 
-const ANA: DeviceId = DeviceId::from_random(0xa11a);
-const BEN: DeviceId = DeviceId::from_random(0xbe11);
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const AUTHOR: AuthorId = AuthorId(7);
 
 /// A store failure, injected.
@@ -152,8 +152,8 @@ fn words(replica: &Replica<impl Store>) -> String {
     replica.content().text(&text()).map_or_else(String::new, Sequence::text)
 }
 
-fn dot(device: DeviceId, counter: u64) -> Dot {
-    Dot { device, counter }
+fn dot(opening: OpeningId, counter: u64) -> Dot {
+    Dot { opening, counter }
 }
 
 /// Three steps Ana made, typing "abc" a letter at a time, after the creating step.
@@ -173,13 +173,13 @@ fn abc() -> Vec<Step<Primitives>> {
     ana.history().steps()[1..].to_vec()
 }
 
-/// An empty replica on `device` over a store that fails when told to, with the creating step received.
+/// An empty replica opened as `opening` over a store that fails when told to, with the creating step received.
 #[expect(
     clippy::unwrap_used,
     reason = "a helper of the tests, where an empty store that does not open is the failure wanted"
 )]
-fn flaky(device: DeviceId) -> Replica<Flaky> {
-    let mut replica = Replica::open(device, Flaky::default(), &AllowAll).unwrap();
+fn flaky(opening: OpeningId) -> Replica<Flaky> {
+    let mut replica = Replica::open(opening, Flaky::default(), &AllowAll).unwrap();
     document::receive_document(&mut replica, &AllowAll);
     replica
 }
@@ -206,7 +206,7 @@ struct RefuseBen;
 
 impl Rights<Primitives> for RefuseBen {
     fn allows(&self, step: &Step<Primitives>) -> bool {
-        step.id.device != BEN
+        step.id.opening != BEN
     }
 }
 

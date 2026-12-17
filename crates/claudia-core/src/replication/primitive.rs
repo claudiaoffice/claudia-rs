@@ -4,14 +4,14 @@ use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
-use super::{DeviceId, Dot, Key, Payload, Value};
+use super::{Dot, Key, OpeningId, Payload, Value};
 
-/// Consecutive dots of one device: the counters from `first` to `last`, both included. Empty when `first` is greater
+/// Consecutive dots of one opening: the counters from `first` to `last`, both included. Empty when `first` is greater
 /// than `last`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DotRange {
-    /// The device the dots belong to.
-    pub device: DeviceId,
+    /// The opening the dots belong to.
+    pub opening: OpeningId,
     /// The first counter.
     pub first: u64,
     /// The last counter.
@@ -23,7 +23,7 @@ impl DotRange {
     #[must_use]
     pub fn of(dot: Dot) -> Self {
         Self {
-            device: dot.device,
+            opening: dot.opening,
             first: dot.counter,
             last: dot.counter,
         }
@@ -32,13 +32,13 @@ impl DotRange {
     /// Whether it and `other` share a dot.
     #[must_use]
     pub fn overlaps(self, other: Self) -> bool {
-        self.device == other.device && self.first.max(other.first) <= self.last.min(other.last)
+        self.opening == other.opening && self.first.max(other.first) <= self.last.min(other.last)
     }
 
     /// Its first dot.
     pub(crate) fn first_dot(self) -> Dot {
         Dot {
-            device: self.device,
+            opening: self.opening,
             counter: self.first,
         }
     }
@@ -46,7 +46,7 @@ impl DotRange {
     /// Its last dot.
     pub(crate) fn last_dot(self) -> Dot {
         Dot {
-            device: self.device,
+            opening: self.opening,
             counter: self.last,
         }
     }

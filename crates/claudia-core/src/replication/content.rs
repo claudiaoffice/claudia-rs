@@ -42,12 +42,12 @@ impl Content {
     pub(crate) fn apply(&mut self, step: &Step<Primitives>, removals: bool, lamport: u64) {
         let stamp = Stamp {
             lamport,
-            device: step.id.device,
+            opening: step.id.opening,
         };
         let mut next = step.id.counter;
         for (primitive, taken) in step.payload.0.iter().zip(taken(step)) {
             let first = Dot {
-                device: step.id.device,
+                opening: step.id.opening,
                 counter: next,
             };
             match primitive {

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::DeviceId;
+use super::OpeningId;
 
 /// The last byte of every key made here. A key that ends in a byte greater than 0 always has room after it before
 /// the next longer key: no key stands between `[5]` and `[5, 0]`, but many stand between `[5, 128]` and `[5, 129]`.
@@ -12,22 +12,22 @@ const END: u8 = 0x80;
 /// that start alike. Keys are made between two others where a step is made, and every replica sorts them alike. Two
 /// things with an equal key stand in the order of their dots.
 ///
-/// A key made here is the shortest fraction between its neighbours, then the device that made it, then the item's
-/// number in its move: the items one step places at one spot share a beginning that no other device's key has, so two
+/// A key made here is the shortest fraction between its neighbours, then the opening that made it, then the item's
+/// number in its move: the items one step places at one spot share a beginning that no other opening's key has, so two
 /// moves made at once never interleave. Keys from peers are taken as they are; any bytes sort.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PositionKey(pub Vec<u8>);
 
 impl PositionKey {
-    /// `count` keys in order, each after `before` and before `after`, made by `device`: `None` stands for the start or
+    /// `count` keys in order, each after `before` and before `after`, made by `opening`: `None` stands for the start or
     /// the end of the list. Where `after` is not greater than `before`, it is passed over and the keys go after
     /// `before`.
     #[must_use]
-    pub fn between(before: Option<&Self>, after: Option<&Self>, device: DeviceId, count: u32) -> Vec<Self> {
+    pub fn between(before: Option<&Self>, after: Option<&Self>, opening: OpeningId, count: u32) -> Vec<Self> {
         let lower = before.map_or(&[][..], |key| key.0.as_slice());
         let upper = after.map(|key| key.0.as_slice()).filter(|upper| *upper > lower);
         let mut prefix = midpoint(lower, upper);
-        prefix.extend_from_slice(&device.to_bytes());
+        prefix.extend_from_slice(&opening.to_bytes());
         (1..=count)
             .map(|number| {
                 let mut key = prefix.clone();
@@ -72,13 +72,13 @@ mod tests {
     use proptest::prelude::*;
 
     use super::PositionKey;
-    use crate::replication::DeviceId;
+    use crate::replication::OpeningId;
 
-    const ANA: DeviceId = DeviceId::from_random(0xa11a);
-    const BEN: DeviceId = DeviceId::from_random(0xbe11);
+    const ANA: OpeningId = OpeningId::from_random(0xa11a);
+    const BEN: OpeningId = OpeningId::from_random(0xbe11);
 
-    fn one(before: Option<&PositionKey>, after: Option<&PositionKey>, device: DeviceId) -> PositionKey {
-        PositionKey::between(before, after, device, 1).remove(0)
+    fn one(before: Option<&PositionKey>, after: Option<&PositionKey>, opening: OpeningId) -> PositionKey {
+        PositionKey::between(before, after, opening, 1).remove(0)
     }
 
     #[test]
@@ -130,7 +130,7 @@ mod tests {
     fn moves_of_two_devices_to_one_place_at_once_never_interleave() {
         let first = one(None, None, ANA);
         let last = one(Some(&first), None, ANA);
-        let mut keys: Vec<(PositionKey, DeviceId)> = PositionKey::between(Some(&first), Some(&last), ANA, 3)
+        let mut keys: Vec<(PositionKey, OpeningId)> = PositionKey::between(Some(&first), Some(&last), ANA, 3)
             .into_iter()
             .map(|key| (key, ANA))
             .chain(
@@ -140,8 +140,8 @@ mod tests {
             )
             .collect();
         keys.sort();
-        let devices: Vec<DeviceId> = keys.into_iter().map(|(_, device)| device).collect();
-        assert_eq!(devices, [ANA, ANA, ANA, BEN, BEN, BEN]);
+        let openings: Vec<OpeningId> = keys.into_iter().map(|(_, opening)| opening).collect();
+        assert_eq!(openings, [ANA, ANA, ANA, BEN, BEN, BEN]);
     }
 
     fn key() -> impl Strategy<Value = PositionKey> {
@@ -153,7 +153,7 @@ mod tests {
         fn a_key_made_between_two_keys_stands_between_them(
             mut low in key(),
             mut high in key(),
-            device in any::<u64>(),
+            opening in any::<u64>(),
             count in 1..4_u32,
         ) {
             // Keys made here end in a byte other than 0; nothing stands between [5] and [5, 0].
@@ -163,7 +163,7 @@ mod tests {
             if high < low {
                 std::mem::swap(&mut low, &mut high);
             }
-            let keys = PositionKey::between(Some(&low), Some(&high), DeviceId::from_random(device), count);
+            let keys = PositionKey::between(Some(&low), Some(&high), OpeningId::from_random(opening), count);
             prop_assert!(low < keys[0]);
             prop_assert!(keys.windows(2).all(|pair| pair[0] < pair[1]));
             prop_assert!(keys[keys.len() - 1] < high);
