@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" width="720" height="300" role="img" aria-labelledby="title">
+  <title id="title">Ben's X inside Ana's lock is pending: hidden on every replica until her release, then counted as made after it</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: #1f2937; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 17px; }
+    .small { font-size: 12px; fill: #4b5563; }
+    .head { font-weight: 600; }
+    .ben { fill: #1d4ed8; }
+  </style>
+  <rect x="0.5" y="0.5" width="719" height="299" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+
+  <text x="20" y="34" class="head">1 · Ana claims "lo wo"</text>
+  <text x="20" y="52" class="small">a lock entry, stamped 3</text>
+  <rect x="344" y="24" width="77" height="30" rx="4" fill="#fef3c7" stroke="#b45309"/>
+  <text x="307.5" y="45" text-anchor="middle" class="mono">h</text>
+  <text x="322.5" y="45" text-anchor="middle" class="mono">e</text>
+  <text x="337.5" y="45" text-anchor="middle" class="mono">l</text>
+  <text x="352.5" y="45" text-anchor="middle" class="mono">l</text>
+  <text x="367.5" y="45" text-anchor="middle" class="mono">o</text>
+  <text x="397.5" y="45" text-anchor="middle" class="mono">w</text>
+  <text x="412.5" y="45" text-anchor="middle" class="mono">o</text>
+  <text x="427.5" y="45" text-anchor="middle" class="mono">r</text>
+  <text x="442.5" y="45" text-anchor="middle" class="mono">l</text>
+  <text x="457.5" y="45" text-anchor="middle" class="mono">d</text>
+  <text x="490" y="34">Ana holds these five characters</text>
+  <text x="490" y="52" class="small">(and types in a lock session, chapter 9)</text>
+
+  <line x1="20" y1="88" x2="700" y2="88" stroke="#e5e7eb"/>
+
+  <text x="20" y="124" class="head">2 · Ben types "X" after "hello"</text>
+  <text x="20" y="142" class="small">he had not seen the claim;</text>
+  <text x="20" y="158" class="small">his step is stamped 3</text>
+  <rect x="344" y="114" width="77" height="30" rx="4" fill="#fef3c7" stroke="#b45309"/>
+  <text x="307.5" y="135" text-anchor="middle" class="mono">h</text>
+  <text x="322.5" y="135" text-anchor="middle" class="mono">e</text>
+  <text x="337.5" y="135" text-anchor="middle" class="mono">l</text>
+  <text x="352.5" y="135" text-anchor="middle" class="mono">l</text>
+  <text x="367.5" y="135" text-anchor="middle" class="mono">o</text>
+  <text x="397.5" y="135" text-anchor="middle" class="mono">w</text>
+  <text x="412.5" y="135" text-anchor="middle" class="mono">o</text>
+  <text x="427.5" y="135" text-anchor="middle" class="mono">r</text>
+  <text x="442.5" y="135" text-anchor="middle" class="mono">l</text>
+  <text x="457.5" y="135" text-anchor="middle" class="mono">d</text>
+  <text x="490" y="124">pending, hidden on every replica:</text>
+  <text x="490" y="142">not applied, no head</text>
+
+  <line x1="20" y1="190" x2="700" y2="190" stroke="#e5e7eb"/>
+
+  <text x="20" y="226" class="head">3 · Ana releases</text>
+  <text x="20" y="244" class="small">a lock entry, stamped 4</text>
+  <text x="307.5" y="237" text-anchor="middle" class="mono">h</text>
+  <text x="322.5" y="237" text-anchor="middle" class="mono">e</text>
+  <text x="337.5" y="237" text-anchor="middle" class="mono">l</text>
+  <text x="352.5" y="237" text-anchor="middle" class="mono">l</text>
+  <text x="367.5" y="237" text-anchor="middle" class="mono">o</text>
+  <text x="382.5" y="237" text-anchor="middle" class="mono ben">X</text>
+  <text x="412.5" y="237" text-anchor="middle" class="mono">w</text>
+  <text x="427.5" y="237" text-anchor="middle" class="mono">o</text>
+  <text x="442.5" y="237" text-anchor="middle" class="mono">r</text>
+  <text x="457.5" y="237" text-anchor="middle" class="mono">l</text>
+  <text x="472.5" y="237" text-anchor="middle" class="mono">d</text>
+  <text x="490" y="226">shown everywhere; counts as made</text>
+  <text x="490" y="244">at 5, just after the release</text>
+  <text x="490" y="264" class="small">both are to be told it was pending</text>
+</svg>
