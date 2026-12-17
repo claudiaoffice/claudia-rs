@@ -12,8 +12,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `<data>/documents/<id>/` holds one document: its store in `store/` (file format 1, D3053), its author id in
   `author.toml` and the openings not closed cleanly in `openings.toml`, both format 1 (D3082, D3074, D3086). A file of
   a newer format is refused and left as it is.
-- It serves on 127.0.0.1, port 8765 by default: the web build at `/`, and `/api/docs/{id}/ws`, which for now closes
-  with the close code 4501, "not in this build" (D3080), until the windows' handshake comes (#1042).
+- It serves on 127.0.0.1, port 8765 by default: the web build at `/`, and `/api/docs/{id}/ws`, which for now refuses
+  the upgrade with HTTP 501 (no close code; protocol 4 is unchanged) until the windows' handshake comes (#1042).
 
 ### Steps and the document file
 

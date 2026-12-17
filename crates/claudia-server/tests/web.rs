@@ -7,12 +7,9 @@ use std::path::Path;
 use clap::Parser;
 use claudia_server::program::{CommandLine, Program};
 use common::Scratch;
-use futures_util::StreamExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 /// A program on a free port of 127.0.0.1, serving the web build in `web` if given, until `stop` is sent or dropped.
 #[expect(
@@ -36,13 +33,18 @@ async fn serve(scratch: &Scratch, web: Option<&Path>) -> (String, oneshot::Sende
 }
 
 /// The status line and body of a GET of `path`.
+async fn get(address: &str, path: &str) -> (String, String) {
+    request(address, path, "Connection: close\r\n").await
+}
+
+/// The status line and body of a GET of `path` with the header lines `headers`.
 #[expect(
     clippy::unwrap_used,
     reason = "a helper of the tests, where a panic is the failure wanted"
 )]
-async fn get(address: &str, path: &str) -> (String, String) {
+async fn request(address: &str, path: &str, headers: &str) -> (String, String) {
     let mut stream = TcpStream::connect(address).await.unwrap();
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {address}\r\n{headers}\r\n");
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).await.unwrap();
@@ -75,17 +77,18 @@ async fn without_a_web_build_nothing_is_served_at_the_root() {
 }
 
 #[tokio::test]
-async fn a_documents_websocket_is_closed_as_not_in_this_build() {
+async fn a_documents_websocket_is_refused_as_not_in_this_build() {
     let scratch = Scratch::new("web-socket");
     let (address, _stop) = serve(&scratch, None).await;
-    let url = format!("ws://{address}/api/docs/abc/ws");
-    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
-    let frame = socket.next().await.unwrap().unwrap();
-    let Message::Close(Some(close)) = frame else {
-        panic!("not a close frame: {frame:?}");
-    };
-    assert_eq!(close.code, CloseCode::from(4501));
-    assert_eq!(close.reason, "not in this build");
+    let (status, body) = request(
+        &address,
+        "/api/docs/abc/ws",
+        "Upgrade: websocket\r\nConnection: Upgrade, close\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n",
+    )
+    .await;
+    assert_eq!(status, "HTTP/1.1 501 Not Implemented");
+    assert_eq!(body, "not in this build");
 }
 
 #[tokio::test]

@@ -4,14 +4,9 @@
 use std::path::Path;
 
 use axum::Router;
-use axum::extract::ws::{CloseFrame, Message, WebSocketUpgrade};
-use axum::response::Response;
+use axum::http::StatusCode;
 use axum::routing::get;
 use tower_http::services::{ServeDir, ServeFile};
-
-/// The close code of a document's `WebSocket` while this build has no windows: 4501, "not in this build", after HTTP's
-/// 501. For now only; Taiga #1042 fills the route (D3080).
-const NOT_IN_THIS_BUILD: u16 = 4501;
 
 /// The routes: the documents' `WebSocket`s, and the web build in `web`, if given, for every other path; a path that
 /// names no file is the web client's own (`/admin`), answered with its page, `index.html`.
@@ -26,14 +21,8 @@ pub(crate) fn router(web: Option<&Path>) -> Router {
     }
 }
 
-/// A window's `WebSocket` on a document: accepted, and closed at once, as this build has no windows yet.
-async fn document_socket(upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(|mut socket| async move {
-        let close = CloseFrame {
-            code: NOT_IN_THIS_BUILD,
-            reason: "not in this build".into(),
-        };
-        // A window gone already needs no close frame.
-        let _ = socket.send(Message::Close(Some(close))).await;
-    })
+/// A window's `WebSocket` on a document, refused before the upgrade as this build has no windows yet: plain HTTP,
+/// so that no close code is added to protocol 4 (D3005). Taiga #1042 puts the `hello` handshake here.
+async fn document_socket() -> (StatusCode, &'static str) {
+    (StatusCode::NOT_IMPLEMENTED, "not in this build")
 }

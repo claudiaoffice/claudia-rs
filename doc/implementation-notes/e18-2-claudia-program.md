@@ -13,7 +13,7 @@ note's agreed points as D3080–D3085, and D3086 for a document's folder.
 | `DataFolder` | `program::data_folder` | Locked by `<data>/lock` (D3084); its settings; a document's folder by id |
 | `Settings` | `program::settings` | `<data>/settings.toml`: lock times, radius, the author's name (D3085) |
 | `DocumentFolder` | `program::document_folder` | The author id, a new opening id, the list of openings not closed cleanly (D3074, D3082, D3086) |
-| `web::router` | `web` | The web build at `/`, its `index.html` for any path that names no file (the client's own, `/admin`); `/api/docs/{id}/ws` closes with 4501 for now (D3080) |
+| `web::router` | `web` | The web build at `/`, its `index.html` for any path that names no file (the client's own, `/admin`); `/api/docs/{id}/ws` refuses the upgrade with HTTP 501 for now |
 | `Error` | `error` | The program's errors; the lock's says what to do |
 
 `window`, `documents`, `host` and `connection` are absent: they come with #1042, #1043 and #1059, which build on
@@ -54,18 +54,15 @@ All are maintained by their projects (tokio-rs, clap-rs, rust-random, toml-rs) w
 | Crate | Licence | Why | The alternative |
 | --- | --- | --- | --- |
 | `tokio` 1.54 | MIT | The runtime, sockets, the signal, later channels and timers (transition plan) | `async-std`, given up by its makers; threads by hand, for hundreds of sockets |
-| `axum` 0.8 | MIT | The web server and its `WebSocket`; `http1`, `tokio`, `ws` only | `hyper` alone, with routing and the upgrade by hand; `actix-web`, its own runtime |
+| `axum` 0.8 | MIT | The web server, later its `WebSocket` (#1042); `http1` and `tokio` only | `hyper` alone, with routing and the upgrade by hand; `actix-web`, its own runtime |
 | `tower-http` 0.7 | MIT | Serving the web build (`ServeDir`); `fs` only | Files served by hand: types, ranges, paths that climb out |
 | `tracing`, `tracing-subscriber` | MIT | Logs, as coding standards §6 asks; `fmt` and `ansi` only, no filter from the environment | `log` and `env_logger`, without spans |
 | `clap` 4.6 | MIT or Apache-2.0 | The command line, with help and errors; `derive`, `help`, `usage`, `error-context` | Arguments read by hand, without help |
 | `getrandom` 0.4 | MIT or Apache-2.0 | Author, opening and run ids from the system; already in the tree (`rand`, `zip`) | `rand`, more than needed |
 | `toml` 1.2 | MIT or Apache-2.0 | The settings and the program's files; already used by `xtask` | JSON, which people edit badly |
-| `tokio-tungstenite` 0.29 (tests) | MIT | A `WebSocket` client for the route's test, the version `axum` uses | A handshake written by hand |
-| `futures-util` 0.3 (tests) | MIT or Apache-2.0 | `StreamExt` to read that client; already in the tree | Polling by hand |
-
-`axum`'s `WebSocket` brings `tungstenite` 0.29, which is on `rand` 0.9, while the rest of the tree is on `rand_core`
-0.10 and `getrandom` 0.4. `deny.toml` skips `getrandom@0.3`, `rand_core@0.9` and `r-efi@5`, with that reason; the skips
-go when `axum` moves to `tungstenite` 0.30, which is on `rand` 0.10.
+`axum`'s `ws` feature is left out until #1042 uses it. It brings `tungstenite` 0.29, which is on `rand` 0.9 while the
+rest of the tree is on `rand_core` 0.10 and `getrandom` 0.4, so #1042 will need `deny.toml` to skip `getrandom@0.3`,
+`rand_core@0.9` and `r-efi@5`, until `axum` moves to `tungstenite` 0.30, which is on `rand` 0.10.
 
 ## Assumptions
 
@@ -77,8 +74,9 @@ go when `axum` moves to `tungstenite` 0.30, which is on `rand` 0.10.
   work: a zero, or idle longer than longest. The radius is in words, 5 by default; nothing reads it yet (#1051).
 - **127.0.0.1 only.** The program serves windows on this computer. Where it listens for other devices is #1058's and
   #1059's; `--device` addresses are kept as given, as text.
-- **The close code 4501**, "not in this build", is this task's placeholder for the documents' route, until #1042. It is
-  not in `claudia-protocol`.
+- **The documents' route** refuses the upgrade with HTTP 501, "not in this build", a placeholder that touches no
+  protocol: protocol 4 keeps protocol 3's close codes (D3005), so no new close code is added. #1042 replaces it with
+  the `hello` handshake. (The coordinator's call; a close code 4501 was built first and taken out.)
 - **Document ids** are checked for their alphabet only; Windows' reserved names (`CON`, `NUL`, …) are #1046's to
   rule out when it chooses the form.
 - **Without `--web`** nothing is served at `/`, so the programs of #1042's and #1059's tests need no web build.
@@ -97,7 +95,7 @@ go when `axum` moves to `tungstenite` 0.30, which is on `rand` 0.10.
   are kept.
 - `tests/web.rs`, over real sockets on 127.0.0.1: the web build at `/`, its page for a path of the client's, a 404
   without a build, the documents' route
-  closing with 4501.
+  refusing an upgrade with 501.
 - `tests/claudia.rs` runs the binary: it says where it listens, and a second one on its data folder fails with the
   lock's message; without `--data` it says what is missing.
 
@@ -106,5 +104,5 @@ go when `axum` moves to `tungstenite` 0.30, which is on `rand` 0.10.
 Fable, before the code: the store in `store/`; two TOML files with a format and hex ids; a small copy of the atomic
 write rather than the store's, whose error is the store's; `add_this_opening` without an argument and idempotent,
 `remove_openings` of many in one write, a struct from `open`, a redraw if the id is on the list; a new author for a
-folder without one, never a refusal; `<data>/lock` rather than the settings file; 4501 as a local constant. All
-followed.
+folder without one, never a refusal; `<data>/lock` rather than the settings file. All followed. For the
+placeholder route Fable preferred a local close code 4501, or plain HTTP 501 if allowed; the coordinator chose 501.

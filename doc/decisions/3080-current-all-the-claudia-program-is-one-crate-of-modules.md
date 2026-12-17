@@ -39,9 +39,6 @@ transition plan keeps.
 
 **Notes.** A crate for the connections or the document host would buy nothing now, as its tests would still need
 `tokio`, and module privacy keeps the boundary; when M9 puts TLS and keys on the connections (`claudia-crypto`),
-`connection` can become a crate. *For now* (Taiga #1041, until #1042 fills the route): a document's `WebSocket` is
-accepted and closed with 4501, "not in this build", a code of its own after HTTP's 501, since 4426 tells the person to
-reload and 1013 makes the client try again for ever; it is a constant of `web`, not of `claudia-protocol`. Built so
-far: `program` and `web`; the other modules come with their tasks. The architecture note
+`connection` can become a crate. Built so far: `program` and `web`; the other modules come with their tasks. The architecture note
 `doc/notes/p2p-cut-architecture.md`, "Crates" and "Inside the program". Second opinion (Fable), folded into the
 note. Agreed with the owner on 2026-12-17 (Taiga #1078).
