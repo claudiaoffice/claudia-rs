@@ -91,16 +91,17 @@ numbers. So the program locks its data folder at start (`std::fs::File::try_lock
 ## Ids: per device and document
 
 D3024 makes a device id per device **and** document, so that a device cannot be followed from one document to the
-next. #1041's text ("makes a random device id and keeps it in the data folder") reads as one id per program. The
-proposal follows D3024 and settles three more ids the same way:
+next. #1041 needs a restarted device to be the same participant: crash recovery releases the claims of the replica's
+own device id, the undo stacks are keyed by author and device, and the counters go on from the stored history. A
+device id per document, kept next to that document's store, meets all three. #1041's wording ("a random device id …
+in the data folder") is made precise, not reversed (checked on 2026-12-17; the owner agreed).
 
 - **Device id.** The program draws a new one when it creates a document or gets its first replica of one, and keeps it
-  with that document's store, so a restarted device is the same participant in every document. This changes #1041's
-  text, which is the owner's.
-- **Author id.** `AuthorId` is an opaque number "the host passes in" until users have keys (M9). One value from the
-  settings file would sit in the steps of every document and undo D3024. Proposal: drawn per author and document, kept
-  with the store, like the device id. The author's name comes from the settings, travels in presence, and stays out of
-  the logs (§6).
+  with that document's store, so a restarted device is the same participant in each of its documents.
+- **Author id.** *Decided by the owner, 2026-12-17:* drawn per author and document, as claudia's privacy model wants,
+  and kept with the store like the device id. A stable identity across documents comes only when a person chooses to
+  sign with their own key (an option of M9). The author's name comes from the settings, travels in presence, and stays
+  out of the logs (§6). One person on two devices in one document shows as two authors unless they sign.
 - **Program run.** A connection's hello needs to tell that a program reached itself, or that two devices dialled each
   other at once. Proposal: a random number per run of the program, never kept, so nothing new can be followed.
 
@@ -171,7 +172,7 @@ What the connections put on the wire, and with which crate, is #1058's.
    plan names them; document host and connections as modules of the server in the cut. *Recommended.*
 2. One document host per open document, a synchronous core in a thin task, windows and connections reaching it only
    by channels, as above. *Recommended*, as the transition plan says.
-3. Device ids and author ids per device and document, kept with each document (D3024), a random id per program run for
-   the connections' hello, and #1041's text changed to say so. *Recommended.*
+3. A random id per program run for the connections' hello. *Recommended.* (Device ids per document are D3024; author
+   ids per document are decided; #1041's text is made precise.)
 4. The words: *host* and *document host*, *device* instead of "peer", *connection* instead of "link", *first
    replica* instead of "joining", and the program called a device. *Recommended.*
