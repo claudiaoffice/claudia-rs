@@ -1,1 +1,188 @@
 //! How the store in one file meets a crash, damage, and files that are newer or not its own (D3087).
+
+use claudia_core::replication::VersionVector;
+use claudia_core::storage::{BlobAddress, Store};
+use claudia_document_file::{Error, FILE_FORMAT, JsonLinesStore};
+
+use super::{ANA, Folder, dot, lock, sealed};
+
+/// The lines a store with one step, one lock entry pruned, and one blob has, as format 2 says; the CRCs were worked
+/// out apart from this code, by a few lines of Python.
+const FORMAT_2: &str = concat!(
+    "{\"claudia\":2,\"kind\":\"document-store\"}\n",
+    "{\"t\":\"step\",\"id\":{\"o\":\"000000000000a11a\",\"n\":1},\"b\":\"AQIB\",\"crc\":\"675e970f\"}\n",
+    "{\"t\":\"lock\",\"id\":{\"o\":\"000000000000a11a\",\"n\":1},\"b\":\"AwA=\",\"crc\":\"4d3fc562\"}\n",
+    "{\"t\":\"prune\",\"ids\":[{\"o\":\"000000000000a11a\",\"n\":1}],\"floor\":\"Zmxvb3I=\",\"crc\":\"2dc4860e\"}\n",
+    "{\"t\":\"blob\",\"address\":\"a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5\",",
+    "\"b\":\"cGlj\",\"crc\":\"270fcb23\"}\n",
+);
+
+#[test]
+fn the_bytes_of_file_format_2_do_not_change() {
+    let folder = Folder::new("format-2");
+    let mut store = folder.open();
+    store.append(sealed(ANA, 1)).unwrap();
+    store.append_lock(lock(ANA, 1)).unwrap();
+    store.prune_locks(&[dot(ANA, 1)], b"floor").unwrap();
+    store.put_blob(BlobAddress([0xa5; 32]), b"pic").unwrap();
+    assert_eq!(FILE_FORMAT, 2);
+    assert_eq!(std::fs::read_to_string(folder.file()).unwrap(), FORMAT_2);
+    let reopened = folder.open();
+    assert_eq!(reopened.locks().unwrap(), []);
+    assert_eq!(reopened.blob(&BlobAddress([0xa5; 32])).unwrap(), Some(b"pic".to_vec()));
+}
+
+/// A store in `folder` with two steps.
+fn two_steps(folder: &Folder) -> Vec<u8> {
+    let mut store = folder.open();
+    store.append(sealed(ANA, 1)).unwrap();
+    store.append(sealed(ANA, 2)).unwrap();
+    std::fs::read(folder.file()).unwrap()
+}
+
+fn steps(store: &JsonLinesStore) -> usize {
+    store.missing_from(&VersionVector::default()).unwrap().len()
+}
+
+fn open_error(folder: &Folder) -> Error {
+    JsonLinesStore::open(folder.file(), folder.session()).unwrap_err()
+}
+
+/// A crash during an append leaves part of its line, or zeros where the file system had not written it yet: opening
+/// passes over it, and the next append writes in its place.
+#[test]
+fn a_torn_last_line_is_passed_over_and_cut_off_at_the_next_write() {
+    for (test, tail) in [
+        ("torn-part", &b"{\"t\":\"step\",\"id\":{\"o\":\"0000"[..]),
+        ("torn-zeros", &[0; 300][..]),
+        ("torn-unended", &b"{\"t\":\"step\"}"[..]),
+    ] {
+        let folder = Folder::new(test);
+        let whole = two_steps(&folder);
+        let mut torn = whole.clone();
+        torn.extend_from_slice(tail);
+        std::fs::write(folder.file(), &torn).unwrap();
+        let mut store = folder.open();
+        assert_eq!(steps(&store), 2, "{test}");
+        assert_eq!(std::fs::read(folder.file()).unwrap(), torn, "opening changes nothing");
+        store.append(sealed(ANA, 3)).unwrap();
+        assert_eq!(steps(&folder.open()), 3, "{test}");
+        assert!(std::fs::read(folder.file()).unwrap().starts_with(&whole));
+    }
+}
+
+/// The last line whole but changed looks as a torn one does: it is passed over. D3074 makes that harmless.
+#[test]
+fn a_last_line_cut_short_by_its_line_feed_is_torn() {
+    let folder = Folder::new("torn-line-feed");
+    let mut whole = two_steps(&folder);
+    whole.pop();
+    std::fs::write(folder.file(), &whole).unwrap();
+    assert_eq!(steps(&folder.open()), 1);
+}
+
+#[test]
+fn a_damaged_line_with_a_good_one_after_it_is_refused_and_left_as_it_is() {
+    let folder = Folder::new("damaged");
+    let mut damaged = two_steps(&folder);
+    let second_line = damaged.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+    damaged[second_line + 40] ^= 0x01;
+    std::fs::write(folder.file(), &damaged).unwrap();
+    assert!(matches!(open_error(&folder), Error::Damaged { line: 2, .. }));
+    assert_eq!(std::fs::read(folder.file()).unwrap(), damaged);
+}
+
+#[test]
+fn a_file_of_a_newer_format_is_refused_and_left_as_it_is_with_its_temporary_file() {
+    let folder = Folder::new("newer");
+    two_steps(&folder);
+    let newer = b"{\"claudia\":3,\"kind\":\"document-store\",\"cipher\":\"x\"}\nwhatever 3 holds\n";
+    std::fs::write(folder.file(), newer).unwrap();
+    let temporary = folder.0.join("document.jsonl.tmp");
+    std::fs::write(&temporary, b"half").unwrap();
+    let error = open_error(&folder);
+    assert!(matches!(error, Error::NewerFormat { found: 3, .. }));
+    assert!(error.to_string().contains("format 3, newer than format 2"));
+    assert_eq!(std::fs::read(folder.file()).unwrap(), newer);
+    assert!(temporary.exists());
+}
+
+#[test]
+fn a_file_that_is_not_this_stores_is_refused() {
+    for (test, bytes) in [
+        ("empty", &b""[..]),
+        ("other-kind", &b"{\"claudia\":2,\"kind\":\"saved-session\"}\n"[..]),
+        ("older", &b"{\"claudia\":1,\"kind\":\"document-store\"}\n"[..]),
+        ("not-json", &b"cdst\x01\x00"[..]),
+    ] {
+        let folder = Folder::new(test);
+        std::fs::create_dir_all(&folder.0).unwrap();
+        std::fs::write(folder.file(), bytes).unwrap();
+        assert!(matches!(open_error(&folder), Error::Corrupt { .. }), "{test}");
+    }
+}
+
+#[test]
+fn a_step_kept_twice_is_refused() {
+    let folder = Folder::new("twice");
+    let mut twice = two_steps(&folder);
+    let second_line = twice.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+    let line = twice[second_line..].iter().position(|&byte| byte == b'\n').unwrap() + 1;
+    twice.extend_from_within(second_line..second_line + line);
+    std::fs::write(folder.file(), &twice).unwrap();
+    assert!(matches!(open_error(&folder), Error::Corrupt { reason, .. } if reason.contains("twice")));
+}
+
+#[test]
+fn a_step_already_here_is_not_appended_again() {
+    let folder = Folder::new("again-appended");
+    let mut store = folder.open();
+    store.append(sealed(ANA, 1)).unwrap();
+    assert!(matches!(store.append(sealed(ANA, 1)), Err(Error::Corrupt { .. })));
+    assert_eq!(steps(&folder.open()), 1);
+}
+
+#[test]
+fn temporary_files_a_crash_left_are_no_part_of_the_store() {
+    let folder = Folder::new("temporary");
+    two_steps(&folder);
+    let temporaries = [folder.0.join("document.jsonl.tmp"), folder.0.join("session.tmp")];
+    for temporary in &temporaries {
+        std::fs::write(temporary, b"half a st").unwrap();
+    }
+    assert_eq!(steps(&folder.open()), 2);
+    assert!(temporaries.iter().all(|temporary| !temporary.exists()));
+}
+
+/// A write that failed part way, as a full disk leaves it, is cut off by the next write.
+#[test]
+fn what_a_failed_write_left_is_cut_off_before_the_next_write() {
+    let folder = Folder::new("failed-write");
+    two_steps(&folder);
+    let mut store = folder.open();
+    let mut file = std::fs::OpenOptions::new().append(true).open(folder.file()).unwrap();
+    std::io::Write::write_all(&mut file, b"{\"t\":\"step\",\"id\"").unwrap();
+    store.append(sealed(ANA, 3)).unwrap();
+    assert_eq!(steps(&folder.open()), 3);
+}
+
+#[test]
+fn a_file_shorter_than_the_store_wrote_it_is_not_written_to() {
+    let folder = Folder::new("shorter");
+    let whole = two_steps(&folder);
+    let mut store = folder.open();
+    std::fs::write(folder.file(), &whole[..whole.len() - 10]).unwrap();
+    assert!(matches!(store.append(sealed(ANA, 3)), Err(Error::Corrupt { .. })));
+}
+
+#[test]
+fn a_line_changed_while_the_store_is_open_is_an_error() {
+    let folder = Folder::new("changed");
+    let mut whole = two_steps(&folder);
+    let store = folder.open();
+    let at = whole.len() - 20;
+    whole[at] ^= 0x01;
+    std::fs::write(folder.file(), &whole).unwrap();
+    assert!(matches!(store.step(dot(ANA, 2)), Err(Error::Corrupt { .. })));
+    assert!(store.step(dot(ANA, 1)).is_ok());
+}

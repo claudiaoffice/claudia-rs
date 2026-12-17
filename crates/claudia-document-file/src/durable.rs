@@ -69,22 +69,6 @@ pub(crate) fn read_at(file: &File, offset: u64, length: u64) -> std::io::Result<
     Ok(bytes)
 }
 
-/// Makes `parts` in `folder`, and `folder` itself, where they are missing, and flushes `folder` and the folder that
-/// holds it, so that a file written in a new folder is not lost with the folder's own entry. Folders above those, if
-/// made, are not flushed: a document is made in a folder that is there.
-pub(crate) fn make_folders(folder: &Path, parts: &[&str]) -> Result<(), Error> {
-    for part in parts {
-        let path = folder.join(part);
-        std::fs::create_dir_all(&path).map_err(io_error(&path))?;
-    }
-    // A relative folder of one part is held by the current folder, `.`; its parent is the empty path.
-    let rooted = Path::new(".").join(folder);
-    for flushed in [rooted.as_path(), rooted.parent().unwrap_or(&rooted)] {
-        sync_folder(flushed).map_err(io_error(flushed))?;
-    }
-    Ok(())
-}
-
 /// Flushing a folder, so that a rename in it is on the disk: Unix allows opening a folder to flush it.
 pub(crate) use platform::sync_folder;
 
