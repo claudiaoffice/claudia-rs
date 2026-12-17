@@ -51,5 +51,5 @@ pub use replica::{MakeError, OpenError, ReceiveError, RecoverError, Replica, Und
 pub use sequence::{PARAGRAPH_BREAK, Sequence};
 pub use session::Session;
 pub use step::{AuthorId, Payload, Stamp, Step};
-pub use undo::Stacks;
+pub use undo::{PassedOver, Stacks, Undone};
 pub use version_vector::VersionVector;

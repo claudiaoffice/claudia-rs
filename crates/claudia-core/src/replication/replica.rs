@@ -9,9 +9,10 @@ pub use sessions::RecoverError;
 
 use super::locks::{LockFloor, Locks};
 use super::replicated::{Replicated, StoreFirst};
+use super::undo::Reversal;
 use super::{
     AuthorId, Branch, BranchView, Content, DeviceId, Dot, Footprint, History, LockEntry, Primitives, ReplayError,
-    Rights, Stacks, Step, VersionVector,
+    Rights, Stacks, Step, Undone, VersionVector,
 };
 use crate::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, unseal};
 
@@ -185,31 +186,30 @@ impl<S: Store> Replica<S> {
         self.replicated.stacks(branch, author, device)
     }
 
-    /// Undoes the last step of `author` on this device on `branch` that is not undone (D3031): makes a new step on the
-    /// branch that reverses it and names it, as [`Replica::make_on`] does. A batch is one step, so it is undone whole.
+    /// Undoes the last step of `author` on this device on `branch` that is not undone and whose undo meets nothing
+    /// (D3031, D3059): makes a new step on the branch that reverses it and names it, as [`Replica::make_on`] does. A
+    /// batch is one step, so it is undone whole. A unit above it whose undo would meet work done since is passed over:
+    /// it stays on the stack, and the result names it.
     ///
     /// # Errors
     ///
-    /// When there is nothing to undo; when the undo would meet a colleague's step that the undone step had not seen
-    /// (it would overwrite their work), which it names; when someone else holds a part it touches (core.md, "Undo");
-    /// or when the store fails. Then no step is made and the stacks stay as they were.
+    /// When there is nothing to undo; when every unit is passed over, which are named; when someone else holds a part
+    /// the unit to undo touches (core.md, "Undo"): it waits, and nothing beneath it is undone; or when the store
+    /// fails. Then no step is made and the stacks stay as they were.
     pub fn undo(
         &mut self,
         author: AuthorId,
         time: u64,
         branch: &Branch,
         rights: &impl Rights<Primitives>,
-    ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
-        let next = self
-            .stacks(branch, author, self.replicated.history().device())
-            .undo
-            .last()
-            .copied();
-        self.reverse(author, time, branch, next, rights)
+    ) -> Result<Undone<'_>, UndoError<S::Error>> {
+        let stack = self.stacks(branch, author, self.replicated.history().device()).undo;
+        self.reverse(author, time, branch, &stack, rights)
     }
 
-    /// Redoes the last undo of `author` on this device on `branch`: makes a new step that reverses the undo, as
-    /// [`Replica::undo`] does. A new step done by the author clears what there is to redo.
+    /// Redoes the last undo of `author` on this device on `branch` whose redo meets nothing: makes a new step that
+    /// reverses the undo, as [`Replica::undo`] does, passing over alike. A new step done by the author clears what
+    /// there is to redo.
     ///
     /// # Errors
     ///
@@ -220,30 +220,32 @@ impl<S: Store> Replica<S> {
         time: u64,
         branch: &Branch,
         rights: &impl Rights<Primitives>,
-    ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
-        let next = self
-            .stacks(branch, author, self.replicated.history().device())
-            .redo
-            .last()
-            .copied();
-        self.reverse(author, time, branch, next, rights)
+    ) -> Result<Undone<'_>, UndoError<S::Error>> {
+        let stack = self.stacks(branch, author, self.replicated.history().device()).redo;
+        self.reverse(author, time, branch, &stack, rights)
     }
 
-    /// Makes the step that reverses `reversed` on `branch`, unless it would meet a colleague's work.
+    /// Makes the step that reverses the topmost unit of `stack` whose reversal meets nothing on `branch`, passing over
+    /// those above it.
     fn reverse(
         &mut self,
         author: AuthorId,
         time: u64,
         branch: &Branch,
-        reversed: Option<Dot>,
+        stack: &[Dot],
         rights: &impl Rights<Primitives>,
-    ) -> Result<&Step<Primitives>, UndoError<S::Error>> {
-        let (reversed, primitives) = self.replicated.reversal(branch, reversed)?;
+    ) -> Result<Undone<'_>, UndoError<S::Error>> {
+        let Reversal {
+            unit,
+            primitives,
+            passed_over,
+        } = self.replicated.reversal(branch, stack)?;
         let footprint = Footprint::of(&primitives);
         self.replicated
             .check_free(author, time, branch, &[], &footprint)
             .map_err(|claim| UndoError::Held { claim })?;
-        self.make_after(author, time, branch, &[], primitives, Some(reversed), rights)
+        let step = self
+            .make_after(author, time, branch, &[], primitives, Some(unit), rights)
             .map_err(|error| match error {
                 MakeError::Store(error) => UndoError::Store(error),
                 MakeError::Held { claim } => UndoError::Held { claim },
@@ -251,7 +253,8 @@ impl<S: Store> Replica<S> {
                 MakeError::NoDocument | MakeError::HasDocument | MakeError::Unstarted | MakeError::NotHeld => {
                     UndoError::Nothing
                 }
-            })
+            })?;
+        Ok(Undone { step, passed_over })
     }
 
     /// Makes a step on `branch` after the heads of `branch` and of `merged`, reversing `undoes` if it is an undo,
