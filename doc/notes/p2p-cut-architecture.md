@@ -88,22 +88,47 @@ starts a new document host from the store.
 **One program per data folder.** The store's own comment says that two writers on one folder would give out the same
 numbers. So the program locks its data folder at start (`std::fs::File::try_lock`) and refuses to start if it can't.
 
-## Ids: per device and document
+## Ids: per opening, author and document
 
-D3024 makes a device id per device **and** document, so that a device cannot be followed from one document to the
-next. #1041 needs a restarted device to be the same participant: crash recovery releases the claims of the replica's
-own device id, the undo stacks are keyed by author and device, and the counters go on from the stored history. A
-device id per document, kept next to that document's store, meets all three. #1041's wording ("a random device id …
-in the data folder") is made precise, not reversed (checked on 2026-12-17; the owner agreed).
+D3024 makes the id in every dot random and per device **and** document, so that a device cannot be followed from one
+document to the next. *Decided by the owner, 2026-12-17:* it goes one step further and is drawn anew **every time a
+replica is opened**, and never used again. The note calls it the **opening id**; the code's `DeviceId` and D3024's
+wording follow when the owner agrees the word.
 
-- **Device id.** The program draws a new one when it creates a document or gets its first replica of one, and keeps it
-  with that document's store, so a restarted device is the same participant in each of its documents.
+Why not keep one id per device and document in the store: a replica's files get copied. Ann shares document 123 and
+mails a copy, `b.claudia`, to Ben. With the id in the file, Ben's program would go on counting under Ann's id, and its
+next step would get the same id as Ann's next step, though they are different steps; when the two copies meet, each
+takes the other's step for one it already has, and they never agree again, without an error. A store restored from a
+backup does the same: it counts on from yesterday and gives out ids sent today. No check for copies catches every
+case; a fresh id per opening rules them out. (Second opinion: Fable, which found the backup case.)
+
+- **Opening id.** The document host draws one when it opens a replica, including after a panic or a crash.
+  An id that makes no step and no claim appears nowhere, so opening to read costs nothing.
+- **What it costs, accepted by the owner.** Undo reaches back only to the start of the opening: undo is per author and
+  id (D3031), and earlier openings had other ids. Office programs lose undo on closing too, and a person who dislikes
+  the last edits can still start a branch from an earlier state. Each opening that makes a change adds 16 bytes to
+  every version vector, about 160 KB after 10,000 editing openings; compacting them is later work.
+- **Crash recovery.** A saved lock session belongs to an opening that did not close cleanly, and its claims carry that
+  opening's id, so a new opening cannot find them by its own id. Therefore:
+  - The program keeps, beside each document's store, the list of its openings that have not closed cleanly. An id is
+    added before its first claim and removed once its claims are released. A list, not only the last id, because an
+    opening may crash again before it has cleaned up after the one before.
+  - Recovery runs before any editing: it ends the saved session and releases the claims of every id on the list.
+    Otherwise the old claim would refuse the person's own new typing for up to the longest time (D3028).
+  - The recovered result is made under the new opening's id. The kernel counts it as another's step behind the old
+    claim, holds it until the release, which follows at once, and keeps that claim for good (D3032): one small entry
+    per crash, accepted by the owner rather than changing the kernel's rule.
+  - In the cut, a document's store never leaves the locked data folder, so the list is proof enough that a saved
+    session is the program's own. Before files travel (M9), recovery needs a token kept in the program's data folder,
+    not in the file: without it, a program drops a saved session it finds and releases nothing, since claims lapse
+    after the longest time anyway. Otherwise Ben's program would publish Ann's unfinished typing, which Ann's program
+    publishes too.
 - **Author id.** *Decided by the owner, 2026-12-17:* drawn per author and document, as claudia's privacy model wants,
-  and kept with the store like the device id. A stable identity across documents comes only when a person chooses to
-  sign with their own key (an option of M9). In the cut the author's name comes from the settings, travels in presence,
-  and stays out of the logs (§6). Later a person chooses a user name per replica, shown in its history and not secret
-  (the owner, 2026-12-17; Taiga #1081). One person on two devices in one document shows as two authors unless they
-  sign.
+  and kept beside the document's store, so the author stays the same across openings. A stable identity across
+  documents comes only when a person chooses to sign with their own key (an option of M9). In the cut the author's name
+  comes from the settings, travels in presence, and stays out of the logs (§6). Later a person chooses a user name per
+  replica, shown in its history and not secret (the owner, 2026-12-17; Taiga #1081). One person on two devices in one
+  document shows as two authors unless they sign.
 - **Program run.** A connection's hello needs to tell that a program reached itself, or that two devices dialled each
   other at once. Proposal: a random number per run of the program, never kept, so nothing new can be followed.
 
@@ -113,7 +138,7 @@ Randomness is the program's (`getrandom`); the kernel draws none.
 
 ```text
 <data>/settings.toml          idle, longest and radius (D3028), the author's name; written with defaults if missing
-<data>/documents/<id>/        one PlainFileStore per document, with its device id and author id
+<data>/documents/<id>/        one PlainFileStore per document, with its author id and its openings not closed cleanly
 ```
 
 `<id>` is the document's id in a form safe for file names and URLs, made from the creating step's dot (#1021, pull
@@ -132,7 +157,7 @@ needed, each with its reason.
 | `axum`, `tower-http`            | The web server, its WebSocket, static files     |
 | `tracing`, `tracing-subscriber` | Logs (coding standards §6)                      |
 | `clap`                          | The command line                                |
-| `getrandom`                     | Device, author and run ids                      |
+| `getrandom`                     | Opening, author and run ids                     |
 | `toml`                          | The settings file (already used by `xtask`)     |
 
 What the connections put on the wire, and with which crate, is #1058's.
@@ -174,7 +199,8 @@ What the connections put on the wire, and with which crate, is #1058's.
    plan names them; document host and connections as modules of the server in the cut. *Recommended.*
 2. One document host per open document, a synchronous core in a thin task, windows and connections reaching it only
    by channels, as above. *Recommended*, as the transition plan says.
-3. A random id per program run for the connections' hello. *Recommended.* (Device ids per document are D3024; author
-   ids per document are decided; #1041's text is made precise.)
+3. A random id per program run for the connections' hello. *Recommended.* (Decided by the owner, 2026-12-17: an
+   opening id drawn anew at every opening of a replica, with the list of openings not closed cleanly and recovery
+   before editing, and author ids per document; #1041's text changes accordingly.)
 4. The words: *host* and *document host*, *device* instead of "peer", *connection* instead of "link", *first
    replica* instead of "joining", and the program called a device. *Recommended.*
