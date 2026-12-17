@@ -18,13 +18,14 @@ tombstone, so the paragraph keeps its id and what hangs on it (its style, its co
 has no paragraphs. The rule only reads the sequence: the kernel changes nothing and refuses nothing for it, so every
 replica that holds the same characters gives each one the same paragraph. `Sequence::paragraph_of` answers it.
 
-For the commands of E18.3, which the rule fits: Enter at the very start of a paragraph puts the new break before that paragraph's break, at the head of the text for
-the first paragraph: the new, empty paragraph comes above, and the text keeps its paragraph's id and style. Backspace at
-the very start of the first paragraph does nothing.
-
 **Notes.** Amends the open question of D3045, "what the characters before the first visible break belong to". It also
 answers whether a text always starts with a break: no; the creating step's break is the domain's (D3055), and the
 kernel does not keep it there. Reading a character's paragraph in one step per level stays open (Taiga #1075).
+
+What it means for E18.3 (theirs to decide): the rule fits Enter at the very start of a paragraph putting the new break
+before that paragraph's break, at the head of the text for the first paragraph, so that the new, empty paragraph comes
+above and the text keeps its paragraph's id and style; and Backspace at the very start of the first paragraph doing
+nothing.
 
 Such characters arise in four ways, each a test in `tests/paragraphs.rs`: an insert at the head of the text, which goes
 before the first break since its key is greater (D3033); the first break deleted while text after it stands, as when a
