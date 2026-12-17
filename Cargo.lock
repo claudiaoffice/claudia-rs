@@ -170,6 +170,8 @@ version = "0.0.0"
 dependencies = [
  "claudia-core",
  "proptest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

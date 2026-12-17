@@ -1,0 +1,244 @@
+//! The lines of a document's file (D3087): the first names the format; each other is one record, checked by the
+//! CRC-32C of its bytes before `,"crc"`.
+
+use claudia_core::replication::{Dot, OpeningId};
+use claudia_core::storage::{BlobAddress, SealedLock, SealedStep};
+use serde::{Deserialize, Serialize};
+
+use crate::base64;
+use crate::crc::crc32c;
+
+/// What one line after the first holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Record {
+    /// A sealed step.
+    Step(SealedStep),
+    /// A sealed lock claim or release.
+    Lock(SealedLock),
+    /// The lock entries named, forgotten, and the floor kept in place of the one before.
+    Prune {
+        /// The entries forgotten, of those before this line.
+        ids: Vec<Dot>,
+        /// How far the lock stream went, sealed.
+        floor: Vec<u8>,
+    },
+    /// A blob at its address.
+    Blob {
+        /// The address the caller gave.
+        address: BlobAddress,
+        /// The blob.
+        bytes: Vec<u8>,
+    },
+}
+
+/// `record` as a line of the file, its line feed included.
+pub(crate) fn line(record: &Record) -> Vec<u8> {
+    let fields = match record {
+        Record::Step(step) => Fields::Step {
+            id: Id::of(step.id),
+            b: base64::encode(&step.bytes),
+        },
+        Record::Lock(entry) => Fields::Lock {
+            id: Id::of(entry.id),
+            b: base64::encode(&entry.bytes),
+        },
+        Record::Prune { ids, floor } => Fields::Prune {
+            ids: ids.iter().copied().map(Id::of).collect(),
+            floor: base64::encode(floor),
+        },
+        Record::Blob { address, bytes } => Fields::Blob {
+            address: hex(&address.0),
+            b: base64::encode(bytes),
+        },
+    };
+    // Strings, numbers and lists of them always serialise.
+    let mut text = serde_json::to_string(&fields).unwrap_or_default();
+    text.pop(); // The closing brace: the CRC is the last field.
+    let crc = crc32c(text.as_bytes());
+    format!("{text}{CRC_FIELD}{crc:08x}\"}}\n").into_bytes()
+}
+
+/// The record `line` holds, its line feed included, or `None` when the line is not one this version writes, whole and
+/// with its CRC right.
+pub(crate) fn parse(line: &[u8]) -> Option<Record> {
+    let body = line.strip_suffix(b"\n")?;
+    let (text, suffix) = body.split_at_checked(body.len().checked_sub(CRC_SUFFIX)?)?;
+    let digits = suffix.strip_prefix(CRC_FIELD.as_bytes())?.strip_suffix(b"\"}")?;
+    if u32::from_str_radix(std::str::from_utf8(lower_hex(digits, 8)?).ok()?, 16).ok()? != crc32c(text) {
+        return None;
+    }
+    let mut json = text.to_vec();
+    json.push(b'}');
+    Some(match serde_json::from_slice::<Fields>(&json).ok()? {
+        Fields::Step { id, b } => Record::Step(SealedStep {
+            id: id.dot()?,
+            bytes: base64::decode(&b)?,
+        }),
+        Fields::Lock { id, b } => Record::Lock(SealedLock {
+            id: id.dot()?,
+            bytes: base64::decode(&b)?,
+        }),
+        Fields::Prune { ids, floor } => Record::Prune {
+            ids: ids.iter().map(Id::dot).collect::<Option<_>>()?,
+            floor: base64::decode(&floor)?,
+        },
+        Fields::Blob { address, b } => Record::Blob {
+            address: BlobAddress(unhex(&address)?),
+            bytes: base64::decode(&b)?,
+        },
+    })
+}
+
+/// What comes before a line's CRC.
+const CRC_FIELD: &str = ",\"crc\":\"";
+
+/// How long the end of a line is, from `,"crc"` to the closing brace.
+const CRC_SUFFIX: usize = CRC_FIELD.len() + 8 + 2;
+
+/// A record's fields as the line writes them, its type first.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase", deny_unknown_fields)]
+enum Fields {
+    Step { id: Id, b: String },
+    Lock { id: Id, b: String },
+    Prune { ids: Vec<Id>, floor: String },
+    Blob { address: String, b: String },
+}
+
+/// A dot as a line writes it: the opening id as 16 hexadecimal digits, as JSON's numbers stop at 2⁵³, and the counter.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Id {
+    o: String,
+    n: u64,
+}
+
+impl Id {
+    fn of(dot: Dot) -> Self {
+        Self {
+            o: hex(&dot.opening.to_bytes()),
+            n: dot.counter,
+        }
+    }
+
+    fn dot(&self) -> Option<Dot> {
+        Some(Dot {
+            opening: OpeningId::from_random(u64::from_be_bytes(unhex(&self.o)?)),
+            counter: self.n,
+        })
+    }
+}
+
+/// `bytes` as lowercase hexadecimal digits.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The `N` bytes written as `2 * N` lowercase hexadecimal digits in `digits`.
+fn unhex<const N: usize>(digits: &str) -> Option<[u8; N]> {
+    let digits = lower_hex(digits.as_bytes(), 2 * N)?;
+    let mut bytes = [0; N];
+    for (byte, pair) in bytes.iter_mut().zip(digits.chunks(2)) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(bytes)
+}
+
+/// `digits`, when they are `length` lowercase hexadecimal digits, as this version writes them.
+fn lower_hex(digits: &[u8], length: usize) -> Option<&[u8]> {
+    (digits.len() == length && digits.iter().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))).then_some(digits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ANA: OpeningId = OpeningId::from_random(0x00ab_cdef_0123_4567);
+
+    fn records() -> [Record; 4] {
+        let id = Dot {
+            opening: ANA,
+            counter: 17,
+        };
+        [
+            Record::Step(SealedStep {
+                id,
+                bytes: vec![1, 2, 3],
+            }),
+            Record::Lock(SealedLock { id, bytes: vec![] }),
+            Record::Prune {
+                ids: vec![
+                    id,
+                    Dot {
+                        opening: ANA,
+                        counter: u64::MAX,
+                    },
+                ],
+                floor: vec![9],
+            },
+            Record::Blob {
+                address: BlobAddress([0xa5; 32]),
+                bytes: b"picture".to_vec(),
+            },
+        ]
+    }
+
+    /// The CRC was worked out apart from this code, by a few lines of Python.
+    #[test]
+    fn a_step_is_written_as_the_format_says() {
+        let [step, ..] = records();
+        assert_eq!(
+            String::from_utf8(line(&step)).unwrap(),
+            "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\",\"crc\":\"4459ab87\"}\n"
+        );
+    }
+
+    #[test]
+    fn every_record_comes_back_from_its_line() {
+        for record in records() {
+            assert_eq!(parse(&line(&record)), Some(record));
+        }
+    }
+
+    #[test]
+    fn a_line_cut_short_or_changed_is_not_a_record() {
+        let [step, ..] = records();
+        let whole = line(&step);
+        for end in 0..whole.len() {
+            assert_eq!(parse(&whole[..end]), None, "cut at {end}");
+        }
+        for at in 0..whole.len() - 1 {
+            let mut changed = whole.clone();
+            changed[at] ^= 0x01;
+            assert_eq!(parse(&changed), None, "changed at {at}");
+        }
+    }
+
+    /// `text` with its CRC, as a line.
+    fn signed(text: &str) -> Vec<u8> {
+        format!("{text},\"crc\":\"{:08x}\"}}\n", crate::crc::crc32c(text.as_bytes())).into_bytes()
+    }
+
+    #[test]
+    fn a_line_with_its_crc_right_that_this_version_does_not_write_is_not_a_record() {
+        assert!(
+            parse(&signed(
+                "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\""
+            ))
+            .is_some()
+        );
+        for text in [
+            "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\",\"more\":1",
+            "{\"t\":\"note\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\"",
+            "{\"t\":\"step\",\"id\":{\"o\":\"00ABCDEF01234567\",\"n\":17},\"b\":\"AQID\"",
+            "{\"t\":\"step\",\"id\":{\"o\":\"abcdef01234567\",\"n\":17},\"b\":\"AQID\"",
+            "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":-1},\"b\":\"AQID\"",
+            "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQI\"",
+            "{\"t\":\"blob\",\"address\":\"a5\",\"b\":\"AQID\"",
+            "{\"t\":\"step\"",
+            "[1",
+        ] {
+            assert_eq!(parse(&signed(text)), None, "{text}");
+        }
+    }
+}

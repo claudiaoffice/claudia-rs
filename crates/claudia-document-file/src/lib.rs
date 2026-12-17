@@ -7,9 +7,12 @@
 //! One writer per document (coding standards §14): two processes appending to one folder would take the same
 //! numbers.
 
+mod base64;
+mod crc;
 mod durable;
 mod frame;
 mod locking;
+mod record;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
