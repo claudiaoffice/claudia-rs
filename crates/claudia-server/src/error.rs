@@ -35,6 +35,15 @@ pub enum Error {
     },
     /// A document's id that is not made only of letters, digits, `-` and `_`, so that it could name another folder.
     NotADocumentId,
+    /// The port could not be taken.
+    Bind {
+        /// The address asked for.
+        address: std::net::SocketAddr,
+        /// What the system said.
+        source: std::io::Error,
+    },
+    /// Serving the web build and the `WebSocket`s failed.
+    Serve(std::io::Error),
 }
 
 impl std::fmt::Display for Error {
@@ -52,6 +61,8 @@ impl std::fmt::Display for Error {
                 path.display()
             ),
             Self::NotADocumentId => write!(f, "not a document's id"),
+            Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
+            Self::Serve(source) => write!(f, "serving failed: {source}"),
         }
     }
 }
@@ -59,7 +70,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Io { source, .. } => Some(source),
+            Self::Io { source, .. } | Self::Bind { source, .. } | Self::Serve(source) => Some(source),
             Self::NoRandomness(source) => Some(source),
             Self::NewerFormat { .. } | Self::Corrupt { .. } | Self::Locked { .. } | Self::NotADocumentId => None,
         }

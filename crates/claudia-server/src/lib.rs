@@ -4,5 +4,6 @@
 
 mod error;
 pub mod program;
+mod web;
 
 pub use error::Error;
