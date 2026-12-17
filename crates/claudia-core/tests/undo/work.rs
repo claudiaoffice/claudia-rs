@@ -1,8 +1,10 @@
 //! Undo that would overwrite a colleague's work is refused, consuming nothing (D3031): registers and rows by their
-//! footprints (D3030). And undo on branches: stacks follow the branch (D3036).
+//! footprints (D3030). And undo on branches: stacks follow the branch (D3036), and an undo is checked against its own
+//! branch only (D3059).
 
 use claudia_core::replication::{
-    AllowAll, Branch, DeviceId, DotRange, Key, Primitive, Primitives, Replica, Sequence, UndoError, Value,
+    AllowAll, Branch, DeviceId, Dot, DotRange, Key, PassedOver, Primitive, Primitives, Replica, Sequence, Step,
+    UndoError, Value,
 };
 
 use super::{ANA, BEN, HER, HIM, body, make, pass_on, redo, stacks, text, type_at_end, undo};
@@ -16,6 +18,19 @@ fn cell(replica: &Replica, row: usize) -> Key {
         .and_then(|rows| rows.id_at(row))
         .expect("there is such a row");
     Key::of(id, "cell")
+}
+
+/// The error of an undo that passed over every unit of `passed_over`, each with the steps its undo would meet.
+fn refused_by<const N: usize>(passed_over: [(Dot, &[Dot]); N]) -> UndoError<std::convert::Infallible> {
+    UndoError::Refused {
+        passed_over: passed_over
+            .into_iter()
+            .map(|(unit, by)| PassedOver {
+                unit,
+                by: by.iter().copied().collect(),
+            })
+            .collect(),
+    }
 }
 
 fn rows_key() -> Key {
@@ -69,7 +84,7 @@ fn an_undo_that_would_overwrite_a_colleagues_set_is_refused_and_consumes_nothing
     pass_on(&ben, &mut ana);
     let before = ana.history().steps().len();
     let refused = undo(&mut ana, HER).unwrap_err();
-    assert_eq!(refused, UndoError::Refused { by: [his.id].into() });
+    assert_eq!(refused, refused_by([(mine.id, &[his.id])]));
     assert!(refused.to_string().contains("overwrite"));
     assert_eq!(ana.history().steps().len(), before);
     assert_eq!(stacks(&mut ana, HER, ANA).undo, [mine.id]);
@@ -83,12 +98,22 @@ fn an_undo_meets_a_set_made_at_once_that_lost() {
     let set = setting(&ben, name(), 2);
     let his = make(&mut ben, HIM, vec![set]);
     // Ana's set comes later by timestamp and wins; Ben's stands as the loser.
-    type_at_end(&mut ana, HER, "x");
+    let typed = type_at_end(&mut ana, HER, "x");
     let set = setting(&ana, name(), 1);
-    make(&mut ana, HER, vec![set]);
+    let mine = make(&mut ana, HER, vec![set]);
     pass_on(&ben, &mut ana);
     assert_eq!(value(&ana, &name()), Some(&Value::Integer(1)));
-    assert_eq!(undo(&mut ana, HER), Err(UndoError::Refused { by: [his.id].into() }));
+    let undone = ana
+        .undo(HER, 0, &Branch::Main, &AllowAll)
+        .expect("the typing is not refused");
+    assert_eq!(undone.step.undoes, Some(typed.id), "the set is passed over");
+    assert_eq!(
+        undone.passed_over,
+        [PassedOver {
+            unit: mine.id,
+            by: [his.id].into()
+        }]
+    );
 }
 
 #[test]
@@ -105,20 +130,20 @@ fn another_property_of_the_same_thing_does_not_meet() {
     assert_eq!(value(&ana, &name()), None);
 }
 
-fn insert_rows(replica: &mut Replica, author: claudia_core::replication::AuthorId, count: u32) {
+fn insert_rows(replica: &mut Replica, author: claudia_core::replication::AuthorId, count: u32) -> Step<Primitives> {
     let insert = Primitive::InsertIds {
         sequence: rows_key(),
         after: None,
         count,
     };
-    make(replica, author, vec![insert]);
+    make(replica, author, vec![insert])
 }
 
 #[test]
 fn undoing_rows_a_colleague_wrote_in_is_refused_and_another_row_is_not() {
     let mut ana = crate::document::replica(ANA);
     let mut ben = crate::document::replica(BEN);
-    insert_rows(&mut ana, HER, 2);
+    let first = insert_rows(&mut ana, HER, 2);
     insert_rows(&mut ana, HER, 1);
     pass_on(&ana, &mut ben);
     // Row 1 and 2 are the first step's; row 0 the second's.
@@ -127,7 +152,7 @@ fn undoing_rows_a_colleague_wrote_in_is_refused_and_another_row_is_not() {
     pass_on(&ben, &mut ana);
     undo(&mut ana, HER).expect("another row is not overwritten");
     assert_eq!(row_count(&ana), 2);
-    assert_eq!(undo(&mut ana, HER), Err(UndoError::Refused { by: [his.id].into() }));
+    assert_eq!(undo(&mut ana, HER), Err(refused_by([(first.id, &[his.id])])));
     assert_eq!(row_count(&ana), 2);
 }
 
@@ -157,9 +182,9 @@ fn undoing_a_row_removal_brings_the_rows_back_with_their_ids() {
 fn an_undo_that_names_a_row_a_colleague_removed_is_refused() {
     let mut ana = crate::document::replica(ANA);
     let mut ben = crate::document::replica(BEN);
-    insert_rows(&mut ana, HER, 1);
+    let inserted = insert_rows(&mut ana, HER, 1);
     let set = setting(&ana, cell(&ana, 0), 1);
-    make(&mut ana, HER, vec![set]);
+    let mine = make(&mut ana, HER, vec![set]);
     pass_on(&ana, &mut ben);
     let row = rows(&ben).and_then(|rows| rows.id_at(0)).expect("a row");
     let remove = Primitive::DeleteIds {
@@ -172,7 +197,11 @@ fn an_undo_that_names_a_row_a_colleague_removed_is_refused() {
     };
     let his = make(&mut ben, HIM, vec![remove]);
     pass_on(&ben, &mut ana);
-    assert_eq!(undo(&mut ana, HER), Err(UndoError::Refused { by: [his.id].into() }));
+    assert_eq!(
+        undo(&mut ana, HER),
+        Err(refused_by([(mine.id, &[his.id]), (inserted.id, &[mine.id])])),
+        "the row is not removed beneath the cell Ana set, which stays done"
+    );
 }
 
 #[test]
@@ -224,9 +253,7 @@ fn my_own_step_made_at_once_on_another_branch_counts_as_someone_elses() {
     );
     assert_eq!(
         undo(&mut ana, HER),
-        Err(UndoError::Refused {
-            by: [started.id].into()
-        })
+        Err(refused_by([(on_main.id, &[started.id]), (started.id, &[on_main.id])]))
     );
 }
 
@@ -289,10 +316,10 @@ fn a_removal_held_out_of_the_branch_does_not_refuse_an_undo() {
 fn another_authors_later_set_on_my_device_refuses_my_undo() {
     let mut ana = crate::document::replica(ANA);
     let set = setting(&ana, name(), 1);
-    make(&mut ana, HER, vec![set]);
+    let mine = make(&mut ana, HER, vec![set]);
     let set = setting(&ana, name(), 2);
     let his = make(&mut ana, HIM, vec![set]);
-    assert_eq!(undo(&mut ana, HER), Err(UndoError::Refused { by: [his.id].into() }));
+    assert_eq!(undo(&mut ana, HER), Err(refused_by([(mine.id, &[his.id])])));
 }
 
 #[test]
@@ -332,4 +359,52 @@ fn redoing_a_removal_held_out_of_the_branch_does_not_remove_what_it_crossed() {
     redo(&mut ben, HIM).expect("nothing redone");
     assert_eq!(row_count(&ben), 1, "the redo removed the row Ana wrote in");
     assert_eq!(value(&ben, &Key::of(row, "cell")), Some(&Value::Integer(1)));
+}
+
+/// The value of the name on `branch` of `replica`.
+fn name_on(replica: &mut Replica, branch: &Branch) -> Option<Value> {
+    replica.branch(branch).content().registers().value(&name()).cloned()
+}
+
+#[test]
+fn an_undo_on_main_and_an_undo_on_an_offline_branch_never_touch_each_other() {
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
+    let set = setting(&ana, name(), 1);
+    make(&mut ana, HER, vec![set]);
+    pass_on(&ana, &mut ben);
+    // Ben goes offline on a branch of his own and sets the name there; Ana sets it on main meanwhile.
+    let restored = Branch::From(ben.main().heads().clone());
+    let set = setting(&ben, name(), 2);
+    let started = ben
+        .make_on(HIM, 0, &restored, Primitives(vec![set]), &AllowAll)
+        .expect("nothing holds what it touches")
+        .clone();
+    let offline = Branch::Id(started.id);
+    let set = setting(&ana, name(), 3);
+    make(&mut ana, HER, vec![set]);
+    pass_on(&ben, &mut ana);
+    pass_on(&ana, &mut ben);
+
+    // Ana's undo on main is not refused by Ben's set on his branch, and leaves his branch as it was.
+    undo(&mut ana, HER).expect("Ben's set is on his branch, not on main");
+    assert_eq!(name_on(&mut ana, &Branch::Main), Some(Value::Integer(1)));
+    assert_eq!(name_on(&mut ana, &offline), Some(Value::Integer(2)));
+    assert_eq!(ana.stacks(&offline, HIM, BEN).undo, [started.id]);
+    assert_eq!(
+        ana.stacks(&offline, HER, ANA).undo.len(),
+        1,
+        "her set before the branch, not those after"
+    );
+
+    // Ben's undo on his branch is not refused by Ana's set on main, and leaves main as it was.
+    pass_on(&ana, &mut ben);
+    let main_before = ben.main().content().clone();
+    let her_stacks = stacks(&mut ben, HER, ANA);
+    ben.undo(HIM, 0, &offline, &AllowAll)
+        .expect("Ana's set is on main, not on his branch");
+    assert_eq!(name_on(&mut ben, &offline), Some(Value::Integer(1)));
+    assert_eq!(ben.main().content(), &main_before);
+    assert_eq!(stacks(&mut ben, HER, ANA), her_stacks);
+    assert!(stacks(&mut ben, HIM, BEN).undo.is_empty(), "Ben did nothing on main");
 }

@@ -296,7 +296,7 @@ fn reverse<S: Store<Error: Debug>>(
     } else {
         replica.undo(author, 0, on, &RefuseReaders)
     };
-    let step = reversed.ok()?;
+    let step = reversed.ok()?.step;
     if step.branch == step.id {
         *on = Branch::Id(step.id);
     }

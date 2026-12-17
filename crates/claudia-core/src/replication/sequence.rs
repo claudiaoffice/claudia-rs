@@ -48,6 +48,38 @@ impl Sequence<char> {
             .flat_map(|chunk| chunk.items.iter())
             .collect()
     }
+
+    /// The paragraph the character `dot` belongs to, named by its break (D3045): the nearest visible paragraph break
+    /// at or before it, so a deleted character belongs to the paragraph where it stands. The same on every replica
+    /// that holds the same characters (D3073):
+    ///
+    /// - a character before the first visible break belongs to the first visible break's paragraph;
+    /// - in a text where no break is visible, every character belongs to the first break of the sequence, a
+    ///   tombstone, so that the paragraph keeps its id and what hangs on it.
+    ///
+    /// `None` when `dot` is not here or the text never held a break. A walk through the sequence.
+    #[must_use]
+    pub fn paragraph_of(&self, dot: Dot) -> Option<Dot> {
+        let mut before = None;
+        for (id, &item, deletes) in self.elements() {
+            if item == PARAGRAPH_BREAK && !deletes.hide() {
+                before = Some(id);
+            }
+            if id == dot {
+                return before
+                    .or_else(|| self.breaks().find(|&(_, visible)| visible).map(|(id, _)| id))
+                    .or_else(|| self.breaks().next().map(|(id, _)| id));
+            }
+        }
+        None
+    }
+
+    /// Every paragraph break, tombstones included, in order, with whether it is visible.
+    fn breaks(&self) -> impl Iterator<Item = (Dot, bool)> {
+        self.elements()
+            .filter(|&(_, &item, _)| item == PARAGRAPH_BREAK)
+            .map(|(id, _, deletes)| (id, !deletes.hide()))
+    }
 }
 
 impl<T: Clone> Sequence<T> {

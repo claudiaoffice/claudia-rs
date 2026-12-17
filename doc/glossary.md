@@ -68,7 +68,11 @@ _avoid_: format (on its own), file type
 
 **Device**
 A running claudia core with the replicas it keeps, in a desktop client or in a server. One computer may hold more than one, such as a person's desktop client and a server shared on that computer. A device can connect to any other device by its address, to several at once, and they pass each other the steps of their documents, whoever wrote them; that is also one way to get a first replica, besides a claudia file.
-_avoid_: client, computer, machine, node, peer
+_avoid_: client, computer, machine, node
+
+**Peer**
+Another device, as one device sees it: the devices it connects to and passes steps with. Every device is a peer of every other; none counts for more. A peer is a device, never a person: people are members and authors.
+_avoid_: node, client, remote
 
 **Desktop client**
 claudia as a program on a desktop computer: a device together with its screens.

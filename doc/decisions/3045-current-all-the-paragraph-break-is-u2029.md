@@ -24,3 +24,4 @@ what the characters before the first visible break belong to, and reading a char
 the owner, wording only: "paragraph marker" became "paragraph break", since the glossary's marker is a list item's
 bullet or number (Taiga #1022); the owner approved the break at the start of its paragraph, and the creating step
 inserts the first one (Taiga #1021).
+Its open question on characters before the first visible break is answered by D3073 (2026-12-17, Taiga #1027).

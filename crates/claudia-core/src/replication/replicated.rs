@@ -13,13 +13,13 @@ mod tests;
 
 use std::collections::BTreeSet;
 
-use branches::Branches;
+use branches::{Branches, Undoing};
 
 use super::locks::{Attempt, Locks, Prune, branch_of};
-use super::undo::inverse;
+use super::undo::{Reversal, inverse};
 use super::{
     Acknowledged, AuthorId, Branch, BranchView, DeviceId, Dot, DotRange, Footprint, History, LockEntry, LockKind,
-    LockTimes, MakeError, Primitives, Rights, Stacks, Step, UndoError,
+    LockTimes, MakeError, PassedOver, Primitives, Rights, Stacks, Step, UndoError,
 };
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
@@ -301,30 +301,44 @@ impl Replicated {
         Stacks::of(steps, &self.history)
     }
 
-    /// The step `reversed` and the primitives that reverse it on `branch` (D3031): nothing when there is no such step,
-    /// refused when they would meet a colleague's step it had not seen, which are named.
-    pub(crate) fn reversal<E>(
-        &mut self,
-        branch: &Branch,
-        reversed: Option<Dot>,
-    ) -> Result<(Dot, Primitives), UndoError<E>> {
+    /// The topmost unit of `stack` whose reversal on `branch` meets nothing, with the primitives that reverse it, and
+    /// the units above it passed over (D3031, D3059, D3071). A unit is passed over when its reversal would meet a
+    /// colleague's step it had not seen, or a unit above it passed over too, which is still done.
+    pub(crate) fn reversal<E>(&mut self, branch: &Branch, stack: &[Dot]) -> Result<Reversal, UndoError<E>> {
         let branch = &self.resolve(branch);
-        let history = &self.history;
-        let (reversed, number) = reversed
-            .and_then(|id| Some((id, history.number_of(id)?)))
-            .ok_or(UndoError::Nothing)?;
-        let view = self.branches.view(branch, history, &self.locks);
-        // The sets a set replaced stood when it was made: they are applied steps of the branch (D3048).
-        let step = |id| Some(&history.steps()[history.number_of(id)?]);
-        let primitives = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);
-        let meeting: BTreeSet<Dot> =
-            self.branches
-                .meeting(branch, number, &Footprint::of(&primitives), &self.history, &self.locks);
-        if meeting.is_empty() {
-            Ok((reversed, primitives))
-        } else {
-            Err(UndoError::Refused { by: meeting })
+        let mut passed_over: Vec<PassedOver> = Vec::new();
+        let mut still_done = BTreeSet::new();
+        for (unit, number) in stack
+            .iter()
+            .rev()
+            .filter_map(|&unit| Some((unit, self.history.number_of(unit)?)))
+        {
+            let history = &self.history;
+            let view = self.branches.view(branch, history, &self.locks);
+            // The sets a set replaced stood when it was made: they are applied steps of the branch (D3048).
+            let step = |id| Some(&history.steps()[history.number_of(id)?]);
+            let primitives = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);
+            let undoing = Undoing {
+                step: number,
+                footprint: &Footprint::of(&primitives),
+                still_done: &still_done,
+            };
+            let by = self.branches.meeting(branch, &undoing, history, &self.locks);
+            if by.is_empty() {
+                return Ok(Reversal {
+                    unit,
+                    primitives,
+                    passed_over,
+                });
+            }
+            still_done.insert(unit);
+            passed_over.push(PassedOver { unit, by });
         }
+        Err(if passed_over.is_empty() {
+            UndoError::Nothing
+        } else {
+            UndoError::Refused { passed_over }
+        })
     }
 
     /// The heads of `branch`.

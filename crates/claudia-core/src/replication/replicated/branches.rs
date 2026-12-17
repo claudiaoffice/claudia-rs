@@ -8,6 +8,17 @@ use crate::replication::footprint_index::FootprintIndex;
 use crate::replication::locks::Locks;
 use crate::replication::{Branch, BranchView, Dot, Footprint, History, Primitives};
 
+/// An undo or a redo as it is checked (D3059): the step it reverses, what the undo touches, and the units of the same
+/// stack above it that were passed over and so are still done.
+pub(super) struct Undoing<'a> {
+    /// The number of the step it reverses.
+    pub(super) step: usize,
+    /// The footprint of the undo.
+    pub(super) footprint: &'a Footprint,
+    /// The units above it passed over.
+    pub(super) still_done: &'a BTreeSet<Dot>,
+}
+
 /// The views of the branches in use on a replica: main always, others from when they are first read or made on, each
 /// kept up to date as steps are delivered. With them, the footprint index of the steps delivered, so that a crossing
 /// is found without a walk through the history.
@@ -119,20 +130,22 @@ impl Branches {
         !self.views[branch].has_all_of(&self.views[others], history)
     }
 
-    /// The steps of `branch` that an undo of step `undone` with the footprint `undo` would meet (D3031): applied steps
-    /// that `undone` had not seen and whose footprint the undo's meets, save the undone step's author's later steps
-    /// on the same device that had seen it, which its stacks order. Found by the things and registers they touch,
-    /// not by a walk through the history. A removal held out of the branch removes nothing there.
+    /// The steps of `branch` that the undo `undoing` would meet (D3031, D3059): applied steps that the undone step had
+    /// not seen and whose footprint the undo's meets, save the undone step's author's later steps on the same device
+    /// that had seen it, which its stacks order, unless they are still done above it (passed over). Found by the
+    /// things and registers they touch, not by a walk through the history. A removal held out of the branch removes
+    /// nothing there.
     pub(super) fn meeting(
         &mut self,
         branch: &Branch,
-        undone: usize,
-        undo: &Footprint,
+        undoing: &Undoing<'_>,
         history: &History<Primitives>,
         locks: &Locks,
     ) -> BTreeSet<Dot> {
         self.view(branch, history, locks);
         let view = &self.views[branch];
+        let undone = undoing.step;
+        let undo = undoing.footprint;
         let reversed = &history.steps()[undone];
         let index = &self.index;
         let candidates: BTreeSet<usize> = index
@@ -149,11 +162,13 @@ impl Branches {
                     theirs.removes.clear();
                 }
                 let own = step.author == reversed.author && step.id.device == reversed.id.device;
+                // D3071: a unit passed over is still done, so the undo beneath it must not overwrite it.
+                let exempt = own && history.has_seen(number, undone) && !undoing.still_done.contains(&step.id);
                 number != undone
                     && view.holds(number)
                     && !history.is_refused(step.id)
                     && !history.has_seen(undone, number)
-                    && !(own && history.has_seen(number, undone))
+                    && !exempt
                     && undo.overlap(&theirs).is_some()
             })
             .map(|number| history.steps()[number].id)
