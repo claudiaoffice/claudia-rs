@@ -1,6 +1,9 @@
 //! Undo per user and device (D3031), case by case: core.md's behaviours of undo. Texts and stacks here; registers,
 //! rows and branches in `work.rs`; three authors undoing and redoing everything in `property.rs`.
 
+#[path = "../document/mod.rs"]
+mod document;
+
 mod property;
 mod work;
 
@@ -101,11 +104,15 @@ fn pass_on(from: &Replica, to: &mut Replica) {
 
 #[test]
 fn an_undo_is_a_new_step_naming_the_one_it_reverses() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let typed = type_at_end(&mut ana, HER, "hello");
     let undone = undo(&mut ana, HER).expect("nothing undone");
     assert_eq!(undone.undoes, Some(typed.id));
-    assert_eq!(ana.history().steps().len(), 2);
+    assert_eq!(
+        ana.history().steps().len(),
+        3,
+        "the creating step, the typing and its undo"
+    );
     assert_eq!(text(&ana), "");
     assert!(ana.content().text(&body()).is_some_and(|text| text.contains(typed.id)));
     assert_eq!(undo(&mut ana, HER), Err(UndoError::Nothing));
@@ -117,7 +124,7 @@ fn an_undo_is_a_new_step_naming_the_one_it_reverses() {
 
 #[test]
 fn undoing_a_delete_brings_back_the_same_characters() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let typed = type_at_end(&mut ana, HER, "hello");
     delete(&mut ana, HER, 1, 3);
     assert_eq!(text(&ana), "ho");
@@ -129,8 +136,8 @@ fn undoing_a_delete_brings_back_the_same_characters() {
 
 #[test]
 fn my_undo_takes_only_my_steps() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     type_at_end(&mut ana, HER, "ab");
     pass_on(&ana, &mut ben);
     type_at_end(&mut ben, HIM, "cd");
@@ -150,7 +157,7 @@ fn my_undo_takes_only_my_steps() {
 
 #[test]
 fn two_authors_on_one_device_have_a_stack_each() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let hers = type_at_end(&mut ana, HER, "ab");
     let his = type_at_end(&mut ana, HIM, "cd");
     assert_eq!(stacks(&mut ana, HER, ANA).undo, [hers.id]);
@@ -161,8 +168,8 @@ fn two_authors_on_one_device_have_a_stack_each() {
 
 #[test]
 fn a_character_deleted_by_two_comes_back_only_when_both_deletes_are_undone() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     type_at_end(&mut ana, HER, "abc");
     pass_on(&ana, &mut ben);
     delete(&mut ana, HER, 1, 1);
@@ -180,8 +187,8 @@ fn a_character_deleted_by_two_comes_back_only_when_both_deletes_are_undone() {
 
 #[test]
 fn a_colleagues_typing_inside_my_passage_stays_when_i_undo_it() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     type_at_end(&mut ana, HER, "hello");
     pass_on(&ana, &mut ben);
     let inside = typing(&ben, Some(1), "XY");
@@ -193,7 +200,7 @@ fn a_colleagues_typing_inside_my_passage_stays_when_i_undo_it() {
 
 #[test]
 fn redo_reverses_the_undo_and_a_new_edit_clears_redo() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     type_at_end(&mut ana, HER, "ab");
     type_at_end(&mut ana, HER, "cd");
     let undone = undo(&mut ana, HER).expect("nothing undone");
@@ -211,7 +218,7 @@ fn redo_reverses_the_undo_and_a_new_edit_clears_redo() {
 
 #[test]
 fn undo_and_redo_of_a_delete_go_back_and_forth() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     type_at_end(&mut ana, HER, "hello");
     delete(&mut ana, HER, 0, 1);
     for expected in ["hello", "llo", "hello", "llo"] {
@@ -227,7 +234,7 @@ fn undo_and_redo_of_a_delete_go_back_and_forth() {
 
 #[test]
 fn a_batch_is_one_unit() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     type_at_end(&mut ana, HER, "ab");
     let first = typing(&ana, None, "X");
     let last = typing(&ana, Some(1), "Y");
@@ -239,7 +246,7 @@ fn a_batch_is_one_unit() {
 
 #[test]
 fn a_step_that_does_nothing_is_no_unit() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let typed = type_at_end(&mut ana, HER, "ab");
     make(&mut ana, HER, vec![]);
     assert_eq!(stacks(&mut ana, HER, ANA).undo, [typed.id]);
@@ -256,7 +263,7 @@ impl Rights<Primitives> for RefuseHer {
 
 #[test]
 fn a_refused_step_is_no_unit_and_a_refused_undo_undoes_nothing() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let typed = type_at_end(&mut ana, HER, "ab");
     ana.make(HER, 0, Primitives(vec![typing(&ana, None, "x")]), &RefuseHer)
         .expect("nothing holds what it touches");
@@ -271,8 +278,8 @@ fn a_refused_step_is_no_unit_and_a_refused_undo_undoes_nothing() {
 
 #[test]
 fn an_undo_that_names_a_step_on_no_stack_changes_no_stack() {
-    let mut ben = Replica::new(BEN);
-    let mut ana = Replica::new(ANA);
+    let mut ben = document::replica(BEN);
+    let mut ana = document::replica(ANA);
     let his = type_at_end(&mut ben, HIM, "ab");
     pass_on(&ben, &mut ana);
     let hers = type_at_end(&mut ana, HER, "c");
@@ -281,9 +288,9 @@ fn an_undo_that_names_a_step_on_no_stack_changes_no_stack() {
         .expect("nothing holds what it touches");
     let mut claim = claim.clone();
     claim.undoes = Some(his.id);
-    let mut cem = Replica::new(DeviceId::from_random(0xce11));
+    let mut cem = document::replica(DeviceId::from_random(0xce11));
     pass_on(&ben, &mut cem);
-    let Ok(_) = cem.receive(ana.history().steps()[1].clone(), &AllowAll);
+    let Ok(_) = cem.receive(ana.history().steps()[2].clone(), &AllowAll);
     let Ok(_) = cem.receive(claim, &AllowAll);
     assert_eq!(stacks(&mut cem, HER, ANA).undo, [hers.id]);
     assert_eq!(stacks(&mut cem, HIM, BEN).undo, [his.id]);
@@ -291,11 +298,11 @@ fn an_undo_that_names_a_step_on_no_stack_changes_no_stack() {
 
 #[test]
 fn every_replica_and_a_replica_opened_again_derive_the_same_stacks() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     type_at_end(&mut ana, HER, "ab");
     type_at_end(&mut ana, HER, "cd");
     undo(&mut ana, HER).expect("nothing undone");
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     pass_on(&ana, &mut ben);
     let mut opened = Replica::open(ANA, ana.store().clone(), &AllowAll).expect("opened");
     let expected = stacks(&mut ana, HER, ANA);
@@ -316,8 +323,8 @@ fn id_at(replica: &Replica, position: usize) -> Option<Dot> {
 
 #[test]
 fn undoing_an_insert_another_device_deleted_and_undoing_that_delete_keeps_it_deleted() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     type_at_end(&mut ana, HER, "ab");
     pass_on(&ana, &mut ben);
     let b = id_at(&ben, 1);
@@ -332,7 +339,7 @@ fn undoing_an_insert_another_device_deleted_and_undoing_that_delete_keeps_it_del
 
 #[test]
 fn undoing_an_insert_of_nothing_makes_an_undo_of_nothing() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let nothing = typing(&ana, None, "");
     make(&mut ana, HER, vec![nothing]);
     let undone = undo(&mut ana, HER).expect("the unit is undone");

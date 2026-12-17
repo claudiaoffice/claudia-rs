@@ -72,7 +72,7 @@ fn reverse_all(replica: &mut Replica, number: usize, redo: bool) {
 }
 
 fn play(edits: &[Edit]) -> Vec<Replica> {
-    let mut replicas: Vec<Replica> = DEVICES.iter().map(|&device| Replica::new(device)).collect();
+    let mut replicas: Vec<Replica> = DEVICES.iter().map(|&device| crate::document::replica(device)).collect();
     for edit in edits {
         match *edit {
             Edit::Type { by, at } => {

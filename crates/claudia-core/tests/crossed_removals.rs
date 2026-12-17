@@ -1,6 +1,8 @@
 //! Removals that cross someone's work (D3036, D3030, D3034; P2P design, decisions 12 and 14): computed alike by every
 //! replica, held out of the branch, and put on a branch of their own, named by the removal's id.
 
+mod document;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{
@@ -80,7 +82,7 @@ impl Rights<Primitives> for RefuseReaders {
 
 /// Ana's replica with two rows, and Ben's, which has them too.
 fn two_rows() -> (Replica, Replica) {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     make(
         &mut ana,
         vec![Primitive::InsertIds {
@@ -89,7 +91,7 @@ fn two_rows() -> (Replica, Replica) {
             count: 2,
         }],
     );
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     pass_on(&ana, &mut ben);
     (ana, ben)
 }
@@ -196,7 +198,7 @@ fn work_that_was_refused_is_not_crossed() {
 /// deletes its break; the property stays on the tombstone, and no branch is made.
 #[test]
 fn joining_paragraphs_while_someone_sets_one_is_no_crossing() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let body = Key::of_document("body");
     let typed = make(
         &mut ana,
@@ -210,7 +212,7 @@ fn joining_paragraphs_while_someone_sets_one_is_no_crossing() {
         device: ANA,
         counter: typed.id.counter + 1,
     };
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     pass_on(&ana, &mut ben);
     make(
         &mut ana,
@@ -295,7 +297,7 @@ fn a_merge_that_brings_in_work_a_removal_had_not_seen_holds_the_removal_out() {
         crossings(&ana),
         BTreeMap::from([(removal.id, BTreeSet::from([writing.id]))])
     );
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     pass_on(&ana, &mut ben);
     assert_eq!(ben.content(), ana.content());
 }

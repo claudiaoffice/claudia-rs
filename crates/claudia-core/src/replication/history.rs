@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AuthorId, DeviceId, Dot, Payload, Step, VersionVector};
+use super::{AuthorId, Branch, DeviceId, Dot, Payload, Step, VersionVector};
 
 /// The rights check on receipt (D3038): was the author allowed to make this step? The step names its author, its
 /// payload and, by its parents, its causal past. A refused step is kept and passed on but never applied, the same on
@@ -43,7 +43,8 @@ impl std::error::Error for ReplayError {}
 
 /// The steps one replica has of a document, on one device: each delivered only after its parents, so in an order
 /// that respects causality, whatever order they arrived in. A step that arrives before its parents waits in the
-/// causal buffer; a step that is here already is ignored.
+/// causal buffer; a step that is here already is ignored. The first step delivered is the document's creating step,
+/// and every other step comes after it (D3055).
 #[derive(Debug, Clone)]
 pub struct History<P> {
     device: DeviceId,
@@ -95,12 +96,14 @@ impl<P: Payload> History<P> {
     }
 
     /// Makes a step on this device, after everything this replica has, on main, and delivers it checked by `rights`,
-    /// as every other replica will (D3042). Its command was checked before (D3023); the step is returned so that it
-    /// can be sent to the others. A replica with branches makes its steps with [`Replica::make`](super::Replica::make)
-    /// instead, after what the branch has seen.
+    /// as every other replica will (D3042): the creating step, a new document, when nothing is delivered yet, even if
+    /// another document's steps wait (a replica refuses that: [`Replica::create`](super::Replica::create)). Its command was checked
+    /// before (D3023); the step is returned so that it can be sent to the others. A replica with branches makes its
+    /// steps with [`Replica::make`](super::Replica::make) instead, after what the branch has seen.
     pub fn make(&mut self, author: AuthorId, time: u64, payload: P, rights: &impl Rights<P>) -> &Step<P> {
         let parents = self.heads.iter().copied().collect();
-        let step = self.next_step(author, time, payload, parents, None, |_| None);
+        let main = self.creating_step();
+        let step = self.next_step(author, time, payload, parents, None, |id| main.unwrap_or(id));
         self.deliver_checked(step, rights);
         &self.delivered[self.delivered.len() - 1]
     }
@@ -118,7 +121,7 @@ impl<P: Payload> History<P> {
         payload: P,
         parents: Vec<Dot>,
         undoes: Option<Dot>,
-        branch: impl FnOnce(Dot) -> Option<Dot>,
+        branch: impl FnOnce(Dot) -> Dot,
     ) -> Step<P> {
         let id = self.next_id();
         Step {
@@ -173,6 +176,26 @@ impl<P: Payload> History<P> {
             self.deliver_checked(step, rights);
         }
         Ok(delivered)
+    }
+
+    /// The id of the document's creating step (D3055), once it is delivered: the first step of the history, which
+    /// names main. Every other step comes after it.
+    #[must_use]
+    pub fn creating_step(&self) -> Option<Dot> {
+        self.delivered
+            .first()
+            .filter(|step| step.is_creating())
+            .map(|step| step.id)
+    }
+
+    /// The branch `step` was made on: main when it names the creating step's id (D3055), else the branch its first
+    /// step started.
+    pub(crate) fn branch_of_step(&self, step: &Step<P>) -> Branch {
+        if Some(step.branch) == self.creating_step() {
+            Branch::Main
+        } else {
+            Branch::Id(step.branch)
+        }
     }
 
     /// The steps delivered, in the order they were, refused ones included.
@@ -251,10 +274,10 @@ impl<P: Payload> History<P> {
     /// The numbers of the steps a step with the delivered steps `parents` as parents, made on the branch named `own`,
     /// brings in as a merge, counted as [`History::brought_in`] counts them once it is delivered: where a merge is
     /// made, its locks are checked against what every replica will count.
-    pub(crate) fn brought_in_by(&self, parents: impl IntoIterator<Item = usize>, own: Option<Dot>) -> Vec<usize> {
+    pub(crate) fn brought_in_by(&self, parents: impl IntoIterator<Item = usize>, own: Dot) -> Vec<usize> {
         let parents: Vec<usize> = parents.into_iter().collect();
         let branch = |number: usize| self.delivered[number].branch;
-        let branches: BTreeSet<Option<Dot>> = parents.iter().map(|&parent| branch(parent)).collect();
+        let branches: BTreeSet<Dot> = parents.iter().map(|&parent| branch(parent)).collect();
         if branches.len() < 2 {
             return Vec::new();
         }
@@ -316,10 +339,16 @@ impl<P: Payload> History<P> {
         self.version_vector.contains(step.id) || self.buffer.iter().any(|waiting| waiting.id == step.id)
     }
 
-    /// Whether `step` can be delivered now: it is the next step of its device, and its parents are here.
+    /// Whether `step` can be delivered now: it is the next step of its device, and its parents are here. A step
+    /// after nothing is ready only as the creating step of an empty history (D3055): two documents never mix, and
+    /// which step is the creating step never depends on the order steps arrived in.
     fn is_ready(&self, step: &Step<P>) -> bool {
-        step.id.counter == self.version_vector.last(step.id.device) + 1
-            && step.parents.iter().all(|&parent| self.version_vector.contains(parent))
+        let in_place = if step.parents.is_empty() {
+            step.is_creating() && self.delivered.is_empty()
+        } else {
+            step.parents.iter().all(|&parent| self.version_vector.contains(parent))
+        };
+        in_place && step.id.counter == self.version_vector.last(step.id.device) + 1
     }
 
     /// Delivers `step`, which is ready, checked by `rights`.

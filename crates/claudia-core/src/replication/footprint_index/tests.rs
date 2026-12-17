@@ -206,17 +206,17 @@ fn a_merge_touches_what_it_brings_in() {
         },
     );
     let mut history = History::new(CEM);
-    let first = history.make(AuthorId(1), 0, insert_into(on_main), &AllowAll).last();
-    let started = history.next_step(AuthorId(1), 0, insert_into(on_branch), vec![first], None, Some);
+    let creating = history.make(AuthorId(1), 0, insert_into(on_main), &AllowAll).id;
+    let started = history.next_step(AuthorId(1), 0, insert_into(on_branch), vec![creating], None, |id| id);
     let branch_head = started.last();
     history.deliver_checked(started, &AllowAll);
     let merge = history.next_step(
         AuthorId(1),
         0,
         Primitives(Vec::new()),
-        vec![first, branch_head],
+        vec![creating, branch_head],
         None,
-        |_| None,
+        |_| creating,
     );
     history.deliver_checked(merge, &AllowAll);
     let mut index = FootprintIndex::default();

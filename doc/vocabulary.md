@@ -33,6 +33,11 @@ _not_: holder (glossary), which is where an object is.
 **Heads**
 The steps of a branch that no later step on it came after.
 
+**Creating step**
+The first step of a document, which "New document" makes on one device: after nothing, named by its own id, which
+names main on every replica and, in the kernel, the document. Every other replica starts empty and receives it first;
+every other step comes after it (D3055).
+
 **Version vector**
 For each device, the greatest counter seen from it: what a replica has, in one small value.
 

@@ -2,6 +2,8 @@
 //! step did not happen, and opening a replica from its store replays it to the identical state (also checked for
 //! every replica of the convergence harness, `tests/convergence`).
 
+mod document;
+
 use std::cell::Cell;
 
 use claudia_core::replication::{
@@ -154,13 +156,13 @@ fn dot(device: DeviceId, counter: u64) -> Dot {
     Dot { device, counter }
 }
 
-/// Three steps Ana made, typing "abc" a letter at a time.
+/// Three steps Ana made, typing "abc" a letter at a time, after the creating step.
 #[expect(
     clippy::expect_used,
     reason = "a helper of the tests, where a held part is the failure wanted"
 )]
 fn abc() -> Vec<Step<Primitives>> {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let mut after = None;
     for letter in ["a", "b", "c"] {
         let step = ana
@@ -168,12 +170,24 @@ fn abc() -> Vec<Step<Primitives>> {
             .expect("nothing holds what it touches");
         after = Some(step.id);
     }
-    ana.history().steps().to_vec()
+    ana.history().steps()[1..].to_vec()
+}
+
+/// An empty replica on `device` over a store that fails when told to, with the creating step received.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of the tests, where an empty store that does not open is the failure wanted"
+)]
+fn flaky(device: DeviceId) -> Replica<Flaky> {
+    let mut replica = Replica::open(device, Flaky::default(), &AllowAll).unwrap();
+    document::receive_document(&mut replica, &AllowAll);
+    replica
 }
 
 #[test]
 fn a_replica_opened_from_its_store_is_the_one_that_was_stored() {
     let mut ben = Replica::open(BEN, MemoryStore::default(), &AllowAll).unwrap();
+    document::receive_document(&mut ben, &AllowAll);
     for step in abc() {
         ben.receive(step, &AllowAll).unwrap();
     }
@@ -198,7 +212,7 @@ impl Rights<Primitives> for RefuseBen {
 
 #[test]
 fn a_refused_step_is_stored_and_refused_again_when_opened() {
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     let refused = ben
         .make(AUTHOR, 0, typing(None, "no"), &RefuseBen)
         .expect("nothing holds what it touches");
@@ -210,7 +224,7 @@ fn a_refused_step_is_stored_and_refused_again_when_opened() {
 
 #[test]
 fn a_step_whose_store_failed_did_not_happen() {
-    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let mut ana = flaky(ANA);
     ana.make(AUTHOR, 0, typing(None, "a"), &AllowAll).unwrap();
     ana.store().fail_after(0);
     assert_eq!(
@@ -218,7 +232,7 @@ fn a_step_whose_store_failed_did_not_happen() {
         MakeError::Store(Failed)
     );
     assert_eq!(words(&ana), "a");
-    assert_eq!(ana.history().steps().len(), 1);
+    assert_eq!(ana.history().steps().len(), 2, "the creating step and \"a\"");
     assert!(!ana.history().version_vector().contains(dot(ANA, 2)));
     ana.store().work();
     let next = ana.make(AUTHOR, 0, typing(None, "c"), &AllowAll).unwrap();
@@ -230,7 +244,7 @@ fn a_step_whose_store_failed_did_not_happen() {
 #[test]
 fn a_received_step_whose_store_failed_waits_and_those_before_it_stay() {
     let [a, b, c] = <[Step<Primitives>; 3]>::try_from(abc()).unwrap();
-    let mut ben = Replica::open(BEN, Flaky::default(), &AllowAll).unwrap();
+    let mut ben = flaky(BEN);
     ben.receive(c, &AllowAll).unwrap();
     ben.receive(b.clone(), &AllowAll).unwrap();
     // Storing "a" works, storing "b" fails: "a" is delivered, "b" and "c" wait.
@@ -274,6 +288,7 @@ fn opening_names_the_step_that_cannot_be_unsealed() {
 #[test]
 fn opening_names_the_step_that_cannot_be_replayed() {
     let mut store = MemoryStore::default();
+    let Ok(()) = store.append(SealedStep::seal(&document::creating_step()));
     for step in abc().iter().rev() {
         let Ok(()) = store.append(SealedStep::seal(step));
     }
@@ -296,7 +311,7 @@ fn opening_fails_when_the_store_does() {
 
 #[test]
 fn a_replica_keeps_blobs_in_its_store() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let address = BlobAddress([1; 32]);
     let Ok(()) = ana.put_blob(address, b"picture");
     assert_eq!(ana.store().blob(&address), Ok(Some(b"picture".to_vec())));
@@ -305,7 +320,7 @@ fn a_replica_keeps_blobs_in_its_store() {
 
 #[test]
 fn an_undo_whose_store_fails_did_not_happen() {
-    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let mut ana = flaky(ANA);
     let typed = ana.make(AUTHOR, 0, typing(None, "ab"), &AllowAll).unwrap().id;
     ana.store().fail_after(0);
     let failure = ana.undo(AUTHOR, 0, &Branch::Main, &AllowAll).unwrap_err();
@@ -320,7 +335,7 @@ fn an_undo_whose_store_fails_did_not_happen() {
 
 #[test]
 fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
-    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let mut ana = flaky(ANA);
     ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
     let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
     session.type_text("!", 1);
@@ -359,7 +374,7 @@ fn a_saved_session_that_cannot_be_unsealed_is_named_and_kept() {
 
 #[test]
 fn opening_names_the_lock_entry_that_follows_a_step_not_stored() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     ana.make(AUTHOR, 0, typing(None, "hi"), &AllowAll).unwrap();
     let holds = vec![claudia_core::replication::DotRange::of(dot(ANA, 1))];
     let claim = ana.claim(AUTHOR, 0, &Branch::Main, holds).unwrap().clone();
@@ -374,7 +389,7 @@ fn opening_names_the_lock_entry_that_follows_a_step_not_stored() {
 
 #[test]
 fn a_claim_whose_store_failed_did_not_happen_and_never_comes_back() {
-    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let mut ana = flaky(ANA);
     ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
     let first = vec![claudia_core::replication::DotRange::of(dot(ANA, 1))];
     let second = vec![claudia_core::replication::DotRange::of(dot(ANA, 5))];
@@ -397,7 +412,7 @@ fn a_claim_whose_store_failed_did_not_happen_and_never_comes_back() {
 
 #[test]
 fn a_session_that_cannot_be_saved_leaves_no_claim() {
-    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let mut ana = flaky(ANA);
     ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
     ana.store().fail_after(1);
     let failure = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).map(|_| ());
@@ -413,7 +428,7 @@ fn a_session_that_cannot_be_saved_leaves_no_claim() {
 
 #[test]
 fn a_session_ended_again_after_its_result_failed_does_not_take_another_step_as_its_result() {
-    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let mut ana = flaky(ANA);
     let typed = ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap().clone();
     let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
     session.type_text("!", 1);
@@ -429,7 +444,7 @@ fn a_session_ended_again_after_its_result_failed_does_not_take_another_step_as_i
 
 #[test]
 fn a_session_ended_again_does_not_take_the_same_typing_of_another_author_as_its_result() {
-    let mut ana = Replica::open(ANA, Flaky::default(), &AllowAll).unwrap();
+    let mut ana = flaky(ANA);
     ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
     let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
     session.type_text("!", 1);

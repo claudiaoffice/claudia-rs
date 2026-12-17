@@ -1,5 +1,5 @@
 //! What the tests of the replication layer share: a toy payload, so that every feature of the layer is tested without
-//! app code, and a few device ids.
+//! app code, a few device ids, and the creating step of the document they work in (D3055).
 
 use std::num::NonZeroU32;
 
@@ -39,10 +39,39 @@ pub(crate) const CEM: DeviceId = DeviceId::from_random(0xce11);
 /// An author for the tests.
 pub(crate) const AUTHOR: AuthorId = AuthorId(7);
 
-/// A history on `device` with `spans.len()` steps of its own, one after the other, using `spans` dots each.
+/// The device the test document was created on: none of the tests' own, so that their dots count from 1.
+const CREATED_ON: DeviceId = DeviceId::from_random(0xd0c);
+
+/// The creating step of the test document (D3055): a step of one dot, after nothing.
+#[must_use]
+pub(crate) fn creating_step() -> Step<Toy> {
+    History::new(CREATED_ON).make(AUTHOR, 0, toy(1), &AllowAll).clone()
+}
+
+/// An empty history on `device` that has received the creating step: a replica of the test document starts so.
+#[must_use]
+pub(crate) fn document(device: DeviceId) -> History<Toy> {
+    let mut history = History::new(device);
+    history.receive(creating_step(), &AllowAll);
+    history
+}
+
+/// The steps of `history` made on its own device, in order: all but those received.
+#[must_use]
+pub(crate) fn own(history: &History<Toy>) -> Vec<Step<Toy>> {
+    history
+        .steps()
+        .iter()
+        .filter(|step| step.id.device == history.device())
+        .cloned()
+        .collect()
+}
+
+/// A history on `device` of the test document with `spans.len()` steps of its own, one after the other, using `spans`
+/// dots each.
 #[must_use]
 pub(crate) fn typed(device: DeviceId, spans: &[u32]) -> History<Toy> {
-    let mut history = History::new(device);
+    let mut history = document(device);
     for &span in spans {
         history.make(AUTHOR, 1_700_000_000, toy(span), &AllowAll);
     }

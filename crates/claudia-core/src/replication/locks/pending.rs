@@ -58,7 +58,7 @@ impl Locks {
         index: &FootprintIndex,
     ) -> Option<Pending> {
         let step = &history.steps()[number];
-        if !made_on(branch, step)
+        if !made_on(branch, step, history)
             || history.is_refused(step.id)
             || claim.claimant() == (step.author, step.id.device)
             || !index.touches(number, claim.holds())
@@ -89,10 +89,6 @@ fn claim_had_seen(claim: &LockEntry, number: usize, history: &History<Primitives
 
 /// Whether `step` was made on `branch` itself, rather than brought into it. A claim covers main or a branch that
 /// started; a branch not started yet has no claims.
-fn made_on(branch: &Branch, step: &Step<Primitives>) -> bool {
-    match branch {
-        Branch::Main => step.branch.is_none(),
-        Branch::Id(id) => step.branch == Some(*id),
-        Branch::From(_) => false,
-    }
+fn made_on(branch: &Branch, step: &Step<Primitives>, history: &History<Primitives>) -> bool {
+    !matches!(branch, Branch::From(_)) && history.branch_of_step(step) == *branch
 }

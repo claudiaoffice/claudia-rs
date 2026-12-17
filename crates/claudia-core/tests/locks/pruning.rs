@@ -94,7 +94,7 @@ fn a_claim_that_made_a_step_pending_is_kept_for_good() {
     assert_eq!(ana.prune_locks(&members), Ok(vec![]));
     assert_eq!(ana.lock_entries().len(), 2);
     // A newcomer replaying the history and the claims kept orders his step as everyone does.
-    let mut carl = Replica::new(CARL);
+    let mut carl = crate::document::replica(CARL);
     for step in ana.history().steps().to_vec() {
         receive(&mut carl, &step);
     }

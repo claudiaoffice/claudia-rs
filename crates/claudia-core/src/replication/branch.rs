@@ -11,7 +11,8 @@ use super::{AuthorId, Content, DeviceId, Dot, History, Payload, Pending, Primiti
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Branch {
-    /// Main: the steps made on no other branch.
+    /// Main: the branch the document's creating step started (D3036, D3055), named by the creating step's id on
+    /// every replica. `Branch::Id` of that id is main too.
     Main,
     /// The branch named by the id of its first step: the steps made on it and what they had seen.
     Id(Dot),
@@ -29,21 +30,29 @@ impl Branch {
         Self::From(BTreeSet::from([step.last()]))
     }
 
-    /// Whether `step`, delivered, joins this branch by itself, bringing what it had seen.
-    fn takes(&self, step: &Step<Primitives>) -> bool {
+    /// Whether `step`, delivered to `history`, joins this branch by itself, bringing what it had seen.
+    fn takes(&self, step: &Step<Primitives>, history: &History<Primitives>) -> bool {
         match self {
-            Self::Main => step.branch.is_none(),
-            Self::Id(id) => step.branch == Some(*id),
+            Self::Main | Self::Id(_) => history.branch_of_step(step) == *self,
             Self::From(heads) => heads.contains(&step.last()),
         }
     }
 
-    /// The branch a step made on this one names: the step's own id for a branch it starts.
-    pub(crate) fn of_step_made(&self, id: Dot) -> Option<Dot> {
+    /// The branch a step with the id `id`, made on this one, names: the step's own id for a branch it starts, and
+    /// `main`, the creating step's id, for main (D3055).
+    pub(crate) fn of_step_made(&self, id: Dot, main: Dot) -> Dot {
         match self {
-            Self::Main => None,
-            Self::Id(branch) => Some(*branch),
-            Self::From(_) => Some(id),
+            Self::Main => main,
+            Self::Id(branch) => *branch,
+            Self::From(_) => id,
+        }
+    }
+
+    /// The same branch with main called [`Branch::Main`]: `Branch::Id` of the creating step `main` is main (D3055).
+    pub(crate) fn resolved(&self, main: Option<Dot>) -> Self {
+        match self {
+            Self::Id(id) if Some(*id) == main => Self::Main,
+            _ => self.clone(),
         }
     }
 }
@@ -90,7 +99,7 @@ impl BranchView {
 
     /// Takes in the delivered step `number` if it joins `branch` by itself.
     pub(crate) fn take(&mut self, branch: &Branch, number: usize, step: &Step<Primitives>, steps: &Steps<'_>) {
-        if branch.takes(step) {
+        if branch.takes(step, steps.history) {
             self.join(branch, number, steps);
         }
     }

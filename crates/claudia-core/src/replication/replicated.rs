@@ -19,7 +19,7 @@ use super::locks::{Attempt, Locks, Prune, branch_of};
 use super::undo::inverse;
 use super::{
     Acknowledged, AuthorId, Branch, BranchView, DeviceId, Dot, DotRange, Footprint, History, LockEntry, LockKind,
-    LockTimes, Primitives, Rights, Stacks, Step, UndoError,
+    LockTimes, MakeError, Primitives, Rights, Stacks, Step, UndoError,
 };
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
@@ -88,20 +88,35 @@ impl Replicated {
         self.branches.main()
     }
 
+    /// `branch` as this replica keeps it: main as [`Branch::Main`], also when it is named by the creating step's id
+    /// (D3055). Every branch handed in goes through here first, so that main is never kept under two names.
+    pub(crate) fn resolve(&self, branch: &Branch) -> Branch {
+        branch.resolved(self.history.creating_step())
+    }
+
+    /// Each of `branches`, resolved.
+    fn resolve_all(&self, branches: &[Branch]) -> Vec<Branch> {
+        branches.iter().map(|branch| self.resolve(branch)).collect()
+    }
+
     /// The view of `branch`, built from the history the first time it is asked for, then kept up.
     pub(crate) fn branch(&mut self, branch: &Branch) -> &BranchView {
-        self.branches.view(branch, &self.history, &self.locks)
+        let branch = self.resolve(branch);
+        self.branches.view(&branch, &self.history, &self.locks)
     }
 
     /// Whether `others` holds a step `branch` has not (D3027).
     pub(crate) fn went_on(&mut self, branch: &Branch, others: &Branch) -> bool {
-        self.branches.went_on(branch, others, &self.history, &self.locks)
+        let (branch, others) = (self.resolve(branch), self.resolve(others));
+        self.branches.went_on(&branch, &others, &self.history, &self.locks)
     }
 
     /// Whether `branch` has started and the next entry made on it would cover it: a claim covers the branch of its
-    /// parents, which for a branch none of whose own steps is applied would be another.
+    /// parents, which for a branch none of whose own steps is applied would be another, and for main before the
+    /// creating step none.
     pub(crate) fn is_started(&mut self, branch: &Branch) -> bool {
-        !matches!(branch, Branch::From(_)) && branch_of(&self.heads(branch), &self.history) == *branch
+        let branch = self.resolve(branch);
+        !matches!(branch, Branch::From(_)) && branch_of(&self.heads(&branch), &self.history) == Some(branch)
     }
 
     /// Whether a step of `author` on this device on `branch` at `now`, with `footprint`, merging `merged`, is free of
@@ -115,6 +130,7 @@ impl Replicated {
         merged: &[Branch],
         footprint: &Footprint,
     ) -> Result<(), Dot> {
+        let (branch, merged) = (&self.resolve(branch), &self.resolve_all(merged));
         let attempt = Attempt {
             claimant: (author, self.history.device()),
             time: now,
@@ -134,12 +150,18 @@ impl Replicated {
     }
 
     /// The step this device makes next of `primitives` on `branch`, after the heads of `branch` and of `merged`,
-    /// reversing `undoes` if it is an undo; not delivered yet, so that it can be stored first.
+    /// reversing `undoes` if it is an undo; not delivered yet, so that it can be stored first. Every step but the
+    /// creating step comes after another (D3055): a step that would come after nothing is not made.
+    ///
+    /// # Errors
+    ///
+    /// [`MakeError::NoDocument`] before the creating step is here; [`MakeError::Unstarted`] when `branch` and
+    /// `merged` have no heads here, such as a branch named by an id none of whose steps is here.
     #[expect(
         clippy::too_many_arguments,
         reason = "who makes the step and when, on which branch, merging which, what it holds and what it undoes"
     )]
-    pub(crate) fn next_step(
+    pub(crate) fn next_step<E>(
         &mut self,
         author: AuthorId,
         time: u64,
@@ -147,12 +169,38 @@ impl Replicated {
         merged: &[Branch],
         primitives: Primitives,
         undoes: Option<Dot>,
-    ) -> Step<Primitives> {
-        let parents = self.branches.parents_of(branch, merged, &self.history, &self.locks);
-        self.history
+    ) -> Result<Step<Primitives>, MakeError<E>> {
+        let main = self.history.creating_step().ok_or(MakeError::NoDocument)?;
+        let (branch, merged) = (self.resolve(branch), self.resolve_all(merged));
+        let parents = self.branches.parents_of(&branch, &merged, &self.history, &self.locks);
+        if parents.is_empty() {
+            return Err(MakeError::Unstarted);
+        }
+        Ok(self
+            .history
             .next_step(author, time, primitives, parents.into_iter().collect(), undoes, |id| {
-                branch.of_step_made(id)
-            })
+                branch.of_step_made(id, main)
+            }))
+    }
+
+    /// The creating step of `primitives` (D3055): after nothing, named by its own id, starting main; not delivered
+    /// yet, so that it can be stored first.
+    ///
+    /// # Errors
+    ///
+    /// [`MakeError::HasDocument`] when a step is here already, delivered or waiting in the causal buffer.
+    pub(crate) fn creating_step<E>(
+        &self,
+        author: AuthorId,
+        time: u64,
+        primitives: Primitives,
+    ) -> Result<Step<Primitives>, MakeError<E>> {
+        if !self.history.steps().is_empty() || self.history.buffered() > 0 {
+            return Err(MakeError::HasDocument);
+        }
+        Ok(self
+            .history
+            .next_step(author, time, primitives, Vec::new(), None, |id| id))
     }
 
     /// Delivers `step`, made here by [`Replicated::next_step`] and stored, checked by `rights`.
@@ -195,6 +243,7 @@ impl Replicated {
         branch: &Branch,
         kind: LockKind,
     ) -> LockEntry {
+        let branch = &self.resolve(branch);
         LockEntry {
             id: self.locks.next_id(self.history.device()),
             author,
@@ -246,7 +295,8 @@ impl Replicated {
 
     /// The undo and redo stacks of `author` on `device` on `branch` (D3031).
     pub(crate) fn stacks(&mut self, branch: &Branch, author: AuthorId, device: DeviceId) -> Stacks {
-        let view = self.branches.view(branch, &self.history, &self.locks);
+        let branch = self.resolve(branch);
+        let view = self.branches.view(&branch, &self.history, &self.locks);
         let steps = view.made_by(author, device).map(|number| &self.history.steps()[number]);
         Stacks::of(steps, &self.history)
     }
@@ -258,6 +308,7 @@ impl Replicated {
         branch: &Branch,
         reversed: Option<Dot>,
     ) -> Result<(Dot, Primitives), UndoError<E>> {
+        let branch = &self.resolve(branch);
         let history = &self.history;
         let (reversed, number) = reversed
             .and_then(|id| Some((id, history.number_of(id)?)))

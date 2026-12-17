@@ -2,6 +2,8 @@
 //! branch, switching, merging, and offline work. core.md's behaviours: nothing is lost, no id changes, switching
 //! back and forth loses nothing.
 
+mod document;
+
 use std::collections::BTreeSet;
 
 use claudia_core::replication::{AllowAll, AuthorId, Branch, DeviceId, Dot, Key, Primitive, Primitives, Replica, Step};
@@ -54,7 +56,7 @@ fn pass_on(from: &Replica, to: &mut Replica) {
 
 /// Ana's replica with "ab" typed on main, the checkpoint after it, and "cd" typed after that.
 fn checkpointed() -> (Replica, BTreeSet<Dot>) {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     type_on(&mut ana, &Branch::Main, "ab");
     let checkpoint = ana.main().heads().clone();
     type_on(&mut ana, &Branch::Main, "cd");
@@ -66,7 +68,7 @@ fn restoring_a_checkpoint_shows_what_it_had_seen_and_makes_no_step() {
     let (mut ana, checkpoint) = checkpointed();
     let restored = Branch::From(checkpoint);
     assert_eq!(text(&mut ana, &restored), "ab");
-    assert_eq!(ana.history().steps().len(), 2);
+    assert_eq!(ana.history().steps().len(), 3, "the creating step and two typed");
     assert_eq!(text(&mut ana, &Branch::Main), "abcd");
 }
 
@@ -74,7 +76,7 @@ fn restoring_a_checkpoint_shows_what_it_had_seen_and_makes_no_step() {
 fn the_first_step_on_a_restored_checkpoint_starts_a_branch_named_by_it() {
     let (mut ana, checkpoint) = checkpointed();
     let step = type_on(&mut ana, &Branch::From(checkpoint.clone()), "x");
-    assert_eq!(step.branch, Some(step.id));
+    assert_eq!(step.branch, step.id);
     assert_eq!(step.parents.into_iter().collect::<BTreeSet<_>>(), checkpoint);
     let branch = Branch::Id(step.id);
     assert_eq!(text(&mut ana, &branch), "abx");
@@ -111,7 +113,7 @@ fn every_replica_holds_the_same_branches() {
     let (mut ana, checkpoint) = checkpointed();
     let branch = Branch::Id(type_on(&mut ana, &Branch::From(checkpoint), "x").id);
     type_on(&mut ana, &branch, "y");
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     pass_on(&ana, &mut ben);
     assert_eq!(text(&mut ben, &branch), "abxy");
     assert_eq!(ben.branch(&branch).heads(), ana.branch(&branch).heads());
@@ -139,13 +141,17 @@ fn a_merge_is_one_step_after_the_heads_of_both_and_the_branch_left_stays() {
             &AllowAll,
         )
         .expect("nothing holds what it touches");
-    assert_eq!(merge.branch, None);
+    assert_eq!(
+        merge.branch,
+        document::creating_step().id,
+        "main is named by the creating step"
+    );
     assert_eq!(merge.parents.iter().copied().collect::<BTreeSet<_>>(), heads);
     assert_eq!(ana.history().steps().len(), steps + 1);
     let merged = text(&mut ana, &Branch::Main);
     assert!(merged == "abxcd" || merged == "abcdx", "{merged}");
     assert_eq!(text(&mut ana, &branch), "abx");
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     pass_on(&ana, &mut ben);
     assert_eq!(ben.content(), ana.content());
 }
@@ -155,9 +161,9 @@ fn a_merge_is_one_step_after_the_heads_of_both_and_the_branch_left_stays() {
 /// offer), and nobody's work is lost.
 #[test]
 fn offline_work_on_a_branch_is_merged_by_one_step_when_others_went_on() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     type_on(&mut ana, &Branch::Main, "ab");
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     pass_on(&ana, &mut ben);
     let offline = Branch::From(ana.main().heads().clone());
     let offline = Branch::Id(type_on(&mut ana, &offline, "x").id);
@@ -178,9 +184,9 @@ fn offline_work_on_a_branch_is_merged_by_one_step_when_others_went_on() {
 #[test]
 fn a_replica_that_was_offline_merges_its_work_back_as_a_branch_or_joins_main_when_nobody_else_went_on() {
     for others_went_on in [false, true] {
-        let mut ana = Replica::new(ANA);
+        let mut ana = document::replica(ANA);
         type_on(&mut ana, &Branch::Main, "ab");
-        let mut ben = Replica::new(BEN);
+        let mut ben = document::replica(BEN);
         pass_on(&ana, &mut ben);
         let offline = Branch::From(ana.main().heads().clone());
         let offline = Branch::Id(type_on(&mut ana, &offline, "x").id);
@@ -227,7 +233,7 @@ fn a_refused_merge_brings_nothing_in() {
     assert_eq!(text(&mut ana, &Branch::Main), "abcd");
     type_on(&mut ana, &Branch::Main, "e");
     assert_eq!(text(&mut ana, &Branch::Main), "abcde");
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     for step in ana.history().steps().to_vec() {
         let Ok(_) = ben.receive(step, &RefuseReaders);
     }
@@ -248,7 +254,7 @@ impl claudia_core::replication::Rights<Primitives> for RefuseReaders {
 fn a_branch_named_before_its_steps_arrive_takes_them_in_when_they_do() {
     let (mut ana, checkpoint) = checkpointed();
     let branch = Branch::Id(type_on(&mut ana, &Branch::From(checkpoint), "x").id);
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     assert_eq!(text(&mut ben, &branch), "");
     pass_on(&ana, &mut ben);
     assert_eq!(text(&mut ben, &branch), "abx");

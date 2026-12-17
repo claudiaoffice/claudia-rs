@@ -6,7 +6,7 @@ the removals that cross someone's work (P2P design, decisions 12–14, 20, 21), 
 
 | Item | What it is |
 | --- | --- |
-| `Step::branch` | The branch a step was made on: none for main, else the id of the branch's first step (D3055) |
+| `Step::branch` | The branch a step was made on: the id of the branch's first step; for main the creating step's (D3055, #1021) |
 | `Branch` | `Main`, `Id(dot)`, or `From(heads)`: a branch not started yet, such as a restored checkpoint or `Branch::after` a crossed removal (D3057, D3058) |
 | `BranchView` | What a branch holds: its content, heads, and the removals in it that crossed work (D3056, D3058) |
 | `Replica::make_on`, `merge`, `branch`, `main` | Make a step on a branch, merge branches in one step, read a branch |
@@ -72,7 +72,7 @@ Asked of a second opinion (Fable); the ones that shape the interface are decisio
 
 | Question | Fable | Choice |
 | --- | --- | --- |
-| How a step names its branch; format | A field on the step; any id accepted; amend format 1 | `branch: Option<Dot>`, main as none, format 1 amended (D3055) |
+| How a step names its branch; format | A field on the step; any id accepted; amend format 1 | `branch: Option<Dot>`, main as none, format 1 amended (D3055); since #1021 a `Dot`, main named by the creating step (`e18-1-creating-step.md`) |
 | How a branch's content is read | Views kept up per branch in use; check them against a branch made at once | As Fable said (D3056) |
 | The past of a step | Found that the version vector, device chain included, misses crossings after a merge; suggested a device id per branch | Parents only, by a walk pruned by Lamport timestamp (D3056); a device id per branch rejected, see D3056 |
 | What counts as a crossed removal | `DeleteIds` split; per branch; once crossed, always crossed | As Fable said (D3058) |
@@ -91,7 +91,7 @@ Asked of a second opinion (Fable); the ones that shape the interface are decisio
 - A refused step (D3042) joins a branch but passes on nothing it had seen and is no head of it: a merge refused by
   the rights check brings nothing in, and the next step does not follow it. Whether one step had seen another does
   not walk through a refused step either.
-- Main's id is implicit until the domain brings a step that creates the document (D3055).
+- Main's id was implicit until #1021 brought the creating step, which names it (D3055, `e18-1-creating-step.md`).
 - Holding out takes only a removal's `DeleteIds`; its inserts and sets stay (D3058).
 - A crossing stays listed after the removal is repeated; when it stops being listed comes with the offer (M9).
 - Checking whether one step had seen another walks parents back to the other's Lamport timestamp: it is called only

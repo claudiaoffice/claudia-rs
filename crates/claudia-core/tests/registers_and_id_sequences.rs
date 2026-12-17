@@ -1,6 +1,8 @@
 //! A replica's registers and id sequences, case by case: registers set where made and where received, the losers
 //! of sets made at once, lists, parents, and id lists for rows and columns.
 
+mod document;
+
 use claudia_core::replication::{
     AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PositionKey, Primitive, Primitives, Replica, Rights, Step, Value,
 };
@@ -49,9 +51,9 @@ fn meet(one: &mut Replica, other: &mut Replica) {
 
 #[test]
 fn a_set_register_holds_its_value_where_made_and_where_received() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let step = set(&mut ana, &colour(), Value::Text("red".to_owned()));
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     ben.receive(step, &AllowAll);
     for replica in [&ana, &ben] {
         assert_eq!(
@@ -64,8 +66,8 @@ fn a_set_register_holds_its_value_where_made_and_where_received() {
 /// D3037: the later Lamport timestamp wins on every replica, and the set that lost is known everywhere.
 #[test]
 fn of_two_sets_made_at_once_the_later_wins_and_the_other_is_told() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     set(&mut ben, &Key::of_document("unrelated"), Value::Integer(0));
     let lost = set(&mut ana, &colour(), Value::Text("red".to_owned()));
     let won = set(&mut ben, &colour(), Value::Text("blue".to_owned()));
@@ -82,8 +84,8 @@ fn of_two_sets_made_at_once_the_later_wins_and_the_other_is_told() {
 /// stand and nobody lost.
 #[test]
 fn different_properties_of_one_thing_set_at_once_both_stand() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     let size = Key::of(THING, "size");
     set(&mut ana, &colour(), Value::Text("red".to_owned()));
     set(&mut ben, &size, Value::Integer(12));
@@ -101,8 +103,8 @@ fn different_properties_of_one_thing_set_at_once_both_stand() {
 /// far ahead of Ben's, yet Ben's set, the later by Lamport timestamp, wins on every replica.
 #[test]
 fn the_time_for_people_decides_no_set() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     let earlier = ben
         .content()
         .registers()
@@ -127,8 +129,8 @@ fn the_time_for_people_decides_no_set() {
 
 #[test]
 fn a_set_made_after_seeing_both_leaves_nobody_lost() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     set(&mut ana, &colour(), Value::Integer(1));
     set(&mut ben, &colour(), Value::Integer(2));
     meet(&mut ana, &mut ben);
@@ -154,7 +156,7 @@ impl Rights<Primitives> for RefuseSets {
 
 #[test]
 fn a_refused_set_changes_no_register() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let primitive = ana.content().registers().setting(colour(), Some(Value::Integer(1)));
     ana.make(AUTHOR, 0, Primitives(vec![primitive]), &RefuseSets)
         .expect("nothing holds what it touches");
@@ -163,7 +165,7 @@ fn a_refused_set_changes_no_register() {
 
 #[test]
 fn things_moved_by_one_step_stand_together_in_their_list() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let things: Vec<Dot> = (1..=3).map(|counter| Dot { device: BEN, counter }).collect();
     let keys = PositionKey::between(None, None, ANA, 3);
     let primitives = things
@@ -190,8 +192,8 @@ fn a_loop_of_parents_made_at_once_is_broken_the_same_way_everywhere() {
         device: BEN,
         counter: 9,
     };
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     set(&mut ana, &Key::of(one, "parent"), Value::Id(two));
     set(&mut ben, &Key::of(two, "parent"), Value::Id(one));
     meet(&mut ana, &mut ben);
@@ -204,7 +206,7 @@ fn a_loop_of_parents_made_at_once_is_broken_the_same_way_everywhere() {
 
 #[test]
 fn rows_take_the_steps_dots_and_are_deleted_like_characters() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let step = make(
         &mut ana,
         vec![Primitive::InsertIds {
@@ -250,7 +252,7 @@ fn rows_take_the_steps_dots_and_are_deleted_like_characters() {
 
 #[test]
 fn the_inserts_of_a_step_take_its_dots_across_texts_and_id_lists() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let body = Key::of_document("body");
     let step = make(
         &mut ana,
@@ -288,7 +290,7 @@ fn the_inserts_of_a_step_take_its_dots_across_texts_and_id_lists() {
 /// never names a character or id with a dot used already.
 #[test]
 fn inserts_past_the_last_dot_of_a_step_are_passed_over() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let body = Key::of_document("body");
     make(
         &mut ana,

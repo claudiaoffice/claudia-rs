@@ -45,7 +45,7 @@ fn a_crossing_step_is_pending_on_every_replica_until_the_release() {
         "hello world",
         "hidden on its own author's replica once the claim comes"
     );
-    let mut carl = Replica::new(CARL);
+    let mut carl = crate::document::replica(CARL);
     for step in ana.history().steps().to_vec() {
         receive(&mut carl, &step);
     }
@@ -77,8 +77,8 @@ fn a_crossing_step_is_pending_on_every_replica_until_the_release() {
 #[test]
 fn a_pending_step_waits_also_where_it_arrives_before_the_claim() {
     let (mut ana, ben, hers, his) = crossing();
-    let mut carl = Replica::new(CARL);
-    receive(&mut carl, &ana.history().steps()[0]);
+    let mut carl = crate::document::replica(CARL);
+    receive(&mut carl, &ana.history().steps()[1]);
     receive(&mut carl, &his);
     assert_eq!(text(&carl), "helloX world", "nobody there knows the claim yet");
     receive_lock(&mut carl, &hers);
@@ -137,7 +137,7 @@ fn a_step_made_after_the_release_is_not_pending() {
     // After the "l" she held, which his "X" does not follow.
     let primitives = typing(&ben, Some(3), "Y");
     let later = make(&mut ben, HIM, primitives);
-    receive(&mut ana, &ben.history().steps()[1]);
+    receive(&mut ana, &ben.history().steps()[2]);
     receive(&mut ana, &later);
     assert!(!ana.main().pending().contains_key(&later.id));
     assert_eq!(ana.content(), ben.content());
@@ -196,7 +196,7 @@ fn a_hidden_step_is_no_head_and_what_follows_it_shows_with_it() {
 fn a_newcomer_and_a_replica_opened_again_decide_alike() {
     let (mut ana, _, hers, his) = crossing();
     receive(&mut ana, &his);
-    let mut carl = Replica::new(CARL);
+    let mut carl = crate::document::replica(CARL);
     for entry in ana.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
         receive_lock(&mut carl, &entry);
     }

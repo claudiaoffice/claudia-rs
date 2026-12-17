@@ -2,6 +2,8 @@
 //! and paragraphs as breaks in the text; and D3033's property that words typed at one place at once never
 //! interleave. That replicas end with the same text is the convergence harness's (`tests/convergence`).
 
+mod document;
+
 use claudia_core::replication::{
     AllowAll, AuthorId, DeviceId, Dot, DotRange, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights,
     Sequence, Step,
@@ -54,14 +56,14 @@ fn make(replica: &mut Replica, primitives: Vec<Primitive>) -> Step<Primitives> {
 
 /// A replica on Ana's device with "hello" typed in one step.
 fn hello() -> Replica {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     make(&mut ana, vec![insert(None, "hello")]);
     ana
 }
 
 #[test]
 fn the_inserts_of_a_step_take_its_dots_one_after_the_other() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let step = make(&mut ana, vec![insert(None, "ab"), insert(Some(dot(ANA, 2)), "c")]);
     assert_eq!(step.last(), dot(ANA, 3));
     assert_eq!(body(&ana).text(), "abc");
@@ -89,7 +91,7 @@ fn replacing_a_selection_is_one_step_that_deletes_and_inserts() {
 fn a_received_step_is_applied_and_its_characters_keep_their_dots() {
     let mut ana = hello();
     let typed = make(&mut ana, vec![insert(Some(dot(ANA, 5)), "!")]);
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     assert_eq!(ben.receive(typed, &AllowAll), Ok(Vec::<Dot>::new()));
     for step in ana.history().steps() {
         ben.receive(step.clone(), &AllowAll);
@@ -120,7 +122,7 @@ fn a_refused_step_changes_the_text_nowhere_also_where_it_was_made() {
         .expect("nothing holds what it touches");
     let refused = refused.clone();
     assert_eq!(body(&ana).text(), "hello");
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     for step in ana.history().steps() {
         ben.receive(step.clone(), &RefuseDeletes);
     }
@@ -130,7 +132,7 @@ fn a_refused_step_changes_the_text_nowhere_also_where_it_was_made() {
 
 #[test]
 fn enter_inserts_a_paragraph_break_whose_dot_is_the_new_paragraph() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     make(&mut ana, vec![insert(None, &format!("{PARAGRAPH_BREAK}onetwo"))]);
     let enter = make(&mut ana, vec![insert(Some(dot(ANA, 4)), &PARAGRAPH_BREAK.to_string())]);
     assert_eq!(body(&ana).text(), format!("{PARAGRAPH_BREAK}one{PARAGRAPH_BREAK}two"));
@@ -141,7 +143,7 @@ fn enter_inserts_a_paragraph_break_whose_dot_is_the_new_paragraph() {
 /// paragraph's id is still known and what is keyed to it keeps its place.
 #[test]
 fn joining_paragraphs_deletes_a_break_and_keeps_it_as_a_tombstone() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     make(
         &mut ana,
         vec![insert(None, &format!("{PARAGRAPH_BREAK}one{PARAGRAPH_BREAK}two"))],
@@ -155,10 +157,10 @@ fn joining_paragraphs_deletes_a_break_and_keeps_it_as_a_tombstone() {
 
 #[test]
 fn a_paragraph_split_by_one_device_while_another_types_in_it_keeps_both() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     make(&mut ana, vec![insert(None, &format!("{PARAGRAPH_BREAK}onetwo"))]);
-    let mut ben = Replica::new(BEN);
-    ben.receive(ana.history().steps()[0].clone(), &AllowAll);
+    let mut ben = document::replica(BEN);
+    ben.receive(ana.history().steps()[1].clone(), &AllowAll);
     let enter = make(&mut ana, vec![insert(Some(dot(ANA, 4)), &PARAGRAPH_BREAK.to_string())]);
     let typed = make(&mut ben, vec![insert(Some(dot(ANA, 7)), "!")]);
     ana.receive(typed, &AllowAll);
@@ -177,9 +179,9 @@ fn two_people_typing_in_one_box_at_once_keep_both_words() {
         after,
         text: text.to_owned(),
     };
-    let mut ana = Replica::new(ANA);
+    let mut ana = document::replica(ANA);
     let box_text = make(&mut ana, vec![typing(None, "[]")]);
-    let mut ben = Replica::new(BEN);
+    let mut ben = document::replica(BEN);
     let Ok(_) = ben.receive(box_text, &AllowAll);
     let from_ana = make(&mut ana, vec![typing(Some(dot(ANA, 1)), "ana")]);
     let from_ben = make(&mut ben, vec![typing(Some(dot(ANA, 1)), "ben")]);
@@ -223,8 +225,8 @@ proptest! {
         ben_before in 0..3_usize,
         order in proptest::collection::vec(any::<usize>(), 64),
     ) {
-        let mut ana = Replica::new(ANA);
-        let mut ben = Replica::new(BEN);
+        let mut ana = document::replica(ANA);
+        let mut ben = document::replica(BEN);
         let xy = make(&mut ana, vec![insert(None, "xy")]);
         let Ok(_) = ben.receive(xy, &AllowAll);
         for _ in 0..ben_before {

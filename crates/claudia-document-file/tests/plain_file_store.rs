@@ -68,7 +68,7 @@ where
         appended.to_vec()
     );
     let mut ana = Replica::new(ANA);
-    ana.make(AUTHOR, 0, Primitives::default(), &AllowAll).unwrap();
+    ana.create(AUTHOR, 0, Primitives::default(), &AllowAll).unwrap();
     assert_eq!(
         store.missing_from(ana.history().version_vector()).unwrap(),
         vec![sealed(BEN, 1), sealed(ANA, 2), sealed(BEN, 2)]
@@ -166,10 +166,12 @@ fn words(replica: &Replica<PlainFileStore>) -> String {
 fn a_replica_opened_from_its_folder_is_the_one_that_was_stored() {
     let folder = Folder::new("replica");
     let mut ana = Replica::new(ANA);
+    let creating = ana.create(AUTHOR, 0, Primitives::default(), &AllowAll).unwrap().clone();
     let hello = ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap().clone();
     let mut ben = Replica::open(BEN, PlainFileStore::open(&folder.0).unwrap(), &AllowAll).unwrap();
+    ben.receive(creating, &AllowAll).unwrap();
     ben.receive(hello, &AllowAll).unwrap();
-    ben.make(AUTHOR, 0, typing(Some(dot(ANA, 5)), "!"), &AllowAll).unwrap();
+    ben.make(AUTHOR, 0, typing(Some(dot(ANA, 6)), "!"), &AllowAll).unwrap();
     let content = ben.content().clone();
     drop(ben);
     let mut ben = Replica::open(BEN, PlainFileStore::open(&folder.0).unwrap(), &AllowAll).unwrap();
@@ -185,19 +187,20 @@ fn a_replica_opened_from_its_folder_is_the_one_that_was_stored() {
 fn a_step_whose_file_could_not_be_written_did_not_happen() {
     let folder = Folder::new("failed");
     let mut ana = Replica::open(ANA, PlainFileStore::open(&folder.0).unwrap(), &AllowAll).unwrap();
+    ana.create(AUTHOR, 0, Primitives::default(), &AllowAll).unwrap();
     ana.make(AUTHOR, 0, typing(None, "a"), &AllowAll).unwrap();
     // A folder where the next step's file goes makes renaming into place fail.
-    std::fs::create_dir(folder.step_file(2)).unwrap();
+    std::fs::create_dir(folder.step_file(3)).unwrap();
     let MakeError::Store(error) = ana.make(AUTHOR, 0, typing(None, "b"), &AllowAll).unwrap_err() else {
         panic!("nothing holds what it touches");
     };
-    assert!(matches!(&error, Error::Io { path, .. } if *path == folder.step_file(2)));
+    assert!(matches!(&error, Error::Io { path, .. } if *path == folder.step_file(3)));
     assert!(std::error::Error::source(&error).is_some());
     assert_eq!(words(&ana), "a");
-    std::fs::remove_dir(folder.step_file(2)).unwrap();
+    std::fs::remove_dir(folder.step_file(3)).unwrap();
     assert_eq!(
         ana.make(AUTHOR, 0, typing(None, "c"), &AllowAll).unwrap().id,
-        dot(ANA, 2)
+        dot(ANA, 3)
     );
     let opened = Replica::open(ANA, PlainFileStore::open(&folder.0).unwrap(), &AllowAll).unwrap();
     assert_eq!(words(&opened), "ca");

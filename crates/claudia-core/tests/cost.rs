@@ -135,7 +135,8 @@ fn edit(replica: &Replica<Counting>) -> Primitives {
     Primitives(vec![insert, set])
 }
 
-/// A replica on Ana's device with `steps` steps of her own, its work counted from zero.
+/// A replica on Ana's device that created the document and made `steps` steps of her own after the creating step, its
+/// work counted from zero.
 #[expect(
     clippy::unwrap_used,
     reason = "a helper of the tests: an empty store that does not open is the failure wanted"
@@ -146,6 +147,8 @@ fn edit(replica: &Replica<Counting>) -> Primitives {
 )]
 fn ana_with(steps: usize, rights: &CountingRights) -> Replica<Counting> {
     let mut ana = Replica::open(ANA, Counting::default(), rights).unwrap();
+    ana.create(AUTHOR, 0, Primitives::default(), rights)
+        .expect("an empty replica creates a document");
     for _ in 0..steps {
         let primitives = edit(&ana);
         ana.make(AUTHOR, 0, primitives, rights)
@@ -220,10 +223,10 @@ fn opening_reads_the_store_once_and_checks_each_step_once() {
         assert_eq!(
             work(&opened, &rights),
             Work {
-                // The steps, the floor of the lock stream and its entries: each read once.
+                // The steps, the floor of the lock stream and its entries: each read once; the creating step too.
                 reads: 3,
-                steps_read: steps,
-                checks: steps,
+                steps_read: steps + 1,
+                checks: steps + 1,
                 ..Work::default()
             }
         );

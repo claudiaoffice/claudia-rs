@@ -32,9 +32,10 @@ pub struct Step<P> {
     /// The heads its author had seen when making it: the last dot of each step no other step it had seen follows
     /// (D3029). Its causal past.
     pub parents: Vec<Dot>,
-    /// The branch it was made on (D3036): `None` for main; the id of the branch's first step otherwise, which is the
-    /// step's own id when it starts a branch, its parents then being where the branch starts.
-    pub branch: Option<Dot>,
+    /// The branch it was made on (D3036, D3055): the id of the branch's first step, which is the step's own id when it
+    /// starts a branch, its parents then being where the branch starts. Main's first step is the creating step, which
+    /// has no parents.
+    pub branch: Dot,
     /// The step it reverses, if it is an undo (D3031): `None` for a step done. A redo is an undo of an undo. It is the
     /// author's claim; the undo stacks pass over one that names no step on them.
     pub undoes: Option<Dot>,
@@ -58,6 +59,12 @@ impl<P: Payload> Step<P> {
 }
 
 impl<P> Step<P> {
+    /// Whether it is a creating step (D3055): the first step of a document, after nothing, starting main.
+    #[must_use]
+    pub fn is_creating(&self) -> bool {
+        self.parents.is_empty() && self.branch == self.id
+    }
+
     /// Where the step stands in the order every replica agrees on: by Lamport timestamp, then by device (D3033,
     /// D3037). A step always stands after its parents.
     #[must_use]

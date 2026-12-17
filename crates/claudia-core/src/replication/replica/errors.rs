@@ -13,8 +13,15 @@ pub enum MakeError<E> {
         /// The claim that holds it.
         claim: Dot,
     },
-    /// A claim on a branch not started yet: nobody else can be on it until its first step is made, so a lock session
-    /// there needs no claim, and its result starts the branch.
+    /// The replica has no document yet: its creating step is not here (D3055). The host waits until it arrives, or
+    /// creates the document with [`Replica::create`](super::Replica::create).
+    NoDocument,
+    /// [`Replica::create`](super::Replica::create) on a replica that has a document already, or is receiving one: a
+    /// step of it is here, delivered or waiting.
+    HasDocument,
+    /// The branch has not started here. A claim on a branch not started yet: nobody else can be on it until its first
+    /// step is made, so a lock session there needs no claim, and its result starts the branch. A step on a branch
+    /// that has no heads here, such as one named by an id none of whose steps is here: it would come after nothing.
     Unstarted,
     /// A release of a claim that is not here, or released already.
     NotHeld,
@@ -26,7 +33,9 @@ impl<E: std::fmt::Display> std::fmt::Display for MakeError<E> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Held { claim } => write!(formatter, "the part is held by the claim {claim:?}"),
-            Self::Unstarted => write!(formatter, "a branch not started yet takes no claim"),
+            Self::NoDocument => write!(formatter, "the document's creating step is not here yet"),
+            Self::HasDocument => write!(formatter, "the replica has a document already"),
+            Self::Unstarted => write!(formatter, "the branch has not started here"),
             Self::NotHeld => write!(formatter, "the claim is not held"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }

@@ -1,6 +1,9 @@
 //! Locks (P2P design, decisions 22–25; D3032), case by case: the lock stream and which claim wins here, core.md's
 //! behaviours of locks where a step is made in `refusal.rs`, pending steps on every replica in `pending.rs`.
 
+#[path = "../document/mod.rs"]
+mod document;
+
 mod pending;
 mod pruning;
 mod refusal;
@@ -102,8 +105,8 @@ fn receive_lock(replica: &mut Replica, entry: &LockEntry) -> Vec<Dot> {
 
 /// Ana's and Ben's replicas, both with Ana's "hello world".
 fn hello_world() -> (Replica, Replica, Step<Primitives>) {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = document::replica(ANA);
+    let mut ben = document::replica(BEN);
     let primitives = typing(&ana, None, "hello world");
     let typed = make(&mut ana, HER, primitives);
     receive(&mut ben, &typed);
@@ -141,7 +144,11 @@ fn a_claim_is_an_entry_of_the_lock_stream_after_the_branchs_heads_and_takes_no_s
         next.lamport > claimed.lamport,
         "steps are stamped after the claims seen"
     );
-    assert_eq!(ana.history().steps().len(), 2, "a claim is no step");
+    assert_eq!(
+        ana.history().steps().len(),
+        3,
+        "the creating step and her typing: a claim is no step"
+    );
 }
 
 #[test]
@@ -181,7 +188,7 @@ fn an_entry_waits_for_the_steps_it_follows_and_a_release_for_its_claim() {
     let primitives = typing(&ana, Some(4), ",");
     let result = make(&mut ana, HER, primitives);
     let released = release(&mut ana, HER, claimed.id);
-    let mut carl = Replica::new(CARL);
+    let mut carl = document::replica(CARL);
     assert_eq!(receive_lock(&mut carl, &released), Vec::<Dot>::new());
     assert_eq!(
         receive_lock(&mut carl, &claimed),
@@ -189,7 +196,7 @@ fn an_entry_waits_for_the_steps_it_follows_and_a_release_for_its_claim() {
         "the claim waits for the text it holds"
     );
     assert_eq!(carl.locks_buffered(), 2);
-    receive(&mut carl, &ana.history().steps()[0]);
+    receive(&mut carl, &ana.history().steps()[1]);
     assert_eq!(carl.locks_buffered(), 1, "the claim came with the step it follows");
     receive(&mut carl, &result);
     assert_eq!(carl.locks_buffered(), 0);
@@ -283,7 +290,7 @@ fn a_claim_on_a_branch_not_started_yet_is_not_made() {
     assert_eq!(ana.lock_entries().len(), 0);
     assert_eq!(
         claudia_core::replication::MakeError::<std::convert::Infallible>::Unstarted.to_string(),
-        "a branch not started yet takes no claim"
+        "the branch has not started here"
     );
 }
 
@@ -319,7 +326,7 @@ struct RefuseBranches;
 
 impl claudia_core::replication::Rights<Primitives> for RefuseBranches {
     fn allows(&self, step: &Step<Primitives>) -> bool {
-        step.branch.is_none()
+        step.branch == document::creating_step().id
     }
 }
 

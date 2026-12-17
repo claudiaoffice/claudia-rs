@@ -14,9 +14,10 @@ impl<S: Store> Replica<S> {
     ///
     /// # Errors
     ///
-    /// When someone else holds one of the ids already (the author's program refuses a held part); when the branch is
-    /// not started yet, or none of its own steps is applied ([`MakeError::Unstarted`]): a claim covers the branch of
-    /// its parents, which would be another; when the store fails. Then no claim is made.
+    /// When someone else holds one of the ids already (the author's program refuses a held part); before the creating
+    /// step is here ([`MakeError::NoDocument`]); when the branch is not started yet, or none of its own steps is
+    /// applied ([`MakeError::Unstarted`]): a claim covers the branch of its parents, which would be another; when the
+    /// store fails. Then no claim is made.
     pub fn claim(
         &mut self,
         author: AuthorId,
@@ -24,6 +25,9 @@ impl<S: Store> Replica<S> {
         branch: &Branch,
         holds: Vec<DotRange>,
     ) -> Result<&LockEntry, MakeError<S::Error>> {
+        if self.replicated.history().creating_step().is_none() {
+            return Err(MakeError::NoDocument);
+        }
         if !self.replicated.is_started(branch) {
             return Err(MakeError::Unstarted);
         }
@@ -81,7 +85,8 @@ impl<S: Store> Replica<S> {
     /// The claims that hold on `branch` now: not released and not lost (P2P design, decision 24), each with what it
     /// holds; what the host shows as others' locks, and what refuses their steps.
     pub fn claims(&self, branch: &Branch) -> Vec<&LockEntry> {
-        self.replicated.locks().claims(branch).collect()
+        let branch = self.replicated.resolve(branch);
+        self.replicated.locks().claims(&branch).collect()
     }
 
     /// The claims and releases this replica has and has not pruned, by id: what a peer that lacks them is sent.

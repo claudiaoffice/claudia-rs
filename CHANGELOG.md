@@ -8,10 +8,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 ### Steps and the document file
 
 - Step format 1 (D3052): a sealed step is one byte naming its format, then the step encoded with `postcard`. Until
-  M9 sealing is the identity (D3025). A newer format is refused. A step names the branch it was made on (D3055), and
-  deleting ids from an id list is a primitive of its own, apart from deleting characters (D3058). Reviving the
-  characters or ids of a delete, which an undo does, are primitives of their own, and a step names the step it undoes
-  (D3031, D3059).
+  M9 sealing is the identity (D3025). A newer format is refused. A step names the branch it was made on by a dot, main
+  included: a document's first step, its creating step, comes after nothing and names main by its own id (D3055,
+  #1021; amended a second time, `branch` was an optional dot with none for main), and deleting ids from an id list is
+  a primitive of its own, apart from deleting characters (D3058). Reviving the characters or ids of a delete, which an
+  undo does, are primitives of their own, and a step names the step it undoes (D3031, D3059).
 - Lock claims and releases (P2P design, decisions 22–25; #1014): a stream of `LockEntry`s beside the steps, sealed in
   step format 1 and passed between peers; a document's store keeps them, the floor of the entries pruned, and the
   draft of a lock session. In the plain-file store: `locks/`, `lock-floor` and `draft`, framed as every file is. Steps

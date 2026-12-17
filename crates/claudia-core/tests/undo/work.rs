@@ -44,7 +44,7 @@ fn value<'a>(replica: &'a Replica, key: &Key) -> Option<&'a Value> {
 
 #[test]
 fn undoing_a_set_sets_back_the_value_seen_before() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = crate::document::replica(ANA);
     for number in [1, 2] {
         let set = setting(&ana, name(), number);
         make(&mut ana, HER, vec![set]);
@@ -59,8 +59,8 @@ fn undoing_a_set_sets_back_the_value_seen_before() {
 
 #[test]
 fn an_undo_that_would_overwrite_a_colleagues_set_is_refused_and_consumes_nothing() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
     let set = setting(&ana, name(), 1);
     let mine = make(&mut ana, HER, vec![set]);
     pass_on(&ana, &mut ben);
@@ -78,8 +78,8 @@ fn an_undo_that_would_overwrite_a_colleagues_set_is_refused_and_consumes_nothing
 
 #[test]
 fn an_undo_meets_a_set_made_at_once_that_lost() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
     let set = setting(&ben, name(), 2);
     let his = make(&mut ben, HIM, vec![set]);
     // Ana's set comes later by timestamp and wins; Ben's stands as the loser.
@@ -93,8 +93,8 @@ fn an_undo_meets_a_set_made_at_once_that_lost() {
 
 #[test]
 fn another_property_of_the_same_thing_does_not_meet() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
     let set = setting(&ana, name(), 1);
     make(&mut ana, HER, vec![set]);
     pass_on(&ana, &mut ben);
@@ -116,8 +116,8 @@ fn insert_rows(replica: &mut Replica, author: claudia_core::replication::AuthorI
 
 #[test]
 fn undoing_rows_a_colleague_wrote_in_is_refused_and_another_row_is_not() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
     insert_rows(&mut ana, HER, 2);
     insert_rows(&mut ana, HER, 1);
     pass_on(&ana, &mut ben);
@@ -133,7 +133,7 @@ fn undoing_rows_a_colleague_wrote_in_is_refused_and_another_row_is_not() {
 
 #[test]
 fn undoing_a_row_removal_brings_the_rows_back_with_their_ids() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = crate::document::replica(ANA);
     insert_rows(&mut ana, HER, 3);
     let ids: Vec<_> = (0..3).filter_map(|row| rows(&ana)?.id_at(row)).collect();
     let remove = Primitive::DeleteIds {
@@ -155,8 +155,8 @@ fn undoing_a_row_removal_brings_the_rows_back_with_their_ids() {
 
 #[test]
 fn an_undo_that_names_a_row_a_colleague_removed_is_refused() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
     insert_rows(&mut ana, HER, 1);
     let set = setting(&ana, cell(&ana, 0), 1);
     make(&mut ana, HER, vec![set]);
@@ -177,7 +177,7 @@ fn an_undo_that_names_a_row_a_colleague_removed_is_refused() {
 
 #[test]
 fn stacks_follow_the_branch() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = crate::document::replica(ANA);
     type_at_end(&mut ana, HER, "ab");
     let checkpoint = Branch::From(ana.main().heads().clone());
     type_at_end(&mut ana, HER, "cd");
@@ -204,7 +204,7 @@ fn stacks_follow_the_branch() {
 
 #[test]
 fn my_own_step_made_at_once_on_another_branch_counts_as_someone_elses() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = crate::document::replica(ANA);
     let checkpoint = Branch::From(ana.main().heads().clone());
     let set = setting(&ana, name(), 1);
     let started = ana
@@ -232,8 +232,8 @@ fn my_own_step_made_at_once_on_another_branch_counts_as_someone_elses() {
 
 #[test]
 fn a_device_undoes_what_it_did_not_what_its_author_did_elsewhere() {
-    let mut laptop = Replica::new(ANA);
-    let mut phone = Replica::new(DeviceId::from_random(0xf0e));
+    let mut laptop = crate::document::replica(ANA);
+    let mut phone = crate::document::replica(DeviceId::from_random(0xf0e));
     type_at_end(&mut laptop, HER, "ab");
     pass_on(&laptop, &mut phone);
     assert_eq!(undo(&mut phone, HER), Err(UndoError::Nothing));
@@ -244,8 +244,8 @@ fn a_device_undoes_what_it_did_not_what_its_author_did_elsewhere() {
 
 #[test]
 fn work_on_another_branch_does_not_refuse_an_undo() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
     let set = setting(&ana, name(), 1);
     make(&mut ana, HER, vec![set]);
     pass_on(&ana, &mut ben);
@@ -260,8 +260,8 @@ fn work_on_another_branch_does_not_refuse_an_undo() {
 
 #[test]
 fn a_removal_held_out_of_the_branch_does_not_refuse_an_undo() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
     insert_rows(&mut ana, HER, 1);
     pass_on(&ana, &mut ben);
     let set = setting(&ana, cell(&ana, 0), 1);
@@ -287,7 +287,7 @@ fn a_removal_held_out_of_the_branch_does_not_refuse_an_undo() {
 
 #[test]
 fn another_authors_later_set_on_my_device_refuses_my_undo() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = crate::document::replica(ANA);
     let set = setting(&ana, name(), 1);
     make(&mut ana, HER, vec![set]);
     let set = setting(&ana, name(), 2);
@@ -297,7 +297,7 @@ fn another_authors_later_set_on_my_device_refuses_my_undo() {
 
 #[test]
 fn a_set_is_set_back_to_the_value_of_its_own_register_when_the_step_before_set_several() {
-    let mut ana = Replica::new(ANA);
+    let mut ana = crate::document::replica(ANA);
     let colour = Key::of_document("colour");
     let both = vec![setting(&ana, name(), 1), setting(&ana, colour.clone(), 5)];
     make(&mut ana, HER, both);
@@ -310,8 +310,8 @@ fn a_set_is_set_back_to_the_value_of_its_own_register_when_the_step_before_set_s
 
 #[test]
 fn redoing_a_removal_held_out_of_the_branch_does_not_remove_what_it_crossed() {
-    let mut ana = Replica::new(ANA);
-    let mut ben = Replica::new(BEN);
+    let mut ana = crate::document::replica(ANA);
+    let mut ben = crate::document::replica(BEN);
     insert_rows(&mut ana, HER, 1);
     pass_on(&ana, &mut ben);
     let set = setting(&ana, cell(&ana, 0), 1);
