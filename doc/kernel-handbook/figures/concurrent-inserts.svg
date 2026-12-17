@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 330" width="680" height="330" role="img" aria-labelledby="title">
+  <title id="title">Ana's X and Ben's Y and Z, inserted after "a" at once, end as "aYZXb" on both laptops</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; fill: #1f2937; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 16px; }
+    .small { font-size: 12px; fill: #4b5563; }
+    .head { font-weight: 600; }
+    .ana { fill: #b45309; }
+    .ben { fill: #1d4ed8; }
+  </style>
+  <rect x="0.5" y="0.5" width="679" height="329" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+
+  <text x="30" y="34" class="head">Ana's laptop</text>
+  <text x="30" y="64" class="small">start</text>
+  <text x="200" y="64" class="mono">ab</text>
+  <text x="30" y="94" class="small">her X after a</text>
+  <text x="200" y="94" class="mono">a<tspan class="ana">X</tspan>b</text>
+  <text x="30" y="124" class="small">Ben's Y after a</text>
+  <text x="200" y="124" class="mono">a<tspan class="ben">Y</tspan><tspan class="ana">X</tspan>b</text>
+  <text x="30" y="154" class="small">Ben's Z after Y</text>
+  <text x="200" y="154" class="mono">a<tspan class="ben">YZ</tspan><tspan class="ana">X</tspan>b</text>
+
+  <text x="360" y="34" class="head">Ben's laptop</text>
+  <text x="360" y="64" class="small">start</text>
+  <text x="530" y="64" class="mono">ab</text>
+  <text x="360" y="94" class="small">his Y after a</text>
+  <text x="530" y="94" class="mono">a<tspan class="ben">Y</tspan>b</text>
+  <text x="360" y="124" class="small">his Z after Y</text>
+  <text x="530" y="124" class="mono">a<tspan class="ben">YZ</tspan>b</text>
+  <text x="360" y="154" class="small">Ana's X after a</text>
+  <text x="530" y="154" class="mono">a<tspan class="ben">YZ</tspan><tspan class="ana">X</tspan>b</text>
+  <text x="360" y="174" class="small">X skips Y and Z: their stamps are greater</text>
+
+  <line x1="30" y1="192" x2="650" y2="192" stroke="#e5e7eb"/>
+  <text x="30" y="216" class="head">Both end with one sequence</text>
+
+  <g class="mono">
+    <rect x="30" y="228" width="56" height="36" rx="5" fill="#f3f4f6" stroke="#9ca3af"/>
+    <text x="52" y="252">a</text>
+    <rect x="98" y="228" width="56" height="36" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+    <text x="120" y="252" class="ben">Y</text>
+    <rect x="166" y="228" width="56" height="36" rx="5" fill="#dbeafe" stroke="#1d4ed8"/>
+    <text x="188" y="252" class="ben">Z</text>
+    <rect x="234" y="228" width="56" height="36" rx="5" fill="#fef3c7" stroke="#b45309"/>
+    <text x="256" y="252" class="ana">X</text>
+    <rect x="302" y="228" width="56" height="36" rx="5" fill="#f3f4f6" stroke="#9ca3af"/>
+    <text x="324" y="252">b</text>
+  </g>
+  <text x="44" y="284" class="small">A1</text>
+  <text x="112" y="284" class="small">B1</text>
+  <text x="180" y="284" class="small">B2</text>
+  <text x="248" y="284" class="small">A3</text>
+  <text x="316" y="284" class="small">A2</text>
+  <text x="34" y="302" class="small">(2, Ana)</text>
+  <text x="102" y="302" class="small">(3, Ben)</text>
+  <text x="170" y="302" class="small">(4, Ben)</text>
+  <text x="238" y="302" class="small">(3, Ana)</text>
+  <text x="306" y="302" class="small">(2, Ana)</text>
+
+  <text x="390" y="240">An insert goes right after its anchor,</text>
+  <text x="390" y="260">past every chunk there whose stamp</text>
+  <text x="390" y="280">(Lamport timestamp, device) is greater,</text>
+  <text x="390" y="300">and past what was inserted after those.</text>
+</svg>
