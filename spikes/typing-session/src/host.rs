@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Sequence,
-    Session,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+    Sequence, Session,
 };
 use serde_json::{Value, json};
 
@@ -81,6 +81,14 @@ impl Live {
             return Some(0);
         }
         self.visible_index(after?).map(|index| index + 1)
+    }
+
+    /// The character the cursor is after: the visible one before it, or the character before the stretch.
+    fn before_cursor(&self) -> Option<Char> {
+        match self.session.cursor().checked_sub(1) {
+            None => self.left.map(Char::Real),
+            Some(before) => self.slots.iter().filter(|slot| slot.is_visible()).nth(before).map(|&slot| self.char_of(slot)),
+        }
     }
 
     /// The index of the visible slot number `visible`, or the end: as `Session::slot_index`.
@@ -170,8 +178,21 @@ impl Host {
         if !live.session.is_over(now, self.idle, self.longest) {
             return Vec::new();
         }
-        let why = if live.session.is_over(now, self.idle, u64::MAX) { "idle" } else { "the longest time" };
-        self.end(now, why)
+        if live.session.is_over(now, self.idle, u64::MAX) {
+            return self.end(now, "idle");
+        }
+        // The longest time: the session is handed straight over to a new one at the caret (D3028), while the person
+        // types on. The kernel's `end_session` releases before the new claim; on one device nothing can come between,
+        // but between devices the hand-over must claim again before it releases (D3120, Q6).
+        let caret = live.before_cursor();
+        let mut out = self.end(now, "the longest time");
+        if let Ok(after) = caret.map(|c| self.resolve(c)).transpose()
+            && let Ok(begun) = self.begin(now, &Edit { after, remove: None, text: String::new() })
+        {
+            out.extend(begun);
+            out.push(self.others());
+        }
+        out
     }
 
     /// One request of the window: its events, then its answer, in the order they go out.
@@ -209,20 +230,21 @@ impl Host {
     fn replace_text(&mut self, now: u64, params: &Value) -> Result<(Vec<Value>, Value), (Vec<Value>, String)> {
         let mut out = Vec::new();
         let edit = self.edit(params).map_err(|e| (Vec::new(), e))?;
+        // Provisional ids of a session that ended (a release, a hand-over) are real ones by now.
+        let edit = self.resolved(edit).map_err(|e| (Vec::new(), e))?;
+        // A paragraph break is never typed into a session (D3121): Enter is a step of its own.
+        let enter = edit.text.contains(PARAGRAPH_BREAK);
         if let Some(live) = &self.live
-            && !covers(live, &edit)
+            && (enter || !covers(live, &edit))
         {
-            out.extend(self.end(now, "the edit reaches outside the locked text"));
+            let why = if enter { "a paragraph break" } else { "the edit reaches outside the locked text" };
+            out.extend(self.end(now, why));
         }
         // After an ending, provisional ids of that session are real ones now.
-        let edit = Edit {
-            after: edit.after.map(|c| self.resolve(c)).transpose().map_err(|e| (out.clone(), e))?,
-            remove: match edit.remove {
-                Some((from, to)) => Some((self.resolve(from).map_err(|e| (out.clone(), e))?, self.resolve(to).map_err(|e| (out.clone(), e))?)),
-                None => None,
-            },
-            text: edit.text,
-        };
+        let edit = self.resolved(edit).map_err(|e| (out.clone(), e))?;
+        if self.live.is_none() && (enter || self.removes_a_break(&edit)) {
+            return self.own_step(now, &edit, out);
+        }
         if self.live.is_none() {
             out.extend(self.begin(now, &edit).map_err(|e| (out.clone(), e))?);
         }
@@ -264,15 +286,73 @@ impl Host {
             debug_assert_eq!(live.session.cursor(), at + edit.text.chars().count());
         }
         debug_assert_eq!(live.session.preview().chars().count(), live.visible());
+        // Saved before it is answered: a letter the window has an answer for survives a kill (D3120, Q19).
         let _ = self.replica.save_session(&self.live.as_ref().expect("live").session);
-        // Enter ends the session (D3120): the new paragraph's id is real at once, and a preview never holds a new break.
-        if edit.text.contains(PARAGRAPH_BREAK) {
-            let typed = cursor;
-            out.extend(self.end(now, "Enter"));
-            cursor = typed.map(|c| self.resolve(c).expect("just named"));
-        } else {
-            out.push(self.others());
+        out.push(self.others());
+        Ok((out, json!({ "version": self.replica.history().steps().len().to_string(), "waiting": false, "cursor": cursor.map(wire) })))
+    }
+
+    /// Whether the span `edit` removes holds a paragraph break; its ends are real ids by now.
+    fn removes_a_break(&self, edit: &Edit) -> bool {
+        let Some((Char::Real(from), Char::Real(to))) = edit.remove else { return false };
+        let sequence = self.sequence();
+        let (Some(first), Some(last)) = (sequence.position_of(from), sequence.position_of(to)) else { return false };
+        sequence.text().chars().skip(first).take(last + 1 - first).any(|c| c == PARAGRAPH_BREAK)
+    }
+
+    /// An edit that adds or removes a paragraph break, made as one step of its own once no session is live (D3121):
+    /// Enter anywhere, Backspace at a paragraph's start, Delete at its end, a selection across a break. In the kernel
+    /// it is checked for held parts where it is made (D3065); here nothing else holds anything.
+    fn own_step(&mut self, now: u64, edit: &Edit, mut out: Vec<Value>) -> Result<(Vec<Value>, Value), (Vec<Value>, String)> {
+        let real = |c: Char| match c {
+            Char::Real(dot) => Ok(dot),
+            Char::New { .. } => Err(format!("{} has no id yet", show(c))),
+        };
+        let after = match edit.after {
+            None => None,
+            Some(c) => Some(real(c).map_err(|e| (out.clone(), e))?),
+        };
+        let mut primitives = Vec::new();
+        if let Some((from, to)) = edit.remove {
+            let sequence = self.sequence();
+            let (from, to) = (real(from).map_err(|e| (out.clone(), e))?, real(to).map_err(|e| (out.clone(), e))?);
+            let (Some(first), Some(last)) = (sequence.position_of(from), sequence.position_of(to)) else {
+                return Err((out, "no such characters".to_owned()));
+            };
+            let mut ranges: Vec<DotRange> = Vec::new();
+            for dot in (first..=last).filter_map(|position| sequence.id_at(position)) {
+                match ranges.last_mut() {
+                    Some(range) if range.opening == dot.opening && range.last + 1 == dot.counter => range.last = dot.counter,
+                    _ => ranges.push(DotRange::of(dot)),
+                }
+            }
+            primitives.push(Primitive::Delete { sequence: self.key.clone(), ranges });
+            out.push(json!({ "event": "text", "data": { "op": "delete", "spans": [{ "from": wire(Char::Real(from)), "to": wire(Char::Real(to)) }] } }));
         }
+        if !edit.text.is_empty() {
+            primitives.push(Primitive::Insert { sequence: self.key.clone(), after, text: edit.text.clone() });
+        }
+        let step = self
+            .replica
+            .make(self.author, now, Primitives(primitives), &AllowAll)
+            .map_err(|error| (out.clone(), format!("refused: {error:?}")))?
+            .clone();
+        let mut cursor = after.map(Char::Real);
+        if !edit.text.is_empty() {
+            // The insert takes the step's id and the dots after it (`Primitive::Insert`).
+            let (opening, start) = (step.id.opening, step.id.counter);
+            out.push(json!({ "event": "text", "data": { "op": "insert", "after": cursor.map(wire),
+                "run": { "run": opening_hex(opening), "start": start, "text": edit.text } } }));
+            let last = start + edit.text.chars().count() as u64 - 1;
+            cursor = Some(Char::Real(Dot { opening, counter: last }));
+        }
+        let what = match (edit.remove.is_some(), edit.text.is_empty()) {
+            (true, true) => "a removal across a paragraph break".to_owned(),
+            (true, false) => format!("a removal across a paragraph break, and {:?} put in", edit.text.replace(PARAGRAPH_BREAK, "¶")),
+            (false, _) => format!("{:?} put in", edit.text.replace(PARAGRAPH_BREAK, "¶")),
+        };
+        out.push(json!({ "event": "log", "data": format!("a step of its own, no session: {what}") }));
+        out.push(self.others());
         Ok((out, json!({ "version": self.replica.history().steps().len().to_string(), "waiting": false, "cursor": cursor.map(wire) })))
     }
 
@@ -288,6 +368,18 @@ impl Host {
 
     fn anchor(&self, value: &Value) -> Result<Option<Char>, String> {
         if value.is_null() { Ok(None) } else { parse(value).map(Some) }
+    }
+
+    /// `edit` with every provisional id of an ended session turned into the real id it became.
+    fn resolved(&self, edit: Edit) -> Result<Edit, String> {
+        Ok(Edit {
+            after: edit.after.map(|c| self.resolve(c)).transpose()?,
+            remove: match edit.remove {
+                Some((from, to)) => Some((self.resolve(from)?, self.resolve(to)?)),
+                None => None,
+            },
+            text: edit.text,
+        })
     }
 
     /// A provisional id of an ended session becomes the real id it got at the release; others stay as they are.
@@ -497,7 +589,8 @@ fn is_gap(c: char) -> bool {
     c.is_whitespace() || c == PARAGRAPH_BREAK
 }
 
-/// The position `words` words before `position`, but not before the paragraph's break, which stays in the stretch.
+/// The position `words` words before `position`, but not before the paragraph's text: the paragraph's break is then
+/// the character before the stretch, which a session holds (D3068), and nothing of the paragraph above is (D3121).
 fn words_before(text: &[char], mut position: usize, words: usize) -> usize {
     for _ in 0..words {
         while position > 0 && is_gap(text[position - 1]) && text[position - 1] != PARAGRAPH_BREAK {
@@ -507,19 +600,11 @@ fn words_before(text: &[char], mut position: usize, words: usize) -> usize {
             position -= 1;
         }
     }
-    // The paragraph's break is held too, so that Backspace at the paragraph's start and Enter before it stay inside.
-    if position > 0 && text[position - 1] == PARAGRAPH_BREAK {
-        position -= 1;
-    }
     position
 }
 
-/// The position `words` words after `position`, but not past the paragraph's end. A break right at `position` is the
-/// paragraph's own (Enter at its start goes before it): it is taken in, and the words after it.
+/// The position `words` words after `position`, but not past the paragraph's end: the next break is not held.
 fn words_after(text: &[char], mut position: usize, words: usize) -> usize {
-    if text.get(position) == Some(&PARAGRAPH_BREAK) {
-        position += 1;
-    }
     for _ in 0..words {
         while position < text.len() && is_gap(text[position]) && text[position] != PARAGRAPH_BREAK {
             position += 1;

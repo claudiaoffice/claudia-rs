@@ -308,6 +308,9 @@ function deleteForward() {
   })
 }
 
+// The first place a caret may be: after the first paragraph's break, never before it (the head is no place to type).
+const first = () => (chars.length && chars[0][1] === BREAK ? 0 : -1)
+
 let lookTimer = null
 function moved() {
   clearTimeout(lookTimer)
@@ -321,7 +324,7 @@ function arrow(step, shift) {
     if (!shift && sel) { caret = step < 0 ? (sel[0] > 0 ? chars[sel[0] - 1][0] : null) : chars[sel[1] - 1][0]; anchor = undefined }
     else {
       const i = idx(caret) + step
-      if (i >= -1 && i < chars.length) caret = i >= 0 ? chars[i][0] : null
+      if (i >= first() && i < chars.length) caret = i >= 0 ? chars[i][0] : null
       if (!shift) anchor = undefined
     }
     moved()
@@ -351,7 +354,7 @@ editor.addEventListener('mousedown', (e) => {
   } else i = null
   act(async () => {
     const { out } = display()
-    const at = i === null ? chars.length : Math.min(i, out.length)
+    const at = Math.max(first() + 1, i === null ? chars.length : Math.min(i, out.length))
     // `display()` and `chars` agree once nothing is on its way, which `act` waits for.
     if (shift) { if (anchor === undefined) anchor = caret } else anchor = undefined
     caret = at > 0 ? chars[at - 1][0] : null
