@@ -27,10 +27,12 @@ buffer, retried by the next `receive`; the steps delivered before it stay delive
 them (`ReceiveError`). A failed `append` leaves nothing a later read sees; the next append takes its place.
 Opening fails with `OpenError`, naming the step that cannot be unsealed or replayed (core.md, "Log and replay").
 
-**Notes.** D3035's lock claims (#1014), snapshots with undo units (#1012) and saved lock sessions (#1014)
-come with the tasks that make what they hold, as traits of their own or methods of this one. `redact` is left to M9:
-with opaque sealed bytes the store keeps only the step's id, and a redacted step needs its header (parents, Lamport
-timestamp, span) to replay and a "delivered, not applied" path; which fields stay readable without the content key
-is open for M9 (core.md). This departs from D3035 for now and needs the owner's agreement. Rejected: a store passed
-to each call (one could make a step without storing it, or into another store), and in-memory `make` beside a
-stored one (an unstored path in the public interface). Second opinion (Fable) proposed the replica owning its store.
+**Notes.** D3035's lock claims (#1014), snapshots with undo units (#1012) and saved lock sessions (#1014) come with the
+tasks that make what they hold, as traits of their own or methods of this one. `redact` is left to M9: with opaque
+sealed bytes the store keeps only the step's id, and a redacted step needs its header (parents, Lamport timestamp, span)
+to replay and a "delivered, not applied" path; which fields stay readable without the content key is open for M9
+(core.md). D3035 has since deferred `redact` to M9 as well (Taiga #1032), so this no longer departs from it. Rejected: a
+store passed to each call (one could make a step without storing it, or into another store), and in-memory `make` beside
+a stored one (an unstored path in the public interface). Second opinion (Fable) proposed the replica owning its store.
+Amended 2026-12-17 with the owner, notes only: the note on `redact` no longer says it departs from D3035 and needs the
+owner's agreement (E18.1, Taiga #1083).
