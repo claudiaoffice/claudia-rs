@@ -25,7 +25,7 @@ enum Keystroke {
 
 /// A lock session (D3028): the locked text, the stretch of one text a lock holds, kept privately on the device while
 /// the claimant types. Others see its [`Session::preview`]; characters typed and deleted again never get ids; at the
-/// end its [`Session::result`] is a few chunk inserts and at most one delete, one step and one undo unit. While it is
+/// end its [`Session::result`] is a few inserts and at most one delete, one step and one undo unit. While it is
 /// live, undo works on the locked text, a word or what was typed before a pause at a time; a keystroke clears what
 /// there is to redo. It is saved on the device as it goes, so that a crash loses nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,7 +314,7 @@ impl Session {
         now.saturating_sub(quiet_since) >= idle || now.saturating_sub(self.began) >= longest
     }
 
-    /// What the session leaves (P2P design, decision 26): one insert for each chunk of new characters, after the kept
+    /// What the session leaves (P2P design, decision 26): one insert for each stretch of new characters, after the kept
     /// character before it (removed or not) or the character before the stretch, and at most one delete, of the kept
     /// characters removed. Characters typed and deleted again leave nothing.
     #[must_use]
@@ -322,12 +322,12 @@ impl Session {
         let mut primitives = Vec::new();
         let mut removed: Vec<DotRange> = Vec::new();
         let mut after = self.left;
-        let mut chunk = String::new();
+        let mut new_characters = String::new();
         for slot in &self.locked_text.slots {
             match *slot {
-                Slot::New { character, .. } => chunk.push(character),
+                Slot::New { character, .. } => new_characters.push(character),
                 Slot::Kept { id, removed: gone, .. } => {
-                    self.flush(&mut primitives, after, &mut chunk);
+                    self.flush(&mut primitives, after, &mut new_characters);
                     if gone {
                         extend(&mut removed, id);
                     }
@@ -335,7 +335,7 @@ impl Session {
                 }
             }
         }
-        self.flush(&mut primitives, after, &mut chunk);
+        self.flush(&mut primitives, after, &mut new_characters);
         if !removed.is_empty() {
             primitives.push(Primitive::Delete {
                 sequence: self.text.clone(),
@@ -369,13 +369,13 @@ impl Session {
             .collect()
     }
 
-    /// Ends the chunk of new characters `chunk`, if any, as an insert after `after`.
-    fn flush(&self, primitives: &mut Vec<Primitive>, after: Option<Dot>, chunk: &mut String) {
-        if !chunk.is_empty() {
+    /// Ends the stretch of new characters `new_characters`, if any, as an insert after `after`.
+    fn flush(&self, primitives: &mut Vec<Primitive>, after: Option<Dot>, new_characters: &mut String) {
+        if !new_characters.is_empty() {
             primitives.push(Primitive::Insert {
                 sequence: self.text.clone(),
                 after,
-                text: std::mem::take(chunk),
+                text: std::mem::take(new_characters),
             });
         }
     }

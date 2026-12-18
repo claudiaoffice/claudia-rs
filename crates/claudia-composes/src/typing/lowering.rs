@@ -9,7 +9,7 @@ use claudia_core::replication::{
 use claudia_core::storage::Store;
 
 use super::{DotCommand, Lowered, ReplaceTextCommand, TextTyping, TypingFailure, type_into, visible_after};
-use crate::Anchor;
+use crate::TextAnchor;
 use crate::session_stretch::session_stretch;
 
 /// Where a command falls in its text, read before it is lowered.
@@ -28,11 +28,11 @@ impl Reach {
     /// Where the command that puts text after `after`, once the characters between the ends of `range` are deleted,
     /// falls in `text`. Every dot named is in it.
     fn of(text: &Sequence<char>, after: Option<Dot>, range: Option<(Dot, Dot)>) -> Self {
-        let offset = |anchor: Anchor| anchor.offset_in(text).unwrap_or_default();
-        let caret = offset(after.map_or(Anchor::Head, Anchor::After));
+        let offset = |anchor: TextAnchor| anchor.offset_in(text).unwrap_or_default();
+        let caret = offset(after.map_or(TextAnchor::Start, TextAnchor::After));
         let deleted = range.map_or(caret..caret, |(first, last)| {
             let start = |dot| text.position_of(dot).unwrap_or_default();
-            start(first).min(start(last))..offset(Anchor::After(first)).max(offset(Anchor::After(last)))
+            start(first).min(start(last))..offset(TextAnchor::After(first)).max(offset(TextAnchor::After(last)))
         });
         Self {
             characters: text.text().chars().collect(),
@@ -70,9 +70,9 @@ impl TextTyping {
         let command = resolved.command;
         let (reach, visible_after) = self.read(replica, &command.sequence, |text| {
             let reach = Reach::of(text, resolved.after, resolved.range);
-            let visible_after = match Anchor::at(text, reach.caret) {
-                Some(Anchor::After(dot)) => Some(SessionChar::Dot(dot)),
-                Some(Anchor::Head) | None => None,
+            let visible_after = match TextAnchor::at(text, reach.caret) {
+                Some(TextAnchor::After(dot)) => Some(SessionChar::Dot(dot)),
+                Some(TextAnchor::Start) | None => None,
             };
             (reach, visible_after)
         });

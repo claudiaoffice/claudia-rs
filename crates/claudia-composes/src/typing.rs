@@ -7,7 +7,7 @@ use claudia_core::replication::{
 };
 use claudia_core::storage::Store;
 
-use crate::Anchor;
+use crate::TextAnchor;
 
 mod lowering;
 
@@ -301,12 +301,12 @@ fn visible_after(after: Option<SessionChar>, text: &Sequence<char>) -> Option<Se
     let Some(SessionChar::Dot(dot)) = after else {
         return after;
     };
-    match Anchor::After(dot)
+    match TextAnchor::After(dot)
         .offset_in(text)
-        .map(|offset| Anchor::at(text, offset))
+        .map(|offset| TextAnchor::at(text, offset))
     {
-        Some(Some(Anchor::After(visible))) => Some(SessionChar::Dot(visible)),
-        Some(Some(Anchor::Head)) => None,
+        Some(Some(TextAnchor::After(visible))) => Some(SessionChar::Dot(visible)),
+        Some(Some(TextAnchor::Start)) => None,
         Some(None) | None => after,
     }
 }

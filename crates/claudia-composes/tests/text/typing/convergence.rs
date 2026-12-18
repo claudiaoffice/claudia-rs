@@ -2,7 +2,7 @@
 //! any order: after every command each device shows what a plain-string model of the command gives, and every replica
 //! ends with the same text (D3040; coding standards §2, "Copies converge").
 
-use claudia_composes::{Anchor, Paragraph, ReplaceTextCommand, TextTyping, TypingFailure, paragraphs};
+use claudia_composes::{Paragraph, ReplaceTextCommand, TextAnchor, TextTyping, TypingFailure, paragraphs};
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, OpeningId, PARAGRAPH_BREAK, Pending, Replica, Sequence, SessionChar,
 };
@@ -111,9 +111,9 @@ fn written(replica: &Replica<Failing>) -> String {
 
 /// The anchor at `offset` of `text`, as a session names it.
 fn after(text: &Sequence<char>, offset: usize) -> Option<SessionChar> {
-    match Anchor::at(text, offset) {
-        Some(Anchor::After(dot)) => Some(SessionChar::Dot(dot)),
-        Some(Anchor::Head) | None => None,
+    match TextAnchor::at(text, offset) {
+        Some(TextAnchor::After(dot)) => Some(SessionChar::Dot(dot)),
+        Some(TextAnchor::Start) | None => None,
     }
 }
 

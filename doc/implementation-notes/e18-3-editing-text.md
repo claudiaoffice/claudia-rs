@@ -44,7 +44,7 @@ fails.
 `Slot::New` carries its local number, from a counter outside the locked text, so undo cannot bring a number back for a
 new character. Slot and `SessionChar` moved to `session/slot.rs`, to keep `session.rs` under 500 lines. `end_session`
 computes the names from the slots: the k-th new slot in the order they stand takes the step's counter plus k. Those are
-the dots `Primitive::Insert` gives the result's chunk inserts, the first taking the step's id. `recover` keeps returning
+the dots `Primitive::Insert` gives the result's inserts of new characters, the first taking the step's id. `recover` keeps returning
 the step only. `Replica::made_result` tells the step an ending that failed after making it made, to be sent on.
 
 The saved session has a format of its own, `SESSION_FORMAT` 2, apart from the steps' `STEP_FORMAT` (D3126, CHANGELOG).
@@ -123,7 +123,7 @@ property is the crate's own, built like #1051's; the coordinator agreed that it 
 - The radius is given by the host (D3028: a parameter read from a text file). Words are cut at white space.
 - Typing over a selection makes two undo units in the session, the delete and the typing.
 - The answer's caret for a command in a session is the character the cursor is after, so a caret after a tombstone reads
-  back as the visible character before it (D3123's anchor to offset to anchor).
+  back as the visible character before it (D3123's text anchor to offset to text anchor).
 
 ## Not done here
 

@@ -1,4 +1,4 @@
-//! A text read as paragraphs, each holding its visible characters as chunks with their ids (D3045, D3073).
+//! A text read as paragraphs, each holding its visible characters as text chunks with their ids (D3045, D3073).
 
 use claudia_core::replication::{Dot, PARAGRAPH_BREAK, Sequence};
 
@@ -9,18 +9,18 @@ pub struct Paragraph {
     /// The paragraph's id: the dot of its break (D3045). That break is visible, but for a text where no break is: then
     /// it is the first break of the sequence, a tombstone, so that the paragraph keeps its id (D3073).
     pub id: Dot,
-    /// Its visible characters, in order, as chunks. In the first paragraph, the characters that stand before its break
-    /// come first (D3073).
-    pub chunks: Vec<Chunk>,
+    /// Its visible characters, in order, as text chunks. In the first paragraph, the characters that stand before its
+    /// break come first (D3073).
+    pub chunks: Vec<TextChunk>,
 }
 
 /// Visible characters of one paragraph, one after the other in what the text shows, with consecutive dots of one
 /// opening: the k-th character's dot is `first` with the counter `k` more. It may hold the characters of several steps
-/// of the opening, since their counters go on without gaps. A chunk ends where the next visible character's dot does not
-/// follow its last one, and at a paragraph break; a tombstone between two characters ends none, since nobody reading
-/// the text sees it. Protocol 4 sends one as a run (D3013).
+/// of the opening, since their counters go on without gaps. A text chunk ends where the next visible character's dot
+/// does not follow its last one, and at a paragraph break; a tombstone between two characters ends none, since nobody
+/// reading the text sees it. Protocol 4 sends one as a `TextRun` (D3013), and a [`Paragraph`] as a `TextParagraph`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Chunk {
+pub struct TextChunk {
     /// The dot of its first character.
     pub first: Dot,
     /// Its characters; never empty, never a paragraph break.
@@ -45,11 +45,11 @@ pub fn paragraphs(text: &Sequence<char>) -> Vec<Paragraph> {
 /// Reads visible characters one after the other into paragraphs.
 #[derive(Default)]
 struct Reader {
-    /// The chunks of the characters before the first visible break, until it comes.
-    head: Vec<Chunk>,
+    /// The text chunks of the characters at the start of the text, before the first visible break, until it comes.
+    start: Vec<TextChunk>,
     /// The paragraphs of the visible breaks read so far.
     paragraphs: Vec<Paragraph>,
-    /// The dot that continues the last chunk; `None` after a break.
+    /// The dot that continues the last text chunk; `None` after a break.
     next: Option<Dot>,
     /// The first deleted break of the text, once read: the paragraph's id when no break is visible.
     first_break: Option<Dot>,
@@ -60,7 +60,7 @@ impl Reader {
     fn take(&mut self, dot: Dot, character: char) {
         if character == PARAGRAPH_BREAK {
             let chunks = if self.paragraphs.is_empty() {
-                std::mem::take(&mut self.head)
+                std::mem::take(&mut self.start)
             } else {
                 Vec::new()
             };
@@ -70,11 +70,11 @@ impl Reader {
         }
         let chunks = match self.paragraphs.last_mut() {
             Some(paragraph) => &mut paragraph.chunks,
-            None => &mut self.head,
+            None => &mut self.start,
         };
         match chunks.last_mut() {
             Some(chunk) if self.next == Some(dot) => chunk.text.push(character),
-            _ => chunks.push(Chunk {
+            _ => chunks.push(TextChunk {
                 first: dot,
                 text: character.to_string(),
             }),
@@ -92,7 +92,7 @@ impl Reader {
             return self.paragraphs;
         }
         self.first_break
-            .map(|id| Paragraph { id, chunks: self.head })
+            .map(|id| Paragraph { id, chunks: self.start })
             .into_iter()
             .collect()
     }

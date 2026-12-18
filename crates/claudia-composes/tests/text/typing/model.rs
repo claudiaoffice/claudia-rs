@@ -1,7 +1,7 @@
 //! A plain-string model of what a device shows, for the convergence property's oracle: its text with the live
 //! session's preview in place of the session stretch, and a command applied to it by offsets.
 
-use claudia_composes::{Anchor, ReplaceTextCommand};
+use claudia_composes::{ReplaceTextCommand, TextAnchor};
 use claudia_core::replication::{Sequence, Session, SessionChar};
 
 /// What a device shows, with where its live session's stretch stands in it.
@@ -31,7 +31,7 @@ impl<'a> Shown<'a> {
         // A stretch at the head starts at its first character: no claim holds the head, so what another device puts
         // there stands before it (D3121, Taiga #1089).
         let start = match (session.before_stretch(), ids.first()) {
-            (Some(dot), _) => Anchor::After(dot).offset_in(text)?,
+            (Some(dot), _) => TextAnchor::After(dot).offset_in(text)?,
             (None, Some(&first)) => text.position_of(first)?,
             (None, None) => 0,
         };
@@ -41,7 +41,7 @@ impl<'a> Shown<'a> {
         }
         let end = ids
             .last()
-            .map_or(Some(start), |&last| Anchor::After(last).offset_in(text))?;
+            .map_or(Some(start), |&last| TextAnchor::After(last).offset_in(text))?;
         // Between its ends the text holds the stretch's characters only, but when a claim that won hides a step and
         // shows again what that step deleted there.
         if end.checked_sub(start) != Some(ids.len()) {
@@ -99,12 +99,12 @@ impl<'a> Shown<'a> {
         let SessionChar::Dot(dot) = character else {
             return None;
         };
-        let offset = Anchor::After(dot).offset_in(self.text)?;
+        let offset = TextAnchor::After(dot).offset_in(self.text)?;
         if !visible_in(self.text, dot) {
             // Where its tombstone stands: right after the visible character before it, or the head.
-            return match Anchor::at(self.text, offset)? {
-                Anchor::Head => Some(0),
-                Anchor::After(visible) => self.offset_after(Some(SessionChar::Dot(visible))),
+            return match TextAnchor::at(self.text, offset)? {
+                TextAnchor::Start => Some(0),
+                TextAnchor::After(visible) => self.offset_after(Some(SessionChar::Dot(visible))),
             };
         }
         let preview = self.session.map_or(0, |session| session.preview().chars().count());
