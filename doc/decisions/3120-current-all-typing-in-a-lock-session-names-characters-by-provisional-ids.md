@@ -66,9 +66,10 @@ typed there is refused before it is drawn.
 live session at once, in the same turn and before it takes in another edit. Nothing changes on screen: no stutter, and
 no letter lost, doubled or held back.
 
-- *The result* is made on the device's offline branch, `Branch::From(H)`, where H is main's heads at that moment, and
-  starts that branch (D3027, D3057). A session that changed nothing makes no step, and the branch starts with the next
-  step made while apart.
+- *The result* is made on the device's offline branch, `Branch::From(H)`, and starts that branch (D3027, D3057). H is
+  main's heads at that moment together with the device's own steps pending on main, such as the result of a lost lock
+  (above). Those words stay shown on the offline branch, without their waiting mark. A session that changed nothing
+  makes no step, and the branch starts with the next step made while apart.
 - *The claim* covers main, so it is released on main (D3061). The window gets `named` as always, and no `waiting`.
 - *The next letter* begins a session on the offline branch, and so does every session while apart. These sessions claim
   nothing. The host tells `begin_session` so, since only the host knows that the device is apart: the kernel cannot
@@ -220,9 +221,9 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
   - "both wrote" cannot be `went_on(offline, Main)` when both wrote apart: main did not move, so each would think only
     it wrote. The test is whether the history holds a step, on any branch, that the offline branch does not hold
     (Fable's finding);
-  - a result of a lost lock, pending on main when the device counts itself apart, is no head of main, so `From(H)`
-    would not show it. That would go against "nothing changes on screen"; it needs a test, and H may need the device's
-    own pending steps;
+  - a result of a lost lock, pending on main when the device counts itself apart, is no head of main, so H must add
+    the device's own pending steps, or `From(H)` would not show those words. #1063 tests that they stay shown on the
+    offline branch, without their waiting mark;
   - the host ends a live session on the offline branch before it decides and merges on meeting, so that its result
     does not land on the branch after the merge;
   - a short break makes the open session's words a branch if someone else wrote meanwhile.
