@@ -202,7 +202,8 @@ authors and the claimant are to be told") and sends its windows `OtherWaited` (�
 
 ### 2.6 A device goes apart and comes back
 
-When a device is apart, and how long after its last caught-up connection, is *open* (Q1). The meeting decision is
+When a device is apart is Q1, answered by the owner (2026-12-18): after 1 s without a caught-up connection, for
+a document that met another device here before. The meeting decision is
 *open* (Q3); the flow below is its recommendation.
 
 **Going apart** (D3120, decided; the order survives a kill):
@@ -649,7 +650,7 @@ comment's "held words stay until the longest time" is superseded by #1099 for a 
 invent looks beyond `design/` without the owner.
 
 **#1057 · The one-device scenarios as tests.** Runs `one-device.feature` against one `claudia` program with two
-windows. Takes Steps 2 and 3 (#1056's own-window half) and #1049's harness. With Q1 answered (d), a lone device that
+windows. Takes Steps 2 and 3 (#1056's own-window half) and #1049's harness. With Q1 answered (d) by the owner, a lone device that
 never met another types on main with claims, so these tests exercise the kernel's claims and the hand-over. Must not
 change a scenario without the owner.
 
@@ -716,6 +717,8 @@ description says "a brief blip doesn't count".
 - *Reversing:* host-only for all; but (b) or (c) leave texts merged on main that cannot be taken back.
 - *Recommendation:* (d): #1099 holds wherever two devices share a document, a lone device shows no bar and tests its
   claims on one device, and a moment between two connections forks nothing.
+- **Answered by the owner, 2026-12-18: "Agreed, option (d)."** Apart after 1 s without a caught-up connection, and only
+  for a document that met another device here before (`has_met` in `place.toml`) (Taiga #1063).
 
 **Q2. Does a document host stay open without a window, and until when?** (Asked by #1043, which is being built; #1059
 and #1062 depend on it.) D3161 keeps a document's connections only while its document host is open, and lets the
@@ -833,14 +836,13 @@ Once the seams of §3 are agreed, the work splits along them.
   against the generated types.
 - **First:** #1043 lands the types of §3 as code, so that the others build against them, not against this note.
 - #1113 before #1053, as it renames what #1053 puts into the schema.
-- With Q1 (a) instead of (d), the place and claim-nothing half of #1063 moves into Step 2, beside #1044.
 
 ## 8. Decisions to write
 
 | What | From | Task |
 | --- | --- | --- |
 | Offline work stays a branch, unmerged, when both wrote; supersedes D3027 in part | #1099 | #1063 |
-| When a device is apart, with the grace and `has_met` | Q1 | #1063 |
+| When a device is apart: 1 s grace, and only once the document has met another device (the owner, 2026-12-18) | Q1 | #1063 |
 | The meeting decision on the two first haves; amends D3120's test | Q3 | #1063 |
 | The author's place beside the store; amends D3086 | Q5, D3120, D3057 | #1063 |
 | A vanished device's held words and previews go when the device is apart; amends D3162 and D3164 | #1099's scenarios | #1061 |
