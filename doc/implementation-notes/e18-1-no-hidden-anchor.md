@@ -17,7 +17,7 @@ invariant where steps are made.
 | `Replicated::anchor`, `Session::keep_only` | Before its result is made, a session leaves out what its branch no longer holds |
 | `Replicated::first_not_held`, `MakeError::NotFound` | `next_step` refuses a step naming an id its branch does not hold |
 | `UndoError::Held` for a hidden unit, `UndoError::NotFound` | An undo of a hidden step waits; one whose reversal names a hidden id is refused |
-| `Sequence::first_missing`, `Content::first_missing`, `named_elements` | Which ids of sequences a step names, and whether a branch holds them |
+| `Sequence::first_missing`, `Content::first_missing`, `named_ranges`, `NamedRange` | Which ids of sequences a step names, and whether a branch holds them |
 | `BranchView::hidden_behind` | The claim a step of the branch is hidden behind |
 
 ## How it works
@@ -27,9 +27,10 @@ invariant where steps are made.
   session made from the live one: the kept characters the branch does not hold leave its locked text, and the undo and
   redo snapshots with it. A tombstone counts as held. If the character before the stretch is not held, the nearest
   character before it that the branch holds takes its place, or the head of the text when there is none. That
-  predecessor is read in a throwaway view of every step delivered, from the history's heads, since the branch's own view
-  does not show the hidden step. If the result is empty then, no step is made. Otherwise that session is saved with the
-  result's id, and only then does it replace the live one; then the result is made.
+  predecessor is read in a throwaway view of every step delivered, each named by its last dot (a refused head passes on
+  nothing), since the branch's own view does not show the hidden step. If the result is empty then, no step is made.
+  Otherwise that session is saved with the result's id, and only then does it replace the live one; then the result is
+  made.
 - **Why the session is saved anchored.** `made_before` tells the result from another step by its payload. Anchored
   again later, after a release or another claim changed what is hidden, the result could differ, and recovery would
   make it twice. Saving the session as its result is made keeps the recomputed payload the same
@@ -70,7 +71,7 @@ session's format, on four conditions, all taken: anchor a second session and tak
 and redo snapshots too; check for an empty result after anchoring; anchor again on every ending not made yet. It agreed
 on the sequence predecessor over the insert's origin, since the origin may lie before characters that stand between. For
 the throwaway view it proposed the branch's heads with the hidden steps' last dots, built without caching; built from
-the history's heads instead, the view also serves a branch of a device apart, where the hidden step is no pending step
+every step delivered instead, the view also serves a branch of a device apart, where the hidden step is no pending step
 of the branch, and the predecessor is still checked against the branch. It agreed on the guard's scope and on the union
 with merged branches, and chose `UndoError::Held` for a hidden unit, with `NotFound` kept for a reversal naming hidden
 ids.

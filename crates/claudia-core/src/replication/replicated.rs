@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use branches::{Branches, Undoing};
 
 use super::branch::Steps;
-use super::content::{NamedElements, named_elements};
+use super::content::{NamedRange, named_ranges};
 use super::locks::{Attempt, Locks, Prune, branch_of};
 use super::undo::{Reversal, inverse};
 use super::{
@@ -207,11 +207,11 @@ impl Replicated {
         primitives: &Primitives,
         own: DotRange,
     ) -> Option<Dot> {
-        let mut missing: Vec<(NamedElements<'_>, Dot)> = Vec::new();
+        let mut missing: Vec<(NamedRange<'_>, Dot)> = Vec::new();
         for (number, holder) in std::iter::once(branch).chain(merged).enumerate() {
             let content = self.branches.view(holder, &self.history, &self.locks).content();
             missing = if number == 0 {
-                named_elements(primitives)
+                named_ranges(primitives)
                     .into_iter()
                     .filter(|named| !named.is_within(own))
                     .filter_map(|named| Some((named, content.first_missing(&named)?)))
@@ -261,7 +261,9 @@ impl Replicated {
             index: self.branches.index(),
             locks: &self.locks,
         };
-        let everything = BranchView::build(&Branch::From(self.history.heads().clone()), &steps);
+        // Every step's last dot, not the history's heads: a refused head passes on nothing it had seen.
+        let every_step = self.history.steps().iter().map(Step::last).collect();
+        let everything = BranchView::build(&Branch::From(every_step), &steps);
         let dots: Vec<Dot> = everything
             .content()
             .text(key)?

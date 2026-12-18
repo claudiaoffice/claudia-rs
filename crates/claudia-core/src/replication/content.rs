@@ -36,7 +36,7 @@ impl Content {
     }
 
     /// The first dot of `named` that is not here, tombstones counting as here; `None` when every one is.
-    pub(crate) fn first_missing(&self, named: &NamedElements<'_>) -> Option<Dot> {
+    pub(crate) fn first_missing(&self, named: &NamedRange<'_>) -> Option<Dot> {
         if named.in_text {
             first_missing(self.texts.get(named.sequence), named.range)
         } else {
@@ -102,16 +102,16 @@ impl Content {
     }
 }
 
-/// An element of a sequence a primitive names (Taiga #1115): the dots `range` of the text, or of the id list,
+/// Elements of a sequence a primitive names (Taiga #1115): the dots `range` of the text, or of the id list,
 /// `sequence`.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct NamedElements<'a> {
+pub(crate) struct NamedRange<'a> {
     sequence: &'a Key,
     in_text: bool,
     range: DotRange,
 }
 
-impl NamedElements<'_> {
+impl NamedRange<'_> {
     /// Whether every one of its dots is among `dots`.
     pub(crate) fn is_within(&self, dots: DotRange) -> bool {
         self.range.opening == dots.opening && dots.first <= self.range.first && self.range.last <= dots.last
@@ -121,7 +121,7 @@ impl NamedElements<'_> {
 /// The elements of sequences that `primitives` name: the one each insert goes after, and those each delete and revive
 /// changes. Every one must be created by a step in the parents' past of the step that names it, or a replica that
 /// receives the step first changes nothing where another changes something.
-pub(crate) fn named_elements(primitives: &Primitives) -> Vec<NamedElements<'_>> {
+pub(crate) fn named_ranges(primitives: &Primitives) -> Vec<NamedRange<'_>> {
     let mut named = Vec::new();
     for primitive in &primitives.0 {
         let (sequence, in_text, ranges) = match primitive {
@@ -139,7 +139,7 @@ pub(crate) fn named_elements(primitives: &Primitives) -> Vec<NamedElements<'_>> 
             }
             Primitive::Set { .. } => continue,
         };
-        named.extend(ranges.into_iter().map(|range| NamedElements {
+        named.extend(ranges.into_iter().map(|range| NamedRange {
             sequence,
             in_text,
             range,

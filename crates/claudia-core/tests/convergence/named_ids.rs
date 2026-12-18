@@ -229,29 +229,33 @@ fn play(devices: &mut [Device], event: &Event) -> Option<Step<Primitives>> {
             None
         }
         Event::Sync { from, to, seed } => {
-            let steps = devices[from].replica.history().steps().to_vec();
-            let entries: Vec<LockEntry> = devices[from].replica.lock_entries().into_iter().cloned().collect();
-            let mut order = seed | 1;
-            let mut next = move || {
-                order ^= order << 13;
-                order ^= order >> 7;
-                order ^= order << 17;
-                order
-            };
-            let to = &mut devices[to].replica;
-            let (mut steps, mut entries) = (steps, entries);
-            steps.retain(|_| next() % 3 != 0);
-            entries.retain(|_| next() % 3 != 0);
-            steps.sort_by_key(|_| next());
-            entries.sort_by_key(|_| next());
-            for step in steps {
-                to.receive(step, &AllowAll).expect("the store keeps it");
-            }
-            for entry in entries {
-                to.receive_lock(entry).expect("the store keeps it");
-            }
+            sync(devices, from, to, seed);
             None
         }
+    }
+}
+
+/// `to` receives about two thirds of what `from` has, steps and lock entries, in an order drawn from `seed`.
+fn sync(devices: &mut [Device], from: usize, to: usize, seed: u64) {
+    let mut steps = devices[from].replica.history().steps().to_vec();
+    let mut entries: Vec<LockEntry> = devices[from].replica.lock_entries().into_iter().cloned().collect();
+    let mut order = seed | 1;
+    let mut next = move || {
+        order ^= order << 13;
+        order ^= order >> 7;
+        order ^= order << 17;
+        order
+    };
+    steps.retain(|_| next() % 3 != 0);
+    entries.retain(|_| next() % 3 != 0);
+    steps.sort_by_key(|_| next());
+    entries.sort_by_key(|_| next());
+    let to = &mut devices[to].replica;
+    for step in steps {
+        to.receive(step, &AllowAll).expect("the store keeps it");
+    }
+    for entry in entries {
+        to.receive_lock(entry).expect("the store keeps it");
     }
 }
 
