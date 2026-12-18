@@ -2,7 +2,7 @@
 //! paragraph's very start, Backspace at a paragraph's start, Delete at its end, a selection across a break.
 
 use claudia_composes::{Paragraph, TypingError, TypingFailure, paragraphs};
-use claudia_core::replication::{AllowAll, Dot, MakeError, Primitive, SessionChar};
+use claudia_core::replication::{AllowAll, Dot, DotRange, MakeError, Primitive, SessionChar};
 
 use super::{SECOND, command, kept, replace, shown, two_paragraphs, typing};
 use crate::common::{ANA, FIRST, HER, HIM, body, dot, exchange, key};
@@ -130,6 +130,19 @@ fn a_selection_across_a_break_typed_over_is_one_step() {
     )
     .expect("nothing holds it");
     let step = typed.step.expect("a step of its own");
+    let range = |first, last| DotRange {
+        opening: ANA,
+        first,
+        last,
+    };
+    assert_eq!(
+        step.payload.0[0],
+        Primitive::Delete {
+            sequence: key(),
+            ranges: vec![range(25, 25), range(13, 14)],
+        },
+        "the '!' typed in the session, then the break and the 's', as ranges of consecutive dots"
+    );
     assert_eq!(step.payload.0.len(), 2, "one delete and one insert");
     assert_eq!(typed.caret, Some(SessionChar::Dot(step.id)));
     assert_eq!(shown(&ana), "¶hello worldXecond line");

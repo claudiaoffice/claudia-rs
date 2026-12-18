@@ -261,3 +261,22 @@ fn typing_after_a_deleted_first_character_goes_to_the_head() {
     typing.end_session(&mut ana, 9, &AllowAll).expect("the store keeps it");
     assert_eq!(shown(&ana), "y¶hello world¶second line");
 }
+
+/// Another author typing in the live session's words on the same device does not type into that session: it ends,
+/// and the other author is refused where the claim of the first held the words, since a claimant is an author and an
+/// opening.
+#[test]
+fn another_author_does_not_type_into_the_live_session() {
+    let (mut ana, _) = two_paragraphs();
+    let mut typing = typing();
+    replace(&mut typing, &mut ana, &command(HER, Some(kept(12)), None, "!"), 1).expect("nothing holds it");
+    let typed = replace(
+        &mut typing,
+        &mut ana,
+        &command(HIM, Some(SessionChar::Local(1)), None, "?"),
+        2,
+    )
+    .expect("the first session's claim is released before the second claims");
+    assert!(typed.ended.is_some(), "her session ended first");
+    assert_eq!(typing.live().map(Session::author), Some(HIM));
+}

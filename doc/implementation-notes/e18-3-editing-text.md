@@ -83,6 +83,11 @@ stretch's ids.
   Over 500 cases there were about 2300 steps of their own, 1900 keystrokes in a session, 160 sessions ended by an edit
   elsewhere and 180 refusals as held. Pending steps came up in 70% of cases. 3000 cases passed in release.
 
+`cargo mutants` on the six source files changed: 209 mutants, 155 caught, 4 timeouts (loops in `stretch.rs`, caught),
+46 unviable. Two survivors got tests (another author in the live session's words; the delete's ranges of consecutive
+dots). One is excluded in `.cargo/mutants.toml`: the cursor a new session begins with, which `move_after` puts again
+before anything is typed.
+
 The kernel's own convergence harness lives in `claudia-core/tests/` and cannot be used from another crate. So this
 property is the crate's own, built like #1051's. Whether that counts as "the convergence harness runs them" is a
 question for the owner.
