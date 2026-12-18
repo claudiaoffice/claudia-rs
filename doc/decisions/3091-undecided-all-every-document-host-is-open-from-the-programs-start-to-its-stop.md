@@ -26,8 +26,10 @@ How it is built:
   from then on, and **detaches** when it is dropped: only that window is dropped.
 - **Stop.** When serving ends, `Documents::stop` tells every document host to stop and waits until each has closed its
   replica and store, cleanly if it can (D3090), and then its channels; their windows' channels close.
+  Once the program stops, no document is opened again: a window that attaches is refused (`Error::Stopping`).
 - **A panic** stays in its document (D3081): a watcher logs it and marks the document host ended; the next window to
-  attach starts a new one from the store. A new one is started only once the last has ended, so one store is never
+  attach starts a new one from the store. A window starts a new one once at most: if that one ends before it answers
+  too, as when it panics as it opens, the window is refused (`Error::DocumentHostEnded`). A new one is started only once the last has ended, so one store is never
   opened by two document hosts (`JsonLinesStore` refuses a second store on one file, D3087).
 
 **Notes.** *Rejected by the owner:* (a) closing a document host with its last window, under which Ben closing a window
