@@ -8,7 +8,7 @@ use claudia_core::replication::{
 };
 use claudia_core::storage::Store;
 
-use super::{DotCommand, Lowered, ReplaceTextCommand, TextTyping, TypingFailure, type_into};
+use super::{DotCommand, Lowered, ReplaceTextCommand, TextTyping, TypingFailure, type_into, visible_after};
 use crate::Anchor;
 use crate::stretch::stretch;
 
@@ -86,7 +86,8 @@ impl TextTyping {
 
     /// Makes `resolved` as one step of its own (D3121): the delete of `deleted`, then the insert of its text after its
     /// character. It changes something: it puts in a break, or deletes the visible characters a break stands among.
-    /// Returns it and the caret: the last character put in, or the one the text goes after.
+    /// Returns it and the caret: the last character put in, or for a delete alone the visible character before the one
+    /// named, which may be deleted.
     fn own_step<S: Store>(
         &self,
         replica: &mut Replica<S>,
@@ -117,15 +118,18 @@ impl TextTyping {
         // The insert takes the step's id and the dots after it (`Primitive::Insert`), its last character the last.
         let put_in = u64::try_from(command.text.chars().count()).unwrap_or(u64::MAX);
         let caret = match put_in.checked_sub(1) {
-            None => after,
-            Some(more) => Some(Dot {
+            // Only a delete: the character the caret is after may be gone, so answer the visible one before it.
+            None => self.read(replica, &command.sequence, |text| {
+                visible_after(after.map(SessionChar::Dot), text)
+            }),
+            Some(more) => Some(SessionChar::Dot(Dot {
                 opening: step.id.opening,
                 counter: step.id.counter + more,
-            }),
+            })),
         };
         Ok(Lowered {
             step: Some(step),
-            caret: caret.map(SessionChar::Dot),
+            caret,
         })
     }
 

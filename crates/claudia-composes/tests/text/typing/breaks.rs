@@ -200,3 +200,26 @@ fn a_range_of_a_tombstone_beyond_a_break_deletes_nothing() {
         Some("world")
     );
 }
+
+/// A step of its own that only deletes answers the visible character before its caret's: the character the caret
+/// was after may be among those deleted.
+#[test]
+fn a_delete_across_a_break_answers_the_visible_character_before_the_caret() {
+    let (mut ana, _) = two_paragraphs();
+    let mut typing = typing();
+    let second = SessionChar::Dot(SECOND);
+    let typed = replace(
+        &mut typing,
+        &mut ana,
+        &command(HER, Some(kept(12)), Some((kept(11), second)), ""),
+        1,
+    )
+    .expect("nothing holds it");
+    assert!(typed.step.is_some());
+    assert_eq!(
+        typed.caret,
+        Some(kept(10)),
+        "the 'l' and the 'd' are gone; the 'r' is before the caret"
+    );
+    assert_eq!(shown(&ana), "¶hello worsecond line");
+}
