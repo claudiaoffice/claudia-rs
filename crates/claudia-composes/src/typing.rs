@@ -120,10 +120,11 @@ impl TextTyping {
         }
     }
 
-    /// The live session, if any.
+    /// The live session, if any: none while an ending that failed is unfinished, since its claim may be released and
+    /// its result made, so that it has no preview to show (D3125). The next command or ending finishes it.
     #[must_use]
     pub fn live(&self) -> Option<&Session> {
-        self.live.as_ref()
+        self.live.as_ref().filter(|_| !self.ending)
     }
 
     /// Ends the live session, if any, as [`Replica::end_session`] does. Returns what it made; `None` when no session

@@ -51,7 +51,9 @@ caret after the paragraph's break and passes over the answer's caret. Whether pr
 **A failed ending.** When ending the live session fails, perhaps after its result was made and its claim released, the
 session is never typed into again: the next command, and the next `end_session`, finish the ending first. The error
 carries the result if the failed ending made it (`TypingError::made`, from `Replica::made_result`), since it is
-delivered here and must reach the others; the session has not ended, so the names wait for the ending.
+delivered here and must reach the others; the session has not ended, so the names wait for the ending. Until then
+`TextTyping::live` shows no session: its claim may be released and its result made, so its preview means nothing any
+more, and the typing window draws its own edits anyway (D3120).
 
 A caret after a character deleted before the session began is made visible: the session takes the visible character
 before it, or the head. A session holds visible characters only. A step of its own keeps the deleted character's dot,

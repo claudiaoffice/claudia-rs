@@ -167,12 +167,9 @@ fn command(device: &Device, event: &Event) -> Option<ReplaceTextCommand> {
     })
 }
 
-/// The live session whose preview `device` shows: not one whose failed ending made its result, which the text shows.
+/// The live session whose preview `device` shows.
 fn previewed(device: &Device) -> Option<&claudia_core::replication::Session> {
-    device
-        .typing
-        .live()
-        .filter(|session| device.replica.made_result(session).is_none())
+    device.typing.live()
 }
 
 /// What `device` shows: its text with its live session's preview spliced in; `None` while a claim that won hides
@@ -184,15 +181,18 @@ fn shown(device: &Device, text: &Sequence<char>) -> Option<String> {
 /// Plays `command` on `device` at `time`, and checks that it shows what the model gives: the command applied by
 /// offsets to what was shown, when it was made, or what was shown, when it was refused. A command that ended the live
 /// session is modelled on what was shown once the session ended, which a copy of the device ends alike: the release
-/// may show steps that were pending behind it. One refused after it wrote a step or a lock entry is not modelled.
+/// may show steps that were pending behind it. One refused after it wrote a step or a lock entry, or that left an
+/// ending unfinished, is not modelled.
 fn type_on(device: &mut Device, command: &ReplaceTextCommand, time: u64) {
     let mut copy = device.clone();
     let written_before = (
         device.replica.history().steps().len(),
         device.replica.lock_entries().len(),
     );
-    // A claim that won may hide characters the live session holds: then a command naming them may not be found.
+    // A claim that won may hide a step the live session holds characters of: then a command naming them may not be
+    // found.
     let hidden = Shown::of(&text_of(&device.replica), previewed(device)).is_none();
+    let was_live = device.typing.live().is_some();
     let made = device
         .typing
         .replace_text(&mut device.replica, command, time, &AllowAll);
@@ -224,7 +224,9 @@ fn type_on(device: &mut Device, command: &ReplaceTextCommand, time: u64) {
         device.replica.history().steps().len(),
         device.replica.lock_entries().len(),
     ) != written_before;
-    let modelled = modelled.filter(|_| made.is_ok() || ended || !wrote);
+    // An ending left unfinished shows no session, its typing not in the text yet: the window draws its own (D3120).
+    let unfinished = made.is_err() && !ended && was_live && device.typing.live().is_none();
+    let modelled = modelled.filter(|_| made.is_ok() || ended || !(wrote || unfinished));
     let now = text_of(&device.replica);
     if let (Some((Some(changed), unchanged)), Some(shown)) = (modelled, shown(device, &now)) {
         let expected = if made.is_ok() { changed } else { unchanged };

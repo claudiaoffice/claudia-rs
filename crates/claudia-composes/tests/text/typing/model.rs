@@ -15,8 +15,8 @@ pub(crate) struct Shown<'a> {
 }
 
 impl<'a> Shown<'a> {
-    /// What `text` shows with `session`'s preview spliced in; `None` when the text hides a character the session holds,
-    /// as when a claim that won hid the step it came from.
+    /// What `text` shows with `session`'s preview spliced in; `None` when a claim that won hid a step, so that the text
+    /// hides a character the session holds or shows one inside its stretch.
     pub(crate) fn of(text: &'a Sequence<char>, session: Option<&'a Session>) -> Option<Self> {
         let visible: Vec<char> = text.text().chars().collect();
         let Some(session) = session else {
@@ -42,6 +42,11 @@ impl<'a> Shown<'a> {
         let end = ids
             .last()
             .map_or(Some(start), |&last| Anchor::After(last).offset_in(text))?;
+        // Between its ends the text holds the stretch's characters only, but when a claim that won hides a step and
+        // shows again what that step deleted there.
+        if end.checked_sub(start) != Some(ids.len()) {
+            return None;
+        }
         let mut characters = visible[..start].to_vec();
         characters.extend(session.preview().chars());
         characters.extend(&visible[end..]);

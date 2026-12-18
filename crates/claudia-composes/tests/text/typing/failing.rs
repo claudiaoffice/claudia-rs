@@ -81,9 +81,10 @@ fn a_first_keystroke_the_store_cannot_save_leaves_the_session_as_it_began() {
     );
 }
 
-/// A session the store cannot end stays live, and the command that would have ended it changes nothing.
+/// A session the store cannot end is no longer shown as live, and the command that would have ended it changes
+/// nothing; the next command or ending finishes the ending.
 #[test]
-fn a_session_the_store_cannot_end_stays_live() {
+fn a_session_the_store_cannot_end_is_ended_before_anything_else() {
     let mut ana = failing();
     let mut typing = typing();
     let typed = typing.replace_text(&mut ana, &command(HER, Some(kept(12)), None, "!"), 1, &AllowAll);
@@ -91,7 +92,11 @@ fn a_session_the_store_cannot_end_stays_live() {
     ana.store().succeeding.set(Some(0));
     let refused = typing.replace_text(&mut ana, &command(HER, Some(kept(20)), None, "X"), 2, &AllowAll);
     assert!(is_store_failure(&refused), "{refused:?}");
-    assert_eq!(preview(&typing).as_deref(), Some("world!"));
+    assert_eq!(
+        preview(&typing),
+        None,
+        "its ending is unfinished, so it has no preview to show"
+    );
     assert_eq!(
         ana.history()
             .steps()
@@ -156,7 +161,10 @@ fn an_ending_that_failed_is_finished_by_the_next_ending() {
     ana.store().succeeding.set(Some(0));
     let refused = typing.end_session(&mut ana, 2, &AllowAll).map_err(|error| *error);
     assert!(matches!(&refused, Err(error) if error.made.is_none()), "{refused:?}");
-    assert!(typing.live().is_some(), "it stays live, its ending unfinished");
+    assert!(
+        typing.live().is_none(),
+        "its ending is unfinished: no live session to show"
+    );
     let refused = typing.replace_text(&mut ana, &command(HER, Some(kept(11)), None, "y"), 3, &AllowAll);
     assert!(refused.is_err(), "nothing is typed into a session whose ending failed");
     ana.store().succeeding.set(None);
