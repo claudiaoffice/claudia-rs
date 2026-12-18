@@ -356,7 +356,7 @@ pub enum WindowEvent {
     Held(Vec<HeldWords>),                                       // marks: claims of others, own other window's session
     Preview(Vec<TypingPreview>),
     Connected { connected: bool },                              // D3164: a protocol 4 event, for #1048 and #1061
-    OtherWroteApart { branch: Dot, author_name: Option<String> },   // the note of #1099 (Q3, Q7)
+    OtherWroteApart { branch: Dot, author_name: Option<String> },   // the note of #1099: protocol 4's offline_branch (Q7)
     Closing { reason: HostClosing },                            // panic, store failure, program stops (R1 codes)
 }
 pub struct ProvisionalName { from: u64, to: Dot, count: u64 }   // protocol 4's `named` entry (D3120)
@@ -818,6 +818,8 @@ claims nothing, and decides nothing at the next meeting. Recommendation: `Author
 **Q7. The "also wrote" note in protocol 4.** Reuse `offline_branch { branch }` (D3012), whose `Branch` names whose
 branch it is (in "both wrote" there are two, and D3012's event meant one's own) and which #1066 later turns into the
 offer, or a new event. Recommendation: reuse it, with the other's branch and their name as its label.
+**Answered by the owner, 2026-12-18: "Agreed."** `offline_branch` about the other's branch, their name (or "another
+device") as its label (Taiga #1048).
 
 **Q8. Enter at a paragraph's start: does protocol 4 carry a caret flag?** (Taiga #1053, 2026-12-18.) D3125 says the
 window keeps its caret after the paragraph's break and ignores the answer's caret. Recommendation: no flag; the window
