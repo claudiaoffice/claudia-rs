@@ -72,3 +72,28 @@ fn a_result_made_apart_names_only_what_the_branch_from_mains_heads_holds() {
     assert_eq!(result.branch, result.id, "it starts the branch");
     assert_eq!(shown(&mut ana, &Branch::Id(result.id)), "hello worldy");
 }
+
+/// Leaving characters out keeps the cursor between the same characters: one deleted before it and kept still counts
+/// for nothing, one left out before it no more.
+#[test]
+fn leaving_characters_out_keeps_the_cursor_between_the_same_characters() {
+    let mut ana = Replica::new(ANA);
+    ana.create(AuthorId(1), 0, insert(None, "abcd"), &AllowAll)
+        .expect("an empty replica creates a document");
+    let mut session = ana
+        .begin_session(AuthorId(1), 0, &Branch::Main, body(), 0..4, 3)
+        .expect("nothing holds it");
+    assert!(session.backspace(1), "\"c\" is deleted, the cursor after \"b\"");
+    let b = Dot {
+        opening: ANA,
+        counter: 2,
+    };
+    session.keep_only(|_| true, None);
+    assert_eq!(
+        session.cursor(),
+        2,
+        "after \"ab\", the deleted \"c\" counting for nothing"
+    );
+    session.keep_only(|dot| dot != b, None);
+    assert_eq!((session.preview(), session.cursor()), ("ad".to_owned(), 1));
+}

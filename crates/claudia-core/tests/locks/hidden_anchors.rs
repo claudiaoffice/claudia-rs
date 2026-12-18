@@ -8,8 +8,8 @@ use claudia_core::replication::{
 };
 
 use super::{
-    BEN, CARL, HER, HIM, at, body, claim, document, hello_world, make, receive, receive_lock, release, stretch, text,
-    typing,
+    ANA, BEN, CARL, HER, HIM, at, body, claim, document, hello_world, make, receive, receive_lock, release, stretch,
+    text, typing,
 };
 
 /// Ana's and Ben's replicas of "hello world", and Carl's "x" typed after its character at `position`, which Ana
@@ -273,4 +273,59 @@ fn undoing_a_step_a_claim_hid_waits_for_the_release() {
         UndoError::<std::convert::Infallible>::NotFound { id: bang.id }.to_string(),
         format!("the undo names {:?}, which is not in its branch", bang.id)
     );
+}
+
+/// A step's own dots are its own to name, and none past them: the dot after its last is no character yet.
+#[test]
+fn a_step_names_its_own_characters_and_none_after_them() {
+    let (mut ana, _, _) = hello_world();
+    // "hello world" took Ana's dots 1 to 11.
+    let next = Dot {
+        opening: ANA,
+        counter: 12,
+    };
+    let after = |counter| Dot {
+        opening: next.opening,
+        counter,
+    };
+    let past_its_own = Primitives(vec![
+        Primitive::Insert {
+            sequence: body(),
+            after: None,
+            text: "ab".to_owned(),
+        },
+        Primitive::Insert {
+            sequence: body(),
+            after: Some(after(next.counter + 3)),
+            text: "c".to_owned(),
+        },
+    ]);
+    assert_eq!(
+        ana.make(HER, 0, past_its_own, &AllowAll).map(|step| step.id),
+        Err(MakeError::NotFound {
+            id: after(next.counter + 3)
+        }),
+        "\"ab\" and \"c\" take three dots, the last of them its own"
+    );
+    let in_no_text = Primitives(vec![Primitive::Delete {
+        sequence: claudia_core::replication::Key::of_document("caption"),
+        ranges: vec![DotRange::of(at(&ana, 0))],
+    }]);
+    assert_eq!(
+        ana.make(HER, 0, in_no_text, &AllowAll).map(|step| step.id),
+        Err(MakeError::NotFound { id: at(&ana, 0) }),
+        "the caption has no text yet"
+    );
+}
+
+/// Typed at the start of its stretch, a result goes after the character before it, which the branch holds.
+#[test]
+fn a_result_at_the_start_of_its_stretch_goes_after_the_character_before_it() {
+    let (mut ana, _, _) = hello_world();
+    let mut session = session_on(&mut ana, 6..11, 0);
+    session.type_text("big ", 1);
+    let space = at(&ana, 5);
+    let result = result_of(&mut ana, &mut session);
+    assert_eq!(result.payload, inserts_after(space, "big "));
+    assert_eq!(text(&ana), "hello big world");
 }
