@@ -13,9 +13,9 @@ against one shape. It is a note, not a decision. Each choice is marked:
 - *open*: a question for the owner, listed with options and a recommendation under "Open questions".
 
 Type sketches are Rust, names and fields only, no bodies. Where #1043 has built a type, the sketch takes its name
-(`DocumentHost`, `WindowRequest`, `ConnectionRequest`, `WindowEvent`, `WindowId`). Their names are proposals for the task that builds them;
-they follow the owner's rule of composite words (2026-12-18): `StepChunk`, `TextChunk`, `TextAnchor`, never one word
-with two readings. What crosses into protocol 4 is named in protocol 4's words.
+(`DocumentHost`, `WindowRequest`, `ConnectionRequest`, `WindowEvent`, `WindowId`). Their names are proposals for the
+task that builds them; they follow the owner's rule of composite words (2026-12-18): `StepChunk`, `TextChunk`,
+`TextAnchor`, never one word with two readings. What crosses into protocol 4 is named in protocol 4's words.
 
 The worked examples use the scenarios' text (`doc/specs/p2p-cut/`): "The quick brown fox jumps over the lazy dog" and
 "Far away", Ana on device A, Ben on device B, 3 words of radius, idle 2 s, longest 10 s.
@@ -165,7 +165,7 @@ once and never sees a provisional id (D3120). In `ShownText`, `Named` is a renam
 
 Enter after "brown" while session ~1 is live (D3121, decided):
 
-1. The window sends `replace_text { after: ["~1",3], text: " " }`.
+1. The window sends `replace_text { after: ["~1",3], text: "\u2029" }`.
 2. H resolves `~1:3` to `Local(3)`; T sees a break put in, so it ends the live session first (result step A30, release,
    names) and makes the edit as one step of its own, A34, checked for held parts where it is made (D3065).
 3. H sends: `named` for ~1 to window 1, then `Text{[paragraph break A34 after A32]}` and the answer `cursor: A34`.
@@ -173,10 +173,10 @@ Enter after "brown" while session ~1 is live (D3121, decided):
 4. Typing that follows begins session ~2 in the new paragraph.
 
 Enter at the very start of "Far away" (its break is `B1`, the character before it `A44`, the last of the paragraph
-above): the window sends `replace_text { after: A44, text: " " }`; the step puts the new break before `B1`; the
+above): the window sends `replace_text { after: A44, text: "\u2029" }`; the step puts the new break before `B1`; the
 text keeps `B1`'s id; the window keeps its caret after `B1` and sends `look` there, so that others see the caret where
-Ana sees it (D3121; D3125 says the window ignores the answer's caret here; no flag in protocol 4: Q8, the owner, 2026-12-18).
-At the first paragraph: `after: null` (D3122).
+Ana sees it (D3121; D3125 says the window ignores the answer's caret here; no flag in protocol 4: Q8, the owner,
+2026-12-18). At the first paragraph: `after: null` (D3122).
 
 Backspace at the start of "Far away": `replace_text { after: A44, remove: { from: B1, to: B1 }, text: "" }`: a step of
 its own that deletes `B1`; the paragraphs join (D3034). It touches only `B1`, so it is not refused where someone holds
@@ -363,11 +363,11 @@ pub enum WindowEvent {
 pub struct ProvisionalName { from: u64, to: Dot, count: u64 }   // protocol 4's `named` entry (D3120)
 ```
 
-**What the window holds, and the events that keep it so** (Q4, the owner, 2026-12-18). The host keeps, per window, a `ShownText`: the
-paragraphs as that window holds them, real and provisional ids, its own pending words included. After each command or
-delivered batch it builds what the window should show and compares the two; the differences are the window's text
-events, placed after characters the window holds. One comparison covers every source: own typing, another window, a
-peer's step, a pending step released, a lost lock, a merge, a branch switch.
+**What the window holds, and the events that keep it so** (Q4, the owner, 2026-12-18). The host keeps, per window, a
+`ShownText`: the paragraphs as that window holds them, real and provisional ids, its own pending words included. After
+each command or delivered batch it builds what the window should show and compares the two; the differences are the
+window's text events, placed after characters the window holds. One comparison covers every source: own typing, another
+window, a peer's step, a pending step released, a lost lock, a merge, a branch switch.
 
 ```rust
 pub struct ShownText { paragraphs: Vec<ShownParagraph> }
@@ -602,9 +602,10 @@ host each end's first `have` (§2.6). Must not unseal in `connection` (D3160), n
 means (#1063, Q1).
 
 **#1062 · A first replica from another device.** Builds `OpenFor::FirstReplica`: a document host on no store yet, the
-folder and file made when the creating step arrives, windows welcomed only after `caught up`; the chain of three.
-Takes #1059; lock entries with the floor need #1060's side, and with Q9 (the owner, 2026-12-18) no floor exists between devices, so the floor is
-tested headless with one made by hand (#1029). A window's hello for a document id not here starts it (Q6, the owner, 2026-12-18).
+folder and file made when the creating step arrives, windows welcomed only after `caught up`; the chain of three. Takes
+#1059; lock entries with the floor need #1060's side, and with Q9 (the owner, 2026-12-18) no floor exists between
+devices, so the floor is tested headless with one made by hand (#1029). A window's hello for a document id not here
+starts it (Q6, the owner, 2026-12-18).
 
 ### Step 2
 
@@ -669,8 +670,8 @@ other's"). Its own-window half takes #1047 and #1054 and comes before #1057; its
 comment's "held words stay until the longest time" is superseded by #1099 for a device apart (§2.3 step 3). Must not
 invent looks beyond `design/` without the owner.
 
-**#1057 · The one-device scenarios as tests.** Runs `one-device.feature` against one `claudia` program with two
-windows. Takes Steps 2 and 3 (#1056's own-window half) and #1049's harness. With Q1 answered (d) by the owner, a lone device that
+**#1057 · The one-device scenarios as tests.** Runs `one-device.feature` against one `claudia` program with two windows.
+Takes Steps 2 and 3 (#1056's own-window half) and #1049's harness. With Q1 answered (d) by the owner, a lone device that
 never met another types on main with claims, so these tests exercise the kernel's claims and the hand-over. Must not
 change a scenario without the owner.
 
@@ -678,8 +679,8 @@ change a scenario without the owner.
 
 **#1060 · Syncing locks.** Builds lock entries in catch-up and live, the floor with the entries, acknowledgements keyed
 by the replica id, passed on as they came; the lost-lock path across devices; pending steps released on both, and the
-winner's `OtherWaited`. Takes #1059, #1044. The cut prunes nothing (Q9, the owner, 2026-12-18). Must not prune with a partial member set
-(D3162).
+winner's `OtherWaited`. Takes #1059, #1044. The cut prunes nothing (Q9, the owner, 2026-12-18). Must not prune with a
+partial member set (D3162).
 
 **#1061 · Presence and previews between devices.** Builds `PresenceBody` and `PreviewBody` (§3.5), the latest per key,
 forgetting rules, the 2 s resend and 5 s forgetting, the 256 and 64 limits, filtering by branch. Takes #1059, #1047,
