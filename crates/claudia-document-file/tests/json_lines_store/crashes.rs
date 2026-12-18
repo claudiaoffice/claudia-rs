@@ -27,6 +27,7 @@ fn the_bytes_of_file_format_2_do_not_change() {
     store.put_blob(BlobAddress([0xa5; 32]), b"pic").unwrap();
     assert_eq!(FILE_FORMAT, 2);
     assert_eq!(std::fs::read_to_string(folder.file()).unwrap(), FORMAT_2);
+    drop(store);
     let reopened = folder.open();
     assert_eq!(reopened.locks().unwrap(), []);
     assert_eq!(reopened.blob(&BlobAddress([0xa5; 32])).unwrap(), Some(b"pic".to_vec()));
@@ -147,8 +148,39 @@ fn a_step_already_here_is_not_appended_again() {
     let folder = Folder::new("again-appended");
     let mut store = folder.open();
     store.append(sealed(ANA, 1)).unwrap();
-    assert!(matches!(store.append(sealed(ANA, 1)), Err(Error::Corrupt { .. })));
+    let error = store.append(sealed(ANA, 1)).unwrap_err();
+    assert!(matches!(error, Error::Refused { .. }));
+    assert!(
+        error
+            .to_string()
+            .ends_with("a step is stored already; the file is as it was")
+    );
+    drop(store);
     assert_eq!(steps(&folder.open()), 1);
+}
+
+/// A crash tears one line at the most, as each line before it was on the disk before the next was written: a bad line
+/// with any line after it, good or bad, is damage.
+#[test]
+fn two_bad_lines_at_the_end_are_damage_not_a_torn_tail() {
+    let folder = Folder::new("two-bad-lines");
+    let mut damaged = two_steps(&folder);
+    damaged.extend_from_slice(b"{\"t\":\"step\"}\n{\"t\":\"st");
+    std::fs::write(folder.file(), &damaged).unwrap();
+    assert!(matches!(open_error(&folder), Error::Damaged { line: 4, .. }));
+    assert_eq!(std::fs::read(folder.file()).unwrap(), damaged);
+}
+
+/// Two stores on one file would each cut off the other's lines: the second opening is refused while the first is open.
+#[test]
+fn a_file_open_already_is_refused() {
+    let folder = Folder::new("open-already");
+    let first = folder.open();
+    let error = open_error(&folder);
+    assert!(matches!(error, Error::AlreadyOpen { .. }));
+    assert!(error.to_string().ends_with("the file is open already"));
+    drop(first);
+    drop(folder.open());
 }
 
 #[test]

@@ -14,7 +14,7 @@ use crate::{Error, compact, durable, io_error, session};
 /// A document's store in one file of JSON Lines, unencrypted: its first line names the format, and each other line
 /// holds a step, a lock claim or release, a prune of the lock stream with its floor, or a blob, checked by a CRC
 /// (D3087). The saved session is a file beside it (D3088). Each write is on the disk before the store returns. Only
-/// ids and where their lines are stay in memory. One writer per file: the program's lock on its data folder (D3084).
+/// ids and where their lines are stay in memory. One store per file: it locks the file while it is open.
 #[derive(Debug)]
 pub struct JsonLinesStore {
     path: PathBuf,
@@ -24,8 +24,9 @@ pub struct JsonLinesStore {
     /// How long the file is that the store vouches for: every line in it is whole and on the disk. What comes after,
     /// a torn tail or what a failed write left, is cut off before the next write.
     length: u64,
-    /// A flush failed: the store writes nothing more until it is opened again, as a flush retried may report success
-    /// without the data.
+    /// A flush failed: the store writes nothing more, as a flush retried may report success without the data. The line
+    /// may still be in the system's cache, which a new store would read and write after: it is opened again only after
+    /// the program restarts.
     failed: bool,
 }
 
@@ -36,12 +37,12 @@ impl JsonLinesStore {
     ///
     /// # Errors
     ///
-    /// When the file cannot be read or made; when it is of a newer format, which is then left as it is; when its
-    /// first line is not this store's; and when a line is damaged or a step or blob kept twice, which is refused,
-    /// never repaired.
+    /// When another store has the file open; when the file cannot be read or made; when it is of a newer format,
+    /// which is then left as it is; when its first line is not this store's; when a line is damaged or a step or blob
+    /// kept twice, which is refused, never repaired; and when the folder cannot be flushed after a compaction.
     pub fn open(file: impl Into<PathBuf>, session: impl Into<PathBuf>) -> Result<Self, Error> {
         let store = Self::open_as_it_is(file.into(), session.into())?;
-        if compact::is_worth_it(&store.index, store.length) && compact::compact(&store.path, &store.file, &store.index)
+        if compact::is_worth_it(&store.index, store.length) && compact::compact(&store.path, &store.file, &store.index)?
         {
             return Self::open_as_it_is(store.path, store.session);
         }
@@ -60,6 +61,10 @@ impl JsonLinesStore {
             .write(true)
             .open(&path)
             .map_err(io_error(&path))?;
+        file.try_lock().map_err(|error| match error {
+            std::fs::TryLockError::WouldBlock => Error::AlreadyOpen { path: path.clone() },
+            std::fs::TryLockError::Error(source) => io_error(&path)(source),
+        })?;
         let scanned = index::scan(BufReader::new(&file), &path)?;
         // Only now: a file this version refuses, such as one of a newer format, is left as it is with its own.
         durable::remove_temporary(&path)?;
@@ -76,8 +81,12 @@ impl JsonLinesStore {
 
     /// Writes `record` as the next line, and takes it in.
     fn write(&mut self, record: &Record) -> Result<(), Error> {
-        if let Some(reason) = self.index.refuses(record) {
-            return Err(self.corrupt(reason));
+        // A blob here already is passed over before: only a step comes here twice.
+        if self.index.refuses(record).is_some() {
+            return Err(Error::Refused {
+                path: self.path.clone(),
+                reason: "a step is stored already",
+            });
         }
         if self.failed {
             return Err(Error::Failed {
@@ -93,9 +102,7 @@ impl JsonLinesStore {
         }
         let line = record::line(record);
         durable::write_at(&self.file, &line, self.length).map_err(io_error(&self.path))?;
-        let flushed = self.file.sync_data();
-        self.failed = flushed.is_err();
-        flushed.map_err(io_error(&self.path))?;
+        self.file.sync_data().map_err(|error| self.flush_failed(error))?;
         let place = Place {
             offset: self.length,
             length: line.len() as u64,
@@ -103,6 +110,14 @@ impl JsonLinesStore {
         self.length += place.length;
         self.index.add(record, place);
         Ok(())
+    }
+
+    /// Refuses every write from now on, after a flush failed with `error`, and cuts off the line it left, if the system
+    /// lets it: in the cache alone, the line could be lost to a power cut while lines after it were not.
+    fn flush_failed(&mut self, error: std::io::Error) -> Error {
+        self.failed = true;
+        let _ = self.file.set_len(self.length);
+        io_error(&self.path)(error)
     }
 
     /// What `wanted` takes from the record on the line at `place`, which must be one it takes.
@@ -231,11 +246,11 @@ mod tests {
 
     /// A failed flush cannot be caused without a file system that fails on purpose; what follows it can.
     #[test]
-    fn after_a_failed_flush_the_store_writes_nothing_until_opened_again() {
+    fn a_failed_flush_cuts_off_its_line_and_refuses_every_write_after_it() {
         let folder = std::env::temp_dir().join(format!("claudia-document-file-failed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
-        store.failed = true;
+        let before = std::fs::read(folder.join("document.jsonl")).unwrap();
         let step = SealedStep {
             id: Dot {
                 opening: OpeningId::from_random(1),
@@ -243,15 +258,18 @@ mod tests {
             },
             bytes: vec![1],
         };
-        let error = store.append(step.clone()).unwrap_err();
+        let line = record::line(&Record::Step(step.clone()));
+        durable::write_at(&store.file, &line, store.length).unwrap();
+        let error = store.flush_failed(std::io::Error::other("the disk failed"));
+        assert!(error.to_string().ends_with("the disk failed"));
+        assert_eq!(std::fs::read(folder.join("document.jsonl")).unwrap(), before);
+        let error = store.append(step).unwrap_err();
         assert!(matches!(&error, Error::Failed { .. }));
         assert!(
             error
                 .to_string()
-                .ends_with("the store writes nothing more until it is opened again")
+                .ends_with("the store writes nothing more until the program restarts")
         );
-        let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
-        store.append(step).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

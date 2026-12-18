@@ -165,6 +165,7 @@ fn the_saved_session_is_kept_beside_the_file_not_in_it() {
     assert!(folder.session().exists());
     let elsewhere = JsonLinesStore::open(folder.file(), folder.0.join("other-session")).unwrap();
     assert_eq!(elsewhere.session().unwrap(), None);
+    drop(elsewhere);
     assert_eq!(folder.open().session().unwrap(), Some(b"unfinished typing".to_vec()));
 }
 
@@ -207,13 +208,21 @@ fn a_replica_opened_from_its_file_is_the_one_that_was_stored() {
 #[path = "../../claudia-core/tests/convergence/harness.rs"]
 mod harness;
 
-/// Every replica keeps its steps in a file of its own; opened again, it opens its file anew.
-struct InFiles(Folder);
+/// Every replica keeps its steps in a file of its own. Opened again while its store is still open, which locks the file,
+/// it opens what is on the disk under another name: the file and the session, copied as they are.
+struct InFiles(Folder, usize);
 
 impl InFiles {
-    fn open(&self, replica: usize) -> JsonLinesStore {
-        let file = self.0.0.join(format!("{replica}.jsonl"));
-        JsonLinesStore::open(file, self.0.0.join(format!("{replica}.session"))).unwrap()
+    fn open(&self, name: &str) -> JsonLinesStore {
+        JsonLinesStore::open(self.file(name), self.session(name)).unwrap()
+    }
+
+    fn file(&self, name: &str) -> std::path::PathBuf {
+        self.0.0.join(format!("{name}.jsonl"))
+    }
+
+    fn session(&self, name: &str) -> std::path::PathBuf {
+        self.0.0.join(format!("{name}.session"))
     }
 }
 
@@ -221,11 +230,17 @@ impl harness::Stores for InFiles {
     type Store = JsonLinesStore;
 
     fn empty(&mut self, replica: usize) -> JsonLinesStore {
-        self.open(replica)
+        self.open(&replica.to_string())
     }
 
     fn reopen(&mut self, replica: usize, _store: &JsonLinesStore) -> JsonLinesStore {
-        self.open(replica)
+        self.1 += 1;
+        let (name, again) = (replica.to_string(), format!("{replica}-again-{}", self.1));
+        std::fs::copy(self.file(&name), self.file(&again)).unwrap();
+        if self.session(&name).exists() {
+            std::fs::copy(self.session(&name), self.session(&again)).unwrap();
+        }
+        self.open(&again)
     }
 }
 
@@ -236,7 +251,7 @@ proptest::proptest! {
     /// its file, is identical to the others.
     #[test]
     fn replicas_kept_in_files_converge_and_open_identical(scenario in harness::scenario(0..20, false)) {
-        let mut stores = InFiles(Folder::new("convergence"));
+        let mut stores = InFiles(Folder::new("convergence"), 0);
         let mut played = harness::play(&scenario, &mut stores);
         harness::assert_converged(&mut played, &mut stores)?;
     }

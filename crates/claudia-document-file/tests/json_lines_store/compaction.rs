@@ -23,7 +23,17 @@ fn with_dead_lines(folder: &Folder) -> u64 {
     store.append_lock(lock(BEN, 1)).unwrap();
     store.prune_locks(&[dot(ANA, 1), dot(ANA, 2)], b"first floor").unwrap();
     store.prune_locks(&[dot(ANA, 3)], b"floor").unwrap();
+    store.append_lock(late_lock()).unwrap();
     length(folder)
+}
+
+/// A lock entry under an id the last prune named, appended after it: compaction keeps it after that prune, or the
+/// prune would take it away at the next opening.
+fn late_lock() -> SealedLock {
+    SealedLock {
+        id: dot(ANA, 3),
+        bytes: vec![8],
+    }
 }
 
 fn length(folder: &Folder) -> u64 {
@@ -34,7 +44,7 @@ fn length(folder: &Folder) -> u64 {
 fn holds_the_live_lines(folder: &Folder) {
     let store = folder.open();
     assert_eq!(store.step(dot(ANA, 1)).unwrap(), Some(sealed(ANA, 1)));
-    assert_eq!(store.locks().unwrap(), [lock(BEN, 1)]);
+    assert_eq!(store.locks().unwrap(), [lock(BEN, 1), late_lock()]);
     assert_eq!(store.lock_floor().unwrap(), Some(b"floor".to_vec()));
     assert_eq!(store.blob(&BlobAddress([1; 32])).unwrap(), Some(b"picture".to_vec()));
 }
@@ -135,8 +145,31 @@ fn a_compaction_that_fails_leaves_the_file_as_it_was() {
     let appended = store.append(sealed(ANA, 2));
     std::fs::set_permissions(&folder.0, writable).unwrap();
     appended.unwrap();
+    drop(store);
     holds_the_live_lines(&folder);
     if unwritable {
         assert_eq!(after, before);
     }
+}
+
+/// Once the compacted file is renamed into place, the rename must reach the disk before the store takes a step: were
+/// it lost to a power cut, the old file would come back without them. Opening fails instead; the next opening finds the
+/// compacted file. A folder that can be written but not read lets the rename happen and its flush fail.
+#[cfg(unix)]
+#[test]
+fn a_compaction_whose_rename_cannot_be_flushed_hands_out_no_store() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("compaction-unflushed");
+    with_dead_lines(&folder);
+    let readable = std::fs::metadata(&folder.0).unwrap().permissions();
+    std::fs::set_permissions(&folder.0, std::fs::Permissions::from_mode(0o333)).unwrap();
+    // A user the system lets read anyway, such as root, cannot see this failure.
+    let unreadable = std::fs::read_dir(&folder.0).is_err();
+    let opened = claudia_document_file::JsonLinesStore::open(folder.file(), folder.session());
+    std::fs::set_permissions(&folder.0, readable).unwrap();
+    if unreadable {
+        assert!(matches!(opened, Err(claudia_document_file::Error::Io { .. })));
+        assert!(length(&folder) < 1_000, "{} bytes left", length(&folder));
+    }
+    holds_the_live_lines(&folder);
 }

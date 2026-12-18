@@ -109,7 +109,7 @@ pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Err
     };
     let mut offset = scanned.length;
     let mut number = 1;
-    // The number of the first line that is not a record, if any: a torn tail, unless a good line follows it.
+    // The number of the line that is not a record, if any: a torn tail, unless any line follows it.
     let mut first_bad = None;
     loop {
         let length = read(&mut reader, &mut line)? as u64;
@@ -117,14 +117,15 @@ pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Err
             return Ok(scanned);
         }
         number += 1;
+        // A crash tears one line at the most, as each line was on the disk before the next was written.
+        if let Some(line) = first_bad {
+            return Err(Error::Damaged {
+                path: path.to_owned(),
+                line,
+            });
+        }
         match record::parse(&line) {
             Some(record) => {
-                if let Some(line) = first_bad {
-                    return Err(Error::Damaged {
-                        path: path.to_owned(),
-                        line,
-                    });
-                }
                 if let Some(reason) = scanned.index.refuses(&record) {
                     return Err(Error::Corrupt {
                         path: path.to_owned(),
@@ -134,9 +135,7 @@ pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Err
                 scanned.index.add(&record, Place { offset, length });
                 scanned.length = offset + length;
             }
-            None => {
-                first_bad.get_or_insert(number);
-            }
+            None => first_bad = Some(number),
         }
         offset += length;
     }

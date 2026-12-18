@@ -27,18 +27,32 @@ pub enum Error {
         /// The format it names.
         found: u16,
     },
-    /// A line of the document's file is damaged: it is not a whole record with its CRC right, and a good line comes
-    /// after it, so it is no torn tail a crash left. The file is refused, never repaired.
+    /// A line of the document's file is damaged: it is not a whole record with its CRC right, and another line comes
+    /// after it, so it is no torn tail a crash left, which is one line at the most. The file is refused, never
+    /// repaired.
     Damaged {
         /// The file.
         path: PathBuf,
         /// The line's number, from 1 for the first line.
         line: usize,
     },
-    /// A flush failed earlier: the store writes nothing more until it is opened again.
+    /// A flush failed earlier: the store writes nothing more, and the file is opened again only after the program
+    /// restarts, as the system may still hold the failed line in its cache.
     Failed {
         /// The file.
         path: PathBuf,
+    },
+    /// Another store has the file open, in this program or another: two would each cut off the other's lines.
+    AlreadyOpen {
+        /// The file.
+        path: PathBuf,
+    },
+    /// The caller asked for what a store refuses, such as a step it holds already: the file is as it was, and fine.
+    Refused {
+        /// The file.
+        path: PathBuf,
+        /// What was asked.
+        reason: &'static str,
     },
     /// The file or folder is not what this store writes.
     Corrupt {
@@ -61,9 +75,11 @@ impl std::fmt::Display for Error {
             Self::Damaged { path, line } => write!(formatter, "{}: line {line} is damaged", path.display()),
             Self::Failed { path } => write!(
                 formatter,
-                "{}: a flush failed, so the store writes nothing more until it is opened again",
+                "{}: a flush failed, so the store writes nothing more until the program restarts",
                 path.display()
             ),
+            Self::AlreadyOpen { path } => write!(formatter, "{}: the file is open already", path.display()),
+            Self::Refused { path, reason } => write!(formatter, "{}: {reason}; the file is as it was", path.display()),
             Self::Corrupt { path, reason } => write!(formatter, "{}: {reason}", path.display()),
         }
     }
@@ -73,7 +89,12 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
-            Self::NewerFormat { .. } | Self::Damaged { .. } | Self::Failed { .. } | Self::Corrupt { .. } => None,
+            Self::NewerFormat { .. }
+            | Self::Damaged { .. }
+            | Self::Failed { .. }
+            | Self::AlreadyOpen { .. }
+            | Self::Refused { .. }
+            | Self::Corrupt { .. } => None,
         }
     }
 }

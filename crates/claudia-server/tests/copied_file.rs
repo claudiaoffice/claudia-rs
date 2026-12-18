@@ -34,7 +34,7 @@ fn words(replica: &Replica<JsonLinesStore>) -> String {
         .map_or_else(String::new, Sequence::text)
 }
 
-/// Must not break: E18.2. The key risk of a document that travels as one file: a copy that counted on under the
+/// Must not break: E18.2. The key risk of a document that travels as one file: a copied file opened under the
 /// original's ids would give one id to two steps, and one that carried the saved session would publish another's
 /// unfinished typing (D3074, D3088).
 #[test]
@@ -67,6 +67,7 @@ fn must_not_break_a_copied_file_opens_under_a_new_opening_and_author_without_the
         (step.id.opening, step.id.counter, step.author),
         (ben.opening(), 1, ben.author())
     );
+    drop(replica);
     assert_eq!(
         JsonLinesStore::open(ben.file(), ben.session())
             .unwrap()
