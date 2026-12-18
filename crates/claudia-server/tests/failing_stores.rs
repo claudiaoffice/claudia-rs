@@ -10,6 +10,7 @@
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::{MemoryStore, SealedStep, Store};
 
+mod empty_document;
 mod failing_store;
 
 use claudia_server::Error;
@@ -236,9 +237,17 @@ fn a_list_that_cannot_be_written_at_a_clean_close_keeps_the_opening_on_it() {
     assert_eq!(scratch.listed(), [opening]);
 }
 
+/// A data folder of the test's own, which holds the documents "letter" and "memo".
+fn data_with_documents(scratch: &Scratch) -> DataFolder {
+    let data = scratch.0.join("data");
+    empty_document::make(&data, "letter");
+    empty_document::make(&data, "memo");
+    DataFolder::lock(data).unwrap()
+}
+
 /// Documents whose stores, in memory and new at every opening, panic at their second append.
 fn panicking(scratch: &Scratch) -> Documents<FailingStore> {
-    Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
+    Documents::with_stores(data_with_documents(scratch), |_| {
         Ok(FailingStore::after(1, Then::Panic))
     })
 }
@@ -321,10 +330,9 @@ async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_
 #[tokio::test]
 async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program_restarts() {
     let scratch = Scratch::new("store-failed");
-    let documents: Documents<FailingStore> =
-        Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
-            Ok(FailingStore::after(1, Then::Fail))
-        });
+    let documents: Documents<FailingStore> = Documents::with_stores(data_with_documents(&scratch), |_| {
+        Ok(FailingStore::after(1, Then::Fail))
+    });
     let mut window = documents.attach_window("letter").await.unwrap();
     let mut memo = documents.attach_window("memo").await.unwrap();
     let steps = steps_of_a_peer(&["a"]);
@@ -360,10 +368,9 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
 #[tokio::test]
 async fn a_document_host_that_panics_as_it_opens_is_said_to_the_window_and_not_started_again_and_again() {
     let scratch = Scratch::new("panics-opening");
-    let documents: Documents<FailingStore> =
-        Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
-            panic!("the store panics as it opens, as the test wants")
-        });
+    let documents: Documents<FailingStore> = Documents::with_stores(data_with_documents(&scratch), |_| {
+        panic!("the store panics as it opens, as the test wants")
+    });
     let refused = documents.attach_window("letter").await;
     assert!(matches!(refused, Err(Error::DocumentHostEnded)), "{refused:?}");
 }

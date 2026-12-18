@@ -8,6 +8,7 @@
 )]
 
 mod common;
+mod empty_document;
 
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
@@ -17,8 +18,10 @@ use claudia_server::host::{AttachedWindow, WINDOW_EVENTS, WindowEvent};
 use claudia_server::program::DataFolder;
 use common::Scratch;
 
-/// The documents of a data folder of the test's own.
+/// The documents of a data folder of the test's own, which holds the documents "letter" and "memo".
 fn documents(scratch: &Scratch) -> Documents {
+    empty_document::make(scratch.path(), "letter");
+    empty_document::make(scratch.path(), "memo");
     Documents::new(DataFolder::lock(scratch.path()).unwrap())
 }
 
@@ -175,9 +178,19 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
 }
 
 #[tokio::test]
+async fn a_window_on_an_id_with_no_document_is_refused_and_nothing_is_made() {
+    let scratch = Scratch::new("unknown");
+    let documents = documents(&scratch);
+    let refused = documents.attach_window("lettre").await;
+    assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
+    assert!(!scratch.path().join("documents").join("lettre").exists());
+    assert!(documents.connection("lettre").is_none());
+}
+
+#[tokio::test]
 async fn a_data_folder_without_documents_opens_none() {
     let scratch = Scratch::new("empty");
-    let documents = documents(&scratch);
+    let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
     documents.open_all().unwrap();
     documents.stop().await;
 }
