@@ -65,7 +65,7 @@ fn devices() -> Vec<Device> {
     crate::common::exchange(&mut ana, &mut ben);
     let mut carl = Replica::new(CARL);
     for step in ana.history().steps().to_vec() {
-        carl.receive(step, &AllowAll).expect("the store keeps it");
+        let Ok(_) = carl.receive(step, &AllowAll);
     }
     [ana, ben, carl]
         .into_iter()

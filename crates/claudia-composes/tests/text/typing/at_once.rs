@@ -10,10 +10,10 @@ use crate::common::{HER, HIM, body, exchange};
 /// Each replica receives every claim and release of the other.
 fn exchange_locks(ana: &mut Replica, ben: &mut Replica) {
     for entry in ben.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
-        ana.receive_lock(entry).expect("the store keeps it");
+        let Ok(_) = ana.receive_lock(entry);
     }
     for entry in ana.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
-        ben.receive_lock(entry).expect("the store keeps it");
+        let Ok(_) = ben.receive_lock(entry);
     }
 }
 
@@ -97,7 +97,7 @@ fn a_session_types_on_after_characters_a_claim_hid() {
     meet(&mut ana, &mut ben);
     meet(&mut ana, &mut ben);
     assert!(
-        shown(&ana).contains("?") && shown(&ana).contains("¶yx¶second line"),
+        shown(&ana).contains('?') && shown(&ana).contains("¶yx¶second line"),
         "{}",
         shown(&ana)
     );
