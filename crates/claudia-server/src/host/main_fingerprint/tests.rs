@@ -228,3 +228,24 @@ fn a_removal_that_crossed_work_shows_with_the_work_it_crossed() {
     );
     assert_eq!(fingerprint.id_lists[0].ids, [created.id]);
 }
+
+#[test]
+fn a_deleted_id_is_left_out_of_its_list() {
+    let mut ana = replica(1);
+    let rows = Primitives(vec![Primitive::InsertIds {
+        sequence: Key::of_document("rows"),
+        after: None,
+        count: 2,
+    }]);
+    let first = ana.create(AuthorId(1), 0, rows, &AllowAll).unwrap().id;
+    let second = Dot {
+        opening: first.opening,
+        counter: first.counter + 1,
+    };
+    let removing = Primitives(vec![Primitive::DeleteIds {
+        sequence: Key::of_document("rows"),
+        ranges: vec![DotRange::of(first)],
+    }]);
+    ana.make(AuthorId(1), 1, removing, &AllowAll).unwrap();
+    assert_eq!(MainFingerprint::of(&ana).id_lists[0].ids, [second]);
+}

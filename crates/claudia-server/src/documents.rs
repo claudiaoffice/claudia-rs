@@ -185,7 +185,8 @@ where
 
     /// Main's fingerprint of the document `id` (D3100), for the debug route: `None` when no document host of it runs,
     /// as for an id that names no document of the data folder, or when its document could not be opened. It starts no
-    /// document host, so that it makes no folder.
+    /// document host, so that it makes no folder. It is served before the connections' requests, so it may not yet
+    /// show a step a connection has passed: a test that waits for devices to agree reads it until they do.
     pub async fn main_fingerprint(&self, id: &str) -> Option<MainFingerprint> {
         let windows = {
             let documents = self.documents();

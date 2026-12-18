@@ -66,8 +66,8 @@ pub(crate) enum WindowRequest {
     },
     /// Detach the window: it is sent nothing more, and the others go on (D3091).
     Detach(WindowId),
-    /// Tell main's fingerprint (D3100), for the debug route; a document host that could not open its document drops
-    /// `answer`, as it has none.
+    /// Tell main's fingerprint (D3100), for the debug route. Served among the windows, before the connections: what a
+    /// connection has passed but the document host not yet taken in does not show.
     Fingerprint {
         /// Where the fingerprint goes.
         answer: oneshot::Sender<MainFingerprint>,

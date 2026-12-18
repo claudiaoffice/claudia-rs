@@ -55,8 +55,7 @@ async fn fingerprint(State(documents): State<Arc<Documents>>, Path(id): Path<Str
         main,
         author_place: None,
     };
-    match serde_json::to_string(&answer) {
-        Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    // Fails only for a map whose keys are not strings, which the fingerprint has none of.
+    let body = serde_json::to_string(&answer).unwrap_or_default();
+    ([(header::CONTENT_TYPE, "application/json")], body).into_response()
 }

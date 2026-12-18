@@ -58,7 +58,9 @@ job `devices` of `.github/workflows/gate.yml`.
  "author_place": null}
 ```
 
-`main` is equal on two devices exactly when they show the same main; `same_main` compares their digests and, when they
+A device serves the fingerprint before the steps its connections have passed but it has not yet taken in, so a test
+of devices that connect reads it until they agree, never once. `main` is equal on two devices exactly when they show
+the same main; `same_main` compares their digests and, when they
 differ, prints what each shows. `author_place` is where the device's author works, compared device by device; it is
 `null` until Taiga #1063 keeps it. The answer holds the document's content: the tests read it only for documents they
 made.
