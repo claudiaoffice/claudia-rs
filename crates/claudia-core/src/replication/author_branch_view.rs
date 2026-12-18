@@ -2,9 +2,18 @@
 //! them, and marked, for the windows that drew them (glossary: pending step; D3120).
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Content, Dot, Key, Sequence};
+
+/// One of the author's hidden steps an [`AuthorBranchView`] shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HiddenStep {
+    /// The last dot the step took: its characters are its id to this.
+    pub last: Dot,
+    /// Every claim it is hidden behind, none of this replica's.
+    pub claims: BTreeSet<Dot>,
+}
 
 /// The texts of a branch as one author sees them: the branch's, with the author's own steps hidden behind a claim
 /// shown, save those behind a claim of this replica, which its live session shows (Taiga #1117, D3075). Everyone else's
@@ -18,13 +27,13 @@ use super::{Content, Dot, Key, Sequence};
 #[derive(Debug, Clone)]
 pub struct AuthorBranchView<'a> {
     content: Cow<'a, Content>,
-    /// The author's hidden steps shown here, by id, with the last dot each took and the claim it is hidden behind.
-    hidden: BTreeMap<Dot, (Dot, Dot)>,
+    /// The author's hidden steps shown here, by id.
+    hidden: BTreeMap<Dot, HiddenStep>,
 }
 
 impl<'a> AuthorBranchView<'a> {
     /// The view of `content`, the author's hidden steps `hidden` shown in it.
-    pub(crate) fn new(content: Cow<'a, Content>, hidden: BTreeMap<Dot, (Dot, Dot)>) -> Self {
+    pub(crate) fn new(content: Cow<'a, Content>, hidden: BTreeMap<Dot, HiddenStep>) -> Self {
         Self { content, hidden }
     }
 
@@ -34,18 +43,18 @@ impl<'a> AuthorBranchView<'a> {
         self.content.text(key)
     }
 
-    /// The author's steps hidden from everyone else that are shown here, by id, with the claim each is hidden
+    /// The author's steps hidden from everyone else that are shown here, by id, with every claim each is hidden
     /// behind: the author's windows mark their characters as waiting until the release.
     #[must_use]
-    pub fn hidden_steps(&self) -> BTreeMap<Dot, Dot> {
-        self.hidden.iter().map(|(&step, &(_, claim))| (step, claim)).collect()
+    pub fn hidden_steps(&self) -> &BTreeMap<Dot, HiddenStep> {
+        &self.hidden
     }
 
     /// The author's hidden step shown here that inserted the character `character`, if one did.
     #[must_use]
     pub fn hidden_step_of(&self, character: Dot) -> Option<Dot> {
         // The dots of one opening's steps do not overlap: only the last step from there before it can hold it.
-        let (&step, &(last, _)) = self.hidden.range(..=character).next_back()?;
-        (step.opening == character.opening && character <= last).then_some(step)
+        let (&step, hidden) = self.hidden.range(..=character).next_back()?;
+        (step.opening == character.opening && character <= hidden.last).then_some(step)
     }
 }

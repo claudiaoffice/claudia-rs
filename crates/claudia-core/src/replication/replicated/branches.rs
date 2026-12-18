@@ -95,17 +95,17 @@ impl Branches {
         locks: &Locks,
     ) -> AuthorBranchView<'_> {
         self.view(branch, history, locks);
-        let kept = &self.views[branch];
-        let hidden = kept.hidden_of(author, history);
-        // D3075: made for this once, and only while the author has a hidden step here.
-        if hidden.is_empty() {
-            return AuthorBranchView::new(Cow::Borrowed(kept.content()), hidden);
-        }
         let steps = Steps {
             history,
             index: &self.index,
             locks,
         };
+        let kept = &self.views[branch];
+        let hidden = kept.hidden_of(author, branch, &steps);
+        // D3075: made for this once, and only while the author has a hidden step here.
+        if hidden.is_empty() {
+            return AuthorBranchView::new(Cow::Borrowed(kept.content()), hidden);
+        }
         let shown = BranchView::build_shown_to(branch, &steps, author).into_content();
         AuthorBranchView::new(Cow::Owned(shown), hidden)
     }

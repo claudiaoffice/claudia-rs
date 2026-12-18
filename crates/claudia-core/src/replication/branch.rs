@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::footprint_index::FootprintIndex;
 use super::locks::Locks;
-use super::{AuthorId, Content, Dot, History, OpeningId, Payload, Pending, Primitives, Step};
+use super::{AuthorId, Content, Dot, HiddenStep, History, OpeningId, Payload, Pending, Primitives, Step};
 
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -76,6 +76,8 @@ pub struct BranchView {
     /// The author whose own hidden steps this view shows, as they stand after the release (Taiga #1117); `None` for
     /// the branch as everyone has it.
     shown_to: Option<AuthorId>,
+    /// The numbers of the steps of `shown_to` it shows though hidden.
+    lifted: BTreeSet<usize>,
     content: Content,
 }
 
@@ -198,30 +200,23 @@ impl BranchView {
         self.content
     }
 
-    /// The steps of `author` here hidden behind a claim not released, by id, with the last dot each took and the claim,
-    /// save those behind this replica's own claims: the steps an author's view shows (Taiga #1117).
-    pub(crate) fn hidden_of(&self, author: AuthorId, history: &History<Primitives>) -> BTreeMap<Dot, (Dot, Dot)> {
+    /// The steps of `author` here hidden behind a claim not released, by id, with every such claim, save those behind
+    /// a claim of this replica: the steps an author's view shows (Taiga #1117).
+    pub(crate) fn hidden_of(&self, author: AuthorId, branch: &Branch, steps: &Steps<'_>) -> BTreeMap<Dot, HiddenStep> {
         self.pending
             .iter()
-            .filter_map(|(&number, &(id, pending))| match pending {
-                Pending::Hidden { claim } if is_shown_to(author, number, claim, history) => {
-                    Some((id, (history.steps()[number].last(), claim)))
-                }
-                _ => None,
+            .filter_map(|(&number, &(id, pending))| {
+                matches!(pending, Pending::Hidden { .. }).then_some(())?;
+                let claims = shown_behind(author, branch, number, steps)?;
+                let last = steps.history.steps()[number].last();
+                Some((id, HiddenStep { last, claims }))
             })
             .collect()
     }
 
-    /// Whether the step `number` here is hidden, pending a claim not released. A step of the author this view is shown
-    /// to is not, unless the claim is this replica's own (Taiga #1117): that is the live session's, whose locked text
-    /// shows the stretch.
-    fn is_hidden(&self, number: usize, history: &History<Primitives>) -> bool {
-        match self.pending.get(&number) {
-            Some(&(_, Pending::Hidden { claim })) => !self
-                .shown_to
-                .is_some_and(|author| is_shown_to(author, number, claim, history)),
-            _ => false,
-        }
+    /// Whether the step `number` here is hidden, pending a claim not released, and not shown to this view's author.
+    fn is_hidden(&self, number: usize) -> bool {
+        matches!(self.pending.get(&number), Some((_, Pending::Hidden { .. }))) && !self.lifted.contains(&number)
     }
 
     /// The claim the step `number` here is hidden behind, if it is, whoever this view is shown to: for an undo, read
@@ -251,8 +246,12 @@ impl BranchView {
             if !self.steps.contains(&at) && joining.insert(at) {
                 if let Some(pending) = steps.locks.pending(branch, at, steps.history, steps.index) {
                     self.pending.insert(at, (history.steps()[at].id, pending));
+                    let shown = self.shown_to.and_then(|author| shown_behind(author, branch, at, steps));
+                    if matches!(pending, Pending::Hidden { .. }) && shown.is_some() {
+                        self.lifted.insert(at);
+                    }
                 }
-                if !self.is_hidden(at, history) {
+                if !self.is_hidden(at) {
                     walking.extend(history.seen_by(at));
                 }
             }
@@ -267,7 +266,7 @@ impl BranchView {
                 .insert(at);
             // A refused or hidden step brings nothing in and is no head: the next step made here does not follow it
             // (D3042), and a removal made here does not count as having seen it.
-            let shown = !history.is_refused(step.id) && !self.is_hidden(at, history);
+            let shown = !history.is_refused(step.id) && !self.is_hidden(at);
             if shown {
                 for parent in &step.parents {
                     self.heads.remove(parent);
@@ -334,7 +333,7 @@ impl BranchView {
         self.content = Content::default();
         for &number in &self.steps {
             let step = &history.steps()[number];
-            if !history.is_refused(step.id) && !self.is_hidden(number, history) {
+            if !history.is_refused(step.id) && !self.is_hidden(number) {
                 self.content
                     .apply(step, !self.held_out.contains(&number), self.lamport_of(number, step));
             }
@@ -342,9 +341,14 @@ impl BranchView {
     }
 }
 
-/// Whether `author`'s view shows the delivered step `number`, hidden behind `claim` (Taiga #1117): it is theirs, and the
-/// claim is not this replica's own. Behind its own claim, the live session's locked text shows the stretch instead.
-fn is_shown_to(author: AuthorId, number: usize, claim: Dot, history: &History<Primitives>) -> bool {
-    // D3075: by author, not claimant, and never behind this replica's own claim.
-    history.steps()[number].author == author && claim.opening != history.opening()
+/// The claims hiding the delivered step `number` of `branch`, if `author`'s view shows it (Taiga #1117): it is theirs,
+/// and no claim of this replica hides it. Behind its own claim, the live session's locked text shows the stretch.
+fn shown_behind(author: AuthorId, branch: &Branch, number: usize, steps: &Steps<'_>) -> Option<BTreeSet<Dot>> {
+    let history = steps.history;
+    // D3075: by author, not claimant, and never behind any claim of this replica.
+    let claims = steps.locks.hiding(branch, number, history, steps.index);
+    let shown = history.steps()[number].author == author
+        && !claims.is_empty()
+        && claims.iter().all(|claim| claim.opening != history.opening());
+    shown.then_some(claims)
 }

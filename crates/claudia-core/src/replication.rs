@@ -36,7 +36,7 @@ mod step;
 mod undo;
 mod version_vector;
 
-pub use author_branch_view::AuthorBranchView;
+pub use author_branch_view::{AuthorBranchView, HiddenStep};
 pub use branch::{Branch, BranchView};
 pub use content::Content;
 pub use dot::{Dot, OpeningId};

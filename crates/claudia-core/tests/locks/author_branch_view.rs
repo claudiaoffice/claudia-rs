@@ -2,7 +2,7 @@
 //! release, and marked; everyone else's hidden as on the branch (glossary: pending step; D3063, D3120).
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, LockEntry, Pending, Primitives, Replica, Sequence, Session, Step,
+    AllowAll, AuthorId, Branch, Dot, LockEntry, Pending, Primitive, Primitives, Replica, Sequence, Session, Step,
 };
 
 use super::{CARL, HER, HIM, REOPENED, body, hello_world, receive, receive_lock, text};
@@ -153,7 +153,7 @@ fn an_authors_view_marks_their_hidden_characters_by_step() {
         "his claim lost: his result waits behind hers"
     );
     let view = ben.author_branch_view(&Branch::Main, HIM);
-    assert_eq!(view.hidden_steps(), [(red.id, winner)].into());
+    assert_eq!(view.hidden_steps().keys().copied().collect::<Vec<_>>(), [red.id]);
     for dot in dots_of(&red, 4) {
         assert_eq!(view.hidden_step_of(dot), Some(red.id), "his words are marked");
     }
@@ -264,9 +264,122 @@ fn an_authors_hidden_merge_brings_in_what_it_had_seen() {
     assert_eq!(text(&ben), "hello world", "the merge and what it brings in wait");
     assert_eq!(shown(&mut ben, HIM), "helloX world");
     let view = ben.author_branch_view(&Branch::Main, HIM);
-    assert_eq!(view.hidden_steps(), [(merge.id, hers.id)].into());
+    assert_eq!(view.hidden_steps().keys().copied().collect::<Vec<_>>(), [merge.id]);
     assert_eq!(view.hidden_step_of(started.id), None, "brought in, not marked");
     let released = super::release(&mut ana, HER, hers.id);
     receive_lock(&mut ben, &released);
     assert_eq!(text(&ben), "helloX world");
+}
+
+/// Ana's laptop, knowing no claim, typed "X" after "he" and "Y" after the "r" of "world" in one step. Her desktop had
+/// claimed "hel" and Carl "rld": the step is hidden behind both. Every replica has the step and both claims.
+struct TwoClaims {
+    laptop: Replica,
+    desktop: Replica,
+    carl: Replica,
+    step: Step<Primitives>,
+    /// Her desktop's claim.
+    ours: LockEntry,
+    /// Carl's.
+    his: LockEntry,
+}
+
+fn two_claims() -> TwoClaims {
+    let (mut laptop, _, typed) = hello_world();
+    let mut desktop = crate::document::replica(REOPENED);
+    let mut carl = crate::document::replica(CARL);
+    receive(&mut desktop, &typed);
+    receive(&mut carl, &typed);
+    let holds = super::stretch(&desktop, 0, 2);
+    let ours = super::claim(&mut desktop, HER, holds);
+    let holds = super::stretch(&carl, 8, 10);
+    let his = super::claim(&mut carl, CARL_AUTHOR, holds);
+    let (he, r) = (super::at(&laptop, 1), super::at(&laptop, 8));
+    let inserts = [(he, "X"), (r, "Y")].map(|(after, typed)| Primitive::Insert {
+        sequence: body(),
+        after: Some(after),
+        text: typed.to_owned(),
+    });
+    let step = super::make(&mut laptop, HER, Primitives(inserts.to_vec()));
+    for replica in [&mut desktop, &mut carl] {
+        receive(replica, &step);
+    }
+    for entry in [&ours, &his] {
+        receive_lock(&mut laptop, entry);
+    }
+    receive_lock(&mut desktop, &his);
+    receive_lock(&mut carl, &ours);
+    TwoClaims {
+        laptop,
+        desktop,
+        carl,
+        step,
+        ours,
+        his,
+    }
+}
+
+/// Where one of the claims hiding the step is the replica's own, the view does not show it: that stretch is the live
+/// session's, also while another claim hides the step too.
+#[test]
+fn a_step_hidden_also_behind_this_replicas_own_claim_is_not_shown() {
+    let TwoClaims {
+        mut laptop,
+        mut desktop,
+        step,
+        ours,
+        his,
+        ..
+    } = two_claims();
+    assert_eq!(text(&desktop), "hello world");
+    assert_eq!(shown(&mut desktop, HER), "hello world", "its own claim hides it");
+    assert!(desktop.author_branch_view(&Branch::Main, HER).hidden_steps().is_empty());
+    assert_eq!(shown(&mut laptop, HER), "heXllo worYld");
+    let view = laptop.author_branch_view(&Branch::Main, HER);
+    let claims = view.hidden_steps().get(&step.id).map(|hidden| hidden.claims.clone());
+    assert_eq!(claims, Some([ours.id, his.id].into()), "every claim that hides it");
+}
+
+/// Released in either order, the laptop's view never changes, and the desktop's shows the step once its own claim is
+/// released.
+#[test]
+fn a_step_hidden_behind_two_claims_stands_still_whichever_is_released_first() {
+    for desktop_first in [true, false] {
+        let TwoClaims {
+            mut laptop,
+            mut desktop,
+            mut carl,
+            ours,
+            his,
+            ..
+        } = two_claims();
+        let before = shown(&mut laptop, HER);
+        for turn in 0..2 {
+            let release = if (turn == 0) == desktop_first {
+                super::release(&mut desktop, HER, ours.id)
+            } else {
+                super::release(&mut carl, CARL_AUTHOR, his.id)
+            };
+            for replica in [&mut laptop, &mut desktop] {
+                receive_lock(replica, &release);
+            }
+            if turn == 0 {
+                assert_eq!(
+                    shown(&mut laptop, HER),
+                    before,
+                    "one release changes nothing in her view"
+                );
+                let expected = if desktop_first { before.as_str() } else { "hello world" };
+                assert_eq!(shown(&mut desktop, HER), expected, "shown once the desktop let go");
+            }
+        }
+        for replica in [&mut laptop, &mut desktop] {
+            assert_eq!(
+                text(replica),
+                before,
+                "both released, the branch shows it where her view had it"
+            );
+            assert_eq!(shown(replica, HER), before);
+        }
+    }
 }
