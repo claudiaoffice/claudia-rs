@@ -67,6 +67,7 @@ def test_a_device_killed_and_started_again_shows_what_it_showed(devices: Devices
 def test_a_device_that_cannot_start_says_why(devices: Devices, tmp_path: Path) -> None:
     (ana,) = devices.start(1)
     twin = HarnessDevice(name="twin", author="Ana", data=ana.data, logs=tmp_path / "logs")
+    devices.all.append(twin)  # stopped with the others, should it start after all
     with pytest.raises(AssertionError, match="another claudia program uses this data folder"):
         twin.start()
 
@@ -90,3 +91,12 @@ def test_the_web_build_loads_from_every_device_in_a_browser(
         window.page.locator("h1").first.wait_for(state="visible")
         assert window.assets_not_served() == []
     same_main(device.fingerprint("greeting") for device in started)
+
+
+def test_a_device_started_again_serves_its_web_build_again(
+    devices: Devices, windows: Callable[[HarnessDevice], HarnessWindow]
+) -> None:
+    (ana,) = devices.start(1, web=web_build())
+    assert ana.stop() == 0
+    ana.start()
+    assert windows(ana).load() == 200

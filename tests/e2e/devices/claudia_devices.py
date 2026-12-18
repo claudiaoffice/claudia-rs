@@ -107,6 +107,8 @@ class HarnessDevice:
     logs: Path
     #: The addresses of the other devices it connects to (``--device``), as the command line gives them.
     peers: list[str] = field(default_factory=list)
+    #: The web build it serves (``--web``), at every start; ``None``: none.
+    web: Path | None = None
     #: Where it serves the web build, its windows and the debug route; set by its first start.
     port: int | None = None
     #: Where its listener takes connections from other devices; ``None`` until Taiga #1059 builds the listener.
@@ -133,16 +135,16 @@ class HarnessDevice:
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(fixture / "document.jsonl", folder / "document.jsonl")
 
-    def start(self, web: Path | None = None) -> None:
+    def start(self) -> None:
         """Starts its program and returns once it says where it listens: on any free port the first time, on the same
-        port after that. Its standard error goes to a log of its own, one per start."""
+        port and with the same web build after that. Its standard error goes to a log of its own, one per start."""
         assert not self.running, f"{self.name} runs already"
         command = [str(claudia_binary()), "--data", str(self.data), "--port", str(self.port or 0), "--debug"]
         command += ["--author-name", self.author]
         for peer in self.peers:
             command += ["--device", peer]
-        if web is not None:
-            command += ["--web", str(web)]
+        if self.web is not None:
+            command += ["--web", str(self.web)]
         if sys.platform == "linux":
             command = [sys.executable, str(ENDS_WITH_PARENT), str(os.getpid()), *command]
         self._starts += 1
@@ -256,7 +258,8 @@ class Devices:
             for document, fixture in (seeds or {}).items():
                 device.seed(document, fixture)
             device.peers = [other.peer_address for other in self.all if other.peer_address and other is not device]
-            device.start(web)
+            device.web = web
+            device.start()
         return made
 
     def stop_all(self) -> None:
