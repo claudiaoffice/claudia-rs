@@ -1,0 +1,8 @@
+# Ruff for the device harness (coding standards §1), as for the conformance harness. The version is pinned in
+# .github/workflows/gate.yml.
+line-length = 120
+target-version = "py314"
+src = ["."]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "N"]
