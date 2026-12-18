@@ -238,3 +238,26 @@ fn typing_before_the_first_break_holds_the_characters_there_only() {
     typing.end_session(&mut ana, 9, &AllowAll).expect("the store keeps it");
     assert_eq!(shown(&ana), "cab¶hello world¶second line");
 }
+
+/// A caret after a deleted character with nothing visible before it is the head.
+#[test]
+fn typing_after_a_deleted_first_character_goes_to_the_head() {
+    let (mut ana, _) = two_paragraphs();
+    let x = crate::common::make(&mut ana, HER, vec![crate::common::insert(None, "x")]);
+    crate::common::make(&mut ana, HER, vec![crate::common::delete(ANA, x.counter, x.counter)]);
+    let mut typing = typing();
+    replace(
+        &mut typing,
+        &mut ana,
+        &command(HER, Some(SessionChar::Dot(x)), None, "y"),
+        1,
+    )
+    .expect("nothing holds it");
+    assert_eq!(
+        typing.live().and_then(Session::before_stretch),
+        None,
+        "the session starts at the head"
+    );
+    typing.end_session(&mut ana, 9, &AllowAll).expect("the store keeps it");
+    assert_eq!(shown(&ana), "y¶hello world¶second line");
+}

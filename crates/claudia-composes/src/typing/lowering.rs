@@ -85,8 +85,8 @@ impl TextTyping {
     }
 
     /// Makes `resolved` as one step of its own (D3121): the delete of `deleted`, then the insert of its text after its
-    /// character. Returns it, none when it changes nothing, and the caret: the last character put in, or the one
-    /// the text goes after.
+    /// character. It changes something: it puts in a break, or deletes the visible characters a break stands among.
+    /// Returns it and the caret: the last character put in, or the one the text goes after.
     fn own_step<S: Store>(
         &self,
         replica: &mut Replica<S>,
@@ -108,12 +108,6 @@ impl TextTyping {
                 sequence: command.sequence.clone(),
                 after,
                 text: command.text.clone(),
-            });
-        }
-        if primitives.is_empty() {
-            return Ok(Lowered {
-                step: None,
-                caret: after.map(SessionChar::Dot),
             });
         }
         let step = replica

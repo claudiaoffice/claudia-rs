@@ -2,7 +2,8 @@
 //! paragraph, so the end of one paragraph and the start of the next can be typed in at once, and Backspace at a
 //! paragraph's start may join it to a paragraph whose end someone else holds.
 
-use claudia_core::replication::{AllowAll, Branch, Replica};
+use claudia_composes::{TypingError, TypingFailure};
+use claudia_core::replication::{AllowAll, Branch, Replica, SessionChar};
 
 use super::{SECOND, command, kept, replace, shown, two_paragraphs, typing};
 use crate::common::{HER, HIM, body, exchange};
@@ -51,7 +52,7 @@ fn backspace_joins_a_paragraph_to_one_whose_end_someone_else_holds() {
     replace(&mut his, &mut ben, &command(HIM, Some(kept(12)), None, "?"), 1).expect("nothing holds it");
     exchange_locks(&mut ana, &mut ben);
     let mut hers = typing();
-    let second = claudia_core::replication::SessionChar::Dot(SECOND);
+    let second = SessionChar::Dot(SECOND);
     let joined = replace(
         &mut hers,
         &mut ana,
@@ -64,7 +65,7 @@ fn backspace_joins_a_paragraph_to_one_whose_end_someone_else_holds() {
     replace(
         &mut his,
         &mut ben,
-        &command(HIM, Some(claudia_core::replication::SessionChar::Local(1)), None, "!"),
+        &command(HIM, Some(SessionChar::Local(1)), None, "!"),
         3,
     )
     .expect("his session goes on");
@@ -85,7 +86,7 @@ fn a_session_types_on_after_characters_a_claim_hid() {
     let mut hers = typing();
     let enter = replace(&mut hers, &mut ana, &command(HER, Some(kept(12)), None, "¶"), 1).expect("she knows no claim");
     let new = enter.step.expect("a step of its own").id;
-    let break_of_hers = claudia_core::replication::SessionChar::Dot(new);
+    let break_of_hers = SessionChar::Dot(new);
     replace(&mut hers, &mut ana, &command(HER, Some(break_of_hers), None, "x"), 2).expect("nothing holds it");
     exchange_locks(&mut ana, &mut ben);
     assert!(!body(&ana).contains(new), "her Enter is pending behind his claim");
@@ -102,4 +103,69 @@ fn a_session_types_on_after_characters_a_claim_hid() {
         shown(&ana)
     );
     assert_eq!(shown(&ben), shown(&ana));
+}
+
+/// Beyond the live session only the text counts: a command that names a character a claim hid, and reaches outside
+/// the session, is not found, and the session lives on.
+#[test]
+fn a_command_beyond_the_session_naming_a_hidden_character_is_not_found() {
+    let (mut ana, mut ben) = two_paragraphs();
+    let mut his = typing();
+    replace(&mut his, &mut ben, &command(HIM, Some(kept(12)), None, "?"), 1).expect("nothing holds it");
+    let mut hers = typing();
+    let enter = replace(&mut hers, &mut ana, &command(HER, Some(kept(12)), None, "¶"), 1).expect("she knows no claim");
+    let break_of_hers = SessionChar::Dot(enter.step.expect("a step of its own").id);
+    replace(&mut hers, &mut ana, &command(HER, Some(break_of_hers), None, "x"), 2).expect("nothing holds it");
+    exchange_locks(&mut ana, &mut ben);
+    let far = Some((kept(20), kept(20)));
+    let refused = replace(&mut hers, &mut ana, &command(HER, Some(break_of_hers), far, ""), 3).map_err(|error| *error);
+    assert!(
+        matches!(
+            refused,
+            Err(TypingError {
+                ended: None,
+                why: TypingFailure::NotFound
+            })
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        hers.live().map(claudia_core::replication::Session::preview).as_deref(),
+        Some("x")
+    );
+}
+
+/// The result of a session whose claim lost is pending behind the winner and hidden on its own replica: a command
+/// that ends the session and names one of its characters is not found, with the session ended.
+#[test]
+fn a_command_naming_a_character_of_a_session_whose_claim_lost_is_not_found_once_it_ended() {
+    let (mut ana, mut ben) = two_paragraphs();
+    let (mut hers, mut his) = (typing(), typing());
+    replace(&mut hers, &mut ana, &command(HER, Some(kept(12)), None, "!"), 1).expect("nothing holds it");
+    replace(&mut his, &mut ben, &command(HIM, Some(kept(12)), None, "?"), 1).expect("nothing holds it");
+    exchange_locks(&mut ana, &mut ben);
+    assert_eq!(ben.claims(&Branch::Main).len(), 1, "one claim won");
+    let (loser, typing, author) = if ben.claims(&Branch::Main)[0].author == HER {
+        (&mut ben, &mut his, HIM)
+    } else {
+        (&mut ana, &mut hers, HER)
+    };
+    let refused = replace(
+        typing,
+        loser,
+        &command(author, Some(SessionChar::Local(1)), None, "¶"),
+        2,
+    )
+    .map_err(|error| *error);
+    let Err(TypingError {
+        ended: Some(ended),
+        why: TypingFailure::NotFound,
+    }) = refused
+    else {
+        panic!("not found once the session ended: {refused:?}");
+    };
+    assert!(
+        ended.step.is_some(),
+        "the result is made all the same, pending behind the winner"
+    );
 }

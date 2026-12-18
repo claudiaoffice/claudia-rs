@@ -4,6 +4,7 @@
 mod at_once;
 mod breaks;
 mod convergence;
+mod failing;
 mod sessions;
 
 use claudia_composes::{ReplaceTextCommand, TextTyping, TypingError, TypingOutcome};

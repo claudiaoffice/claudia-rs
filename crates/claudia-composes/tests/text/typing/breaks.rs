@@ -163,3 +163,27 @@ fn enter_at_a_paragraphs_start_is_refused_while_someone_holds_the_end_above() {
     assert_eq!(shown(&ana), "¶hello world?¶second Xline");
     assert_eq!(shown(&ben), shown(&ana));
 }
+
+/// A range that holds no visible character deletes nothing, so it reaches across no break: the command goes into a
+/// session at the caret.
+#[test]
+fn a_range_of_a_tombstone_beyond_a_break_deletes_nothing() {
+    let (mut ana, _) = two_paragraphs();
+    crate::common::make(&mut ana, HER, vec![crate::common::delete(ANA, 14, 14)]);
+    let mut typing = typing();
+    let typed = replace(
+        &mut typing,
+        &mut ana,
+        &command(HER, Some(kept(12)), Some((kept(14), kept(14))), ""),
+        1,
+    )
+    .expect("nothing holds it");
+    assert_eq!((typed.step, typed.caret), (None, Some(kept(12))));
+    assert_eq!(
+        typing
+            .live()
+            .map(claudia_core::replication::Session::preview)
+            .as_deref(),
+        Some("world")
+    );
+}
