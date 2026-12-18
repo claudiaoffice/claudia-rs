@@ -38,7 +38,7 @@ exclude_re = [
     # doc/implementation-notes/e18-2-claudia-program.md.
     "replace interrupted -> std::io::Result<Stop> with Ok\\(Default::default\\(\\)\\)",
     # A window dropped without its detach is detached all the same at the next event sent to it, whose channel is
-    # closed, and the document host ends once no window holds its channel (D3091): nothing tells the two apart yet.
+    # closed: nothing tells the two apart yet.
     # The detach keeps the document host's windows exact for presence (Taiga #1047), whose tests will see it. See
     # doc/implementation-notes/e18-2-document-host.md.
     "replace <impl Drop for AttachedWindow>::drop with \\(\\)",

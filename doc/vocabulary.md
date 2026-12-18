@@ -209,13 +209,13 @@ The folder a program keeps its settings and its documents' folders in, used by o
 
 **Attach**, **detach** (a window)
 A window attaches to a document's document host with one request, answered with what the replica has, and is sent
-every event from then on; it detaches when it closes. The document host ends when its last window has detached and
-none is attaching (D3091).
+every event from then on; it detaches when it closes, which drops only that window. The document host stays open
+without windows, until the program stops (D3091).
 _not_: leave (glossary), ending one's place in a document; merge (glossary), which avoids "join".
 
 **Attached window**
 A window's side of its attachment to a document host: its window id, the version vector it was told, and its channel
-of window events (D3091).
+of window events, which closes when the window falls behind, the document host panics or the program stops (D3091).
 
 **Window id**
 The number a document host gives a window when it attaches, never given twice by that document host.

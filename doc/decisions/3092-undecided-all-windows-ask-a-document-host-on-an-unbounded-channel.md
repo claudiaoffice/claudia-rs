@@ -18,7 +18,7 @@ bounded (64 events) and filled without waiting; a window whose channel is full h
 its channel is closed once it has read what is in it (D3081).
 
 **Notes.** A window detaches when it is dropped, and a `Drop` cannot wait for room in a bounded channel: a detach
-lost would leave the document host sending to a window that is gone. A window's requests are its person's, one typing request at a time
+lost would leave the document host keeping a window that is gone, until it next sends to it. A window's requests are its person's, one typing request at a time
 answered before the next (the finding of D3120's spike), so the windows' channel holds a few requests per window at
 most. If #1042 lets a window send without waiting for answers, its WebSocket reader is the place to bound that.
 
