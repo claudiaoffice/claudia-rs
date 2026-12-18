@@ -38,9 +38,10 @@ catch-up, so whatever went missing is sent again. When the network comes back, a
 1 s, the next starts within 1.25 s, and a short catch-up on a LAN takes well under a second: caught up within about
 3 s, inside the 5 s the scenarios allow.
 
-**Notes.** The owner's scenarios (2026-12-17) ask that a broken connection be noticed within 5 s, that presence come
-within 1 s, and that within 5 s of the network coming back the carets and the words be there again. The first draft
-pinged after 5 s, closed after 15 s and waited up to 30 s between attempts, which met none of them.
+**Notes.** Agreed with the owner on 2026-12-18 (Taiga #1058). The owner's scenarios (2026-12-17) ask that a broken
+connection be noticed within 5 s, that presence come within 1 s, and that within 5 s of the network coming back the
+carets and the words be there again. The first draft pinged after 5 s, closed after 15 s and waited up to 30 s between
+attempts, which met none of them.
 
 *Cost.* A ping is a frame of 5 bytes, about 70 with the headers of TCP, IP and Ethernet, sent only by an end that sent
 nothing else that second. A connection at rest costs about 150 bytes a second both ways; 30 connections (10 documents,
@@ -51,17 +52,20 @@ is back the attempts can never slow down. That is the price of the 5 s, nothing 
 later transport's question (D3160, Taiga). With one connection per document (D3161), each pays for its own health
 check; one per pair of devices would be cheaper with many documents open.
 
-*Risk.* A device too busy to run its connections' tasks for 3 s, or a Wi-Fi hiccup longer than that, closes a
-connection that would have lived: the carets blink away, and since the dialler dials again at once, a catch-up of what
-both lack follows within a second or two. A longer silence would not help much: after a short outage TCP's
-retransmissions wait longer each time, so the silence an end sees can be about twice the outage. Taiga #1064's tests
-with faults will show whether 3 s is too short; 4 s still meets 5 s, with under a second left for the window.
+*Risk.* A device too busy to run its connections' tasks for 3 s, or a Wi-Fi hiccup longer than that, closes a connection
+that would have lived: the carets blink away, and since the dialler dials again at once, a catch-up of what both lack
+follows within a second or two. A longer silence would not help much: after a short outage TCP's retransmissions wait
+longer each time, so the silence an end sees can be about twice the outage. The 1 s and the 3 s are first guesses, to be
+measured in Taiga #1064's tests with faults, as the owner agreed; 4 s still meets 5 s, with under a second left for the
+window.
 
-*Clock skew, a question for the owner.* A claim's time is its author's wall clock, and a device holds the claim until
-that time plus the longest time on its own clock (D3065). A peer whose clock is ahead keeps its marks that much longer
-on the others; one behind by more than the longest time (10 s in the scenarios) has marks that never show. The host can
-end a mark no later than its arrival plus the longest time, on the monotonic clock, which covers a clock ahead; a clock
-behind needs the kernel's rule changed, so it is the owner's and a Taiga item. Taiga #1064 tests skewed clocks.
+*Clock skew, accepted for the cut* (the owner, 2026-12-18). A claim's time is its author's wall clock, and a device
+holds the claim until that time plus the longest time on its own clock (D3065). A peer whose clock is ahead keeps its
+marks that much longer on the others; one behind by more than the longest time (10 s in the scenarios) has marks that
+never show. The document host ends a mark no later than its arrival plus the longest time, on the monotonic clock, which
+covers a clock ahead. A clock behind needs a rule in the kernel that every replica applies alike, which the owner still
+wants: Taiga #1108. Every time written to a file or sent between devices is UTC, never local time (Taiga #1107). Tests
+with skewed clocks check both, in Taiga #1064.
 
 Rejected: TCP's own keepalive, whose default waits two hours, whose settings differ per system, and which misses a
 task that is stuck while its socket lives; a ping and its answer, where a ping from each end needs no state and notices

@@ -40,12 +40,13 @@ only what it delivered, so the peer's catch-up offers the dropped ones again. Wh
 brought that still waits is dropped too. Presence and previews over their limits are not kept, and the connection
 stays: they are never stored and come again.
 
-**Notes.** Taiga #1028 left these to the wire decoder: "A cap without a way to get a dropped step back would lose
-legitimate steps for good." Have is that way back: nothing is dropped without the peer being asked again for what is
-missing. A share per connection, rather than one cap for the buffer, means a peer that sends steps that never become
-ready, such as steps after parents that never exist, fills only its own share and loses it; one cap would let it
-crowd out honest peers' steps for good. The kernel needs a way to drop waiting steps and lock entries by id, and the
-document host to remember which connection brought which; Taiga #1028, built with Taiga #1059.
+**Notes.** Agreed with the owner on 2026-12-18 (Taiga #1058). Taiga #1028 left these to the wire decoder: "A cap without
+a way to get a dropped step back would lose legitimate steps for good." Have is that way back: nothing is dropped
+without the peer being asked again for what is missing. A share per connection, rather than one cap for the buffer,
+means a peer that sends steps that never become ready, such as steps after parents that never exist, fills only its own
+share and loses it; one cap would let it crowd out honest peers' steps for good. The kernel needs a way to drop waiting
+steps and lock entries by id, and the document host to remember which connection brought which; Taiga #1028, built with
+Taiga #1059.
 
 Second opinion (Fable): the limits must hold where a step is made, or a step larger than any peer takes stalls its
 opening for good; a broken limit can never be accepted, so offering it again is pointless; `connection` checks bytes
@@ -56,9 +57,12 @@ A single step of the largest size holds presence back while it travels (D3162), 
 seconds on slow Wi-Fi: an exception accepted for the cut; splitting a step over frames would take new kinds, a later
 minor version. The body limit for presence and previews is 64 KiB (Fable), as they are sent first and often.
 
-The numbers are first guesses, to be measured. A sealed step of 4 MiB holds a paste of about four million characters; a
-larger paste is refused in the cut with a message saying so, and splitting it is the domain's later choice. 1,024
-parents means as many heads made at once on one branch. The frame is the largest step and room for the message around
-it; a hello and a have stay far below it, as version vectors grow 16 bytes per editing opening (D3074), about 160 KB
-after 10,000. Rates, such as how much a peer may send in a minute, wait for peers that are known (M9). Dishonest steps
-within the limits are Taiga #1030's.
+The numbers are first guesses, to be measured in Taiga #1064's tests with faults, as the owner agreed. Until the first
+stable release any change is a new minor version. After it, the step size and the parent count are hard to lower, as
+existing steps could no longer travel, and raising them takes receivers first, then makers; the body limit is easy to
+lower; the waiting share and the counts are each device's own and free to change. A sealed step of 4 MiB holds a paste
+of about four million characters; a larger paste is refused in the cut with a message saying so, and splitting it is the
+domain's later choice. 1,024 parents means as many heads made at once on one branch. The frame is the largest step and
+room for the message around it; a hello and a have stay far below it, as version vectors grow 16 bytes per editing
+opening (D3074), about 160 KB after 10,000. Rates, such as how much a peer may send in a minute, wait for peers that are
+known (M9). Dishonest steps within the limits are Taiga #1030's.

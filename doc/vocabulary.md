@@ -192,13 +192,13 @@ protocol 4 and from the step format (D3160).
 A message on a connection between devices: its length, the byte naming its kind, then the message (D3160).
 
 **Run id**
-A random number a program draws for a document once per run, to tell in a connection's hello that it reached itself
-or that two devices dialled each other at once; kept in memory only (D3161).
+The random number the program draws for each document once per run, kept nowhere; a connection's hello carries it, so
+that an end can tell it reached itself, or which of two connections to keep when two devices dialled each other (D3161).
 _not_: opening id, which names one opening of a replica and appears in its dots.
 
 **Replica id**
-A random number per device and document, kept beside the store, that names a replica in its acknowledgements
-(D3162).
+A random number per device and document that names a replica in its acknowledgements, kept in the document's folder
+beside `document.jsonl`, never in it, so that it stays behind when the file travels (D3162).
 _not_: author id, which names an author; opening id, which changes at every opening.
 
 **Catch-up**

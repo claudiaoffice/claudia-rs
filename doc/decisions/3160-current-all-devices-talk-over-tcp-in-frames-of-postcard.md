@@ -12,8 +12,9 @@ superseded-by: []
 # D3160 · Devices talk over TCP on a port of their own, in length-prefixed frames of postcard, in the peer protocol 0.1
 
 A connection between two devices is a TCP connection to a listener of its own, apart from the browser's port. The
-listener binds to `127.0.0.1` unless the command line names another address, and then the program says in its log
-that anyone who reaches that address can read and change its documents: the cut proves no identity.
+listener binds to `127.0.0.1` by default. An address named on the command line binds there instead, and the program then
+warns in its log that anyone who reaches that address can read and change its documents, as the cut proves no identity;
+the warning stops nothing.
 
 Both ends first send a **preamble**, without waiting for the other's: the ASCII bytes `claudia`, a zero byte, then the
 major and the minor version of the **peer protocol** it speaks (each a `u16`, big-endian). This decision describes
@@ -34,7 +35,7 @@ unseals them; the document host unseals them, checks them and takes them in. The
 protocol are versioned apart: the hello lists the step formats an end reads (D3161). Both ends set `TCP_NODELAY`,
 so that a small frame, such as presence or a ping, is not held back to go with others. The cut carries no blobs.
 
-**Notes.**
+**Notes.** Agreed with the owner on 2026-12-18 (Taiga #1058).
 
 *Transport.* Three were weighed. **TCP with frames** needs nothing beyond `tokio`, and M9's TLS 1.3 wraps a byte
 stream (`tokio-rustls`), so the frames stay as they are. **WebSocket** on the browser's port would bring framing and one
@@ -47,6 +48,10 @@ day and a far larger stack; its gain between documents goes away with one connec
 the likely change when devices connect across routers; since no message knows TCP, only the module that reads and
 writes frames would change. Second opinion (Fable): agreed, and found that the peers' listener must not listen on the
 network by default while the cut proves no identity.
+
+*The listener's address* (the owner, 2026-12-18): `127.0.0.1` stays the default, an address named on the command line
+binds there, and the warning only logs. The owner wants devices to talk from address to address from the start of the
+cut, and two virtual machines, each running claudia, to type in one document after it (Taiga #1106).
 
 *Encoding.* **postcard** is what steps already use, compact and deterministic, and carries sealed bytes as they are.
 **JSON lines**, as the spike (`spikes/peer-text/src/net.rs`), are readable in a capture but put every sealed step into
