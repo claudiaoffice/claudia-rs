@@ -44,8 +44,9 @@ fails.
 `Slot::New` carries its local number, from a counter outside the locked text, so undo cannot bring a number back for a
 new character. Slot and `SessionChar` moved to `session/slot.rs`, to keep `session.rs` under 500 lines. `end_session`
 computes the names from the slots: the k-th new slot in the order they stand takes the step's counter plus k. Those are
-the dots `Primitive::Insert` gives the result's inserts of new characters, the first taking the step's id. `recover` keeps returning
-the step only. `Replica::made_result` tells the step an ending that failed after making it made, to be sent on.
+the dots `Primitive::Insert` gives the result's inserts of new characters, the first taking the step's id. `recover`
+keeps returning the step only. `Replica::made_result` tells the step an ending that failed after making it made, to be
+sent on.
 
 The saved session has a format of its own, `SESSION_FORMAT` 2, apart from the steps' `STEP_FORMAT` (D3126, CHANGELOG).
 A session saved in format 1, before local numbers, is refused as `UnsealError::OlderFormat`, told apart from a newer
