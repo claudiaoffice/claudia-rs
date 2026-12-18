@@ -205,8 +205,8 @@ where
     pub fn connection(&self, id: &str) -> Option<ConnectionSender> {
         let documents = self.documents();
         let running = documents.get(id)?.host.as_ref()?;
-        // A closed channel says the document host has ended before its watcher can.
-        (running.state() == HostState::Running && !running.connections.is_closed()).then(|| ConnectionSender {
+        // The channel closes when the document host ends, however it ends, before its watcher says so.
+        (!running.connections.is_closed()).then(|| ConnectionSender {
             requests: running.connections.clone(),
         })
     }
