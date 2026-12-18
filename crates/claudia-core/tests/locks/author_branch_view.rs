@@ -228,7 +228,11 @@ fn an_authors_view_hides_everyone_elses_hidden_steps() {
     receive_lock(&mut ben, &released);
     let after = text(&ben);
     assert!(after.contains('X') && after.contains('Y'), "both, once she lets go");
-    assert_eq!(after.replace('Y', ""), his, "each one's view put his own where the release put it");
+    assert_eq!(
+        after.replace('Y', ""),
+        his,
+        "each one's view put his own where the release put it"
+    );
     assert_eq!(after.replace('X', ""), carls);
 }
 
