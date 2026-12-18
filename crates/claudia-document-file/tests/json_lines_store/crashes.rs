@@ -263,6 +263,10 @@ fn a_file_shorter_than_the_store_wrote_it_is_not_written_to() {
     let mut store = folder.open();
     std::fs::write(folder.file(), &whole[..whole.len() - 10]).unwrap();
     assert!(matches!(store.append(sealed(ANA, 3)), Err(Error::Corrupt { .. })));
+    assert!(
+        matches!(store.step(dot(ANA, 2)), Err(Error::Io { .. })),
+        "its line is cut short"
+    );
 }
 
 #[test]
@@ -278,4 +282,25 @@ fn a_line_changed_while_the_store_is_open_is_an_error() {
     assert!(error.to_string().ends_with("a line changed since the store was opened"));
     assert!(std::error::Error::source(&error).is_none());
     assert!(store.step(dot(ANA, 1)).is_ok());
+}
+
+/// A line replaced while the store is open by a whole record of another type, its CRC right, is an error too: the store
+/// reads at each line's place only the type it found there. A step's line and a lock entry's have the same length here.
+#[test]
+fn a_line_replaced_by_another_record_while_the_store_is_open_is_an_error() {
+    let folder = Folder::new("replaced");
+    let mut store = folder.open();
+    store.append(sealed(ANA, 1)).unwrap();
+    store.append_lock(lock(ANA, 1)).unwrap();
+    let lines: Vec<&str> = FORMAT_2.lines().collect();
+    let header = lines[0].len() + 1;
+    let (step, lock_line) = (lines[1].as_bytes(), lines[2].as_bytes());
+    assert_eq!(step.len(), lock_line.len());
+    let mut swapped = std::fs::read(folder.file()).unwrap();
+    let second = header + step.len() + 1;
+    swapped[header..header + step.len()].copy_from_slice(lock_line);
+    swapped[second..second + step.len()].copy_from_slice(step);
+    std::fs::write(folder.file(), &swapped).unwrap();
+    assert!(matches!(store.step(dot(ANA, 1)), Err(Error::Corrupt { .. })));
+    assert!(matches!(store.locks(), Err(Error::Corrupt { .. })));
 }

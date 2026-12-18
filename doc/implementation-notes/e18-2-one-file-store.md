@@ -90,14 +90,16 @@ dependency.
   line (part of a line, zeros, no line feed) passed over and cut off at the next write; a damaged line refused and left
   as it is; two bad lines at the end refused as damage; a newer format refused with its temporary file kept; files not
   the store's; a step kept twice, and one appended twice; a file open already; temporary files a crash left; a failed
-  write cut off; a file cut shorter while open; a line changed while open.
+  write cut off; a file cut shorter while open, its last step then unreadable; a line changed while open, or replaced
+  by a whole record of another type.
 - `tests/json_lines_store/compaction.rs`: compacted past the threshold, not below it, with a lock entry under an id
   the last prune named appended after it, kept in its place; a crash during compaction; a compaction that cannot write
   its temporary file, and one whose rename cannot be flushed, which hands out no store (Unix, as a user the folder's
   permissions bind). The convergence harness opens a replica again from a copied file, as its store is still open.
 - `tests/json_lines_store/session.rs`: the session file's text; newer, not the store's, out of reach.
 - In the modules: CRC-32C and base64 against the published values; each record's line; lines cut short, changed, or
-  with a type, field or value this version does not write; compaction's thresholds at the byte; after a failed flush,
+  with a type, field or value this version does not write; compaction's thresholds at the byte; a compaction that cannot write its temporary file or rename it, on every
+  system, as CI's Windows gate cannot change a folder's permissions; after a failed flush,
   its line cut off and nothing more written (a failed flush itself cannot be caused without a file system that fails
   on purpose).
 - `claudia-server`, `tests/copied_file.rs` (must not break): Ana's file copied into Ben's data folder opens as the same

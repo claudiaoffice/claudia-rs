@@ -55,6 +55,39 @@ fn copy(file: &File, index: &Index, temporary: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// A folder for one test, emptied first.
+    fn folder(test: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("claudia-document-file-compact-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    /// A compaction that cannot write its temporary file, here as its folder is missing, is no error: the file is left
+    /// as it was. On every system, unlike a folder's permissions.
+    #[test]
+    fn a_compaction_that_cannot_write_its_temporary_file_does_nothing() {
+        let folder = folder("no-temporary");
+        let file = File::create(folder.join("document.jsonl")).unwrap();
+        let compacted = compact(&folder.join("missing").join("document.jsonl"), &file, &Index::default());
+        assert!(matches!(compacted, Ok(false)));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A compaction whose rename fails, here as a folder is in the file's place, is no error either: the temporary file
+    /// is left for the next opening to delete.
+    #[test]
+    fn a_compaction_whose_rename_fails_does_nothing() {
+        let folder = folder("no-rename");
+        let file = File::create(folder.join("other")).unwrap();
+        let path = folder.join("document.jsonl");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("inside"), b"").unwrap();
+        assert!(matches!(compact(&path, &file, &Index::default()), Ok(false)));
+        assert!(path.join("inside").exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     fn worth_it(dead: u64, length: u64) -> bool {
         is_worth_it(
             &Index {
