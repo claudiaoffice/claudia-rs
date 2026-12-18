@@ -45,7 +45,7 @@ sessions (D3028), in `crates/claudia-core/src/replication/` and the stores.
   entry is never taken in again, no id is used twice, and no step is stamped at or before a pruned release.
 - **Lock sessions** (`session.rs`, `replica/sessions.rs`). `begin_session` claims a visible stretch, the character
   before it and the deleted characters among them, and keeps the locked text: kept characters by id with a removed mark, new characters without ids. The
-  preview is what others see. `end_session` makes the result (one insert per chunk of new characters, after the kept
+  preview is what others see. `end_session` makes the result (one insert per stretch of new characters, after the kept
   character before it or the character before the stretch, and at most one delete) as one step on the claim's branch,
   then the release after it, then forgets the saved session. The session's undo works on the locked text, a word, a series of
   deletes or what was typed before a pause at a time; a keystroke clears its redo; `Session::undo` returning false is

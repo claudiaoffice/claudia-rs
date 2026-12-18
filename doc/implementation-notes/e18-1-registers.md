@@ -102,4 +102,4 @@ loops, which count as caught), 4 missed, each equivalent:
 - `PositionKey::between`, `*upper > lower` to `>=`: an upper key equal to the lower one, kept, makes the same digits
   as none: both run out at the same place, where the digit 128 goes.
 - `split_leaf`, `len / 2` to `len % 2`, and `attach_after`, `>` to `>=` and to `==`: the three equivalent mutants of
-  the chunk tree that #1010's note explains; making the tree generic did not change them.
+  the step chunk tree that #1010's note explains; making the tree generic did not change them.

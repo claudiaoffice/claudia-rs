@@ -16,11 +16,11 @@ user and device, into `crates/claudia-core/src/replication/`.
 
 ## How it works
 
-- **Deletes per character.** A chunk's `deleted` flag became `Deletes`: each delete step's id with whether it was
-  revived. A delete adds its id; a revive marks it revived (adding it if the delete has not come yet). Both only add,
-  so the deletes are the same in any order, which a plain set with removal is not when a peer's revive comes before
-  its delete (Fable). Chunks join only with equal deletes, so a revived chunk stays cut from its neighbours: the revived
-  mark is state, and equality of sequences compares it.
+- **Deletes per character.** A step chunk's `deleted` flag became `Deletes`: each delete step's id with whether it was
+  revived. A delete adds its id; a revive marks it revived (adding it if the delete has not come yet). Both only add, so
+  the deletes are the same in any order, which a plain set with removal is not when a peer's revive comes before its
+  delete (Fable). Step chunks join only with equal deletes, so a revived step chunk stays cut from its neighbours: the
+  revived mark is state, and equality of sequences compares it.
 - **Inverses** (`undo.rs`), in reverse order of the primitives: an insert's dots are deleted (the dots each
   primitive takes come from one function, `content::taken`, which `Content::apply` uses too); a delete is revived; a
   revive is deleted again, named by the redo; a set goes back to what its author saw: the value of the winner, by
@@ -163,7 +163,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 - An undo whose inverse is empty (an insert of nothing) is still made and consumes its unit.
 - The inverse of a step whose removals the branch holds out revives none of them: D3072, which supersedes
   D3059's inverses in part.
-- A revived tombstone stays cut from its neighbours' chunks, its revived mark being state.
+- A revived tombstone stays cut from its neighbours' step chunks, its revived mark being state.
 
 ## Left for later tasks
 
@@ -195,7 +195,7 @@ Asked of a second opinion (Fable); the one that shapes the interface is D3059.
 - Equivalent, as in `e18-1-branches.md`: three in `History::has_seen`'s pruning, which change only how far the walk
   goes.
 - Equivalent, as in `e18-1-text-sequence.md`: `split_leaf`'s `/` to `%` and two in `attach_after`, which change only
-  the tree's shape. `tree.rs` changed only in setting a chunk's deletes.
+  the tree's shape. `tree.rs` changed only in setting a step chunk's deletes.
 
 After the fixes, on `undo.rs`, `branches.rs`, `branch.rs` and `replica.rs`: 142 mutants, 97 caught, 42 unviable, 3
 timeouts, none missed.

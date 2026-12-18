@@ -20,8 +20,8 @@ A text is a **sequence**: its characters, each named by its dot, in an order eve
 lives under a key, such as the document's body or the words of a table box (D3046).
 
 The primitive `Insert { sequence, after, text }` puts the characters of `text` right after the character `after`, or at
-the start when `after` is none. The characters of one insert stay together as one **chunk**: consecutive dots of one
-step.
+the start when `after` is none. The characters of one insert stay together as one **step chunk**: consecutive dots of
+one step.
 
 ### Deleted characters stay, as tombstones
 
@@ -43,13 +43,13 @@ A tombstone also lets an undo bring a deleted character back with its old dot (c
 ### Two inserts at one place: the later stamp first
 
 Every step has a **stamp**: its Lamport timestamp and its opening id (chapter 4 explains the timestamp; for now it is a
-number that is greater than that of every step its author had seen). All characters of a chunk share their step's
+number that is greater than that of every step its author had seen). All characters of a step chunk share their step's
 stamp (D3043). Stamps are compared by timestamp first, then by opening id.
 
 The rule for an insert is (D3033):
 
-> Go to the character `after`. Then move right past every chunk there whose stamp is greater than yours, and past
-> what was inserted after those chunks. Insert here.
+> Go to the character `after`. Then move right past every step chunk there whose stamp is greater than yours, and past
+> what was inserted after those step chunks. Insert here.
 
 In words: of the inserts at one place, the one with the greater stamp stands first, and each insert keeps what was
 typed after it right behind it.
@@ -68,16 +68,16 @@ In the examples Ben's opening id is the larger one, so (3, Ben) is greater than 
 
 On Ana's laptop, in the order she sees the steps:
 
-1. "X" after "a": the next chunk is "b", (2, Ana), smaller than (3, Ana). Stop. Text: "aXb".
-2. Ben's "Y" after "a": the next chunk is "X", (3, Ana), smaller than (3, Ben). Stop. Text: "aYXb".
-3. Ben's "Z" after "Y": the next chunk is "X", (3, Ana), smaller than (4, Ben). Stop. Text: "aYZXb".
+1. "X" after "a": the next step chunk is "b", (2, Ana), smaller than (3, Ana). Stop. Text: "aXb".
+2. Ben's "Y" after "a": the next step chunk is "X", (3, Ana), smaller than (3, Ben). Stop. Text: "aYXb".
+3. Ben's "Z" after "Y": the next step chunk is "X", (3, Ana), smaller than (4, Ben). Stop. Text: "aYZXb".
 
 On Ben's laptop, in his order:
 
 1. "Y" after "a": "b" is smaller. Text: "aYb".
 2. "Z" after "Y": "b" is smaller. Text: "aYZb".
-3. Ana's "X" after "a": the next chunk is "Y", (3, Ben), greater than (3, Ana): move past it. Next is "Z", (4, Ben),
-   inserted after "Y", also greater: move past. Next is "b", smaller. Stop. Text: "aYZXb".
+3. Ana's "X" after "a": the next step chunk is "Y", (3, Ben), greater than (3, Ana): move past it. Next is "Z", (4,
+   Ben), inserted after "Y", also greater: move past. Next is "b", smaller. Stop. Text: "aYZXb".
 
 ![Figure 2](figures/concurrent-inserts.svg)
 
@@ -94,18 +94,18 @@ table box holds "[]"; Ana types "ana" and Ben types "ben" after the "[" at once;
 property test `words_typed_at_one_place_at_once_never_interleave` tries it with one keystroke per step, words of one to
 five keys, and any order of delivery.
 
-### Chunks and the tree
+### Step chunks and the tree
 
-A step's insert is one chunk. A chunk is split when someone types into its middle or deletes part of it, and pieces
-join again when one continues the other. Typing in a lock session (chapter 9) makes a whole burst of typing one step,
-so chunks stay long.
+A step's insert is one step chunk. A step chunk is split when someone types into its middle or deletes part of it, and
+pieces join again when one continues the other. Typing in a lock session (chapter 9) makes a whole burst of typing one
+step, so step chunks stay long.
 
-The chunks sit in a B+ tree. Each node counts the visible characters below it, so the kernel finds the dot at a
+The step chunks sit in a B+ tree. Each node counts the visible characters below it, so the kernel finds the dot at a
 position, and the position of a dot, in one step per level of the tree (P2P design, decision 10). A screen needs
 positions to draw; steps never carry them.
 
 Two sequences are equal when they hold the same characters, tombstones included, in the same order, however they are
-cut into chunks. Chunk boundaries depend on the order of arrival, so they cannot count.
+cut into step chunks. Step chunk boundaries depend on the order of arrival, so they cannot count.
 
 ### Ids instead of characters: rows and columns
 
@@ -129,21 +129,21 @@ lost. An undo of Ana's delete could only insert new characters with new dots, an
 clock an hour fast would always win. The Lamport timestamp needs no clock.
 
 **Another order at one place.** The greater-stamp-first rule is the one the spike and Weidner's Articulated use (RGA on
-chunks), and the kernel keeps it (D3033). One effect: what you insert after a character you see lands right after it,
-in front of what was already there.
+step chunks), and the kernel keeps it (D3033). One effect: what you insert after a character you see lands right after
+it, in front of what was already there.
 
 **A timestamp per character.** The spike gave each character its own timestamp but read only the first character's.
-Chunks are ordered as wholes, so one timestamp per step is enough (D3043).
+Step chunks are ordered as wholes, so one timestamp per step is enough (D3043).
 
 **Fugue.** Fugue interleaves less than RGA when someone types backwards (each keystroke before the previous one).
-Lock sessions mostly prevent that case: the typing of a session becomes one chunk (D3033).
+Lock sessions mostly prevent that case: the typing of a session becomes one step chunk (D3033).
 
 **Rows as a second kind of sequence.** One generic sequence serves both texts and id lists, so the subtle code
 exists once (D3046).
 
 ## Decisions and tests
 
-- D3033: concurrent inserts at one place: greater stamp first, chunks never interleave.
+- D3033: concurrent inserts at one place: greater stamp first, step chunks never interleave.
 - D3043: one Lamport timestamp per step, shared by its characters.
 - D3044: a replica applies the primitives; inserts take the step's dots in order; applying is total.
 - D3046: texts and id lists are sequences, named by keys.

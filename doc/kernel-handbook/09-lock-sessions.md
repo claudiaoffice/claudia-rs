@@ -8,7 +8,7 @@ typo, presses Backspace twice and types "he". Eight keystrokes for four characte
 If each keystroke were a step:
 
 - the history would hold every typo, and every other device would receive it, typo and correction;
-- every keystroke would be a chunk of its own, and a person typing a page would make thousands of steps;
+- every keystroke would be a step chunk of its own, and a person typing a page would make thousands of steps;
 - every keystroke would take a stamp and a place among concurrent inserts, so two people typing near each other could
   interleave more.
 
@@ -24,7 +24,7 @@ caret (the radius, n words, is the app's to choose; the kernel takes ids) and ke
 the device: the kept characters by their dots, each with a removed mark, and the new characters, which have no dots
 yet (D3068). The others see the locked text as the preview. Nothing goes into the history while the session lasts.
 
-When the session ends, its **result** becomes one step on the claim's branch: one insert per chunk of new characters,
+When the session ends, its **result** becomes one step on the claim's branch: one insert per stretch of new characters,
 and at most one delete (D3028, D3068). Then the release follows it. Characters typed and deleted again never get dots.
 
 Worked through (`typing_and_deleting_in_a_session_leaves_only_the_result` in `tests/locks/sessions.rs`):
@@ -136,8 +136,8 @@ branch (D3028). Before the host switches a person to another branch, it ends the
 
 ## Why this way
 
-**Every keystroke a step.** Thousands of steps, every typo on every device, and short chunks that interleave more. The
-spike showed that sessions make steps fewer and larger (D3028).
+**Every keystroke a step.** Thousands of steps, every typo on every device, and short step chunks that interleave more.
+The spike showed that sessions make steps fewer and larger (D3028).
 
 **Holding only the stretch.** Ben could then type right at the start of Ana's stretch, after the character before it,
 which is the same place Ana types at. The cost of holding that character: Ben's delete of it is held too, and two
@@ -158,7 +158,7 @@ one second would cut a word at every tick of the clock, so the pause defaults to
 
 ## Decisions and tests
 
-- D3028: typing happens in lock sessions; the result is a few chunk inserts and at most one delete.
+- D3028: typing happens in lock sessions; the result is a few inserts and at most one delete.
 - D3065: a session's result is not checked for held parts.
 - D3067: the store keeps one saved session.
 - D3068: a session holds the character before its stretch; its result is made unchecked, once.
