@@ -7,6 +7,7 @@
 )]
 
 mod common;
+mod empty_document;
 
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
@@ -35,6 +36,7 @@ fn created_by_a_peer(text: &str) -> (SealedStep, MainFingerprint) {
 #[tokio::test]
 async fn main_fingerprint_is_read_from_the_document_host() {
     let scratch = Scratch::new("fingerprint");
+    empty_document::make(scratch.path(), "letter");
     let documents = documents(&scratch);
     let mut window = documents.attach_window("letter").await.unwrap();
     let empty = documents.debug_fingerprint("letter").await.unwrap();
@@ -55,6 +57,7 @@ async fn a_document_without_a_running_document_host_has_no_fingerprint_and_gets_
     assert!(documents.debug_fingerprint("letter").await.is_none());
     assert!(documents.debug_fingerprint("../elsewhere").await.is_none());
     assert!(!scratch.path().join("documents").join("letter").exists());
+    empty_document::make(scratch.path(), "memo");
     drop(documents.attach_window("memo").await.unwrap());
     documents.stop().await;
     assert!(documents.debug_fingerprint("memo").await.is_none());

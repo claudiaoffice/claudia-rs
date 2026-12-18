@@ -7,6 +7,7 @@
 )]
 
 mod common;
+mod empty_document;
 
 use std::path::Path;
 
@@ -22,6 +23,7 @@ use tokio::sync::oneshot;
 
 /// Puts the document `id` into the data folder `data`, holding a step of another device's that types `text`.
 async fn seed(data: &Path, id: &str, text: &str) {
+    empty_document::make(data, id);
     let documents = Documents::new(DataFolder::lock(data).unwrap());
     let mut window = documents.attach_window(id).await.unwrap();
     let mut peer = Replica::new(OpeningId::from_random(77));
