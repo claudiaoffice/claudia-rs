@@ -7,9 +7,9 @@ Dec 16, 2026 · agreed with the owner; tasks in Taiga, tag `p2p-cut` · brought 
 | State             | Tasks                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------- |
 | On main           | Step 0 (#1021, #1022, #1023, #1027); #1083; #1087 (opening ids, D3074); the architecture note (#1078, `doc/notes/p2p-cut-architecture.md`); the kernel handbook (#1079); #1050 (typing, D3120–D3122); #1058 (the wire, D3160–D3164); the scenarios of #1057 and #1065 (`doc/specs/p2p-cut/`); #1088; #1041 (the `claudia` program, D3080–D3086); #1098 (a document as one JSON Lines file, D3087, D3088) |
-| Pull requests     | #1051 (40)                                                                                               |
-| Being built       | #1052 (on #1051's branch); the design skeleton for the rest of the cut (`doc/notes/p2p-cut-design-skeleton.md`) |
-| Next              | Step 1's #1042, #1049, #1059, #1062; Step 2's #1043; #1113 before #1053                                  |
+| Pull requests     | #1051 (40); #1052 (42, on 40); the design skeleton (43, `doc/notes/p2p-cut-design-skeleton.md`, all ten questions answered by the owner) |
+| Being built       | #1043 (the document host); #1115 (on #1052's branch)                                                     |
+| Next              | #1117 beside #1043; then #1044, #1045, #1046; #1113 before #1053; #1116 before #1060; Step 1's #1042, #1049, #1059, #1062 in the skeleton's order |
 
 ## Goal
 
@@ -72,7 +72,10 @@ Taken into the cut's tasks instead of done separately:
 | #1051 | Reading text: paragraphs as text chunks with ids, and text anchors (pull request 40) |
 | #1052 | Editing text: typing, Delete, Enter, Backspace through lock sessions           |
 | #1088 | Recovery: every claim is stored before it is sent (done: it is)                |
-| #1043 | The document host: one task per open document                                  |
+| #1043 | The document host: one task per open document, open from program start to stop |
+| #1117 | Two kernel reads the document host needs: a branch's text with the author's own pending steps, and the live session's text |
+| #1115 | A step that names a hidden character made replicas diverge (found by #1052)    |
+| #1116 | A step made on top of a hidden step shows nothing, unmarked, until the release |
 | #1044 | Lock sessions in the host: timers, hand-over, edges, saving                    |
 | #1045 | Crash recovery: a saved session is released on opening                         |
 | #1046 | Create and open a document                                                     |
@@ -87,7 +90,7 @@ Taken into the cut's tasks instead of done separately:
 | ----- | --------------------------------------------------------------------- |
 | #1048 | The session layer on protocol 4 for the cut                            |
 | #1055 | The text view: visible text as runs with ids                           |
-| #1056 | Others' cursors, locked areas, previews and pending marks              |
+| #1056 | Others' cursors, locked areas, previews and pending marks: the own-window half before #1057, the between-devices half after #1061 |
 | #1057 | Scenarios on one device: typing, Enter, Backspace, locks between two windows |
 
 ## Step 4 · Between devices
@@ -105,8 +108,10 @@ Taken into the cut's tasks instead of done separately:
 
 ## Critical path
 
+As the design skeleton's order of work has it (§7, Dec 18, 2026); #1050 is on main and #1051 in review.
+
 ```text
-#1050 → #1051/#1052 → #1044 → #1053 → #1055/#1056 → #1060/#1061 → #1065
+#1052 → #1043 (with #1117) → #1044 → #1053 → #1042 → #1048 → #1055 → #1057 → #1063 → #1065
 ```
 
 ## Limits of the cut, on purpose
