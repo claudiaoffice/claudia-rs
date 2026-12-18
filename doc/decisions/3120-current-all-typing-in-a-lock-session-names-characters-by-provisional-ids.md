@@ -62,6 +62,32 @@ ids. The result is pending behind the winner, so the window also gets `waiting {
 marked as waiting; nobody else sees them until `released`. From then on the window shows the winner's mark, so a letter
 typed there is refused before it is drawn.
 
+**Apart.** When the device counts itself apart (its windows show the "Not connected" bar), the document host ends the
+live session at once, in the same turn and before it takes in another edit. Nothing changes on screen: no stutter, and
+no letter lost, doubled or held back.
+
+- *The result* is made on the device's offline branch, `Branch::From(H)`, where H is main's heads at that moment, and
+  starts that branch (D3027, D3057). A session that changed nothing makes no step, and the branch starts with the next
+  step made while apart.
+- *The claim* covers main, so it is released on main (D3061). The window gets `named` as always, and no `waiting`.
+- *The next letter* begins a session on the offline branch, and so does every session while apart. These sessions claim
+  nothing. The host tells `begin_session` so, since only the host knows that the device is apart: the kernel cannot
+  tell that from a slow link, and D3061 alone frees only a branch not started yet. The kernel refuses "claim nothing"
+  on main.
+- *On meeting* (D3027), the result counts as offline work, like everything typed while apart. It goes to main if only
+  this device wrote, and stays on the branch if both wrote.
+
+The order survives a kill:
+
+1. The host stores that the device is apart, and H.
+2. The kernel saves the session with its branch set to `From(H)`, keeping its claim.
+3. The kernel ends the session as always: the result, the release, then the saved session is cleared.
+
+A kill before step 2 makes the result on main when the device starts again, as after any kill. A kill after it makes
+the result on the offline branch, since `recover` ends a saved session onto the branch it names. An edit taken in
+before the device counted itself apart is in the result. One taken in after is the next letter: it names the ended
+session's provisional ids, resolved by the door rule, and `named` reaches the window before its answer.
+
 #1050's example, on the text "¶Hi " (`¶` the paragraph break A1, then A2–A4; `A8` is the dot of Ana's opening `A`
 with the counter 8, on the wire `["<A>", 8]`):
 
@@ -168,7 +194,9 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
     releases at once);
   - a way for the host to learn that the live session's claim lost (on receiving a lock entry), to end it at once;
   - the stretch's ids, for the preview's span;
-  - what a session undo or redo changed, since the window needs events for it.
+  - what a session undo or redo changed, since the window needs events for it;
+  - for a device apart: a call that sets a live session's branch to `From(heads)` and saves it, before it is ended;
+    and `begin_session` told to claim nothing, refused on main.
 - **The text model and its edits** (`claudia-composes`, for #1051, #1052):
   - the model reads runs from the history's characters only; provisional runs live in the document host and the typing
     window;
@@ -188,6 +216,17 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
   - a new `rename(named)`, with a check at each release that the drawn text did not change, and a fresh `paragraphs`
     if it did.
 
+- **Offline branches** (#1063, with #1044):
+  - "both wrote" cannot be `went_on(offline, Main)` when both wrote apart: main did not move, so each would think only
+    it wrote. The test is whether the history holds a step, on any branch, that the offline branch does not hold
+    (Fable's finding);
+  - a result of a lost lock, pending on main when the device counts itself apart, is no head of main, so `From(H)`
+    would not show it. That would go against "nothing changes on screen"; it needs a test, and H may need the device's
+    own pending steps;
+  - the host ends a live session on the offline branch before it decides and merges on meeting, so that its result
+    does not land on the branch after the merge;
+  - a short break makes the open session's words a branch if someone else wrote meanwhile.
+
 *Paragraph breaks* (Enter, Backspace at a paragraph's start, Delete at its end): D3121 and D3122. *Presence and
 previews.* Others never see a provisional id. The core sends the preview after each keystroke: `span` over the
 stretch's kept ids, `after`, `text` (`Session::preview`) and `caret`. The lock region is the claim's span. The store
@@ -195,7 +234,8 @@ keeps one saved session (D3067), which fits one lock per device.
 
 *The owner's scenarios* (the grilling of 2026-12-17, `doc/specs/p2p-cut/`). The rules above answer its questions: Q8
 and Q5 in what the window draws, Q3 in refusals, Q1 and Q7 in one lock per device, Q19 in saving, Q6 in the longest
-time, Q12 in a lost lock. D3121 answers Q9.
+time, Q12 in a lost lock. D3121 answers Q9. The rule for a device apart is the owner's, from the grilling of
+2026-12-18 (Q5), after the offline rule of Taiga #1099.
 
 *Second opinion (Fable).* Fable was given the sources and the five options, not this answer. It first picked B, as
 cheapest to reverse: no change to the kernel or the saved session, additive in the protocol. It objected to A's runs,
@@ -208,6 +248,14 @@ counted in the web client A is cheaper to reverse, on three conditions, all take
 
 It also found the gap in `PreviewData`, that Enter at a paragraph's start is not a keystroke at offset 0 (D3121), and
 the longest-time hand-over during continuous typing as the case to test.
+
+For the rule for a device apart, Fable was asked on which branch the result goes, and whether sessions while apart
+claim. It found that a result made on main would go against "stays on the branch if both wrote": every replica applies
+it to main, and main keeps the text from before the break in the owner's scenario. A branch can still be merged
+later, but a step on main cannot be taken back, so the offline branch is also cheaper to reverse. On claims, letting
+sessions on a started offline branch claim as D3061 says would go against the owner's words. It would also write a
+claim and a release per session, which travel on meeting. The host telling the kernel leaves nothing behind. The
+order that survives a kill is Fable's.
 
 *Spike.* `spikes/typing-session/` runs A on the real kernel, with one window in a browser:
 
@@ -225,4 +273,7 @@ It leaves out:
 - killing the device;
 - drawing an edit other than typing before its answer (on one device it waits a local round trip).
 
-Its README says what else it leaves out.
+Its README says what else it leaves out, and it has no device apart.
+
+Agreed with the owner on 2026-12-18 (Taiga #1050), with its three conditions; the rule for a device apart was added at
+the owner's request.
