@@ -3,3 +3,13 @@
 The Rust crates of the Cargo workspace, one folder per crate, named as in the transition plan's crate layout
 (`claudia-core`, `claudia-composes`, …). The workspace's `Cargo.toml` and the toolchain and lint settings are at the top
 of the repo. Arrives with E18.0 (M0).
+
+| Crate                   | What                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `claudia-core`          | The kernel: ids, steps, the history, sequences, registers, locks; no I/O           |
+| `claudia-composes`      | The engine of composes: the text model, read from the kernel's content (D3124)     |
+| `claudia-document-file` | Where a document is kept on disk: the plain-file store of development (D3053)      |
+| `claudia-golden`        | The golden files of import and export: the corpus and its comparison (D3018)       |
+| `claudia-protocol`      | Protocol 4's types, with their JSON Schema (D3014)                                 |
+| `claudia-py`            | The PyO3 shims of the transition (D3016)                                           |
+| `xtask`                 | The gate and the project's other tasks                                             |

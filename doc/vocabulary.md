@@ -75,7 +75,9 @@ An ordered list of characters (a text) or of ids (rows, columns), each named by 
 insert into and delete from at once.
 
 **Chunk**
-Characters of one step with consecutive dots, kept together in a sequence while they are all deleted or none is.
+Characters of one step with consecutive dots, kept together in a sequence while they are all deleted or none is. In the
+text model (`claudia-composes`), the visible characters of a paragraph that stand together with consecutive dots of one
+opening, which may come from several steps of it; protocol 4 sends one as a run (D3124).
 _not_: run (glossary), a stretch of a paragraph written by one author.
 
 **Tombstone**
@@ -85,6 +87,11 @@ can revive it.
 **Paragraph break**
 The character U+2029 at the start of a paragraph in a text's sequence; its dot is the paragraph's id (D3045).
 _not_: marker (glossary), the bullet or number of a list item.
+
+**Anchor**
+A place in a text between two characters: the head of the text, or right after a character, visible or deleted. What a
+caret, a selection, presence and a lock hold on to, so that it stays between the same characters while others type
+(D3123).
 
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
