@@ -68,6 +68,38 @@ records the claim, the branch and, before the result is made, the result's id. A
 the result only if its author and payload are the result's, so ending again after a store failure or a crash never
 makes the result twice.
 
+### The result names only what its branch holds
+
+A session holds its characters from when it began, but a step it holds can turn hidden meanwhile: a third device's
+claim that had not seen the step makes it pending (chapter 8). The result's parents are the branch's heads, which leave
+the hidden step out, so the result must not name its characters either: a laptop that receives the result first would
+find nothing to insert after, and the text would differ for good (Taiga #1115). So before the result is made, the
+session leaves out the kept characters the branch no longer holds (a tombstone counts as held). Typing after one goes
+after the kept character before it, and a delete of one is left out. If the character before the stretch is hidden, the
+nearest one before it that the branch holds takes its place, found in a view of every step made for this once.
+
+Worked through (`a_result_typed_after_a_character_a_claim_hid_goes_after_the_kept_character_before_it` in
+`tests/locks/hidden_anchors.rs`):
+
+```
+hello world            Carl types "x" after the "d"; Ana receives it, Ben does not
+                       Ben claims "world"
+hello worldx           Ana begins a session on "worldx" and types "y" after the "x"
+                       Ana receives Ben's claim: the "x" is pending behind it, hidden
+end session            one step:  Insert "y" after the "d" (A11), not after the "x"
+                       it touches the "d" Ben holds, so it waits for his release too
+Ben releases           hello worldyx   on every laptop, whatever came first
+```
+
+The cost: "y" stands before "x", as two inserts after the "d" stand by their stamps (D3033), and a delete of the "x" in
+the session is lost, so the "x" shows again at the release. Typed after one's own Enter, pending behind someone's
+claim, the words go before the break, at the end of the paragraph above. The session is saved as the result is made,
+with its id, so that ending again after a crash makes the same result, even if the release showed the "x" meanwhile.
+
+`make` checks the same for every step (Taiga #1115): a step that names a character or an id its branch does not hold,
+nor the step itself inserts, is refused with `MakeError::NotFound`. That catches a stale caret too. A merge may name
+what the branches it merges hold.
+
 ### After a crash: recovering in the next opening
 
 A crash ends the opening, and the next one has a new id (chapter 1). So the program keeps, beside the document's
@@ -147,6 +179,10 @@ for when the app claims words (M3; D3068).
 **Checking the result for held parts.** A result refused because its claim lost or expired would lose typing. Making
 it pending loses nothing (D3068).
 
+**Making the result after a hidden character all the same, with the hidden step among its parents.** Every step
+made after the result would then have seen the hidden step through it, which D3063 rules out. Keeping an insert after
+a character not here until the character comes would reverse D3044 and D3023, which make applying total (Taiga #1115).
+
 **Making the result without recording its id first.** After a crash between making the result and clearing the saved
 session, recovery would make it a second time (D3068).
 
@@ -164,5 +200,7 @@ one second would cut a word at every tick of the clock, so the pause defaults to
 - D3068: a session holds the character before its stretch; its result is made unchecked, once.
 - D3069: lock times are set by the host: idle, longest and pause.
 - D3074: recovery in the next opening releases the claims of the openings named; supersedes D3068 in part.
-- Tests: `tests/locks/sessions.rs`; `tests/recovery.rs` (a session ended again after its store failed, or recovered
-  after two crashes, leaves its result once).
+- Tests: `tests/locks/sessions.rs`; `tests/locks/hidden_anchors.rs` (a result goes around characters a claim hid, a
+  step naming one is refused); `tests/recovery.rs` (a session ended again after its store failed, or recovered
+  after two crashes, leaves its result once); the property in `tests/convergence/named_ids.rs` (every id a step names
+  is created in its parents' past).

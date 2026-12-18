@@ -81,7 +81,9 @@ steps and the lock stream alone, the same on every replica. A step made on a bra
 - the claim had not seen the step by its parents;
 - and the claim's release is not here, or the step is stamped at or before it.
 
-Without the release, the step is **hidden**: not applied, no head, and it passes on nothing it had seen. When the
+Without the release, the step is **hidden**: not applied, no head, and it passes on nothing it had seen. So no step
+made later may name its characters: one that does is refused, and a lock session's result goes around them (chapter 9,
+Taiga #1115). An undo of a hidden step waits for the release. When the
 release comes, the step counts as made **after** it: its sets stand at the release's timestamp plus one. Its text
 keeps its own timestamp, since text merges by ids.
 
