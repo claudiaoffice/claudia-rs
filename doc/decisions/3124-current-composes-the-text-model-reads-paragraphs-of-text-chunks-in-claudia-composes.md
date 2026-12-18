@@ -47,7 +47,7 @@ and each has its own entry in the vocabulary. `Paragraph` stays, being the gloss
 
 *Texts without breaks.* A text that never held a break has no paragraphs. In a compose this never happens, since the
 creating step inserts the first break (D3055). Other texts may hold no break, such as a cell's words or a text box:
-they will need a read of their own when they come.
+they will need a read of their own when they come (Taiga #1114).
 
 *The kernel read.* `paragraphs` walks the text once through `Sequence::elements`, tombstones included, each a
 `SequenceElement`, which this task made public and read-only (agreed with the coordinator of the P2P cut). The

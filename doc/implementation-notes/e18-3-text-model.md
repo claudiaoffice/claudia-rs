@@ -73,11 +73,11 @@ The coverage floor of the crate is 98% (D3003), the lowest floor in `coverage.to
 - A paragraph's text chunks hold no paragraph break, so a paragraph's text is its text chunks' texts joined.
 - The text of a compose always held a break, made by its creating step (D3055). A text that never held one has no
   paragraphs, and its characters are in none. Texts without breaks, such as a cell's words or a text box, will need a
-  read of their own (D3124).
+  read of their own (D3124, Taiga #1114).
 - Tombstones are never pruned. If they are one day, text anchors after pruned characters must be moved first (D3123).
 
 ## Not done
 
 - **A right-sticking text anchor** (`Before`), for a selection's end or a presence mark that should not take in typing
-  at its end, has no user in the cut (D3123).
+  at its end, has no user in the cut (D3123, Taiga #1110).
 - **A paragraph-relative offset** (paragraph id and offset in it), which the browser's text view may want, is not built.

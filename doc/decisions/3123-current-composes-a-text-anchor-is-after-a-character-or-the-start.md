@@ -24,8 +24,9 @@ at the same place. This is protocol 4's text anchor, `after: CharId | null` (D30
 
 **What it covers.** Only the places a view holds: the caret, a selection's ends, presence, a lock's ends, and the
 `after` of a typing command (`replace_text`, `look`). What holds an object in text, and what a reference to a heading
-points at, are not this decision's: they never sit at a tombstone, and each gets a decision of its own. Protocol 4's
-`{ text: { after } }` in `add_image`, `insert_reference` and the like only says where something is put when it is made.
+points at, are not this decision's: they never sit at a tombstone, and each gets a decision of its own (Taiga #1111 and
+#1112). Protocol 4's `{ text: { after } }` in `add_image`, `insert_reference` and the like only says where something is
+put when it is made.
 
 **A deleted character.** A text anchor after a deleted character stays where the tombstone stands, between the
 characters that stood around it. An undo that revives the character puts the text anchor right after it again. Nothing
@@ -51,8 +52,8 @@ the start of the text: protocol 4's `look`, `replace_text` and the caret of D312
 and it would still need its own rules (before a tombstone, before a break) and tests. Adding a variant later costs
 nothing that exists, while taking one away breaks its users, so after-only is the cheaper choice to reverse. Selections
 are spans of characters (D3008 `Span`), so they need no right-sticking end. The right-sticking end a presence mark or a
-comment range might want is deferred work. Staying at the tombstone is the only rule that needs no writes and reads the
-same on every replica.
+comment range might want is deferred work (Taiga #1110). Staying at the tombstone is the only rule that needs no writes
+and reads the same on every replica.
 
 *Rejected.* `Before(dot)` beside `After(dot)`, with an `End`. Re-anchoring to the nearest visible character when a
 character is deleted, which would change what holders keep, differently on replicas that saw the delete at different
