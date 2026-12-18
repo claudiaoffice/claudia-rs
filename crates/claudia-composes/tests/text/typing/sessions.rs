@@ -73,7 +73,7 @@ fn backspace_in_the_session_deletes_the_character_before_the_caret() {
         "the new character stays"
     );
     let ended = typing.end_session(&mut ana, 9, &AllowAll).expect("the store keeps it");
-    assert!(ended.is_some_and(|ended| ended.names == [(1, dot(ANA, 25))]));
+    assert!(ended.ended.is_some_and(|ended| ended.names == [(1, dot(ANA, 25))]));
     assert_eq!(shown(&ana), "¶hello worl!¶second line");
 }
 
@@ -177,6 +177,7 @@ fn typing_where_someone_else_holds_the_words_is_refused() {
         refused,
         Err(TypingError {
             made: None,
+            locks: _,
             ended: None,
             why: TypingFailure::Make(MakeError::Held { .. })
         })

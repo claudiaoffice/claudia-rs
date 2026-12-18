@@ -16,4 +16,4 @@ mod typing;
 
 pub use anchor::TextAnchor;
 pub use paragraphs::{Paragraph, TextChunk, paragraphs};
-pub use typing::{ReplaceTextCommand, TextTyping, TypingError, TypingFailure, TypingOutcome};
+pub use typing::{ReplaceTextCommand, TextTyping, TypingEnding, TypingError, TypingFailure, TypingOutcome};

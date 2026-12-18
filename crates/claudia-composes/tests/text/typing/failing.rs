@@ -169,7 +169,7 @@ fn an_ending_that_failed_is_finished_by_the_next_ending() {
     assert!(refused.is_err(), "nothing is typed into a session whose ending failed");
     ana.store().succeeding.set(None);
     let ended = typing.end_session(&mut ana, 4, &AllowAll).expect("the store works");
-    assert!(ended.is_some_and(|ended| ended.step.is_none()));
+    assert!(ended.ended.is_some_and(|ended| ended.step.is_none()));
     assert_eq!(
         ana.claims(&claudia_core::replication::Branch::Main),
         Vec::<&claudia_core::replication::LockEntry>::new()
@@ -194,11 +194,56 @@ fn an_ending_that_failed_after_its_release_is_finished_without_a_second_release(
     );
     ana.store().succeeding.set(None);
     let ended = typing.end_session(&mut ana, 3, &AllowAll).expect("the store works");
-    assert_eq!(ended.and_then(|ended| ended.step).map(|step| step.id), Some(made.id));
+    assert_eq!(
+        ended.ended.and_then(|ended| ended.step).map(|step| step.id),
+        Some(made.id)
+    );
     assert_eq!(shown(&ana), "¶hello world!¶second line");
     let releases = ana
         .lock_entries()
         .into_iter()
         .filter(|entry| matches!(entry.kind, claudia_core::replication::LockKind::Release { .. }));
     assert_eq!(releases.count(), 1);
+}
+
+/// A claim made before the session could be saved is handed out with the refusal: it stands until recovery, and the
+/// others must know it.
+#[test]
+fn a_claim_made_before_a_failed_save_is_handed_out_with_the_refusal() {
+    let mut ana = failing();
+    let mut typing = typing();
+    ana.store().succeeding.set(Some(1));
+    let refused = typing
+        .replace_text(&mut ana, &command(HER, Some(kept(12)), None, "!"), 1, &AllowAll)
+        .map_err(|error| *error);
+    let Err(error) = refused else {
+        panic!("the session could not be saved");
+    };
+    assert_eq!(error.locks.len(), 1);
+    assert!(matches!(
+        error.locks[0].kind,
+        claudia_core::replication::LockKind::Claim { .. }
+    ));
+    assert_eq!(ana.lock_entries().into_iter().cloned().collect::<Vec<_>>(), error.locks);
+}
+
+/// A release made before forgetting the saved session failed is handed out with that failure, and not again when
+/// the ending is finished.
+#[test]
+fn a_release_made_before_a_failed_ending_is_handed_out_once() {
+    let mut ana = failing();
+    let mut typing = typing();
+    let typed = typing.replace_text(&mut ana, &command(HER, Some(kept(12)), None, "!"), 1, &AllowAll);
+    assert!(typed.is_ok());
+    ana.store().succeeding.set(Some(3));
+    let refused = typing.end_session(&mut ana, 2, &AllowAll).map_err(|error| *error);
+    let locks = refused.err().map_or_else(Vec::new, |error| error.locks);
+    assert_eq!(locks.len(), 1);
+    assert!(matches!(
+        locks[0].kind,
+        claudia_core::replication::LockKind::Release { .. }
+    ));
+    ana.store().succeeding.set(None);
+    let ended = typing.end_session(&mut ana, 3, &AllowAll).expect("the store works");
+    assert_eq!(ended.locks, []);
 }

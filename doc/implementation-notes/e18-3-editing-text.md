@@ -53,6 +53,17 @@ A session saved in format 1, before local numbers, is refused as `UnsealError::O
 one, and stays in the store, so the document does not open until it is dealt with. Setting it aside and telling the
 person is Taiga #1102.
 
+## Lock entries handed out
+
+Every answer of `TextTyping`, a refusal's included, carries the lock entries the call made (`locks`), in the order made,
+as the store keeps them, and `TypingOutcome::began` says that a new session began; `end_session` answers a
+`TypingEnding` with the session ended and its release. They come from `Replica::lock_entries_since` and a mark taken
+at the start of the call (D3125), which `recover` now uses as well. Tests: `lock_entries.rs` (a command that ends one
+session and begins another hands out the release and the new claim the store now holds, in order; a keystroke none; an
+edit of a break the release only), `failing.rs` (a claim made before a failed save; a release made before a failed
+ending, handed out once), and the convergence property, where everything a device hands out must be exactly the lock
+entries of its own opening.
+
 ## Found while building
 
 - **A session's characters can vanish from the text.** In the convergence property, a step that a session held turned
@@ -128,6 +139,10 @@ session's result inserts after such a character, but its parents leave the hidde
 the result before the hidden step then drops the insert for good, so the replicas end with different text. The
 strengthened convergence property found it; Taiga #1115 fixes it in the kernel, with the reproduction and seed from the
 notes, and until then the seed is kept out of this branch's regressions.
+
+`TextTyping::new(branch, radius)` binds the typing to one branch. Going apart and coming back (D3120, Taiga #1063)
+moves a device's typing to its offline branch and back, so the host needs to change the branch, ending the live
+session first; that is #1044's and #1063's to build.
 
 ## Not done here
 

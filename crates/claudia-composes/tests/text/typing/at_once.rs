@@ -124,6 +124,7 @@ fn a_command_beyond_the_session_naming_a_hidden_character_is_not_found() {
             refused,
             Err(TypingError {
                 made: None,
+                locks: _,
                 ended: None,
                 why: TypingFailure::NotFound
             })
@@ -160,6 +161,7 @@ fn a_command_naming_a_character_of_a_session_whose_claim_lost_is_not_found_once_
     .map_err(|error| *error);
     let Err(TypingError {
         made: None,
+        locks: _,
         ended: Some(ended),
         why: TypingFailure::NotFound,
     }) = refused
