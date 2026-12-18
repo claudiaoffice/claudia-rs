@@ -19,8 +19,9 @@ The author's windows still draw it, marked as waiting (D3120). `author_branch_vi
 author's own hidden steps shown, everyone else's hidden as before.
 
 **How it is made.** `BranchView::build_shown_to` makes a view from the history with one difference: a hidden step of
-that author is lifted (`judge`, `shown_behind`), so `is_hidden` is false for it. Such a step is applied with its own timestamp, becomes a head,
-and brings in what it had seen, as the view does once the claim is released and it is rebuilt with `Pending::After`.
+that author is lifted (`judge`, `shown_behind`), so `is_hidden` is false for it. Such a step is applied with its own
+timestamp, becomes a head, and brings in what it had seen, as the view does once the claim is released and it is
+rebuilt with `Pending::After`.
 Crossings do not change, since they already count hidden steps as there. Text keeps each step's own timestamp (D3063),
 so the shown characters stand where the release puts them. Sets do not: they stand at the release's timestamp plus
 one, not known yet, so the read gives texts only. The view is made for this once and never kept, so its heads, which

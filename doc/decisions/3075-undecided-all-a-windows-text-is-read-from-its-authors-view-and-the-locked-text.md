@@ -24,8 +24,9 @@ show after every change (Q4 of the cut's design skeleton). The kernel gives it t
     *else* sees a pending step. The author sees it on every device and after reopening, whose opening id is new
     (D3074). Which windows draw the read is the host's choice.
   - *Save behind this replica's own claim.* A step of the author hidden behind a claim this replica made is not
-    shown, whatever other claims hide it too: that claim is the live session's, and the session's locked text shows its stretch. Ana's laptop types
-    inside the words her desktop's session holds: the laptop's view shows the laptop's words, the desktop's does not.
+    shown, whatever other claims hide it too: that claim is the live session's, and the session's locked text shows
+    its stretch. Ana's laptop types inside the words her desktop's session holds: the laptop's view shows the
+    laptop's words, the desktop's does not.
   - *Built by the branch view's own code.* The view is made from the history with the author's hidden steps taken as
     shown: applied with their own timestamps, heads, and bringing in what they had seen. That is what the branch view
     does with them after the release, save the timestamp of sets (D3063). It is made for this once and never kept,
