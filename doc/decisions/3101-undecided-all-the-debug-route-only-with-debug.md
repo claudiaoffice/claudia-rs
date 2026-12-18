@@ -18,12 +18,12 @@ route starts none: an id that names no document makes no folder.
 
 The route reads through the document host, never the store, as one writer owns each replica (D3081): one request on
 the windows' channel, `WindowRequest::Fingerprint`, which changes nothing and is answered with main's fingerprint. A
-document host that could not open its document has none, drops the request, and still tells the first window that
-attaches why.
+document that could not be opened has none.
 
 **Notes.** The answer holds a document's content, which coding standards §6 keeps out of logs: nothing logs it, and the
 flag's help says it is not for a person's own documents. The program listens on 127.0.0.1 only, so the route is not
 reachable from another computer. *Rejected:* a channel of its own for the debug route: more plumbing in the document
 host for a read the windows' channel serves as well, before the connections. Fable's second opinion (2026-12-18)
-found that the document host that refused, waiting only for an attach, would have dropped a fingerprint asked first
-and then never answered the next window; it now passes over anything else until the first attach, with a test.
+found that a document host that could not open its document, waiting only for an attach, would have dropped a
+fingerprint asked first and then never answered the next window; #1043 now ends such a document host at once (D3093),
+and a test asks a fingerprint before the window.
