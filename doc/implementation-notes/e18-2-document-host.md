@@ -77,9 +77,9 @@ until the program restarts, built here as D3093. Q4: a window's text events come
   channel: its caller in `documents` waits for the end and then gets the document's refusal, as `attach_window` does.
 - `documents` keeps an entry per document opened or asked for in a run (its run id and its document host), checked to
   be a document's id first; entries are never removed while the program runs.
-- Opening a document (reading its file and replaying its steps) runs on a runtime worker, as the writes do (D3081);
-  with every document opened at start, a large data folder holds the workers while it opens. Moving the opening to a
-  blocking thread is deferred work.
+- Opening a document (reading its file, maybe compacting it, replaying its steps) runs on a thread for blocking work
+  (`spawn_blocking`), so that a large document holds up no other (coding standards §14); the writes stay inline in
+  the document host's task, as D3081 says.
 - Window events (Q4): joining is the answer to attaching, leaving is the channel closing, and
   `StepsDeliveredInterim` is the only event, so that fan-out is seen; it is named so that nobody takes it for a text
   event or builds on it (second opinion, Fable), and #1053 replaces it with the text events from `ShownText`. The

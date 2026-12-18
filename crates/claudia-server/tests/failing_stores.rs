@@ -374,3 +374,39 @@ async fn a_document_host_that_panics_as_it_opens_is_said_to_the_window_and_not_s
     let refused = documents.attach_window("letter").await;
     assert!(matches!(refused, Err(Error::DocumentHostEnded)), "{refused:?}");
 }
+
+/// Where the store of the document "slow" waits as it opens, until the test has been served by another document.
+static SLOW_OPENING: std::sync::Barrier = std::sync::Barrier::new(2);
+
+/// Must not break: E18.2. Opening reads a document's whole file: on a runtime thread, a large document would hold up
+/// every other document (coding standards §14).
+#[tokio::test]
+async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
+    let scratch = Scratch::new("slow-opening");
+    let data = data_with_documents(&scratch);
+    empty_document::make(&scratch.0.join("data"), "slow");
+    let documents: Documents<FailingStore> = Documents::with_stores(data, |folder| {
+        let document = folder
+            .file()
+            .parent()
+            .and_then(std::path::Path::file_name)
+            .map(ToOwned::to_owned);
+        if document.as_deref() == Some(std::ffi::OsStr::new("slow")) {
+            SLOW_OPENING.wait();
+        }
+        Ok(FailingStore::default())
+    });
+    let slow = documents.attach_window("slow");
+    let letter = async {
+        let mut window = documents.attach_window("letter").await.unwrap();
+        let step = steps_of_a_peer(&[]).remove(0);
+        documents.connection("letter").unwrap().receive(step.clone()).await;
+        assert_eq!(
+            window.next_event().await,
+            Some(WindowEvent::StepsDeliveredInterim { steps: vec![step.id] })
+        );
+        SLOW_OPENING.wait();
+    };
+    let (slow, ()) = tokio::join!(slow, letter);
+    assert!(slow.is_ok());
+}
