@@ -73,6 +73,14 @@ proposes D3090–D3092, undecided until the owner agrees them.
   detached, documents apart, a refused id, run ids.
 - `tests/program.rs`: the program opens its documents in its data folder.
 
+## Mutation testing
+
+`cargo mutants` on the changed files: every mutant is caught or times out (a test then waits for an event or an end
+that never comes), but one. Dropping a window without sending its detach is excluded in `.cargo/mutants.toml`: the
+window's closed channel detaches it at the next event all the same, and the document host ends once no window holds
+its channel. The detach keeps the set of windows exact for presence (#1047), whose tests will tell the two apart.
+Logging a store failure once rather than at every step is excluded too: no test reads the logs yet.
+
 ## Not built here
 
 Protocol 4 and the handshake (#1042, #1048); lock-session timers and the core's deadline (#1044); recovery (#1045);
