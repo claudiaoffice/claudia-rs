@@ -101,7 +101,7 @@ browser          W                 H (DocumentHost)                     T / K / 
 5. H calls `TextTyping::replace_text`, which saves the session before it returns (D3120, D3125). It hands back every
    lock entry it made, claim and release, and whether a session began (§3.2: still to build), so H sends only what the
    kernel handed out (#1088).
-6. H works out the window's events by comparing what the window holds with what it should now show (§3.1, *open*: Q4)
+6. H works out the window's events by comparing what the window holds with what it should now show (§3.1, Q4, answered)
    and sends them before the answer (D3005: events before the answer).
 7. H sends the claim to every connection (D3050: stored first; D3162: live), and the preview to every other window
    and connection (§2.3).
@@ -362,7 +362,7 @@ pub enum WindowEvent {
 pub struct ProvisionalName { from: u64, to: Dot, count: u64 }   // protocol 4's `named` entry (D3120)
 ```
 
-**What the window holds, and the events that keep it so** (*open*: Q4). The host keeps, per window, a `ShownText`: the
+**What the window holds, and the events that keep it so** (Q4, the owner, 2026-12-18). The host keeps, per window, a `ShownText`: the
 paragraphs as that window holds them, real and provisional ids, its own pending words included. After each command or
 delivered batch it builds what the window should show and compares the two; the differences are the window's text
 events, placed after characters the window holds. One comparison covers every source: own typing, another window, a
@@ -430,7 +430,7 @@ Calls the host makes, and what they still need:
 | A hand-over at the longest time: result, new claim, then the old release (D3120) | §2.1 | to build, #1044 |
 | Learn on `receive_lock` that the live claim lost (D3062) | §2.5 | to build, #1044 |
 | Set a live session's branch to `From(H)` and save it; `begin_session` that claims nothing, refused on main | §2.6 | to build, #1044 |
-| The text of a branch with its own author's pending steps shown | §3.1, Q4 | *open*, kernel, E18.1's block |
+| The text of a branch with its own author's pending steps shown | §3.1, Q4 (agreed) | to build, kernel, E18.1's block |
 | `missing_from` in parts; a lock entry's sealed bytes by id; entries and the floor taken in as one; dropping waiting items by id; limits where made | §3.4 | to build, #1059 (#1028, #1029) |
 | Session undo and redo through `TextTyping`, saved as typing is | not in the cut's window | later |
 
@@ -795,6 +795,9 @@ hidden, `BranchView::is_hidden`). Others' steps then land next to them.
 - *Reversing:* host-only either way; the kernel read stays useful.
 - *Recommendation:* (a), with `Named` a rename in `ShownText`, never a delete and an insert; the kernel read from
   E18.1's block, with Fable's view on its shape.
+- **Answered by the owner, 2026-12-18: "Agreed, option (a)."** A `ShownText` per window, text events from comparing
+  it with what the window should show; a kernel read of a branch with its author's pending steps shown, and a read of
+  the live session's text (Taiga #1053).
 
 **Q5. The author's place: its shape and its file.** *Follows from* D3120 and D3057 (§3.3). The shape keeps the branch
 apart from being apart, so that a device on a kept branch (both wrote) can go apart again: it stays on that branch,
@@ -878,7 +881,7 @@ Once the seams of §3 are agreed, the work splits along them.
 | An opening is listed as its host starts, before the store opens (D3090, proposed); D3086's wording follows | #1088's note | #1043 |
 | Every document host is open from the program's start until it stops (the owner, 2026-12-18) | Q2 | #1043 |
 | A failed store closes its document until the program restarts | D3087 | #1043 |
-| The window's text events come from comparing what it holds with what it should show | Q4 | #1053 (host side with #1043) |
+| The window's text events come from comparing what it holds with what it should show (the owner, 2026-12-18) | Q4 | #1053 (host side with #1043) |
 | A kernel read of a branch with its author's pending steps shown | Q4 | #1043 or #1044, from E18.1's block |
 | Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the notes (minor version) | D3120, D3164, Q7, Q8 | #1053, #1048 |
 | The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
