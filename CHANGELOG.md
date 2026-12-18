@@ -14,6 +14,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
   both format 1 (D3082, D3074, D3086). A file of a newer format is refused and left as it is.
 - It serves on 127.0.0.1, port 8765 by default: the web build at `/`, and `/api/docs/{id}/ws`, which for now refuses
   the upgrade with HTTP 501 (no close code; protocol 4 is unchanged) until the windows' handshake comes (#1042).
+- With `--debug` it also serves `GET /debug/documents/{id}/fingerprint`, each open document's fingerprint in JSON for
+  the end-to-end tests (version 1 of main's part, D3100, D3101); without it, nothing under `/debug` is served.
 
 ### Steps and the document file
 

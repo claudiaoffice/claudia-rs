@@ -1,0 +1,29 @@
+---
+id: D3101
+title: "The debug route is served only with --debug, and reads only running document hosts"
+status: undecided
+applies-to: all
+date: 2026-12-18
+round: "E18.2 Server shell: the test harness (#1049)"
+supersedes: []
+superseded-by: []
+---
+
+# D3101 · The debug route is served only with --debug, and reads only running document hosts
+
+The program serves `GET /debug/documents/<id>/fingerprint` (D3100) only when it is started with `--debug`. Without
+the flag every path under `/debug` is not found (404), so that none of them is taken for the web client's page, as
+other paths without a file are. With it, a document whose document host does not run is not found either, and the
+route starts none: an id that names no document makes no folder.
+
+The route reads through the document host, never the store, as one writer owns each replica (D3081): one request on
+the windows' channel, `WindowRequest::Fingerprint`, which changes nothing and is answered with main's fingerprint. A
+document host that could not open its document has none, drops the request, and still tells the first window that
+attaches why.
+
+**Notes.** The answer holds a document's content, which coding standards §6 keeps out of logs: nothing logs it, and the
+flag's help says it is not for a person's own documents. The program listens on 127.0.0.1 only, so the route is not
+reachable from another computer. *Rejected:* a channel of its own for the debug route: more plumbing in the document
+host for a read the windows' channel serves as well, before the connections. Fable's second opinion (2026-12-18)
+found that the document host that refused, waiting only for an attach, would have dropped a fingerprint asked first
+and then never answered the next window; it now passes over anything else until the first attach, with a test.

@@ -29,7 +29,7 @@ pub struct CommandLine {
     #[arg(long, value_name = "FOLDER")]
     pub web: Option<PathBuf>,
     /// Serves the debug route as well, which the end-to-end tests read each document's fingerprint from (Taiga
-    /// #1049, D3100). It answers with the documents' content: never for a data folder of a person's own documents.
+    /// #1049, D3101). It answers with the documents' content: never for a data folder of a person's own documents.
     #[arg(long)]
     pub debug: bool,
 }

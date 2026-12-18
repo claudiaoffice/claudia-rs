@@ -1,0 +1,77 @@
+# E18.2 · The test harness: real devices, browsers and a fingerprint
+
+Task #1049 of the first P2P cut, after the architecture note `doc/notes/p2p-cut-architecture.md` ("Tests") and the
+design skeleton (`doc/notes/p2p-cut-design-skeleton.md`, branch `e18-2-cut-design-skeleton`, §4). It builds the frame
+every later task of the cut adds its end-to-end tests to: real `claudia` programs started, stopped, killed and started
+again, browser windows on the web build they serve, and a fingerprint of each document read over a debug route. Most
+of what the harness will drive is not built yet (connections #1059, the window protocol #1042, the web text view
+#1048 and #1055), so the frame comes first and each of those tasks adds its part (below). It proposes D3100 and
+D3101, undecided until the owner agrees their text. It builds on #1043's branch `e18-2-document-host`.
+
+| Item | Where | What it is |
+| --- | --- | --- |
+| `--debug` | `program::CommandLine` | Serves the debug route as well (D3101) |
+| `MainFingerprint` | `host` | Main of one document: heads, pending steps, crossings, and what shows (D3100); `MainFingerprint::of(&Replica)` is a pure function |
+| `WindowRequest::Fingerprint` | `host` | The one read-only request the debug route sends a document host, on the windows' channel |
+| `DocumentHost::main_fingerprint`, `Documents::main_fingerprint` | `host`, `documents` | The read, through a running document host only; `None` when none runs |
+| The debug route | `web::debug_route` | `GET /debug/documents/{id}/fingerprint`: `{document, main, author_place}` in JSON; 404 for everything under `/debug` without `--debug` |
+| `greeting` | `tests/fixtures/documents/` | A seed document, written by `claudia-server`'s `seed_documents` test, which fails when it is stale |
+| `HarnessDevice`, `Devices` | `tests/e2e/devices/claudia_devices.py` | One program, and a test's programs: start, stop, kill, start again, seed, fingerprint, logs |
+| `DeviceFingerprint`, `same_main` | the same | The route's answer, the digest of main's part, the comparison that prints what each device shows |
+| `HarnessWindow` | `tests/e2e/devices/claudia_windows.py` | A Chromium page on a device, with its console and the answers it got |
+| The job `devices` | `.github/workflows/gate.yml` | Ruff, mypy, the web build, `claudia`, Chromium, the harness's tests |
+
+## How it works
+
+- **A device** is one program, started with a data folder of its own under the test's folder, `--port 0`,
+  `--debug` and `--author-name`. It is ready when its log says `listening address=127.0.0.1:<port>`: a thread copies
+  its standard error to a log file line by line and wakes the test at that line, so there is no sleep and no full pipe.
+  A stop is SIGINT, as Ctrl-C, and its exit code is returned; a kill is SIGKILL. It starts again on the same port and
+  data folder, so that windows and, later, the other devices find it where it was; each start has a log of its own. On
+  Linux each program ends with the test process (`tests/e2e/ends_with_parent.py`).
+- **A seed document** is a document's file put into a data folder before the program starts, as a person copies a
+  claudia file; the program makes the rest of the folder. The one seed, `greeting`, has a deleted character and a
+  register, so a fingerprint shows tombstones left out and a value.
+- **The fingerprint** (D3100) comes from the document host, never the store, which one writer owns (D3081): the route
+  sends `WindowRequest::Fingerprint`, which the document host serves among the windows, before connections. The
+  answer is in the clear; the harness hashes main's part and compares digests, and prints both mains when they
+  differ. `author_place` is `null` until #1063.
+- **The debug route** (D3101) exists only with `--debug`; without it everything under `/debug` is not found. It reads
+  only a running document host and starts none.
+- **Browsers**: one Chromium for the run (Playwright, `$CLAUDIA_CHROMIUM` for one already there); a window per device
+  loads `/` and its own assets. What the page does after that, asking `/api/docs` and opening a document's
+  `WebSocket`, is not built on the program's side yet (#1042, #1048), so the smoke test checks only that the page
+  loads, shows its headline, and every file of the web build is served.
+- **Its own pytest root**: `tests/e2e/devices/pytest.ini`, so that `tests/e2e/conftest.py` and the specs, which still
+  import the Python server, are neither loaded nor collected.
+
+## A fix in the document host
+
+`host::refuse`, which serves a document host that could not open its document, took only an attach: a fingerprint
+asked first would have turned that branch off, and every window after it would have waited forever. It now passes over
+anything but an attach until the first one comes. A test (`tests/main_fingerprint.rs`) hangs with the old `refuse`,
+which was checked; it is in its own commit, for #1043 to take.
+
+## Assumptions
+
+- A program stopped with SIGINT frees its port at once for its next start: `tokio` binds with `SO_REUSEADDR` on Unix.
+  The harness asserts that a device comes back on its port, so a flaky bind would show as that assertion.
+- The kernel's content of main stands in for what a person sees until `ShownText` (#1053); D3100 says how that joins.
+- The tests read the debug route only for documents they made, as the answer holds document content.
+- CI runs the harness on Linux only; Windows cannot send a program a Ctrl-C (as `tests/claudia.rs` says).
+
+## Not done here, and who does it
+
+- **Connections** (#1059): the program has no listener yet, so `HarnessDevice.peer_address` stays `None` and no
+  `--device` is given. #1059 adds the listener's flag and log line, reads the address from it, and a wait until every
+  device shows one main.
+- **Typing in a window** (#1042, #1048, #1055): `HarnessWindow` loads the web build only; opening a document and typing
+  come with the session layer and the text view.
+- **The author's place** (#1063): `author_place` in the route's answer, and its comparison device by device.
+- **Windows and macOS** for the harness: not in CI (above).
+
+## Adding a test
+
+`tests/e2e/devices/README.md` says how to run the harness and what each later task adds. A test takes the fixtures it
+needs, starts its devices with `devices.start(count, web=…, seeds=…)`, drives them, and ends with
+`same_main(device.fingerprint(document) for device in …)`.

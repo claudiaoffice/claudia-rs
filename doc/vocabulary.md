@@ -238,6 +238,34 @@ What a document host sends an attached window, on the window's bounded channel; 
 The end of an opening in which no write to the store failed and every claim it made has a release; only a clean close
 takes the opening off the list of openings not closed cleanly (D3074, D3090).
 
+**Debug route**
+The routes under `/debug` the program serves only when started with `--debug`: each open document's fingerprint, for
+the end-to-end tests (D3101).
+
+**Main fingerprint**
+Main of one document as a device holds it: its heads, its pending steps and crossings, and the texts, id lists and
+registers that show something; equal on two devices exactly when their mains are (D3100).
+_not_: main (glossary) itself.
+
+## Tests
+
+**Harness device**
+One `claudia` program an end-to-end test starts, with its data folder, port and log, which it stops, kills and starts
+again (Taiga #1049).
+_not_: device (glossary): a harness device is the test's handle on one.
+
+**Device fingerprint**
+What one device shows of one document for the tests: its main fingerprint, compared across devices, and its author's
+place, compared device by device (D3100).
+
+**Harness window**
+A browser page an end-to-end test opens on a harness device, with what its console said and what it was answered.
+_not_: window, the web client's own word for a window on a document.
+
+**Seed document**
+A document's file in `tests/fixtures/documents/`, which a test puts into a harness device's data folder before it
+starts.
+
 ## Between devices
 
 **Peer protocol**

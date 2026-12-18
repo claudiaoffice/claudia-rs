@@ -1,4 +1,4 @@
-//! The debug route (Taiga #1049, D3100), served only with `--debug`: each open document's fingerprint, which the
+//! The debug route (Taiga #1049, D3101), served only with `--debug`: each open document's fingerprint, which the
 //! end-to-end tests compare across devices. It answers with the document's content: no log may hold what it answers
 //! (coding standards §6), and the tests read it only for documents they made.
 
