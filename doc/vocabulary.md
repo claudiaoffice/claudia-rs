@@ -207,6 +207,36 @@ _not_: peer (glossary), which is the device at the other end.
 **Data folder**
 The folder a program keeps its settings and its documents' folders in, used by one program at a time (D3084).
 
+**Attach**, **detach** (a window)
+A window attaches to a document's document host with one request, answered with what the replica has, and is sent
+every event from then on; it detaches when it closes. The document host ends when its last window has detached and
+none is attaching (D3091).
+_not_: leave (glossary), ending one's place in a document; merge (glossary), which avoids "join".
+
+**Attached window**
+A window's side of its attachment to a document host: its window id, the version vector it was told, and its channel
+of window events (D3091).
+
+**Window id**
+The number a document host gives a window when it attaches, never given twice by that document host.
+_not_: opening id, which names an opening of a replica.
+
+**Window request**
+What a window asks of its document host, on the windows' channel, which the document host serves first (D3081,
+D3092).
+_not_: command (glossary), one change to a document's content, which a window request may carry.
+
+**Connection request**
+What a connection asks of its document host, on the connections' channel, served after the windows' (D3081, D3092).
+
+**Window event**
+What a document host sends an attached window, on the window's bounded channel; the window turns it into protocol 4
+(D3081).
+
+**Clean close**
+The end of an opening in which no write to the store failed and every claim it made has a release; only a clean close
+takes the opening off the list of openings not closed cleanly (D3074, D3090).
+
 ## Between devices
 
 **Peer protocol**
