@@ -426,12 +426,12 @@ Calls the host makes, and what they still need:
 | `TextTyping` hands back every lock entry it made (claim, release) and that a session began | §2.1 step 5 (#1088: send only what is handed out) | built, #1052 (`TypingOutcome::locks`, `began`; `TypingEnding`) |
 | `TextTyping` moves to another branch: apart, the offline branch started, back to main, a kept branch | §2.6 | to build, #1044 with #1063 |
 | Whether an edit touches the live session's held words: removed characters, `after` when text goes in | §2.1 step 4 | to build, #1044 (composes) |
-| The live session's text in order, kept characters by dot, new ones by local number | `ShownText` of the typing window (Q4) | to build, #1044 (kernel `Session`) |
+| The live session's text in order, kept characters by dot, new ones by local number | `ShownText` of the typing window (Q4) | to build, kernel: Taiga #1117 |
 | `Replica::receive`, `receive_lock`, `claims`, `branch`, `merge`, `recover`, `set_lock_times`, `lock_entries` | peers, marks, meeting, recovery | main |
 | A hand-over at the longest time: result, new claim, then the old release (D3120) | §2.1 | to build, #1044 |
 | Learn on `receive_lock` that the live claim lost (D3062) | §2.5 | to build, #1044 |
 | Set a live session's branch to `From(H)` and save it; `begin_session` that claims nothing, refused on main | §2.6 | to build, #1044 |
-| The text of a branch with its own author's pending steps shown | §3.1, Q4 (agreed) | to build, kernel, E18.1's block |
+| The text of a branch with its own author's pending steps shown | §3.1, Q4 (agreed) | to build, kernel: Taiga #1117 |
 | `missing_from` in parts; a lock entry's sealed bytes by id; entries and the floor taken in as one; dropping waiting items by id; limits where made | §3.4 | to build, #1059 (#1028, #1029) |
 | Session undo and redo through `TextTyping`, saved as typing is | not in the cut's window | later |
 
@@ -868,7 +868,9 @@ Beyond the plan's list, what this skeleton leaves out on purpose:
 - Pruning lock entries between devices (Q9); compacting version vectors (#1086).
 - The head of a text held by a claim (#1089); Enter at a paragraph's start not refused below a held end (#1105).
 - A right-sticking text anchor; what holds an object in text; references to headings (the drafts of the D3123 talk).
-- A meeting decision that holds for three devices and more (Q3's limit).
+- A meeting decision that holds for three devices and more (Q3's limit): Taiga #1118.
+- A document whose store failed staying readable (Q10's option b): Taiga #1119.
+- Opening documents on demand when many make keeping all open costly (Q2): Taiga #1120.
 - Several documents on one connection; finding peers; connections across routers; QUIC (D3160, D3161).
 - A store write per document host on a thread of its own (D3081: if M2's load test asks for it).
 
@@ -880,14 +882,14 @@ Once the seams of §3 are agreed, the work splits along them.
               #1113 names ──────────────────────────┐
  #1051 ─► #1052 ─► #1043 host core ─┬─► #1044 sessions ─► #1053 text events ─► #1042 dispatch ─► #1048 ─► #1055 ─┐
             ▲        ▲ (types of §3)│        │                                                                 │
-            │   kernel read (Q4),   │        └─► #1054 previews ─► #1047 own windows ─► #1056 own-window half ─┼─► #1057
-            │   session text read   ├─► #1045 recovery, #1046 create/open                                     │
-   TextTyping hands out entries,    └─► #1059 sync (headless) ─► #1062 first replica                          │
-   moves branch (#1052 or #1044)               └─► #1060 locks ─► #1061 presence ─► #1056 rest ─► #1063 ─► #1064 ─► #1065 ─► #1106
+            │   kernel reads #1117  │        └─► #1054 previews ─► #1047 own windows ─► #1056 own-window half ─┼─► #1057
+            │                       ├─► #1045 recovery, #1046 create/open                                     │
+   TextTyping moves branch          └─► #1059 sync (headless) ─► #1062 first replica                          │
+   (#1044; entries handed out: built)          └─► #1060 locks ─► #1061 presence ─► #1056 rest ─► #1063 ─► #1064 ─► #1065 ─► #1106
  #1049 harness: from now, beside everything;   #1107, #1108: beside Step 4
 ```
 
-- **Critical path:** #1052 (with the `TextTyping` additions of §3.2) → #1043 (with the kernel reads of Q4) → #1044 →
+- **Critical path:** #1052 (with the `TextTyping` additions of §3.2) → #1043 (with the kernel reads of #1117) → #1044 →
   #1053 → #1042 → #1048 → #1055 → #1057 → #1063 → #1065.
 - **Side by side once #1043's types are in:** #1059/#1062 (headless), #1045, #1046, #1054, #1049, and on the web #1048
   against the generated types.
@@ -907,7 +909,7 @@ Once the seams of §3 are agreed, the work splits along them.
 | Every document host is open from the program's start until it stops (the owner, 2026-12-18) | Q2 | #1043 |
 | A failed store closes its document until the program restarts (the owner, 2026-12-18) | D3087, Q10 | #1043 |
 | The window's text events come from comparing what it holds with what it should show (the owner, 2026-12-18) | Q4 | #1053 (host side with #1043) |
-| A kernel read of a branch with its author's pending steps shown | Q4 | #1043 or #1044, from E18.1's block |
+| A kernel read of a branch with its author's pending steps shown, and of the live session's text | Q4 | #1117, from E18.1's block |
 | Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the notes (minor version) | D3120, D3164, Q7, Q8 | #1053, #1048 |
 | The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
 | A window's hello for an unknown id starts a first replica (the owner, 2026-12-18) | Q6 | #1062 |
