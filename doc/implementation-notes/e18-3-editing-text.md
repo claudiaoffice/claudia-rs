@@ -67,11 +67,6 @@ person is Taiga #1102.
   session, shows no live session meanwhile, and finishes the ending on the next command or ending; the error carries
   the step made (`TypingError::made`). Fable chose the flag in `TextTyping` over refusals in the kernel's `Session`: an
   ending of a session that changed nothing sets no result id and can fail all the same. Tests: `failing.rs`.
-- **A step that names a character of a hidden step diverges** (not fixed: the kernel's, asked of the coordinator). A
-  session held a character of another device's step; a third device's claim then hid that step behind it. The
-  session's result inserts after the character, but its parents leave the hidden step out, so a replica that receives
-  the result first drops the insert for good. The strengthened property found it; its seed is kept out of the
-  committed regressions until the kernel is fixed, so that the branch stays green.
 - **An empty command begins a session.** `replace_text` with no range and no text, at a place the live session does not
   hold, ends the live session and claims the new place. That is what `look` should do when the caret leaves the locked
   text (D3028), so it is kept. The document host may use it, or call `end_session` alone.
@@ -124,6 +119,14 @@ property is the crate's own, built like #1051's; the coordinator agreed that it 
 - Typing over a selection makes two undo units in the session, the delete and the typing.
 - The answer's caret for a command in a session is the character the cursor is after, so a caret after a tombstone reads
   back as the visible character before it (D3123's text anchor to offset to text anchor).
+
+## Left open
+
+A step can diverge when it names a character of a step that is hidden, pending behind a third device's claim: a
+session's result inserts after such a character, but its parents leave the hidden step out. A replica that receives
+the result before the hidden step then drops the insert for good, so the replicas end with different text. The
+strengthened convergence property found it; Taiga #1115 fixes it in the kernel, with the reproduction and seed from the
+notes, and until then the seed is kept out of this branch's regressions.
 
 ## Not done here
 
