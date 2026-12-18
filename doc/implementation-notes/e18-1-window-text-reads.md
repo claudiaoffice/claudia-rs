@@ -41,6 +41,9 @@ opening).
 - Ben's view marks the four characters of " red" by his step and none of Ana's; `hidden_steps` names his step and
   Ana's claim.
 - Ana's view on Ben's replica hides " red", as the branch does.
+- Ben and Carl both wait behind Ana's claim: on Ben's replica, each one's view shows his own step and hides the other's.
+- Ben's merge waits behind Ana's claim: his view brings in the branch it merges, as the branch does after the release;
+  only the merge's own dots are marked.
 - Ana's laptop types "X" inside her desktop's session: her laptop's view shows it, her desktop's does not; after the
   release both views are the branch.
 
@@ -68,11 +71,15 @@ change at the release.
   splices `locked_text` in place of `stretch_ids`, after `before_stretch`.
 - A character in the author's view that the branch lacks is not always the author's: another author's step that typed
   after a hidden character shows with it. `hidden_step_of` says which characters to mark as waiting.
+- A hidden merge's brought-in characters are shown but not marked by `hidden_step_of` (deferred).
+- On the claimant's own replica nobody's steps hidden behind its claim are lifted; their authors' windows are elsewhere.
 - When the author waits behind two claims, the first release leaves the other's steps hidden from everyone else; the
   author's view shows them all, so it changes nothing at either release.
 - `ShownText` keeps provisional ids, so it lives in the host (skeleton §3.1); neither read gives positions.
 
 ## Not done here
+
+- Marking the characters a hidden merge brings in as waiting: `hidden_step_of` names only the hidden steps' own dots.
 
 - No view per author is kept up to date as steps come (D3075, option c): each read while something is hidden makes one.
 - The kernel handbook's chapter on locks does not describe the author's view yet: #1115 changes that chapter at the

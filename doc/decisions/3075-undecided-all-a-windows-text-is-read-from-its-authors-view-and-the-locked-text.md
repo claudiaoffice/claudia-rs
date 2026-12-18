@@ -45,6 +45,8 @@ What holds, and what the host may not assume:
 - A character in the author's view that the branch lacks is not always the author's. Another author's step that
   typed after a hidden character before the claim reached it shows only with it. `hidden_step_of` says which are the
   author's own.
+- A hidden merge of the author shows what it brings in, but `hidden_step_of` marks only the merge's own characters:
+  those of the steps it brings in are shown unmarked.
 - Some of the author's hidden text can be missing from the view: a hidden step typed after a character of another
   author's step that is hidden too, behind another claim, shows only once that claim ends, as on the branch.
 

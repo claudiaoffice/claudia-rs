@@ -7,6 +7,9 @@ use claudia_core::replication::{
 
 use super::{CARL, HER, HIM, REOPENED, body, hello_world, receive, receive_lock, text};
 
+/// Carl, the author on a third device.
+const CARL_AUTHOR: AuthorId = AuthorId(3);
+
 /// `author`'s session on "lo w" of "hello world", the cursor after "lo".
 #[expect(
     clippy::expect_used,
@@ -198,4 +201,70 @@ fn a_step_hidden_behind_this_replicas_own_claim_is_not_shown() {
         text(&laptop),
         "released: her view is the branch"
     );
+}
+
+/// Ben and Carl each typed inside "lo wo" before Ana's claim reached them: both steps wait behind it. On Ben's
+/// replica, each one's view shows his own and hides the other's, as the branch does.
+#[test]
+fn an_authors_view_hides_everyone_elses_hidden_steps() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let mut carl = crate::document::replica(CARL);
+    receive(&mut carl, &typed);
+    let holds = super::stretch(&ana, 3, 7);
+    let hers = super::claim(&mut ana, HER, holds);
+    let primitives = super::typing(&ben, Some(4), "X");
+    super::make(&mut ben, HIM, primitives);
+    let primitives = super::typing(&carl, Some(4), "Y");
+    let y = super::make(&mut carl, CARL_AUTHOR, primitives);
+    receive(&mut ben, &y);
+    receive_lock(&mut ben, &hers);
+    assert_eq!(text(&ben), "hello world");
+    assert_eq!(shown(&mut ben, HIM), "helloX world");
+    assert_eq!(shown(&mut ben, CARL_AUTHOR), "helloY world");
+    let released = super::release(&mut ana, HER, hers.id);
+    receive_lock(&mut ben, &released);
+    assert!(
+        ["helloXY world", "helloYX world"].contains(&text(&ben).as_str()),
+        "both, once she lets go"
+    );
+}
+
+/// Ben merged his branch into main without knowing Ana's claim: the merge waits behind it, and the steps it brings in
+/// with it (D3063). His view brings them in, as the branch does after the release. Only the merge's own dots are
+/// marked: the characters it brings in are not (D3075).
+#[test]
+fn an_authors_hidden_merge_brings_in_what_it_had_seen() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let holds = super::stretch(&ana, 3, 7);
+    let hers = super::claim(&mut ana, HER, holds);
+    let started = ben
+        .make_on(
+            HIM,
+            0,
+            &Branch::From([typed.last()].into()),
+            super::typing(&ben, Some(4), "X"),
+            &AllowAll,
+        )
+        .expect("nothing holds the branch")
+        .clone();
+    let merge = ben
+        .merge(
+            HIM,
+            0,
+            &Branch::Main,
+            &[Branch::Id(started.id)],
+            Primitives::default(),
+            &AllowAll,
+        )
+        .expect("he does not know her claim")
+        .clone();
+    receive_lock(&mut ben, &hers);
+    assert_eq!(text(&ben), "hello world", "the merge and what it brings in wait");
+    assert_eq!(shown(&mut ben, HIM), "helloX world");
+    let view = ben.author_branch_view(&Branch::Main, HIM);
+    assert_eq!(view.hidden_steps(), [(merge.id, hers.id)].into());
+    assert_eq!(view.hidden_step_of(started.id), None, "brought in, not marked");
+    let released = super::release(&mut ana, HER, hers.id);
+    receive_lock(&mut ben, &released);
+    assert_eq!(text(&ben), "helloX world");
 }
