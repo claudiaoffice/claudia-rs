@@ -102,6 +102,8 @@ rest of the tree is on `rand_core` 0.10 and `getrandom` 0.4, so #1042 will need 
   Ctrl-C; a stop that cannot be set up is said; the Ctrl-C handler can be put in place on every system. `run_until`
   and the reading of the program's files are not generic, so that one test covers the code every caller runs: the
   coverage floor holds on Windows too, where the binary is killed rather than interrupted and leaves no profile.
+- Mutants: the Windows Ctrl-C handler is excluded in `.cargo/mutants.toml`, because mutants run on Linux, where it is
+  not compiled; the same mutant of the Unix handler does not build.
 
 ## Second opinion
 
