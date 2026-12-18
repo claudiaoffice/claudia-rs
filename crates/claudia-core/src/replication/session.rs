@@ -157,12 +157,20 @@ impl Session {
     /// The held stretch as the claimant sees it now: what the others see as a preview (P2P design, decision 26).
     #[must_use]
     pub fn preview(&self) -> String {
+        self.locked_text().map(|(_, character)| character).collect()
+    }
+
+    /// The locked text as the claimant sees it now, in order (Taiga #1117): each visible character with its name, a
+    /// kept one by its dot and a new one by its local number (D3120). Kept characters the session removed are left
+    /// out. What the typing window shows of the stretch, for the document host to compare with what it holds: in the
+    /// branch's text it stands in place of [`Session::stretch_ids`], right after [`Session::before_stretch`], which
+    /// bound the stretch also when every kept character is removed.
+    pub fn locked_text(&self) -> impl Iterator<Item = (SessionChar, char)> + '_ {
         self.locked_text
             .slots
             .iter()
             .filter(|slot| slot.is_visible())
-            .map(Slot::character)
-            .collect()
+            .map(|slot| (slot.name(), slot.character()))
     }
 
     /// The cursor: how many visible characters of the stretch are before it.
