@@ -14,10 +14,11 @@ pub struct Paragraph {
     pub chunks: Vec<Chunk>,
 }
 
-/// Visible characters of one paragraph that stand next to each other with consecutive dots of one opening: the k-th
-/// character's dot is `first` with the counter `k` more. It may hold the characters of several steps of the
-/// opening, since their counters go on without gaps; a deleted character, another opening's character or a paragraph
-/// break between two characters ends a chunk. Protocol 4 sends one as a run (D3013).
+/// Visible characters of one paragraph, one after the other in what the text shows, with consecutive dots of one
+/// opening: the k-th character's dot is `first` with the counter `k` more. It may hold the characters of several steps
+/// of the opening, since their counters go on without gaps. A chunk ends where the next visible character's dot does not
+/// follow its last one, and at a paragraph break; a tombstone between two characters ends none, since nobody reading
+/// the text sees it. Protocol 4 sends one as a run (D3013).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chunk {
     /// The dot of its first character.
@@ -26,17 +27,19 @@ pub struct Chunk {
     pub text: String,
 }
 
-/// The paragraphs of `text`, in order. A text that never held a paragraph break has none (D3073), and neither has a
-/// text that shows no character at all.
+/// The paragraphs of `text`, in order. A text that never held a paragraph break has none (D3073). One walk through the
+/// text.
 #[must_use]
 pub fn paragraphs(text: &Sequence<char>) -> Vec<Paragraph> {
     let mut reader = Reader::default();
-    for (position, character) in text.text().chars().enumerate() {
-        if let Some(dot) = text.id_at(position) {
-            reader.take(dot, character);
+    for element in text.elements() {
+        if element.is_visible() {
+            reader.take(element.dot, *element.value);
+        } else if *element.value == PARAGRAPH_BREAK {
+            reader.first_break.get_or_insert(element.dot);
         }
     }
-    reader.finish(text)
+    reader.finish()
 }
 
 /// Reads visible characters one after the other into paragraphs.
@@ -48,6 +51,8 @@ struct Reader {
     paragraphs: Vec<Paragraph>,
     /// The dot that continues the last chunk; `None` after a break.
     next: Option<Dot>,
+    /// The first deleted break of the text, once read: the paragraph's id when no break is visible.
+    first_break: Option<Dot>,
 }
 
 impl Reader {
@@ -80,14 +85,13 @@ impl Reader {
         });
     }
 
-    /// The paragraphs read. Without a visible break, the characters read belong to the paragraph the kernel names for
-    /// them, the first break of `text` (D3073), if it ever held one.
-    fn finish(self, text: &Sequence<char>) -> Vec<Paragraph> {
+    /// The paragraphs read. Without a visible break, what was read is one paragraph, named by the first break of the
+    /// text, a tombstone (D3073), if it ever held one: an empty paragraph when nothing is visible.
+    fn finish(self) -> Vec<Paragraph> {
         if !self.paragraphs.is_empty() {
             return self.paragraphs;
         }
-        let first = self.head.first().and_then(|chunk| text.paragraph_of(chunk.first));
-        first
+        self.first_break
             .map(|id| Paragraph { id, chunks: self.head })
             .into_iter()
             .collect()

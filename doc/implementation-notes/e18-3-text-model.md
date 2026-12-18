@@ -5,6 +5,7 @@ Task #1051, the first of Step 2 of the first P2P cut. A new crate, `crates/claud
 
 | Item | What it is |
 | --- | --- |
+| `Sequence::elements` (`claudia-core`) | Every element in order, tombstones included, as an `Element`: dot, value, `is_visible` |
 | `paragraphs(&Sequence<char>) -> Vec<Paragraph>` | A text's paragraphs in order, each named by its break, with its visible characters as chunks (D3124) |
 | `Paragraph { id, chunks }` | The break's dot, and the paragraph's visible characters without its break |
 | `Chunk { first, text }` | Visible characters standing together with consecutive dots of one opening; the k-th is `first` plus k |
@@ -14,12 +15,19 @@ Task #1051, the first of Step 2 of the first P2P cut. A new crate, `crates/claud
 
 ## Reading paragraphs
 
-`paragraphs` walks the visible characters in order, each with its dot (`Sequence::id_at`). A visible break starts a
+`paragraphs` walks the text once through `Sequence::elements`, tombstones included. A visible break starts a
 paragraph. Characters before the first visible break wait and go first into that break's paragraph (D3073). With no
-visible break, they form one paragraph named by `Sequence::paragraph_of`, the first break of the sequence, a tombstone.
-A text that never held a break has no paragraphs. A character joins the chunk before it when its dot is that chunk's
-next one. A break always ends a chunk, so the head's characters and those after the first break are two chunks even
-when their counters follow each other.
+visible break, they form one paragraph named by the first deleted break, as `Sequence::paragraph_of` names it. That
+paragraph is empty when nothing is visible. A text that never held a break has no paragraphs. A visible character joins
+the chunk before it when its dot is that chunk's next one. A break always ends a chunk, so the head's characters and
+those after the first break are two chunks even when their counters follow each other. A tombstone ends no chunk.
+
+**Why the kernel read.** `Sequence::elements` was private. With the kernel's other public reads (`id_at` per visible
+character), the model sees only visible characters. That is enough for everything but one case of D3073: a text that
+shows nothing but still holds its breaks, all deleted, as after undoing an empty compose's creating step. It is one
+empty paragraph named by its first break, a tombstone, and no visible character leads to that break. So this task made
+`elements` public, read-only, yielding an `Element` (its dot, its value, `is_visible`), in a commit of its own. The
+coordinator of the P2P cut agreed. It also makes reading O(n) where `id_at` per character was O(n log n).
 
 The model is a pure function of a `Sequence<char>` and holds no state of its own. A cache can go behind the same
 functions later. It reads the history's characters only: provisional ids (D3120) are the document host's.
@@ -36,11 +44,12 @@ after a tombstone reads back as the anchor after the visible character before it
 
 ## Tests
 
-`tests/text/` is one test binary on content made by kernel replicas: Ana creates a compose with its first break, and
+The kernel's `tests/text.rs` checks `Sequence::elements`: in order, and a deleted element shows as not visible.
+`tests/text/` of the new crate is one test binary on content made by kernel replicas: Ana creates a compose with its first break, and
 Ben receives it. They make steps and exchange them.
 
 - `paragraphs.rs`: worked examples (two steps of one opening as one chunk, chunks cut by another opening and by a delete,
-  the head, a deleted first break, no visible break, no break ever). A property checks each replica's paragraphs
+  a tombstone that cuts none, the head, a deleted first break, no visible break, nothing visible, no break ever). A property checks each replica's paragraphs
   against the kernel after every random event (edits with breaks, inserts at the head, undo of any unit including the
   creating step, exchanges).
 - `anchors.rs`: worked examples (offset of a visible character, of the head, of a tombstone, of a character not here;
@@ -63,11 +72,6 @@ The coverage floor of the crate is 98% (D3003), the lowest floor in `coverage.to
 
 ## Not done
 
-- **A text that shows no character but still holds breaks** (all deleted, as after undoing an empty compose's creating
-  step) reads as no paragraphs. By D3073 it is one empty paragraph named by its first break, but the kernel's public
-  reads cannot find that break without a dot.
-- **The cost of reading.** `paragraphs` takes O(n log n), one `id_at` per visible character. A public kernel read of
-  the sequence in order would make it O(n) and close the case above.
 - **A right-sticking anchor** (`Before`), for a selection's end or a presence mark that should not take in typing at
   its end, has no user in the cut (D3123).
 - **A paragraph-relative offset** (paragraph id and offset in it), which the browser's text view may want, is not built.

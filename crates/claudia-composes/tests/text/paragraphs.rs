@@ -80,6 +80,20 @@ fn a_deleted_character_cuts_a_chunk() {
     );
 }
 
+/// Nobody reading the text sees a tombstone, so one between two characters with consecutive dots ends no chunk.
+#[test]
+fn a_tombstone_between_consecutive_dots_cuts_no_chunk() {
+    let (mut ana, mut ben) = compose();
+    make(&mut ana, HER, vec![insert(Some(FIRST), "ab")]);
+    exchange(&mut ana, &mut ben);
+    let x = make(&mut ben, HIM, vec![insert(Some(dot(ANA, 2)), "x")]);
+    make(&mut ben, HIM, vec![delete(x.opening, x.counter, x.counter)]);
+    assert_eq!(
+        paragraphs(&body(&ben)),
+        vec![paragraph(FIRST, vec![chunk(dot(ANA, 2), "ab")])]
+    );
+}
+
 /// D3073: an insert at the head goes before the first break; it belongs to the first paragraph and comes first in it.
 /// Its counter and that of the character after the break follow each other, but the break stands between them.
 #[test]
@@ -120,6 +134,15 @@ fn when_no_break_is_visible_the_text_is_the_first_breaks_paragraph() {
         paragraphs(&body(&ana)),
         vec![paragraph(FIRST, vec![chunk(dot(BEN, 1), "hi")])]
     );
+}
+
+/// D3073: a text that shows nothing but still holds its breaks, all deleted, is one empty paragraph named by its first
+/// break, so that its id and what hangs on it stay.
+#[test]
+fn a_text_showing_nothing_is_one_empty_paragraph_named_by_its_first_break() {
+    let (mut ana, _) = compose();
+    assert!(ana.undo(HER, 0, &Branch::Main, &AllowAll).is_ok());
+    assert_eq!(paragraphs(&body(&ana)), vec![paragraph(FIRST, vec![])]);
 }
 
 #[test]
@@ -165,13 +188,14 @@ fn check(text: &Sequence<char>) -> Result<(), TestCaseError> {
         .map(|&(id, _)| id)
         .collect();
     let read = read(&read_paragraphs);
-    prop_assert_eq!(read.iter().map(|&(id, c, _)| (id, c)).collect::<Vec<_>>(), characters);
+    prop_assert_eq!(&read.iter().map(|&(id, c, _)| (id, c)).collect::<Vec<_>>(), &characters);
     for &(id, _, paragraph) in &read {
         prop_assert_eq!(text.paragraph_of(id), Some(paragraph));
     }
     let ids: Vec<Dot> = read_paragraphs.iter().map(|paragraph| paragraph.id).collect();
     if breaks.is_empty() {
-        prop_assert!(ids.len() <= 1);
+        // A compose always held a break, its creating step's: with none visible, it is one paragraph.
+        prop_assert_eq!(ids.len(), 1);
     } else {
         prop_assert_eq!(ids, breaks);
     }
