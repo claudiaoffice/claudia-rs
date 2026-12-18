@@ -8,7 +8,7 @@
 mod document;
 mod flaky;
 
-use claudia_core::replication::{AllowAll, AuthorId, Branch, MakeError, OpeningId, RecoverError, Replica};
+use claudia_core::replication::{AllowAll, AuthorId, Branch, DotRange, MakeError, OpeningId, RecoverError, Replica};
 use claudia_core::storage::{MemoryStore, SESSION_FORMAT, Store, UnsealError};
 use flaky::{Failed, Flaky, dot, flaky, text, typing, words};
 
@@ -224,4 +224,54 @@ fn a_crash_before_the_last_one_was_recovered_is_recovered_with_it() {
     let expected =
         [session.claim().unwrap(), other].map(|claim| (THIRD, claudia_core::replication::LockKind::Release { claim }));
     assert_eq!(released, expected, "the session's claim, then the one handed over");
+}
+
+/// A result that left out a character hidden behind a claim is the one recovered, though the release made the character
+/// show again meanwhile (Taiga #1115): the session was saved as its result was made, not as it began.
+#[test]
+fn a_result_that_left_out_a_hidden_character_is_recovered_once_after_the_release() {
+    let mut ana = flaky(ANA);
+    ana.make(AUTHOR, 0, typing(None, "hello world"), &AllowAll).unwrap();
+    let mut ben = Replica::new(OpeningId::from_random(0xbe11));
+    let mut carl = Replica::new(OpeningId::from_random(0xca11));
+    for step in ana.history().steps() {
+        ben.receive(step.clone(), &AllowAll).unwrap();
+        carl.receive(step.clone(), &AllowAll).unwrap();
+    }
+    let x = carl
+        .make(AUTHOR, 0, typing(Some(dot(ANA, 11)), "x"), &AllowAll)
+        .unwrap()
+        .clone();
+    ana.receive(x, &AllowAll).unwrap();
+    let his = ben
+        .claim(
+            AuthorId(8),
+            0,
+            &Branch::Main,
+            vec![DotRange {
+                opening: ANA,
+                first: 7,
+                last: 11,
+            }],
+        )
+        .unwrap()
+        .clone();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 6..12, 6).unwrap();
+    session.type_text("y", 1);
+    ana.receive_lock(his.clone()).unwrap();
+    // The saved session naming the result and the result are kept; the release is not.
+    ana.store().fail_after(2);
+    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    ana.store().work();
+    let released = ben.release(AuthorId(8), 3, his.id).unwrap().clone();
+    ana.receive_lock(released).unwrap();
+    assert_eq!(words(&ana), "hello worldyx", "Carl's \"x\" shows again");
+    let mut opened = reopened(SECOND, ana.store());
+    let recovered = opened.recover(&[ANA], 4, &AllowAll).unwrap();
+    assert_eq!(
+        recovered.step.map(|step| step.id),
+        Some(dot(ANA, 12)),
+        "the result made before"
+    );
+    assert_eq!(words(&opened), "hello worldyx", "made once");
 }

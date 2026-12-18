@@ -246,3 +246,31 @@ fn a_merge_may_name_what_a_merged_branch_holds() {
     assert!(merged.is_ok(), "{merged:?}");
     assert_eq!(text(&ana), "hello world");
 }
+
+/// An undo of a step hidden behind someone's claim waits for the release (D3071), as one that touches what the claim
+/// holds does: its reversal would name characters no replica holding the claim applied.
+#[test]
+fn undoing_a_step_a_claim_hid_waits_for_the_release() {
+    let (mut ana, mut ben, _) = hello_world();
+    let held = stretch(&ben, 6, 10);
+    let his = claim(&mut ben, HIM, held);
+    let primitives = typing(&ana, Some(10), "!");
+    let bang = make(&mut ana, HER, primitives);
+    receive_lock(&mut ana, &his);
+    assert_eq!(text(&ana), "hello world", "her \"!\" is pending behind his claim");
+    assert_eq!(
+        ana.undo(HER, 1, &Branch::Main, &AllowAll).map(|undone| undone.step.id),
+        Err(UndoError::Held { claim: his.id })
+    );
+    receive(&mut ben, &bang);
+    release(&mut ben, HIM, his.id);
+    meet(&mut ana, &mut ben);
+    assert!(ana.undo(HER, 2, &Branch::Main, &AllowAll).is_ok(), "the release came");
+    meet(&mut ana, &mut ben);
+    assert_eq!(text(&ana), "hello world");
+    assert_eq!(text(&ben), text(&ana));
+    assert_eq!(
+        UndoError::<std::convert::Infallible>::NotFound { id: bang.id }.to_string(),
+        format!("the undo names {:?}, which is not in its branch", bang.id)
+    );
+}

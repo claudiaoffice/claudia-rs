@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 mod slot;
+#[cfg(test)]
+mod tests;
 
 pub use slot::SessionChar;
 use slot::Slot;

@@ -2,6 +2,7 @@
 //! exchanged by gossip in any order with duplicates, end identical everywhere and when opened from the store.
 
 mod harness;
+mod named_ids;
 
 use claudia_core::storage::MemoryStore;
 use harness::{Stores, assert_converged, play, scenario};
