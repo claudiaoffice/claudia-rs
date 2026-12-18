@@ -1,7 +1,7 @@
 ---
 id: D3120
 title: "Characters typed in a lock session get provisional ids from the core, renamed once at the release"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.3 composes: text, how typing in the browser maps onto a lock session (#1050)"
@@ -93,7 +93,7 @@ after and nothing to answer with.
 
 *The options*, each on the example:
 
-- **A. Provisional ids**, as above. Recommended.
+- **A. Provisional ids**, as above. Chosen.
 - **B. Places relative to the session.** A place inside a live session is `{ session, offset }`, counted in visible
   characters from the start of its stretch. `after` and `remove` take that form too, the answer adds the session and its
   stretch, and at the release an event gives the stretch's characters with their ids. "ello" goes after

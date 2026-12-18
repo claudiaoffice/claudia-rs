@@ -1,7 +1,7 @@
 ---
 id: D3122
 title: "replace_text may put text at the head of a text: after is a character id or null"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.3 composes: text, how typing in the browser maps onto a lock session (#1050)"
@@ -21,4 +21,5 @@ a break (D3121). With `after: CharId` alone that cannot be sent; no claim holds 
 (`spikes/typing-session/`) sends `after: null` for it. *Rejected:* `add_paragraph_before { paragraph }` (Fable's
 suggestion), a second method for what `replace_text` says with one more value, against M3 answer 2 of protocol 4
 (`replace_text` stays one method). *Cost:* a nullable field in the generated types; a client must not send null where it
-means "the start of a paragraph", which is after its break. For #1053.
+means "the start of a paragraph", which is after its break. For #1053. Agreed with the owner on 2026-12-18 (Taiga
+#1050).

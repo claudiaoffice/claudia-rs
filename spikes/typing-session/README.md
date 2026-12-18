@@ -1,7 +1,7 @@
 # typing-session
 
 A spike for Taiga #1050: how typing in the browser maps onto the kernel's **lock session**. It runs the
-recommendation of D3120 on one device, in one window. The core names the characters typed in a session by
+decision of D3120 on one device, in one window. The core names the characters typed in a session by
 **provisional ids** (`["~k", n]`). When the session ends, it tells the window which real id each one became (`named`).
 The window renames them, and nothing it draws moves.
 

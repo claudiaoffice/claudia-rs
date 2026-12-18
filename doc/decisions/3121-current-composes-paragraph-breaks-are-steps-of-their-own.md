@@ -1,7 +1,7 @@
 ---
 id: D3121
 title: "A lock session holds words of the caret's paragraph only; an edit of a paragraph break is a step of its own"
-status: undecided
+status: current
 applies-to: composes
 date: 2026-12-17
 round: "E18.3 composes: text, how typing in the browser maps onto a lock session (#1050)"
@@ -39,7 +39,7 @@ and no preview holds a break, new or removed.
 and the start of the next can then be typed in at once, and Backspace at a paragraph's start may join it to a
 paragraph whose end someone else holds. A session that held the break of its paragraph and the character before it,
 as the first version of this decision said, held the last character of the paragraph above. Then neither of those
-scenarios was possible.
+scenarios was possible. Agreed with the owner on 2026-12-18 (Taiga #1050).
 
 A provisional paragraph id would have to be renamed in everything keyed by a paragraph: its layout, style, list item,
 presence and the paragraph list itself. Re-keying a paragraph lays it out again, which may flicker (Fable). A preview
@@ -50,13 +50,15 @@ with breaks in it spans paragraphs.
 - A step per edit of a break: typing three paragraphs makes at least five steps, where sessions alone would make one
   per pause.
 - An Enter typed and deleted again leaves a tombstone break, where a character typed and deleted inside a session leaves
-  nothing.
+  nothing. The owner accepted this (Q8 of the grilling of 2026-12-18).
 - Enter at a paragraph's very start puts its break after the last character of the paragraph above. While another
   device or window holds the end of that paragraph, that Enter is refused, though the caret is not in the held words.
-  This is D3073's cost of sharing that anchor, seen as a refusal.
+  This is D3073's cost of sharing that anchor, seen as a refusal. The owner accepted it for the cut, with no scenario
+  (Q7); removing the refusal is Taiga #1105.
 - An insert at the very head of the text goes after no character, so no claim holds it (`Footprint::meets`). Enter at
   the start of the first paragraph, a step at the head, is therefore never refused, even where a peer types at the head
-  at the same time. The two breaks then merge in D3033's order.
+  at the same time. The two breaks then merge in D3033's order. The owner agreed that no claim holds the head in the
+  cut (Q4); Taiga #1089 is open for after it.
 
 *Rejected.*
 
