@@ -1,7 +1,7 @@
 ---
 id: D3162
 title: "The messages between devices; catch-up sends what the other's version vectors lack, then says so"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.9 The wire between devices, unencrypted, for the first P2P cut (Taiga #1058)"

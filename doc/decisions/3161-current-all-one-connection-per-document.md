@@ -1,7 +1,7 @@
 ---
 id: D3161
 title: "One connection per document; its hello names the document and a run id drawn per run and document"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.9 The wire between devices, unencrypted, for the first P2P cut (Taiga #1058)"

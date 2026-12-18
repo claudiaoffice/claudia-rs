@@ -1,7 +1,7 @@
 ---
 id: D3163
 title: "Limits on what a peer sends hold where a step is made too; what waits too long is dropped and asked for again"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.9 The wire between devices, unencrypted, for the first P2P cut (Taiga #1058)"
