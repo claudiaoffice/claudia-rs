@@ -4,4 +4,4 @@
 #
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
-cc b4fac758341db2a97ea1dc33043d93eac9f9014da7cd4a5b1757a159eb7b5c21 # shrinks to scenario = Scenario { peers: 3, events: [Edit { peer: 0, reader: false, edits: [Reparent { thing: 521842, parent: 4490073456521264935 }] }], seed: 16878204566668976457, newcomer_from: 0 }
+cc dd68834a4b620d9d92be113337088bcb9ac3785673c4ae8b31766efbe27aa557 # shrinks to events = [Fail { writes: 2, lands: true }, Begin { from: 0, length: 0 }, Type { at: 0 }, Fail { writes: 0, lands: true }, Type { at: 0 }]

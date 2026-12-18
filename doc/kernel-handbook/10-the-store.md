@@ -74,30 +74,33 @@ are kept under. Stored bytes are never encoded again.
 A test pins the bytes of format 1 (`the_bytes_of_format_1_do_not_change` in `tests/sealing.rs`). `postcard` is not
 self-describing, so any change to a field of a step changes the format and must take a new format number.
 
-### The plain-file store
+### The store in one file
 
-For development there is a store that writes files, `PlainFileStore`, in the crate `claudia-document-file` above the
-kernel (D3053). It writes nothing encrypted; M9's document file comes beside it, behind the same trait. A document is a
-folder:
+The store that writes files, `JsonLinesStore`, lives in the crate `claudia-document-file` above the kernel (D3087). It
+writes nothing encrypted; M9's document file comes beside it, behind the same trait. A document is one file of JSON
+Lines, readable with `jq`, and the saved session is a small file beside it, never in it (D3088):
 
 ```
-my-document/
-  steps/00000000000000000001      one file per step, numbered in the order appended
-  steps/00000000000000000002
-  blobs/<hex address>             one file per blob
-  locks/<number>                  one file per lock entry, with the gaps pruning leaves
-  lock-floor                      the floor of pruned entries
-  session                         the one saved lock session
+document.jsonl
+  {"claudia":2,"kind":"document-store"}                                  the format
+  {"t":"step","id":{"o":"000000000000a11a","n":1},"b":"AQIB","crc":"675e970f"}
+  {"t":"lock","id":{"o":"000000000000a11a","n":1},"b":"AwA=","crc":"4d3fc562"}
+  {"t":"prune","ids":[…],"floor":"Zmxvb3I=","crc":"…"}                   entries forgotten, the floor kept
+  {"t":"blob","address":"a5a5…","b":"cGlj","crc":"…"}
+session                                                                  the one saved lock session
 ```
 
-Every file starts with four bytes naming its kind, two bytes of format version (`FILE_FORMAT`, now 1) and eight bytes
-of length. Every file is written to a temporary file beside it, flushed, renamed into place, and the folder flushed, so
-a crash leaves the old state or the new one, whole. Opening reads every step file once: a file cut short is reported as
-torn, a newer format is refused and left as it is, and temporary files a crash left are deleted. Only the ids stay in
-memory. One writer per document.
+Sealed bytes are base64, so `jq` shows the file's structure, not a step's content. Every line ends in the CRC-32C of
+the bytes before it. An append writes its line and flushes it before the store returns, so its cost is that of its
+line, however long the history. Opening reads every line once and keeps only ids and where their lines are. A half
+line at the end, which only a crash leaves, is passed over and cut off at the next write; a damaged line with a good
+one after it is refused, never repaired; a newer format is refused and the file left as it is. A prune is one line,
+so it happens whole or not at all; the lines it makes dead are dropped by compaction at opening, through a temporary
+file renamed into place. One store per file in a program; other programs are kept out by the data folder's lock.
 
-A prune writes the floor first and deletes a claim before its releases (D3067), so a prune cut short leaves entries the
-floor already counts, which opening takes in as before the prune.
+Ana's program crashes while she types, and she mails the file to Ben. Her unfinished words are in `session`, which
+stayed on her laptop: Ben's program finds no saved session and publishes nothing, and Ana's program recovers her words
+once, when it starts again (D3088).
 
 ### Blobs
 
@@ -118,8 +121,14 @@ replica that owns its store has one path (D3050).
 **An in-memory `make` beside a stored one.** An unstored path in the public interface invites the problem above. The
 memory store is a store like any other (D3050).
 
-**One file, appended to.** A torn tail needs a checksum and a repair. One file rewritten per append grows in cost
-with the history. A file per step, renamed into place, costs the same for every append (D3053).
+**A file per step, as the first store had it.** Renamed into place, each append is atomic, but a document is a folder,
+which cannot be mailed as one file (D3053). One file appended to needs a check of each line and a torn tail cut off;
+the CRC per line and the cut at the next write are that (D3087). One JSON document cannot be appended to: every step
+would rewrite the whole file.
+
+**The saved session in the file.** A mailed file would carry unfinished typing, and the program that opens it would
+publish it a second time; every save would leave a dead line. Beside the file, nothing travels that was not published
+(D3088).
 
 **JSON or `bincode` for the bytes.** JSON is larger and not one encoding per value, which matters for bytes that are
 hashed and signed in M9; `bincode` was not allowed by the owner. `postcard` is compact and deterministic (D3052).
@@ -139,10 +148,12 @@ waits for M9 (D3035, D3050). No snapshots exist yet, so the undo units they will
   happen.
 - D3051: serde for encoding steps.
 - D3052: postcard encodes a sealed step, after one byte of format version.
-- D3053: the plain-file store in `claudia-document-file`.
+- D3053: the plain-file store in `claudia-document-file`, superseded in part by D3087.
 - D3054: a blob's address is given by the caller.
 - D3067: the store keeps the lock stream and one saved session.
+- D3087: a document's store is one file of JSON Lines, each line checked by a CRC.
+- D3088: the saved session is kept beside the document's file, never in it.
 - D3074: a replica is opened with a new id every time; the author id and the openings not closed cleanly are kept
   beside the store.
 - Tests: `tests/storage.rs`, `tests/sealing.rs`, `tests/cost.rs` (making and receiving a step ask the store the same
-  however long the history; opening reads it once), `crates/claudia-document-file/tests/plain_file_store.rs`.
+  however long the history; opening reads it once), `crates/claudia-document-file/tests/json_lines_store.rs`.

@@ -8,8 +8,6 @@
 mod document;
 mod flaky;
 
-use std::cell::Cell;
-
 use claudia_core::replication::{AllowAll, AuthorId, Branch, MakeError, OpeningId, RecoverError, Replica};
 use claudia_core::storage::{MemoryStore, Store, UnsealError};
 use flaky::{Failed, Flaky, dot, flaky, text, typing, words};
@@ -28,7 +26,7 @@ const AUTHOR: AuthorId = AuthorId(7);
 fn reopened(opening: OpeningId, store: &Flaky) -> Replica<Flaky> {
     let store = Flaky {
         inner: store.inner.clone(),
-        succeeding: Cell::new(None),
+        ..Flaky::default()
     };
     Replica::open(opening, store, &AllowAll).unwrap()
 }

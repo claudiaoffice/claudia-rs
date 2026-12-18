@@ -5,12 +5,33 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### The claudia program
+
+- The program `claudia` (crate `claudia-server`, D3080) keeps a data folder, locked by `<data>/lock` while it runs
+  (D3084): `<data>/settings.toml`, format 1, holds the lock times, the radius and the author's name (D3085);
+  `<data>/documents/<id>/` holds one document: its file `document.jsonl` (file format 2, D3087), its saved session in
+  `session` beside it (D3088), its author id in `author.toml` and the openings not closed cleanly in `openings.toml`,
+  both format 1 (D3082, D3074, D3086). A file of a newer format is refused and left as it is.
+- It serves on 127.0.0.1, port 8765 by default: the web build at `/`, and `/api/docs/{id}/ws`, which for now refuses
+  the upgrade with HTTP 501 (no close code; protocol 4 is unchanged) until the windows' handshake comes (#1042).
+
 ### Steps and the document file
 
 - The saved lock session (D3067) names each character typed in it by a local number and keeps the next number, so
   that the typing window can name those characters while the session lives (D3120, D3126, #1052). A session saved by an
   earlier version does not read, and recovering it fails with an unseal error; none was stored outside development.
   Steps, lock entries and the file format are unchanged.
+- File format 2 (D3087, #1098): a document's store is one file of JSON Lines, unencrypted, readable with `jq`. The
+  first line is `{"claudia":2,"kind":"document-store"}`; each other line is one record, its type `t` first: `step`
+  and `lock` (`id` as `{"o":"<16 hex>","n":<counter>}`, sealed bytes in `b`), `prune` (`ids`, and the lock stream's
+  `floor`) or `blob` (`address` as 64 hex digits, `b`), base64 with padding. Every line ends in
+  `,"crc":"<8 hex>"}`, the CRC-32C of its bytes before `,"crc"`. Steps stay sealed in step format 1, so `jq` shows the
+  file's structure, not a step's content. A torn last line is passed over and cut off at the next write; a damaged
+  line with any line after it is refused; a file another store in the program has open is refused; a newer format is refused and the file left as it is; an unknown type or
+  field is refused. Dead lines (pruned lock entries) are compacted at opening. The saved session is not in the file:
+  `session` beside it holds `{"claudia":2,"kind":"saved-session","b":"<base64>"}` (D3088). It replaces file format 1,
+  the plain-file store's folder (D3053), which is removed; no migration, as nothing was stored in it to keep.
+
 - The id in every dot names one opening of a replica, drawn anew each time it is opened and never used again (D3074,
   #1087), not one device in one document (D3024). Its encoding is unchanged, 8 bytes, so step format 1 and file
   format 1 stay; a version vector gains an entry per opening that made a change. The kernel's `DeviceId` is
