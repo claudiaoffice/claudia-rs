@@ -120,11 +120,11 @@ fn a_clean_close_takes_the_opening_off_the_list() {
 }
 
 #[test]
-fn a_close_after_a_failed_write_leaves_the_opening_on_the_list() {
+fn a_close_after_failed_writes_leaves_the_opening_on_the_list() {
     let scratch = Scratch::new("failed-close");
     let mut host = opened(&scratch, FailingStore::after(1, Then::Fail));
     let opening = scratch.listed()[0];
-    for step in steps_of_a_peer(&["hello"]) {
+    for step in steps_of_a_peer(&["hello", "world"]) {
         host.receive(step);
     }
     host.close();
@@ -281,4 +281,18 @@ async fn a_window_that_stops_waiting_to_attach_is_not_kept_attached() {
     let connection = documents.connection("letter").unwrap();
     // The document host attaches the window, finds nobody waiting, detaches it and ends with no window.
     connection.closed().await;
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_be_opened_is_said_to_every_window_that_attaches() {
+    let scratch = Scratch::new("no-store");
+    let documents: Documents<FailingStore> =
+        Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
+            Err(Error::Document("the disk is gone".into()))
+        });
+    // Both ask the same document host; it answers the first, and the second tries again with one of its own.
+    let (ana, ben) = tokio::join!(documents.attach_window("letter"), documents.attach_window("letter"));
+    for refused in [ana, ben] {
+        assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
+    }
 }
