@@ -76,6 +76,7 @@ impl TextTyping {
             };
             (reach, visible_after)
         });
+        // D3125: a caret and a range in two paragraphs make a step of their own too, rather than a refusal.
         if command.text.contains(PARAGRAPH_BREAK) || reach.crosses_a_break() {
             return self.own_step(replica, resolved, &reach.deleted_dots, time, rights);
         }

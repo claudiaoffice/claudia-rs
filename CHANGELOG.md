@@ -7,6 +7,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Steps and the document file
 
+- The saved lock session (D3067) names each character typed in it by a local number and keeps the next number, so
+  that the typing window can name those characters while the session lives (D3120, D3126, #1052). A session saved by an
+  earlier version does not read, and recovering it fails with an unseal error; none was stored outside development.
+  Steps, lock entries and the file format are unchanged.
 - The id in every dot names one opening of a replica, drawn anew each time it is opened and never used again (D3074,
   #1087), not one device in one document (D3024). Its encoding is unchanged, 8 bytes, so step format 1 and file
   format 1 stay; a version vector gains an entry per opening that made a change. The kernel's `DeviceId` is

@@ -171,7 +171,7 @@ impl TextTyping {
         {
             return Ok(typed);
         }
-        // Beyond the live session only the text counts: a character the session held may be hidden by now, as when a
+        // D3125: beyond the live session only the text counts: a character the session held may be hidden by now, as when a
         // step it came from turned pending behind a claim that won over the session's (D3062).
         if !in_text {
             return Err(failed(None, TypingFailure::NotFound));
@@ -240,6 +240,7 @@ impl TextTyping {
         {
             return Ok(None);
         }
+        // D3125: tried on a copy, which replaces the session only when it holds everything named.
         let mut typed = live.clone();
         if !type_into(&mut typed, after, command.delete, &command.text, time) {
             return Ok(None);

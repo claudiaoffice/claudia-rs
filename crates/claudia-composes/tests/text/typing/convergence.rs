@@ -125,15 +125,23 @@ fn command(device: &Device, event: &Event) -> Option<ReplaceTextCommand> {
     })
 }
 
+/// Ends `device`'s live session at `time`, if any.
+#[expect(
+    clippy::expect_used,
+    reason = "a test helper: a session on main keeps its heads, and the store in memory never fails"
+)]
+fn end(device: &mut Device, time: u64) {
+    device
+        .typing
+        .end_session(&mut device.replica, time, &AllowAll)
+        .expect("the session ends");
+}
+
 /// Plays `event` at `time` on the devices.
 fn play(devices: &mut [Device], event: &Event, time: u64) {
     match *event {
         Event::Idle { who } => {
-            let device = &mut devices[who];
-            device
-                .typing
-                .end_session(&mut device.replica, time, &AllowAll)
-                .expect("the store keeps it");
+            end(&mut devices[who], time);
         }
         Event::Sync { from, to, shuffle } => sync(devices, from, to, shuffle),
         Event::Edit { who, .. } | Event::AtCaret { who, .. } | Event::Join { who, .. } => {
@@ -174,13 +182,11 @@ fn sync(devices: &mut [Device], from: usize, to: usize, shuffle: u64) {
     order.sort_by_key(|&index| key(index));
     let receiver = &mut devices[to].replica;
     for index in order {
-        receiver
-            .receive(steps[index].clone(), &AllowAll)
-            .expect("the store keeps it");
+        let Ok(_) = receiver.receive(steps[index].clone(), &AllowAll);
     }
     locks.sort_by_key(|entry| entry.id.counter ^ shuffle);
     for entry in locks {
-        receiver.receive_lock(entry).expect("the store keeps it");
+        let Ok(_) = receiver.receive_lock(entry);
     }
 }
 
@@ -198,9 +204,8 @@ proptest! {
         for (time, event) in (1..).zip(&events) {
             play(&mut devices, event, time);
         }
-        let end = 1000;
         for device in &mut devices {
-            device.typing.end_session(&mut device.replica, end, &AllowAll).expect("the store keeps it");
+            end(device, 1000);
         }
         for _ in 0..2 {
             for from in 0..3 {

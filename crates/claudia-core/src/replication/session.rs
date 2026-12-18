@@ -238,6 +238,7 @@ impl Session {
             return false;
         };
         let (start, end) = (one.min(other), one.max(other));
+        // D3126: one keystroke, so that Backspaces sent one by one still undo as one series.
         self.keystroke(Keystroke::Deleting, false, time);
         self.locked_text.cursor = self.visible_before(start);
         for index in (start..=end).rev() {
