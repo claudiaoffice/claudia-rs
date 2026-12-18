@@ -110,6 +110,12 @@ async fn a_document_host_stays_open_when_its_last_window_leaves() {
     drop(documents.attach_window("letter").await.unwrap());
     let step = steps_of_a_peer(0).remove(0);
     let connection = connection(&documents, "letter");
+    let closed = tokio::select! {
+        biased;
+        () = connection.closed() => true,
+        () = std::future::ready(()) => false,
+    };
+    assert!(!closed);
     assert!(connection.receive(step.clone()).await);
     let mut window = documents.attach_window("letter").await.unwrap();
     if !window.version_vector().contains(step.id) {
