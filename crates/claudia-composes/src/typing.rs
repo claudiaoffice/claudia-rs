@@ -1,0 +1,290 @@
+//! Typing in a text through lock sessions (D3120, D3121): protocol 4's one typing command, lowered into keystrokes of
+//! the live session, a new session, or a step of its own for an edit of a paragraph break.
+
+use claudia_core::replication::{
+    AuthorId, Branch, Dot, EndedSession, Key, MakeError, PARAGRAPH_BREAK, Primitives, Replica, Rights, Sequence,
+    Session, SessionChar, Step,
+};
+use claudia_core::storage::Store;
+
+use crate::Anchor;
+
+mod lowering;
+
+/// The command `replace_text` (protocol 4, §3f), as the typing window sends it, its characters named as the live
+/// session names them: delete the characters from one end of `delete` to the other, both included, then put `text`
+/// right after `after`, or at the head of the text for `None` (D3122). Every edit of the cut is one: typing, Delete and
+/// Backspace, Enter, and a selection deleted or typed over. The window works out which characters (D3121): Backspace
+/// at a paragraph's start deletes its break; Enter at its very start puts a break after the character before that
+/// break.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplaceTextCommand {
+    /// Who types.
+    pub author: AuthorId,
+    /// The text typed in.
+    pub sequence: Key,
+    /// The character the text goes after; `None` for the head of the text.
+    pub after: Option<SessionChar>,
+    /// The two ends of the characters deleted first, in either order; `None` when nothing is deleted.
+    pub delete: Option<(SessionChar, SessionChar)>,
+    /// What is put in; a [`PARAGRAPH_BREAK`] in it starts a paragraph.
+    pub text: String,
+}
+
+/// What a [`ReplaceTextCommand`] did, to be sent on by the document host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypingOutcome {
+    /// The live session the command ended before it was made: its result, and which dot each of its new characters
+    /// became.
+    pub ended: Option<EndedSession>,
+    /// The step of its own made for an edit of a paragraph break (D3121).
+    pub step: Option<Step<Primitives>>,
+    /// The caret after the command: the last character put in, or the character it is right after; `None` at the
+    /// head of the text. Protocol 4's `cursor`.
+    pub caret: Option<SessionChar>,
+}
+
+/// Why a [`ReplaceTextCommand`] was not made, and the live session it ended before, which the document host still
+/// sends on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypingError<E> {
+    /// The live session ended before the command failed; never for [`TypingFailure::NotFound`].
+    pub ended: Option<EndedSession>,
+    /// Why.
+    pub why: TypingFailure<E>,
+}
+
+/// Why a [`ReplaceTextCommand`] was not made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypingFailure<E> {
+    /// It names a character the text does not hold: a local number no live session gave, or one typed and deleted
+    /// again, or a dot not in the text. Nothing changed (protocol 4's `not_found`, D3120).
+    NotFound,
+    /// The kernel did not make it: someone else holds a character it touches ([`MakeError::Held`], protocol 4's
+    /// `locked`), or the store failed.
+    Make(MakeError<E>),
+}
+
+/// A command whose characters are all named by dots, once the live session ended.
+struct DotCommand<'a> {
+    command: &'a ReplaceTextCommand,
+    /// The character the text goes after.
+    after: Option<Dot>,
+    /// The two ends of the characters deleted.
+    range: Option<(Dot, Dot)>,
+}
+
+/// What a [`DotCommand`] lowered into: the step of its own, if any, and the caret.
+struct Lowered {
+    step: Option<Step<Primitives>>,
+    caret: Option<SessionChar>,
+}
+
+/// The typing of one device in one replica, through lock sessions (D3028, D3120): at most one live session, since a
+/// device holds one lock and keeps one saved session (D3067). It takes [`ReplaceTextCommand`]s and lowers each into
+/// keystrokes of the live session when the session holds every character it names. Otherwise it ends the live
+/// session and either begins one on the words around the caret, in the caret's paragraph only, or, for an edit of a
+/// paragraph break, makes one step of its own (D3121). The session is saved after every command it takes in, before
+/// the command returns. Which characters a provisional id names is the document host's (D3120).
+#[derive(Debug, Clone)]
+pub struct TextTyping {
+    branch: Branch,
+    radius: usize,
+    live: Option<Session>,
+}
+
+impl TextTyping {
+    /// The typing on `branch`, whose sessions hold `radius` words on each side of the caret (D3028).
+    #[must_use]
+    pub fn new(branch: Branch, radius: usize) -> Self {
+        Self {
+            branch,
+            radius,
+            live: None,
+        }
+    }
+
+    /// The live session, if any.
+    #[must_use]
+    pub fn live(&self) -> Option<&Session> {
+        self.live.as_ref()
+    }
+
+    /// Ends the live session, if any, as [`Replica::end_session`] does. Returns what it made; `None` when no session
+    /// was live.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails, or the session could not be ended ([`MakeError::Unstarted`]): it stays live and saved.
+    pub fn end_session<S: Store>(
+        &mut self,
+        replica: &mut Replica<S>,
+        time: u64,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Option<EndedSession>, MakeError<S::Error>> {
+        let Some(session) = self.live.as_mut() else {
+            return Ok(None);
+        };
+        // The kernel ends a session on a branch that keeps its heads; it does not end one whose branch lost them.
+        let ended = replica
+            .end_session(session, time, rights)
+            .map_err(MakeError::Store)?
+            .ok_or(MakeError::Unstarted)?;
+        self.live = None;
+        Ok(Some(ended))
+    }
+
+    /// Makes `command` at `time`: in the live session if it holds every character named and no paragraph break is
+    /// put in; else, once the live session ended, as a step of its own if it puts in or deletes a paragraph break or
+    /// reaches across one, and in a new session on the words around it otherwise (D3121).
+    ///
+    /// # Errors
+    ///
+    /// [`TypingFailure::NotFound`] for a character not here, with nothing changed; the kernel's refusal of a new claim
+    /// or of the step of its own, or a store failure, with the live session ended before, if any.
+    pub fn replace_text<S: Store>(
+        &mut self,
+        replica: &mut Replica<S>,
+        command: &ReplaceTextCommand,
+        time: u64,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<TypingOutcome, Box<TypingError<S::Error>>> {
+        let failed = |ended, why| Box::new(TypingError { ended, why });
+        let after = self.read(replica, &command.sequence, |text| {
+            self.names_all(command, text)
+                .then(|| visible_after(command.after, text))
+        });
+        let Some(after) = after else {
+            return Err(failed(None, TypingFailure::NotFound));
+        };
+        if let Some(typed) = self
+            .type_in_live_session(replica, command, after, time)
+            .map_err(|why| failed(None, why))?
+        {
+            return Ok(typed);
+        }
+        let ended = self
+            .end_session(replica, time, rights)
+            .map_err(|why| failed(None, TypingFailure::Make(why)))?;
+        let names = ended.as_ref().map_or(&[][..], |ended| &ended.names[..]);
+        let resolved = DotCommand {
+            command,
+            after: command.after.map(|after| dot_of(after, names)),
+            range: command
+                .delete
+                .map(|(first, last)| (dot_of(first, names), dot_of(last, names))),
+        };
+        match self.lower(replica, &resolved, time, rights) {
+            Ok(lowered) => Ok(TypingOutcome {
+                ended,
+                step: lowered.step,
+                caret: lowered.caret,
+            }),
+            Err(why) => Err(failed(ended, why)),
+        }
+    }
+
+    /// Reads the text `key` on the typing's branch.
+    fn read<S: Store, T>(&self, replica: &mut Replica<S>, key: &Key, read: impl FnOnce(&Sequence<char>) -> T) -> T {
+        let empty = Sequence::default();
+        read(replica.branch(&self.branch).content().text(key).unwrap_or(&empty))
+    }
+
+    /// Whether every character `command` names is here: a dot in `text`, a local number in the live session.
+    fn names_all(&self, command: &ReplaceTextCommand, text: &Sequence<char>) -> bool {
+        let live = self.live.as_ref().filter(|live| *live.text() == command.sequence);
+        let here = |character: SessionChar| match character {
+            SessionChar::Dot(dot) => text.contains(dot),
+            SessionChar::Local(_) => live.is_some_and(|live| live.contains(character)),
+        };
+        command.after.is_none_or(here) && command.delete.is_none_or(|(first, last)| here(first) && here(last))
+    }
+
+    /// Types `command` into the live session, `after` its character made visible, if the session holds every
+    /// character it names and it puts in no paragraph break; saves the session then. Returns `None` when the session
+    /// does not hold the command, which then changed nothing.
+    fn type_in_live_session<S: Store>(
+        &mut self,
+        replica: &mut Replica<S>,
+        command: &ReplaceTextCommand,
+        after: Option<SessionChar>,
+        time: u64,
+    ) -> Result<Option<TypingOutcome>, TypingFailure<S::Error>> {
+        let Some(live) = self.live.as_ref() else {
+            return Ok(None);
+        };
+        if *live.text() != command.sequence || live.author() != command.author || command.text.contains(PARAGRAPH_BREAK)
+        {
+            return Ok(None);
+        }
+        let mut typed = live.clone();
+        if !type_into(&mut typed, after, command.delete, &command.text, time) {
+            return Ok(None);
+        }
+        replica
+            .save_session(&typed)
+            .map_err(|error| TypingFailure::Make(MakeError::Store(error)))?;
+        let caret = typed.caret();
+        self.live = Some(typed);
+        Ok(Some(TypingOutcome {
+            ended: None,
+            step: None,
+            caret,
+        }))
+    }
+}
+
+/// `after` made visible in `text`: a deleted character's dot becomes the visible character before it, or the head, so
+/// that a session, which holds visible characters only, may hold it. Others stay as they are.
+fn visible_after(after: Option<SessionChar>, text: &Sequence<char>) -> Option<SessionChar> {
+    match after {
+        Some(SessionChar::Dot(dot)) => match Anchor::After(dot)
+            .offset_in(text)
+            .and_then(|offset| Anchor::at(text, offset))
+        {
+            Some(Anchor::After(visible)) => Some(SessionChar::Dot(visible)),
+            Some(Anchor::Head) | None => None,
+        },
+        other => other,
+    }
+}
+
+/// The dot of `character`: its own, or the dot its local number became, from `names`.
+#[expect(
+    clippy::expect_used,
+    reason = "a local number is checked to be in the live session before it ends, and the ending names each one"
+)]
+fn dot_of(character: SessionChar, names: &[(u64, Dot)]) -> Dot {
+    match character {
+        SessionChar::Dot(dot) => dot,
+        SessionChar::Local(local) => names
+            .iter()
+            .find(|&&(number, _)| number == local)
+            .map(|&(_, dot)| dot)
+            .expect("the ended session names every character of its locked text"),
+    }
+}
+
+/// Types into `session` at `time`: deletes `delete`, then puts `text` right after `after`. Returns false, with the
+/// session changed or not, when it does not hold every character named. After a character the range deleted, the
+/// text goes where the range was.
+fn type_into(
+    session: &mut Session,
+    after: Option<SessionChar>,
+    delete: Option<(SessionChar, SessionChar)>,
+    text: &str,
+    time: u64,
+) -> bool {
+    if !session.move_after(after) {
+        return false;
+    }
+    if let Some((first, last)) = delete {
+        if !session.delete_range(first, last, time) {
+            return false;
+        }
+        // A new character the range deleted is gone, and the cursor stays where the range was.
+        session.move_after(after);
+    }
+    session.type_text(text, time);
+    true
+}

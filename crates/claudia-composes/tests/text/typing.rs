@@ -1,0 +1,73 @@
+//! Typing in a text through lock sessions (D3120, D3121): characters typed and deleted inside a session, edits of a
+//! paragraph break as steps of their own, and two devices editing at once.
+
+
+mod sessions;
+
+use claudia_composes::{ReplaceTextCommand, TextTyping, TypingError, TypingOutcome};
+use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, PARAGRAPH_BREAK, Replica, SessionChar};
+
+use crate::common::{ANA, FIRST, HER, body, compose, dot, insert, key, make, with_breaks};
+
+/// The words a session holds on each side of the caret.
+const RADIUS: usize = 1;
+
+/// Ana's replica opened again, after a crash.
+pub(crate) const REOPENED: claudia_core::replication::OpeningId =
+    claudia_core::replication::OpeningId::from_random(0xa12a);
+
+/// "¶hello world¶second line": `FIRST`, then "hello world" as ANA 2–12, the second break ANA 13 and "second line" as
+/// ANA 14–24.
+#[expect(dead_code, reason = "used by the tests of paragraph breaks, the next commit")]
+pub(crate) const SECOND: Dot = Dot {
+    opening: ANA,
+    counter: 13,
+};
+
+/// Ana's compose holding "¶hello world¶second line", and Ben's replica of it.
+pub(crate) fn two_paragraphs() -> (Replica, Replica) {
+    let (mut ana, mut ben) = compose();
+    make(&mut ana, HER, vec![insert(Some(FIRST), "hello world¶second line")]);
+    crate::common::exchange(&mut ana, &mut ben);
+    (ana, ben)
+}
+
+/// The typing of a device on main, a session holding `RADIUS` words on each side of the caret.
+pub(crate) fn typing() -> TextTyping {
+    TextTyping::new(Branch::Main, RADIUS)
+}
+
+/// What `replica` shows, with `¶` written for a paragraph break.
+pub(crate) fn shown(replica: &Replica) -> String {
+    body(replica).text().replace(PARAGRAPH_BREAK, "¶")
+}
+
+pub(crate) fn kept(counter: u64) -> SessionChar {
+    SessionChar::Dot(dot(ANA, counter))
+}
+
+/// `text` typed after `after` by `author`, once the characters from `first` to `last` are deleted.
+pub(crate) fn command(
+    author: AuthorId,
+    after: Option<SessionChar>,
+    delete: Option<(SessionChar, SessionChar)>,
+    text: &str,
+) -> ReplaceTextCommand {
+    ReplaceTextCommand {
+        author,
+        sequence: key(),
+        after,
+        delete,
+        text: with_breaks(text),
+    }
+}
+
+/// Plays `command` at `time` on `replica` through `typing`.
+pub(crate) fn replace(
+    typing: &mut TextTyping,
+    replica: &mut Replica,
+    command: &ReplaceTextCommand,
+    time: u64,
+) -> Result<TypingOutcome, Box<TypingError<std::convert::Infallible>>> {
+    typing.replace_text(replica, command, time, &AllowAll)
+}

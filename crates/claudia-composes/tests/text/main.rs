@@ -3,3 +3,4 @@
 mod anchors;
 mod common;
 mod paragraphs;
+mod typing;

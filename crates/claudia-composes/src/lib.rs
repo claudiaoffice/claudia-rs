@@ -4,9 +4,16 @@
 //! A text, one of the kernel's sequences of characters, reads as [`paragraphs`], each named by its paragraph break and
 //! holding its visible characters as [`Chunk`]s with their ids. An [`Anchor`] names a place in a text by the character
 //! before it, and turns into an offset and back, so that a caret or a selection stays put while others type.
+//!
+//! [`TextTyping`] makes the typing window's edits, protocol 4's one command [`ReplaceTextCommand`], through lock
+//! sessions: keystrokes go into the live session, and an edit of a paragraph break is a step of its own (D3120,
+//! D3121).
 
 mod anchor;
 mod paragraphs;
+mod stretch;
+mod typing;
 
 pub use anchor::Anchor;
 pub use paragraphs::{Chunk, Paragraph, paragraphs};
+pub use typing::{ReplaceTextCommand, TextTyping, TypingError, TypingFailure, TypingOutcome};
