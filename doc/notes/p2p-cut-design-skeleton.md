@@ -204,7 +204,7 @@ authors and the claimant are to be told") and sends its windows `OtherWaited` (ย
 
 When a device is apart is Q1, answered by the owner (2026-12-18): after 1 s without a caught-up connection, for
 a document that met another device here before. The meeting decision is
-*open* (Q3); the flow below is its recommendation.
+Q3, answered by the owner (2026-12-18): on the two first `have`s of the connection.
 
 **Going apart** (D3120, decided; the order survives a kill):
 
@@ -759,6 +759,8 @@ at her `caught up` her test finds Ben's "!": both wrote. Ana ends on a kept bran
 - *Reversing:* host-only; but a wrong verdict in the cut forks a text for good.
 - *Recommendation:* (a), written as a decision by #1063 with D3120's test replaced by it (D3120 is current: the owner's
   agreement is needed). The note names the other from their presence, or "another device" when none is known.
+- **Answered by the owner, 2026-12-18: "Agreed, option (a)."** The verdict is taken on the two first `have`s of the
+  connection; when not both wrote, each device merges its own offline branch, if any (Taiga #1063).
 
 **Q4. How the window's text events are made, and how own pending words stay shown.**
 The window draws its own pending words, marked waiting, while the kernel's branch view hides them (pending steps are
@@ -843,7 +845,7 @@ Once the seams of ยง3 are agreed, the work splits along them.
 | --- | --- | --- |
 | Offline work stays a branch, unmerged, when both wrote; supersedes D3027 in part | #1099 | #1063 |
 | When a device is apart: 1 s grace, and only once the document has met another device (the owner, 2026-12-18) | Q1 | #1063 |
-| The meeting decision on the two first haves; amends D3120's test | Q3 | #1063 |
+| The meeting decision on the two first haves; amends D3120's test (the owner, 2026-12-18) | Q3 | #1063 |
 | The author's place beside the store; amends D3086 | Q5, D3120, D3057 | #1063 |
 | A vanished device's held words and previews go when the device is apart; amends D3162 and D3164 | #1099's scenarios | #1061 |
 | An opening is listed before its first write, not only its first claim; amends D3086's wording | #1088's note | #1045 |
