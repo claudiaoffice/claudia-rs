@@ -50,7 +50,7 @@ pub use primitive::{DotRange, Primitive, Primitives};
 pub use register::Register;
 pub use registers::Registers;
 pub use replica::{
-    EndedSession, LockMark, MakeError, OpenError, ReceiveError, RecoverError, Recovered, Replica, UndoError,
+    EndError, EndedSession, LockMark, MakeError, OpenError, ReceiveError, RecoverError, Recovered, Replica, UndoError,
 };
 pub use sequence::{PARAGRAPH_BREAK, Sequence, SequenceElement};
 pub use session::{Session, SessionChar};

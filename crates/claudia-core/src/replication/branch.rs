@@ -224,6 +224,15 @@ impl BranchView {
         }
     }
 
+    /// The claim the step `number` here is hidden behind, if it is, whoever this view is shown to: for an undo, read
+    /// on kept views only.
+    pub(crate) fn hidden_behind(&self, number: usize) -> Option<Dot> {
+        match self.pending.get(&number) {
+            Some(&(_, Pending::Hidden { claim })) => Some(claim),
+            _ => None,
+        }
+    }
+
     /// The Lamport timestamp the sets of step `number` stand at: one past its claim's release when it was pending.
     fn lamport_of(&self, number: usize, step: &Step<Primitives>) -> u64 {
         match self.pending.get(&number) {

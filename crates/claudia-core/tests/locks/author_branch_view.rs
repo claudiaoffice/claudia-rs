@@ -28,8 +28,10 @@ fn session(replica: &mut Replica, author: AuthorId) -> Session {
 )]
 fn end(replica: &mut Replica, session: &mut Session) -> (Step<Primitives>, Vec<LockEntry>) {
     let mark = replica.lock_mark();
-    let Ok(ended) = replica.end_session(session, 10, &AllowAll);
+    let ended = replica.end_session(session, 10, &AllowAll);
     let step = ended
+        .ok()
+        .flatten()
         .and_then(|ended| ended.step)
         .expect("the session changed something");
     (step, replica.lock_entries_since(mark))

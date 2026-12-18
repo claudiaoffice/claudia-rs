@@ -65,6 +65,14 @@ change at the release.
 - Reading costs a walk through the history while the author has a hidden step on the branch. Pending steps are rare
   and end at the release; nothing was measured.
 
+## Stacked on #1115
+
+The branch has #1115's (`e18-1-no-hidden-anchor`) merged in. `BranchView::is_hidden` takes the history and the author
+check; #1115's `hidden_behind` stays beside it, for undo on kept views, whatever the view is shown to. Since #1115,
+`Replicated::keep_held` drops from a session, at its end, the kept characters its branch no longer holds, and
+`end_session` returns `EndError`. Until the end, `locked_text` still names such characters: the host's comparison
+after the ending removes them from the window.
+
 ## What the host (#1043, #1053) must know
 
 - Use `author_branch_view` for the author's windows and `branch` for everyone else's text; the typing window then
@@ -84,4 +92,3 @@ change at the release.
 - No view per author is kept up to date as steps come (D3075, option c): each read while something is hidden makes one.
 - The kernel handbook's chapter on locks does not describe the author's view yet: #1115 changes that chapter at the
   same time, so a paragraph is better added once it lands.
-- #1115 also changes `BranchView::is_hidden` (`hidden_behind`); the merge with it resolves a few lines in `branch.rs`.

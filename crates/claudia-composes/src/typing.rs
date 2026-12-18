@@ -2,8 +2,8 @@
 //! the live session, a new session, or a step of its own for an edit of a paragraph break.
 
 use claudia_core::replication::{
-    AuthorId, Branch, Dot, EndedSession, Key, LockEntry, MakeError, PARAGRAPH_BREAK, Primitives, Replica, Rights,
-    Sequence, Session, SessionChar, Step,
+    AuthorId, Branch, Dot, EndError, EndedSession, Key, LockEntry, MakeError, PARAGRAPH_BREAK, Primitives, Replica,
+    Rights, Sequence, Session, SessionChar, Step,
 };
 use claudia_core::storage::Store;
 
@@ -84,7 +84,9 @@ pub enum TypingFailure<E> {
     /// ended in the race of a lost claim ([`TypingError::ended`]).
     NotFound,
     /// The kernel did not make it: someone else holds a character it touches ([`MakeError::Held`], protocol 4's
-    /// `locked`), or the store failed.
+    /// `locked`); it names a character its branch does not hold ([`MakeError::NotFound`], protocol 4's `not_found`),
+    /// which the checks before it leave to a race, or, ending a session, to a broken invariant of the kernel
+    /// (Taiga #1115); or the store failed.
     Make(MakeError<E>),
 }
 
@@ -194,7 +196,8 @@ impl TextTyping {
                 return Ok(Some(ended));
             }
             Ok(None) => MakeError::Unstarted,
-            Err(error) => MakeError::Store(error),
+            Err(EndError::Store(error)) => MakeError::Store(error),
+            Err(EndError::NotFound { id }) => MakeError::NotFound { id },
         };
         // D3125: an ending that failed, perhaps after its result was made and its claim released, is finished before
         // anything else, and the session is never typed into again.

@@ -78,6 +78,11 @@ insert into and delete from at once.
 One character or id of a sequence, with its dot and whether it is visible or a tombstone, as `Sequence::elements`
 reads them in order (D3124).
 
+**Named range**
+Elements of one sequence that a merge primitive names by their dots: the one an insert goes after, or those a delete
+or a revive changes (`NamedRange`). Every one must be created by a step in its step's parents' past, or by the step
+itself (Taiga #1115).
+
 **Step chunk**
 Elements of a sequence, characters or ids, that one step inserted with consecutive dots, kept together while they are
 all deleted or none is (`StepChunk`). An insert starts as one step chunk, which is split when typed into or partly

@@ -4,7 +4,7 @@ mod errors;
 mod locking;
 mod sessions;
 
-pub use errors::{MakeError, OpenError, ReceiveError, UndoError};
+pub use errors::{EndError, MakeError, OpenError, ReceiveError, UndoError};
 pub use locking::LockMark;
 pub use sessions::{EndedSession, RecoverError, Recovered};
 
@@ -250,6 +250,7 @@ impl<S: Store> Replica<S> {
             .map_err(|error| match error {
                 MakeError::Store(error) => UndoError::Store(error),
                 MakeError::Held { claim } => UndoError::Held { claim },
+                MakeError::NotFound { id } => UndoError::NotFound { id },
                 // A branch with no heads, or a replica with no document, has no step applied to reverse.
                 MakeError::NoDocument | MakeError::HasDocument | MakeError::Unstarted | MakeError::NotHeld => {
                     UndoError::Nothing
