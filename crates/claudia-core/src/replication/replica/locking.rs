@@ -5,6 +5,10 @@ use crate::replication::replicated::StoreFirst;
 use crate::replication::{Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes};
 use crate::storage::{Store, seal};
 
+/// Where the lock entries of an opening begin at one moment ([`Replica::lock_mark`]): the id the next one takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockMark(Dot);
+
 impl<S: Store> Replica<S> {
     /// Claims the ids `holds` on `branch` for `author` in this opening (P2P design, decision 23): makes a claim after
     /// the branch's heads, stores it, then delivers it. Returns the claim, to be sent to the others. Which ids, such
@@ -92,6 +96,27 @@ impl<S: Store> Replica<S> {
     /// The claims and releases this replica has and has not pruned, by id: what a peer that lacks them is sent.
     pub fn lock_entries(&self) -> Vec<&LockEntry> {
         self.replicated.locks().entries().collect()
+    }
+
+    /// Where the lock entries this opening makes from now on begin: a mark to take before a call, so that
+    /// [`Replica::lock_entries_since`] hands out what the call made, failures included.
+    #[must_use]
+    pub fn lock_mark(&self) -> LockMark {
+        LockMark(self.replicated.locks().next_id(self.replicated.history().opening()))
+    }
+
+    /// The lock entries this opening made since `mark`, in the order made, each stored before it was delivered: what
+    /// is to be sent to the others (#1088). Only this opening makes entries of its own, so a received one is never
+    /// among them, and none is pruned between a mark and this read within one call.
+    #[must_use]
+    pub fn lock_entries_since(&self, mark: LockMark) -> Vec<LockEntry> {
+        let LockMark(first) = mark;
+        self.replicated
+            .locks()
+            .entries()
+            .filter(|entry| entry.id.opening == first.opening && entry.id.counter >= first.counter)
+            .cloned()
+            .collect()
     }
 
     /// What this device has, to acknowledge to the others (D3032): how far it has the steps and the lock entries.

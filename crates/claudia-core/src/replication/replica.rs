@@ -5,6 +5,7 @@ mod locking;
 mod sessions;
 
 pub use errors::{MakeError, OpenError, ReceiveError, UndoError};
+pub use locking::LockMark;
 pub use sessions::{EndedSession, RecoverError, Recovered};
 
 use super::locks::{LockFloor, Locks};

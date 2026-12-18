@@ -169,7 +169,7 @@ impl<S: Store> Replica<S> {
         rights: &impl Rights<Primitives>,
     ) -> Result<Recovered, RecoverError<S::Error>> {
         // The first lock entry this call makes; every one it makes comes after it.
-        let first = self.replicated.locks().next_id(self.replicated.history().opening());
+        let mark = self.lock_mark();
         let step = match self.store.session().map_err(RecoverError::Store)? {
             Some(bytes) => {
                 let mut session: Session = unseal_in(SESSION_FORMAT, &bytes).map_err(RecoverError::Unseal)?;
@@ -188,13 +188,7 @@ impl<S: Store> Replica<S> {
                 return Err(RecoverError::Store(error));
             }
         }
-        let releases = self
-            .replicated
-            .locks()
-            .entries()
-            .filter(|entry| entry.id.opening == first.opening && entry.id.counter >= first.counter)
-            .cloned()
-            .collect();
+        let releases = self.lock_entries_since(mark);
         Ok(Recovered { step, releases })
     }
 }
