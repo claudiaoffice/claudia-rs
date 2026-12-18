@@ -201,6 +201,7 @@ fn a_result_typed_after_a_character_a_claim_hid_ends_the_same_everywhere() {
     let ended = hers
         .end_session(&mut ana, 2, &AllowAll)
         .expect("the store keeps it")
+        .ended
         .expect("live");
     let result = ended.step.expect("a result");
     assert!(
