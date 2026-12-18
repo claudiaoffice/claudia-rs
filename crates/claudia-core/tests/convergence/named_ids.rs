@@ -172,27 +172,9 @@ fn play(devices: &mut [Device], event: &Event) -> Option<Step<Primitives>> {
             device,
             position,
             ref text,
-        } => {
-            let device = &mut devices[device];
-            let dots = visible(&device.replica);
-            let after = (position % (dots.len() + 1)).checked_sub(1).map(|at| dots[at]);
-            let typed = Primitives(vec![Primitive::Insert {
-                sequence: body(),
-                after,
-                text: text.clone(),
-            }]);
-            device.replica.make(device.author, 0, typed, &AllowAll).ok().cloned()
-        }
+        } => type_text(&mut devices[device], position, text),
         Event::Begin { device, start, length } => {
-            let device = &mut devices[device];
-            if device.session.is_none() {
-                let start = start % (visible(&device.replica).len() + 1);
-                let stretch = start..start + length;
-                device.session = device
-                    .replica
-                    .begin_session(device.author, 0, &Branch::Main, body(), stretch, length)
-                    .ok();
-            }
+            begin(&mut devices[device], start, length);
             None
         }
         Event::Keys {
@@ -232,6 +214,29 @@ fn play(devices: &mut [Device], event: &Event) -> Option<Step<Primitives>> {
             sync(devices, from, to, seed);
             None
         }
+    }
+}
+
+/// Types `text` after the visible character at `position` of `device`, at the head for 0, outside any session.
+fn type_text(device: &mut Device, position: usize, text: &str) -> Option<Step<Primitives>> {
+    let dots = visible(&device.replica);
+    let after = (position % (dots.len() + 1)).checked_sub(1).map(|at| dots[at]);
+    let typed = Primitives(vec![Primitive::Insert {
+        sequence: body(),
+        after,
+        text: text.to_owned(),
+    }]);
+    device.replica.make(device.author, 0, typed, &AllowAll).ok().cloned()
+}
+
+/// Begins a session of `device` on `length` visible characters from `start`, unless one is live.
+fn begin(device: &mut Device, start: usize, length: usize) {
+    if device.session.is_none() {
+        let start = start % (visible(&device.replica).len() + 1);
+        device.session = device
+            .replica
+            .begin_session(device.author, 0, &Branch::Main, body(), start..start + length, length)
+            .ok();
     }
 }
 
