@@ -1,7 +1,10 @@
 //! Every id a step names is created by a step in its parents' past (Taiga #1115): three devices type, in lock
-//! sessions too, claim and release, and pass on parts of what they have in any order, so that steps turn pending
-//! behind claims while a session holds their characters. Every step made names only what its parents had seen or it
-//! inserts itself, and once every claim is released and everyone meets, every replica shows the same text.
+//! sessions too, undo and redo, type on the branch of a device apart, claim and release, and pass on parts of what
+//! they have in any order, so that steps turn pending behind claims while a session holds their characters. Every
+//! step made names only what its parents had seen or it inserts itself, every session ends, a step typed after a
+//! visible character is never refused for naming what is not there, and once every claim is released and everyone
+//! meets, every replica shows the same text. A session moved onto a device apart's branch is not played: no public
+//! call moves one yet (D3120, #1044); `session/tests.rs` makes one.
 #![expect(
     clippy::expect_used,
     reason = "the property's helpers, where a store failure is the failure wanted"
@@ -10,7 +13,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, OpeningId, Primitive, Primitives, Replica, Session, Step,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, MakeError, OpeningId, Primitive, Primitives, Replica,
+    Session, Step,
 };
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -46,6 +50,15 @@ enum Event {
     Release { device: usize },
     /// `to` receives a part of what `from` has, steps and lock entries, in an order drawn from `seed`.
     Sync { from: usize, to: usize, seed: u64 },
+    /// Undoes, or redoes, its last step on main.
+    Undo { device: usize, redo: bool },
+    /// Types `text` after its visible character at `position` on the branch from main's heads, as a device apart does
+    /// (D3120), outside any session.
+    Apart {
+        device: usize,
+        position: usize,
+        text: String,
+    },
 }
 
 fn event() -> impl Strategy<Value = Event> {
@@ -61,7 +74,10 @@ fn event() -> impl Strategy<Value = Event> {
         2 => (device.clone(), any::<usize>(), 1..5_usize)
             .prop_map(|(device, start, length)| Event::Claim { device, start, length }),
         1 => device.clone().prop_map(|device| Event::Release { device }),
-        4 => (device.clone(), device, any::<u64>()).prop_map(|(from, to, seed)| Event::Sync { from, to, seed }),
+        4 => (device.clone(), device.clone(), any::<u64>()).prop_map(|(from, to, seed)| Event::Sync { from, to, seed }),
+        1 => (device.clone(), any::<bool>()).prop_map(|(device, redo)| Event::Undo { device, redo }),
+        1 => (device, any::<usize>(), "[a-c]{1,2}")
+            .prop_map(|(device, position, text)| Event::Apart { device, position, text }),
     ]
 }
 
@@ -214,11 +230,27 @@ fn play(devices: &mut [Device], event: &Event) -> Option<Step<Primitives>> {
             sync(devices, from, to, seed);
             None
         }
+        Event::Undo { device, redo } => reverse(&mut devices[device], redo),
+        Event::Apart {
+            device,
+            position,
+            ref text,
+        } => {
+            let device = &mut devices[device];
+            let apart = Branch::From(device.replica.main().heads().clone());
+            type_on(device, &apart, position, text)
+        }
     }
 }
 
 /// Types `text` after the visible character at `position` of `device`, at the head for 0, outside any session.
 fn type_text(device: &mut Device, position: usize, text: &str) -> Option<Step<Primitives>> {
+    type_on(device, &Branch::Main, position, text)
+}
+
+/// Types `text` on `branch` after the visible character at `position` of main, which the branch holds. Refused only
+/// for a part someone holds: never for a character not there, since it is visible.
+fn type_on(device: &mut Device, branch: &Branch, position: usize, text: &str) -> Option<Step<Primitives>> {
     let dots = visible(&device.replica);
     let after = (position % (dots.len() + 1)).checked_sub(1).map(|at| dots[at]);
     let typed = Primitives(vec![Primitive::Insert {
@@ -226,7 +258,21 @@ fn type_text(device: &mut Device, position: usize, text: &str) -> Option<Step<Pr
         after,
         text: text.to_owned(),
     }]);
-    device.replica.make(device.author, 0, typed, &AllowAll).ok().cloned()
+    match device.replica.make_on(device.author, 0, branch, typed, &AllowAll) {
+        Ok(step) => Some(step.clone()),
+        Err(MakeError::Held { .. }) => None,
+        Err(error) => panic!("a step after a visible character is made: {error:?}"),
+    }
+}
+
+/// Undoes, or redoes, the last step of `device` on main, if it may.
+fn reverse(device: &mut Device, redo: bool) -> Option<Step<Primitives>> {
+    let reversed = if redo {
+        device.replica.redo(device.author, 0, &Branch::Main, &AllowAll)
+    } else {
+        device.replica.undo(device.author, 0, &Branch::Main, &AllowAll)
+    };
+    reversed.ok().map(|undone| undone.step.clone())
 }
 
 /// Begins a session of `device` on `length` visible characters from `start`, unless one is live.
@@ -271,7 +317,8 @@ fn end(device: &mut Device) -> Option<Step<Primitives>> {
         .replica
         .end_session(&mut session, 2, &AllowAll)
         .expect("the store keeps it")
-        .and_then(|ended| ended.step)
+        .expect("a session on main ends: main keeps its heads")
+        .step
 }
 
 /// Every device receives everything every other has, in order.
@@ -317,7 +364,10 @@ proptest! {
         for event in &events {
             let made = play(&mut devices, event);
             let device = match *event {
-                Event::Type { device, .. } | Event::End { device } => device,
+                Event::Type { device, .. }
+                | Event::End { device }
+                | Event::Undo { device, .. }
+                | Event::Apart { device, .. } => device,
                 _ => 0,
             };
             check(made, &devices[device])?;
