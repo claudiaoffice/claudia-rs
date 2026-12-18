@@ -221,19 +221,20 @@ fn an_authors_view_hides_everyone_elses_hidden_steps() {
     receive(&mut ben, &y);
     receive_lock(&mut ben, &hers);
     assert_eq!(text(&ben), "hello world");
-    assert_eq!(shown(&mut ben, HIM), "helloX world");
-    assert_eq!(shown(&mut ben, CARL_AUTHOR), "helloY world");
+    let (his, carls) = (shown(&mut ben, HIM), shown(&mut ben, CARL_AUTHOR));
+    assert_eq!(his, "helloX world");
+    assert_eq!(carls, "helloY world");
     let released = super::release(&mut ana, HER, hers.id);
     receive_lock(&mut ben, &released);
-    assert!(
-        ["helloXY world", "helloYX world"].contains(&text(&ben).as_str()),
-        "both, once she lets go"
-    );
+    let after = text(&ben);
+    assert!(after.contains('X') && after.contains('Y'), "both, once she lets go");
+    assert_eq!(after.replace('Y', ""), his, "each one's view put his own where the release put it");
+    assert_eq!(after.replace('X', ""), carls);
 }
 
 /// Ben merged his branch into main without knowing Ana's claim: the merge waits behind it, and the steps it brings in
-/// with it (D3063). His view brings them in, as the branch does after the release. Only the merge's own dots are
-/// marked: the characters it brings in are not (D3075).
+/// with it (D3063). His view brings them in, as the branch does after the release, and marks them as the merge's:
+/// they wait with it (D3075).
 #[test]
 fn an_authors_hidden_merge_brings_in_what_it_had_seen() {
     let (mut ana, mut ben, typed) = hello_world();
@@ -265,7 +266,11 @@ fn an_authors_hidden_merge_brings_in_what_it_had_seen() {
     assert_eq!(shown(&mut ben, HIM), "helloX world");
     let view = ben.author_branch_view(&Branch::Main, HIM);
     assert_eq!(view.hidden_steps().keys().copied().collect::<Vec<_>>(), [merge.id]);
-    assert_eq!(view.hidden_step_of(started.id), None, "brought in, not marked");
+    assert_eq!(
+        view.hidden_step_of(started.id),
+        Some(merge.id),
+        "brought in, marked by the merge"
+    );
     let released = super::release(&mut ana, HER, hers.id);
     receive_lock(&mut ben, &released);
     assert_eq!(text(&ben), "helloX world");
@@ -382,4 +387,40 @@ fn a_step_hidden_behind_two_claims_stands_still_whichever_is_released_first() {
             assert_eq!(shown(replica, HER), before);
         }
     }
+}
+
+/// Ben deleted the "o" of "hello"; Ana claimed "ll wo", its tombstone with it; Ben, not knowing, undid his delete. The
+/// undo waits behind her claim. His view shows the "o" again and marks it by the undo, though the "o" keeps the dot of
+/// the step that typed it.
+#[test]
+fn an_authors_hidden_revive_marks_what_it_shows() {
+    let (mut ana, mut ben, _) = hello_world();
+    let o = super::at(&ben, 4);
+    let deleting = Primitives(vec![Primitive::Delete {
+        sequence: body(),
+        ranges: vec![claudia_core::replication::DotRange::of(o)],
+    }]);
+    let deleted = super::make(&mut ben, HIM, deleting);
+    receive(&mut ana, &deleted);
+    let holds = super::stretch(&ana, 2, 6);
+    let hers = super::claim(&mut ana, HER, holds);
+    let undo = ben
+        .undo(HIM, 1, &Branch::Main, &AllowAll)
+        .expect("he knows no claim")
+        .step
+        .clone();
+    receive_lock(&mut ben, &hers);
+    assert_eq!(text(&ben), "hell world", "the undo waits");
+    assert_eq!(shown(&mut ben, HIM), "hello world");
+    let l = super::at(&ben, 3);
+    let view = ben.author_branch_view(&Branch::Main, HIM);
+    assert_eq!(
+        view.hidden_step_of(o),
+        Some(undo.id),
+        "the revived \"o\" waits with the undo"
+    );
+    assert_eq!(view.hidden_step_of(l), None, "the \"l\" before it does not");
+    let released = super::release(&mut ana, HER, hers.id);
+    receive_lock(&mut ben, &released);
+    assert_eq!(text(&ben), "hello world");
 }

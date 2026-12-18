@@ -4,15 +4,16 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Content, Dot, Key, Sequence};
+use super::{Content, Dot, DotRange, Key, Sequence};
 
 /// One of the author's hidden steps an [`AuthorBranchView`] shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HiddenStep {
-    /// The last dot the step took: its characters are its id to this.
-    pub last: Dot,
     /// Every claim it is hidden behind, none of this replica's.
     pub claims: BTreeSet<Dot>,
+    /// The dots it shows, which wait with it: those it inserts or revives, and those of the steps it brings in, as a
+    /// merge does.
+    pub shown: Vec<DotRange>,
 }
 
 /// The texts of a branch as one author sees them: the branch's, with the author's own steps hidden behind a claim
@@ -50,11 +51,16 @@ impl<'a> AuthorBranchView<'a> {
         &self.hidden
     }
 
-    /// The author's hidden step shown here that inserted the character `character`, if one did.
+    /// The author's hidden step shown here that the character `character` waits with, if any: the step that inserted
+    /// it, revived it or brought it in.
     #[must_use]
     pub fn hidden_step_of(&self, character: Dot) -> Option<Dot> {
-        // The dots of one opening's steps do not overlap: only the last step from there before it can hold it.
-        let (&step, hidden) = self.hidden.range(..=character).next_back()?;
-        (step.opening == character.opening && character <= hidden.last).then_some(step)
+        let within = |range: &DotRange| {
+            range.opening == character.opening && range.first <= character.counter && character.counter <= range.last
+        };
+        self.hidden
+            .iter()
+            .find(|(_, hidden)| hidden.shown.iter().any(within))
+            .map(|(&step, _)| step)
     }
 }

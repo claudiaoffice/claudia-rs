@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use super::footprint_index::FootprintIndex;
 use super::locks::Locks;
-use super::{AuthorId, Content, Dot, HiddenStep, History, OpeningId, Payload, Pending, Primitives, Step};
+use super::{
+    AuthorId, Content, Dot, DotRange, HiddenStep, History, OpeningId, Payload, Pending, Primitive, Primitives, Step,
+};
 
 /// A branch of a document's history (glossary: branch), as a step is made on it or its content is read (D3036).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -76,8 +78,8 @@ pub struct BranchView {
     /// The author whose own hidden steps this view shows, as they stand after the release (Taiga #1117); `None` for
     /// the branch as everyone has it.
     shown_to: Option<AuthorId>,
-    /// The numbers of the steps of `shown_to` it shows though hidden.
-    lifted: BTreeSet<usize>,
+    /// The steps of `shown_to` it shows though hidden, by number, with the claims hiding each and the dots it shows.
+    lifted: BTreeMap<usize, HiddenStep>,
     content: Content,
 }
 
@@ -195,28 +197,28 @@ impl BranchView {
         judged != self.pending
     }
 
-    /// The content, taken out of the view.
-    pub(crate) fn into_content(self) -> Content {
-        self.content
+    /// The content and the author's hidden steps it shows, by id, taken out of a view made by
+    /// [`BranchView::build_shown_to`].
+    pub(crate) fn into_shown(self, history: &History<Primitives>) -> (Content, BTreeMap<Dot, HiddenStep>) {
+        let hidden = self
+            .lifted
+            .into_iter()
+            .map(|(number, hidden)| (history.steps()[number].id, hidden))
+            .collect();
+        (self.content, hidden)
     }
 
-    /// The steps of `author` here hidden behind a claim not released, by id, with every such claim, save those behind
-    /// a claim of this replica: the steps an author's view shows (Taiga #1117).
-    pub(crate) fn hidden_of(&self, author: AuthorId, branch: &Branch, steps: &Steps<'_>) -> BTreeMap<Dot, HiddenStep> {
-        self.pending
-            .iter()
-            .filter_map(|(&number, &(id, pending))| {
-                matches!(pending, Pending::Hidden { .. }).then_some(())?;
-                let claims = shown_behind(author, branch, number, steps)?;
-                let last = steps.history.steps()[number].last();
-                Some((id, HiddenStep { last, claims }))
-            })
-            .collect()
+    /// Whether `author` has a step here hidden behind a claim not released that their view shows: none of the claims
+    /// hiding it is this replica's (Taiga #1117).
+    pub(crate) fn shows_hidden_of(&self, author: AuthorId, branch: &Branch, steps: &Steps<'_>) -> bool {
+        self.pending.iter().any(|(&number, (_, pending))| {
+            matches!(pending, Pending::Hidden { .. }) && shown_behind(author, branch, number, steps).is_some()
+        })
     }
 
     /// Whether the step `number` here is hidden, pending a claim not released, and not shown to this view's author.
     fn is_hidden(&self, number: usize) -> bool {
-        matches!(self.pending.get(&number), Some((_, Pending::Hidden { .. }))) && !self.lifted.contains(&number)
+        matches!(self.pending.get(&number), Some((_, Pending::Hidden { .. }))) && !self.lifted.contains_key(&number)
     }
 
     /// The claim the step `number` here is hidden behind, if it is, whoever this view is shown to: for an undo, read
@@ -244,13 +246,7 @@ impl BranchView {
         let mut walking = vec![number];
         while let Some(at) = walking.pop() {
             if !self.steps.contains(&at) && joining.insert(at) {
-                if let Some(pending) = steps.locks.pending(branch, at, steps.history, steps.index) {
-                    self.pending.insert(at, (history.steps()[at].id, pending));
-                    let shown = self.shown_to.and_then(|author| shown_behind(author, branch, at, steps));
-                    if matches!(pending, Pending::Hidden { .. }) && shown.is_some() {
-                        self.lifted.insert(at);
-                    }
-                }
+                self.judge(branch, at, steps);
                 if !self.is_hidden(at) {
                     walking.extend(history.seen_by(at));
                 }
@@ -259,6 +255,7 @@ impl BranchView {
         let mut replay = false;
         for at in joining {
             let step = &history.steps()[at];
+            self.mark_shown(number, at, step);
             self.steps.insert(at);
             self.made_by
                 .entry((step.author, step.id.opening))
@@ -281,6 +278,36 @@ impl BranchView {
         }
         if replay {
             self.replay(history);
+        }
+    }
+
+    /// Judges the delivered step `number` pending or not, and lifts it if it is hidden and this view's author's.
+    fn judge(&mut self, branch: &Branch, number: usize, steps: &Steps<'_>) {
+        let Some(pending) = steps.locks.pending(branch, number, steps.history, steps.index) else {
+            return;
+        };
+        self.pending.insert(number, (steps.history.steps()[number].id, pending));
+        let shown = self
+            .shown_to
+            .and_then(|author| shown_behind(author, branch, number, steps));
+        if let (Pending::Hidden { .. }, Some(claims)) = (pending, shown) {
+            self.lifted.insert(
+                number,
+                HiddenStep {
+                    claims,
+                    shown: Vec::new(),
+                },
+            );
+        }
+    }
+
+    /// Records the dots `step`, number `at`, shows as those of the lifted step it belongs to: itself, or `joined`, the
+    /// step whose joining brings it in (Taiga #1117). They wait with that step.
+    fn mark_shown(&mut self, joined: usize, at: usize, step: &Step<Primitives>) {
+        for owner in BTreeSet::from([joined, at]) {
+            if let Some(hidden) = self.lifted.get_mut(&owner) {
+                hidden.shown.extend(dots_shown(step));
+            }
         }
     }
 
@@ -351,4 +378,18 @@ fn shown_behind(author: AuthorId, branch: &Branch, number: usize, steps: &Steps<
         && !claims.is_empty()
         && claims.iter().all(|claim| claim.opening != history.opening());
     shown.then_some(claims)
+}
+
+/// The dots `step` makes visible: its own, which it inserts, and those it revives (Taiga #1117).
+fn dots_shown(step: &Step<Primitives>) -> Vec<DotRange> {
+    let own = DotRange {
+        opening: step.id.opening,
+        first: step.id.counter,
+        last: step.last().counter,
+    };
+    let revived = step.payload.0.iter().flat_map(|primitive| match primitive {
+        Primitive::Revive { ranges, .. } | Primitive::ReviveIds { ranges, .. } => ranges.as_slice(),
+        _ => &[],
+    });
+    std::iter::once(own).chain(revived.copied()).collect()
 }

@@ -101,12 +101,11 @@ impl Branches {
             locks,
         };
         let kept = &self.views[branch];
-        let hidden = kept.hidden_of(author, branch, &steps);
         // D3075: made for this once, and only while the author has a hidden step here.
-        if hidden.is_empty() {
-            return AuthorBranchView::new(Cow::Borrowed(kept.content()), hidden);
+        if !kept.shows_hidden_of(author, branch, &steps) {
+            return AuthorBranchView::new(Cow::Borrowed(kept.content()), BTreeMap::new());
         }
-        let shown = BranchView::build_shown_to(branch, &steps, author).into_content();
+        let (shown, hidden) = BranchView::build_shown_to(branch, &steps, author).into_shown(history);
         AuthorBranchView::new(Cow::Owned(shown), hidden)
     }
 
