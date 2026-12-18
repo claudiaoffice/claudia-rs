@@ -25,7 +25,7 @@ cargo build --bin claudia
 ```
 
 ```bash
-cd tests/e2e/devices && uv run --no-project --python 3.14 --with pytest==9.2.0 --with playwright==1.66.0 python -m pytest
+cd tests/e2e/devices && uv run --no-project --python 3.14 --with-requirements requirements.txt python -m pytest
 ```
 
 `$CLAUDIA_BINARY` names another `claudia` program, `$CLAUDIA_WEB` another web build, `$CLAUDIA_CHROMIUM` a Chromium
