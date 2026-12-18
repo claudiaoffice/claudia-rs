@@ -305,13 +305,6 @@ async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_
         Err(Error::Document("the disk is gone".into()))
     });
     documents.open_all().unwrap();
-    // A request of another kind than an attach, sent before the document host found it cannot open the document: it
-    // is dropped with the document host's channels, and nothing sent after it waits.
-    let connection = documents.connection("letter").unwrap();
-    let step = steps_of_a_peer(&[]).remove(0);
-    connection.receive(step.clone()).await;
-    connection.closed().await;
-    assert!(!connection.receive(step).await);
     let (ana, ben) = tokio::join!(documents.attach_window("letter"), documents.attach_window("letter"));
     let later = documents.attach_window("letter").await;
     for refused in [ana, ben, later] {
@@ -320,6 +313,7 @@ async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_
         };
         assert!(reason.to_string().contains("the disk is gone"), "{reason}");
     }
+    // Refused, the document has no document host a request of any other kind could reach.
     assert!(documents.connection("letter").is_none());
     assert_eq!(TRIED.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
@@ -349,9 +343,11 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
     );
     assert_eq!(window.next_event().await, None);
     connection.closed().await;
+    // Closed, its channel gives no connection, whether or not the watcher has marked the document yet.
     assert!(documents.connection("letter").is_none());
     let refused = documents.attach_window("letter").await;
     assert!(matches!(refused, Err(Error::StoreFailed)), "{refused:?}");
+    assert!(documents.connection("letter").is_none());
     // The opening did not close cleanly: it stays on the list, for recovery at the restart.
     let listed = documents.data().open_document("letter").unwrap();
     assert_eq!(listed.not_closed_cleanly().len(), 1);

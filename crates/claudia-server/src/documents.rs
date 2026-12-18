@@ -200,12 +200,13 @@ where
     }
 
     /// The channel of the document host serving the document `id` for a connection to another device (Taiga
-    /// #1059); `None` when none is running.
+    /// #1059); `None` when none is running, or the one there has ended.
     #[must_use]
     pub fn connection(&self, id: &str) -> Option<ConnectionSender> {
         let documents = self.documents();
         let running = documents.get(id)?.host.as_ref()?;
-        (running.state() == HostState::Running).then(|| ConnectionSender {
+        // A closed channel says the document host has ended before its watcher can.
+        (running.state() == HostState::Running && !running.connections.is_closed()).then(|| ConnectionSender {
             requests: running.connections.clone(),
         })
     }
