@@ -85,6 +85,13 @@ until the program restarts, built here as D3093. Q4: a window's text events come
 - `attach_window` holds no lock across an await: the map's mutex is held only to read or start an entry.
 - Rights are `AllowAll`, as everywhere in M1.
 
+## Wording points for the owner
+
+- D3081 and the architecture note call what windows and connections send a document host "commands"; the code says
+  `WindowRequest` and `ConnectionRequest`, since the glossary's *Command* is one change to a document's content.
+- D3074, D3086 and the architecture note say an opening is listed "before its first claim"; D3090 lists it before any
+  write, as #1088 found is needed.
+
 ## Where it differs from the design skeleton
 
 The skeleton (§3.1, §3.6) names some things otherwise; the names here follow the glossary:
