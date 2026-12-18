@@ -57,11 +57,15 @@ by dot, new ones by local number. Kept characters the session removed are left o
 typing, the locked text renamed by the ending's `names` is what the history then holds there, so the window needs no
 change at the release.
 
+## The handbook
+
+Chapter 8 (`08-locks.md`), "What the author sees of a hidden step", walks through the lost lock above in plain words.
+
 ## Assumptions
 
 - The author is the user (`AuthorId`), on every device and opening, as the glossary's "nobody else sees it" reads. The
-  host decides which windows draw the read; D3120's "the window draws those words marked as waiting" is met by the
-  typing window's, and a second window of the same author would see them too.
+  host decides which windows draw the read; the coordinator answered on 2026-12-18 that every window of the author
+  draws the waiting words (the glossary hides them from others only), for #1053 to build.
 - Reading costs a walk through the history while the author has a hidden step on the branch. Pending steps are rare
   and end at the release; nothing was measured.
 
@@ -90,5 +94,3 @@ after the ending removes them from the window.
 - Marking the characters a hidden merge brings in as waiting: `hidden_step_of` names only the hidden steps' own dots.
 
 - No view per author is kept up to date as steps come (D3075, option c): each read while something is hidden makes one.
-- The kernel handbook's chapter on locks does not describe the author's view yet: #1115 changes that chapter at the
-  same time, so a paragraph is better added once it lands.

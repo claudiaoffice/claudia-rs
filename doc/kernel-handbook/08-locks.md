@@ -123,6 +123,40 @@ one; the steps it brings in are not judged on their own (`only_the_merge_is_pend
 When a claim or a release is delivered, the branch views whose judgement it changes are made again from the history; a
 step alone never changes how an earlier step is judged.
 
+### What the author sees of a hidden step
+
+A hidden step is hidden from everyone, its author included: the branch view does not apply it on any replica. But
+the author's windows drew those words when they were typed, and they keep drawing them, marked as waiting, until the
+release (glossary: pending step; D3120). The kernel gives the document host the branch's text as one author sees it,
+`Replica::author_branch_view` (D3075): the author's own hidden steps shown, everyone else's hidden as before.
+
+Worked through (`an_authors_hidden_words_stand_where_the_release_puts_them` in `tests/locks/author_branch_view.rs`):
+
+1. Both have "hello world". Ana and Ben each begin a lock session on "lo w" at once, and each laptop receives the
+   other's claim. Both are stamped 3; Ana's laptop has the smaller id, so her claim wins and his loses (D3062).
+2. Ben types " red" after "lo". His host ends the session at once, since his claim lost; its result is hidden behind
+   Ana's claim. His branch reads "hello world", and his window still shows " red", waiting.
+3. Ana types " big" at the same place and lets go. Ben's laptop receives her " big" before her release.
+4. Ben's branch reads "hello big world". His view reads "hello red big world": his " red" stands where it will stand
+   once Ana's release comes, and `hidden_step_of` names his step for each of its four characters, so that the window
+   marks them. Ana's view on Ben's laptop hides " red", as the branch does.
+5. Ana's release reaches Ben's laptop. His branch reads "hello red big world", as his view did: nothing in his window
+   moves.
+
+The view is made by the branch view's own code, with the author's hidden steps taken as shown. That is what the
+branch does with them once released, since text keeps each step's own timestamp. Sets do not, so the view gives texts
+only. It is made only while the author has a hidden step there, and never kept.
+
+**By the user, not the opening.** Ana sees her waiting words on every device and after reopening. One exception: a
+step hidden behind a claim of the replica itself is not shown there. Ana's laptop types "X" inside the words her
+desktop's live session holds. The desktop's claim hides the "X", since D3063 exempts only the claimant on its own
+device. Her laptop's view shows the "X"; her desktop's does not, since its session shows those words
+(`a_step_hidden_behind_this_replicas_own_claim_is_not_shown`).
+
+**What the view does not say.** A character in it that the branch lacks is not always the author's: Carl's step typed
+after one of Ben's hidden characters shows with them. `hidden_step_of` names only the author's own. A hidden merge
+shows what it brings in, but marks only its own characters (`an_authors_hidden_merge_brings_in_what_it_had_seen`).
+
 ### Two releases of one claim
 
 A claim may be released twice at once: by its claimant and by an owner, or by its author in two openings. The release
