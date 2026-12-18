@@ -52,7 +52,8 @@ pub struct Attached {
     pub version_vector: VersionVector,
 }
 
-/// What a window asks of its document host, on the windows' channel, which is served first (D3081).
+/// What a window asks of its document host, on the windows' channel, which is served first (D3081); and the debug
+/// route's one read, which changes nothing (Taiga #1049).
 #[derive(Debug)]
 pub(crate) enum WindowRequest {
     /// Attach a window, which is answered with what is there and then sent its events on `events`: snapshot and
@@ -65,6 +66,12 @@ pub(crate) enum WindowRequest {
     },
     /// Detach the window: it is sent nothing more, and the others go on (D3091).
     Detach(WindowId),
+    /// Tell main's fingerprint (D3100), for the debug route; a document host that could not open its document drops
+    /// `answer`, as it has none.
+    Fingerprint {
+        /// Where the fingerprint goes.
+        answer: oneshot::Sender<MainFingerprint>,
+    },
 }
 
 /// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
@@ -192,14 +199,22 @@ where
     end
 }
 
-/// Answers the first window that attaches with `error`, unless the program stops first.
+/// Answers the first window that attaches with `error`, unless the program stops first. A fingerprint asked before
+/// it is passed over: its answer is dropped, and the first window is still told why.
 async fn refuse(requests: &mut HostRequests, error: Error) {
-    tokio::select! {
-        _ = requests.stopping.wait_for(|stopping| *stopping) => {}
-        // Only a window answered may detach, so the first request is an attach.
-        Some(WindowRequest::Attach { answer, .. }) = requests.windows.recv() => {
-            // A window that stopped waiting needs no answer.
-            let _ = answer.send(Err(error));
+    loop {
+        tokio::select! {
+            _ = requests.stopping.wait_for(|stopping| *stopping) => return,
+            request = requests.windows.recv() => match request {
+                Some(WindowRequest::Attach { answer, .. }) => {
+                    // A window that stopped waiting needs no answer.
+                    let _ = answer.send(Err(error));
+                    return;
+                }
+                // Only a window answered may detach, and a fingerprint has none to answer with.
+                Some(WindowRequest::Detach(_) | WindowRequest::Fingerprint { .. }) => {}
+                None => return,
+            },
         }
     }
 }
@@ -223,6 +238,10 @@ where
                 let _ = answer.send(Ok(attached));
             }
             WindowRequest::Detach(window) => self.detach(window),
+            WindowRequest::Fingerprint { answer } => {
+                // The debug route stopped waiting: nothing to do.
+                let _ = answer.send(self.host.main_fingerprint());
+            }
         }
     }
 

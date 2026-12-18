@@ -11,8 +11,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
-    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, HostEnd, HostRequests, WINDOW_EVENTS,
-    WindowRequest,
+    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, HostEnd, HostRequests, MainFingerprint,
+    WINDOW_EVENTS, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, random};
 
@@ -178,6 +178,20 @@ where
         (running.state() == HostState::Running).then(|| ConnectionSender {
             requests: running.connections.clone(),
         })
+    }
+
+    /// Main's fingerprint of the document `id` (D3100), for the debug route: `None` when no document host of it runs,
+    /// as for an id that names no document of the data folder, or when its document could not be opened. It starts no
+    /// document host, so that it makes no folder.
+    pub async fn main_fingerprint(&self, id: &str) -> Option<MainFingerprint> {
+        let windows = {
+            let documents = self.documents();
+            let host = documents.get(id)?.host.as_ref()?;
+            (host.state() == HostState::Running).then(|| host.windows.clone())?
+        };
+        let (answer, answered) = oneshot::channel();
+        windows.send(WindowRequest::Fingerprint { answer }).ok()?;
+        answered.await.ok()
     }
 
     /// The run id of the document `id` (D3161): drawn the first time it is asked for in this run, the same

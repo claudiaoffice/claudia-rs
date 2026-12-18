@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use claudia_core::replication::{AllowAll, Dot, LockKind, ReceiveError, Replica};
 use claudia_core::storage::{SealedStep, Store};
 
-use super::{Attached, WindowEvent, WindowId};
+use super::{Attached, MainFingerprint, WindowEvent, WindowId};
 use crate::Error;
 use crate::program::DocumentFolder;
 
@@ -101,6 +101,12 @@ where
             return Vec::new();
         }
         self.to_every_window(&WindowEvent::StepsDeliveredInterim { steps: delivered })
+    }
+
+    /// Main's fingerprint (D3100), for the debug route.
+    #[must_use]
+    pub fn main_fingerprint(&self) -> MainFingerprint {
+        MainFingerprint::of(&self.replica)
     }
 
     /// Whether a write to the store failed in this opening: the document then closes until the program restarts
