@@ -3,7 +3,7 @@
 //! paragraph's start may join it to a paragraph whose end someone else holds.
 
 use claudia_composes::{TypingError, TypingFailure};
-use claudia_core::replication::{AllowAll, Branch, OpeningId, Pending, Replica, SessionChar};
+use claudia_core::replication::{AllowAll, Branch, LockEntry, LockKind, OpeningId, Pending, Replica, SessionChar};
 
 use super::{SECOND, command, kept, replace, shown, two_paragraphs, typing};
 use crate::common::{ANA, HER, HIM, body, dot, exchange, insert, make};
@@ -15,6 +15,13 @@ fn exchange_locks(ana: &mut Replica, ben: &mut Replica) {
     }
     for entry in ana.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
         let Ok(_) = ben.receive_lock(entry);
+    }
+}
+
+/// `replica` receives the lock entries a typing command or an ending handed out.
+fn hand_over(replica: &mut Replica, entries: Vec<LockEntry>) {
+    for entry in entries {
+        let Ok(_) = replica.receive_lock(entry);
     }
 }
 
@@ -187,34 +194,45 @@ fn a_result_typed_after_a_character_a_claim_hid_ends_the_same_everywhere() {
         let Ok(_) = ana.receive(step, &AllowAll);
     }
     let mut hers = typing();
-    replace(
+    let her_claim = replace(
         &mut hers,
         &mut ana,
         &command(HER, Some(SessionChar::Dot(x)), None, "y"),
         1,
     )
-    .expect("nothing holds it");
+    .expect("nothing holds it")
+    .locks;
     let mut his = typing();
-    replace(&mut his, &mut ben, &command(HIM, Some(kept(11)), None, ""), 1).expect("nothing holds it");
-    exchange_locks(&mut ana, &mut ben);
+    let his_claim = replace(&mut his, &mut ben, &command(HIM, Some(kept(11)), None, ""), 1)
+        .expect("nothing holds it")
+        .locks;
+    hand_over(&mut ana, his_claim);
+    hand_over(&mut ben, her_claim);
     assert!(!body(&ana).contains(x), "Carl's step is pending behind Ben's claim");
-    let ended = hers
-        .end_session(&mut ana, 2, &AllowAll)
-        .expect("the store keeps it")
-        .ended
-        .expect("live");
-    let result = ended.step.expect("a result");
+    let her_ending = hers.end_session(&mut ana, 2, &AllowAll).expect("the store keeps it");
+    let result = her_ending.ended.and_then(|ended| ended.step).expect("a result");
     assert!(
         matches!(ana.main().pending().get(&result.id), Some(Pending::Hidden { .. })),
         "her result goes after the \"d\" Ben holds, so it waits for his release"
+    );
+    assert!(
+        matches!(
+            her_ending.locks[..],
+            [LockEntry {
+                kind: LockKind::Release { .. },
+                ..
+            }]
+        ),
+        "her ending hands out her release"
     );
     let Ok(_) = ben.receive(result, &AllowAll);
     for step in carl.history().steps().to_vec() {
         let Ok(_) = ben.receive(step, &AllowAll);
     }
-    his.end_session(&mut ben, 3, &AllowAll).expect("the store keeps it");
-    meet(&mut ana, &mut ben);
-    meet(&mut ana, &mut ben);
+    hand_over(&mut ben, her_ending.locks);
+    let his_ending = his.end_session(&mut ben, 3, &AllowAll).expect("the store keeps it");
+    hand_over(&mut ana, his_ending.locks);
+    exchange(&mut ana, &mut ben);
     assert_eq!(
         shown(&ana),
         "¶hello worldyx¶second line",
