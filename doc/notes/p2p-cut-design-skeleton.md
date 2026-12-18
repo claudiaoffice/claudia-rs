@@ -254,7 +254,7 @@ Ana's device is killed half a second after her last letter (two-devices.feature,
  Ana's window: WebSocket closes → "lost the connection to her device", refuses typing, reconnects by itself
  Ben's C: connection closed at once (the system closes it) → Ben's H: presence that came only on it forgotten;
    1 s later Ben's device is apart (Q1); Ana's held words and preview go (#1099)
- Ana's device starts again; documents opens Ana's document host (Q2)
+ Ana's device starts again; documents opens every document's host at start (Q2)
    1 DocumentFolder::open: author, new opening id O2, openings not closed cleanly [O1], place   (D3086, §3.3)
    2 JsonLinesStore::open(file, session); Replica::open(O2, store); set_lock_times              (D3087, D3088)
    3 K.recover([O1]): ends the saved session onto its branch (main) as a step of O2,
@@ -550,8 +550,8 @@ pub enum OpenFor { ProgramStart, Window, Create, Connection, FirstReplica }
 ```
 
 *Follows from D3161:* while a document host is open, `documents` keeps one dialler per device address given, each
-dialling, holding and dialling again one connection for that document (D3164). How long a document host stays open,
-with or without windows, is *open* (Q2).
+dialling, holding and dialling again one connection for that document (D3164). Every document in the data folder is
+opened at the program's start and stays open until the program stops (Q2, the owner, 2026-12-18).
 
 ## 4. The remaining tasks
 
@@ -588,8 +588,9 @@ tested headless with one made by hand (#1029). What starts a first replica is *o
 ### Step 2
 
 **#1043 · The document host.** Builds `HostCore` and its thin task, `documents`, the channels of §3.1, §3.4 and §3.6,
-the panic watch, store failure, `ShownText` per window and its comparison (Q4), joining, leaving, fan-out, and the
-host's lifetime (Q2). Takes `paragraphs` and `TextChunk` from #1051, `JsonLinesStore` and `DocumentFolder` from main.
+the panic watch, store failure, `ShownText` per window and its comparison (Q4), joining, leaving, fan-out, and
+opening every document at the program's start, kept open until it stops (Q2, answered). Its description's "shuts down
+cleanly when the last window leaves" changes with the owner's agreement. Takes `paragraphs` and `TextChunk` from #1051, `JsonLinesStore` and `DocumentFolder` from main.
 It is the seam every other task plugs into, so it lands the types of §3 as code, each command answered or refused, so
 that later tasks fill in handlers rather than change shapes. Must not decide the protocol 4 shapes (#1053) or the peer
 bodies (#1061).
@@ -736,6 +737,8 @@ were given each other's address. Ben closes his window; Ana types on.
 - *Reversing:* host-only either way; going from (c) to opening on demand later changes only `documents`.
 - *Recommendation:* (c) for the cut: a device keeps the replicas it holds current, as a peer should, and what a person
   sees never depends on another person's windows. Opening on demand comes back when many documents make it costly.
+- **Answered by the owner, 2026-12-18: "Agreed, option (c)."** Every document in the data folder is opened at the
+  program's start, recovery first, and stays open with its diallers until the program stops (Taiga #1043).
 
 **Q3. On what does a device decide that both wrote?** D3120 asks whether the history holds a step the offline branch
 lacks, when the device meets again; the scenarios say each device decides "on what it had when it caught up". Fable
@@ -842,7 +845,7 @@ Once the seams of §3 are agreed, the work splits along them.
 | The author's place beside the store; amends D3086 | Q5, D3120, D3057 | #1063 |
 | A vanished device's held words and previews go when the device is apart; amends D3162 and D3164 | #1099's scenarios | #1061 |
 | An opening is listed before its first write, not only its first claim; amends D3086's wording | #1088's note | #1045 |
-| How long a document host stays open, with or without windows | Q2 | #1043 |
+| Every document host is open from the program's start until it stops (the owner, 2026-12-18) | Q2 | #1043 |
 | A failed store closes its document until the program restarts | D3087 | #1043 |
 | The window's text events come from comparing what it holds with what it should show | Q4 | #1053 (host side with #1043) |
 | A kernel read of a branch with its author's pending steps shown | Q4 | #1043 or #1044, from E18.1's block |
