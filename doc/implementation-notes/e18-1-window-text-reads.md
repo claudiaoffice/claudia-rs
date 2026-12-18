@@ -49,7 +49,8 @@ opening).
 - Ben and Carl both wait behind Ana's claim: on Ben's replica, each one's view shows his own step and hides the other's;
   after the release, the branch without Carl's "Y" is Ben's view before it, and without Ben's "X" Carl's.
 - Ben's merge waits behind Ana's claim: his view brings in the branch it merges, as the branch does after the release,
-  and marks the brought-in "X" by the merge.
+  and marks the brought-in "X" by the merge. When Ana, the claimant, merges the same branch herself, the branch holds
+  the "X" through her merge, and Ben's view no longer marks it (`into_shown` leaves out what the kept view holds).
 - Ben undoes his delete of an "o" without knowing Ana's claim: his view shows the "o" and marks it by the undo, though
   it keeps the dot of the step that typed it.
 - One step of Ana's laptop waits behind her desktop's claim and Carl's: the desktop's view does not show it, and names
