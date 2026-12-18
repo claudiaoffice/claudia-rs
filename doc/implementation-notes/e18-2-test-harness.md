@@ -11,12 +11,12 @@ D3101, undecided until the owner agrees their text. It builds on #1043's branch 
 | Item | Where | What it is |
 | --- | --- | --- |
 | `--debug` | `program::CommandLine` | Serves the debug route as well (D3101) |
-| `MainFingerprint` | `host` | Main of one document: heads, pending steps, crossings, and what shows (D3100); `MainFingerprint::of(&Replica)` is a pure function |
+| `MainFingerprint` | `host` | Main of one document: heads, pending steps, crossings, every text and id list not empty, every register set (D3100); `MainFingerprint::of(&Replica)` is a pure function |
 | `WindowRequest::DebugFingerprint` | `host` | The one read-only request the debug route sends a document host, on the windows' channel |
 | `DocumentHost::main_fingerprint`, `Documents::debug_fingerprint` | `host`, `documents` | The read, through a running document host only; `None` when none runs |
 | The debug route | `web::debug_route` | `GET /debug/documents/{id}/fingerprint`: `{document, main, author_place}` in JSON; 404 for everything under `/debug` without `--debug` |
 | `greeting` | `tests/fixtures/documents/` | A seed document, written by `claudia-server`'s `seed_documents` test, which fails when it is stale |
-| `HarnessDevice`, `Devices` | `tests/e2e/devices/claudia_devices.py` | One program, and a test's programs: start, stop, kill, start again, seed, fingerprint, logs |
+| `HarnessDevice`, `HarnessDevices` | `tests/e2e/devices/claudia_devices.py` | One program, and a test's programs: start, stop, kill, start again, seed, fingerprint, logs |
 | `DeviceFingerprint`, `same_main` | the same | The route's answer, the digest of main's part, the comparison that prints what each device shows |
 | `HarnessWindow` | `tests/e2e/devices/claudia_windows.py` | A Chromium page on a device, with its console and the answers it got |
 | The job `devices` | `.github/workflows/gate.yml` | Ruff, mypy, the web build, `claudia`, Chromium, the harness's tests |

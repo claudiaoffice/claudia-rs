@@ -13,5 +13,5 @@ Tests that span crates and the UI; each crate keeps its own unit and integration
 
 `e2e/devices/` starts the Rust program `claudia` and runs in CI (job `devices`); its `README.md` says how (Taiga
 #1049). The rest of `e2e/` was imported from `claudiaoffice/claudia` at commit 52af93e. It does not run yet: it still
-imports the Python packages of the source and starts its server, until the black-box task of E18.0 cuts those ties. `golden/` is made in
-E18.0 (M0).
+imports the Python packages of the source and starts its server, until the black-box task of E18.0 cuts those ties.
+`golden/` is made in E18.0 (M0).

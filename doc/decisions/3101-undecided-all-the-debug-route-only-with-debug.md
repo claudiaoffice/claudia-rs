@@ -22,8 +22,11 @@ nothing and is answered with main's fingerprint. A document that could not be op
 
 **Notes.** The answer holds a document's content, which coding standards §6 keeps out of logs: nothing logs it, and the
 flag's help says it is not for a person's own documents. The program listens on 127.0.0.1 only, so the route is not
-reachable from another computer. *Rejected:* a channel of its own for the debug route: more plumbing in the document
-host for a read the windows' channel serves as well, before the connections. Fable's second opinion (2026-12-18)
-found that a document host that could not open its document, waiting only for an attach, would have dropped a
-fingerprint asked first and then never answered the next window; #1043 now ends such a document host at once (D3093),
-and a test asks a fingerprint before the window.
+reachable from another computer. It does not check the `Host` header, though, so a web page in a browser on the same
+computer could read it through DNS rebinding; that is a reason more for the flag's warning. Whether the program checks
+the `Host` header, for this route and the windows' sockets, is left to the owner.
+*Rejected:* a channel of its own for the debug route: more plumbing in the document host for a read the windows'
+channel serves as well, before the connections. Fable's second opinion (2026-12-18) found that a document host that
+could not open its document, waiting only for an attach, would have dropped a fingerprint asked first and then never
+answered the next window; #1043 now ends such a document host at once (D3093), and a test asks a fingerprint before
+the window.

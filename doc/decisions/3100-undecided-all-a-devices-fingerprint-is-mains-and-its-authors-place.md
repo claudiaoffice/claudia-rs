@@ -20,11 +20,12 @@ The end-to-end tests tell whether devices show the same document by a fingerprin
   - main's `heads` (the branch view's, not the history's, which spans every branch);
   - the steps of main that are `pending`, and the removals held out of main with the steps they `crossed` (D3036):
     devices with equal heads but a lock stream not yet caught up differ here, not in their text;
-  - main's content as the kernel holds it, made only of what shows: each text with its visible characters (paragraph
-    breaks among them), each id list with its visible ids, each register set with the value that stands. An empty
-    text, an empty id list and an unset register are left out, as they show nothing. The keys are read from the
-    steps taken in, since the content lists none: a key only other branches or held-back steps name shows empty on
-    main, and so not at all.
+  - main's content as the kernel holds it: every text that is not empty, with its visible characters (paragraph
+    breaks among them), every id list that is not empty, with its visible ids, and every register set, with the
+    value that stands. An empty text, an empty id list and an unset register are left out. A text or register keyed
+    by a thing that was removed stays in: the kernel still holds it, though no window shows it. The keys are read
+    from the steps taken in, since the content lists none: a key only other branches or held-back steps name is
+    empty on main, and so left out.
 - **The author's place** (`author_place`): which branch this device's author works on, and whether the device is
   apart (`AuthorPlace`, the design skeleton §3.3). It is compared device by device, never across devices: after "both
   wrote" two devices rightly differ in it. It is `null` until Taiga #1063 keeps `place.toml`; what it holds then is

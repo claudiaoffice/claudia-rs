@@ -53,7 +53,8 @@ fn the_seed_documents_are_what_this_build_writes() {
     write_greeting(scratch.path());
     let made = std::fs::read(scratch.path().join("document.jsonl")).unwrap();
     let committed = seeds().join("greeting").join("document.jsonl");
-    if std::env::var_os("CLAUDIA_WRITE_SEEDS").is_some() {
+    if std::env::var("CLAUDIA_WRITE_SEEDS").is_ok_and(|value| value == "1") {
+        std::fs::create_dir_all(committed.parent().unwrap()).unwrap();
         std::fs::write(&committed, &made).unwrap();
     }
     let kept = std::fs::read(&committed).unwrap_or_default();

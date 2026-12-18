@@ -1,5 +1,6 @@
 //! Main of one document as the end-to-end tests compare it across devices (Taiga #1049, D3100): its heads, what it
-//! holds back, and its content as the kernel holds it, made only of what shows. Two replicas that hold the same steps
+//! holds back, and its content as the kernel holds it, every text and id list that is not empty and every register
+//! set. Two replicas that hold the same steps
 //! and lock stream have one main fingerprint, in whatever order they took them in. It is read over the debug route
 //! only: it holds the document's content, which no log may (coding standards §6).
 
@@ -14,8 +15,9 @@ use serde::Serialize;
 pub const MAIN_FINGERPRINT_VERSION: u32 = 1;
 
 /// Main of one document on one device: its heads, the steps it holds back, and its content as the kernel holds it,
-/// each sorted, without what shows nothing: no empty text, no empty id list, no register unset. The content is the
-/// kernel's, not yet the text a window is shown (Taiga #1053).
+/// each sorted: every text and id list that is not empty, and every register set. A text or register keyed by a thing
+/// that was removed stays in, as the kernel holds it. The content is the kernel's, not yet the text a window is shown
+/// (Taiga #1053).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MainFingerprint {
     /// [`MAIN_FINGERPRINT_VERSION`].
@@ -27,9 +29,9 @@ pub struct MainFingerprint {
     pub pending: Vec<Dot>,
     /// The removals held out of main, each with the steps it crossed (D3036).
     pub crossings: Vec<RemovalCrossing>,
-    /// Each text that shows a character: its visible characters, paragraph breaks among them.
+    /// Each text that is not empty: its visible characters, paragraph breaks among them.
     pub texts: Vec<KeyedText>,
-    /// Each id list that shows an id, such as a table's rows: its visible ids, in order.
+    /// Each id list that is not empty, such as a table's rows: its visible ids, in order.
     pub id_lists: Vec<KeyedIds>,
     /// Each register set: the value that stands.
     pub registers: Vec<KeyedValue>,
@@ -73,7 +75,7 @@ pub struct KeyedValue {
 
 impl MainFingerprint {
     /// Main's fingerprint in `replica`. The content has no list of its keys, so they are read from the steps taken in:
-    /// those of other branches and those held back name keys too, which main then shows empty, and so not at all.
+    /// those of other branches and those held back name keys too, which are empty on main, and so left out.
     #[must_use]
     pub fn of<S: Store>(replica: &Replica<S>) -> Self {
         let main = replica.main();

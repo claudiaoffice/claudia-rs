@@ -68,7 +68,7 @@ def web_build() -> Path:
 @dataclass(frozen=True)
 class DeviceFingerprint:
     """What one device shows of one document, read over its debug route (D3100): main's fingerprint (its heads, what
-    it holds back and what shows), and the place of the device's author. Devices that have met agree on ``main``;
+    it holds back and its content), and the place of the device's author. Devices that have met agree on ``main``;
     after "both wrote" their authors' places differ, and each device is compared on its own (the design skeleton,
     §3.3)."""
 

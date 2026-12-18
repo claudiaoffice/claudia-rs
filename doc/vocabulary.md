@@ -243,8 +243,8 @@ The routes under `/debug` the program serves only when started with `--debug`: e
 the end-to-end tests (D3101).
 
 **Main fingerprint**
-Main of one document as a device holds it: its heads, its pending steps and crossings, and the texts, id lists and
-registers that show something; equal on two devices exactly when their mains are (D3100).
+Main of one document as a device holds it: its heads, its pending steps and crossings, every text and id list that
+is not empty and every register set; equal on two devices exactly when their mains are (D3100).
 _not_: main (glossary) itself.
 
 ## Tests
