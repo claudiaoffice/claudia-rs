@@ -226,16 +226,21 @@ impl Replicated {
         missing.first().map(|&(_, id)| id)
     }
 
-    /// Makes `session` name only what its branch holds, before its result is made (D3068, Taiga #1115): the kept
+    /// Makes `session` keep only what its branch holds, before its result is made (D3068, Taiga #1115): the kept
     /// characters its branch does not hold leave its locked text, and a character before its stretch that the branch
     /// does not hold gives way to the nearest one before it that the branch holds, or to the head of the text. Those
     /// are characters of steps hidden behind a claim since the session began, or not seen by the branch of a device
     /// apart (D3120). The result then names only what its parents had seen.
-    pub(crate) fn anchor(&mut self, session: &mut Session) {
+    ///
+    /// # Errors
+    ///
+    /// The character before the stretch when no step delivered here holds it: not reached, since it was held when the
+    /// session began.
+    pub(crate) fn keep_held(&mut self, session: &mut Session) -> Result<(), Dot> {
         let branch = self.resolve(session.branch());
         let key = session.text().clone();
         let left = match session.before_stretch() {
-            Some(left) if !self.holds(&branch, &key, left) => self.held_before(&branch, &key, left),
+            Some(left) if !self.holds(&branch, &key, left) => self.held_before(&branch, &key, left)?,
             left => left,
         };
         let text = self
@@ -244,6 +249,7 @@ impl Replicated {
             .content()
             .text(&key);
         session.keep_only(|dot| text.is_some_and(|text| text.contains(dot)), left);
+        Ok(())
     }
 
     /// Whether `branch` holds the character `dot` of the text `key`, visible or a tombstone.
@@ -254,8 +260,9 @@ impl Replicated {
 
     /// The nearest character before `dot` in the text `key` that `branch` holds, read in a view of every step
     /// delivered, hidden ones shown, made for this once: `dot` is not in `branch`. `None` when there is none, so that
-    /// what went after `dot` goes at the head of the text.
-    fn held_before(&mut self, branch: &Branch, key: &Key, dot: Dot) -> Option<Dot> {
+    /// what went after `dot` goes at the head of the text; `dot` itself as the error when no step delivered here holds
+    /// it, which is not reached.
+    fn held_before(&mut self, branch: &Branch, key: &Key, dot: Dot) -> Result<Option<Dot>, Dot> {
         let steps = Steps {
             history: &self.history,
             index: self.branches.index(),
@@ -266,17 +273,17 @@ impl Replicated {
         let everything = BranchView::build(&Branch::From(every_step), &steps);
         let dots: Vec<Dot> = everything
             .content()
-            .text(key)?
+            .text(key)
+            .ok_or(dot)?
             .elements()
             .map(|element| element.dot)
             .collect();
-        let at = dots.iter().position(|&shown| shown == dot)?;
-        let text = self
-            .branches
-            .view(branch, &self.history, &self.locks)
-            .content()
-            .text(key)?;
-        dots[..at].iter().rev().copied().find(|&before| text.contains(before))
+        let at = dots.iter().position(|&shown| shown == dot).ok_or(dot)?;
+        let view = self.branches.view(branch, &self.history, &self.locks);
+        let Some(text) = view.content().text(key) else {
+            return Ok(None);
+        };
+        Ok(dots[..at].iter().rev().copied().find(|&before| text.contains(before)))
     }
 
     /// The creating step of `primitives` (D3055): after nothing, named by its own id, starting main; not delivered

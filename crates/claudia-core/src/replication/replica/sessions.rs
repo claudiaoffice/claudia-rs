@@ -1,7 +1,7 @@
 //! A replica's lock sessions (D3028): begun with a claim, saved as the device's saved session, ended as one step and a
 //! release, and recovered after a crash onto the branch they were on, in the next opening (D3074).
 
-use super::{MakeError, Replica};
+use super::{EndError, MakeError, Replica};
 use crate::replication::session::Start;
 use crate::replication::{AuthorId, Branch, Dot, Key, LockEntry, OpeningId, Primitives, Rights, Session, Step};
 use crate::storage::{SESSION_FORMAT, Store, UnsealError, seal_in, unseal_in};
@@ -89,66 +89,75 @@ impl<S: Store> Replica<S> {
     ///
     /// # Errors
     ///
-    /// When the store fails: what was stored before stays, and the saved session with it.
+    /// When the store fails: what was stored before stays, and the saved session with it; [`EndError::NotFound`],
+    /// not reached, when the result would name what its branch does not hold.
     pub fn end_session(
         &mut self,
         session: &mut Session,
         time: u64,
         rights: &impl Rights<Primitives>,
-    ) -> Result<Option<EndedSession>, S::Error> {
+    ) -> Result<Option<EndedSession>, EndError<S::Error>> {
         let step = match self.made_before(session, &session.result()) {
             Some(made) => Some(made.clone()),
             None => match self.make_result(session, time, rights) {
                 Ok(step) => step,
-                Err(Unmade::Store(error)) => return Err(error),
+                Err(Unmade::Failed(error)) => return Err(error),
                 Err(Unmade::Unended) => return Ok(None),
             },
         };
         if let Some(claim) = session.claim() {
             // A claim an owner released already needs no release.
             if let Err(MakeError::Store(error)) = self.release(session.author(), time, claim) {
-                return Err(error);
+                return Err(EndError::Store(error));
             }
         }
-        self.store.clear_session()?;
+        self.store.clear_session().map_err(EndError::Store)?;
         let names = step.as_ref().map_or_else(Vec::new, |step| session.names(step.id));
         Ok(Some(EndedSession { step, names }))
     }
 
     /// Makes the result of `session`, if it changes anything, as one step on its branch, after the branch's heads.
-    /// First the session names only what its branch holds (Taiga #1115): it is saved so, with the result's id, and
-    /// taken in only once saved, so that a session saved and a live one never differ, and the result is the same
-    /// when a crash or a failure makes it again.
+    /// First the session keeps only what its branch holds (Taiga #1115). It is saved so, with the result's id if there
+    /// is a result, and taken in only once saved, so that a session saved and a live one never differ: an ending
+    /// after a crash or a failure makes the same result, or none, even once a release showed what it left out.
     fn make_result(
         &mut self,
         session: &mut Session,
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<Option<Step<Primitives>>, Unmade<S::Error>> {
-        let mut anchored = session.clone();
-        self.replicated.anchor(&mut anchored);
-        let result = anchored.result();
+        let mut held = session.clone();
+        self.replicated
+            .keep_held(&mut held)
+            .map_err(|id| Unmade::Failed(EndError::NotFound { id }))?;
+        let result = held.result();
         if result.0.is_empty() {
+            if held != *session {
+                self.save_session(&held)
+                    .map_err(|error| Unmade::Failed(EndError::Store(error)))?;
+                *session = held;
+            }
             return Ok(None);
         }
-        anchored.making(Some(self.replicated.history().next_id()));
-        self.save_session(&anchored).map_err(Unmade::Store)?;
-        *session = anchored;
+        held.making(Some(self.replicated.history().next_id()));
+        self.save_session(&held)
+            .map_err(|error| Unmade::Failed(EndError::Store(error)))?;
+        *session = held;
         match self.make_after(session.author(), time, session.branch(), &[], result, None, rights) {
             Ok(step) => Ok(Some(step.clone())),
             Err(error) => {
                 // The id was not taken; another step may take it.
                 session.making(None);
                 match error {
-                    MakeError::Store(error) => Err(Unmade::Store(error)),
-                    // The branch had heads when the session began, and a branch keeps them; and the session names
-                    // only what the branch holds: this is not reached. Were it, the session stays saved, and its
-                    // result with it, for a later ending.
+                    MakeError::Store(error) => Err(Unmade::Failed(EndError::Store(error))),
+                    // The session keeps only what its branch holds: were this reached, the invariant broke.
+                    MakeError::NotFound { id } => Err(Unmade::Failed(EndError::NotFound { id })),
+                    // The branch had heads when the session began, and a branch keeps them: this is not reached.
+                    // Were it, the session stays saved, and its result with it, for a later ending.
                     MakeError::NoDocument
                     | MakeError::HasDocument
                     | MakeError::Unstarted
                     | MakeError::NotHeld
-                    | MakeError::NotFound { .. }
                     | MakeError::Held { .. } => Err(Unmade::Unended),
                 }
             }
@@ -198,7 +207,10 @@ impl<S: Store> Replica<S> {
             Some(bytes) => {
                 let mut session: Session = unseal_in(SESSION_FORMAT, &bytes).map_err(RecoverError::Unseal)?;
                 self.end_session(&mut session, time, rights)
-                    .map_err(RecoverError::Store)?
+                    .map_err(|error| match error {
+                        EndError::Store(error) => RecoverError::Store(error),
+                        EndError::NotFound { id } => RecoverError::NotFound { id },
+                    })?
                     .and_then(|ended| ended.step)
             }
             None => None,
@@ -219,8 +231,8 @@ impl<S: Store> Replica<S> {
 
 /// Why [`Replica::end_session`] made no result.
 enum Unmade<E> {
-    /// The store failed.
-    Store(E),
+    /// The ending failed.
+    Failed(EndError<E>),
     /// The session is not ended: it stays saved, its result with it, for a later ending.
     Unended,
 }
@@ -253,6 +265,11 @@ pub enum RecoverError<E> {
     Store(E),
     /// The saved session could not be unsealed.
     Unseal(UnsealError),
+    /// Its result would name what its branch does not hold ([`EndError::NotFound`]): not reached.
+    NotFound {
+        /// The first id named that is not there.
+        id: Dot,
+    },
 }
 
 impl<E: std::fmt::Display> std::fmt::Display for RecoverError<E> {
@@ -268,6 +285,10 @@ impl<E: std::fmt::Display> std::fmt::Display for RecoverError<E> {
                 "the saved session is in format {found}, older than format {SESSION_FORMAT} that this version reads"
             ),
             Self::Unseal(error) => write!(formatter, "the saved session could not be unsealed: {error}"),
+            Self::NotFound { id } => write!(
+                formatter,
+                "the saved session's result names {id:?}, which is not in its branch"
+            ),
         }
     }
 }

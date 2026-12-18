@@ -50,6 +50,35 @@ impl<E: std::fmt::Display> std::fmt::Display for MakeError<E> {
 
 impl<E: std::error::Error> std::error::Error for MakeError<E> {}
 
+/// Why a lock session was not ended ([`Replica::end_session`](super::Replica::end_session)). The session stays saved,
+/// and its result with it, for a later ending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EndError<E> {
+    /// The store failed: what was stored before stays.
+    Store(E),
+    /// Its result names a character or an id that its branch does not hold (Taiga #1115). The session keeps to what
+    /// its branch holds before its result is made, so this is not reached: were it, the kernel's own invariant broke,
+    /// and it is told apart from a session that cannot end yet.
+    NotFound {
+        /// The first id named that is not there.
+        id: Dot,
+    },
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for EndError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Store(error) => write!(formatter, "the store failed: {error}"),
+            Self::NotFound { id } => write!(
+                formatter,
+                "the session's result names {id:?}, which is not in its branch"
+            ),
+        }
+    }
+}
+
+impl<E: std::error::Error> std::error::Error for EndError<E> {}
+
 /// Why an undo or a redo made no step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoError<E> {

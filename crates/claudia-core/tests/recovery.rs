@@ -8,7 +8,9 @@
 mod document;
 mod flaky;
 
-use claudia_core::replication::{AllowAll, AuthorId, Branch, DotRange, MakeError, OpeningId, RecoverError, Replica};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Branch, DotRange, EndError, MakeError, OpeningId, RecoverError, Replica,
+};
 use claudia_core::storage::{MemoryStore, SESSION_FORMAT, Store, UnsealError};
 use flaky::{Failed, Flaky, dot, flaky, text, typing, words};
 
@@ -39,7 +41,10 @@ fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
     session.type_text("!", 1);
     // The saved session naming the result and the result are kept; the release is not.
     ana.store().fail_after(2);
-    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    assert_eq!(
+        ana.end_session(&mut session, 2, &AllowAll),
+        Err(EndError::Store(Failed))
+    );
     assert_eq!(words(&ana), "hell!o");
     assert_eq!(ana.claims(&Branch::Main).len(), 1);
     ana.store().work();
@@ -72,11 +77,17 @@ fn the_result_an_ending_made_before_it_failed_is_named() {
     assert_eq!(ana.made_result(&session), None, "not made yet");
     // The saved session naming the result fails: nothing is made.
     ana.store().fail_after(0);
-    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    assert_eq!(
+        ana.end_session(&mut session, 2, &AllowAll),
+        Err(EndError::Store(Failed))
+    );
     assert_eq!(ana.made_result(&session), None);
     // The saved session and the result are kept; the release is not.
     ana.store().fail_after(2);
-    assert_eq!(ana.end_session(&mut session, 3, &AllowAll), Err(Failed));
+    assert_eq!(
+        ana.end_session(&mut session, 3, &AllowAll),
+        Err(EndError::Store(Failed))
+    );
     assert_eq!(ana.made_result(&session).map(|step| step.id), Some(dot(ANA, 6)));
 }
 
@@ -150,7 +161,10 @@ fn a_session_ended_again_after_its_result_failed_does_not_take_another_step_as_i
     session.type_text("!", 1);
     // The saved session naming the result is kept; the result is not.
     ana.store().fail_after(1);
-    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    assert_eq!(
+        ana.end_session(&mut session, 2, &AllowAll),
+        Err(EndError::Store(Failed))
+    );
     ana.store().work();
     ana.make(AUTHOR, 2, typing(Some(typed.last()), "?"), &AllowAll).unwrap();
     let result = ana
@@ -170,7 +184,10 @@ fn a_session_ended_again_does_not_take_the_same_typing_of_another_author_as_its_
     let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
     session.type_text("!", 1);
     ana.store().fail_after(1);
-    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    assert_eq!(
+        ana.end_session(&mut session, 2, &AllowAll),
+        Err(EndError::Store(Failed))
+    );
     ana.store().work();
     // Long after the claim, which no longer blocks him.
     ana.make(AuthorId(8), 200, session.result(), &AllowAll).unwrap();
@@ -226,10 +243,13 @@ fn a_crash_before_the_last_one_was_recovered_is_recovered_with_it() {
     assert_eq!(released, expected, "the session's claim, then the one handed over");
 }
 
-/// A result that left out a character hidden behind a claim is the one recovered, though the release made the character
-/// show again meanwhile (Taiga #1115): the session was saved as its result was made, not as it began.
-#[test]
-fn a_result_that_left_out_a_hidden_character_is_recovered_once_after_the_release() {
+/// Ana's "hello world" with Carl's "x" after the "d", which Ana received and Ben did not; Ben's claim of "world",
+/// made before Ana's session and received after it, hides the "x" on Ana's replica once she receives it.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of the tests, where a store failure or a held part is the failure wanted"
+)]
+fn hidden_x() -> (Replica<Flaky>, Replica, claudia_core::replication::LockEntry) {
     let mut ana = flaky(ANA);
     ana.make(AUTHOR, 0, typing(None, "hello world"), &AllowAll).unwrap();
     let mut ben = Replica::new(OpeningId::from_random(0xbe11));
@@ -256,12 +276,55 @@ fn a_result_that_left_out_a_hidden_character_is_recovered_once_after_the_release
         )
         .unwrap()
         .clone();
+    (ana, ben, his)
+}
+
+/// A session whose only change was to a character a claim hid makes no step, also when the device dies after its
+/// release and the release shows the character meanwhile (Taiga #1115): it was saved with nothing to make.
+#[test]
+fn a_session_left_with_nothing_to_make_makes_nothing_after_its_release_either() {
+    for kept in 0..4 {
+        let (mut ana, mut ben, his) = hidden_x();
+        let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 6..12, 6).unwrap();
+        assert!(session.backspace(1), "she deletes the \"x\"");
+        ana.save_session(&session).unwrap();
+        ana.receive_lock(his.clone()).unwrap();
+        let claim = session.claim().unwrap();
+        // The device dies after `kept` writes of the ending.
+        ana.store().fail_after(kept);
+        let _ = ana.end_session(&mut session, 2, &AllowAll);
+        let mut opened = reopened(SECOND, ana.store());
+        let released_before = opened
+            .lock_entries()
+            .iter()
+            .any(|entry| entry.kind == claudia_core::replication::LockKind::Release { claim });
+        let released = ben.release(AuthorId(8), 3, his.id).unwrap().clone();
+        opened.receive_lock(released).unwrap();
+        let recovered = opened.recover(&[ANA], 4, &AllowAll).unwrap();
+        if released_before {
+            assert_eq!(
+                recovered.step, None,
+                "nothing made after its release, {kept} writes kept"
+            );
+            assert_eq!(words(&opened), "hello worldx");
+        }
+    }
+}
+
+/// A result that left out a character hidden behind a claim is the one recovered, though the release made the character
+/// show again meanwhile (Taiga #1115): the session was saved as its result was made, not as it began.
+#[test]
+fn a_result_that_left_out_a_hidden_character_is_recovered_once_after_the_release() {
+    let (mut ana, mut ben, his) = hidden_x();
     let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 6..12, 6).unwrap();
     session.type_text("y", 1);
     ana.receive_lock(his.clone()).unwrap();
     // The saved session naming the result and the result are kept; the release is not.
     ana.store().fail_after(2);
-    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    assert_eq!(
+        ana.end_session(&mut session, 2, &AllowAll),
+        Err(EndError::Store(Failed))
+    );
     ana.store().work();
     let released = ben.release(AuthorId(8), 3, his.id).unwrap().clone();
     ana.receive_lock(released).unwrap();
