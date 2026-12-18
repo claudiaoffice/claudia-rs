@@ -26,11 +26,14 @@ pub(crate) const CONNECTION_REQUESTS: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(u64);
 
-/// What a document host sends an attached window.
+/// What a document host sends an attached window. Joining is the answer to attaching, leaving the channel closing;
+/// the window's text events come with Taiga #1053, from the text each window is shown (the owner, 2026-12-18, the
+/// design skeleton's Q4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowEvent {
-    /// Steps were delivered, and so stored (D3050), in this order. Text events (Taiga #1053) take its place.
-    Delivered {
+    /// Interim, until #1053 replaces it, and no text event: steps were delivered, and so stored (D3050), in this
+    /// order. Nothing is to be built on it.
+    StepsDeliveredInterim {
         /// The ids of the steps.
         steps: Vec<Dot>,
     },
@@ -128,11 +131,24 @@ pub(crate) fn attached_window(
     }
 }
 
+/// How a document host ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HostEnd {
+    /// The program stopped, or the document could not be opened: it may be opened again.
+    Closed,
+    /// A write to its store failed: the document stays closed until the program restarts (D3093).
+    StoreFailed,
+}
+
 /// Runs a document host: opens its core with `open`, serves the windows' requests before the connections', and
-/// stays open, with or without windows, until the program stops (D3091). It closes the core before its channels, so
+/// stays open, with or without windows, until the program stops (D3091), or until a write to its store fails
+/// (D3093). It closes the core before its channels, so
 /// that a sender that sees the channels closed knows the store is closed. When the core cannot be opened, it says so,
 /// and tells the first window that attaches why.
-pub(crate) async fn serve<S: Store>(open: impl FnOnce() -> Result<DocumentHost<S>, Error>, mut requests: HostRequests)
+pub(crate) async fn serve<S: Store>(
+    open: impl FnOnce() -> Result<DocumentHost<S>, Error>,
+    mut requests: HostRequests,
+) -> HostEnd
 where
     S::Error: Send + Sync + 'static,
 {
@@ -142,7 +158,7 @@ where
             // Not the error itself, which names the document's file (§6).
             tracing::warn!("a document could not be opened");
             refuse(&mut requests, error).await;
-            return;
+            return HostEnd::Closed;
         }
     };
     let mut task = HostTask {
@@ -157,10 +173,19 @@ where
             Some(request) = requests.windows.recv() => task.serve_window(request),
             Some(request) = requests.connections.recv() => task.serve_connection(request),
         }
+        if task.host.store_failed() {
+            break;
+        }
     }
+    let end = if task.host.store_failed() {
+        HostEnd::StoreFailed
+    } else {
+        HostEnd::Closed
+    };
     task.host.close();
     // Closed after the core, so that a connection that sees its channel closed knows the store is closed.
     drop(requests);
+    end
 }
 
 /// Answers the first window that attaches with `error`, unless the program stops first.

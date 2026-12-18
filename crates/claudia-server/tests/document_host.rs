@@ -46,7 +46,7 @@ fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
 }
 
 fn delivered(step: &SealedStep) -> WindowEvent {
-    WindowEvent::Delivered { steps: vec![step.id] }
+    WindowEvent::StepsDeliveredInterim { steps: vec![step.id] }
 }
 
 fn connection(documents: &Documents, id: &str) -> ConnectionSender {

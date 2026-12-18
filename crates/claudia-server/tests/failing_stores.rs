@@ -150,7 +150,7 @@ fn what_is_delivered_goes_to_every_window_attached() {
     let ben = host.attach().window;
     let step = steps_of_a_peer(&[]).remove(0);
     let events = host.receive(&step.clone());
-    let delivered = WindowEvent::Delivered { steps: vec![step.id] };
+    let delivered = WindowEvent::StepsDeliveredInterim { steps: vec![step.id] };
     assert_eq!(events, [(ana, delivered.clone()), (ben, delivered)]);
 }
 
@@ -168,7 +168,7 @@ fn a_detached_window_is_sent_nothing_more() {
         events,
         [(
             ben,
-            WindowEvent::Delivered {
+            WindowEvent::StepsDeliveredInterim {
                 steps: vec![steps[0].id]
             }
         )]
@@ -192,7 +192,7 @@ fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
         events,
         [(
             window,
-            WindowEvent::Delivered {
+            WindowEvent::StepsDeliveredInterim {
                 steps: vec![steps[0].id, steps[1].id]
             }
         )]
@@ -258,7 +258,7 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     }
     assert_eq!(
         letter.next_event().await,
-        Some(WindowEvent::Delivered {
+        Some(WindowEvent::StepsDeliveredInterim {
             steps: vec![steps[0].id]
         })
     );
@@ -267,7 +267,7 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     documents.connection("memo").unwrap().receive(steps[0].clone()).await;
     assert_eq!(
         memo.next_event().await,
-        Some(WindowEvent::Delivered {
+        Some(WindowEvent::StepsDeliveredInterim {
             steps: vec![steps[0].id]
         })
     );
@@ -276,7 +276,7 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     documents.connection("letter").unwrap().receive(steps[0].clone()).await;
     assert_eq!(
         again.next_event().await,
-        Some(WindowEvent::Delivered {
+        Some(WindowEvent::StepsDeliveredInterim {
             steps: vec![steps[0].id]
         })
     );
@@ -294,4 +294,46 @@ async fn a_store_that_cannot_be_opened_is_said_to_every_window_that_attaches() {
     for refused in [ana, ben] {
         assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
     }
+}
+
+/// Must not break: E18.2. The key risk of a store that failed: a later write of the opening could land after one the
+/// store lost, so the document closes, with its windows and connections, and stays closed until the program
+/// restarts (D3087, D3093).
+#[tokio::test]
+async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program_restarts() {
+    let scratch = Scratch::new("store-failed");
+    let documents: Documents<FailingStore> =
+        Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
+            Ok(FailingStore::after(1, Then::Fail))
+        });
+    let mut window = documents.attach_window("letter").await.unwrap();
+    let mut memo = documents.attach_window("memo").await.unwrap();
+    let steps = steps_of_a_peer(&["a"]);
+    let connection = documents.connection("letter").unwrap();
+    for step in &steps {
+        connection.receive(step.clone()).await;
+    }
+    // What was stored before the failure still goes out (D3050); then the document closes.
+    assert_eq!(
+        window.next_event().await,
+        Some(WindowEvent::StepsDeliveredInterim {
+            steps: vec![steps[0].id]
+        })
+    );
+    assert_eq!(window.next_event().await, None);
+    connection.closed().await;
+    assert!(documents.connection("letter").is_none());
+    let refused = documents.attach_window("letter").await;
+    assert!(matches!(refused, Err(Error::StoreFailed)), "{refused:?}");
+    // The opening did not close cleanly: it stays on the list, for recovery at the restart.
+    let listed = documents.data().open_document("letter").unwrap();
+    assert_eq!(listed.not_closed_cleanly().len(), 1);
+
+    documents.connection("memo").unwrap().receive(steps[0].clone()).await;
+    assert_eq!(
+        memo.next_event().await,
+        Some(WindowEvent::StepsDeliveredInterim {
+            steps: vec![steps[0].id]
+        })
+    );
 }

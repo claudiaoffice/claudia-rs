@@ -46,6 +46,9 @@ pub enum Error {
     Serve(std::io::Error),
     /// A document's store or replica could not be opened: its file failed, or what it holds cannot be read.
     Document(Box<dyn std::error::Error + Send + Sync>),
+    /// A write to the document's store failed in this run: the document stays closed until the program restarts
+    /// (D3093).
+    StoreFailed,
 }
 
 impl std::fmt::Display for Error {
@@ -66,6 +69,10 @@ impl std::fmt::Display for Error {
             Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
             Self::Serve(source) => write!(f, "serving failed: {source}"),
             Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
+            Self::StoreFailed => write!(
+                f,
+                "the document could not be written and is closed; start claudia again to open it"
+            ),
         }
     }
 }
@@ -76,7 +83,11 @@ impl std::error::Error for Error {
             Self::Io { source, .. } | Self::Bind { source, .. } | Self::Serve(source) => Some(source),
             Self::NoRandomness(source) => Some(source),
             Self::Document(source) => Some(source.as_ref()),
-            Self::NewerFormat { .. } | Self::Corrupt { .. } | Self::Locked { .. } | Self::NotADocumentId => None,
+            Self::NewerFormat { .. }
+            | Self::Corrupt { .. }
+            | Self::Locked { .. }
+            | Self::NotADocumentId
+            | Self::StoreFailed => None,
         }
     }
 }
@@ -127,6 +138,11 @@ mod tests {
                 false,
             ),
             (Error::NotADocumentId, "not a document's id", false),
+            (
+                Error::StoreFailed,
+                "the document could not be written and is closed; start claudia again to open it",
+                false,
+            ),
             (
                 Error::Bind { address, source: io() },
                 "cannot serve at 127.0.0.1:8765: the disk is gone",

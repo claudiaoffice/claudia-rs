@@ -11,7 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
-    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, HostRequests, WINDOW_EVENTS,
+    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, HostEnd, HostRequests, WINDOW_EVENTS,
     WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, random};
@@ -57,20 +57,31 @@ struct KnownDocument {
 struct StartedHost {
     windows: mpsc::UnboundedSender<WindowRequest>,
     connections: mpsc::Sender<ConnectionRequest>,
-    /// Becomes true once the document host has ended, its store closed, after a panic too.
-    ended: watch::Receiver<bool>,
+    /// Whether it runs; once it has ended, its store is closed, after a panic too.
+    state: watch::Receiver<HostState>,
 }
 
 impl StartedHost {
-    fn has_ended(&self) -> bool {
-        *self.ended.borrow()
+    fn state(&self) -> HostState {
+        *self.state.borrow()
     }
 }
 
-/// Completes once the document host `ended` watches has ended.
-async fn wait_for_the_end(mut ended: watch::Receiver<bool>) {
+/// Where a document host started stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostState {
+    /// It runs.
+    Running,
+    /// It has ended: a window that attaches starts a new one.
+    Ended,
+    /// A write to its store failed: the document stays closed until the program restarts (D3093).
+    StoreFailed,
+}
+
+/// Completes once the document host `state` watches has ended.
+async fn wait_for_the_end(mut state: watch::Receiver<HostState>) {
     // Fails only when the watcher is gone, which means the document host has ended too.
-    let _ = ended.wait_for(|ended| *ended).await;
+    let _ = state.wait_for(|state| *state != HostState::Running).await;
 }
 
 impl Documents {
@@ -113,7 +124,8 @@ where
     /// When the folder of the documents cannot be read.
     pub fn open_all(&self) -> Result<(), Error> {
         for id in self.data.document_ids()? {
-            drop(self.windows_channel(&id));
+            // Fails only for a document whose store failed in this run, which stays closed (D3093).
+            let _ = self.windows_channel(&id);
         }
         Ok(())
     }
@@ -126,7 +138,7 @@ where
             .documents()
             .values()
             .filter_map(|document| document.host.as_ref())
-            .map(|host| host.ended.clone())
+            .map(|host| host.state.clone())
             .collect();
         for ended in hosts {
             wait_for_the_end(ended).await;
@@ -139,11 +151,11 @@ where
     /// # Errors
     ///
     /// When the document cannot be opened: `id` is not a document's id, or its folder, its store or its replica
-    /// cannot be opened.
+    /// cannot be opened; [`Error::StoreFailed`] when a write to its store failed in this run (D3093).
     pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
         DataFolder::check_document_id(id)?;
         loop {
-            let (windows, ended) = self.windows_channel(id);
+            let (windows, ended) = self.windows_channel(id)?;
             let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
             let (answer, answered) = oneshot::channel();
             if windows.send(WindowRequest::Attach { events, answer }).is_ok()
@@ -163,7 +175,7 @@ where
     pub fn connection(&self, id: &str) -> Option<ConnectionSender> {
         let documents = self.documents();
         let running = documents.get(id)?.host.as_ref()?;
-        (!running.has_ended()).then(|| ConnectionSender {
+        (running.state() == HostState::Running).then(|| ConnectionSender {
             requests: running.connections.clone(),
         })
     }
@@ -188,23 +200,31 @@ where
 
     /// The windows' channel of the document host of `id`, started if none is running, and what says when it has
     /// ended. Never two for one store: one is started only once the last has ended.
-    fn windows_channel(&self, id: &str) -> (mpsc::UnboundedSender<WindowRequest>, watch::Receiver<bool>) {
+    fn windows_channel(
+        &self,
+        id: &str,
+    ) -> Result<(mpsc::UnboundedSender<WindowRequest>, watch::Receiver<HostState>), Error> {
         let mut documents = self.documents();
         let document = documents.entry(id.to_owned()).or_default();
         let host = match document.host.take() {
-            Some(host) if !host.has_ended() => host,
-            _ => self.start(id),
+            Some(host) if host.state() == HostState::Ended => self.start(id),
+            Some(host) => host,
+            None => self.start(id),
         };
-        let channel = (host.windows.clone(), host.ended.clone());
+        let state = host.state();
+        let channel = (host.windows.clone(), host.state.clone());
         document.host = Some(host);
-        channel
+        if state == HostState::StoreFailed {
+            return Err(Error::StoreFailed);
+        }
+        Ok(channel)
     }
 
     /// Starts a document host for `id`, and a watcher that says when it has ended.
     fn start(&self, id: &str) -> StartedHost {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
-        let (ended, has_ended) = watch::channel(false);
+        let (state, watched) = watch::channel(HostState::Running);
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
         let id = id.to_owned();
@@ -218,15 +238,22 @@ where
         tokio::spawn(async move {
             // A panic stays in its document (coding standards §6): its windows' channels are closed with it, and the
             // next window to attach starts a new document host from the store (D3081). Its document is not logged.
-            if task.await.is_err_and(|error| error.is_panic()) {
-                tracing::error!("a document host panicked; its windows are closed");
-            }
-            ended.send_replace(true);
+            let ended = match task.await {
+                Ok(HostEnd::StoreFailed) => HostState::StoreFailed,
+                Ok(HostEnd::Closed) => HostState::Ended,
+                Err(error) => {
+                    if error.is_panic() {
+                        tracing::error!("a document host panicked; its windows are closed");
+                    }
+                    HostState::Ended
+                }
+            };
+            state.send_replace(ended);
         });
         StartedHost {
             windows,
             connections,
-            ended: has_ended,
+            state: watched,
         }
     }
 

@@ -81,7 +81,7 @@ where
     /// Takes in a sealed step from another device, unsealed here, as a connection never unseals (D3160), and says
     /// what goes to which window: the steps the kernel delivered, and so stored, only (D3050). A step that cannot be
     /// unsealed is refused, and nothing goes out. When the store fails part way, the steps delivered before still go
-    /// out, and the opening no longer closes cleanly.
+    /// out, the opening no longer closes cleanly, and the document closes (D3093).
     pub fn receive(&mut self, sealed: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
         let Ok(step) = sealed.unseal() else {
             // Untrusted input (coding standards §6): said without its bytes. Closing the connection is #1059's.
@@ -91,11 +91,8 @@ where
         let delivered = match self.replica.receive(step, &AllowAll) {
             Ok(delivered) => delivered,
             Err(ReceiveError { delivered, .. }) => {
-                // Said once: a store that failed may refuse every later write. Neither the error nor the document is
-                // logged, as the error names the document's file (§6).
-                if !self.write_failed {
-                    tracing::warn!("a step from another device could not be stored");
-                }
+                // Neither the error nor the document is logged: the error names the document's file (§6).
+                tracing::warn!("a step from another device could not be stored; the document closes");
                 self.write_failed = true;
                 delivered
             }
@@ -103,7 +100,13 @@ where
         if delivered.is_empty() {
             return Vec::new();
         }
-        self.to_every_window(&WindowEvent::Delivered { steps: delivered })
+        self.to_every_window(&WindowEvent::StepsDeliveredInterim { steps: delivered })
+    }
+
+    /// Whether a write to the store failed in this opening: the document then closes until the program restarts
+    /// (D3093), as a store that failed may have lost a write that a later one would follow.
+    pub fn store_failed(&self) -> bool {
+        self.write_failed
     }
 
     /// Closes the replica and its store. A clean close takes this opening off the list of openings not closed

@@ -42,9 +42,6 @@ exclude_re = [
     # The detach keeps the document host's windows exact for presence (Taiga #1047), whose tests will see it. See
     # doc/implementation-notes/e18-2-document-host.md.
     "replace <impl Drop for AttachedWindow>::drop with \\(\\)",
-    # Whether a store failure is logged once or at every step after it: the tests read no logs yet. Goes away with
-    # the log-content test (coding standards §6).
-    "delete ! in DocumentHost<S>::receive",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

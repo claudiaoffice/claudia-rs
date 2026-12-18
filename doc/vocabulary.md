@@ -215,7 +215,8 @@ _not_: leave (glossary), ending one's place in a document; merge (glossary), whi
 
 **Attached window**
 A window's side of its attachment to a document host: its window id, the version vector it was told, and its channel
-of window events, which closes when the window falls behind, the document host panics or the program stops (D3091).
+of window events, which closes when the window falls behind, the document host panics or its store fails, or the
+program stops (D3091, D3093).
 
 **Window id**
 The number a document host gives a window when it attaches, never given twice by that document host.

@@ -5,7 +5,7 @@ program", agreed with the owner), D3081 and the design skeleton (`doc/notes/p2p-
 `e18-2-cut-design-skeleton`). It builds, in `claudia-server`, one document host per document, which alone touches the
 document's replica and store, and `documents`, which opens every document at the program's start and stops them all
 at its stop, never two for one store. Windows attach and detach; steps from connections are delivered and passed on
-to every window. It proposes D3090–D3092, undecided until the owner agrees them.
+to every window. It proposes D3090–D3093, undecided until the owner agrees their text.
 
 **The owner's answer on the lifetime, 2026-12-18** ("Agreed, option (c)", Taiga #1043 and the skeleton's Q2): when the
 program starts, it opens every document in its data folder, recovering first (#1045). Each document host stays open,
@@ -14,7 +14,9 @@ that closed with its last window; that is gone. D3091 records the answer and how
 
 The owner's other answers on the skeleton so far, for the tasks after this one (Taiga #1043, #1063): Q1 (d), a device
 counts itself apart after a grace of 1 s, and only once the document has met another device; Q3 (a), the meeting
-verdict comes from a connection's first two haves. Neither is built here.
+verdict comes from a connection's first two haves. Neither is built here. Q10: a store that fails closes its document
+until the program restarts, built here as D3093. Q4: a window's text events come from a copy of the text it is shown
+(`ShownText`), compared with what it should show; that is #1053's, so this task sends no text events (below).
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -24,7 +26,7 @@ verdict comes from a connection's first two haves. Neither is built here.
 | `DocumentHost`, `Attached` | `host` | The synchronous core: opening sequence, windows attached, receive, fan-out, clean close; public, so that tests and #1044 drive it without a runtime |
 | `serve` | `host` | The thin `tokio` task: the stop first, then windows, then connections; sends without waiting |
 | `AttachedWindow` | `host` | A window's side: its id, the version vector it was told, `next_event()`; dropping it detaches it |
-| `WindowEvent` | `host` | What goes to a window: `Delivered { steps }` for now |
+| `WindowEvent` | `host` | What goes to a window: only `StepsDeliveredInterim { steps }` for now, no text event, which #1053 replaces |
 | `WindowRequest`, `ConnectionRequest` | `host` | The two channels' requests (crate-private) |
 | `DataFolder::document_ids`, `check_document_id` | `program` | The documents in the data folder; the check of an id |
 | `Program::serve`, `Program::documents` | `program` | Opens every document, serves, then stops every document host |
@@ -49,6 +51,9 @@ verdict comes from a connection's first two haves. Neither is built here.
 - **Stop** (D3091). When serving ends, `Documents::stop` sets a flag every document host watches, and waits for each
   to end. A document host closes its core first (a clean close takes the opening off the list), then its channels, so
   `ConnectionSender::closed` means the store is closed.
+- **A store that fails** (D3093). After a write fails, the document host passes on what was delivered before, then
+  ends: not a clean close, so its opening stays on the list. `documents` keeps the document closed for the rest of the
+  run: a window is refused with `Error::StoreFailed`, a connection finds no document host.
 - **A panic.** Each document host has a watcher task that logs a panic (no ids, no content) and sets an "ended" flag;
   `documents` starts a new document host, when a window attaches, only once the last one's flag is set.
 - **Clean close** (D3074, #1088). No write to the store failed in the opening, and every claim of the opening has a
@@ -63,16 +68,16 @@ verdict comes from a connection's first two haves. Neither is built here.
 - A step a connection passed is not stored until the document host takes it: if the document host stops or panics
   first, the step is dropped and the connection catches up again.
 - A document that cannot be opened at the start is tried again when a window attaches to it, and each failure goes to
-  that window. The skeleton's `HostSlot::Failed` (refused until the program restarts) is not built.
+  that window; only a write that fails closes it for the run (D3093).
 - `documents` keeps an entry per document opened or asked for in a run (its run id and its document host), checked to
   be a document's id first; entries are never removed while the program runs.
 - Opening a document (reading its file and replaying its steps) runs on a runtime worker, as the writes do (D3081);
   with every document opened at start, a large data folder holds the workers while it opens. Moving the opening to a
   blocking thread is deferred work.
-- After a write to the store failed, the document host goes on taking steps, which wait in the causal buffer, and
-  says the failure once. What it should do then is open for the owner (the skeleton's Q10, which recommends closing
-  the document until the program restarts, D3087, D3050). Either is a small change: the core already knows that a
-  write failed; closing means ending the task's loop on it, and `documents` refusing the document until the restart.
+- Window events (Q4): joining is the answer to attaching, leaving is the channel closing, and
+  `StepsDeliveredInterim` is the only event, so that fan-out is seen; it is named so that nobody takes it for a text
+  event or builds on it (second opinion, Fable), and #1053 replaces it with the text events from `ShownText`. The
+  kernel reads those need are #1117's.
 - A refused step is not told to the connection: #1059 decides whether it needs an answer to close with "malformed"
   (D3163).
 - At the stop, the windows' channels close without a reason: the window cannot tell a stop from a panic or from
@@ -90,7 +95,8 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
   way is a small change in `Attached`.
 - One `ConnectionRequest` channel here; the skeleton has `peer_steps` and `peer_presence` apart, which #1059 and #1061
   can split.
-- `Documents::open(document, OpenFor)` is `open_all` and `attach_window` here; `HostSlot::Failed` is not built.
+- `Documents::open(document, OpenFor)` is `open_all` and `attach_window` here; the skeleton's `HostSlot::Failed` is
+  `HostState::StoreFailed`.
 
 ## Tests
 
@@ -99,7 +105,8 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
   the opening is on the list before the store opens; a failed store or replica leaves the list as it was; clean close,
   failed writes, a list that cannot be written; attach answers what is there; fan-out; detach; only stored steps go
   out when a receive fails part way; a step that cannot be unsealed is refused; a panic stays in its document (must not break); a store that cannot be opened is
-  said to two windows attaching at once.
+  said to two windows attaching at once; a store that fails closes its document until the program restarts (must not
+  break).
 - `tests/document_host.rs`: fan-out over real channels (must not break), a window attaching later, a window leaving
   drops only it, the document host stays open without windows, every document host closes cleanly at the stop (must
   not break), the documents of the data folder are open from the start with what was stored, an empty data folder,
@@ -110,10 +117,9 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
 ## Mutation testing
 
 `cargo mutants` on the changed files: every mutant is caught or times out (a test then waits for an event or an end
-that never comes), but two, excluded in `.cargo/mutants.toml` with their reasons. Dropping a window without sending
-its detach: the window's closed channel detaches it at the next event all the same. The detach keeps the set of
-windows exact for presence (#1047), whose tests will tell the two apart. Logging a store failure once rather than at
-every step: no test reads the logs yet.
+that never comes), but one, excluded in `.cargo/mutants.toml` with its reason: dropping a window without sending its
+detach, as the window's closed channel detaches it at the next event all the same. The detach keeps the set of windows
+exact for presence (#1047), whose tests will tell the two apart.
 
 ## Not built here
 

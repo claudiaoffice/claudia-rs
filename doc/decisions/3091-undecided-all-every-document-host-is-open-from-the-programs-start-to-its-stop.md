@@ -13,7 +13,8 @@ superseded-by: []
 
 *The owner, 2026-12-18, "Agreed, option (c)" (Taiga #1043; the design skeleton, Q2):* when the program starts, it
 opens every document in its data folder, recovering first (Taiga #1045). Each document host stays open, with its
-connections, until the program stops, whether or not a window is open. So every replica stays current and passes
+connections, until the program stops, whether or not a window is open. A store that fails closes its document
+earlier (D3093). So every replica stays current and passes
 steps on, and what one person sees never depends on another's windows.
 
 How it is built:
@@ -35,7 +36,6 @@ opening on demand changes only `documents`. M2's load test measures the cost of 
 connection per peer and document.
 
 A step a connection passed in is dropped if the document host stops before it takes it; the connection catches up
-again (D3162). The design skeleton's `HostSlot::Failed` (a store that failed stays refused until the program restarts)
-is not built here.
+again (D3162).
 
 Second opinion (Fable), on the first form: the watcher and the retry, kept here.
