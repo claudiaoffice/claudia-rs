@@ -35,6 +35,9 @@ pub enum Error {
     },
     /// A document's id that is not made only of letters, digits, `-` and `_`, so that it could name another folder.
     NotADocumentId,
+    /// No document by that id is in the data folder: creating one is not opening one (Taiga #1046), and a document
+    /// another device has comes as a first replica (Taiga #1062).
+    NoSuchDocument,
     /// The port could not be taken.
     Bind {
         /// The address asked for.
@@ -70,6 +73,7 @@ impl std::fmt::Display for Error {
                 path.display()
             ),
             Self::NotADocumentId => write!(f, "not a document's id"),
+            Self::NoSuchDocument => write!(f, "no document by that id is here"),
             Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
             Self::Serve(source) => write!(f, "serving failed: {source}"),
             Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
@@ -93,6 +97,7 @@ impl std::error::Error for Error {
             | Self::Corrupt { .. }
             | Self::Locked { .. }
             | Self::NotADocumentId
+            | Self::NoSuchDocument
             | Self::StoreFailed
             | Self::DocumentHostEnded
             | Self::Stopping => None,
@@ -146,6 +151,7 @@ mod tests {
                 false,
             ),
             (Error::NotADocumentId, "not a document's id", false),
+            (Error::NoSuchDocument, "no document by that id is here", false),
             (
                 Error::DocumentHostEnded,
                 "the document could not be opened; try again",

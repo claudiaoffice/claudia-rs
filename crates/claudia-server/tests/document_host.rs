@@ -8,6 +8,7 @@
 )]
 
 mod common;
+mod empty_document;
 
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
@@ -17,8 +18,10 @@ use claudia_server::host::{AttachedWindow, WINDOW_EVENTS, WindowEvent};
 use claudia_server::program::DataFolder;
 use common::Scratch;
 
-/// The documents of a data folder of the test's own.
+/// The documents of a data folder of the test's own, which holds the documents "letter" and "memo".
 fn documents(scratch: &Scratch) -> Documents {
+    empty_document::make(scratch.path(), "letter");
+    empty_document::make(scratch.path(), "memo");
     Documents::new(DataFolder::lock(scratch.path()).unwrap())
 }
 
@@ -109,7 +112,8 @@ async fn a_document_host_stays_open_when_its_last_window_leaves() {
     let scratch = Scratch::new("stays");
     let documents = documents(&scratch);
     drop(documents.attach_window("letter").await.unwrap());
-    let step = steps_of_a_peer(0).remove(0);
+    // Asked after the detach on the same channel, so answered after it is served: the window had left.
+    let mut window = documents.attach_window("letter").await.unwrap();
     let connection = connection(&documents, "letter");
     let closed = tokio::select! {
         biased;
@@ -117,11 +121,9 @@ async fn a_document_host_stays_open_when_its_last_window_leaves() {
         () = std::future::ready(()) => false,
     };
     assert!(!closed);
+    let step = steps_of_a_peer(0).remove(0);
     assert!(connection.receive(step.clone()).await);
-    let mut window = documents.attach_window("letter").await.unwrap();
-    if !window.version_vector().contains(step.id) {
-        assert_eq!(next(&mut window).await, Some(delivered(&step)));
-    }
+    assert_eq!(next(&mut window).await, Some(delivered(&step)));
 }
 
 /// Must not break: E18.2. The key risk of document hosts open from start to stop: when the program stops, every one
@@ -175,9 +177,19 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
 }
 
 #[tokio::test]
+async fn a_window_on_an_id_with_no_document_is_refused_and_nothing_is_made() {
+    let scratch = Scratch::new("unknown");
+    let documents = documents(&scratch);
+    let refused = documents.attach_window("lettre").await;
+    assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
+    assert!(!scratch.path().join("documents").join("lettre").exists());
+    assert!(documents.connection("lettre").is_none());
+}
+
+#[tokio::test]
 async fn a_data_folder_without_documents_opens_none() {
     let scratch = Scratch::new("empty");
-    let documents = documents(&scratch);
+    let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
     documents.open_all().unwrap();
     documents.stop().await;
 }

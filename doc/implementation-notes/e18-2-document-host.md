@@ -77,10 +77,10 @@ until the program restarts, built here as D3093. Q4: a window's text events come
   channel: its caller in `documents` waits for the end and then gets the document's refusal, as `attach_window` does.
 - `documents` keeps an entry per document opened or asked for in a run (its run id and its document host), checked to
   be a document's id first; entries are never removed while the program runs.
-- Opening a document (reading its file and replaying its steps) runs on a runtime worker, as the writes do (D3081);
-  with every document opened at start, a large data folder holds the workers while it opens. Moving the opening to a
-  blocking thread is deferred work.
-- Window events (Q4): joining is the answer to attaching, leaving is the channel closing, and
+- Opening a document (reading its file, maybe compacting it, replaying its steps) runs on a thread for blocking work
+  (`spawn_blocking`), so that a large document holds up no other (coding standards §14); the writes stay inline in
+  the document host's task, as D3081 says.
+- Window events (Q4): attaching is answered, detaching closes the window's channel, and
   `StepsDeliveredInterim` is the only event, so that fan-out is seen; it is named so that nobody takes it for a text
   event or builds on it (second opinion, Fable), and #1053 replaces it with the text events from `ShownText`. The
   kernel reads those need are #1117's.
@@ -121,7 +121,7 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
   refused to every request, of any kind, until the program restarts, and tried only once; a document host that panics
   as it opens is not started again and again; a store that fails closes its document until the program restarts (must not
   break).
-- `tests/document_host.rs`: fan-out over real channels (must not break), a window attaching later, a window leaving
+- `tests/document_host.rs`: fan-out over real channels (must not break), a window attaching later, a window detaching
   drops only it, the document host stays open without windows, every document host closes cleanly at the stop (must
   not break), no document opens once the program stops, the documents of the data folder are open from the start
   with what was stored, an empty data folder,

@@ -30,9 +30,9 @@ pub(crate) const CONNECTION_REQUESTS: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(u64);
 
-/// What a document host sends an attached window. Joining is the answer to attaching, leaving the channel closing;
-/// the window's text events come with Taiga #1053, from the text each window is shown (the owner, 2026-12-18, the
-/// design skeleton's Q4).
+/// What a document host sends an attached window. Attaching is answered, and a window the document host detaches
+/// sees its channel close, so neither is an event; the window's text events come with Taiga #1053, from the text each
+/// window is shown (the owner, 2026-12-18, the design skeleton's Q4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowEvent {
     /// Interim, until #1053 replaces it, and no text event: steps were delivered, and so stored (D3050), in this
@@ -158,16 +158,23 @@ pub(crate) enum HostEnd {
 /// Runs a document host: opens its core with `open`, serves the windows' requests before the connections', and
 /// stays open, with or without windows, until the program stops (D3091), or until a write to its store fails
 /// (D3093). It closes the core before its channels, so
-/// that a sender that sees the channels closed knows the store is closed. When the core cannot be opened, it ends at
+/// that a sender that sees the channels closed knows the store is closed. It opens the core on a blocking thread.
+/// When the core cannot be opened, it ends at
 /// once with the reason, and every request sent to it is dropped with its channels.
-pub(crate) async fn serve<S: Store>(
-    open: impl FnOnce() -> Result<DocumentHost<S>, Error>,
+pub(crate) async fn serve<S: Store + Send + 'static>(
+    open: impl FnOnce() -> Result<DocumentHost<S>, Error> + Send + 'static,
     mut requests: HostRequests,
 ) -> HostEnd
 where
     S::Error: Send + Sync + 'static,
 {
-    let host = match open() {
+    // Opening reads the whole file, and may compact it: on a thread for blocking work, so that it holds up no other
+    // document (coding standards §14). A panic there is this document host's, as one in it would be.
+    let opened = match tokio::task::spawn_blocking(open).await {
+        Ok(opened) => opened,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    };
+    let host = match opened {
         Ok(host) => host,
         Err(error) => {
             // Not the error itself, which names the document's file (§6).

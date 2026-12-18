@@ -170,7 +170,8 @@ where
     /// # Errors
     ///
     /// When the document cannot be opened: `id` is not a document's id, or its folder, its store or its replica
-    /// cannot be opened, which stays so until the program restarts; [`Error::StoreFailed`] when a write to its store
+    /// cannot be opened, which stays so until the program restarts; [`Error::NoSuchDocument`] when the data folder
+    /// has no document `id`, for which nothing is made; [`Error::StoreFailed`] when a write to its store
     /// failed in this run (D3093); [`Error::DocumentHostEnded`] when the document host ended before it answered, and
     /// a new one did too, as when it panics as it opens; [`Error::Stopping`] once the program stops.
     pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
@@ -199,12 +200,13 @@ where
     }
 
     /// The channel of the document host serving the document `id` for a connection to another device (Taiga
-    /// #1059); `None` when none is running.
+    /// #1059); `None` when none is running, or the one there has ended.
     #[must_use]
     pub fn connection(&self, id: &str) -> Option<ConnectionSender> {
         let documents = self.documents();
         let running = documents.get(id)?.host.as_ref()?;
-        (running.state() == HostState::Running).then(|| ConnectionSender {
+        // The channel closes when the document host ends, however it ends, before its watcher says so.
+        (!running.connections.is_closed()).then(|| ConnectionSender {
             requests: running.connections.clone(),
         })
     }
@@ -243,8 +245,8 @@ where
         Ok(run)
     }
 
-    /// The windows' channel of the document host of `id`, started if none is running, and what says when it has
-    /// ended. Never two for one store: one is started only once the last has ended.
+    /// The windows' channel of the document host of `id`, started if none is running and the document is in the data
+    /// folder, and what says when it has ended. Never two for one store: one is started only once the last has ended.
     fn windows_channel(
         &self,
         id: &str,
@@ -254,16 +256,19 @@ where
         if *self.stopping.borrow() {
             return Err(Error::Stopping);
         }
-        let document = documents.entry(id.to_owned()).or_default();
-        let host = match document.host.take() {
-            Some(host) if host.state() == HostState::Ended => self.start(id),
-            Some(host) => host,
-            None => self.start(id),
-        };
-        let state = host.state();
+        let started = documents.get(id).and_then(|document| document.host.as_ref());
+        if let Some(host) = started.filter(|host| host.state() != HostState::Ended) {
+            let channel = (host.windows.clone(), host.state.clone());
+            return host.state().refusal().map_or(Ok(channel), Err);
+        }
+        // Checked before anything is made: opening the folder of an id with no document would make one.
+        if !self.data.has_document(id) {
+            return Err(Error::NoSuchDocument);
+        }
+        let host = self.start(id);
         let channel = (host.windows.clone(), host.state.clone());
-        document.host = Some(host);
-        state.refusal().map_or(Ok(channel), Err)
+        documents.entry(id.to_owned()).or_default().host = Some(host);
+        Ok(channel)
     }
 
     /// Starts a document host for `id`, and a watcher that says when it has ended.

@@ -71,6 +71,12 @@ impl DataFolder {
         DocumentFolder::open(self.path.join(DOCUMENTS).join(id))
     }
 
+    /// Whether the data folder holds the document `id`: its folder with a document's file in it. Makes nothing.
+    #[must_use]
+    pub fn has_document(&self, id: &str) -> bool {
+        Self::check_document_id(id).is_ok() && self.path.join(DOCUMENTS).join(id).join(document_folder::FILE).is_file()
+    }
+
     /// The ids of the documents in the data folder, in order: each folder of `<data>/documents/` whose name is a
     /// document's id and which holds a document's file. Anything else there is passed over.
     ///
@@ -89,7 +95,7 @@ impl DataFolder {
             let entry = entry.map_err(io_error(&documents))?;
             // A name that is not UTF-8 is no document's id: its lossy form has a character no id has.
             let id = entry.file_name().to_string_lossy().into_owned();
-            if Self::check_document_id(&id).is_ok() && entry.path().join(document_folder::FILE).is_file() {
+            if self.has_document(&id) {
                 ids.push(id);
             }
         }

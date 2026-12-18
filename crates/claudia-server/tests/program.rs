@@ -1,6 +1,7 @@
 //! Starting the program: the author's name and the other devices' addresses.
 
 mod common;
+mod empty_document;
 
 use clap::Parser;
 use claudia_document_file::JsonLinesStore;
@@ -40,6 +41,7 @@ fn the_other_devices_are_kept_for_the_connections() {
 #[tokio::test]
 async fn the_program_opens_its_documents_in_its_data_folder() {
     let scratch = Scratch::new("program-documents");
+    empty_document::make(scratch.path(), "letter");
     let program = start(&scratch, &[]);
     let window = program.documents().attach_window("letter").await;
     assert!(window.is_ok());

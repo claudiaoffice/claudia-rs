@@ -10,6 +10,7 @@
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::{MemoryStore, SealedStep, Store};
 
+mod empty_document;
 mod failing_store;
 
 use claudia_server::Error;
@@ -216,6 +217,22 @@ fn a_step_that_cannot_be_unsealed_is_refused_and_passed_on_to_nobody() {
 }
 
 #[test]
+fn a_sealed_step_whose_bytes_are_another_steps_is_refused_and_passed_on_to_nobody() {
+    let scratch = Scratch::new("other-id");
+    let mut host = opened(&scratch, FailingStore::default());
+    host.attach();
+    let steps = steps_of_a_peer(&["a"]);
+    host.receive(&steps[0]);
+    // Named as the creating step, it holds the next one: a peer could pass it off as either.
+    let passed_off = SealedStep {
+        id: steps[0].id,
+        bytes: steps[1].bytes.clone(),
+    };
+    assert_eq!(host.receive(&passed_off), []);
+    assert!(!host.attach().version_vector.contains(steps[1].id));
+}
+
+#[test]
 fn a_step_delivered_before_is_passed_on_to_nobody() {
     let scratch = Scratch::new("twice");
     let mut host = opened(&scratch, FailingStore::default());
@@ -236,9 +253,17 @@ fn a_list_that_cannot_be_written_at_a_clean_close_keeps_the_opening_on_it() {
     assert_eq!(scratch.listed(), [opening]);
 }
 
+/// A data folder of the test's own, which holds the documents "letter" and "memo".
+fn data_with_documents(scratch: &Scratch) -> DataFolder {
+    let data = scratch.0.join("data");
+    empty_document::make(&data, "letter");
+    empty_document::make(&data, "memo");
+    DataFolder::lock(data).unwrap()
+}
+
 /// Documents whose stores, in memory and new at every opening, panic at their second append.
 fn panicking(scratch: &Scratch) -> Documents<FailingStore> {
-    Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
+    Documents::with_stores(data_with_documents(scratch), |_| {
         Ok(FailingStore::after(1, Then::Panic))
     })
 }
@@ -296,13 +321,6 @@ async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_
         Err(Error::Document("the disk is gone".into()))
     });
     documents.open_all().unwrap();
-    // A request of another kind than an attach, sent before the document host found it cannot open the document: it
-    // is dropped with the document host's channels, and nothing sent after it waits.
-    let connection = documents.connection("letter").unwrap();
-    let step = steps_of_a_peer(&[]).remove(0);
-    connection.receive(step.clone()).await;
-    connection.closed().await;
-    assert!(!connection.receive(step).await);
     let (ana, ben) = tokio::join!(documents.attach_window("letter"), documents.attach_window("letter"));
     let later = documents.attach_window("letter").await;
     for refused in [ana, ben, later] {
@@ -311,6 +329,7 @@ async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_
         };
         assert!(reason.to_string().contains("the disk is gone"), "{reason}");
     }
+    // Refused, the document has no document host a request of any other kind could reach.
     assert!(documents.connection("letter").is_none());
     assert_eq!(TRIED.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
@@ -321,10 +340,9 @@ async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_
 #[tokio::test]
 async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program_restarts() {
     let scratch = Scratch::new("store-failed");
-    let documents: Documents<FailingStore> =
-        Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
-            Ok(FailingStore::after(1, Then::Fail))
-        });
+    let documents: Documents<FailingStore> = Documents::with_stores(data_with_documents(&scratch), |_| {
+        Ok(FailingStore::after(1, Then::Fail))
+    });
     let mut window = documents.attach_window("letter").await.unwrap();
     let mut memo = documents.attach_window("memo").await.unwrap();
     let steps = steps_of_a_peer(&["a"]);
@@ -341,9 +359,11 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
     );
     assert_eq!(window.next_event().await, None);
     connection.closed().await;
+    // Closed, its channel gives no connection, whether or not the watcher has marked the document yet.
     assert!(documents.connection("letter").is_none());
     let refused = documents.attach_window("letter").await;
     assert!(matches!(refused, Err(Error::StoreFailed)), "{refused:?}");
+    assert!(documents.connection("letter").is_none());
     // The opening did not close cleanly: it stays on the list, for recovery at the restart.
     let listed = documents.data().open_document("letter").unwrap();
     assert_eq!(listed.not_closed_cleanly().len(), 1);
@@ -360,10 +380,45 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
 #[tokio::test]
 async fn a_document_host_that_panics_as_it_opens_is_said_to_the_window_and_not_started_again_and_again() {
     let scratch = Scratch::new("panics-opening");
-    let documents: Documents<FailingStore> =
-        Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
-            panic!("the store panics as it opens, as the test wants")
-        });
+    let documents: Documents<FailingStore> = Documents::with_stores(data_with_documents(&scratch), |_| {
+        panic!("the store panics as it opens, as the test wants")
+    });
     let refused = documents.attach_window("letter").await;
     assert!(matches!(refused, Err(Error::DocumentHostEnded)), "{refused:?}");
+}
+
+/// Where the store of the document "slow" waits as it opens, until the test has been served by another document.
+static SLOW_OPENING: std::sync::Barrier = std::sync::Barrier::new(2);
+
+/// Must not break: E18.2. Opening reads a document's whole file: on a runtime thread, a large document would hold up
+/// every other document (coding standards §14).
+#[tokio::test]
+async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
+    let scratch = Scratch::new("slow-opening");
+    let data = data_with_documents(&scratch);
+    empty_document::make(&scratch.0.join("data"), "slow");
+    let documents: Documents<FailingStore> = Documents::with_stores(data, |folder| {
+        let document = folder
+            .file()
+            .parent()
+            .and_then(std::path::Path::file_name)
+            .map(ToOwned::to_owned);
+        if document.as_deref() == Some(std::ffi::OsStr::new("slow")) {
+            SLOW_OPENING.wait();
+        }
+        Ok(FailingStore::default())
+    });
+    let slow = documents.attach_window("slow");
+    let letter = async {
+        let mut window = documents.attach_window("letter").await.unwrap();
+        let step = steps_of_a_peer(&[]).remove(0);
+        documents.connection("letter").unwrap().receive(step.clone()).await;
+        assert_eq!(
+            window.next_event().await,
+            Some(WindowEvent::StepsDeliveredInterim { steps: vec![step.id] })
+        );
+        SLOW_OPENING.wait();
+    };
+    let (slow, ()) = tokio::join!(slow, letter);
+    assert!(slow.is_ok());
 }

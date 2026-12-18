@@ -33,4 +33,6 @@ pile up in memory. *Rejected: opening the store again at once,* for that reason.
 cannot be opened: a document host that stays to answer attaches with the error,* the first form built, which matched
 only attaches, so that another request ended its answering and every later attach waited for good (found by Taiga
 #1049); and trying again at each window, which would read a damaged file again and again. Telling the window why it is closed
-(a protocol 4 close code) is Taiga #1042's and #1048's.
+(a protocol 4 close code) is Taiga #1042's and #1048's. A panic between a write and its flush is not covered: the
+document host started again after a panic opens the store again in the same run, which this decision refuses after
+a failed write. The risk is small, as the store returns errors rather than panicking.
