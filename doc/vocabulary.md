@@ -201,6 +201,25 @@ _not_: peer (glossary), which is the device at the other end.
 **Data folder**
 The folder a program keeps its settings and its documents' folders in, used by one program at a time (D3084).
 
+## Between devices
+
+**Peer protocol**
+How two devices talk over a connection: the preamble, then frames, each holding one message; versioned apart from
+protocol 4 and from the step format (D3160).
+
+**Frame**
+A message on a connection between devices: its length, the byte naming its kind, then the message (D3160).
+
 **Run id**
-The random number that names one run of the program, kept nowhere; a connection's hello carries it (D3083).
-_not_: opening id, which names one opening of a replica.
+The random number the program draws for each document once per run, kept nowhere; a connection's hello carries it, so
+that an end can tell it reached itself, or which of two connections to keep when two devices dialled each other (D3161).
+_not_: opening id, which names one opening of a replica and appears in its dots.
+
+**Replica id**
+A random number per device and document that names a replica in its acknowledgements, kept in the document's folder
+beside `document.jsonl`, never in it, so that it stays behind when the file travels (D3162).
+_not_: author id, which names an author; opening id, which changes at every opening.
+
+**Catch-up**
+What one end of a connection sends when it learns what the other has: the steps and lock entries it lacks, and then
+that it is done (D3162).
