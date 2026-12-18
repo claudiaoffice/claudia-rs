@@ -6,12 +6,16 @@
 //! The task is thin: the core, `DocumentHost`, decides, the task reads the channels and sends what it is told to.
 
 mod document_host;
+mod main_fingerprint;
 
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::{SealedStep, Store};
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use document_host::DocumentHost;
+pub use main_fingerprint::{
+    KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
+};
 
 use crate::Error;
 
