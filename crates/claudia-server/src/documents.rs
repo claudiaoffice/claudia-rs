@@ -80,10 +80,24 @@ enum HostState {
     StoreFailed,
 }
 
-/// Completes once the document host `state` watches has ended.
-async fn wait_for_the_end(mut state: watch::Receiver<HostState>) {
-    // Fails only when the watcher is gone, which means the document host has ended too.
-    let _ = state.wait_for(|state| *state != HostState::Running).await;
+impl HostState {
+    /// Why the document is refused, in this state.
+    fn refusal(&self) -> Option<Error> {
+        match self {
+            Self::Running | Self::Ended => None,
+            Self::OpenFailed(reason) => Some(Error::Document(reason.to_string().into())),
+            Self::StoreFailed => Some(Error::StoreFailed),
+        }
+    }
+}
+
+/// Completes once the document host `state` watches has ended, with how it ended.
+async fn wait_for_the_end(mut state: watch::Receiver<HostState>) -> HostState {
+    match state.wait_for(|state| *state != HostState::Running).await {
+        Ok(ended) => ended.clone(),
+        // The watcher is gone, which means the document host has ended too.
+        Err(_) => HostState::Ended,
+    }
 }
 
 impl Documents {
@@ -135,13 +149,16 @@ where
     /// Stops every document host, and completes once each has closed its replica and store, cleanly if it can
     /// (D3090, D3091). Their windows' channels close.
     pub async fn stop(&self) {
-        self.stopping.send_replace(true);
-        let hosts: Vec<_> = self
-            .documents()
-            .values()
-            .filter_map(|document| document.host.as_ref())
-            .map(|host| host.state.clone())
-            .collect();
+        // Under the lock, so that no document host starts after the flag without being waited for.
+        let hosts: Vec<_> = {
+            let documents = self.documents();
+            self.stopping.send_replace(true);
+            documents
+                .values()
+                .filter_map(|document| document.host.as_ref())
+                .map(|host| host.state.clone())
+                .collect()
+        };
         for ended in hosts {
             wait_for_the_end(ended).await;
         }
@@ -154,9 +171,11 @@ where
     ///
     /// When the document cannot be opened: `id` is not a document's id, or its folder, its store or its replica
     /// cannot be opened, which stays so until the program restarts; [`Error::StoreFailed`] when a write to its store
-    /// failed in this run (D3093).
+    /// failed in this run (D3093); [`Error::DocumentHostEnded`] when the document host ended before it answered, and
+    /// a new one did too, as when it panics as it opens; [`Error::Stopping`] once the program stops.
     pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
         DataFolder::check_document_id(id)?;
+        let mut started_again = false;
         loop {
             let (windows, ended) = self.windows_channel(id)?;
             let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
@@ -166,9 +185,16 @@ where
             {
                 return Ok(host::attached_window(attached?, receiver, windows));
             }
-            // The document host ended before it answered, as when it panicked or could not open the document: once
-            // it has ended, start a new one, or say why the document is refused.
-            wait_for_the_end(ended).await;
+            // The document host ended before it answered: once it has, say why the document is refused, or start a
+            // new one, once only, so that a document host that panics as it opens is not started again and again.
+            let state = wait_for_the_end(ended).await;
+            if let Some(refusal) = state.refusal() {
+                return Err(refusal);
+            }
+            if started_again {
+                return Err(Error::DocumentHostEnded);
+            }
+            started_again = true;
         }
     }
 
@@ -224,6 +250,10 @@ where
         id: &str,
     ) -> Result<(mpsc::UnboundedSender<WindowRequest>, watch::Receiver<HostState>), Error> {
         let mut documents = self.documents();
+        // Under the lock, so that `stop` waits for every document host started before.
+        if *self.stopping.borrow() {
+            return Err(Error::Stopping);
+        }
         let document = documents.entry(id.to_owned()).or_default();
         let host = match document.host.take() {
             Some(host) if host.state() == HostState::Ended => self.start(id),
@@ -233,11 +263,7 @@ where
         let state = host.state();
         let channel = (host.windows.clone(), host.state.clone());
         document.host = Some(host);
-        match state {
-            HostState::Running | HostState::Ended => Ok(channel),
-            HostState::OpenFailed(reason) => Err(Error::Document(reason.to_string().into())),
-            HostState::StoreFailed => Err(Error::StoreFailed),
-        }
+        state.refusal().map_or(Ok(channel), Err)
     }
 
     /// Starts a document host for `id`, and a watcher that says when it has ended.

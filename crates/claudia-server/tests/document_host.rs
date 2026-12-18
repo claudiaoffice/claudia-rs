@@ -241,3 +241,16 @@ async fn a_documents_run_id_stays_the_same_in_a_run_also_across_its_document_hos
     assert_ne!(memo.to_bytes(), run.to_bytes());
     drop(window);
 }
+
+#[tokio::test]
+async fn once_the_program_stops_no_document_is_opened_again() {
+    let scratch = Scratch::new("stopped");
+    let documents = documents(&scratch);
+    drop(documents.attach_window("letter").await.unwrap());
+    documents.stop().await;
+    let refused = documents.attach_window("letter").await;
+    assert!(matches!(refused, Err(Error::Stopping)), "{refused:?}");
+    assert!(matches!(documents.attach_window("memo").await, Err(Error::Stopping)));
+    documents.open_all().unwrap();
+    assert!(documents.connection("letter").is_none());
+}

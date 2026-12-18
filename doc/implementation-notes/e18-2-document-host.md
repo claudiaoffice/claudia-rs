@@ -56,7 +56,10 @@ until the program restarts, built here as D3093. Q4: a window's text events come
   ends: not a clean close, so its opening stays on the list. `documents` keeps the document closed for the rest of the
   run: a window is refused with `Error::StoreFailed`, a connection finds no document host.
 - **A panic.** Each document host has a watcher task that logs a panic (no ids, no content) and sets an "ended" flag;
-  `documents` starts a new document host, when a window attaches, only once the last one's flag is set.
+  `documents` starts a new document host, when a window attaches, only once the last one's flag is set. One attach
+  starts a new one once at most, so that a document host that panics as it opens is not started again and again
+  (`Error::DocumentHostEnded`); once the program stops, attaching is refused (`Error::Stopping`). Both were found by
+  the last review: an attach after the stop, or on a store that panics as it opens, looped for good.
 - **Clean close** (D3074, #1088). No write to the store failed in the opening, and every claim of the opening has a
   release, read from `Replica::lock_entries`.
 
@@ -115,11 +118,13 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
   the opening is on the list before the store opens; a failed store or replica leaves the list as it was; clean close,
   failed writes, a list that cannot be written; attach answers what is there; fan-out; detach; only stored steps go
   out when a receive fails part way; a step that cannot be unsealed is refused; a panic stays in its document (must not break); a store that cannot be opened is
-  refused to every request, of any kind, until the program restarts, and tried only once; a store that fails closes its document until the program restarts (must not
+  refused to every request, of any kind, until the program restarts, and tried only once; a document host that panics
+  as it opens is not started again and again; a store that fails closes its document until the program restarts (must not
   break).
 - `tests/document_host.rs`: fan-out over real channels (must not break), a window attaching later, a window leaving
   drops only it, the document host stays open without windows, every document host closes cleanly at the stop (must
-  not break), the documents of the data folder are open from the start with what was stored, an empty data folder,
+  not break), no document opens once the program stops, the documents of the data folder are open from the start
+  with what was stored, an empty data folder,
   a slow window detached, documents apart, a refused id, run ids.
 - `tests/program.rs`: the program opens its documents, opens every document at its start and closes each cleanly at
   its stop, and says when the folder of the documents cannot be read.

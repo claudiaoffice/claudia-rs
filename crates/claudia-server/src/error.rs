@@ -49,6 +49,10 @@ pub enum Error {
     /// A write to the document's store failed in this run: the document stays closed until the program restarts
     /// (D3093).
     StoreFailed,
+    /// The document's host ended twice before it answered, as when it panics as it opens the document.
+    DocumentHostEnded,
+    /// The program is stopping: no document is opened any more.
+    Stopping,
 }
 
 impl std::fmt::Display for Error {
@@ -69,6 +73,8 @@ impl std::fmt::Display for Error {
             Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
             Self::Serve(source) => write!(f, "serving failed: {source}"),
             Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
+            Self::DocumentHostEnded => write!(f, "the document could not be opened; try again"),
+            Self::Stopping => write!(f, "claudia is stopping"),
             Self::StoreFailed => write!(
                 f,
                 "the document could not be written and is closed; start claudia again to open it"
@@ -87,7 +93,9 @@ impl std::error::Error for Error {
             | Self::Corrupt { .. }
             | Self::Locked { .. }
             | Self::NotADocumentId
-            | Self::StoreFailed => None,
+            | Self::StoreFailed
+            | Self::DocumentHostEnded
+            | Self::Stopping => None,
         }
     }
 }
@@ -138,6 +146,12 @@ mod tests {
                 false,
             ),
             (Error::NotADocumentId, "not a document's id", false),
+            (
+                Error::DocumentHostEnded,
+                "the document could not be opened; try again",
+                false,
+            ),
+            (Error::Stopping, "claudia is stopping", false),
             (
                 Error::StoreFailed,
                 "the document could not be written and is closed; start claudia again to open it",

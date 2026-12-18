@@ -356,3 +356,14 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
         })
     );
 }
+
+#[tokio::test]
+async fn a_document_host_that_panics_as_it_opens_is_said_to_the_window_and_not_started_again_and_again() {
+    let scratch = Scratch::new("panics-opening");
+    let documents: Documents<FailingStore> =
+        Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
+            panic!("the store panics as it opens, as the test wants")
+        });
+    let refused = documents.attach_window("letter").await;
+    assert!(matches!(refused, Err(Error::DocumentHostEnded)), "{refused:?}");
+}
