@@ -5,6 +5,16 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### The claudia program
+
+- The program `claudia` (crate `claudia-server`, D3080) keeps a data folder, locked by `<data>/lock` while it runs
+  (D3084): `<data>/settings.toml`, format 1, holds the lock times, the radius and the author's name (D3085);
+  `<data>/documents/<id>/` holds one document: its store in `store/` (file format 1, D3053), its author id in
+  `author.toml` and the openings not closed cleanly in `openings.toml`, both format 1 (D3082, D3074, D3086). A file of
+  a newer format is refused and left as it is.
+- It serves on 127.0.0.1, port 8765 by default: the web build at `/`, and `/api/docs/{id}/ws`, which for now refuses
+  the upgrade with HTTP 501 (no close code; protocol 4 is unchanged) until the windows' handshake comes (#1042).
+
 ### Steps and the document file
 
 - The id in every dot names one opening of a replica, drawn anew each time it is opened and never used again (D3074,

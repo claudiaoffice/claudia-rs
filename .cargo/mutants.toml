@@ -23,6 +23,10 @@ exclude_re = [
     # test can see it without a crash harness that cuts power (coding standards §13). Goes away with crash-injection
     # tests. See doc/implementation-notes/e18-1-storage.md.
     "replace platform::sync_folder -> std::io::Result<\\(\\)> with Ok\\(\\(\\)\\)",
+    # The program's Ctrl-C handler on Windows is not compiled where mutants run (Linux), so no test can tell it apart;
+    # on Unix the same mutant does not build, as no stop has a default. Goes away if mutants also run on Windows. See
+    # doc/implementation-notes/e18-2-claudia-program.md.
+    "replace interrupted -> std::io::Result<Stop> with Ok\\(Default::default\\(\\)\\)",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

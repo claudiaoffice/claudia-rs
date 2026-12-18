@@ -1,0 +1,145 @@
+//! The program's errors (coding standards §6).
+
+use std::path::{Path, PathBuf};
+
+/// What went wrong when the program started or kept its files.
+#[derive(Debug)]
+pub enum Error {
+    /// The file system failed.
+    Io {
+        /// The file or folder.
+        path: PathBuf,
+        /// What the system said.
+        source: std::io::Error,
+    },
+    /// The file was written in a newer format than this version reads. It is left as it is.
+    NewerFormat {
+        /// The file.
+        path: PathBuf,
+        /// The format it names.
+        found: i64,
+    },
+    /// The file is not what this program writes.
+    Corrupt {
+        /// The file.
+        path: PathBuf,
+        /// What is wrong.
+        reason: String,
+    },
+    /// The system gave no random numbers.
+    NoRandomness(getrandom::Error),
+    /// Another program holds the data folder (D3084).
+    Locked {
+        /// The data folder.
+        path: PathBuf,
+    },
+    /// A document's id that is not made only of letters, digits, `-` and `_`, so that it could name another folder.
+    NotADocumentId,
+    /// The port could not be taken.
+    Bind {
+        /// The address asked for.
+        address: std::net::SocketAddr,
+        /// What the system said.
+        source: std::io::Error,
+    },
+    /// Serving the web build and the `WebSocket`s failed.
+    Serve(std::io::Error),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::NewerFormat { path, found } => {
+                write!(f, "{}: format {found} is newer than this program reads", path.display())
+            }
+            Self::Corrupt { path, reason } => write!(f, "{}: {reason}", path.display()),
+            Self::NoRandomness(source) => write!(f, "no random numbers: {source}"),
+            Self::Locked { path } => write!(
+                f,
+                "{}: another claudia program uses this data folder; stop it, or give this one another folder",
+                path.display()
+            ),
+            Self::NotADocumentId => write!(f, "not a document's id"),
+            Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
+            Self::Serve(source) => write!(f, "serving failed: {source}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } | Self::Bind { source, .. } | Self::Serve(source) => Some(source),
+            Self::NoRandomness(source) => Some(source),
+            Self::NewerFormat { .. } | Self::Corrupt { .. } | Self::Locked { .. } | Self::NotADocumentId => None,
+        }
+    }
+}
+
+/// Turns an I/O error on `path` into the program's.
+pub(crate) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
+    move |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+
+    use super::*;
+
+    fn io() -> std::io::Error {
+        std::io::Error::other("the disk is gone")
+    }
+
+    #[test]
+    fn every_error_says_what_happened_and_where() {
+        let path = PathBuf::from("data/x.toml");
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], 8765));
+        let cases = [
+            (io_error(&path)(io()), "data/x.toml: the disk is gone", true),
+            (
+                Error::NewerFormat {
+                    path: path.clone(),
+                    found: 2,
+                },
+                "data/x.toml: format 2 is newer than this program reads",
+                false,
+            ),
+            (
+                Error::Corrupt {
+                    path: path.clone(),
+                    reason: "no format 1".into(),
+                },
+                "data/x.toml: no format 1",
+                false,
+            ),
+            (
+                Error::Locked { path: "data".into() },
+                "data: another claudia program uses this data folder; stop it, or give this one another folder",
+                false,
+            ),
+            (Error::NotADocumentId, "not a document's id", false),
+            (
+                Error::Bind { address, source: io() },
+                "cannot serve at 127.0.0.1:8765: the disk is gone",
+                true,
+            ),
+            (Error::Serve(io()), "serving failed: the disk is gone", true),
+        ];
+        for (error, said, has_source) in cases {
+            assert_eq!(error.to_string(), said);
+            assert_eq!(error.source().is_some(), has_source, "{said}");
+        }
+    }
+
+    #[test]
+    fn no_randomness_is_said_with_its_cause() {
+        let error = Error::NoRandomness(getrandom::Error::UNSUPPORTED);
+        assert!(error.to_string().starts_with("no random numbers: "), "{error}");
+        assert!(error.source().is_some());
+    }
+}

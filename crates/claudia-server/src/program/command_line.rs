@@ -1,0 +1,31 @@
+//! The command line of `claudia`.
+
+use std::path::PathBuf;
+
+use clap::Parser;
+
+/// What `claudia` is started with.
+/// No `Debug`: the author's name must reach no log (coding standards §6).
+#[derive(Clone, Parser)]
+#[command(
+    name = "claudia",
+    about = "claudia: one device, which keeps your documents and serves them to your browser"
+)]
+pub struct CommandLine {
+    /// The data folder: the settings and every document's folder. One program at a time uses it.
+    #[arg(long, value_name = "FOLDER")]
+    pub data: PathBuf,
+    /// The port on 127.0.0.1 to serve the web build and the windows' `WebSocket`s at; 0 takes any free one.
+    #[arg(long, default_value_t = 8765)]
+    pub port: u16,
+    /// The author's name, shown to the others in presence, instead of the one in the settings file. Never logged.
+    #[arg(long, value_name = "NAME")]
+    pub author_name: Option<String>,
+    /// The address of another device to connect to, as host:port; may be given more than once. Kept, not used yet
+    /// (Taiga #1059).
+    #[arg(long = "device", value_name = "ADDRESS")]
+    pub devices: Vec<String>,
+    /// The folder of the web build to serve at `/`; without it, nothing is served there.
+    #[arg(long, value_name = "FOLDER")]
+    pub web: Option<PathBuf>,
+}

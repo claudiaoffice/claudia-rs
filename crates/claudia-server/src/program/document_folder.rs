@@ -1,0 +1,208 @@
+//! What the program keeps beside a document's store (D3074, D3082): the author id, drawn once per author and
+//! document, and the list of the openings not closed cleanly, which crash recovery (Taiga #1045) releases.
+
+use std::path::{Path, PathBuf};
+
+use claudia_core::replication::{AuthorId, OpeningId};
+use serde::{Deserialize, Serialize};
+
+use super::{random, versioned};
+use crate::Error;
+
+/// The file of the author id, in a document's folder.
+const AUTHOR: &str = "author.toml";
+
+/// The folder of the store, in a document's folder: the store keeps its own names, and M9's document file can take
+/// its place without touching the program's files (D3086).
+const STORE: &str = "store";
+
+/// The file of the list of openings not closed cleanly, in a document's folder.
+const OPENINGS: &str = "openings.toml";
+
+/// A document's folder, `<data>/documents/<id>/`, as one opening of its replica sees it.
+#[derive(Debug)]
+pub struct DocumentFolder {
+    folder: PathBuf,
+    author: AuthorId,
+    opening: OpeningId,
+    /// The openings not closed cleanly, as the file lists them.
+    list: Vec<OpeningId>,
+}
+
+impl DocumentFolder {
+    /// Opens the folder for a new opening of its replica: reads its author id, or draws one and keeps it when there
+    /// is none, and draws a new opening id, never used before.
+    ///
+    /// # Errors
+    ///
+    /// When a file cannot be read or written, is of a newer format, or is not what this program writes, or the
+    /// system gives no random numbers.
+    pub fn open(folder: impl Into<PathBuf>) -> Result<Self, Error> {
+        Self::open_drawing(folder.into(), &mut random::draw)
+    }
+
+    /// Opens the folder as [`open`](Self::open) does, with the random numbers `draw` gives.
+    fn open_drawing(folder: PathBuf, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<Self, Error> {
+        let author = author(&folder.join(AUTHOR), draw)?;
+        let list = list(&folder.join(OPENINGS))?;
+        // An id on the list was used; 64 random bits meet one almost never, but never is the rule (D3074).
+        let opening = loop {
+            let opening = OpeningId::from_random(draw()?);
+            if !list.contains(&opening) {
+                break opening;
+            }
+        };
+        Ok(Self {
+            folder,
+            author,
+            opening,
+            list,
+        })
+    }
+
+    /// The author id of this device's author in this document, the same at every opening.
+    #[must_use]
+    pub fn author(&self) -> AuthorId {
+        self.author
+    }
+
+    /// This opening's id.
+    #[must_use]
+    pub fn opening(&self) -> OpeningId {
+        self.opening
+    }
+
+    /// The openings not closed cleanly, as the list stands: those found at this opening, until they are removed,
+    /// and this one once added.
+    #[must_use]
+    pub fn not_closed_cleanly(&self) -> &[OpeningId] {
+        &self.list
+    }
+
+    /// Adds this opening to the list, on the disk before it returns: done before its first claim, so that a crash
+    /// leaves its claims to be released (D3074). Adding it again changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// When the list cannot be written; it is then unchanged.
+    pub fn add_this_opening(&mut self) -> Result<(), Error> {
+        if self.list.contains(&self.opening) {
+            return Ok(());
+        }
+        let mut list = self.list.clone();
+        list.push(self.opening);
+        self.keep(list)
+    }
+
+    /// Removes `openings` from the list, on the disk before it returns: done once crash recovery has released their
+    /// claims (D3074, Taiga #1045). An opening not on the list is passed over.
+    ///
+    /// # Errors
+    ///
+    /// When the list cannot be written; it is then unchanged.
+    pub fn remove_openings(&mut self, openings: &[OpeningId]) -> Result<(), Error> {
+        let list = self
+            .list
+            .iter()
+            .copied()
+            .filter(|opening| !openings.contains(opening))
+            .collect();
+        self.keep(list)
+    }
+
+    /// The folder of the document's store, for the document host to open (`PlainFileStore`); this type never opens
+    /// it, as the document host alone touches its replica and store.
+    #[must_use]
+    pub fn store(&self) -> PathBuf {
+        self.folder.join(STORE)
+    }
+
+    /// Writes `list` as the list, and keeps it once it is on the disk.
+    fn keep(&mut self, list: Vec<OpeningId>) -> Result<(), Error> {
+        let file = OpeningsFile {
+            not_closed_cleanly: list.iter().map(|opening| hex_of(opening.to_bytes())).collect(),
+        };
+        versioned::write(&self.folder.join(OPENINGS), &file)?;
+        self.list = list;
+        Ok(())
+    }
+}
+
+/// The author file: the author id as 16 hexadecimal digits, as TOML's integers stop at 2⁶³.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthorFile {
+    author: String,
+}
+
+/// The openings file: the ids as 16 hexadecimal digits each.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpeningsFile {
+    not_closed_cleanly: Vec<String>,
+}
+
+/// The list kept at `path`, empty when there is none.
+fn list(path: &Path) -> Result<Vec<OpeningId>, Error> {
+    let Some(file) = versioned::read::<OpeningsFile>(path)? else {
+        return Ok(Vec::new());
+    };
+    file.not_closed_cleanly
+        .iter()
+        .map(|digits| hex(path, digits).map(OpeningId::from_random))
+        .collect()
+}
+
+/// The author id kept at `path`, or a new one, kept there before it is returned.
+fn author(path: &Path, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<AuthorId, Error> {
+    if let Some(file) = versioned::read::<AuthorFile>(path)? {
+        return Ok(AuthorId(hex(path, &file.author)?));
+    }
+    let author = AuthorId(draw()?);
+    versioned::write(
+        path,
+        &AuthorFile {
+            author: hex_of(author.0.to_be_bytes()),
+        },
+    )?;
+    Ok(author)
+}
+
+/// An id as 16 hexadecimal digits, from its 8 bytes, the most significant first.
+fn hex_of(bytes: [u8; 8]) -> String {
+    format!("{:016x}", u64::from_be_bytes(bytes))
+}
+
+/// The number written as 16 hexadecimal digits in the file at `path`.
+fn hex(path: &Path, digits: &str) -> Result<u64, Error> {
+    if digits.len() != 16 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+        return Err(corrupt(path, digits));
+    }
+    u64::from_str_radix(digits, 16).map_err(|_| corrupt(path, digits))
+}
+
+fn corrupt(path: &Path, digits: &str) -> Error {
+    Error::Corrupt {
+        path: path.to_path_buf(),
+        reason: format!("not an id of 16 hexadecimal digits: {digits:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_opening_id_on_the_list_is_drawn_again() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-redraw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut draws = [7, 5, 5, 9].into_iter();
+        let mut draw = || Ok(draws.next().unwrap());
+        let mut crashed = DocumentFolder::open_drawing(folder.clone(), &mut draw).unwrap();
+        crashed.add_this_opening().unwrap();
+        let next = DocumentFolder::open_drawing(folder.clone(), &mut draw).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(crashed.opening(), OpeningId::from_random(5));
+        assert_eq!(next.opening(), OpeningId::from_random(9));
+    }
+}
