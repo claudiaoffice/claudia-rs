@@ -217,6 +217,22 @@ fn a_step_that_cannot_be_unsealed_is_refused_and_passed_on_to_nobody() {
 }
 
 #[test]
+fn a_sealed_step_whose_bytes_are_another_steps_is_refused_and_passed_on_to_nobody() {
+    let scratch = Scratch::new("other-id");
+    let mut host = opened(&scratch, FailingStore::default());
+    host.attach();
+    let steps = steps_of_a_peer(&["a"]);
+    host.receive(&steps[0]);
+    // Named as the creating step, it holds the next one: a peer could pass it off as either.
+    let passed_off = SealedStep {
+        id: steps[0].id,
+        bytes: steps[1].bytes.clone(),
+    };
+    assert_eq!(host.receive(&passed_off), []);
+    assert!(!host.attach().version_vector.contains(steps[1].id));
+}
+
+#[test]
 fn a_step_delivered_before_is_passed_on_to_nobody() {
     let scratch = Scratch::new("twice");
     let mut host = opened(&scratch, FailingStore::default());

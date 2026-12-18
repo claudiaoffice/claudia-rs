@@ -26,9 +26,9 @@ pub(crate) const CONNECTION_REQUESTS: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(u64);
 
-/// What a document host sends an attached window. Joining is the answer to attaching, leaving the channel closing;
-/// the window's text events come with Taiga #1053, from the text each window is shown (the owner, 2026-12-18, the
-/// design skeleton's Q4).
+/// What a document host sends an attached window. Attaching is answered, and a window the document host detaches
+/// sees its channel close, so neither is an event; the window's text events come with Taiga #1053, from the text each
+/// window is shown (the owner, 2026-12-18, the design skeleton's Q4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowEvent {
     /// Interim, until #1053 replaces it, and no text event: steps were delivered, and so stored (D3050), in this

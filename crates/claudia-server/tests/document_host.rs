@@ -112,7 +112,8 @@ async fn a_document_host_stays_open_when_its_last_window_leaves() {
     let scratch = Scratch::new("stays");
     let documents = documents(&scratch);
     drop(documents.attach_window("letter").await.unwrap());
-    let step = steps_of_a_peer(0).remove(0);
+    // Asked after the detach on the same channel, so answered after it is served: the window had left.
+    let mut window = documents.attach_window("letter").await.unwrap();
     let connection = connection(&documents, "letter");
     let closed = tokio::select! {
         biased;
@@ -120,11 +121,9 @@ async fn a_document_host_stays_open_when_its_last_window_leaves() {
         () = std::future::ready(()) => false,
     };
     assert!(!closed);
+    let step = steps_of_a_peer(0).remove(0);
     assert!(connection.receive(step.clone()).await);
-    let mut window = documents.attach_window("letter").await.unwrap();
-    if !window.version_vector().contains(step.id) {
-        assert_eq!(next(&mut window).await, Some(delivered(&step)));
-    }
+    assert_eq!(next(&mut window).await, Some(delivered(&step)));
 }
 
 /// Must not break: E18.2. The key risk of document hosts open from start to stop: when the program stops, every one
