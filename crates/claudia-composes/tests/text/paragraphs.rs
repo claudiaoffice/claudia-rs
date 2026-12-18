@@ -1,14 +1,14 @@
-//! Reading a text as paragraphs, each named by its paragraph break and holding its visible characters as chunks with
-//! their ids (D3045, D3073).
+//! Reading a text as paragraphs, each named by its paragraph break and holding its visible characters as text chunks
+//! with their ids (D3045, D3073).
 
-use claudia_composes::{Chunk, Paragraph, paragraphs};
+use claudia_composes::{Paragraph, TextChunk, paragraphs};
 use claudia_core::replication::{AllowAll, Branch, Dot, PARAGRAPH_BREAK, Primitives, Replica, Sequence};
 use proptest::prelude::*;
 
 use crate::common::{ANA, BEN, FIRST, HER, HIM, body, compose, delete, dot, event, exchange, insert, make, play};
 
-fn chunk(first: Dot, text: &str) -> Chunk {
-    Chunk {
+fn text_chunk(first: Dot, text: &str) -> TextChunk {
+    TextChunk {
         first,
         text: text.to_owned(),
     }
@@ -23,35 +23,35 @@ fn a_text_reads_as_its_paragraphs_each_with_the_characters_after_its_break() {
         vec![
             Paragraph {
                 id: FIRST,
-                chunks: vec![chunk(dot(ANA, 2), "ab")],
+                chunks: vec![text_chunk(dot(ANA, 2), "ab")],
             },
             Paragraph {
                 id: dot(ANA, 4),
-                chunks: vec![chunk(dot(ANA, 5), "cd")],
+                chunks: vec![text_chunk(dot(ANA, 5), "cd")],
             },
         ]
     );
 }
 
-fn paragraph(id: Dot, chunks: Vec<Chunk>) -> Paragraph {
+fn paragraph(id: Dot, chunks: Vec<TextChunk>) -> Paragraph {
     Paragraph { id, chunks }
 }
 
 /// An opening's counters go on from one step to the next, so what it typed in two steps, one after the other, reads
-/// as one chunk.
+/// as one text chunk.
 #[test]
-fn two_steps_of_one_opening_one_after_the_other_read_as_one_chunk() {
+fn two_steps_of_one_opening_one_after_the_other_read_as_one_text_chunk() {
     let (mut ana, _) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "ab")]);
     make(&mut ana, HER, vec![insert(Some(dot(ANA, 3)), "c")]);
     assert_eq!(
         paragraphs(&body(&ana)),
-        vec![paragraph(FIRST, vec![chunk(dot(ANA, 2), "abc")])]
+        vec![paragraph(FIRST, vec![text_chunk(dot(ANA, 2), "abc")])]
     );
 }
 
 #[test]
-fn another_openings_characters_cut_a_chunk() {
+fn another_openings_characters_cut_a_text_chunk() {
     let (mut ana, mut ben) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "ab")]);
     exchange(&mut ana, &mut ben);
@@ -61,28 +61,31 @@ fn another_openings_characters_cut_a_chunk() {
         vec![paragraph(
             FIRST,
             vec![
-                chunk(dot(ANA, 2), "a"),
-                chunk(dot(BEN, 1), "x"),
-                chunk(dot(ANA, 3), "b")
+                text_chunk(dot(ANA, 2), "a"),
+                text_chunk(dot(BEN, 1), "x"),
+                text_chunk(dot(ANA, 3), "b")
             ]
         )]
     );
 }
 
 #[test]
-fn a_deleted_character_cuts_a_chunk() {
+fn a_deleted_character_cuts_a_text_chunk() {
     let (mut ana, _) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "abc")]);
     make(&mut ana, HER, vec![delete(ANA, 3, 3)]);
     assert_eq!(
         paragraphs(&body(&ana)),
-        vec![paragraph(FIRST, vec![chunk(dot(ANA, 2), "a"), chunk(dot(ANA, 4), "c")])]
+        vec![paragraph(
+            FIRST,
+            vec![text_chunk(dot(ANA, 2), "a"), text_chunk(dot(ANA, 4), "c")]
+        )]
     );
 }
 
-/// Nobody reading the text sees a tombstone, so one between two characters with consecutive dots ends no chunk.
+/// Nobody reading the text sees a tombstone, so one between two characters with consecutive dots ends no text chunk.
 #[test]
-fn a_tombstone_between_consecutive_dots_cuts_no_chunk() {
+fn a_tombstone_between_consecutive_dots_cuts_no_text_chunk() {
     let (mut ana, mut ben) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "ab")]);
     exchange(&mut ana, &mut ben);
@@ -90,12 +93,13 @@ fn a_tombstone_between_consecutive_dots_cuts_no_chunk() {
     make(&mut ben, HIM, vec![delete(x.opening, x.counter, x.counter)]);
     assert_eq!(
         paragraphs(&body(&ben)),
-        vec![paragraph(FIRST, vec![chunk(dot(ANA, 2), "ab")])]
+        vec![paragraph(FIRST, vec![text_chunk(dot(ANA, 2), "ab")])]
     );
 }
 
-/// D3073: an insert at the head goes before the first break; it belongs to the first paragraph and comes first in it.
-/// Its counter and that of the character after the break follow each other, but the break stands between them.
+/// D3073: an insert at the start of the text goes before the first break; it belongs to the first paragraph and comes
+/// first in it. Its counter and that of the character after the break follow each other, but the break stands between
+/// them.
 #[test]
 fn characters_before_the_first_visible_break_come_first_in_its_paragraph() {
     let (mut ana, _) = compose();
@@ -103,7 +107,10 @@ fn characters_before_the_first_visible_break_come_first_in_its_paragraph() {
     make(&mut ana, HER, vec![insert(Some(FIRST), "y")]);
     assert_eq!(
         paragraphs(&body(&ana)),
-        vec![paragraph(FIRST, vec![chunk(dot(ANA, 2), "x"), chunk(dot(ANA, 3), "y")])]
+        vec![paragraph(
+            FIRST,
+            vec![text_chunk(dot(ANA, 2), "x"), text_chunk(dot(ANA, 3), "y")]
+        )]
     );
 }
 
@@ -118,7 +125,7 @@ fn a_deleted_first_break_leaves_its_text_to_the_next_visible_one() {
         paragraphs(&body(&ana)),
         vec![paragraph(
             dot(ANA, 4),
-            vec![chunk(dot(ANA, 2), "ab"), chunk(dot(ANA, 5), "cd")]
+            vec![text_chunk(dot(ANA, 2), "ab"), text_chunk(dot(ANA, 5), "cd")]
         )]
     );
 }
@@ -132,7 +139,7 @@ fn when_no_break_is_visible_the_text_is_the_first_breaks_paragraph() {
     exchange(&mut ana, &mut ben);
     assert_eq!(
         paragraphs(&body(&ana)),
-        vec![paragraph(FIRST, vec![chunk(dot(BEN, 1), "hi")])]
+        vec![paragraph(FIRST, vec![text_chunk(dot(BEN, 1), "hi")])]
     );
 }
 
@@ -170,8 +177,8 @@ fn read(paragraphs: &[Paragraph]) -> Vec<(Dot, char, Dot)> {
         .collect()
 }
 
-/// Checks the paragraphs of `text` against the kernel: every visible character but the breaks once, in order, with
-/// its dot and the paragraph `Sequence::paragraph_of` names; the paragraphs are the visible breaks; a chunk ends only
+/// Checks the paragraphs of `text` against the kernel: every visible character but the breaks once, in order, with its
+/// dot and the paragraph `Sequence::paragraph_of` names; the paragraphs are the visible breaks; a text chunk ends only
 /// where its dots stop following each other or a break stands.
 fn check(text: &Sequence<char>) -> Result<(), TestCaseError> {
     let read_paragraphs = paragraphs(text);
@@ -205,16 +212,16 @@ fn check(text: &Sequence<char>) -> Result<(), TestCaseError> {
             let continued = dot(pair[0].first.opening, pair[0].first.counter + length as u64) == pair[1].first;
             let across_break = text.position_of(pair[0].first) < text.position_of(paragraph.id)
                 && text.position_of(pair[1].first) > text.position_of(paragraph.id);
-            prop_assert!(!continued || across_break, "a chunk ends without a reason");
+            prop_assert!(!continued || across_break, "a text chunk ends without a reason");
         }
     }
     Ok(())
 }
 
 proptest! {
-    /// Ana and Ben edit one compose at once, deleting and inserting breaks, inserting at the head and undoing, among
-    /// them the creating step, and exchange their steps now and then. After every event, each replica reads its text
-    /// as the kernel holds it.
+    /// Ana and Ben edit one compose at once, deleting and inserting breaks, inserting at the start of the text and
+    /// undoing, among them the creating step, and exchange their steps now and then. After every event, each replica
+    /// reads its text as the kernel holds it.
     #[test]
     fn any_text_the_kernel_makes_reads_as_its_paragraphs(events in proptest::collection::vec(event(), 1..40)) {
         let (mut ana, mut ben) = compose();

@@ -1,6 +1,6 @@
-//! Anchors: a place in a text right after a character, or at its head, read as an offset and back (D3123).
+//! Text anchors: a place in a text right after a character, or at its start, read as an offset and back (D3123).
 
-use claudia_composes::Anchor;
+use claudia_composes::TextAnchor;
 use claudia_core::replication::{AllowAll, Branch, Dot, PARAGRAPH_BREAK, Replica, Sequence};
 use proptest::prelude::*;
 
@@ -15,14 +15,14 @@ fn text(replica: &Replica) -> String {
 fn an_anchor_after_a_visible_character_is_the_offset_after_it() {
     let (mut ana, _) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "abc")]);
-    assert_eq!(Anchor::After(dot(ANA, 3)).offset_in(&body(&ana)), Some(3));
+    assert_eq!(TextAnchor::After(dot(ANA, 3)).offset_in(&body(&ana)), Some(3));
 }
 
 #[test]
-fn the_head_is_the_offset_zero() {
+fn the_start_of_the_text_is_the_offset_zero() {
     let (mut ana, _) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "abc")]);
-    assert_eq!(Anchor::Head.offset_in(&body(&ana)), Some(0));
+    assert_eq!(TextAnchor::Start.offset_in(&body(&ana)), Some(0));
 }
 
 /// D3123: an anchor after a deleted character stays where its tombstone stands, between the characters around it.
@@ -31,14 +31,14 @@ fn an_anchor_after_a_deleted_character_stays_where_it_stood() {
     let (mut ana, _) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "abc")]);
     make(&mut ana, HER, vec![delete(ANA, 3, 3)]);
-    assert_eq!(Anchor::After(dot(ANA, 3)).offset_in(&body(&ana)), Some(2));
+    assert_eq!(TextAnchor::After(dot(ANA, 3)).offset_in(&body(&ana)), Some(2));
 }
 
 /// An anchor may reach a replica before the step that inserted its character.
 #[test]
 fn an_anchor_after_a_character_not_here_has_no_offset() {
     let (ana, _) = compose();
-    assert_eq!(Anchor::After(dot(BEN, 1)).offset_in(&body(&ana)), None);
+    assert_eq!(TextAnchor::After(dot(BEN, 1)).offset_in(&body(&ana)), None);
 }
 
 #[test]
@@ -46,10 +46,10 @@ fn an_offset_reads_as_the_anchor_after_the_character_before_it() {
     let (mut ana, _) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "abc")]);
     let text = body(&ana);
-    assert_eq!(Anchor::at(&text, 0), Some(Anchor::Head));
-    assert_eq!(Anchor::at(&text, 1), Some(Anchor::After(FIRST)));
-    assert_eq!(Anchor::at(&text, 4), Some(Anchor::After(dot(ANA, 4))));
-    assert_eq!(Anchor::at(&text, 5), None);
+    assert_eq!(TextAnchor::at(&text, 0), Some(TextAnchor::Start));
+    assert_eq!(TextAnchor::at(&text, 1), Some(TextAnchor::After(FIRST)));
+    assert_eq!(TextAnchor::at(&text, 4), Some(TextAnchor::After(dot(ANA, 4))));
+    assert_eq!(TextAnchor::at(&text, 5), None);
 }
 
 /// D3123: an anchor sticks to the character before it. What someone else types right after that character, at once,
@@ -59,7 +59,7 @@ fn what_another_types_right_after_the_anchors_character_comes_after_the_anchor()
     let (mut ana, mut ben) = compose();
     make(&mut ana, HER, vec![insert(Some(FIRST), "ab")]);
     exchange(&mut ana, &mut ben);
-    let caret = Anchor::After(dot(ANA, 2));
+    let caret = TextAnchor::After(dot(ANA, 2));
     make(&mut ben, HIM, vec![insert(Some(dot(ANA, 2)), "xy")]);
     exchange(&mut ana, &mut ben);
     assert_eq!(text(&ana), "¶axyb");
@@ -74,15 +74,19 @@ fn an_anchor_after_a_revived_character_is_after_it_again() {
     exchange(&mut ana, &mut ben);
     make(&mut ana, HER, vec![delete(ANA, 3, 3)]);
     exchange(&mut ana, &mut ben);
-    assert_eq!(Anchor::After(dot(ANA, 3)).offset_in(&body(&ben)), Some(2));
+    assert_eq!(TextAnchor::After(dot(ANA, 3)).offset_in(&body(&ben)), Some(2));
     assert!(ana.undo(HER, 0, &Branch::Main, &AllowAll).is_ok());
     exchange(&mut ana, &mut ben);
-    assert_eq!(Anchor::After(dot(ANA, 3)).offset_in(&body(&ben)), Some(3));
+    assert_eq!(TextAnchor::After(dot(ANA, 3)).offset_in(&body(&ben)), Some(3));
 }
 
 /// Where each anchor is in `text`, and on which side of it each character of `characters` stands that is visible:
 /// before it or not.
-fn places(text: &Sequence<char>, anchors: &[Anchor], characters: &[Dot]) -> Vec<(Option<usize>, Vec<Option<bool>>)> {
+fn places(
+    text: &Sequence<char>,
+    anchors: &[TextAnchor],
+    characters: &[Dot],
+) -> Vec<(Option<usize>, Vec<Option<bool>>)> {
     anchors
         .iter()
         .map(|anchor| {
@@ -116,7 +120,7 @@ proptest! {
             play(&mut ana, &mut ben, event);
         }
         let start = body(&ana);
-        let anchors: Vec<Anchor> = (0..=start.len()).filter_map(|offset| Anchor::at(&start, offset)).collect();
+        let anchors: Vec<TextAnchor> = (0..=start.len()).filter_map(|offset| TextAnchor::at(&start, offset)).collect();
         prop_assert_eq!(anchors.len(), start.len() + 1);
         let characters: Vec<Dot> = (0..start.len()).filter_map(|position| start.id_at(position)).collect();
         let first = places(&start, &anchors, &characters);
@@ -135,7 +139,7 @@ proptest! {
             let offsets: Vec<Option<usize>> = places.iter().map(|(offset, _)| *offset).collect();
             prop_assert!(offsets.is_sorted(), "anchors changed their order");
             for offset in 0..=now.len() {
-                let anchor = Anchor::at(&now, offset);
+                let anchor = TextAnchor::at(&now, offset);
                 prop_assert_eq!(anchor.and_then(|anchor| anchor.offset_in(&now)), Some(offset));
             }
         }

@@ -90,7 +90,7 @@ pub(crate) fn body(replica: &Replica) -> Sequence<char> {
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     /// Ana (`by_ana`) or Ben deletes up to `length` visible characters from `position` and types `typed` there, at
-    /// the head when there is nothing before.
+    /// the start of the text when there is nothing before.
     Edit {
         by_ana: bool,
         position: usize,
