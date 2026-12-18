@@ -527,8 +527,8 @@ pub enum OpenFor { Window, Create, Connection, FirstReplica }
 ```
 
 *Follows from D3161:* while a document host is open, `documents` keeps one dialler per device address given, each
-dialling, holding and dialling again one connection for that document (D3164). The host's last window closing ends the
-host; whether it stays open for its connections is *open* (Q7).
+dialling, holding and dialling again one connection for that document (D3164). How long a document host stays open, with
+or without windows, is *open* (Q2).
 
 ## 4. The remaining tasks
 
@@ -680,8 +680,26 @@ the first caught up.
 - *Recommendation:* (a). The bar on a lone device is a wording question for #1048 ("Not connected to other devices" is
   true there).
 
-**Q2. Which `named`, `connected` and note shapes protocol 4 gets** is #1053's and #1048's with the owner; this note only
-says they exist (§3.1). Not a question now.
+**Q2. Does a document host stay open without a window, and until when?** (Asked by #1043, which is being built; #1059
+and #1062 depend on it.) D3161 keeps a document's connections only while its document host is open, and lets the
+listener open a document that is here when a peer dials for it. Example: Ana and Ben each have the document open and
+were given each other's address. Ben closes his window; Ana types on.
+- (a) The host closes with its last window, and its connections with it. A connection the other device dials opens it
+  again (D3161) and keeps it open while it lives. If only Ben was given Ana's address, Ben's replica falls behind until
+  he opens the document again, and Ana's device, with no caught-up connection left, is apart (Q1): her typing goes on
+  an offline branch because Ben closed a window.
+- (b) A host, once opened in this run (by a window, a create, a peer's dial or a first replica), stays open with its
+  diallers until the program stops. After a restart, a document syncs again only when a window or a peer's dial opens
+  it.
+- (c) Every document in the data folder is opened when the program starts, recovery first (§2.7), and stays open with
+  its diallers until the program stops. Every replica stays current and passes steps on (P2P design, decision 7), and
+  a crashed opening's claims are released at the restart, not at the next window.
+- *Costs:* (b) and (c) keep a replica in memory and one connection per peer per document, with pings (D3164: about 150
+  bytes a second each); for the cut's few documents nothing; M2's load test measures it. (a) makes Ana's bar and branch
+  depend on Ben's windows, and leaves the chain of three (#1062) to whoever dials whom.
+- *Reversing:* host-only either way; going from (c) to opening on demand later changes only `documents`.
+- *Recommendation:* (c) for the cut: a device keeps the replicas it holds current, as a peer should, and what a person
+  sees never depends on another person's windows. Opening on demand comes back when many documents make it costly.
 
 **Q3. How a device tells that the other also wrote.** In "Ben types in Ana's words while her device is down", Ana had no
 offline branch (her recovered result is on main), yet her window says "Ben also wrote".
@@ -721,12 +739,7 @@ amends D3086.
 - *Recommendation:* (a): the URL is what Ana gives Ben, and the headless tests call `Documents::open(id,
   FirstReplica)` directly. A typo in a URL then costs a few dial attempts, nothing on disk.
 
-**Q7. Does a document host stay open without windows?** D3161 keeps connections only while a host is open.
-- (a) The host closes with its last window; its connections close; a peer that dials it opens it again (D3161: the
-  listener opens a document that is here). Steps typed elsewhere while it is closed arrive at the next opening.
-- (b) It stays open while it has connections.
-- *Recommendation:* (a) for the cut: one rule, and the listener's routing already opens it. The two-device scenarios keep
-  windows open, so they hold either way.
+**Q7.** Merged into Q2.
 
 **Q8. The "also wrote" note in protocol 4.** Reuse `offline_branch { branch }` (D3012), whose `Branch.label` carries the
 other's name and which #1066 later turns into the offer, or a new event. Recommendation: reuse it; it is what #1066
@@ -787,6 +800,6 @@ Once the seams of §3 are agreed, the work splits along them.
 | Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the note (minor version) | D3120, D3164, Q8 | #1053, #1048 |
 | The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
 | What starts a first replica | Q6 | #1062 |
-| A document host closes with its last window | Q7 | #1043 |
+| How long a document host stays open, with or without windows | Q2 | #1043 |
 | A failed store closes its document until the program restarts | D3087 | #1043 |
 | The cut prunes no lock entries between devices | Q10 | #1060 |
