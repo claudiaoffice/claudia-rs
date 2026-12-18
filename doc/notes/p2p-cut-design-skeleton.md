@@ -568,7 +568,8 @@ opened at the program's start and stays open until the program stops (Q2, the ow
   unseal, and the document host unseal and check; the request should carry a `SealedStep` (§3.4). Cheapest to change
   now, before #1059 builds on it.
 - **After a failed write the host goes on taking steps** (deferred in #1043's note); §3.3 says the document closes until
-  the program restarts, as a store that failed a flush refuses every later write (D3087). *Open*: Q10.
+  the program restarts, as a store that failed a flush refuses every later write (D3087). Q10, answered by the owner
+  (2026-12-18): the document closes.
 - **`WindowEvent::Delivered { steps }`** stands in until #1053; the skeleton's text events come from `ShownText` (Q4).
 - **No time in the core yet;** D3081's command-and-time shape is kept for #1044 (`DocumentHost` takes `HostNow`, §3.2).
 
@@ -832,6 +833,8 @@ rest as deferred work.
 - (b) It stays open to read: windows see the text and refuse typing, connections drop.
 - *Recommendation:* (a) for the cut, as nothing can be stored and nothing may be passed on before it is stored
   (D3050); (b) is a later nicety. #1043 writes it.
+- **Answered by the owner, 2026-12-18: "Agreed, option (a)."** The document closes until the program restarts
+  (Taiga #1043).
 
 ## 6. Out of the cut
 
@@ -880,7 +883,7 @@ Once the seams of §3 are agreed, the work splits along them.
 | A vanished device's held words and previews go when the device is apart; amends D3162 and D3164 | #1099's scenarios | #1061 |
 | An opening is listed as its host starts, before the store opens (D3090, proposed); D3086's wording follows | #1088's note | #1043 |
 | Every document host is open from the program's start until it stops (the owner, 2026-12-18) | Q2 | #1043 |
-| A failed store closes its document until the program restarts | D3087 | #1043 |
+| A failed store closes its document until the program restarts (the owner, 2026-12-18) | D3087, Q10 | #1043 |
 | The window's text events come from comparing what it holds with what it should show (the owner, 2026-12-18) | Q4 | #1053 (host side with #1043) |
 | A kernel read of a branch with its author's pending steps shown | Q4 | #1043 or #1044, from E18.1's block |
 | Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the notes (minor version) | D3120, D3164, Q7, Q8 | #1053, #1048 |
