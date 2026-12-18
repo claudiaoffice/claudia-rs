@@ -170,6 +170,8 @@ version = "0.0.0"
 dependencies = [
  "claudia-core",
  "proptest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -204,6 +206,7 @@ dependencies = [
  "axum",
  "clap",
  "claudia-core",
+ "claudia-document-file",
  "getrandom",
  "serde",
  "tokio",

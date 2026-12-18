@@ -20,3 +20,7 @@ atomically; a prune writes the floor first and deletes a claim before its releas
 **Notes.** Proposal P8 of `e18-1-locks.md`. The saved session was called the draft until the renames of #1022. Code:
 `storage.rs`, `storage/memory.rs`, `storage/sealed.rs`, `claudia-document-file`. Agreed with the owner on 2026-12-17
 (Taiga #1023).
+
+Superseded in part, 2026-12-17, by D3087 (undecided) and D3088: gone is the plain-file store's `locks/`, `lock-floor`
+and `session`; the lock entries and the floor are lines of the document's file, and the saved session is a file beside
+it. What stands: the trait's methods, one saved session, and the sealing.

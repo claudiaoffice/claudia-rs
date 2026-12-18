@@ -31,3 +31,8 @@ and repair of a torn tail. Two flushes per step are slow; this is a store for de
 flushes the folder; elsewhere the rename's durability rests on the file system. Tests write to a folder under the
 system's temporary folder, without a new dependency. A name of its own (`claudia-store`) would need a new row in the
 crate layout. Second opinion (Fable) agreed.
+
+Superseded in part, 2026-12-17, by D3087 (undecided): gone are the folder of files, one per step, lock entry and blob,
+their frame and file format 1, and `PlainFileStore` with them; a document's store is one file of JSON Lines. What
+stands: the crate `claudia-document-file` above the kernel, behind the same trait, and every write durable before the
+store returns.

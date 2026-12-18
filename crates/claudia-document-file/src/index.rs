@@ -1,0 +1,142 @@
+//! Where each line of a document's file is, and what it holds, as the store learns it at opening and with each write
+//! (D3087): only ids, offsets and lengths stay in memory; steps and blobs are read from the disk when asked for.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::BufRead;
+use std::path::Path;
+
+use claudia_core::replication::Dot;
+use claudia_core::storage::BlobAddress;
+
+use crate::record::{self, Record};
+use crate::{Error, io_error};
+
+/// Where a line is in the file: its first byte and its length, its line feed included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Place {
+    /// How far into the file the line starts.
+    pub(crate) offset: u64,
+    /// How many bytes it has.
+    pub(crate) length: u64,
+}
+
+/// The lines of a file that are live, by what they hold.
+#[derive(Debug, Default)]
+pub(crate) struct Index {
+    /// Each step's id and line, in the order appended.
+    pub(crate) steps: Vec<(Dot, Place)>,
+    /// The number of each step in `steps`.
+    pub(crate) numbers: BTreeMap<Dot, usize>,
+    /// Each lock entry not pruned, its id and line, in the order appended.
+    pub(crate) locks: Vec<(Dot, Place)>,
+    /// The line of the last prune, which holds the floor.
+    pub(crate) floor: Option<Place>,
+    /// Each blob's line, by its address.
+    pub(crate) blobs: BTreeMap<BlobAddress, Place>,
+    /// How many bytes of the file are dead: pruned lock entries, and prunes a later one replaced.
+    pub(crate) dead: u64,
+}
+
+impl Index {
+    /// Why `record` cannot follow the lines taken in so far, if it cannot: a step or a blob kept twice.
+    pub(crate) fn refuses(&self, record: &Record) -> Option<&'static str> {
+        match record {
+            Record::Step(step) if self.numbers.contains_key(&step.id) => Some("a step is kept twice"),
+            Record::Blob { address, .. } if self.blobs.contains_key(address) => Some("a blob is kept twice"),
+            Record::Step(_) | Record::Blob { .. } | Record::Lock(_) | Record::Prune { .. } => None,
+        }
+    }
+
+    /// Takes in `record`, the line at `place`, which [`Index::refuses`] did not refuse.
+    pub(crate) fn add(&mut self, record: &Record, place: Place) {
+        match record {
+            Record::Step(step) => {
+                self.numbers.insert(step.id, self.steps.len());
+                self.steps.push((step.id, place));
+            }
+            Record::Lock(entry) => self.locks.push((entry.id, place)),
+            Record::Prune { ids, .. } => {
+                let ids: BTreeSet<&Dot> = ids.iter().collect();
+                let dead = &mut self.dead;
+                self.locks.retain(|(id, line)| {
+                    let pruned = ids.contains(id);
+                    if pruned {
+                        *dead += line.length;
+                    }
+                    !pruned
+                });
+                if let Some(replaced) = self.floor.replace(place) {
+                    self.dead += replaced.length;
+                }
+            }
+            Record::Blob { address, .. } => {
+                self.blobs.insert(*address, place);
+            }
+        }
+    }
+
+    /// Every live line, in the order of the file.
+    pub(crate) fn live(&self) -> Vec<Place> {
+        let mut live: Vec<Place> = self.steps.iter().chain(&self.locks).map(|&(_, place)| place).collect();
+        live.extend(self.floor);
+        live.extend(self.blobs.values());
+        live.sort_unstable();
+        live
+    }
+}
+
+/// What opening learnt from a file.
+#[derive(Debug)]
+pub(crate) struct Scanned {
+    /// Its live lines.
+    pub(crate) index: Index,
+    /// How long it is up to the end of its last good line: what comes after is a torn tail.
+    pub(crate) length: u64,
+}
+
+/// Reads the file at `path` from `reader` once, from its first line, which must be `header`.
+pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Error> {
+    let mut line = Vec::new();
+    let read = |reader: &mut dyn BufRead, line: &mut Vec<u8>| {
+        line.clear();
+        reader.read_until(b'\n', line).map_err(io_error(path))
+    };
+    read(&mut reader, &mut line)?;
+    record::check_header(&line, record::DOCUMENT, path)?;
+    let mut scanned = Scanned {
+        index: Index::default(),
+        length: line.len() as u64,
+    };
+    let mut offset = scanned.length;
+    let mut number = 1;
+    // The number of the line that is not a record, if any: a torn tail, unless any line follows it.
+    let mut first_bad = None;
+    loop {
+        let length = read(&mut reader, &mut line)? as u64;
+        if length == 0 {
+            return Ok(scanned);
+        }
+        number += 1;
+        // A crash tears one line at the most, as each line was on the disk before the next was written.
+        if let Some(line) = first_bad {
+            return Err(Error::Damaged {
+                path: path.to_owned(),
+                line,
+            });
+        }
+        match record::parse(&line) {
+            Some(record) => {
+                if let Some(reason) = scanned.index.refuses(&record) {
+                    return Err(Error::Corrupt {
+                        path: path.to_owned(),
+                        reason,
+                    });
+                }
+                scanned.index.add(&record, Place { offset, length });
+                scanned.length = offset + length;
+            }
+            None => first_bad = Some(number),
+        }
+        offset += length;
+    }
+}
