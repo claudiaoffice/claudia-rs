@@ -82,5 +82,5 @@ fn a_session_that_changed_nothing_names_nothing() {
         panic!("the session ends");
     };
     assert_eq!(ended.step, None);
-    assert!(ended.names.is_empty());
+    assert_eq!(ended.names, []);
 }

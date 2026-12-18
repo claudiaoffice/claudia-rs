@@ -49,7 +49,7 @@ pub use register::Register;
 pub use registers::Registers;
 pub use replica::{EndedSession, MakeError, OpenError, ReceiveError, RecoverError, Recovered, Replica, UndoError};
 pub use sequence::{Element, PARAGRAPH_BREAK, Sequence};
-pub use session::Session;
+pub use session::{Session, SessionChar};
 pub use step::{AuthorId, Payload, Stamp, Step};
 pub use undo::{PassedOver, Stacks, Undone};
 pub use version_vector::VersionVector;

@@ -127,7 +127,7 @@ impl<S: Store> Replica<S> {
             }
         }
         self.store.clear_session()?;
-        let names = step.as_ref().map(|step| session.names(step.id)).unwrap_or_default();
+        let names = step.as_ref().map_or_else(Vec::new, |step| session.names(step.id));
         Ok(Some(EndedSession { step, names }))
     }
 
