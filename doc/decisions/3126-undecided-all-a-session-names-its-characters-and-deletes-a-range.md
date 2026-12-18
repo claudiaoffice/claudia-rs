@@ -43,7 +43,10 @@ nothing" and "not ended, still saved". A caller that dropped the session on it w
 result (Fable).
 
 *The saved session's format changes.* A slot of a new character carries its local number, and the session its counter.
-A saved session written before this change does not read. That is no migration, since none was stored outside
+So the saved session gets a format of its own, `SESSION_FORMAT`, its first byte, apart from the steps' `STEP_FORMAT`.
+It is 2 now: 1 was the steps' format, which saved sessions shared before. An older saved session is refused as
+`UnsealError::OlderFormat`, told apart from a newer one and from bytes that are no session, and it stays in the store.
+Setting such a session aside and telling the person is Taiga #1102. No migration, since none was stored outside
 development (CHANGELOG). D3120 named this cost.
 
 *Left to #1044*, from the same list: the hand-over at the longest time that claims before it releases, learning that

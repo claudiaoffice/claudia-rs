@@ -4,7 +4,7 @@
 use super::{MakeError, Replica};
 use crate::replication::session::Start;
 use crate::replication::{AuthorId, Branch, Dot, Key, LockEntry, OpeningId, Primitives, Rights, Session, Step};
-use crate::storage::{Store, seal, unseal};
+use crate::storage::{SESSION_FORMAT, Store, UnsealError, seal_in, unseal_in};
 
 impl<S: Store> Replica<S> {
     /// Begins a lock session of `author` on the visible characters `stretch` of the text `text` on `branch`, its cursor
@@ -73,7 +73,7 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails; the saved session saved before stays.
     pub fn save_session(&mut self, session: &Session) -> Result<(), S::Error> {
-        self.store.save_session(&seal(session))
+        self.store.save_session(&seal_in(SESSION_FORMAT, session))
     }
 
     /// Ends `session` (D3028): makes its result, if it changed anything, as one step on its branch, after the branch's
@@ -158,7 +158,8 @@ impl<S: Store> Replica<S> {
     ///
     /// # Errors
     ///
-    /// When the store fails, or the saved session cannot be unsealed (then it stays, for a newer version to read).
+    /// When the store fails, or the saved session cannot be unsealed: then it stays, for a newer version to read, and
+    /// an older format is told apart from a newer one ([`UnsealError::OlderFormat`]).
     /// What was made before the failure stays, and recovering again goes on from there; releases made before the
     /// failure are not returned then, and reach the others with the replica's lock entries ([`Replica::lock_entries`]).
     pub fn recover(
@@ -171,7 +172,7 @@ impl<S: Store> Replica<S> {
         let first = self.replicated.locks().next_id(self.replicated.history().opening());
         let step = match self.store.session().map_err(RecoverError::Store)? {
             Some(bytes) => {
-                let mut session: Session = unseal(&bytes).map_err(RecoverError::Unseal)?;
+                let mut session: Session = unseal_in(SESSION_FORMAT, &bytes).map_err(RecoverError::Unseal)?;
                 self.end_session(&mut session, time, rights)
                     .map_err(RecoverError::Store)?
                     .and_then(|ended| ended.step)
@@ -225,13 +226,21 @@ pub enum RecoverError<E> {
     /// The store failed.
     Store(E),
     /// The saved session could not be unsealed.
-    Unseal(crate::storage::UnsealError),
+    Unseal(UnsealError),
 }
 
 impl<E: std::fmt::Display> std::fmt::Display for RecoverError<E> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
+            Self::Unseal(UnsealError::NewerFormat { found }) => write!(
+                formatter,
+                "the saved session is in format {found}, newer than format {SESSION_FORMAT} that this version reads"
+            ),
+            Self::Unseal(UnsealError::OlderFormat { found }) => write!(
+                formatter,
+                "the saved session is in format {found}, older than format {SESSION_FORMAT} that this version reads"
+            ),
             Self::Unseal(error) => write!(formatter, "the saved session could not be unsealed: {error}"),
         }
     }

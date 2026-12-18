@@ -9,7 +9,7 @@ mod document;
 mod flaky;
 
 use claudia_core::replication::{AllowAll, AuthorId, Branch, MakeError, OpeningId, RecoverError, Replica};
-use claudia_core::storage::{MemoryStore, Store, UnsealError};
+use claudia_core::storage::{MemoryStore, SESSION_FORMAT, Store, UnsealError};
 use flaky::{Failed, Flaky, dot, flaky, text, typing, words};
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -89,9 +89,39 @@ fn a_saved_session_that_cannot_be_unsealed_is_named_and_kept() {
     assert_eq!(error, RecoverError::Unseal(UnsealError::NewerFormat { found: 9 }));
     assert_eq!(
         error.to_string(),
-        "the saved session could not be unsealed: the step is in format 9, newer than format 1 that this version reads"
+        format!("the saved session is in format 9, newer than format {SESSION_FORMAT} that this version reads")
     );
     assert_eq!(ana.store().session(), Ok(Some(vec![9, 9])));
+}
+
+/// D3126: a saved session has a format of its own, so one an older version saved, before its new characters had local
+/// numbers, is told apart from a newer one and from bytes that are no session.
+#[test]
+fn a_saved_session_of_an_older_format_is_named_as_older_and_kept() {
+    let mut store = MemoryStore::default();
+    let Ok(()) = store.save_session(&[1, 0]);
+    let mut ana = Replica::open(ANA, store, &AllowAll).unwrap();
+    let error = ana.recover(&[], 0, &AllowAll).unwrap_err();
+    assert_eq!(error, RecoverError::Unseal(UnsealError::OlderFormat { found: 1 }));
+    assert_eq!(
+        error.to_string(),
+        format!("the saved session is in format 1, older than format {SESSION_FORMAT} that this version reads")
+    );
+    assert_eq!(ana.store().session(), Ok(Some(vec![1, 0])));
+    assert_eq!(
+        UnsealError::OlderFormat { found: 1 }.to_string(),
+        "the bytes are in format 1, which this version no longer reads"
+    );
+}
+
+#[test]
+fn a_saved_session_starts_with_the_format_of_saved_sessions() {
+    let mut ana = flaky(ANA);
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    let saved = ana.store().session().unwrap().unwrap();
+    assert_eq!(saved.first(), Some(&SESSION_FORMAT));
+    assert_ne!(SESSION_FORMAT, claudia_core::storage::STEP_FORMAT);
 }
 
 #[test]

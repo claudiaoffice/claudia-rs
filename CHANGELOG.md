@@ -17,10 +17,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Steps and the document file
 
-- The saved lock session (D3067) names each character typed in it by a local number and keeps the next number, so
-  that the typing window can name those characters while the session lives (D3120, D3126, #1052). A session saved by an
-  earlier version does not read, and recovering it fails with an unseal error; none was stored outside development.
-  Steps, lock entries and the file format are unchanged.
+- Saved session format 2 (D3126, #1052): the saved lock session (D3067) has a format of its own, apart from the steps'
+  (`SESSION_FORMAT`, its first byte). Format 2 names each character typed in it by a local number and keeps the next
+  number, so that the typing window can name those characters while the session lives (D3120). Format 1, the steps'
+  format before, is no longer read: recovering such a session fails as an older format (`UnsealError::OlderFormat`),
+  told apart from a newer one, and the session stays. None was stored outside development. Steps, lock entries and the
+  file format are unchanged.
 - File format 2 (D3087, #1098): a document's store is one file of JSON Lines, unencrypted, readable with `jq`. The
   first line is `{"claudia":2,"kind":"document-store"}`; each other line is one record, its type `t` first: `step`
   and `lock` (`id` as `{"o":"<16 hex>","n":<counter>}`, sealed bytes in `b`), `prune` (`ids`, and the lock stream's
