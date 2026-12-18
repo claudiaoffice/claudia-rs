@@ -16,6 +16,25 @@ struct LockedText {
     cursor: usize,
 }
 
+impl LockedText {
+    /// Leaves out the kept characters `here` refuses, the cursor staying between the same characters.
+    fn keep_only(&mut self, here: &impl Fn(Dot) -> bool) {
+        let stays = |slot: &Slot| !matches!(*slot, Slot::Kept { id, .. } if !here(id));
+        let at = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.is_visible())
+            .nth(self.cursor)
+            .map_or(self.slots.len(), |(index, _)| index);
+        self.cursor = self.slots[..at]
+            .iter()
+            .filter(|slot| slot.is_visible() && stays(slot))
+            .count();
+        self.slots.retain(stays);
+    }
+}
+
 /// What the last keystroke did, so that an undo unit is a word or what was typed before a pause.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Keystroke {
@@ -215,6 +234,20 @@ impl Session {
     #[must_use]
     pub fn before_stretch(&self) -> Option<Dot> {
         self.left
+    }
+
+    /// Takes in that the branch no longer holds some of the characters the session held (Taiga #1115): the kept ones
+    /// `here` refuses leave the locked text, as in every undo and redo, so that the result neither goes after them nor
+    /// deletes them, and `left` becomes the character before the stretch. Typing after a character left out then goes
+    /// after the kept one before it; a delete of one is lost, and the character shows again at its release.
+    pub(crate) fn keep_only(&mut self, here: impl Fn(Dot) -> bool, left: Option<Dot>) {
+        for locked_text in std::iter::once(&mut self.locked_text)
+            .chain(&mut self.undo)
+            .chain(&mut self.redo)
+        {
+            locked_text.keep_only(&here);
+        }
+        self.left = left;
     }
 
     /// The ids of the stretch's kept characters, in order, those the session deleted included: what the preview spans.

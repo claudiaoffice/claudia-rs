@@ -15,11 +15,13 @@ use std::collections::BTreeSet;
 
 use branches::{Branches, Undoing};
 
+use super::branch::Steps;
+use super::content::{NamedElements, named_elements};
 use super::locks::{Attempt, Locks, Prune, branch_of};
 use super::undo::{Reversal, inverse};
 use super::{
-    Acknowledged, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, LockEntry, LockKind, LockTimes,
-    MakeError, OpeningId, PassedOver, Primitives, Rights, Stacks, Step, UndoError,
+    Acknowledged, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, Key, LockEntry, LockKind, LockTimes,
+    MakeError, OpeningId, PassedOver, Payload, Primitives, Rights, Session, Stacks, Step, UndoError,
 };
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
@@ -156,7 +158,8 @@ impl Replicated {
     /// # Errors
     ///
     /// [`MakeError::NoDocument`] before the creating step is here; [`MakeError::Unstarted`] when `branch` and
-    /// `merged` have no heads here, such as a branch named by an id none of whose steps is here.
+    /// `merged` have no heads here, such as a branch named by an id none of whose steps is here;
+    /// [`MakeError::NotFound`] when `primitives` name a character or an id that they do not hold (Taiga #1115).
     #[expect(
         clippy::too_many_arguments,
         reason = "who makes the step and when, on which branch, merging which, what it holds and what it undoes"
@@ -176,11 +179,102 @@ impl Replicated {
         if parents.is_empty() {
             return Err(MakeError::Unstarted);
         }
+        let first = self.history.next_id();
+        let own = DotRange {
+            opening: first.opening,
+            first: first.counter,
+            last: first.counter.saturating_add(u64::from(primitives.span().get()) - 1),
+        };
+        if let Some(id) = self.first_not_held(&branch, &merged, &primitives, own) {
+            return Err(MakeError::NotFound { id });
+        }
         Ok(self
             .history
             .next_step(author, time, primitives, parents.into_iter().collect(), undoes, |id| {
                 branch.of_step_made(id, main)
             }))
+    }
+
+    /// The first id `primitives` name that neither `branch` nor any of `merged` holds, nor the step itself inserts, its
+    /// dots being `own` (Taiga #1115): every id a step names is then created by a step in its parents' past or by
+    /// itself, since the content of a branch is what its heads had seen, so no replica can receive the step before
+    /// what it names. A character of a step hidden behind a claim is not held, though a step in the parents' past may
+    /// have seen it: the replicas that hold the claim do not apply it.
+    fn first_not_held(
+        &mut self,
+        branch: &Branch,
+        merged: &[Branch],
+        primitives: &Primitives,
+        own: DotRange,
+    ) -> Option<Dot> {
+        let mut missing: Vec<(NamedElements<'_>, Dot)> = Vec::new();
+        for (number, holder) in std::iter::once(branch).chain(merged).enumerate() {
+            let content = self.branches.view(holder, &self.history, &self.locks).content();
+            missing = if number == 0 {
+                named_elements(primitives)
+                    .into_iter()
+                    .filter(|named| !named.is_within(own))
+                    .filter_map(|named| Some((named, content.first_missing(&named)?)))
+                    .collect()
+            } else {
+                missing
+                    .into_iter()
+                    .filter(|(named, _)| content.first_missing(named).is_some())
+                    .collect()
+            };
+        }
+        missing.first().map(|&(_, id)| id)
+    }
+
+    /// Makes `session` name only what its branch holds, before its result is made (D3068, Taiga #1115): the kept
+    /// characters its branch does not hold leave its locked text, and a character before its stretch that the branch
+    /// does not hold gives way to the nearest one before it that the branch holds, or to the head of the text. Those
+    /// are characters of steps hidden behind a claim since the session began, or not seen by the branch of a device
+    /// apart (D3120). The result then names only what its parents had seen.
+    pub(crate) fn anchor(&mut self, session: &mut Session) {
+        let branch = self.resolve(session.branch());
+        let key = session.text().clone();
+        let left = match session.before_stretch() {
+            Some(left) if !self.holds(&branch, &key, left) => self.held_before(&branch, &key, left),
+            left => left,
+        };
+        let text = self
+            .branches
+            .view(&branch, &self.history, &self.locks)
+            .content()
+            .text(&key);
+        session.keep_only(|dot| text.is_some_and(|text| text.contains(dot)), left);
+    }
+
+    /// Whether `branch` holds the character `dot` of the text `key`, visible or a tombstone.
+    fn holds(&mut self, branch: &Branch, key: &Key, dot: Dot) -> bool {
+        let content = self.branches.view(branch, &self.history, &self.locks).content();
+        content.text(key).is_some_and(|text| text.contains(dot))
+    }
+
+    /// The nearest character before `dot` in the text `key` that `branch` holds, read in a view of every step
+    /// delivered, hidden ones shown, made for this once: `dot` is not in `branch`. `None` when there is none, so that
+    /// what went after `dot` goes at the head of the text.
+    fn held_before(&mut self, branch: &Branch, key: &Key, dot: Dot) -> Option<Dot> {
+        let steps = Steps {
+            history: &self.history,
+            index: self.branches.index(),
+            locks: &self.locks,
+        };
+        let everything = BranchView::build(&Branch::From(self.history.heads().clone()), &steps);
+        let dots: Vec<Dot> = everything
+            .content()
+            .text(key)?
+            .elements()
+            .map(|element| element.dot)
+            .collect();
+        let at = dots.iter().position(|&shown| shown == dot)?;
+        let text = self
+            .branches
+            .view(branch, &self.history, &self.locks)
+            .content()
+            .text(key)?;
+        dots[..at].iter().rev().copied().find(|&before| text.contains(before))
     }
 
     /// The creating step of `primitives` (D3055): after nothing, named by its own id, starting main; not delivered
@@ -305,7 +399,8 @@ impl Replicated {
 
     /// The topmost unit of `stack` whose reversal on `branch` meets nothing, with the primitives that reverse it, and
     /// the units above it passed over (D3031, D3059, D3071). A unit is passed over when its reversal would meet a
-    /// colleague's step it had not seen, or a unit above it passed over too, which is still done.
+    /// colleague's step it had not seen, or a unit above it passed over too, which is still done. A unit hidden behind
+    /// someone's claim waits for the release ([`UndoError::Held`]), and nothing beneath it is undone.
     pub(crate) fn reversal<E>(&mut self, branch: &Branch, stack: &[Dot]) -> Result<Reversal, UndoError<E>> {
         let branch = &self.resolve(branch);
         let mut passed_over: Vec<PassedOver> = Vec::new();
@@ -317,6 +412,10 @@ impl Replicated {
         {
             let history = &self.history;
             let view = self.branches.view(branch, history, &self.locks);
+            // D3071: a unit someone's claim hides touches what the claim holds, so the undo waits for the release.
+            if let Some(claim) = view.hidden_behind(number) {
+                return Err(UndoError::Held { claim });
+            }
             // The sets a set replaced stood when it was made: they are applied steps of the branch (D3048).
             let step = |id| Some(&history.steps()[history.number_of(id)?]);
             let primitives = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);

@@ -80,7 +80,9 @@ impl<S: Store> Replica<S> {
     /// heads, then releases its claim, so that the release follows the result; then forgets the saved session. Returns
     /// the step made, to be sent with the release, and which dot each new character of the session became (D3120).
     /// The result is made even if the claim lost or expired meanwhile: it is pending wherever that matters, never lost
-    /// (P2P design, decision 25). The saved session names the result's id before it is made, so that ending again
+    /// (P2P design, decision 25). It names only what the branch holds (Taiga #1115): typing after a character whose
+    /// step is hidden behind a claim since goes after the kept character before it, and a delete of one is left out.
+    /// The saved session names the result's id before it is made, so that ending again
     /// after a failure or a crash makes it once. Should the branch have lost its heads since the session began, no
     /// step is made and nothing released: the session is not ended and stays saved, its result with it, for a later
     /// ending (`None`).
@@ -94,31 +96,13 @@ impl<S: Store> Replica<S> {
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<Option<EndedSession>, S::Error> {
-        let result = session.result();
-        let step = if result.0.is_empty() {
-            None
-        } else if let Some(made) = self.made_before(session, &result) {
-            Some(made.clone())
-        } else {
-            session.making(Some(self.replicated.history().next_id()));
-            self.save_session(session)?;
-            match self.make_after(session.author(), time, session.branch(), &[], result, None, rights) {
-                Ok(step) => Some(step.clone()),
-                Err(error) => {
-                    // The id was not taken; another step may take it.
-                    session.making(None);
-                    return match error {
-                        MakeError::Store(error) => Err(error),
-                        // The branch had heads when the session began, and a branch keeps them: this is not
-                        // reached. Were it, the session stays saved, and its result with it, for a later ending.
-                        MakeError::NoDocument
-                        | MakeError::HasDocument
-                        | MakeError::Unstarted
-                        | MakeError::NotHeld
-                        | MakeError::Held { .. } => Ok(None),
-                    };
-                }
-            }
+        let step = match self.made_before(session, &session.result()) {
+            Some(made) => Some(made.clone()),
+            None => match self.make_result(session, time, rights) {
+                Ok(step) => step,
+                Err(Unmade::Store(error)) => return Err(error),
+                Err(Unmade::Unended) => return Ok(None),
+            },
         };
         if let Some(claim) = session.claim() {
             // A claim an owner released already needs no release.
@@ -129,6 +113,46 @@ impl<S: Store> Replica<S> {
         self.store.clear_session()?;
         let names = step.as_ref().map_or_else(Vec::new, |step| session.names(step.id));
         Ok(Some(EndedSession { step, names }))
+    }
+
+    /// Makes the result of `session`, if it changes anything, as one step on its branch, after the branch's heads.
+    /// First the session names only what its branch holds (Taiga #1115): it is saved so, with the result's id, and
+    /// taken in only once saved, so that a session saved and a live one never differ, and the result is the same
+    /// when a crash or a failure makes it again.
+    fn make_result(
+        &mut self,
+        session: &mut Session,
+        time: u64,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Option<Step<Primitives>>, Unmade<S::Error>> {
+        let mut anchored = session.clone();
+        self.replicated.anchor(&mut anchored);
+        let result = anchored.result();
+        if result.0.is_empty() {
+            return Ok(None);
+        }
+        anchored.making(Some(self.replicated.history().next_id()));
+        self.save_session(&anchored).map_err(Unmade::Store)?;
+        *session = anchored;
+        match self.make_after(session.author(), time, session.branch(), &[], result, None, rights) {
+            Ok(step) => Ok(Some(step.clone())),
+            Err(error) => {
+                // The id was not taken; another step may take it.
+                session.making(None);
+                match error {
+                    MakeError::Store(error) => Err(Unmade::Store(error)),
+                    // The branch had heads when the session began, and a branch keeps them; and the session names
+                    // only what the branch holds: this is not reached. Were it, the session stays saved, and its
+                    // result with it, for a later ending.
+                    MakeError::NoDocument
+                    | MakeError::HasDocument
+                    | MakeError::Unstarted
+                    | MakeError::NotHeld
+                    | MakeError::NotFound { .. }
+                    | MakeError::Held { .. } => Err(Unmade::Unended),
+                }
+            }
+        }
     }
 
     /// The result of `session` made by an ending that failed after it made it, as when the release or forgetting the
@@ -197,6 +221,14 @@ impl<S: Store> Replica<S> {
             .collect();
         Ok(Recovered { step, releases })
     }
+}
+
+/// Why [`Replica::end_session`] made no result.
+enum Unmade<E> {
+    /// The store failed.
+    Store(E),
+    /// The session is not ended: it stays saved, its result with it, for a later ending.
+    Unended,
 }
 
 /// What [`Replica::end_session`] made of a session it ended: its result, to be sent with the release, and which dot

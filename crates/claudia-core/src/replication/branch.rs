@@ -177,7 +177,15 @@ impl BranchView {
 
     /// Whether the step `number` here is hidden, pending a claim not released.
     fn is_hidden(&self, number: usize) -> bool {
-        matches!(self.pending.get(&number), Some((_, Pending::Hidden { .. })))
+        self.hidden_behind(number).is_some()
+    }
+
+    /// The claim the step `number` here is hidden behind, if it is.
+    pub(crate) fn hidden_behind(&self, number: usize) -> Option<Dot> {
+        match self.pending.get(&number) {
+            Some(&(_, Pending::Hidden { claim })) => Some(claim),
+            _ => None,
+        }
     }
 
     /// The Lamport timestamp the sets of step `number` stand at: one past its claim's release when it was pending.

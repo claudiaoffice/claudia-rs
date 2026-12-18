@@ -23,6 +23,13 @@ pub enum MakeError<E> {
     Unstarted,
     /// A release of a claim that is not here, or released already.
     NotHeld,
+    /// The step names a character or an id that its branch does not hold, not even as a tombstone, such as one of a
+    /// step hidden behind someone's claim, or a stale caret's (Taiga #1115): a replica that received the step before
+    /// the one that made it would change nothing there. Merged branches count for a merge.
+    NotFound {
+        /// The first id named that is not there.
+        id: Dot,
+    },
     /// The store failed.
     Store(E),
 }
@@ -35,6 +42,7 @@ impl<E: std::fmt::Display> std::fmt::Display for MakeError<E> {
             Self::HasDocument => write!(formatter, "the replica has a document already"),
             Self::Unstarted => write!(formatter, "the branch has not started here"),
             Self::NotHeld => write!(formatter, "the claim is not held"),
+            Self::NotFound { id } => write!(formatter, "the step names {id:?}, which is not in its branch"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
     }
@@ -59,6 +67,12 @@ pub enum UndoError<E> {
         /// The claim that holds it.
         claim: Dot,
     },
+    /// The reversal names a character or an id that the branch does not hold, as the revive of a delete of characters
+    /// whose step is hidden behind someone's claim since (Taiga #1115): it can be made once the claim is released.
+    NotFound {
+        /// The first id named that is not there.
+        id: Dot,
+    },
     /// The store failed.
     Store(E),
 }
@@ -71,6 +85,7 @@ impl<E: std::fmt::Display> std::fmt::Display for UndoError<E> {
                 write!(formatter, "every unit would overwrite work done since: {passed_over:?}")
             }
             Self::Held { claim } => write!(formatter, "the part is held by the claim {claim:?}"),
+            Self::NotFound { id } => write!(formatter, "the undo names {id:?}, which is not in its branch"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
     }

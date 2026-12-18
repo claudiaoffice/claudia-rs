@@ -1,0 +1,248 @@
+//! No step names a character a claim hid (Taiga #1115): a lock session's result goes after a character still in its
+//! branch instead, and a step that names one is not made. Every id a step names is created by a step in its parents'
+//! past, so a replica that receives the step before a hidden one ends with the same text.
+
+use claudia_core::replication::{
+    AllowAll, Branch, Dot, DotRange, LockEntry, MakeError, Pending, Primitive, Primitives, Replica, Session, Step,
+    UndoError,
+};
+
+use super::{
+    BEN, CARL, HER, HIM, at, body, claim, document, hello_world, make, receive, receive_lock, release, stretch, text,
+    typing,
+};
+
+/// Ana's and Ben's replicas of "hello world", and Carl's "x" typed after its character at `position`, which Ana
+/// received and Ben did not.
+fn carl_types_x(position: usize) -> (Replica, Replica, Step<Primitives>) {
+    let (mut ana, ben, typed) = hello_world();
+    let mut carl = document::replica(CARL);
+    receive(&mut carl, &typed);
+    let primitives = typing(&carl, Some(position), "x");
+    let x = make(&mut carl, HIM, primitives);
+    receive(&mut ana, &x);
+    (ana, ben, x)
+}
+
+/// Ana's session on the visible characters `stretch`, her cursor `cursor` characters into it.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a held part is the failure wanted"
+)]
+fn session_on(ana: &mut Replica, stretch: std::ops::Range<usize>, cursor: usize) -> Session {
+    ana.begin_session(HER, 0, &Branch::Main, body(), stretch, cursor)
+        .expect("nothing else holds it")
+}
+
+/// Ends Ana's session and returns its result.
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests, where a store failure or no result is the failure wanted"
+)]
+fn result_of(ana: &mut Replica, session: &mut Session) -> Step<Primitives> {
+    ana.end_session(session, 2, &AllowAll)
+        .expect("the store keeps it")
+        .and_then(|ended| ended.step)
+        .expect("the session changed something")
+}
+
+/// Ben receives Ana's `result` before Carl's `x`, then releases `his` claim, and both meet.
+fn ben_receives_the_result_first(
+    ana: &mut Replica,
+    ben: &mut Replica,
+    result: &Step<Primitives>,
+    x: &Step<Primitives>,
+    his: Dot,
+) {
+    receive(ben, result);
+    receive(ben, x);
+    release(ben, HIM, his);
+    meet(ana, ben);
+}
+
+/// Each receives every step and lock entry of the other.
+fn meet(ana: &mut Replica, ben: &mut Replica) {
+    for step in ana.history().steps().to_vec() {
+        receive(ben, &step);
+    }
+    for step in ben.history().steps().to_vec() {
+        receive(ana, &step);
+    }
+    let entries = |replica: &Replica| -> Vec<LockEntry> { replica.lock_entries().into_iter().cloned().collect() };
+    for entry in entries(ana) {
+        receive_lock(ben, &entry);
+    }
+    for entry in entries(ben) {
+        receive_lock(ana, &entry);
+    }
+}
+
+fn inserts_after(after: Dot, typed: &str) -> Primitives {
+    Primitives(vec![Primitive::Insert {
+        sequence: body(),
+        after: Some(after),
+        text: typed.to_owned(),
+    }])
+}
+
+#[test]
+fn a_result_typed_after_a_character_a_claim_hid_goes_after_the_kept_character_before_it() {
+    let (mut ana, mut ben, x) = carl_types_x(10);
+    let held = stretch(&ben, 6, 10);
+    let his = claim(&mut ben, HIM, held);
+    let mut session = session_on(&mut ana, 6..12, 6);
+    session.type_text("y", 1);
+    receive_lock(&mut ana, &his);
+    assert_eq!(text(&ana), "hello world", "Carl's \"x\" is pending behind Ben's claim");
+    let d = at(&ana, 10);
+    let result = result_of(&mut ana, &mut session);
+    assert_eq!(result.payload, inserts_after(d, "y"));
+    assert!(
+        matches!(ana.main().pending().get(&result.id), Some(Pending::Hidden { claim }) if *claim == his.id),
+        "it touches the \"d\" Ben holds"
+    );
+    ben_receives_the_result_first(&mut ana, &mut ben, &result, &x, his.id);
+    assert_eq!(
+        text(&ana),
+        "hello worldyx",
+        "\"y\" stands before \"x\", both after \"d\" (D3033)"
+    );
+    assert_eq!(text(&ben), text(&ana));
+}
+
+#[test]
+fn a_result_leaves_out_its_delete_of_a_character_a_claim_hid() {
+    let (mut ana, mut ben, x) = carl_types_x(10);
+    let held = stretch(&ben, 6, 10);
+    let his = claim(&mut ben, HIM, held);
+    let mut session = session_on(&mut ana, 6..12, 6);
+    assert!(session.backspace(1), "she deletes the \"x\"");
+    session.type_text("y", 1);
+    receive_lock(&mut ana, &his);
+    let d = at(&ana, 10);
+    let result = result_of(&mut ana, &mut session);
+    assert_eq!(result.payload, inserts_after(d, "y"), "the delete of \"x\" is lost");
+    ben_receives_the_result_first(&mut ana, &mut ben, &result, &x, his.id);
+    assert_eq!(text(&ana), "hello worldyx", "\"x\" is back at the release");
+    assert_eq!(text(&ben), text(&ana));
+}
+
+#[test]
+fn a_result_after_a_hidden_character_before_its_stretch_goes_after_the_one_before_that() {
+    let (mut ana, mut ben, x) = carl_types_x(4);
+    let held = stretch(&ben, 0, 4);
+    let his = claim(&mut ben, HIM, held);
+    let mut session = session_on(&mut ana, 6..12, 0);
+    assert_eq!(
+        session.before_stretch(),
+        Some(x.id),
+        "the \"x\" of \"hellox world\" is before the stretch"
+    );
+    session.type_text("y", 1);
+    receive_lock(&mut ana, &his);
+    assert_eq!(ana.claims(&Branch::Main).len(), 2, "the claims hold apart");
+    let o = at(&ana, 4);
+    let result = result_of(&mut ana, &mut session);
+    assert_eq!(result.payload, inserts_after(o, "y"));
+    ben_receives_the_result_first(&mut ana, &mut ben, &result, &x, his.id);
+    assert_eq!(text(&ana), "helloyx world");
+    assert_eq!(text(&ben), text(&ana));
+}
+
+/// A revive names what it revives: of a character a claim hid, it waits until the release.
+#[test]
+fn undoing_a_delete_of_a_character_a_claim_hid_waits_for_the_release() {
+    let (mut ana, mut ben, x) = carl_types_x(10);
+    let held = stretch(&ben, 6, 10);
+    let his = claim(&mut ben, HIM, held);
+    let x_range = DotRange::of(x.id);
+    make(
+        &mut ana,
+        HER,
+        Primitives(vec![Primitive::Delete {
+            sequence: body(),
+            ranges: vec![x_range],
+        }]),
+    );
+    receive_lock(&mut ana, &his);
+    assert_eq!(
+        ana.undo(HER, 1, &Branch::Main, &AllowAll).map(|undone| undone.step.id),
+        Err(UndoError::NotFound { id: x.id })
+    );
+    receive(&mut ben, &x);
+    release(&mut ben, HIM, his.id);
+    meet(&mut ana, &mut ben);
+    assert_eq!(
+        text(&ana),
+        "hello world",
+        "her delete of \"x\" stands after the release"
+    );
+    let revive = ana
+        .undo(HER, 2, &Branch::Main, &AllowAll)
+        .map(|undone| undone.step.clone());
+    assert!(revive.is_ok(), "{revive:?}");
+    meet(&mut ana, &mut ben);
+    assert_eq!(text(&ana), "hello worldx");
+    assert_eq!(text(&ben), text(&ana));
+}
+
+#[test]
+fn a_step_naming_a_character_not_in_its_branch_is_not_made() {
+    let (mut ana, _, _) = hello_world();
+    let unknown = Dot {
+        opening: BEN,
+        counter: 3,
+    };
+    let steps = ana.history().steps().len();
+    assert_eq!(
+        ana.make(HER, 0, inserts_after(unknown, "!"), &AllowAll)
+            .map(|step| step.id),
+        Err(MakeError::NotFound { id: unknown })
+    );
+    let h = at(&ana, 0);
+    let half_known = Primitives(vec![Primitive::Delete {
+        sequence: body(),
+        ranges: vec![DotRange {
+            opening: h.opening,
+            first: h.counter,
+            last: h.counter + 11,
+        }],
+    }]);
+    assert_eq!(
+        ana.make(HER, 0, half_known, &AllowAll).map(|step| step.id),
+        Err(MakeError::NotFound {
+            id: Dot {
+                opening: h.opening,
+                counter: h.counter + 11
+            }
+        }),
+        "\"hello world\" has eleven characters"
+    );
+    assert_eq!(ana.history().steps().len(), steps, "nothing was made");
+    assert_eq!(
+        MakeError::<std::convert::Infallible>::NotFound { id: unknown }.to_string(),
+        format!("the step names {unknown:?}, which is not in its branch")
+    );
+}
+
+/// A merge names what the branches it merges hold: a removal repeated after the work it crossed (decision 14).
+#[test]
+fn a_merge_may_name_what_a_merged_branch_holds() {
+    let (mut ana, _, typed) = hello_world();
+    let apart = Branch::From([typed.last()].into());
+    let primitives = typing(&ana, Some(10), "!");
+    let started = ana
+        .make_on(HER, 0, &apart, primitives, &AllowAll)
+        .map(|step| step.id)
+        .map_err(|error| format!("{error:?}"));
+    let Ok(bang) = started else {
+        panic!("the branch starts: {started:?}");
+    };
+    let deleted = Primitives(vec![Primitive::Delete {
+        sequence: body(),
+        ranges: vec![DotRange::of(bang)],
+    }]);
+    let merged = ana.merge(HER, 0, &Branch::Main, &[Branch::Id(bang)], deleted, &AllowAll);
+    assert!(merged.is_ok(), "{merged:?}");
+    assert_eq!(text(&ana), "hello world");
+}
