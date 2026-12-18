@@ -15,6 +15,25 @@ use super::{Dot, DotRange, OpeningId};
 /// to it is kept (D3034).
 pub const PARAGRAPH_BREAK: char = '\u{2029}';
 
+/// One element of a sequence, as [`Sequence::elements`] reads it: a character of a text, or an id of an id list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Element<'a, T> {
+    /// The element's id: the dot it was inserted with.
+    pub dot: Dot,
+    /// The character (`()` for an id list).
+    pub value: &'a T,
+    /// Whether it is visible: false for a tombstone.
+    visible: bool,
+}
+
+impl<T> Element<'_, T> {
+    /// Whether the element is visible, rather than a tombstone: every delete of it is revived, or there was none.
+    #[must_use]
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+}
+
 /// The elements of one sequence, every one named by the dot of the step that inserted it, in an order every replica
 /// agrees on: the characters of a text (`Sequence<char>`), or the ids of an id list such as a table's rows
 /// (`Sequence<()>`, whose elements are only their dots). A deleted element stays as an invisible tombstone, so that
@@ -61,7 +80,7 @@ impl Sequence<char> {
     #[must_use]
     pub fn paragraph_of(&self, dot: Dot) -> Option<Dot> {
         let mut before = None;
-        for (id, &item, deletes) in self.elements() {
+        for (id, &item, deletes) in self.entries() {
             if item == PARAGRAPH_BREAK && !deletes.hide() {
                 before = Some(id);
             }
@@ -76,7 +95,7 @@ impl Sequence<char> {
 
     /// Every paragraph break, tombstones included, in order, with whether it is visible.
     fn breaks(&self) -> impl Iterator<Item = (Dot, bool)> {
-        self.elements()
+        self.entries()
             .filter(|&(_, &item, _)| item == PARAGRAPH_BREAK)
             .map(|(id, _, deletes)| (id, !deletes.hide()))
     }
@@ -250,7 +269,7 @@ impl<T: Clone> Sequence<T> {
     pub(crate) fn dots_between(&self, first: Dot, last: Dot) -> Vec<Dot> {
         let mut dots = Vec::new();
         let mut inside = false;
-        for (dot, _, _) in self.elements() {
+        for (dot, _, _) in self.entries() {
             inside |= dot == first;
             if inside {
                 dots.push(dot);
@@ -262,8 +281,19 @@ impl<T: Clone> Sequence<T> {
         Vec::new()
     }
 
+    /// Every element, tombstones included, in order, each with its dot and whether it is visible. A reader needs the
+    /// tombstones to name what keeps a deleted element's id, such as a paragraph named by a deleted break (D3073). A
+    /// walk through the sequence.
+    pub fn elements(&self) -> impl Iterator<Item = Element<'_, T>> {
+        self.entries().map(|(dot, value, deletes)| Element {
+            dot,
+            value,
+            visible: !deletes.hide(),
+        })
+    }
+
     /// Every element with its dot and its deletes, tombstones included, in order.
-    fn elements(&self) -> impl Iterator<Item = (Dot, &T, &Deletes)> {
+    fn entries(&self) -> impl Iterator<Item = (Dot, &T, &Deletes)> {
         self.chunks().flat_map(|chunk| {
             chunk
                 .items
@@ -282,7 +312,7 @@ impl<T> Sequence<T> {
 
 impl<T: Clone + PartialEq> PartialEq for Sequence<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.elements().eq(other.elements())
+        self.entries().eq(other.entries())
     }
 }
 

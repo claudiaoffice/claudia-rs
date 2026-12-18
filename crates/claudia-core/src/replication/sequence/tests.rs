@@ -417,7 +417,7 @@ fn assert_agrees(sequence: &Sequence<char>, reference: &Reference, number: usize
     sequence.tree.check();
     let elements: Vec<(Dot, char, bool)> = sequence
         .elements()
-        .map(|(dot, &item, deletes)| (dot, item, deletes.hide()))
+        .map(|element| (element.dot, *element.value, !element.is_visible()))
         .collect();
     let expected: Vec<(Dot, char, bool)> = reference
         .items
