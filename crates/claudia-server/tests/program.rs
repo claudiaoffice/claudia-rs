@@ -35,3 +35,19 @@ fn the_other_devices_are_kept_for_the_connections() {
     assert_eq!(program.devices(), ["192.0.2.7:8765"]);
     assert_eq!(program.data().settings().radius(), 5);
 }
+
+#[tokio::test]
+async fn the_program_opens_its_documents_in_its_data_folder() {
+    let scratch = Scratch::new("program-documents");
+    let program = start(&scratch, &[]);
+    let window = program.documents().attach_window("letter").await;
+    assert!(window.is_ok());
+    assert!(
+        scratch
+            .path()
+            .join("documents")
+            .join("letter")
+            .join("document.jsonl")
+            .exists()
+    );
+}

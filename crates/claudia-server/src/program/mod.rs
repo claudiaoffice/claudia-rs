@@ -5,7 +5,7 @@ mod command_line;
 mod data_folder;
 mod document_folder;
 mod durable;
-mod random;
+pub(crate) mod random;
 mod settings;
 mod versioned;
 
@@ -21,11 +21,12 @@ pub use document_folder::DocumentFolder;
 pub use settings::Settings;
 
 use crate::Error;
+use crate::documents::Documents;
 
 /// A started program: its data folder locked, its settings read.
 #[derive(Debug)]
 pub struct Program {
-    data: DataFolder,
+    documents: Documents,
     author_name: String,
     devices: Vec<String>,
     web: Option<PathBuf>,
@@ -43,7 +44,7 @@ impl Program {
             .author_name
             .unwrap_or_else(|| data.settings().author_name().to_owned());
         Ok(Self {
-            data,
+            documents: Documents::new(data),
             author_name,
             devices: line.devices,
             web: line.web,
@@ -53,7 +54,13 @@ impl Program {
     /// The data folder, locked for this program.
     #[must_use]
     pub fn data(&self) -> &DataFolder {
-        &self.data
+        self.documents.data()
+    }
+
+    /// The documents of the data folder, each served by its document host (D3081).
+    #[must_use]
+    pub fn documents(&self) -> &Documents {
+        &self.documents
     }
 
     /// The author's name: the command line's, else the settings file's. Never log it (coding standards §6).
