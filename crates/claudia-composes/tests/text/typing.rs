@@ -1,7 +1,6 @@
 //! Typing in a text through lock sessions (D3120, D3121): characters typed and deleted inside a session, edits of a
 //! paragraph break as steps of their own, and two devices editing at once.
-
-
+mod breaks;
 mod sessions;
 
 use claudia_composes::{ReplaceTextCommand, TextTyping, TypingError, TypingOutcome};
@@ -18,7 +17,6 @@ pub(crate) const REOPENED: claudia_core::replication::OpeningId =
 
 /// "¶hello world¶second line": `FIRST`, then "hello world" as ANA 2–12, the second break ANA 13 and "second line" as
 /// ANA 14–24.
-#[expect(dead_code, reason = "used by the tests of paragraph breaks, the next commit")]
 pub(crate) const SECOND: Dot = Dot {
     opening: ANA,
     counter: 13,
