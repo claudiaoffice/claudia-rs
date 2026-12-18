@@ -67,10 +67,21 @@ impl DataFolder {
     /// [`Error::NotADocumentId`] when `id` is not made only of ASCII letters, digits, `-` and `_`; otherwise as
     /// [`DocumentFolder::open`].
     pub fn open_document(&self, id: &str) -> Result<DocumentFolder, Error> {
+        Self::check_document_id(id)?;
+        DocumentFolder::open(self.path.join(DOCUMENTS).join(id))
+    }
+
+    /// Checks that `id` is a document's id: made only of ASCII letters, digits, `-` and `_`, so that it names no
+    /// other folder.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotADocumentId`] when it is not.
+    pub fn check_document_id(id: &str) -> Result<(), Error> {
         let safe = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
         if id.is_empty() || !id.chars().all(safe) {
             return Err(Error::NotADocumentId);
         }
-        DocumentFolder::open(self.path.join(DOCUMENTS).join(id))
+        Ok(())
     }
 }

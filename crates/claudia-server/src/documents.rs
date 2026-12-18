@@ -11,7 +11,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
-    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, Requests, WINDOW_EVENTS, WindowRequest,
+    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, HostRequests, WINDOW_EVENTS,
+    WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, random};
 
@@ -37,21 +38,21 @@ pub struct Documents<S = JsonLinesStore> {
     data: Arc<DataFolder>,
     open_store: OpenStore<S>,
     /// Every document a window or a connection asked for in this run.
-    known: Mutex<HashMap<String, Document>>,
+    known: Mutex<HashMap<String, KnownDocument>>,
 }
 
 /// What this program keeps of one document while it runs.
 #[derive(Debug, Default)]
-struct Document {
+struct KnownDocument {
     /// Its run id, once drawn: never drawn again in this run, also when its document host starts again.
     run: Option<RunId>,
     /// Its document host, the last one started.
-    host: Option<Running>,
+    host: Option<StartedHost>,
 }
 
 /// A document host started, and the ends of its channels the others use.
 #[derive(Debug)]
-struct Running {
+struct StartedHost {
     /// The windows' channel, held weakly: the document host ends once no window, attached or attaching, holds it.
     windows: mpsc::WeakUnboundedSender<WindowRequest>,
     connections: mpsc::Sender<ConnectionRequest>,
@@ -59,7 +60,7 @@ struct Running {
     ended: watch::Receiver<bool>,
 }
 
-impl Running {
+impl StartedHost {
     fn has_ended(&self) -> bool {
         *self.ended.borrow()
     }
@@ -121,6 +122,7 @@ where
     /// When the document cannot be opened: `id` is not a document's id, or its folder, its store or its replica
     /// cannot be opened.
     pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
+        DataFolder::check_document_id(id)?;
         loop {
             let ended = match self.windows_channel(id) {
                 WindowsChannel::Open { windows, ended } => {
@@ -156,8 +158,9 @@ where
     ///
     /// # Errors
     ///
-    /// When the system gives no random numbers.
+    /// [`Error::NotADocumentId`] when `id` is not a document's id; when the system gives no random numbers.
     pub fn run_id(&self, id: &str) -> Result<RunId, Error> {
+        DataFolder::check_document_id(id)?;
         let mut documents = self.documents();
         let document = documents.entry(id.to_owned()).or_default();
         if let Some(run) = document.run {
@@ -192,7 +195,7 @@ where
 
     /// Starts a document host for `id`, and a watcher that says when it has ended; returns it with the one strong
     /// end of its windows' channel, which keeps it running while a window holds a clone of it (D3091).
-    fn start(&self, id: &str) -> (Running, mpsc::UnboundedSender<WindowRequest>) {
+    fn start(&self, id: &str) -> (StartedHost, mpsc::UnboundedSender<WindowRequest>) {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
         let (ended, has_ended) = watch::channel(false);
@@ -200,7 +203,7 @@ where
         let open_store = self.open_store;
         let id = id.to_owned();
         let open = move || DocumentHost::open(data.open_document(&id)?, open_store);
-        let requests = Requests {
+        let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
         };
@@ -213,7 +216,7 @@ where
             }
             ended.send_replace(true);
         });
-        let running = Running {
+        let running = StartedHost {
             windows: windows.downgrade(),
             connections,
             ended: has_ended,
@@ -222,7 +225,7 @@ where
     }
 
     /// The documents, also after a thread panicked holding them: each change to them is whole.
-    fn documents(&self) -> MutexGuard<'_, HashMap<String, Document>> {
+    fn documents(&self) -> MutexGuard<'_, HashMap<String, KnownDocument>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

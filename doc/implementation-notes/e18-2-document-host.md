@@ -47,8 +47,12 @@ proposes D3090–D3092, undecided until the owner agrees them.
   document no window has open.
 - A step a connection passed is not stored until the document host takes it: if the document host ends first (its
   windows are served first, so a detach can overtake it), the step is dropped and the connection catches up again.
-- `documents` keeps an entry per document asked for in a run (its run id and its last document host); entries are
-  never removed while the program runs.
+- `documents` keeps an entry per document asked for in a run (its run id and its last document host), checked to be a
+  document's id first; entries are never removed while the program runs.
+- Opening a document (reading its file and replaying its steps) runs on a runtime worker, as the writes do (D3081);
+  a large document holds that worker while it opens. Moving the opening to a blocking thread is deferred work.
+- After a write to the store failed, the document host goes on taking steps, which wait in the causal buffer, and
+  says the failure once. What a document host whose store failed should do is deferred work.
 - Rights are `AllowAll`, as everywhere in M1.
 - At program stop, document hosts with windows are cut off with the runtime: their openings stay on the list, and the
   next opening recovers them. A clean stop is deferred work.

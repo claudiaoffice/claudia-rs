@@ -85,9 +85,12 @@ where
         let delivered = match self.replica.receive(step, &AllowAll) {
             Ok(delivered) => delivered,
             Err(ReceiveError { delivered, .. }) => {
+                // Said once: a store that failed may refuse every later write. Neither the error nor the document is
+                // logged, as the error names the document's file (§6).
+                if !self.write_failed {
+                    tracing::warn!("a step from another device could not be stored");
+                }
                 self.write_failed = true;
-                // Neither the error nor the document is logged: the error names the document's file (§6).
-                tracing::warn!("a step from another device could not be stored");
                 delivered
             }
         };

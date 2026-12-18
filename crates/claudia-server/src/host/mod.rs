@@ -105,7 +105,7 @@ impl Drop for AttachedWindow {
 
 /// The document host's end of its channels.
 #[derive(Debug)]
-pub(crate) struct Requests {
+pub(crate) struct HostRequests {
     /// The windows' requests.
     pub(crate) windows: mpsc::UnboundedReceiver<WindowRequest>,
     /// The connections' requests.
@@ -130,7 +130,7 @@ pub(crate) fn attached_window(
 /// ends when no window holds the windows' channel any more, closing the core before its channels, so that its store
 /// is closed once a sender sees the channels closed. When the core cannot be opened, the first window to attach is
 /// told why, and the others try again.
-pub(crate) async fn serve<S: Store>(open: impl FnOnce() -> Result<DocumentHost<S>, Error>, mut requests: Requests)
+pub(crate) async fn serve<S: Store>(open: impl FnOnce() -> Result<DocumentHost<S>, Error>, mut requests: HostRequests)
 where
     S::Error: Send + Sync + 'static,
 {
@@ -141,7 +141,7 @@ where
             return;
         }
     };
-    let mut task = Task {
+    let mut task = HostTask {
         host,
         windows: std::collections::BTreeMap::new(),
     };
@@ -170,12 +170,12 @@ async fn refuse(windows: &mut mpsc::UnboundedReceiver<WindowRequest>, error: Err
 }
 
 /// A running document host: its core, and each attached window's channel of events.
-struct Task<S> {
+struct HostTask<S> {
     host: DocumentHost<S>,
     windows: std::collections::BTreeMap<WindowId, mpsc::Sender<WindowEvent>>,
 }
 
-impl<S: Store> Task<S>
+impl<S: Store> HostTask<S>
 where
     S::Error: Send + Sync + 'static,
 {

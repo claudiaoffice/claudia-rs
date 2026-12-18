@@ -179,6 +179,7 @@ async fn a_document_that_cannot_be_opened_is_said_to_the_window() {
     let documents = documents(&scratch);
     let refused = documents.attach_window("../elsewhere").await;
     assert!(matches!(refused, Err(Error::NotADocumentId)), "{refused:?}");
+    assert!(matches!(documents.run_id("../elsewhere"), Err(Error::NotADocumentId)));
 }
 
 #[tokio::test]
