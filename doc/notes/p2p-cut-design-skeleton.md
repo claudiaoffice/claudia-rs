@@ -174,7 +174,7 @@ Enter after "brown" while session ~1 is live (D3121, decided):
 Enter at the very start of "Far away" (its break is `B1`, the character before it `A44`, the last of the paragraph
 above): the window sends `replace_text { after: A44, text: " " }`; the step puts the new break before `B1`; the
 text keeps `B1`'s id; the window keeps its caret after `B1` and sends `look` there, so that others see the caret where
-Ana sees it (D3121; D3125 says the window ignores the answer's caret here; a flag in protocol 4 instead is *open*: Q8).
+Ana sees it (D3121; D3125 says the window ignores the answer's caret here; no flag in protocol 4: Q8, the owner, 2026-12-18).
 At the first paragraph: `after: null` (D3122).
 
 Backspace at the start of "Far away": `replace_text { after: A44, remove: { from: B1, to: B1 }, text: "" }`: a step of
@@ -824,6 +824,7 @@ device") as its label (Taiga #1048).
 **Q8. Enter at a paragraph's start: does protocol 4 carry a caret flag?** (Taiga #1053, 2026-12-18.) D3125 says the
 window keeps its caret after the paragraph's break and ignores the answer's caret. Recommendation: no flag; the window
 sends `look` with its caret after such an Enter, so that others see the caret where Ana does; tested by #1055.
+**Answered by the owner, 2026-12-18: "Agreed."** No flag (Taiga #1053).
 
 **Q9. Members for pruning.** D3162: prune nothing unless every device is given the same full set. Recommendation: the
 cut never prunes; acknowledgements are sent and kept, pruning stays tested in the kernel, and the floor travelling with
