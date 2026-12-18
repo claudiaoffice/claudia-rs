@@ -176,6 +176,7 @@ mod tests {
             author_name: None,
             devices: Vec::new(),
             web: None,
+            debug: false,
         };
         let stopped = run_until(line, || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
@@ -200,6 +201,7 @@ mod tests {
             author_name: None,
             devices: Vec::new(),
             web: None,
+            debug: false,
         };
         let refused = run_until(line, || Err(std::io::Error::other("no signals")));
         let _ = std::fs::remove_dir_all(&data);
