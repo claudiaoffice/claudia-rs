@@ -23,8 +23,8 @@ character that is not here, an insert whose dots are taken, and a delete of dots
 Rejected: the history applying primitives itself (the delivery layer would depend on the content), and a payload that
 states its span beside its primitives (two sources). One sequence per replica until #1011 decides how sequences and
 registers are named; then primitives gain a target, and the command joins the payload with the shared domain (M3).
-Characters' dots come from the step, so a peer cannot name a character with a dot that is not its own. Every id a step
-names is created by a step in its parents' past, or by the step itself. Second opinion (Fable) agreed.
+Characters' dots come from the step, so a peer cannot name a character with a dot that is not its own. Second opinion
+(Fable) agreed.
 
-Proposed amendment, 2026-12-18 (Taiga #1115), not yet agreed by the owner: the note gained the sentence that every id a
-step names is created by a step in its parents' past, or by the step itself.
+Proposed amendment, 2026-12-18 (Taiga #1115), not yet agreed by the owner: every id a step names is created by a step
+in its parents' past, or by the step itself.

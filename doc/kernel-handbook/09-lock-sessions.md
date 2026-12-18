@@ -79,7 +79,7 @@ after the kept character before it, and a delete of one is left out. If the char
 nearest one before it that the branch holds takes its place, found in a view of every step made for this once.
 
 Worked through (`a_result_typed_after_a_character_a_claim_hid_goes_after_the_kept_character_before_it` in
-`tests/locks/hidden_anchors.rs`):
+`tests/locks/hidden_characters.rs`):
 
 ```
 hello world            Carl types "x" after the "d"; Ana receives it, Ben does not
@@ -95,10 +95,12 @@ The cost: "y" stands before "x", as two inserts after the "d" stand by their sta
 the session is lost, so the "x" shows again at the release. Typed after one's own Enter, pending behind someone's
 claim, the words go before the break, at the end of the paragraph above. The session is saved as the result is made,
 with its id, so that ending again after a crash makes the same result, even if the release showed the "x" meanwhile.
+A session left with nothing to make is saved so too, before its release, so that no ending after a crash deletes the
+"x" after the session's own release.
 
 `make` checks the same for every step (Taiga #1115): a step that names a character or an id its branch does not hold,
-nor the step itself inserts, is refused with `MakeError::NotFound`. That catches a stale caret too. A merge may name
-what the branches it merges hold.
+nor the step itself inserts, or that replaces a set the branch does not apply, is refused with `MakeError::NotFound`.
+That catches a stale caret too. A merge may name what the branches it merges hold.
 
 ### After a crash: recovering in the next opening
 
@@ -200,7 +202,7 @@ one second would cut a word at every tick of the clock, so the pause defaults to
 - D3068: a session holds the character before its stretch; its result is made unchecked, once.
 - D3069: lock times are set by the host: idle, longest and pause.
 - D3074: recovery in the next opening releases the claims of the openings named; supersedes D3068 in part.
-- Tests: `tests/locks/sessions.rs`; `tests/locks/hidden_anchors.rs` (a result goes around characters a claim hid, a
+- Tests: `tests/locks/sessions.rs`; `tests/locks/hidden_characters.rs` (a result goes around characters a claim hid, a
   step naming one is refused); `tests/recovery.rs` (a session ended again after its store failed, or recovered
   after two crashes, leaves its result once); the property in `tests/convergence/named_ids.rs` (every id a step names
   is created in its parents' past).

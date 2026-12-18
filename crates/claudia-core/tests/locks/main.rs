@@ -4,7 +4,7 @@
 #[path = "../document/mod.rs"]
 mod document;
 
-mod hidden_anchors;
+mod hidden_characters;
 mod pending;
 mod pruning;
 mod refusal;
