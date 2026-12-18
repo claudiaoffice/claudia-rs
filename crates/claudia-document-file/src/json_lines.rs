@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::{BlobAddress, SealedLock, SealedStep, Store};
 
+use crate::guard::Guard;
 use crate::index::{self, Index, Place};
 use crate::record::{self, Record};
 use crate::{Error, compact, durable, io_error, session};
@@ -14,12 +15,15 @@ use crate::{Error, compact, durable, io_error, session};
 /// A document's store in one file of JSON Lines, unencrypted: its first line names the format, and each other line
 /// holds a step, a lock claim or release, a prune of the lock stream with its floor, or a blob, checked by a CRC
 /// (D3087). The saved session is a file beside it (D3088). Each write is on the disk before the store returns. Only
-/// ids and where their lines are stay in memory. One store per file: it locks the file while it is open.
+/// ids and where their lines are stay in memory. One store per file in this program; other programs are kept out by the
+/// data folder's lock (D3084).
 #[derive(Debug)]
 pub struct JsonLinesStore {
     path: PathBuf,
     session: PathBuf,
     file: File,
+    /// That this store has the file open: no other store in this program opens it until this one is dropped.
+    guard: Guard,
     index: Index,
     /// How long the file is that the store vouches for: every line in it is whole and on the disk. What comes after,
     /// a torn tail or what a failed write left, is cut off before the next write.
@@ -37,34 +41,32 @@ impl JsonLinesStore {
     ///
     /// # Errors
     ///
-    /// When another store has the file open; when the file cannot be read or made; when it is of a newer format,
+    /// When another store in this program has the file open; when the file cannot be read or made; when it is of a newer format,
     /// which is then left as it is; when its first line is not this store's; when a line is damaged or a step or blob
     /// kept twice, which is refused, never repaired; and when the folder cannot be flushed after a compaction.
     pub fn open(file: impl Into<PathBuf>, session: impl Into<PathBuf>) -> Result<Self, Error> {
-        let store = Self::open_as_it_is(file.into(), session.into())?;
-        if compact::is_worth_it(&store.index, store.length) && compact::compact(&store.path, &store.file, &store.index)?
-        {
-            return Self::open_as_it_is(store.path, store.session);
-        }
-        Ok(store)
-    }
-
-    /// Opens the store as [`JsonLinesStore::open`] does, without compacting it.
-    fn open_as_it_is(path: PathBuf, session: PathBuf) -> Result<Self, Error> {
+        let path = file.into();
         durable::make_parent(&path)?;
         if !path.try_exists().map_err(io_error(&path))? {
             durable::write(&path, record::header(record::DOCUMENT).as_bytes())?;
         }
+        let guard = Guard::take(&path)?;
+        let store = Self::open_as_it_is(path, session.into(), guard)?;
+        if compact::is_worth_it(&store.index, store.length) && compact::compact(&store.path, &store.file, &store.index)?
+        {
+            return Self::open_as_it_is(store.path, store.session, store.guard);
+        }
+        Ok(store)
+    }
+
+    /// Opens the store as [`JsonLinesStore::open`] does, in a file that exists, without compacting it.
+    fn open_as_it_is(path: PathBuf, session: PathBuf, guard: Guard) -> Result<Self, Error> {
         // Not opened for appending: Windows lets a handle that only appends neither cut the file nor flush it.
         let file = File::options()
             .read(true)
             .write(true)
             .open(&path)
             .map_err(io_error(&path))?;
-        file.try_lock().map_err(|error| match error {
-            std::fs::TryLockError::WouldBlock => Error::AlreadyOpen { path: path.clone() },
-            std::fs::TryLockError::Error(source) => io_error(&path)(source),
-        })?;
         let scanned = index::scan(BufReader::new(&file), &path)?;
         // Only now: a file this version refuses, such as one of a newer format, is left as it is with its own.
         durable::remove_temporary(&path)?;
@@ -73,6 +75,7 @@ impl JsonLinesStore {
             path,
             session,
             file,
+            guard,
             index: scanned.index,
             length: scanned.length,
             failed: false,

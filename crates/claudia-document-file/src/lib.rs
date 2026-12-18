@@ -9,6 +9,7 @@ mod compact;
 mod crc;
 mod durable;
 mod error;
+mod guard;
 mod index;
 mod json_lines;
 mod record;

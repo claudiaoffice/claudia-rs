@@ -171,16 +171,41 @@ fn two_bad_lines_at_the_end_are_damage_not_a_torn_tail() {
     assert_eq!(std::fs::read(folder.file()).unwrap(), damaged);
 }
 
-/// Two stores on one file would each cut off the other's lines: the second opening is refused while the first is open.
+/// Two stores on one file would each cut off the other's lines: the second opening is refused while the first is open,
+/// under any spelling of the file's path, and allowed again once the first is dropped. The file stays readable, so it
+/// can be copied while it is open (D3087).
 #[test]
-fn a_file_open_already_is_refused() {
+fn a_file_open_already_is_refused_until_its_store_is_dropped() {
     let folder = Folder::new("open-already");
     let first = folder.open();
     let error = open_error(&folder);
     assert!(matches!(error, Error::AlreadyOpen { .. }));
     assert!(error.to_string().ends_with("the file is open already"));
+    std::fs::create_dir(folder.0.join("sub")).unwrap();
+    for spelling in [
+        folder.0.join(".").join("document.jsonl"),
+        folder.0.join("sub").join("..").join("document.jsonl"),
+    ] {
+        let opened = JsonLinesStore::open(&spelling, folder.session());
+        assert!(
+            matches!(opened, Err(Error::AlreadyOpen { .. })),
+            "{}",
+            spelling.display()
+        );
+    }
+    assert!(std::fs::read(folder.file()).unwrap().starts_with(b"{\"claudia\":2"));
     drop(first);
     drop(folder.open());
+}
+
+/// An opening that fails holds the file no longer than it takes.
+#[test]
+fn a_failed_opening_leaves_the_file_free() {
+    let folder = Folder::new("failed-opening");
+    std::fs::create_dir_all(&folder.0).unwrap();
+    std::fs::write(folder.file(), b"{\"claudia\":3,\"kind\":\"document-store\"}\n").unwrap();
+    assert!(matches!(open_error(&folder), Error::NewerFormat { .. }));
+    assert!(matches!(open_error(&folder), Error::NewerFormat { .. }));
 }
 
 #[test]

@@ -42,7 +42,7 @@ pub enum Error {
         /// The file.
         path: PathBuf,
     },
-    /// Another store has the file open, in this program or another: two would each cut off the other's lines.
+    /// Another store in this program has the file open: two would each cut off the other's lines.
     AlreadyOpen {
         /// The file.
         path: PathBuf,

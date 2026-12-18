@@ -45,8 +45,8 @@ asked for, its CRC checked again. A line is kept when it ends in a line feed and
 a torn tail, which only a crash during an append leaves, one line at the most, as each line was flushed before the
 next: it is passed over, and cut off at the next write, not at opening, unless a compaction at opening leaves it out.
 A bad line with any line after it, a bad first line or an empty file is damage: refused, never repaired. So is a step
-or blob kept twice. The store locks the file (`File::try_lock`) while it is open: a second store on it, in this
-program or another, is refused, as each would cut off the other's lines.
+or blob kept twice. While a store has the file open, a second store on it is refused, as each would cut off the
+other's lines: in this program; other programs are kept out by the data folder's lock (D3084).
 
 **Compaction.** Lines of pruned lock entries, and prunes a later prune replaced, are dead. At opening, when they pass 1
 MiB and a quarter of the file, the live lines are copied byte for byte, in order, to `<file>.tmp`, which is flushed and
@@ -70,8 +70,12 @@ whole file once; moving blobs out later takes a format and a migration. *Format 
 store's folder, which nothing has to be migrated from. *Compaction at opening only,* as nothing in the file dies while
 typing, the saved session being beside it. *Removing `PlainFileStore`:* `MemoryStore` is the second store the tests
 check the trait with, and a second format on disk would be a second public interface (§4). *Dependencies:* `serde`
-and `serde_json`, which the workspace has; base64 and CRC-32C are written in the crate. A lock on the file, not only the
-program's on its data folder (D3084), as two stores in one program would destroy each other's lines too. Second opinion (Fable), followed on every point. Supersedes D3053 in part:
+and `serde_json`, which the workspace has; base64 and CRC-32C are written in the crate. *One store per file:*
+the program keeps the canonical paths of the files its stores have open, so two spellings of one file are one, as two
+stores in one program would destroy each other's lines too. A lock on the file was rejected: on Windows it keeps every
+other reader out, so the file could not be copied while it is open. Second opinion (Fable), followed on every point.
+Supersedes D3053 in part:
 gone are the folder of files, one per step, lock entry and blob, their frame and file format 1; what stands is the
 crate, its place above the kernel, and that every write is durable before the store returns. Supersedes D3067 in part:
 gone is the plain-file store's `locks/`, `lock-floor` and `session`. Agreed with the owner on 2026-12-18 (Taiga #1098).
+Amended 2026-12-18 with the owner's agreement (Taiga #1098).

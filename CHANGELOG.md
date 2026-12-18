@@ -23,7 +23,7 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `floor`) or `blob` (`address` as 64 hex digits, `b`), base64 with padding. Every line ends in
   `,"crc":"<8 hex>"}`, the CRC-32C of its bytes before `,"crc"`. Steps stay sealed in step format 1, so `jq` shows the
   file's structure, not a step's content. A torn last line is passed over and cut off at the next write; a damaged
-  line with any line after it is refused; a file another store has open is refused; a newer format is refused and the file left as it is; an unknown type or
+  line with any line after it is refused; a file another store in the program has open is refused; a newer format is refused and the file left as it is; an unknown type or
   field is refused. Dead lines (pruned lock entries) are compacted at opening. The saved session is not in the file:
   `session` beside it holds `{"claudia":2,"kind":"saved-session","b":"<base64>"}` (D3088). It replaces file format 1,
   the plain-file store's folder (D3053), which is removed; no migration, as nothing was stored in it to keep.

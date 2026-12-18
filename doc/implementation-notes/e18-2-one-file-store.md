@@ -36,8 +36,11 @@ against replicas kept in files.
   only after the program restarts, as the line may be in the system's cache alone, and a store opened in the same
   process would read it and write after it, leaving a hole if a power cut then lost it. A step appended twice is
   `Error::Refused`: the caller broke the contract, the file is fine.
-- **Opening.** Makes the file's folder and the file with its first line (atomically) if missing, and locks the file
-  (`File::try_lock`): a second store on it is refused with `Error::AlreadyOpen`, in this process or another. Reads the
+- **Opening.** Makes the file's folder and the file with its first line (atomically) if missing, and takes the file's
+  canonical path into the program's set of open files (`guard.rs`), until the store is dropped: a second store on it,
+  under any spelling, is refused with `Error::AlreadyOpen`. Other programs are kept out by the data folder's lock
+  (D3084). A lock on the file (`File::try_lock`) was tried first: on Windows it kept every other reader out, so the
+  file could not be copied while open, and the owner chose the guard (2026-12-18). Reads the
   first line: a newer format is refused before anything is changed. Reads every line once; a line that is not a whole
   record with its CRC right is torn if it is the last, damage if any line follows it, as a crash tears one line at
   the most. Then deletes `document.jsonl.tmp` and
@@ -71,8 +74,8 @@ dependency.
 - **Lowercase hexadecimal** only, as written; anything else is refused.
 - **Compaction at opening only**, as nothing in the file dies while typing with the session beside it.
 - **The file's name** is `document.jsonl`, which says what it is; M9's encrypted file can take a name of its own.
-- **One store** per file: the lock on the file is advisory on Unix (`flock`), so it keeps out claudia, not other
-  programs; the program's lock on its data folder (D3084) stays.
+- **One store** per file in a program, by canonical path: a hard link to the file is another path, which the guard
+  does not see; nothing in claudia makes one.
 - **A failed write** that wrote part of a line leaves it in the file until the next write cuts it off; a reader in
   between sees a torn tail, which it passes over.
 - **A step appended whose flush failed** may be in the file after a crash, though `append` returned an error; the
@@ -105,8 +108,8 @@ dependency.
 
 `cargo mutants` on the changed lines: 248 mutants, none missed; one times out (`==` in the scan's end of file, which
 loops for ever). Excluded with their reasons in `.cargo/mutants.toml`: `sync_parent` (as `sync_folder`, it shows only
-when power is cut); Windows' loops that read and write at an offset, not built on Linux, where the tests run (not
-checked on Windows either: no Windows target here); `|` for `^` in base64, whose bits never overlap; `>=` for `>`
+when power is cut); Windows' loops that read and write at an offset, not built on Linux, where mutants run (CI's
+Windows gate builds and tests them); `|` for `^` in base64, whose bits never overlap; `>=` for `>`
 before the cut, which changes nothing. After the coordinator's review: 11 mutants on the lines it changed, none
 missed; the 11 of compaction's thresholds, tested at the byte and no longer excluded, all caught.
 
@@ -125,7 +128,7 @@ contract; the saved session beside the file. All followed. The owner chose the s
 - A copied file carries its author's unreleased claim: on the replica it is copied to, steps in that stretch stay
   hidden (D3063) until the release arrives, which never happens if the two replicas never meet (Taiga #1100).
 - `doc/notes/p2p-cut-architecture.md` still names `PlainFileStore` (Taiga #1103).
-- The Windows paths, positional reads and writes, the lock, and compaction's rename over an open file, are not built
-  or run on Windows (Taiga #1104).
+- CI's Windows gate builds and tests the Windows paths; mutants run on Linux alone, so the Windows loops stay
+  excluded from them (Taiga #1104).
 - A restored file that lacks a claim the others already have: nobody releases it once the opening has left the list
   (#1088's case, in every option).
