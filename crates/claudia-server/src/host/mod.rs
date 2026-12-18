@@ -7,8 +7,8 @@
 
 mod document_host;
 
-use claudia_core::replication::{Dot, Primitives, Step, VersionVector};
-use claudia_core::storage::Store;
+use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::storage::{SealedStep, Store};
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use document_host::DocumentHost;
@@ -63,8 +63,8 @@ pub(crate) enum WindowRequest {
 /// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
 #[derive(Debug)]
 pub(crate) enum ConnectionRequest {
-    /// Take in a step from the other device.
-    Receive(Step<Primitives>),
+    /// Take in a step from the other device, sealed as it came: the document host unseals it (D3160).
+    Receive(SealedStep),
 }
 
 /// A window attached to a document host: its events come here, and dropping it detaches it.
@@ -200,7 +200,7 @@ where
     fn serve_connection(&mut self, request: ConnectionRequest) {
         match request {
             ConnectionRequest::Receive(step) => {
-                let events = self.host.receive(step);
+                let events = self.host.receive(&step);
                 self.send(events);
             }
         }

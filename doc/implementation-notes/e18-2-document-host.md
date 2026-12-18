@@ -12,11 +12,15 @@ program starts, it opens every document in its data folder, recovering first (#1
 with its connections, until the program stops, whether or not a window is open. #1043 first built a document host
 that closed with its last window; that is gone. D3091 records the answer and how it is built.
 
+The owner's other answers on the skeleton so far, for the tasks after this one (Taiga #1043, #1063): Q1 (d), a device
+counts itself apart after a grace of 1 s, and only once the document has met another device; Q3 (a), the meeting
+verdict comes from a connection's first two haves. Neither is built here.
+
 | Item | Where | What it is |
 | --- | --- | --- |
 | `Documents` | `documents` | Every document's document host: `open_all` at start, `stop` at the stop (D3091), `attach_window`, `connection`, the run ids (D3161); `with_stores` for stores other than the file's |
 | `RunId` | `documents` | Drawn per run and document on first asking, kept in memory, the same across document hosts (D3161) |
-| `ConnectionSender` | `documents` | The document host's end of a connection's channel: `receive(step)`, `closed()` (for #1059) |
+| `ConnectionSender` | `documents` | The document host's end of a connection's channel: `receive(sealed step)`, `closed()` (for #1059) |
 | `DocumentHost`, `Attached` | `host` | The synchronous core: opening sequence, windows attached, receive, fan-out, clean close; public, so that tests and #1044 drive it without a runtime |
 | `serve` | `host` | The thin `tokio` task: the stop first, then windows, then connections; sends without waiting |
 | `AttachedWindow` | `host` | A window's side: its id, the version vector it was told, `next_event()`; dropping it detaches it |
@@ -35,6 +39,9 @@ that closed with its last window; that is gone. D3091 records the answer and how
   of `<data>/documents/` with a document's id for a name and a `document.jsonl` in it.
 - **Attaching.** One request, answered with the replica's version vector and followed by every event: nothing is
   missed or sent twice. A window whose `AttachedWindow` is dropped detaches; only it is dropped.
+- **Unsealing.** A connection passes a step sealed as it came (`SealedStep`); the document host unseals it, as
+  `connection` never unseals (D3160). A step that cannot be unsealed, or whose bytes name another id, is refused,
+  logged without its bytes, and nothing goes out.
 - **Fan-out.** `DocumentHost::receive` passes on only the dots `Replica::receive` delivered (D3050), also when it
   fails part way; one function makes the event for every window, for #1053's window commands to use too.
 - **Sending.** One bounded channel per window (64 events), filled with `try_send`; full or closed, the window is
@@ -63,7 +70,11 @@ that closed with its last window; that is gone. D3091 records the answer and how
   with every document opened at start, a large data folder holds the workers while it opens. Moving the opening to a
   blocking thread is deferred work.
 - After a write to the store failed, the document host goes on taking steps, which wait in the causal buffer, and
-  says the failure once. What a document host whose store failed should do is deferred work (the skeleton's §3.3).
+  says the failure once. What it should do then is open for the owner (the skeleton's Q10, which recommends closing
+  the document until the program restarts, D3087, D3050). Either is a small change: the core already knows that a
+  write failed; closing means ending the task's loop on it, and `documents` refusing the document until the restart.
+- A refused step is not told to the connection: #1059 decides whether it needs an answer to close with "malformed"
+  (D3163).
 - At the stop, the windows' channels close without a reason: the window cannot tell a stop from a panic or from
   falling behind. The skeleton's `WindowEvent::Closing { reason }` is #1042's and #1048's.
 - `attach_window` holds no lock across an await: the map's mutex is held only to read or start an entry.
@@ -87,7 +98,7 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
 - `tests/failing_stores.rs`, over `tests/failing_store/`, a memory store that fails or panics at the n-th append:
   the opening is on the list before the store opens; a failed store or replica leaves the list as it was; clean close,
   failed writes, a list that cannot be written; attach answers what is there; fan-out; detach; only stored steps go
-  out when a receive fails part way; a panic stays in its document (must not break); a store that cannot be opened is
+  out when a receive fails part way; a step that cannot be unsealed is refused; a panic stays in its document (must not break); a store that cannot be opened is
   said to two windows attaching at once.
 - `tests/document_host.rs`: fan-out over real channels (must not break), a window attaching later, a window leaving
   drops only it, the document host stays open without windows, every document host closes cleanly at the stop (must

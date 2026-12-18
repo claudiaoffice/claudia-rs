@@ -5,8 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use claudia_core::replication::{Primitives, Step};
-use claudia_core::storage::Store;
+use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -244,10 +243,10 @@ pub struct ConnectionSender {
 }
 
 impl ConnectionSender {
-    /// Passes `step`, from another device, to the document host, waiting while its channel is full; `false` when the
-    /// document host has ended. A step passed is not yet stored: a document host that stops or panics first drops
-    /// it, and the connection catches up again (D3162).
-    pub async fn receive(&self, step: Step<Primitives>) -> bool {
+    /// Passes `step`, from another device and sealed as it came, to the document host, which unseals it (D3160);
+    /// waits while the channel is full; `false` when the document host has ended. A step passed is not yet stored: a
+    /// document host that stops or panics first drops it, and the connection catches up again (D3162).
+    pub async fn receive(&self, step: SealedStep) -> bool {
         self.requests.send(ConnectionRequest::Receive(step)).await.is_ok()
     }
 

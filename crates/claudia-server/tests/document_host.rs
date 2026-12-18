@@ -9,7 +9,8 @@
 
 mod common;
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica, Step};
+use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::{ConnectionSender, Documents};
 use claudia_server::host::{AttachedWindow, WINDOW_EVENTS, WindowEvent};
@@ -29,8 +30,8 @@ fn typing(text: &str) -> Primitives {
     }])
 }
 
-/// Steps another device made: the creating step, then `more` steps after it.
-fn steps_of_a_peer(more: usize) -> Vec<Step<Primitives>> {
+/// Steps another device made, sealed as they come over a connection: the creating step, then `more` steps after it.
+fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
     let mut peer = Replica::new(OpeningId::from_random(77));
     let author = AuthorId(7);
     let mut steps = vec![
@@ -41,10 +42,10 @@ fn steps_of_a_peer(more: usize) -> Vec<Step<Primitives>> {
     for _ in 0..more {
         steps.push(peer.make(author, 0, typing("a"), &AllowAll).unwrap().clone());
     }
-    steps
+    steps.iter().map(SealedStep::seal).collect()
 }
 
-fn delivered(step: &Step<Primitives>) -> WindowEvent {
+fn delivered(step: &SealedStep) -> WindowEvent {
     WindowEvent::Delivered { steps: vec![step.id] }
 }
 

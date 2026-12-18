@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, Dot, LockKind, Primitives, ReceiveError, Replica, Step};
-use claudia_core::storage::Store;
+use claudia_core::replication::{AllowAll, Dot, LockKind, ReceiveError, Replica};
+use claudia_core::storage::{SealedStep, Store};
 
 use super::{Attached, WindowEvent, WindowId};
 use crate::Error;
@@ -78,10 +78,16 @@ where
         self.windows.remove(&window);
     }
 
-    /// Takes in a step from another device, and says what goes to which window: the steps the kernel delivered, and
-    /// so stored, only (D3050). When the store fails part way, the steps delivered before still go out, and the
-    /// opening no longer closes cleanly.
-    pub fn receive(&mut self, step: Step<Primitives>) -> Vec<(WindowId, WindowEvent)> {
+    /// Takes in a sealed step from another device, unsealed here, as a connection never unseals (D3160), and says
+    /// what goes to which window: the steps the kernel delivered, and so stored, only (D3050). A step that cannot be
+    /// unsealed is refused, and nothing goes out. When the store fails part way, the steps delivered before still go
+    /// out, and the opening no longer closes cleanly.
+    pub fn receive(&mut self, sealed: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
+        let Ok(step) = sealed.unseal() else {
+            // Untrusted input (coding standards §6): said without its bytes. Closing the connection is #1059's.
+            tracing::warn!("a step from another device could not be unsealed and is refused");
+            return Vec::new();
+        };
         let delivered = match self.replica.receive(step, &AllowAll) {
             Ok(delivered) => delivered,
             Err(ReceiveError { delivered, .. }) => {
