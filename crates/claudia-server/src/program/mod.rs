@@ -22,36 +22,21 @@ pub use settings::Settings;
 
 use crate::Error;
 
-/// The id of one run of the program: random, drawn at start and never kept, so that a connection's hello can tell
-/// that a program reached itself, or that two devices dialled each other at once (D3083), and nothing can be
-/// followed from one run to the next. Not logged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RunId(u64);
-
-impl RunId {
-    /// The run id as 8 bytes, the most significant first, for the connections' hello (Taiga #1058).
-    #[must_use]
-    pub const fn to_bytes(self) -> [u8; 8] {
-        self.0.to_be_bytes()
-    }
-}
-
-/// A started program: its data folder locked, its settings read, its run id drawn.
+/// A started program: its data folder locked, its settings read.
 #[derive(Debug)]
 pub struct Program {
     data: DataFolder,
-    run: RunId,
     author_name: String,
     devices: Vec<String>,
     web: Option<PathBuf>,
 }
 
 impl Program {
-    /// Starts the program `line` describes: locks its data folder and reads its settings, and draws its run id.
+    /// Starts the program `line` describes: locks its data folder and reads its settings.
     ///
     /// # Errors
     ///
-    /// As [`DataFolder::lock`], or when the system gives no random numbers.
+    /// As [`DataFolder::lock`].
     pub fn start(line: CommandLine) -> Result<Self, Error> {
         let data = DataFolder::lock(line.data)?;
         let author_name = line
@@ -59,7 +44,6 @@ impl Program {
             .unwrap_or_else(|| data.settings().author_name().to_owned());
         Ok(Self {
             data,
-            run: RunId(random::draw()?),
             author_name,
             devices: line.devices,
             web: line.web,
@@ -70,12 +54,6 @@ impl Program {
     #[must_use]
     pub fn data(&self) -> &DataFolder {
         &self.data
-    }
-
-    /// This run's id.
-    #[must_use]
-    pub fn run_id(&self) -> RunId {
-        self.run
     }
 
     /// The author's name: the command line's, else the settings file's. Never log it (coding standards §6).

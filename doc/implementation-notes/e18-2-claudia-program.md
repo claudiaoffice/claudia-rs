@@ -3,14 +3,14 @@
 Task #1041, the first of the first P2P cut's program track, after the architecture note
 `doc/notes/p2p-cut-architecture.md` (agreed with the owner, Taiga #1078). It builds the crate `claudia-server` and its
 binary `claudia`: the command line, the locked data folder, the settings, what the program keeps beside each
-document's store, the run id, logs, and the web server with a placeholder for the documents' route. It writes the
+document's store, logs, and the web server with a placeholder for the documents' route. It writes the
 note's agreed points as D3080–D3085, and proposes D3086 for a document's folder, undecided until the owner confirms
 it.
 
 | Item | Where | What it is |
 | --- | --- | --- |
 | `CommandLine` | `program::command_line` | `--data`, `--port` (8765), `--author-name`, `--device` (repeated), `--web` |
-| `Program`, `RunId`, `run` | `program` | Starts: locks the data folder, reads the settings, draws the run id; serves until Ctrl-C (D3080, D3083) |
+| `Program`, `run` | `program` | Starts: locks the data folder, reads the settings; serves until Ctrl-C (D3080) |
 | `DataFolder` | `program::data_folder` | Locked by `<data>/lock` (D3084); its settings; a document's folder by id |
 | `Settings` | `program::settings` | `<data>/settings.toml`: lock times, radius, the author's name (D3085) |
 | `DocumentFolder` | `program::document_folder` | The author id, a new opening id, the list of openings not closed cleanly (D3074, D3082, D3086) |
@@ -24,7 +24,7 @@ it.
 
 - **Start.** `main.rs` parses the command line and calls `program::run`, which sends the logs to the standard error
   (level info, coloured only on a terminal), starts the `Program` (locks the data folder, reads or writes the
-  settings, draws the run id), binds 127.0.0.1 at the port, logs `listening` with the address, and serves until
+  settings), binds 127.0.0.1 at the port, logs `listening` with the address, and serves until
   Ctrl-C, whose handler is in place before `listening` is logged. An error ends the program with its message on the standard error and a failing exit code.
 - **The lock.** `<data>/lock`, opened and locked with `File::try_lock`, held in `DataFolder` for the program's life.
   The system releases it when the program ends, a crash included; the file is never deleted, as another program may be
@@ -45,7 +45,7 @@ it.
   the folder flushed; every folder made on the way is flushed into the one that holds it. A temporary file a crash
   left is never read, and the next write of its file overwrites it.
 - **The author's name** stays out of the logs: `Settings`' `Debug` leaves it out and `CommandLine` has no `Debug`.
-  Nothing logs a path, a document's id or the run id.
+  Nothing logs a path or a document's id.
 
 ## New dependencies (coding standards §7)
 
@@ -59,7 +59,7 @@ All are maintained by their projects (tokio-rs, clap-rs, rust-random, toml-rs) w
 | `tower-http` 0.7 | MIT | Serving the web build (`ServeDir`); `fs` only | Files served by hand: types, ranges, paths that climb out |
 | `tracing`, `tracing-subscriber` | MIT | Logs, as coding standards §6 asks; `fmt` and `ansi` only, no filter from the environment | `log` and `env_logger`, without spans |
 | `clap` 4.6 | MIT or Apache-2.0 | The command line, with help and errors; `derive`, `help`, `usage`, `error-context` | Arguments read by hand, without help |
-| `getrandom` 0.4 | MIT or Apache-2.0 | Author, opening and run ids from the system; already in the tree (`rand`, `zip`) | `rand`, more than needed |
+| `getrandom` 0.4 | MIT or Apache-2.0 | Author and opening ids from the system; already in the tree (`rand`, `zip`) | `rand`, more than needed |
 | `toml` 1.2 | MIT or Apache-2.0 | The settings and the program's files; already used by `xtask` | JSON, which people edit badly |
 `axum`'s `ws` feature is left out until #1042 uses it. It brings `tungstenite` 0.29, which is on `rand` 0.9 while the
 rest of the tree is on `rand_core` 0.10 and `getrandom` 0.4, so #1042 will need `deny.toml` to skip `getrandom@0.3`,
@@ -80,6 +80,8 @@ rest of the tree is on `rand_core` 0.10 and `getrandom` 0.4, so #1042 will need 
   the `hello` handshake. (The coordinator's call; a close code 4501 was built first and taken out.)
 - **Document ids** are checked for their alphabet only; Windows' reserved names (`CON`, `NUL`, …) are #1046's to
   rule out when it chooses the form.
+- **No run id here.** D3161 superseded D3083 in part: the run id is drawn per run and document, by `documents`, so
+  `Program` draws none; the document host's task (#1043) draws it.
 - **Without `--web`** nothing is served at `/`, so the programs of #1042's and #1059's tests need no web build.
 
 ## Tests
@@ -92,8 +94,7 @@ rest of the tree is on `rand_core` 0.10 and `getrandom` 0.4, so #1042 will need 
   a newer format.
 - `tests/data_folder.rs`: a second program on one data folder is refused (must not break), and allowed once the first
   ends; a new data folder; a document's folder; ids that could name another folder.
-- `tests/program.rs`: each run draws its own run id and no file keeps it; the command line's name wins; the devices
-  are kept.
+- `tests/program.rs`: the command line's name wins; the devices are kept.
 - `tests/web.rs`, over real sockets on 127.0.0.1: the web build at `/`, its page for a path of the client's, a 404 for a
   missing asset, a 404 without a build, the documents' route refusing an upgrade with 501.
 - `tests/claudia.rs` runs the binary: it says where it listens, and a second one on its data folder fails with the
