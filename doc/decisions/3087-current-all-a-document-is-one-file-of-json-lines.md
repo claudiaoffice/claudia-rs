@@ -1,7 +1,7 @@
 ---
 id: D3087
 title: "A document's store is one file of JSON Lines, appended to, each line checked by a CRC"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-17
 round: "E18.2 Server shell: a document is one file (#1098)"
@@ -74,4 +74,4 @@ and `serde_json`, which the workspace has; base64 and CRC-32C are written in the
 program's on its data folder (D3084), as two stores in one program would destroy each other's lines too. Second opinion (Fable), followed on every point. Supersedes D3053 in part:
 gone are the folder of files, one per step, lock entry and blob, their frame and file format 1; what stands is the
 crate, its place above the kernel, and that every write is durable before the store returns. Supersedes D3067 in part:
-gone is the plain-file store's `locks/`, `lock-floor` and `session`. Undecided until the owner confirms the layout.
+gone is the plain-file store's `locks/`, `lock-floor` and `session`. Agreed with the owner on 2026-12-18 (Taiga #1098).

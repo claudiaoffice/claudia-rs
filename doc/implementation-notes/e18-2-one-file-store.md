@@ -2,8 +2,8 @@
 
 Task #1098, of the first P2P cut. A document's store is one file of JSON Lines, unencrypted, readable with `jq`,
 behind the same `Store` trait, so the kernel and the document host are untouched. It replaces the plain-file store's
-folder (D3053), which could not be mailed or copied as one file. Decisions: D3087 (the file; undecided until the owner
-confirms its layout), D3088 (the saved session stays beside the file; agreed with the owner on 2026-12-17), D3086
+folder (D3053), which could not be mailed or copied as one file. Decisions: D3087 (the file; agreed with the owner on
+2026-12-18), D3088 (the saved session stays beside the file; agreed with the owner on 2026-12-17), D3086
 amended in place (the program's document folder holds the file).
 
 | Item | Where | What it is |

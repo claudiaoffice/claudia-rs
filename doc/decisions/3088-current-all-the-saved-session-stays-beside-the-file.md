@@ -29,5 +29,6 @@ files that carry sessions, and unfinished typing already sent. *Cost:* "one file
 files for this device stay beside it. *Left open:* a file restored from a backup alone, without its session file,
 can meet a session that names a claim and characters it lacks; Fable proposes setting such a session aside, which
 needs the kernel (a Taiga item). Also open, in every option: a copied file carries its author's unreleased claim, and
-on the copy steps in that stretch stay hidden (D3063) until the release arrives. Second opinion (Fable), which chose
-this option. Agreed with the owner on 2026-12-17 (Taiga #1098).
+on the replica opened from the copied file steps in that stretch stay hidden (D3063) until the release arrives. Second opinion (Fable), which chose
+this option. Agreed with the owner on 2026-12-17 (Taiga #1098). Amended 2026-12-18, wording only, with the owner's
+agreement.
