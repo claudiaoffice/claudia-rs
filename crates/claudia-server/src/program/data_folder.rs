@@ -3,7 +3,7 @@
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 
-use super::{DocumentFolder, Settings, durable};
+use super::{DocumentFolder, Settings, document_folder, durable};
 use crate::Error;
 use crate::error::io_error;
 
@@ -69,6 +69,32 @@ impl DataFolder {
     pub fn open_document(&self, id: &str) -> Result<DocumentFolder, Error> {
         Self::check_document_id(id)?;
         DocumentFolder::open(self.path.join(DOCUMENTS).join(id))
+    }
+
+    /// The ids of the documents in the data folder, in order: each folder of `<data>/documents/` whose name is a
+    /// document's id and which holds a document's file. Anything else there is passed over.
+    ///
+    /// # Errors
+    ///
+    /// When the folder of the documents cannot be read.
+    pub fn document_ids(&self) -> Result<Vec<String>, Error> {
+        let documents = self.path.join(DOCUMENTS);
+        let entries = match std::fs::read_dir(&documents) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(io_error(&documents)(error)),
+        };
+        let mut ids = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(io_error(&documents))?;
+            // A name that is not UTF-8 is no document's id: its lossy form has a character no id has.
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if Self::check_document_id(&id).is_ok() && entry.path().join(document_folder::FILE).is_file() {
+                ids.push(id);
+            }
+        }
+        ids.sort();
+        Ok(ids)
     }
 
     /// Checks that `id` is a document's id: made only of ASCII letters, digits, `-` and `_`, so that it names no

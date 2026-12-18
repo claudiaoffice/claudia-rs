@@ -9,7 +9,7 @@ mod document_host;
 
 use claudia_core::replication::{Dot, Primitives, Step, VersionVector};
 use claudia_core::storage::Store;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub use document_host::DocumentHost;
 
@@ -56,7 +56,7 @@ pub(crate) enum WindowRequest {
         /// Where the answer goes: what is there, or why the document cannot be opened.
         answer: oneshot::Sender<Result<Attached, Error>>,
     },
-    /// Detach the window: it is sent nothing more. The document host ends once no window holds this channel (D3091).
+    /// Detach the window: it is sent nothing more, and the others go on (D3091).
     Detach(WindowId),
 }
 
@@ -110,6 +110,8 @@ pub(crate) struct HostRequests {
     pub(crate) windows: mpsc::UnboundedReceiver<WindowRequest>,
     /// The connections' requests.
     pub(crate) connections: mpsc::Receiver<ConnectionRequest>,
+    /// Set when the program stops, or gone with the program's documents: the document host closes (D3091).
+    pub(crate) stopping: watch::Receiver<bool>,
 }
 
 /// The window's side of an attachment, made when its answer comes.
@@ -127,9 +129,9 @@ pub(crate) fn attached_window(
 }
 
 /// Runs a document host: opens its core with `open`, serves the windows' requests before the connections', and
-/// ends when no window holds the windows' channel any more, closing the core before its channels, so that its store
-/// is closed once a sender sees the channels closed. When the core cannot be opened, the first window to attach is
-/// told why, and the others try again.
+/// stays open, with or without windows, until the program stops (D3091). It closes the core before its channels, so
+/// that a sender that sees the channels closed knows the store is closed. When the core cannot be opened, it says so,
+/// and tells the first window that attaches why.
 pub(crate) async fn serve<S: Store>(open: impl FnOnce() -> Result<DocumentHost<S>, Error>, mut requests: HostRequests)
 where
     S::Error: Send + Sync + 'static,
@@ -137,7 +139,9 @@ where
     let host = match open() {
         Ok(host) => host,
         Err(error) => {
-            refuse(&mut requests.windows, error).await;
+            // Not the error itself, which names the document's file (§6).
+            tracing::warn!("a document could not be opened");
+            refuse(&mut requests, error).await;
             return;
         }
     };
@@ -148,11 +152,9 @@ where
     loop {
         tokio::select! {
             biased;
-            request = requests.windows.recv() => match request {
-                Some(request) => task.serve_window(request),
-                // No window holds the channel any more: every one has detached, and none is attaching (D3091).
-                None => break,
-            },
+            // Fails when the program's documents are gone, which stops the document host as well.
+            _ = requests.stopping.wait_for(|stopping| *stopping) => break,
+            Some(request) = requests.windows.recv() => task.serve_window(request),
             Some(request) = requests.connections.recv() => task.serve_connection(request),
         }
     }
@@ -161,11 +163,15 @@ where
     drop(requests);
 }
 
-/// Answers the first window waiting to attach with `error`.
-async fn refuse(windows: &mut mpsc::UnboundedReceiver<WindowRequest>, error: Error) {
-    if let Some(WindowRequest::Attach { answer, .. }) = windows.recv().await {
-        // A window that stopped waiting needs no answer.
-        let _ = answer.send(Err(error));
+/// Answers the first window that attaches with `error`, unless the program stops first.
+async fn refuse(requests: &mut HostRequests, error: Error) {
+    tokio::select! {
+        _ = requests.stopping.wait_for(|stopping| *stopping) => {}
+        // Only a window answered may detach, so the first request is an attach.
+        Some(WindowRequest::Attach { answer, .. }) = requests.windows.recv() => {
+            // A window that stopped waiting needs no answer.
+            let _ = answer.send(Err(error));
+        }
     }
 }
 
@@ -183,13 +189,9 @@ where
         match request {
             WindowRequest::Attach { events, answer } => {
                 let attached = self.host.attach();
-                let window = attached.window;
-                if answer.send(Ok(attached)).is_ok() {
-                    self.windows.insert(window, events);
-                } else {
-                    // The window stopped waiting: nobody would ever detach it.
-                    self.host.detach(window);
-                }
+                self.windows.insert(attached.window, events);
+                // A window that stopped waiting has dropped its channel of events: the first event detaches it.
+                let _ = answer.send(Ok(attached));
             }
             WindowRequest::Detach(window) => self.detach(window),
         }

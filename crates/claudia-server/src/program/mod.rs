@@ -75,21 +75,27 @@ impl Program {
         &self.devices
     }
 
-    /// Serves the web build and the documents' `WebSocket`s on `listener` until `shutdown` completes.
+    /// Opens every document of the data folder (D3091), then serves the web build and the documents' `WebSocket`s on
+    /// `listener` until `shutdown` completes, and then stops every document host, each closing its store cleanly.
     ///
     /// # Errors
     ///
-    /// When serving fails.
+    /// When the folder of the documents cannot be read, or serving fails; the document hosts are stopped then too.
     pub async fn serve(
         self,
         listener: TcpListener,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
         let router = crate::web::router(self.web.as_deref());
-        axum::serve(listener, router)
-            .with_graceful_shutdown(shutdown)
-            .await
-            .map_err(Error::Serve)
+        let served = match self.documents.open_all() {
+            Ok(()) => axum::serve(listener, router)
+                .with_graceful_shutdown(shutdown)
+                .await
+                .map_err(Error::Serve),
+            Err(error) => Err(error),
+        };
+        self.documents.stop().await;
+        served
     }
 }
 

@@ -1,5 +1,6 @@
-//! From a document to its document host (D3081): one is started when a window attaches to a document that has none,
-//! and never two for one store. Each document's run id is drawn here too (D3161).
+//! From a document to its document host (D3081): every document of the data folder has one from the program's start
+//! to its stop (D3091), started again when a window attaches after a panic, and never two for one store. Each
+//! document's run id is drawn here too (D3161).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -37,8 +38,10 @@ pub type OpenStore<S> = fn(&DocumentFolder) -> Result<S, Error>;
 pub struct Documents<S = JsonLinesStore> {
     data: Arc<DataFolder>,
     open_store: OpenStore<S>,
-    /// Every document a window or a connection asked for in this run.
+    /// Every document opened or asked for in this run.
     known: Mutex<HashMap<String, KnownDocument>>,
+    /// Set when the program stops: every document host closes (D3091).
+    stopping: watch::Sender<bool>,
 }
 
 /// What this program keeps of one document while it runs.
@@ -53,8 +56,7 @@ struct KnownDocument {
 /// A document host started, and the ends of its channels the others use.
 #[derive(Debug)]
 struct StartedHost {
-    /// The windows' channel, held weakly: the document host ends once no window, attached or attaching, holds it.
-    windows: mpsc::WeakUnboundedSender<WindowRequest>,
+    windows: mpsc::UnboundedSender<WindowRequest>,
     connections: mpsc::Sender<ConnectionRequest>,
     /// Becomes true once the document host has ended, its store closed, after a panic too.
     ended: watch::Receiver<bool>,
@@ -64,17 +66,6 @@ impl StartedHost {
     fn has_ended(&self) -> bool {
         *self.ended.borrow()
     }
-}
-
-/// The windows' channel of a document host, or one ending.
-enum WindowsChannel {
-    /// A document host that serves windows, and what says when it has ended.
-    Open {
-        windows: mpsc::UnboundedSender<WindowRequest>,
-        ended: watch::Receiver<bool>,
-    },
-    /// A document host whose last window has detached, until it has ended.
-    Ending(watch::Receiver<bool>),
 }
 
 /// Completes once the document host `ended` watches has ended.
@@ -104,6 +95,7 @@ where
             data: Arc::new(data),
             open_store,
             known: Mutex::new(HashMap::new()),
+            stopping: watch::Sender::new(false),
         }
     }
 
@@ -113,9 +105,37 @@ where
         &self.data
     }
 
-    /// Attaches a window to the document `id`, starting its document host if it has none: the window is told what
-    /// is there and is sent what comes next. A document host that is ending is waited for, so that its store is
-    /// closed before a new one opens it.
+    /// Opens every document of the data folder, each in a document host of its own that stays open until
+    /// [`stop`](Self::stop), with or without windows (D3091). A document that cannot be opened is logged, and the
+    /// first window to attach to it is told why.
+    ///
+    /// # Errors
+    ///
+    /// When the folder of the documents cannot be read.
+    pub fn open_all(&self) -> Result<(), Error> {
+        for id in self.data.document_ids()? {
+            drop(self.windows_channel(&id));
+        }
+        Ok(())
+    }
+
+    /// Stops every document host, and completes once each has closed its replica and store, cleanly if it can
+    /// (D3090, D3091). Their windows' channels close.
+    pub async fn stop(&self) {
+        self.stopping.send_replace(true);
+        let hosts: Vec<_> = self
+            .documents()
+            .values()
+            .filter_map(|document| document.host.as_ref())
+            .map(|host| host.ended.clone())
+            .collect();
+        for ended in hosts {
+            wait_for_the_end(ended).await;
+        }
+    }
+
+    /// Attaches a window to the document `id`, starting its document host if it has none, as after a panic: the
+    /// window is told what is there and is sent what comes next.
     ///
     /// # Errors
     ///
@@ -124,20 +144,16 @@ where
     pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
         DataFolder::check_document_id(id)?;
         loop {
-            let ended = match self.windows_channel(id) {
-                WindowsChannel::Open { windows, ended } => {
-                    let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
-                    let (answer, answered) = oneshot::channel();
-                    if windows.send(WindowRequest::Attach { events, answer }).is_ok()
-                        && let Ok(attached) = answered.await
-                    {
-                        return Ok(host::attached_window(attached?, receiver, windows));
-                    }
-                    ended
-                }
-                WindowsChannel::Ending(ended) => ended,
-            };
-            // The document host ended before it answered: once it has closed its store, start a new one (D3091).
+            let (windows, ended) = self.windows_channel(id);
+            let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
+            let (answer, answered) = oneshot::channel();
+            if windows.send(WindowRequest::Attach { events, answer }).is_ok()
+                && let Ok(attached) = answered.await
+            {
+                return Ok(host::attached_window(attached?, receiver, windows));
+            }
+            // The document host ended before it answered, as when it panicked or could not open the document: once
+            // it has closed its store, start a new one.
             wait_for_the_end(ended).await;
         }
     }
@@ -171,31 +187,22 @@ where
         Ok(run)
     }
 
-    /// The windows' channel of the document host of `id`, started if there is none; or, when its last window has
-    /// detached and it is ending, what says when it has ended. Never two for one store: one is started only once
-    /// the last has ended (D3091).
-    fn windows_channel(&self, id: &str) -> WindowsChannel {
+    /// The windows' channel of the document host of `id`, started if none is running, and what says when it has
+    /// ended. Never two for one store: one is started only once the last has ended.
+    fn windows_channel(&self, id: &str) -> (mpsc::UnboundedSender<WindowRequest>, watch::Receiver<bool>) {
         let mut documents = self.documents();
         let document = documents.entry(id.to_owned()).or_default();
-        // A window of a document host that panicked may still hold its channel: ended is ended.
-        if let Some(running) = document.host.as_ref().filter(|running| !running.has_ended()) {
-            return match running.windows.upgrade() {
-                Some(windows) => WindowsChannel::Open {
-                    windows,
-                    ended: running.ended.clone(),
-                },
-                None => WindowsChannel::Ending(running.ended.clone()),
-            };
-        }
-        let (running, windows) = self.start(id);
-        let ended = running.ended.clone();
-        document.host = Some(running);
-        WindowsChannel::Open { windows, ended }
+        let host = match document.host.take() {
+            Some(host) if !host.has_ended() => host,
+            _ => self.start(id),
+        };
+        let channel = (host.windows.clone(), host.ended.clone());
+        document.host = Some(host);
+        channel
     }
 
-    /// Starts a document host for `id`, and a watcher that says when it has ended; returns it with the one strong
-    /// end of its windows' channel, which keeps it running while a window holds a clone of it (D3091).
-    fn start(&self, id: &str) -> (StartedHost, mpsc::UnboundedSender<WindowRequest>) {
+    /// Starts a document host for `id`, and a watcher that says when it has ended.
+    fn start(&self, id: &str) -> StartedHost {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
         let (ended, has_ended) = watch::channel(false);
@@ -206,22 +213,22 @@ where
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
+            stopping: self.stopping.subscribe(),
         };
         let task = tokio::spawn(host::serve(open, requests));
         tokio::spawn(async move {
             // A panic stays in its document (coding standards §6): its windows' channels are closed with it, and the
-            // next window to attach starts a new document host from the store. Its document is not logged.
+            // next window to attach starts a new document host from the store (D3081). Its document is not logged.
             if task.await.is_err_and(|error| error.is_panic()) {
                 tracing::error!("a document host panicked; its windows are closed");
             }
             ended.send_replace(true);
         });
-        let running = StartedHost {
-            windows: windows.downgrade(),
+        StartedHost {
+            windows,
             connections,
             ended: has_ended,
-        };
-        (running, windows)
+        }
     }
 
     /// The documents, also after a thread panicked holding them: each change to them is whole.
@@ -238,8 +245,8 @@ pub struct ConnectionSender {
 
 impl ConnectionSender {
     /// Passes `step`, from another device, to the document host, waiting while its channel is full; `false` when the
-    /// document host has ended. A step passed is not yet stored: a document host that ends first drops it, and the
-    /// connection catches up again (D3162).
+    /// document host has ended. A step passed is not yet stored: a document host that stops or panics first drops
+    /// it, and the connection catches up again (D3162).
     pub async fn receive(&self, step: Step<Primitives>) -> bool {
         self.requests.send(ConnectionRequest::Receive(step)).await.is_ok()
     }

@@ -267,23 +267,6 @@ async fn must_not_break_a_panic_stays_in_its_document() {
 }
 
 #[tokio::test]
-async fn a_window_that_stops_waiting_to_attach_is_not_kept_attached() {
-    let scratch = Scratch::new("stopped");
-    let documents = panicking(&scratch);
-    let attaching = documents.attach_window("letter");
-    // Polled once, the window asks to attach and then stops waiting before the document host has run.
-    let stopped = tokio::select! {
-        biased;
-        _ = attaching => false,
-        () = std::future::ready(()) => true,
-    };
-    assert!(stopped, "the document host answered before it ran");
-    let connection = documents.connection("letter").unwrap();
-    // The document host attaches the window, finds nobody waiting, detaches it and ends with no window.
-    connection.closed().await;
-}
-
-#[tokio::test]
 async fn a_store_that_cannot_be_opened_is_said_to_every_window_that_attaches() {
     let scratch = Scratch::new("no-store");
     let documents: Documents<FailingStore> =

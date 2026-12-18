@@ -1,6 +1,6 @@
 //! Windows on one device attach to a document's document host and detach from it; what a step from another device
-//! delivers reaches every window attached; the document host ends when the last window detaches (D3081, Taiga
-//! #1043).
+//! delivers reaches every window attached; every document of the data folder has its document host from the start
+//! to the stop of the program, which closes each cleanly (D3081, D3091, Taiga #1043).
 
 #![expect(
     clippy::unwrap_used,
@@ -50,11 +50,6 @@ fn delivered(step: &Step<Primitives>) -> WindowEvent {
 
 fn connection(documents: &Documents, id: &str) -> ConnectionSender {
     documents.connection(id).unwrap()
-}
-
-/// Waits until the document host of `connection` has ended.
-async fn ended(connection: ConnectionSender) {
-    connection.closed().await;
 }
 
 async fn next(window: &mut AttachedWindow) -> Option<WindowEvent> {
@@ -109,37 +104,75 @@ async fn a_window_that_detaches_is_sent_nothing_more_and_the_others_go_on() {
 }
 
 #[tokio::test]
-async fn the_document_host_ends_cleanly_when_the_last_window_detaches() {
-    let scratch = Scratch::new("last");
+async fn a_document_host_stays_open_when_its_last_window_leaves() {
+    let scratch = Scratch::new("stays");
     let documents = documents(&scratch);
-    let ana = documents.attach_window("letter").await.unwrap();
-    let ben = documents.attach_window("letter").await.unwrap();
+    drop(documents.attach_window("letter").await.unwrap());
+    let step = steps_of_a_peer(0).remove(0);
     let connection = connection(&documents, "letter");
-    connection.receive(steps_of_a_peer(0).remove(0)).await;
-    drop(ana);
-    drop(ben);
-    ended(connection.clone()).await;
+    assert!(connection.receive(step.clone()).await);
+    let mut window = documents.attach_window("letter").await.unwrap();
+    if !window.version_vector().contains(step.id) {
+        assert_eq!(next(&mut window).await, Some(delivered(&step)));
+    }
+}
+
+/// Must not break: E18.2. The key risk of document hosts open from start to stop: when the program stops, every one
+/// must close its store cleanly, or the next start recovers openings that crashed only in appearance.
+#[tokio::test]
+async fn must_not_break_every_document_host_closes_cleanly_when_the_program_stops() {
+    let scratch = Scratch::new("stop");
+    let documents = documents(&scratch);
+    let mut letter = documents.attach_window("letter").await.unwrap();
+    let connection = connection(&documents, "letter");
+    drop(documents.attach_window("memo").await.unwrap());
+    documents.stop().await;
+    connection.closed().await;
+    assert_eq!(next(&mut letter).await, None);
     assert!(!connection.receive(steps_of_a_peer(0).remove(0)).await);
-    let folder = documents.data().open_document("letter").unwrap();
-    assert_eq!(folder.not_closed_cleanly(), []);
+    for id in ["letter", "memo"] {
+        let folder = documents.data().open_document(id).unwrap();
+        assert_eq!(folder.not_closed_cleanly(), [], "{id}");
+    }
 }
 
 #[tokio::test]
-async fn a_document_opened_again_after_its_last_window_left_has_what_was_stored() {
-    let scratch = Scratch::new("again");
-    let documents = documents(&scratch);
+async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_stored() {
+    let scratch = Scratch::new("start");
     let step = steps_of_a_peer(0).remove(0);
-    for _ in 0..20 {
+    {
+        let documents = documents(&scratch);
         let mut window = documents.attach_window("letter").await.unwrap();
         connection(&documents, "letter").receive(step.clone()).await;
-        if !window.version_vector().contains(step.id) {
-            assert_eq!(next(&mut window).await, Some(delivered(&step)));
-        }
-        drop(window);
+        assert_eq!(next(&mut window).await, Some(delivered(&step)));
+        drop(documents.attach_window("memo").await.unwrap());
+        documents.stop().await;
     }
-    // Every window above attached while a document host was ending or had ended: none found the file still open.
+    // A folder without a document's file, and one whose name is no document's id, are no documents.
+    std::fs::create_dir_all(scratch.path().join("documents").join("notes")).unwrap();
+    std::fs::create_dir_all(scratch.path().join("documents").join("not one")).unwrap();
+    std::fs::write(
+        scratch.path().join("documents").join("not one").join("document.jsonl"),
+        "",
+    )
+    .unwrap();
+
+    let documents = documents(&scratch);
+    documents.open_all().unwrap();
+    assert!(documents.connection("letter").is_some());
+    assert!(documents.connection("memo").is_some());
+    assert!(documents.connection("notes").is_none());
+    assert!(documents.connection("not one").is_none());
     let window = documents.attach_window("letter").await.unwrap();
     assert!(window.version_vector().contains(step.id));
+}
+
+#[tokio::test]
+async fn a_data_folder_without_documents_opens_none() {
+    let scratch = Scratch::new("empty");
+    let documents = documents(&scratch);
+    documents.open_all().unwrap();
+    documents.stop().await;
 }
 
 #[tokio::test]
