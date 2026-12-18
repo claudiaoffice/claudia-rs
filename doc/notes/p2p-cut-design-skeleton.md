@@ -443,7 +443,7 @@ store refuse every later write until the program restarts (D3087).
 
 *Follows from D3120 and D3057:* the host stores that the device is apart, with H, before it ends the session (D3120,
 step 1 of the order that survives a kill), and keeps which branch the author is on (D3057). Neither is in the
-document's file: both are this device's. So the folder gains one file (*open*: Q5):
+document's file: both are this device's. So the folder gains one file (Q5, agreed by the owner, 2026-12-18):
 
 ```rust
 /// `<data>/documents/<id>/place.toml`: where this device's author works (D3057), written atomically.
@@ -804,6 +804,7 @@ hidden, `BranchView::is_hidden`). Others' steps then land next to them.
 apart from being apart, so that a device on a kept branch (both wrote) can go apart again: it stays on that branch,
 claims nothing, and decides nothing at the next meeting. Recommendation: `AuthorPlace` as in §3.3, in a file of its own,
 `place.toml`, as D3086 does for each item; #1063 amends D3086.
+**Answered by the owner, 2026-12-18: "Agreed."** `AuthorPlace` as in §3.3, in `place.toml` (Taiga #1063).
 
 **Q6. What starts a first replica.**
 - (a) A window's hello for a document id not here: `documents` opens a first-replica host and dials the devices given;
@@ -881,7 +882,7 @@ Once the seams of §3 are agreed, the work splits along them.
 | Offline work stays a branch, unmerged, when both wrote; supersedes D3027 in part | #1099 | #1063 |
 | When a device is apart: 1 s grace, and only once the document has met another device (the owner, 2026-12-18) | Q1 | #1063 |
 | The meeting decision on the two first haves; amends D3120's test (the owner, 2026-12-18) | Q3 | #1063 |
-| The author's place beside the store; amends D3086 | Q5, D3120, D3057 | #1063 |
+| The author's place in `place.toml` beside the store; amends D3086 (the owner, 2026-12-18) | Q5, D3120, D3057 | #1063 |
 | A vanished device's held words and previews go when the device is apart; amends D3162 and D3164 | #1099's scenarios | #1061 |
 | An opening is listed as its host starts, before the store opens (D3090, proposed); D3086's wording follows | #1088's note | #1043 |
 | Every document host is open from the program's start until it stops (the owner, 2026-12-18) | Q2 | #1043 |
