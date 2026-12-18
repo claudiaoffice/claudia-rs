@@ -17,8 +17,8 @@ other paths without a file are. With it, a document whose document host does not
 route starts none: an id that names no document makes no folder.
 
 The route reads through the document host, never the store, as one writer owns each replica (D3081): one request on
-the windows' channel, `WindowRequest::DebugFingerprint`, which changes nothing and is answered with main's fingerprint. A
-document that could not be opened has none.
+the windows' channel, `WindowRequest::DebugFingerprint`, named so that it is not taken for a window's, which changes
+nothing and is answered with main's fingerprint. A document that could not be opened has none.
 
 **Notes.** The answer holds a document's content, which coding standards §6 keeps out of logs: nothing logs it, and the
 flag's help says it is not for a person's own documents. The program listens on 127.0.0.1 only, so the route is not
