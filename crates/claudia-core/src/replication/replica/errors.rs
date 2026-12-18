@@ -24,8 +24,9 @@ pub enum MakeError<E> {
     /// A release of a claim that is not here, or released already.
     NotHeld,
     /// The step names a character or an id that its branch does not hold, not even as a tombstone, such as one of a
-    /// step hidden behind someone's claim, or a stale caret's (Taiga #1115): a replica that received the step before
-    /// the one that made it would change nothing there. Merged branches count for a merge.
+    /// step hidden behind someone's claim, or a stale caret's, or replaces a set that is no applied step of its branch
+    /// (Taiga #1115): a replica that received the step before the one that made it would change nothing there, or
+    /// read the register otherwise. Merged branches count for a merge.
     NotFound {
         /// The first id named that is not there.
         id: Dot,

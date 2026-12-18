@@ -329,3 +329,44 @@ fn a_result_at_the_start_of_its_stretch_goes_after_the_character_before_it() {
     assert_eq!(result.payload, inserts_after(space, "big "));
     assert_eq!(text(&ana), "hello big world");
 }
+
+/// A set names the sets it replaces (D3048): one hidden behind a claim is not one the branch holds, so a set replacing
+/// it is not made, else the register would read otherwise where the claim holds once it is released.
+#[test]
+fn a_set_replacing_a_set_a_claim_hid_is_not_made() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let mut carl = document::replica(CARL);
+    receive(&mut carl, &typed);
+    let (held, free) = (at(&ana, 0), at(&ana, 1));
+    let set = |thing, value: i64, replaces: Vec<Dot>| Primitive::Set {
+        register: claudia_core::replication::Key::of(thing, "colour"),
+        value: Some(claudia_core::replication::Value::Integer(value)),
+        replaces,
+    };
+    let his = claim(&mut ben, HIM, vec![DotRange::of(held)]);
+    let both = make(
+        &mut carl,
+        HIM,
+        Primitives(vec![set(held, 1, vec![]), set(free, 1, vec![])]),
+    );
+    receive(&mut ana, &both);
+    receive_lock(&mut ana, &his);
+    assert!(
+        matches!(ana.main().pending().get(&both.id), Some(Pending::Hidden { .. })),
+        "Carl's sets wait for Ben's release"
+    );
+    let replacing = Primitives(vec![set(free, 2, vec![both.id])]);
+    assert_eq!(
+        ana.make(HER, 0, replacing, &AllowAll).map(|step| step.id),
+        Err(MakeError::NotFound { id: both.id })
+    );
+    let unknown = Dot {
+        opening: BEN,
+        counter: 9,
+    };
+    assert_eq!(
+        ana.make(HER, 0, Primitives(vec![set(free, 2, vec![unknown])]), &AllowAll)
+            .map(|step| step.id),
+        Err(MakeError::NotFound { id: unknown })
+    );
+}

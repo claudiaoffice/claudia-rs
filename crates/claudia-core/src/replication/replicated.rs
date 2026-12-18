@@ -21,7 +21,7 @@ use super::locks::{Attempt, Locks, Prune, branch_of};
 use super::undo::{Reversal, inverse};
 use super::{
     Acknowledged, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, Key, LockEntry, LockKind, LockTimes,
-    MakeError, OpeningId, PassedOver, Payload, Primitives, Rights, Session, Stacks, Step, UndoError,
+    MakeError, OpeningId, PassedOver, Payload, Primitive, Primitives, Rights, Session, Stacks, Step, UndoError,
 };
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
@@ -159,7 +159,8 @@ impl Replicated {
     ///
     /// [`MakeError::NoDocument`] before the creating step is here; [`MakeError::Unstarted`] when `branch` and
     /// `merged` have no heads here, such as a branch named by an id none of whose steps is here;
-    /// [`MakeError::NotFound`] when `primitives` name a character or an id that they do not hold (Taiga #1115).
+    /// [`MakeError::NotFound`] when `primitives` name a character or an id that they do not hold, or replace a set
+    /// that is no applied step of theirs (Taiga #1115).
     #[expect(
         clippy::too_many_arguments,
         reason = "who makes the step and when, on which branch, merging which, what it holds and what it undoes"
@@ -223,7 +224,36 @@ impl Replicated {
                     .collect()
             };
         }
-        missing.first().map(|&(_, id)| id)
+        missing
+            .first()
+            .map(|&(_, id)| id)
+            .or_else(|| self.first_replaced_not_held(branch, merged, primitives))
+    }
+
+    /// The first set `primitives` replace that is no applied step of `branch` nor of any of `merged` (D3048, Taiga
+    /// #1115): a set hidden behind a claim, refused, or not here. Replacing one would make the register read
+    /// otherwise on a replica where it is applied, once its claim is released.
+    fn first_replaced_not_held(&mut self, branch: &Branch, merged: &[Branch], primitives: &Primitives) -> Option<Dot> {
+        let mut missing: Vec<Dot> = primitives
+            .0
+            .iter()
+            .flat_map(|primitive| match primitive {
+                Primitive::Set { replaces, .. } => replaces.as_slice(),
+                _ => &[],
+            })
+            .copied()
+            .collect();
+        for holder in std::iter::once(branch).chain(merged) {
+            let view = self.branches.view(holder, &self.history, &self.locks);
+            let history = &self.history;
+            let applied = |id: Dot| {
+                history.number_of(id).is_some_and(|number| {
+                    view.holds(number) && view.hidden_behind(number).is_none() && !history.is_refused(id)
+                })
+            };
+            missing.retain(|&id| !applied(id));
+        }
+        missing.first().copied()
     }
 
     /// Makes `session` keep only what its branch holds, before its result is made (D3068, Taiga #1115): the kept
