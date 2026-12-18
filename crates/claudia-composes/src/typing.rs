@@ -74,6 +74,14 @@ struct DotCommand<'a> {
     range: Option<(Dot, Dot)>,
 }
 
+impl DotCommand<'_> {
+    /// Whether `text` holds every character it names.
+    fn is_in(&self, text: &Sequence<char>) -> bool {
+        let range = self.range.into_iter().flat_map(|(first, last)| [first, last]);
+        self.after.into_iter().chain(range).all(|dot| text.contains(dot))
+    }
+}
+
 /// What a [`DotCommand`] lowered into: the step of its own, if any, and the caret.
 struct Lowered {
     step: Option<Step<Primitives>>,
@@ -150,11 +158,11 @@ impl TextTyping {
         rights: &impl Rights<Primitives>,
     ) -> Result<TypingOutcome, Box<TypingError<S::Error>>> {
         let failed = |ended, why| Box::new(TypingError { ended, why });
-        let after = self.read(replica, &command.sequence, |text| {
+        let checked = self.read(replica, &command.sequence, |text| {
             self.names_all(command, text)
-                .then(|| visible_after(command.after, text))
+                .then(|| (visible_after(command.after, text), dots_in(command, text)))
         });
-        let Some(after) = after else {
+        let Some((after, in_text)) = checked else {
             return Err(failed(None, TypingFailure::NotFound));
         };
         if let Some(typed) = self
@@ -162,6 +170,11 @@ impl TextTyping {
             .map_err(|why| failed(None, why))?
         {
             return Ok(typed);
+        }
+        // Beyond the live session only the text counts: a character the session held may be hidden by now, as when a
+        // step it came from turned pending behind a claim that won over the session's (D3062).
+        if !in_text {
+            return Err(failed(None, TypingFailure::NotFound));
         }
         let ended = self
             .end_session(replica, time, rights)
@@ -174,6 +187,10 @@ impl TextTyping {
                 .delete
                 .map(|(first, last)| (dot_of(first, names), dot_of(last, names))),
         };
+        // The result of a session whose claim lost is pending behind the winner, and hidden here too (D3120).
+        if !self.read(replica, &command.sequence, |text| resolved.is_in(text)) {
+            return Err(failed(ended, TypingFailure::NotFound));
+        }
         match self.lower(replica, &resolved, time, rights) {
             Ok(lowered) => Ok(TypingOutcome {
                 ended,
@@ -190,14 +207,20 @@ impl TextTyping {
         read(replica.branch(&self.branch).content().text(key).unwrap_or(&empty))
     }
 
-    /// Whether every character `command` names is here: a dot in `text`, a local number in the live session.
+    /// Whether every character `command` names is here: a dot in `text` or held by the live session, a local number
+    /// in the live session.
     fn names_all(&self, command: &ReplaceTextCommand, text: &Sequence<char>) -> bool {
         let live = self.live.as_ref().filter(|live| *live.text() == command.sequence);
-        let here = |character: SessionChar| match character {
-            SessionChar::Dot(dot) => text.contains(dot),
-            SessionChar::Local(_) => live.is_some_and(|live| live.contains(character)),
+        let held = |character: SessionChar| {
+            live.is_some_and(|live| {
+                live.contains(character)
+                    || matches!(character, SessionChar::Dot(dot) if live.before_stretch() == Some(dot))
+            })
         };
-        command.after.is_none_or(here) && command.delete.is_none_or(|(first, last)| here(first) && here(last))
+        let here = |character: SessionChar| {
+            held(character) || matches!(character, SessionChar::Dot(dot) if text.contains(dot))
+        };
+        named(command).all(here)
     }
 
     /// Types `command` into the live session, `after` its character made visible, if the session holds every
@@ -234,18 +257,35 @@ impl TextTyping {
     }
 }
 
-/// `after` made visible in `text`: a deleted character's dot becomes the visible character before it, or the head, so
-/// that a session, which holds visible characters only, may hold it. Others stay as they are.
+/// The characters `command` names.
+fn named(command: &ReplaceTextCommand) -> impl Iterator<Item = SessionChar> {
+    command
+        .after
+        .into_iter()
+        .chain(command.delete.into_iter().flat_map(|(first, last)| [first, last]))
+}
+
+/// Whether every dot `command` names is in `text`.
+fn dots_in(command: &ReplaceTextCommand, text: &Sequence<char>) -> bool {
+    named(command).all(|character| match character {
+        SessionChar::Dot(dot) => text.contains(dot),
+        SessionChar::Local(_) => true,
+    })
+}
+
+/// `after` made visible in `text`: the dot of a character `text` holds deleted becomes the visible character before
+/// it, or the head, so that a session, which holds visible characters only, may hold it. Others stay as they are.
 fn visible_after(after: Option<SessionChar>, text: &Sequence<char>) -> Option<SessionChar> {
-    match after {
-        Some(SessionChar::Dot(dot)) => match Anchor::After(dot)
-            .offset_in(text)
-            .and_then(|offset| Anchor::at(text, offset))
-        {
-            Some(Anchor::After(visible)) => Some(SessionChar::Dot(visible)),
-            Some(Anchor::Head) | None => None,
-        },
-        other => other,
+    let Some(SessionChar::Dot(dot)) = after else {
+        return after;
+    };
+    match Anchor::After(dot)
+        .offset_in(text)
+        .map(|offset| Anchor::at(text, offset))
+    {
+        Some(Some(Anchor::After(visible))) => Some(SessionChar::Dot(visible)),
+        Some(Some(Anchor::Head)) => None,
+        Some(None) | None => after,
     }
 }
 
