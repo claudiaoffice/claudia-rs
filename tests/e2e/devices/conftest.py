@@ -52,7 +52,8 @@ def browser() -> Iterator[Browser]:
 
 @pytest.fixture
 def windows(browser: Browser, request: pytest.FixtureRequest) -> Iterator[Callable[[HarnessDevice], HarnessWindow]]:
-    """Opens a window on a device; every window opened is closed when the test ends."""
+    """Opens a window on a device; every window opened is closed when the test ends, and the test fails when one
+    logged an error to its console that is not expected today (``claudia_windows.EXPECTED_TODAY``)."""
     opened: list[HarnessWindow] = []
 
     def open_on(device: HarnessDevice) -> HarnessWindow:
@@ -65,5 +66,7 @@ def windows(browser: Browser, request: pytest.FixtureRequest) -> Iterator[Callab
     finally:
         if _failed(request):
             request.node.add_report_section("teardown", "browser windows", "\n".join(w.said() for w in opened))
+        unexpected = [window.said() for window in opened if window.unexpected_console_errors()]
         for window in opened:
             window.page.close()
+    assert not unexpected, "a window logged errors to its console:\n" + "\n".join(unexpected)

@@ -100,3 +100,16 @@ def test_a_device_started_again_serves_its_web_build_again(
     assert ana.stop() == 0
     ana.start()
     assert windows(ana).load() == 200
+
+
+def test_a_windows_console_errors_are_told_apart_from_the_ones_expected_today(
+    devices: Devices, windows: Callable[[HarnessDevice], HarnessWindow]
+) -> None:
+    (ana,) = devices.start(1, web=web_build())
+    window = windows(ana)
+    window.load()
+    window.page.evaluate("console.error('boom')")
+    window.page.evaluate("console.error(\"WebSocket connection to 'ws://x/api/presence' failed\")")
+    window.page.evaluate("console.warn('only a warning')")
+    assert window.unexpected_console_errors() == ["error: boom"]
+    window.console.clear()

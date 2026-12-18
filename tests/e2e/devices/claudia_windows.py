@@ -18,6 +18,15 @@ from claudia_devices import HarnessDevice
 CHROMIUM = "CLAUDIA_CHROMIUM"
 #: How long a page may take to load, in milliseconds.
 LOAD_MILLISECONDS = 30_000
+#: The console errors the web client logs today only because the program does not serve yet what the page asks for,
+#: each matched as part of the message; a window's other errors fail its test (coding standards §2). Each goes when
+#: the task that serves it lands. `/api/docs` and `/api/admin/status` are answered with the page for now and log
+#: nothing.
+EXPECTED_TODAY = (
+    # The front page's presence socket (web/app/lib/presence.ts): the program answers /api/presence with the page,
+    # as it serves no WebSocket yet. Goes with Taiga #1042 (the windows' sockets) and #1048 (the session layer).
+    "/api/presence' failed",
+)
 
 
 def launch_chromium(play: Playwright) -> Browser:
@@ -50,6 +59,11 @@ class HarnessWindow:
         answer = self.page.goto(f"{self.device.url}{path}", timeout=LOAD_MILLISECONDS, wait_until="load")
         assert answer is not None, f"{self.device.name} gave no answer for {path}"
         return answer.status
+
+    def unexpected_console_errors(self) -> list[str]:
+        """The errors the page logged to its console, but for those expected today (``EXPECTED_TODAY``)."""
+        errors = (line for line in self.console if line.startswith("error: "))
+        return [line for line in errors if not any(expected in line for expected in EXPECTED_TODAY)]
 
     def assets_not_served(self) -> list[tuple[int, str]]:
         """The files of the web build (``/_nuxt/``) the page asked for and the device did not serve."""
