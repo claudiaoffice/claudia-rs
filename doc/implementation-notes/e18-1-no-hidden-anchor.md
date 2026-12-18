@@ -24,12 +24,12 @@ invariant where steps are made.
 
 - **The result goes around hidden characters** (`replica/sessions.rs`, `replicated.rs`). `end_session` first asks
   whether the result was made before, by an ending that failed or a crash, as it always did. If not, it anchors a second
-  session made from the live one: the kept characters the branch does not hold leave its locked text, and the undo and redo snapshots
-  with it. A tombstone counts as held. If the character before the stretch is not held, the nearest character before
-  it that the branch holds takes its place, or the head of the text when there is none. That predecessor is read in a
-  throwaway view of every step delivered, from the history's heads, since the branch's own view does not show the
-  hidden step. If the result is empty then, no step is made. Otherwise that session is saved with the result's id, and only
-  then does it replace the live one; then the result is made.
+  session made from the live one: the kept characters the branch does not hold leave its locked text, and the undo and
+  redo snapshots with it. A tombstone counts as held. If the character before the stretch is not held, the nearest
+  character before it that the branch holds takes its place, or the head of the text when there is none. That
+  predecessor is read in a throwaway view of every step delivered, from the history's heads, since the branch's own view
+  does not show the hidden step. If the result is empty then, no step is made. Otherwise that session is saved with the
+  result's id, and only then does it replace the live one; then the result is made.
 - **Why the session is saved anchored.** `made_before` tells the result from another step by its payload. Anchored
   again later, after a release or another claim changed what is hidden, the result could differ, and recovery would
   make it twice. Saving the session as its result is made keeps the recomputed payload the same
@@ -66,14 +66,14 @@ invariant where steps are made.
 ## Second opinion (Fable)
 
 Asked on the choices beyond its verdict, Fable agreed to anchor the session in place, without a change of the saved
-session's format, on four conditions, all taken: anchor a second session and take it in only once saved; anchor the undo and
-redo snapshots too; check for an empty result after anchoring; anchor again on every ending not made yet. It agreed on
-the sequence predecessor over the insert's origin, since the origin may lie before characters that stand between.
-For the throwaway view it proposed the branch's heads with the hidden steps' last dots, built without caching; built
-from the history's heads instead, the view also serves a branch of a device apart, where the hidden step is no pending
-step of the branch, and the predecessor is still checked against the branch. It agreed on the guard's scope and on
-the union with merged branches, and chose `UndoError::Held` for a hidden unit, with `NotFound` kept for a reversal
-naming hidden ids.
+session's format, on four conditions, all taken: anchor a second session and take it in only once saved; anchor the undo
+and redo snapshots too; check for an empty result after anchoring; anchor again on every ending not made yet. It agreed
+on the sequence predecessor over the insert's origin, since the origin may lie before characters that stand between. For
+the throwaway view it proposed the branch's heads with the hidden steps' last dots, built without caching; built from
+the history's heads instead, the view also serves a branch of a device apart, where the hidden step is no pending step
+of the branch, and the predecessor is still checked against the branch. It agreed on the guard's scope and on the union
+with merged branches, and chose `UndoError::Held` for a hidden unit, with `NotFound` kept for a reversal naming hidden
+ids.
 
 ## Assumptions
 
