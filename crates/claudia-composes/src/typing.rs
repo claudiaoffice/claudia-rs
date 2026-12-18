@@ -48,7 +48,8 @@ pub struct TypingOutcome {
 /// sends on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypingError<E> {
-    /// The live session ended before the command failed; never for [`TypingFailure::NotFound`].
+    /// The live session ended before the command failed. A [`TypingFailure::NotFound`] carries one only in the race of
+    /// a lost claim, when the session's result is hidden behind the winner once it ended.
     pub ended: Option<EndedSession>,
     /// Why.
     pub why: TypingFailure<E>,
@@ -58,7 +59,8 @@ pub struct TypingError<E> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypingFailure<E> {
     /// It names a character the text does not hold: a local number no live session gave, or one typed and deleted
-    /// again, or a dot not in the text. Nothing changed (protocol 4's `not_found`, D3120).
+    /// again, or a dot not in the text (protocol 4's `not_found`, D3120). Nothing changed, but for the live session
+    /// ended in the race of a lost claim ([`TypingError::ended`]).
     NotFound,
     /// The kernel did not make it: someone else holds a character it touches ([`MakeError::Held`], protocol 4's
     /// `locked`), or the store failed.
@@ -148,8 +150,9 @@ impl TextTyping {
     ///
     /// # Errors
     ///
-    /// [`TypingFailure::NotFound`] for a character not here, with nothing changed; the kernel's refusal of a new claim
-    /// or of the step of its own, or a store failure, with the live session ended before, if any.
+    /// [`TypingFailure::NotFound`] for a character not here, with nothing changed, or, after a lost claim hid the
+    /// ended session's result, with that session; the kernel's refusal of a new claim or of the step of its own, or a
+    /// store failure, with the live session ended before, if any.
     pub fn replace_text<S: Store>(
         &mut self,
         replica: &mut Replica<S>,
@@ -171,8 +174,8 @@ impl TextTyping {
         {
             return Ok(typed);
         }
-        // D3125: beyond the live session only the text counts: a character the session held may be hidden by now, as when a
-        // step it came from turned pending behind a claim that won over the session's (D3062).
+        // D3125: beyond the live session only the text counts. A character the session held may be hidden by now, as
+        // when a step it came from turned pending behind a claim that won over the session's (D3062).
         if !in_text {
             return Err(failed(None, TypingFailure::NotFound));
         }

@@ -156,9 +156,12 @@ impl TextTyping {
             .zip(reach.deleted_dots.last())
             .map(|(&first, &last)| (SessionChar::Dot(first), SessionChar::Dot(last)));
         let mut typed = session.clone();
-        let held_all = type_into(&mut typed, after, delete, &command.text, time);
-        // The stretch holds the caret's character and every character deleted, so the session takes the command.
-        debug_assert!(held_all, "the new session holds what the command names");
+        // The stretch holds the caret's character and every character deleted, so the session takes the command; were
+        // it not so, the session stays as it began and the command is refused rather than half typed.
+        if !type_into(&mut typed, after, delete, &command.text, time) {
+            self.live = Some(session);
+            return Err(TypingFailure::NotFound);
+        }
         if let Err(error) = replica.save_session(&typed) {
             self.live = Some(session);
             return Err(TypingFailure::Make(MakeError::Store(error)));
