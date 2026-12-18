@@ -43,8 +43,11 @@ proposes D3090–D3092, undecided until the owner agrees them.
 
 - The core takes no time yet: no request in #1043 needs one, and the deadline and `tokio`'s `time` feature come with
   the timers of #1044. D3081's shape ("a command and the time, returns events and its next deadline") is kept for it.
-- Connections do not keep a document host open (D3091); #1059 decides otherwise if a connection must serve a
-  document no window has open.
+- The document host ends when the last window detaches; connections do not keep it open (D3091). Open for #1059
+  and the design skeleton: a device with no window open while a peer types is the two-device case, and it needs a
+  document host that a connection keeps open.
+- The connection side built here is only the document host's end of the channel (`ConnectionSender`,
+  `ConnectionRequest::Receive`); the connection task and the wire are #1059's.
 - A step a connection passed is not stored until the document host takes it: if the document host ends first (its
   windows are served first, so a detach can overtake it), the step is dropped and the connection catches up again.
 - `documents` keeps an entry per document asked for in a run (its run id and its last document host), checked to be a
