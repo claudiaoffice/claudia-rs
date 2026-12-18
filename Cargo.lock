@@ -53,6 +53,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-composes"
+version = "0.0.0"
+dependencies = [
+ "claudia-core",
+ "proptest",
+]
+
+[[package]]
 name = "claudia-core"
 version = "0.0.0"
 dependencies = [

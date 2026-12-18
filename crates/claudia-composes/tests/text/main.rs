@@ -1,0 +1,4 @@
+//! The text model of composes (Taiga #1051), on content the kernel makes: replicas that make steps and exchange them.
+
+mod common;
+mod paragraphs;
