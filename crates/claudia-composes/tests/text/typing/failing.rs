@@ -176,7 +176,11 @@ fn a_first_keystroke_the_store_cannot_save_leaves_the_session_as_it_began() {
     let refused = typing.replace_text(&mut ana, &command(HER, Some(kept(8)), None, "!"), 1, &AllowAll);
     assert!(is_store_failure(&refused), "{refused:?}");
     assert_eq!(preview(&typing).as_deref(), Some("world"));
-    assert_eq!(typing.live().map(Session::cursor), Some(1), "after the 'w', where the command was to go");
+    assert_eq!(
+        typing.live().map(Session::cursor),
+        Some(1),
+        "after the 'w', where the command was to go"
+    );
 }
 
 /// A session the store cannot end stays live, and the command that would have ended it changes nothing.

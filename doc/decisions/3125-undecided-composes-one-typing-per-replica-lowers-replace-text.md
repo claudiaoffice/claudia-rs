@@ -32,22 +32,34 @@ the live session, if any, and is driven with the replica in each call:
    ends and inserts the text after `after`. The second clause covers a range across a break, and a caret and range in
    two paragraphs.
 5. **A new session.** Otherwise a session begins on `radius` words on each side of what the command reaches, from the
-   caret to the far end of what is deleted. The stretch is cut where a visible break stands, so it never holds one, and
-   the characters before the first break (D3073) are a stretch of their own. Then the command is typed into it.
+   caret to the far end of what is deleted. Its session stretch is cut where a visible break stands, so it never holds
+   one, and the characters before the first break (D3073) are a session stretch of their own. Then the command is
+   typed into it.
 
 Every command taken into a session is saved (`Replica::save_session`) before `replace_text` returns, so a letter the
 window has an answer for survives a kill (D3120). The answer's caret is the character the session's cursor is after:
-the last character put in, or `after`. For a step of its own it is the step's last character put in, or `after`. A
+the last character put in, or `after`. For a step of its own it is the step's last character put in; for a delete
+alone, the visible character before `after`, which the delete may have taken. A
 refusal by the kernel (`Held`, protocol 4's `locked`) or a store failure carries the session ended before, so that the
 document host still sends on its step and release.
+
+**Enter at a paragraph's very start.** D3121 keeps the caret after the paragraph's break. The core cannot tell this
+command, `{ after: <the character before that break>, text: "¶" }`, from Enter at the end of the paragraph above, so it
+answers the new break as the caret, as for any text put in. For Enter at a paragraph's very start the window keeps its
+caret after the paragraph's break and passes over the answer's caret. Whether protocol 4 gets a flag for it is #1053's.
+
+**A failed ending.** When ending the live session fails, perhaps after its result was made and its claim released, the
+session is never typed into again: the next command, and the next `end_session`, finish the ending first. The error
+carries the result if the failed ending made it (`TypingError::made`, from `Replica::made_result`), since it is
+delivered here and must reach the others; the session has not ended, so the names wait for the ending.
 
 A caret after a character deleted before the session began is made visible: the session takes the visible character
 before it, or the head. A session holds visible characters only. A step of its own keeps the deleted character's dot,
 which the kernel takes. After a character that the same command deletes, the text goes where the range was.
 
 **Notes.** *Why one entry.* Protocol 4 keeps one typing method, and a plan for the host to carry out cannot work: the
-names of a session exist only once it ended, and the next stretch depends on them (Fable). *Why per replica.* Two
-typings with sessions in two texts would overwrite each other's saved session (Fable). *Why a step of its own for a
+names of a session exist only once it ended, and the next session stretch depends on them (Fable). *Why per replica.*
+Two typings with sessions in two texts would overwrite each other's saved session (Fable). *Why a step of its own for a
 caret and range in two paragraphs*, not a refusal: `make` checks held parts where the step is made (D3065), the step
 converges, a refusal would need a new protocol error, and a window never sends such a command. *Why the live session's
 characters count as here.* The convergence property found it: a step can turn pending behind a claim that won over the
@@ -61,6 +73,11 @@ before answered" then cannot be forgotten and is tested.
 *Costs.* Typing over a selection is two undo units of the session, the delete and the typing, where a word processor
 makes one. Ending and beginning reads the text once (O(n)). A `not_found` after the ending happens only in the race of a
 lost claim, before the host ends the session.
+
+*Second opinion (Fable), on a failed ending.* It chose a flag in `TextTyping` over refusals in the kernel's `Session`:
+an ending of a session that changed nothing sets no result id yet can fail, and `undo` returning false already means
+"end the session, then undo steps". The step comes from a public `Replica::made_result`, not a new error type of
+`end_session`, so `recover` is untouched.
 
 *Second opinion (Fable).* It agreed on the shape and on one entry point, and made five changes, all taken: one typing
 per replica; every `not_found` decided before anything changes; a caret inside the deleted range goes where the range

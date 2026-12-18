@@ -31,7 +31,7 @@ first paragraph. `TextTyping::replace_text` then works in this order (D3125):
 4. Make one step of its own if a break is put in, or a visible break stands between the caret and the far end of what is
    deleted (`Reach::crosses_a_break`). The step is the delete of the visible characters between the ends, then the
    insert.
-5. Otherwise begin a session on `radius` words around what the command reaches, cut at visible breaks (`stretch.rs`),
+5. Otherwise begin a session on `radius` words around what the command reaches, its session stretch cut at visible breaks (`session_stretch.rs`),
    type the command into it and save it.
 
 The session holds visible characters only. So a caret after a tombstone becomes the visible character before it for a
@@ -83,7 +83,7 @@ stretch's ids.
   Over 500 cases there were about 2300 steps of their own, 1900 keystrokes in a session, 160 sessions ended by an edit
   elsewhere and 180 refusals as held. Pending steps came up in 70% of cases. 3000 cases passed in release.
 
-`cargo mutants` on the six source files changed: 209 mutants, 155 caught, 4 timeouts (loops in `stretch.rs`, caught),
+`cargo mutants` on the six source files changed: 209 mutants, 155 caught, 4 timeouts (loops in `session_stretch.rs`, caught),
 46 unviable. Two survivors got tests (another author in the live session's words; the delete's ranges of consecutive
 dots). One is excluded in `.cargo/mutants.toml`: the cursor a new session begins with, which `move_after` puts again
 before anything is typed.

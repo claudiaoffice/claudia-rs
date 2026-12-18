@@ -1,14 +1,14 @@
-//! The stretch a lock session holds: words on each side of the caret, in the caret's paragraph only (D3121).
+//! The session stretch: the words a lock session holds on each side of the caret, in the caret's paragraph only
+//! (D3121).
 
 use std::ops::Range;
 
 use claudia_core::replication::PARAGRAPH_BREAK;
 
-/// The visible characters a session holds around `around` in `text`: `radius` words before its start and after its
-/// end, cut where a visible paragraph break stands, so that no break is inside the stretch (D3121). The break of the
-/// caret's paragraph then is the character before the stretch, which the session holds as well (D3068). `around` must
-/// hold no break.
-pub(crate) fn stretch(text: &[char], around: Range<usize>, radius: usize) -> Range<usize> {
+/// The session stretch around `around` in `text`: `radius` words before its start and after its end, cut where a
+/// visible paragraph break stands, so that no break is inside it (D3121). The break of the caret's paragraph then is
+/// the character before it, which the session holds as well (D3068). `around` must hold no break.
+pub(crate) fn session_stretch(text: &[char], around: Range<usize>, radius: usize) -> Range<usize> {
     words_before(text, around.start, radius)..words_after(text, around.end, radius)
 }
 

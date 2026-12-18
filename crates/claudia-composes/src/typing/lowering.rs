@@ -10,7 +10,7 @@ use claudia_core::storage::Store;
 
 use super::{DotCommand, Lowered, ReplaceTextCommand, TextTyping, TypingFailure, type_into, visible_after};
 use crate::Anchor;
-use crate::stretch::stretch;
+use crate::session_stretch::session_stretch;
 
 /// Where a command falls in its text, read before it is lowered.
 struct Reach {
@@ -143,7 +143,7 @@ impl TextTyping {
         after: Option<SessionChar>,
         time: u64,
     ) -> Result<Option<SessionChar>, TypingFailure<S::Error>> {
-        let held = stretch(&reach.characters, reach.hull(), self.radius);
+        let held = session_stretch(&reach.characters, reach.hull(), self.radius);
         let session = replica
             .begin_session(
                 command.author,
@@ -160,8 +160,8 @@ impl TextTyping {
             .zip(reach.deleted_dots.last())
             .map(|(&first, &last)| (SessionChar::Dot(first), SessionChar::Dot(last)));
         let mut typed = session.clone();
-        // The stretch holds the caret's character and every character deleted, so the session takes the command; were
-        // it not so, the session stays as it began and the command is refused rather than half typed.
+        // The session stretch holds the caret's character and every character deleted, so the session takes the
+        // command; were it not so, the session stays as it began and the command is refused rather than half typed.
         if !type_into(&mut typed, after, delete, &command.text, time) {
             self.live = Some(session);
             return Err(TypingFailure::NotFound);

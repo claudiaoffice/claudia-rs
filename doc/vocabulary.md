@@ -174,18 +174,21 @@ of the session's own run, `["~k", n]`. The core resolves it while the session li
 the dot it became (`named`) and renames it. A character typed and deleted again never gets a dot (D3120).
 _not_: provisional layout (glossary), a layout a slide follows.
 
-**Stretch**
+**Session stretch**
 The visible characters of one text that a lock session holds: n words on each side of the caret, cut to the caret's
-paragraph, so that it never holds a paragraph break (D3121). The session holds the character before it as well (D3068).
+paragraph, so that it never holds a paragraph break (D3121). The session holds the character before it as well
+(D3068). In the kernel's `Session`, whose own it is, the stretch.
+_not_: styled words (glossary), a stretch of a paragraph that takes one word style.
 
 **Caret**
-Where the typing window types, named by the character it is right after, or the head of the text. A session's cursor
-counts the same place in visible characters of its stretch.
+Where the typing window types: right after a character, or at the head of the text, an anchor of the text (D3123). The
+kernel's `Session` also counts it as the visible characters of its session stretch before it.
 _not_: presence (glossary), where each user is, shown to the others.
 
 **Local number**
 The number a lock session gives a character typed in it, in the order typed, never twice in the session. It names the
-character until the session ends, which tells the dot it became (D3120, D3126). The host makes the provisional id from it.
+character until the session ends, which tells the dot it became (D3120, D3126). The host makes the provisional id
+from it.
 
 **Session character**
 A character as a lock session names it (`SessionChar`): by its dot, or, if typed in the session, by its local number

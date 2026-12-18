@@ -11,7 +11,7 @@
 
 mod anchor;
 mod paragraphs;
-mod stretch;
+mod session_stretch;
 mod typing;
 
 pub use anchor::Anchor;

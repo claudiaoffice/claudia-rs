@@ -46,14 +46,20 @@ fn enter_ends_the_session_and_puts_in_a_break_as_a_step_of_its_own() {
 }
 
 /// D3121: Enter at a paragraph's very start puts the new break before the paragraph's break, so the text keeps its
-/// paragraph's id and the new, empty paragraph is above.
+/// paragraph's id and the new, empty paragraph is above. The core cannot tell this command from Enter at the end of
+/// the paragraph above, so it answers the new break as the caret, as for any text put in; the window keeps its caret
+/// after the paragraph's break, as D3121 says, and passes over the answer's (D3125).
 #[test]
 fn enter_at_a_paragraphs_very_start_puts_an_empty_paragraph_above() {
     let (mut ana, _) = two_paragraphs();
     let mut typing = typing();
     let typed = replace(&mut typing, &mut ana, &command(HER, Some(kept(12)), None, "¶"), 1).expect("nothing holds it");
     let new = dot(ANA, 25);
-    assert_eq!(typed.caret, Some(SessionChar::Dot(new)));
+    assert_eq!(
+        typed.caret,
+        Some(SessionChar::Dot(new)),
+        "the core answers the last character put in; the window's caret stays after the paragraph's break"
+    );
     assert_eq!(
         read(&ana),
         [
