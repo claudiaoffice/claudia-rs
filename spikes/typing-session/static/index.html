@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>typing-session spike (#1050)</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; max-width: 980px; color: #222; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .hint { color: #666; font-size: 13px; margin: 0 0 12px; }
+  #editor { border: 1px solid #bbb; border-radius: 6px; padding: 10px 14px; min-height: 140px; outline: none;
+            font: 20px/1.6 Georgia, serif; white-space: pre-wrap; cursor: text; }
+  #editor:focus { border-color: #4a7; box-shadow: 0 0 0 2px #cfe8d8; }
+  #editor p { margin: 0; min-height: 1.6em; }
+  .brk { color: #ccc; }
+  .caret { display: inline-block; width: 0; height: 1.2em; vertical-align: -0.2em; border-left: 2px solid #c22;
+           margin-right: -2px; animation: blink 1s steps(1) infinite; }
+  #editor:not(:focus) .caret { animation: none; border-left-color: #c9a; }
+  @keyframes blink { 50% { border-left-color: transparent; } }
+  .sel { background: #b9d4ff; }
+  .colour .prov { background: #ffe9b3; }        /* provisional id: typed in the live session */
+  .colour .unanswered { background: #e4e4e4; }  /* typed, its request not answered yet: no id at all */
+  #others { border: 1px dashed #bbb; border-radius: 6px; padding: 8px 14px; font: 17px/1.5 Georgia, serif;
+            white-space: pre-wrap; min-height: 2em; color: #444; }
+  #others .preview { background: #fff3a0; }
+  .row { display: flex; gap: 18px; align-items: center; margin: 10px 0 6px; font-size: 13px; color: #444; flex-wrap: wrap; }
+  #status b { font-weight: 600; }
+  .ok { color: #1a7f37; } .bad { color: #c22; font-weight: bold; }
+  #log { font: 12px/1.45 ui-monospace, monospace; background: #f6f6f6; border-radius: 6px; padding: 8px 10px;
+         height: 260px; overflow: auto; white-space: pre-wrap; }
+  #log .named { color: #1a5fb4; } #log .err { color: #c22; } #log .sess { color: #6b4fa0; }
+  code { background: #f0f0f0; padding: 0 3px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<h1>Typing through a lock session, with provisional ids (#1050, D3120)</h1>
+<p class="hint">Click into the text and type. Pause for the idle time and the session ends; type on. Keys: letters, Space,
+  Enter, Backspace, Delete, ←/→ (Shift for a selection), click and Shift-click.</p>
+<div class="row">
+  <span id="status">connecting…</span>
+  <label><input type="checkbox" id="colour" checked> colour by kind of id</label>
+  <span id="settings"></span>
+  <button id="play" title="Types #1050's example with the timing that puts a keystroke on its way during the release">▶ play the example</button>
+</div>
+<div id="editor" tabindex="0"></div>
+<div class="row"><span>Caret: <code id="caretInfo">–</code></span><span id="check"></span></div>
+<div class="row"><b>What another device sees</b> (the history, and the live session's preview in yellow):</div>
+<div id="others"></div>
+<div class="row"><b>Log</b> (requests, events, releases):</div>
+<div id="log"></div>
+<script>
+'use strict'
+const BREAK = ' '
+// The window's text: its visible characters, in order, each with the id the core gave it ([run, counter]).
+// A run starting with "~" is a provisional one: a lock session's, renamed when the session ends.
+let chars = []
+let caret = null        // the caret is after this character; null: at the head of the text
+let anchor = undefined  // the other end of a selection, or undefined
+let sending = null      // { after, text, arrived? }: typing on its way; drawn at its place, without ids, until its
+                        // insert event arrives (`arrived`: the last character it put in)
+let pending = ''        // typed while `sending` was on its way: goes out when it is answered
+let running = false     // a request other than typing is on its way
+const queue = []        // what waits until nothing is on its way (clicks, deletes, Enter, selections)
+let nextId = 1
+const waiters = new Map()
+let session = null
+let settings = { idle_ms: 1500, latency_ms: 0 }
+const ws = new WebSocket(`ws://${location.host}/ws`)
+
+const key = (id) => (id ? id[0] + ':' + id[1] : 'head')
+const same = (a, b) => key(a) === key(b)
+const idx = (id) => (id ? chars.findIndex((c) => c[0][0] === id[0] && c[0][1] === id[1]) : -1)
+const isProv = (id) => id && id[0].startsWith('~')
+const show = (id) => (id ? `[${id[0].startsWith('~') ? id[0] : '…' + id[0].slice(-4)}, ${id[1]}]` : 'head')
+const textOf = () => chars.map((c) => c[1]).join('')
+const caretOffset = () => idx(caret) + 1
+
+function log(line, cls = '') {
+  const el = document.getElementById('log')
+  const div = document.createElement('div')
+  if (cls) div.className = cls
+  div.textContent = `${(performance.now() / 1000).toFixed(2)}  ${line}`
+  el.appendChild(div)
+  el.scrollTop = el.scrollHeight
+}
+
+// ------------------------------------------------------------------ the wire
+function request(method, params) {
+  const id = nextId++
+  ws.send(JSON.stringify({ id, method, params }))
+  log(`→ ${method} ${JSON.stringify(params, (k, v) => (Array.isArray(v) && typeof v[0] === 'string' ? show(v) : typeof v === 'string' ? v.split(BREAK).join('¶') : v))}`)
+  return new Promise((resolve, reject) => waiters.set(id, { resolve, reject, method }))
+}
+
+ws.onopen = () => { document.getElementById('status').textContent = 'connected'; document.getElementById('editor').focus() }
+ws.onclose = () => { document.getElementById('status').innerHTML = '<span class="bad">the program closed the connection: start it again and reload</span>' }
+ws.onmessage = (message) => {
+  const m = JSON.parse(message.data)
+  if (m.id !== undefined) {
+    const waiter = waiters.get(m.id)
+    waiters.delete(m.id)
+    if (m.error) { log(`← error ${m.error.code}: ${m.error.message}`, 'err'); waiter?.reject(m.error) }
+    else { log(m.result.cursor !== undefined ? `← answer cursor ${show(m.result.cursor)}` : '← answer'); waiter?.resolve(m.result) }
+    return
+  }
+  const handler = events[m.event]
+  if (handler) handler(m.data)
+  render()
+}
+
+const events = {
+  welcome(d) {
+    settings = d
+    document.getElementById('settings').textContent =
+      `idle ${d.idle_ms} ms · longest ${d.longest_ms} ms · ±${d.radius} words · latency ${d.latency_ms} ms each way`
+  },
+  snapshot(d) {
+    chars = d.runs.flatMap((r) => [...r.text].map((ch, k) => [[r.run, r.start + k], ch]))
+    caret = chars.length ? chars[chars.length - 1][0] : null
+    anchor = undefined
+  },
+  text(d) {
+    if (d.op === 'insert') {
+      const at = d.after ? idx(d.after) + 1 : 0
+      const added = [...d.run.text].map((ch, k) => [[d.run.run, d.run.start + k], ch])
+      chars.splice(at, 0, ...added)
+      // Our own typing has arrived: it is drawn from the text now, and what was typed since goes behind it. The
+      // request stays on its way until its answer comes, so that no second one starts before.
+      if (sending && !sending.arrived && same(sending.after, d.after) && sending.text === d.run.text) {
+        sending.arrived = added[added.length - 1][0]
+      }
+    } else if (d.op === 'delete') {
+      for (const span of d.spans) {
+        const from = idx(span.from), to = idx(span.to)
+        if (from < 0 || to < 0) { log(`delete of characters not here: ${show(span.from)}–${show(span.to)}`, 'err'); continue }
+        const c = idx(caret)
+        if (c >= from && c <= to) caret = from > 0 ? chars[from - 1][0] : null
+        chars.splice(from, to - from + 1)
+      }
+    }
+  },
+  // The session ended: rename its provisional ids to the ids its result got. The characters stay as they are.
+  named(d) {
+    const beforeText = displayText(), beforeOffset = displayCaretOffset()
+    const map = new Map()
+    for (const r of d.ids) for (let k = 0; k < r.count; k++) map.set(key([d.run, r.from + k]), [r.to[0], r.to[1] + k])
+    const rename = (id) => (id && map.has(key(id)) ? map.get(key(id)) : id)
+    let renamed = 0
+    for (const c of chars) if (map.has(key(c[0]))) { c[0] = map.get(key(c[0])); renamed++ }
+    caret = rename(caret)
+    if (anchor !== undefined) anchor = rename(anchor)
+    if (sending) { sending.after = rename(sending.after); if (sending.arrived) sending.arrived = rename(sending.arrived) }
+    const left = chars.filter((c) => c[0][0] === d.run).length
+    const textSame = displayText() === beforeText, caretSame = displayCaretOffset() === beforeOffset
+    log(`← named ${d.run}: ${renamed} characters renamed; text ${textSame ? 'unchanged' : 'CHANGED'}; caret at ${beforeOffset} → ${displayCaretOffset()}${left ? `; ${left} LEFT PROVISIONAL` : ''}`, 'named')
+    const check = document.getElementById('check')
+    check.innerHTML = textSame && caretSame && !left
+      ? `<span class="ok">✓ last release (${d.run}): same text, caret stayed at offset ${beforeOffset}</span>`
+      : `<span class="bad">✗ last release (${d.run}) changed the text or moved the caret</span>`
+  },
+  session(d) {
+    session = d.open ? d.run : null
+    log(d.open ? `← session ${d.run} open` : `← session ${d.run} closed`, 'sess')
+  },
+  others(d) {
+    const el = document.getElementById('others')
+    el.innerHTML = ''
+    const piece = (text, cls) => { const s = document.createElement('span'); if (cls) s.className = cls; s.textContent = text.replace(/\u2029/g, (b, at) => (at > 0 || el.textContent ? '\n¶' : '¶')); el.appendChild(s) }
+    piece(d.before); if (d.preview) piece(d.preview, 'preview'); piece(d.after)
+  },
+  log(line) { log(`· ${line}`, line.startsWith('refused') ? 'err' : 'sess') },
+}
+
+// ------------------------------------------------------------------ what is drawn
+// The characters with the typing not yet answered drawn at its place: `sending`, then `pending`.
+function display() {
+  const out = chars.map((c) => ({ id: c[0], ch: c[1], kind: isProv(c[0]) ? 'prov' : '' }))
+  const waiting = sending && !sending.arrived
+  const unanswered = (waiting ? sending.text : '') + pending
+  const after = waiting ? sending.after : sending ? sending.arrived : caret
+  const at = after ? out.findIndex((c) => same(c.id, after)) + 1 : 0
+  out.splice(at, 0, ...[...unanswered].map((ch) => ({ id: null, ch, kind: 'unanswered' })))
+  return { out, caretAt: at + [...unanswered].length }
+}
+const displayText = () => display().out.map((c) => c.ch).join('')
+const displayCaretOffset = () => display().caretAt
+
+function selection() {
+  if (anchor === undefined) return null
+  const a = idx(anchor) + 1, b = caretOffset()
+  return a === b ? null : [Math.min(a, b), Math.max(a, b)]
+}
+
+function render() {
+  const editor = document.getElementById('editor')
+  editor.classList.toggle('colour', document.getElementById('colour').checked)
+  const { out, caretAt } = display()
+  const sel = selection()
+  editor.innerHTML = ''
+  let p = document.createElement('p')
+  editor.appendChild(p)
+  const caretEl = () => { const s = document.createElement('span'); s.className = 'caret'; return s }
+  if (caretAt === 0) p.appendChild(caretEl())
+  out.forEach((c, i) => {
+    if (c.ch === BREAK && i > 0) { p = document.createElement('p'); editor.appendChild(p) }
+    const s = document.createElement('span')
+    s.textContent = c.ch === BREAK ? '¶' : c.ch
+    s.className = [c.ch === BREAK ? 'brk' : '', c.kind, sel && i >= sel[0] && i < sel[1] ? 'sel' : ''].join(' ')
+    s.dataset.i = i
+    if (c.id) s.title = show(c.id)
+    p.appendChild(s)
+    if (caretAt === i + 1) p.appendChild(caretEl())
+  })
+  document.getElementById('caretInfo').textContent =
+    `after ${show(caret)}${sending || pending ? ' + typing not answered yet' : ''} · offset ${caretAt}${session ? ` · session ${session} live` : ' · no session'}`
+}
+
+// ------------------------------------------------------------------ doing things, one at a time
+// Anything but plain typing waits until nothing is on its way, so it sees the caret the answers left. What it does
+// is decided when its turn comes, not when the key was pressed. Typing queued behind it is joined into one request.
+function act(job) {
+  queue.push({ job })
+  drain()
+}
+async function drain() {
+  if (sending || pending || running) return
+  const item = queue.shift()
+  if (!item) return
+  if (item.text !== undefined && !selection()) { anchor = undefined; pending += item.text; pump(); return }
+  running = true
+  try { await (item.text !== undefined ? replaceSelectionOr(item.text) : item.job()) } catch (e) { /* refused: logged */ }
+  running = false
+  render()
+  drain()
+}
+
+// Typing: drawn at once; one request on its way at a time, carrying what was typed meanwhile. The window never
+// guesses an id: the next request goes after the cursor the last one answered (Fable's condition).
+function type(text) {
+  if (running || queue.length || selection()) {
+    const last = queue[queue.length - 1]
+    if (last && last.text !== undefined) last.text += text
+    else queue.push({ text })
+    drain()
+    return
+  }
+  anchor = undefined
+  pending += text
+  pump()
+}
+async function pump() {
+  if (sending || !pending) return
+  sending = { after: caret, text: pending }
+  pending = ''
+  try {
+    const answer = await request('replace_text', { after: sending.after, text: sending.text })
+    caret = answer.cursor
+  } catch (e) { /* refused: logged */ }
+  sending = null
+  render()
+  if (pending) pump(); else drain()
+}
+
+async function replaceSelectionOr(text) {
+  const sel = selection()
+  if (!sel) { anchor = undefined; pending += text; pump(); return }
+  const [a, b] = sel
+  const after = a > 0 ? chars[a - 1][0] : null
+  anchor = undefined
+  const answer = await request('replace_text', { after, remove: { from: chars[a][0], to: chars[b - 1][0] }, text })
+  caret = answer.cursor
+}
+
+function enter() {
+  act(async () => {
+    if (selection()) return replaceSelectionOr(BREAK)
+    const i = idx(caret)
+    if (i >= 0 && chars[i][1] === BREAK) {
+      // Enter at a paragraph's very start (D3073): the new break goes before this paragraph's break, at the head of
+      // the text for the first paragraph; the text keeps its paragraph's id, and the caret stays where it is.
+      const before = i > 0 ? chars[i - 1][0] : null
+      await request('replace_text', { after: before, text: BREAK })
+      return
+    }
+    const answer = await request('replace_text', { after: caret, text: BREAK })
+    caret = answer.cursor
+  })
+}
+
+function backspace() {
+  if (!running && !queue.length && pending && !selection()) { pending = [...pending].slice(0, -1).join(''); return }
+  act(async () => {
+    if (selection()) return replaceSelectionOr('')
+    const i = idx(caret)
+    if (i < 0) return
+    if (chars[i][1] === BREAK && i === 0) { log('Backspace at the start of the first paragraph does nothing (D3073)'); return }
+    const before = i > 0 ? chars[i - 1][0] : null
+    const answer = await request('replace_text', { after: before, remove: { from: chars[i][0], to: chars[i][0] }, text: '' })
+    caret = answer.cursor
+  })
+}
+
+function deleteForward() {
+  act(async () => {
+    if (selection()) return replaceSelectionOr('')
+    const i = idx(caret) + 1
+    if (i >= chars.length) return
+    await request('replace_text', { after: caret, remove: { from: chars[i][0], to: chars[i][0] }, text: '' })
+  })
+}
+
+// The first place a caret may be: after the first paragraph's break, never before it (the head is no place to type).
+const first = () => (chars.length && chars[0][1] === BREAK ? 0 : -1)
+
+let lookTimer = null
+function moved() {
+  clearTimeout(lookTimer)
+  lookTimer = setTimeout(() => act(() => request('look', { at: caret })), 150)
+}
+
+function arrow(step, shift) {
+  act(async () => {
+    if (shift && anchor === undefined) anchor = caret
+    const sel = selection()
+    if (!shift && sel) { caret = step < 0 ? (sel[0] > 0 ? chars[sel[0] - 1][0] : null) : chars[sel[1] - 1][0]; anchor = undefined }
+    else {
+      const i = idx(caret) + step
+      if (i >= first() && i < chars.length) caret = i >= 0 ? chars[i][0] : null
+      if (!shift) anchor = undefined
+    }
+    moved()
+  })
+}
+
+const editor = document.getElementById('editor')
+editor.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key.length === 1) type(e.key)
+  else if (e.key === 'Enter') enter()
+  else if (e.key === 'Backspace') backspace()
+  else if (e.key === 'Delete') deleteForward()
+  else if (e.key === 'ArrowLeft') arrow(-1, e.shiftKey)
+  else if (e.key === 'ArrowRight') arrow(1, e.shiftKey)
+  else return
+  e.preventDefault()
+  render()
+})
+editor.addEventListener('mousedown', (e) => {
+  const span = e.target.closest('span[data-i]')
+  const shift = e.shiftKey
+  let i
+  if (span) {
+    const r = span.getBoundingClientRect()
+    i = Number(span.dataset.i) + (e.clientX > r.left + r.width / 2 ? 1 : 0)
+  } else i = null
+  act(async () => {
+    const { out } = display()
+    const at = Math.max(first() + 1, i === null ? chars.length : Math.min(i, out.length))
+    // `display()` and `chars` agree once nothing is on its way, which `act` waits for.
+    if (shift) { if (anchor === undefined) anchor = caret } else anchor = undefined
+    caret = at > 0 ? chars[at - 1][0] : null
+    moved()
+  })
+})
+document.getElementById('colour').addEventListener('change', render)
+
+// #1050's example, by keystrokes as a person would type them: "hello" at the end of the text, a pause until the idle
+// release, " world", then "lo w" selected (across the release: "lo" has real ids, " w" provisional ones) and deleted.
+// The space goes out at the moment that puts it on its way while the core ends the session, when there is latency:
+// "h" reaches the core after L, "ello" after 3L, the release comes at 3L + idle, and the space, sent at 3L + idle,
+// reaches the core after it, naming a provisional id of the session that just ended.
+document.getElementById('play').addEventListener('click', async () => {
+  const L = settings.latency_ms, idle = settings.idle_ms
+  // Without latency there is no race to catch: the pause just outlasts the idle time.
+  const pause = L > 0 ? 3 * L + idle : idle + 300
+  const press = (k, shift = false) => { editor.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: shift, bubbles: true, cancelable: true })) }
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  editor.focus()
+  log(`▶ the example: "hello", a pause of ${pause} ms, " world", select "lo w", Backspace`)
+  act(async () => { anchor = undefined; caret = chars.length ? chars[chars.length - 1][0] : null })
+  await wait(4 * L + 50)
+  const start = performance.now()
+  for (const c of 'hello') { press(c); await wait(30) }
+  await wait(Math.max(0, start + pause - performance.now()))
+  for (const c of ' world') { press(c); await wait(30) }
+  for (let i = 0; i < 4; i++) press('ArrowLeft')
+  for (let i = 0; i < 4; i++) press('ArrowLeft', true)
+  press('Backspace')
+  render()
+})
+</script>
+</body>
+</html>
