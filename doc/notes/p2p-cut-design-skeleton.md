@@ -287,7 +287,7 @@ file names and URLs (D3086: letters, digits, `-`, `_`; its form is #1046's).
 **Open:** documents finds or starts the document host (never two for one store, D3081); the host recovers (§2.7),
 then answers the window's join with the welcome: the paragraphs, people, held words and whether it is connected.
 
-**First replica** (#1062; what starts it is *open*: Q6):
+**First replica** (#1062; a window's hello for an id not here starts it: Q6, the owner, 2026-12-18):
 
 ```text
  Ben's device has no folder for document D; Ana's device has D and is given as a device address
@@ -603,14 +603,14 @@ means (#1063, Q1).
 **#1062 · A first replica from another device.** Builds `OpenFor::FirstReplica`: a document host on no store yet, the
 folder and file made when the creating step arrives, windows welcomed only after `caught up`; the chain of three.
 Takes #1059; lock entries with the floor need #1060's side, and with Q9 no floor exists between devices, so the floor is
-tested headless with one made by hand (#1029). What starts a first replica is *open* (Q6).
+tested headless with one made by hand (#1029). A window's hello for a document id not here starts it (Q6, the owner, 2026-12-18).
 
 ### Step 2
 
 **#1043 · The document host.** Builds `DocumentHost` and its thin task, `documents`, the channels of §3.1, §3.4 and §3.6,
 the panic watch, store failure, `ShownText` per window and its comparison (Q4), joining, leaving, fan-out, and
-opening every document at the program's start, kept open until it stops (Q2, answered). Its description's "shuts down
-cleanly when the last window leaves" changes with the owner's agreement. Takes `paragraphs` and `TextChunk` from #1051, `JsonLinesStore` and `DocumentFolder` from main.
+opening every document at the program's start, kept open until it stops (Q2, answered; its description says so
+since 2026-12-18). Takes `paragraphs` and `TextChunk` from #1051, `JsonLinesStore` and `DocumentFolder` from main.
 It is the seam every other task plugs into, so it lands the types of §3 as code, each command answered or refused, so
 that later tasks fill in handlers rather than change shapes. Must not decide the protocol 4 shapes (#1053) or the peer
 bodies (#1061).
@@ -811,6 +811,8 @@ claims nothing, and decides nothing at the next meeting. Recommendation: `Author
 - (b) A command-line flag, `--fetch <id>`, then windows as usual.
 - *Recommendation:* (a): the URL is what Ana gives Ben, and the headless tests call `Documents::open(id,
   FirstReplica)` directly. A typo in a URL then costs a few dial attempts, nothing on disk.
+- **Answered by the owner, 2026-12-18: "Agreed, option (a)."** A window's hello for an id not here starts a first
+  replica (Taiga #1062).
 
 **Q7. The "also wrote" note in protocol 4.** Reuse `offline_branch { branch }` (D3012), whose `Branch` names whose
 branch it is (in "both wrote" there are two, and D3012's event meant one's own) and which #1066 later turns into the
@@ -888,5 +890,5 @@ Once the seams of §3 are agreed, the work splits along them.
 | A kernel read of a branch with its author's pending steps shown | Q4 | #1043 or #1044, from E18.1's block |
 | Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the notes (minor version) | D3120, D3164, Q7, Q8 | #1053, #1048 |
 | The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
-| What starts a first replica | Q6 | #1062 |
+| A window's hello for an unknown id starts a first replica (the owner, 2026-12-18) | Q6 | #1062 |
 | The cut prunes no lock entries between devices | Q9 | #1060 |
