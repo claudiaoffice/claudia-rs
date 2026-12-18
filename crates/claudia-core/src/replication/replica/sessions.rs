@@ -141,9 +141,10 @@ impl<S: Store> Replica<S> {
     /// branch it was on, as [`Replica::end_session`] does, as a step of this opening; then releases every claim of the
     /// openings `openings` that has no release here, which no session ends any more: one handed over before a crash, or
     /// made before a saved session that could not be saved. The openings are those not closed cleanly, which the
-    /// program keeps beside the store; this opening is released only if named. A result made before, by an opening
-    /// that crashed while it recovered, is not made again. Returns the step made and the releases made, to be sent to
-    /// the others.
+    /// program keeps beside the store; this opening is released only if named. An opening a write to whose store
+    /// failed is not closed cleanly either: an entry whose write failed may be kept all the same, unknown to that
+    /// opening, and the next opening reads it back and hands it out. A result made before, by an opening that crashed
+    /// while it recovered, is not made again. Returns the step made and the releases made, to be sent to the others.
     ///
     /// # Errors
     ///

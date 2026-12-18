@@ -163,3 +163,18 @@ fn a_claim_whose_write_failed_is_not_handed_out_even_if_the_disk_kept_it() {
     );
     ben.assert_every_claim_released();
 }
+
+#[test]
+fn a_claim_whose_write_failed_stays_held_unless_its_opening_counts_as_not_closed_cleanly() {
+    let mut ana = Device::new();
+    ana.type_text(0, "hello");
+    ana.fail(0, true);
+    ana.begin(&Branch::Main, 0..3);
+    assert_eq!(ana.claims(), 0, "the opening that wrote it does not know it");
+    ana.close_as_if_cleanly();
+    assert_eq!(
+        ana.claims(),
+        1,
+        "read back by the next opening, and released by none: a store that failed is not closed cleanly"
+    );
+}

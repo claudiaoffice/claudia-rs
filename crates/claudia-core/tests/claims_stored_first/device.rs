@@ -168,13 +168,7 @@ impl Device {
     /// and recovers the openings not closed cleanly. Returns whether it recovered; if not, they stay on the list.
     pub(crate) fn crash(&mut self, failing: Option<u32>) -> bool {
         self.crashed.push(self.replica.history().opening());
-        self.openings += 1;
-        let store = Flaky {
-            inner: self.store().inner.clone(),
-            ..Flaky::default()
-        };
-        self.replica = Replica::open(opening(self.openings), store, &AllowAll).expect("her store opens");
-        self.session = None;
+        self.open_next();
         if let Some(failing) = failing {
             self.store().fail_after(failing);
         }
@@ -187,6 +181,35 @@ impl Device {
         self.crashed.clear();
         self.hand_out(recovered.releases);
         true
+    }
+
+    /// The program takes this opening off the list as closed cleanly, though it may not have been: the next opening
+    /// opens the store and recovers only the openings left on the list.
+    pub(crate) fn close_as_if_cleanly(&mut self) {
+        self.open_next();
+        let time = self.tick();
+        let recovered = self
+            .replica
+            .recover(&self.crashed, time, &AllowAll)
+            .expect("the store works");
+        self.crashed.clear();
+        self.hand_out(recovered.releases);
+    }
+
+    /// Opens the store again as the next opening, with nothing of the last one's live session kept.
+    fn open_next(&mut self) {
+        self.openings += 1;
+        let store = Flaky {
+            inner: self.store().inner.clone(),
+            ..Flaky::default()
+        };
+        self.replica = Replica::open(opening(self.openings), store, &AllowAll).expect("her store opens");
+        self.session = None;
+    }
+
+    /// The claims that hold on main.
+    pub(crate) fn claims(&self) -> usize {
+        self.replica.claims(&Branch::Main).len()
     }
 
     /// The device crashes, and the next opening recovers with a store that works.
