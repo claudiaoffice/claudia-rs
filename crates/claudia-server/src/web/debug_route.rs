@@ -8,20 +8,20 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{any, get};
 use serde::Serialize;
 
 use crate::documents::Documents;
 use crate::host::MainFingerprint;
 
 /// The routes under `/debug`: the fingerprints of the documents in `documents`, if given. Every other path under
-/// `/debug`, and all of them without `documents`, is not found.
+/// `/debug`, and all of them without `documents`, is not found, whatever the method.
 pub(super) fn router(documents: Option<Arc<Documents>>) -> Router {
     let not_found = || async { StatusCode::NOT_FOUND };
     let router = Router::new()
-        .route("/debug", get(not_found))
-        .route("/debug/", get(not_found))
-        .route("/debug/{*rest}", get(not_found));
+        .route("/debug", any(not_found))
+        .route("/debug/", any(not_found))
+        .route("/debug/{*rest}", any(not_found));
     match documents {
         Some(documents) => router.merge(
             Router::new()

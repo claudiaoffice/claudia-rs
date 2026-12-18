@@ -53,8 +53,14 @@ async fn serve(data: &Path, options: &[&str]) -> (String, oneshot::Sender<()>) {
 
 /// The status line, the headers and the body of a GET of `path`.
 async fn get(address: &str, path: &str) -> (String, String, String) {
+    request(address, "GET", path).await
+}
+
+/// The status line, the headers and the body of a request with `method`, without a body, of `path`.
+async fn request(address: &str, method: &str, path: &str) -> (String, String, String) {
     let mut stream = TcpStream::connect(address).await.unwrap();
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    let request =
+        format!("{method} {path} HTTP/1.1\r\nHost: {address}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).await.unwrap();
@@ -105,7 +111,10 @@ async fn must_not_break_without_debug_nothing_is_served_under_debug() {
     let web = web.to_str().unwrap().to_owned();
     let (address, _stop) = serve(&scratch.path().join("data"), &["--web", &web]).await;
     for path in ["/debug/documents/letter/fingerprint", "/debug", "/debug/"] {
-        assert_eq!(get(&address, path).await.0, "HTTP/1.1 404 Not Found", "{path}");
+        for method in ["GET", "POST", "DELETE"] {
+            let status = request(&address, method, path).await.0;
+            assert_eq!(status, "HTTP/1.1 404 Not Found", "{method} {path}");
+        }
     }
     assert_eq!(get(&address, "/admin").await.2, "<p>claudia</p>");
 }
