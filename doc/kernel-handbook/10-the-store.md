@@ -96,7 +96,7 @@ line, however long the history. Opening reads every line once and keeps only ids
 line at the end, which only a crash leaves, is passed over and cut off at the next write; a damaged line with a good
 one after it is refused, never repaired; a newer format is refused and the file left as it is. A prune is one line,
 so it happens whole or not at all; the lines it makes dead are dropped by compaction at opening, through a temporary
-file renamed into place. One writer per document.
+file renamed into place. One store per file: it locks the file while it is open.
 
 Ana's program crashes while she types, and she mails the file to Ben. Her unfinished words are in `session`, which
 stayed on her laptop: Ben's program finds no saved session and publishes nothing, and Ana's program recovers her words

@@ -35,20 +35,24 @@ with padding. A type, a field or a value this version does not know is refused, 
 **Appending.** One write of the whole line at the end the store vouches for, then a flush (`sync_data`), before the
 store returns: the cost of an append is that of its line, whatever the history's length. The store remembers how long
 the file is that it vouches for; a write that failed part way is cut off before the next write, and the next append
-takes its place. A flush that failed makes the store refuse every later write until it is opened again, as a flush
-retried may report success without the data.
+takes its place. A flush that failed makes the store cut its line off, if it can, and refuse every later write, as a
+flush retried may report success without the data; the file is opened again only after the program restarts, as the
+line may still be in the system's cache alone.
 
 **Opening.** The first line is read first: a newer format is refused, and nothing in the file or beside it is changed.
 Then every line is read once; ids, offsets and lengths stay in memory, and a step or blob is read from the disk when
-asked for, its CRC checked again. A line is kept when it ends in a line feed and its CRC is right. A bad line with no
-good line after it is a torn tail, which only a crash during an append leaves: it is passed over, and cut off at the
-next write, not at opening, unless a compaction at opening leaves it out. A bad line with a good one after it, a bad
-first line or an empty file is damage: refused, never repaired. So is a step or blob kept twice.
+asked for, its CRC checked again. A line is kept when it ends in a line feed and its CRC is right. A bad last line is
+a torn tail, which only a crash during an append leaves, one line at the most, as each line was flushed before the
+next: it is passed over, and cut off at the next write, not at opening, unless a compaction at opening leaves it out.
+A bad line with any line after it, a bad first line or an empty file is damage: refused, never repaired. So is a step
+or blob kept twice. The store locks the file (`File::try_lock`) while it is open: a second store on it, in this
+program or another, is refused, as each would cut off the other's lines.
 
 **Compaction.** Lines of pruned lock entries, and prunes a later prune replaced, are dead. At opening, when they pass 1
 MiB and a quarter of the file, the live lines are copied byte for byte, in order, to `<file>.tmp`, which is flushed and
 renamed over the file, and the folder flushed. A failure before the rename leaves the old file, which opens as before;
-once renamed, the file is opened anew; a `.tmp` that a crash left is deleted once the first line was read. Steps and
+once renamed and the folder flushed, the file is opened anew. If the folder cannot be flushed, opening fails, as a
+power cut could bring the old file back without what a store on the new one wrote; a `.tmp` that a crash left is deleted once the first line was read. Steps and
 blobs are never dead (coding standards §13).
 
 **Creating.** The first line is written atomically (a temporary file, flushed, renamed, the folder flushed), so a file
@@ -66,8 +70,8 @@ whole file once; moving blobs out later takes a format and a migration. *Format 
 store's folder, which nothing has to be migrated from. *Compaction at opening only,* as nothing in the file dies while
 typing, the saved session being beside it. *Removing `PlainFileStore`:* `MemoryStore` is the second store the tests
 check the trait with, and a second format on disk would be a second public interface (§4). *Dependencies:* `serde`
-and `serde_json`, which the workspace has; base64 and CRC-32C are written in the crate. One writer per file: the
-program's lock on its data folder (D3084). Second opinion (Fable), followed on every point. Supersedes D3053 in part:
+and `serde_json`, which the workspace has; base64 and CRC-32C are written in the crate. A lock on the file, not only the
+program's on its data folder (D3084), as two stores in one program would destroy each other's lines too. Second opinion (Fable), followed on every point. Supersedes D3053 in part:
 gone are the folder of files, one per step, lock entry and blob, their frame and file format 1; what stands is the
 crate, its place above the kernel, and that every write is durable before the store returns. Supersedes D3067 in part:
 gone is the plain-file store's `locks/`, `lock-floor` and `session`. Undecided until the owner confirms the layout.

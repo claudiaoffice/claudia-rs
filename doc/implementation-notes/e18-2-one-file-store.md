@@ -31,11 +31,16 @@ against replicas kept in files.
 - **Appending.** One write of the line at the length the store vouches for (`write_all_at`; Windows: `seek_write`, as a
   handle that only appends can neither cut nor flush there), then `sync_data`, before the store returns. Before each
   write the store compares the file's length with the length it vouches for: longer means a torn tail or what a failed
-  write left, cut off with `set_len`; shorter means someone else cut the file, refused. A failed flush sets `failed`,
-  and every later write is refused until the store is opened again.
-- **Opening.** Makes the file's folder and the file with its first line (atomically) if missing. Reads the first line:
-  a newer format is refused before anything is changed. Reads every line once; a line that is not a whole record with
-  its CRC right is torn if no good line follows it, damage otherwise. Then deletes `document.jsonl.tmp` and
+  write left, cut off with `set_len`; shorter means someone else cut the file, refused. A failed flush sets `failed`
+  and cuts its line off if it can (`set_len`, best effort): every later write is refused, and the file is opened again
+  only after the program restarts, as the line may be in the system's cache alone, and a store opened in the same
+  process would read it and write after it, leaving a hole if a power cut then lost it. A step appended twice is
+  `Error::Refused`: the caller broke the contract, the file is fine.
+- **Opening.** Makes the file's folder and the file with its first line (atomically) if missing, and locks the file
+  (`File::try_lock`): a second store on it is refused with `Error::AlreadyOpen`, in this process or another. Reads the
+  first line: a newer format is refused before anything is changed. Reads every line once; a line that is not a whole
+  record with its CRC right is torn if it is the last, damage if any line follows it, as a crash tears one line at
+  the most. Then deletes `document.jsonl.tmp` and
   `session.tmp` that a crash left, and compacts if worth it, opening the compacted file anew.
 - **Reading.** A step, lock entry, floor or blob is read at its offset (`read_exact_at`, which leaves the appends
   alone; Windows: `seek_read`), and its CRC checked again.
@@ -43,7 +48,8 @@ against replicas kept in files.
   The lines of the entries it names, and the prune it replaces, are dead.
 - **Compaction.** The first line and the live lines, copied byte for byte in order to `document.jsonl.tmp`, flushed,
   renamed over the file, the folder flushed. A failure before the rename leaves the file as it was and is not an
-  error; once renamed, the file is opened anew, even if flushing the folder failed.
+  error; once renamed and the folder flushed, the file is opened anew. If the folder cannot be flushed, opening fails:
+  a power cut could bring the old file back without the steps a store on the new one took.
 - **The saved session.** `{"claudia":2,"kind":"saved-session","b":"<base64>"}` in the file `session`, written as
   `author.toml` is; `clear_session` deletes it. Never a line of the document's file, so the file that travels carries
   no unfinished typing (D3088).
@@ -65,8 +71,8 @@ dependency.
 - **Lowercase hexadecimal** only, as written; anything else is refused.
 - **Compaction at opening only**, as nothing in the file dies while typing with the session beside it.
 - **The file's name** is `document.jsonl`, which says what it is; M9's encrypted file can take a name of its own.
-- **One writer** per file: the program's lock on its data folder (D3084). A lock on the file itself is left for files
-  that live outside the data folder.
+- **One store** per file: the lock on the file is advisory on Unix (`flock`), so it keeps out claudia, not other
+  programs; the program's lock on its data folder (D3084) stays.
 - **A failed write** that wrote part of a line leaves it in the file until the next write cuts it off; a reader in
   between sees a torn tail, which it passes over.
 - **A step appended whose flush failed** may be in the file after a crash, though `append` returned an error; the
@@ -79,14 +85,18 @@ dependency.
   with replicas in files.
 - `tests/json_lines_store/crashes.rs`: the bytes of format 2, their CRCs worked out apart from the code; a torn last
   line (part of a line, zeros, no line feed) passed over and cut off at the next write; a damaged line refused and left
-  as it is; a newer format refused with its temporary file kept; files not the store's; a step kept twice; temporary
-  files a crash left; a failed write cut off; a file cut shorter while open; a line changed while open.
-- `tests/json_lines_store/compaction.rs`: compacted past the threshold, not below it; a crash during compaction; a
-  compaction that cannot write its temporary file (Unix, as a user the folder's permissions bind).
+  as it is; two bad lines at the end refused as damage; a newer format refused with its temporary file kept; files not
+  the store's; a step kept twice, and one appended twice; a file open already; temporary files a crash left; a failed
+  write cut off; a file cut shorter while open; a line changed while open.
+- `tests/json_lines_store/compaction.rs`: compacted past the threshold, not below it, with a lock entry under an id
+  the last prune named appended after it, kept in its place; a crash during compaction; a compaction that cannot write
+  its temporary file, and one whose rename cannot be flushed, which hands out no store (Unix, as a user the folder's
+  permissions bind). The convergence harness opens a replica again from a copied file, as its store is still open.
 - `tests/json_lines_store/session.rs`: the session file's text; newer, not the store's, out of reach.
 - In the modules: CRC-32C and base64 against the published values; each record's line; lines cut short, changed, or
-  with a type, field or value this version does not write; after a failed flush, nothing written until reopened (a
-  failed flush itself cannot be caused without a file system that fails on purpose).
+  with a type, field or value this version does not write; compaction's thresholds at the byte; after a failed flush,
+  its line cut off and nothing more written (a failed flush itself cannot be caused without a file system that fails
+  on purpose).
 - `claudia-server`, `tests/copied_file.rs` (must not break): Ana's file copied into Ben's data folder opens as the same
   document under Ben's author id and a new opening id, without Ana's saved session; `tests/document_folder.rs`: the
   file and the session beside it.
@@ -97,7 +107,8 @@ dependency.
 loops for ever). Excluded with their reasons in `.cargo/mutants.toml`: `sync_parent` (as `sync_folder`, it shows only
 when power is cut); Windows' loops that read and write at an offset, not built on Linux, where the tests run (not
 checked on Windows either: no Windows target here); `|` for `^` in base64, whose bits never overlap; `>=` for `>`
-before the cut and in compaction's thresholds, which change nothing or one byte.
+before the cut, which changes nothing. After the coordinator's review: 11 mutants on the lines it changed, none
+missed; the 11 of compaction's thresholds, tested at the byte and no longer excluded, all caught.
 
 ## Second opinion
 
@@ -110,8 +121,11 @@ contract; the saved session beside the file. All followed. The owner chose the s
 ## Left open
 
 - A file restored from a backup alone, without its session file, can meet a session that names a claim and characters
-  it lacks; Fable proposes setting such a session aside, which needs the kernel.
-- A copied file carries its author's unreleased claim: on the copy, steps in that stretch stay hidden (D3063) until
-  the release arrives, which never happens if the copies never meet.
+  it lacks; Fable proposes setting such a session aside, which needs the kernel (Taiga #1102).
+- A copied file carries its author's unreleased claim: on the replica it is copied to, steps in that stretch stay
+  hidden (D3063) until the release arrives, which never happens if the two replicas never meet (Taiga #1100).
+- `doc/notes/p2p-cut-architecture.md` still names `PlainFileStore` (Taiga #1103).
+- The Windows paths, positional reads and writes, the lock, and compaction's rename over an open file, are not built
+  or run on Windows (Taiga #1104).
 - A restored file that lacks a claim the others already have: nobody releases it once the opening has left the list
   (#1088's case, in every option).
