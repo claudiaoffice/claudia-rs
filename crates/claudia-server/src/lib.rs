@@ -3,6 +3,7 @@
 //! and the clock; the kernel (`claudia-core`) does none of these.
 
 mod error;
+pub mod host;
 pub mod program;
 mod web;
 

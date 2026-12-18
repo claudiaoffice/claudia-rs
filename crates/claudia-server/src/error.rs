@@ -44,6 +44,8 @@ pub enum Error {
     },
     /// Serving the web build and the `WebSocket`s failed.
     Serve(std::io::Error),
+    /// A document's store or replica could not be opened: its file failed, or what it holds cannot be read.
+    Document(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl std::fmt::Display for Error {
@@ -63,6 +65,7 @@ impl std::fmt::Display for Error {
             Self::NotADocumentId => write!(f, "not a document's id"),
             Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
             Self::Serve(source) => write!(f, "serving failed: {source}"),
+            Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
         }
     }
 }
@@ -72,6 +75,7 @@ impl std::error::Error for Error {
         match self {
             Self::Io { source, .. } | Self::Bind { source, .. } | Self::Serve(source) => Some(source),
             Self::NoRandomness(source) => Some(source),
+            Self::Document(source) => Some(source.as_ref()),
             Self::NewerFormat { .. } | Self::Corrupt { .. } | Self::Locked { .. } | Self::NotADocumentId => None,
         }
     }
@@ -129,6 +133,11 @@ mod tests {
                 true,
             ),
             (Error::Serve(io()), "serving failed: the disk is gone", true),
+            (
+                Error::Document(Box::new(io())),
+                "the document cannot be opened: the disk is gone",
+                true,
+            ),
         ];
         for (error, said, has_source) in cases {
             assert_eq!(error.to_string(), said);
