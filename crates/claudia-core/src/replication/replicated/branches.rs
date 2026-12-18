@@ -97,6 +97,7 @@ impl Branches {
         self.view(branch, history, locks);
         let kept = &self.views[branch];
         let hidden = kept.hidden_of(author, history);
+        // D3075: made for this once, and only while the author has a hidden step here.
         if hidden.is_empty() {
             return AuthorBranchView::new(Cow::Borrowed(kept.content()), hidden);
         }

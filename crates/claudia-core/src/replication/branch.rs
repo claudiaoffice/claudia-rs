@@ -336,5 +336,6 @@ impl BranchView {
 /// Whether `author`'s view shows the delivered step `number`, hidden behind `claim` (Taiga #1117): it is theirs, and the
 /// claim is not this replica's own. Behind its own claim, the live session's locked text shows the stretch instead.
 fn is_shown_to(author: AuthorId, number: usize, claim: Dot, history: &History<Primitives>) -> bool {
+    // D3075: by author, not claimant, and never behind this replica's own claim.
     history.steps()[number].author == author && claim.opening != history.opening()
 }

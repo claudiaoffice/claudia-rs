@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use super::{Content, Dot, Key, Sequence};
 
 /// The texts of a branch as one author sees them: the branch's, with the author's own steps hidden behind a claim
-/// shown, save those behind a claim of this replica, which its live session shows (Taiga #1117). Everyone else's
+/// shown, save those behind a claim of this replica, which its live session shows (Taiga #1117, D3075). Everyone else's
 /// hidden steps stay hidden. Text merges by ids and keeps each step's own timestamp (D3063), so the author's hidden
 /// characters stand where the release puts them, on every replica that holds the same steps: a release of a claim
 /// that hides only this author's steps changes no text here. Registers are not given, since a hidden set stands at a

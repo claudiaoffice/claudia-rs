@@ -101,10 +101,7 @@ fn pass_locks(from: &Replica, to: &mut Replica) {
 #[test]
 fn an_authors_hidden_words_stand_where_the_release_puts_them() {
     let LostLock {
-        ana,
-        mut ben,
-        released,
-        ..
+        ana, mut ben, released, ..
     } = lost_lock();
     assert_eq!(text(&ben), "hello big world", "hidden from everyone on the branch");
     let before = shown(&mut ben, HIM);
