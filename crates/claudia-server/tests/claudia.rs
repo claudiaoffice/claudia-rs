@@ -24,19 +24,18 @@ fn claudia(data: &std::path::Path, port: &str) -> Command {
 struct Running(Child);
 
 impl Running {
-    /// Stops the program as Ctrl-C does, where the system has it, and says how it ended.
+    /// Stops the program as Ctrl-C does and says how it ended. Unix only: Windows cannot send another program a
+    /// Ctrl-C; a unit test of `program` covers the stop there.
+    #[cfg(unix)]
     #[expect(
         clippy::unwrap_used,
         reason = "a helper of the tests, where a panic is the failure wanted"
     )]
     fn interrupt(mut self) -> std::process::ExitStatus {
-        #[cfg(unix)]
         Command::new("kill")
             .args(["-INT", &self.0.id().to_string()])
             .status()
             .unwrap();
-        #[cfg(not(unix))]
-        self.0.kill().unwrap();
         self.0.wait().unwrap()
     }
 }

@@ -116,19 +116,24 @@ impl Program {
 /// As [`Program::start`]; when the port cannot be taken, or serving fails.
 pub fn run(line: CommandLine) -> Result<(), Error> {
     log_to_standard_error();
+    run_until(line, interrupted)
+}
+
+/// Runs the program `line` describes until the future `shutdown` makes completes; `shutdown` is called before the
+/// program says it listens, so that a stop from then on ends it cleanly.
+fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Result<(), Error> {
     let port = line.port;
     let program = Program::start(line)?;
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Serve)?;
     runtime.block_on(async move {
-        // Before the program says it listens, so that a Ctrl-C from then on stops it cleanly.
-        let interrupted = interrupted().map_err(Error::Serve)?;
+        let shutdown = shutdown().map_err(Error::Serve)?;
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let listener = TcpListener::bind(address)
             .await
             .map_err(|source| Error::Bind { address, source })?;
         let address = listener.local_addr().map_err(Error::Serve)?;
         tracing::info!(%address, "listening");
-        program.serve(listener, interrupted).await
+        program.serve(listener, shutdown).await
     })
 }
 
@@ -143,20 +148,70 @@ fn log_to_standard_error() {
         .try_init();
 }
 
+/// What stops the program when it completes. One type, so that the code that serves is one function, the same in the
+/// tests and in the program.
+type Stop = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
+
 /// Completes at the first Ctrl-C (SIGINT), whose handler is in place when this returns.
 #[cfg(unix)]
-fn interrupted() -> std::io::Result<impl Future<Output = ()> + Send + 'static> {
+fn interrupted() -> std::io::Result<Stop> {
     let mut signal = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
-    Ok(async move {
+    Ok(Box::pin(async move {
         signal.recv().await;
-    })
+    }))
 }
 
 /// Completes at the first Ctrl-C, whose handler is in place when this returns.
 #[cfg(windows)]
-fn interrupted() -> std::io::Result<impl Future<Output = ()> + Send + 'static> {
+fn interrupted() -> std::io::Result<Stop> {
     let mut signal = tokio::signal::windows::ctrl_c()?;
-    Ok(async move {
+    Ok(Box::pin(async move {
         signal.recv().await;
-    })
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Serving ends cleanly once the stop comes: in the process, where Windows cannot send the binary a Ctrl-C.
+    #[test]
+    fn the_program_serves_until_it_is_stopped() {
+        let data = std::env::temp_dir().join(format!("claudia-server-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let line = CommandLine {
+            data: data.clone(),
+            port: 0,
+            author_name: None,
+            devices: Vec::new(),
+            web: None,
+        };
+        let stopped = run_until(line, || Ok(Box::pin(std::future::ready(()))));
+        let _ = std::fs::remove_dir_all(&data);
+        assert!(stopped.is_ok());
+    }
+
+    /// The handler of Ctrl-C can be put in place, on every system. It stays in this test's process, which nextest
+    /// runs alone.
+    #[test]
+    fn a_ctrl_c_handler_can_be_put_in_place() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async { assert!(interrupted().is_ok()) });
+    }
+
+    #[test]
+    fn a_stop_that_cannot_be_set_up_is_said() {
+        let data = std::env::temp_dir().join(format!("claudia-server-no-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let line = CommandLine {
+            data: data.clone(),
+            port: 0,
+            author_name: None,
+            devices: Vec::new(),
+            web: None,
+        };
+        let refused = run_until(line, || Err(std::io::Error::other("no signals")));
+        let _ = std::fs::remove_dir_all(&data);
+        assert!(matches!(refused, Err(Error::Serve(_))));
+    }
 }

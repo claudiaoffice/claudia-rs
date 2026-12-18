@@ -55,6 +55,10 @@ fn sync_folder(folder: &Path) -> std::io::Result<()> {
 /// Flushing a folder, so that a rename in it is on the disk: Windows cannot open a folder as a file; its rename is
 /// on the disk once the call returns.
 #[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as on Unix, where flushing a folder can fail"
+)]
 fn sync_folder(_folder: &Path) -> std::io::Result<()> {
     Ok(())
 }
