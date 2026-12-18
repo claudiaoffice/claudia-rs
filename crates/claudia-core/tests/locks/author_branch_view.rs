@@ -428,3 +428,55 @@ fn an_authors_hidden_revive_marks_what_it_shows() {
     receive_lock(&mut ben, &released);
     assert_eq!(text(&ben), "hello world");
 }
+
+/// Ben's merge of his branch waits behind Ana's claim; Ana, the claimant, then merges the same branch herself, which
+/// waits for nothing. Ben's branch shows the "X" to everyone, so his view does not mark it as waiting with his merge.
+#[test]
+fn what_the_branch_holds_through_another_step_is_not_marked() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let holds = super::stretch(&ana, 3, 7);
+    let hers = super::claim(&mut ana, HER, holds);
+    let started = ben
+        .make_on(
+            HIM,
+            0,
+            &Branch::From([typed.last()].into()),
+            super::typing(&ben, Some(4), "X"),
+            &AllowAll,
+        )
+        .expect("nothing holds the branch")
+        .clone();
+    let his = ben
+        .merge(
+            HIM,
+            0,
+            &Branch::Main,
+            &[Branch::Id(started.id)],
+            Primitives::default(),
+            &AllowAll,
+        )
+        .expect("he does not know her claim")
+        .clone();
+    receive(&mut ana, &started);
+    let theirs = ana
+        .merge(
+            HER,
+            0,
+            &Branch::Main,
+            &[Branch::Id(started.id)],
+            Primitives::default(),
+            &AllowAll,
+        )
+        .expect("she holds the claim")
+        .clone();
+    receive_lock(&mut ben, &hers);
+    receive(&mut ben, &theirs);
+    assert_eq!(text(&ben), "helloX world", "her merge brings it in");
+    let view = ben.author_branch_view(&Branch::Main, HIM);
+    assert!(view.hidden_steps().contains_key(&his.id), "his merge still waits");
+    assert_eq!(
+        view.hidden_step_of(started.id),
+        None,
+        "the branch holds it: not waiting"
+    );
+}

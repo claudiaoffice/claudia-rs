@@ -105,7 +105,7 @@ impl Branches {
         if !kept.shows_hidden_of(author, branch, &steps) {
             return AuthorBranchView::new(Cow::Borrowed(kept.content()), BTreeMap::new());
         }
-        let (shown, hidden) = BranchView::build_shown_to(branch, &steps, author).into_shown(history);
+        let (shown, hidden) = BranchView::build_shown_to(branch, &steps, author).into_shown(history, kept);
         AuthorBranchView::new(Cow::Owned(shown), hidden)
     }
 

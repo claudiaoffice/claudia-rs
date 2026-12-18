@@ -52,7 +52,8 @@ impl<'a> AuthorBranchView<'a> {
     }
 
     /// The author's hidden step shown here that the character `character` waits with, if any: the step that inserted
-    /// it, revived it or brought it in.
+    /// it, revived it or brought it in. When two of them show it, as a hidden undo reviving what another hidden step
+    /// typed, the one with the smaller id: both wait.
     #[must_use]
     pub fn hidden_step_of(&self, character: Dot) -> Option<Dot> {
         let within = |range: &DotRange| {
