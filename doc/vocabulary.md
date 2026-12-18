@@ -206,6 +206,25 @@ Bytes too big for a step, such as a picture, kept once in the store and named by
 A replica's content saved at a point, so that opening need not replay every step; a cache only.
 _not_: checkpoint (glossary), which a person sets.
 
+## The program
+
+**Host**
+The code above the kernel that drives it: in the first P2P cut, the `claudia` program. Never a name for a server
+(D3080).
+_not_: server (glossary), a device run as a shared service.
+
+**Document host**
+The task of the host that owns one open replica, its store with it: the only code that touches them (D3081). The code
+always says "document host", never "host" alone, for the task.
+
+**Connection**
+A connection between two devices, over which they pass each other the steps of their documents (D3080). A window's
+`WebSocket` is called the window's, never "a connection" alone.
+_not_: peer (glossary), which is the device at the other end.
+
+**Data folder**
+The folder a program keeps its settings and its documents' folders in, used by one program at a time (D3084).
+
 ## Between devices
 
 **Peer protocol**

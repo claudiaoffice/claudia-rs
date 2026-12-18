@@ -33,7 +33,7 @@ document host started again after a panic. Version vectors follow in a message o
 Nothing is lost by closing one of two connections: each connection's catch-up sends what the other end lacked when it
 asked, live steps go to every connection, and the kernel ignores a step or lock entry it has.
 
-**Notes.** Agreed with the owner on 2026-12-18 (Taiga #1058).
+**Notes.** Agreed with the owner on 2026-12-18 (Taiga #1058). Supersedes D3083 in part.
 
 *One connection per pair of devices, carrying several documents,* was weighed against one per document and rejected
 for the cut. It saves sockets and heartbeats, and in M9 a TLS handshake per pair. Against it: every message names its

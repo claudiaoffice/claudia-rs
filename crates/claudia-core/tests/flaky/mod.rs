@@ -19,11 +19,15 @@ impl std::fmt::Display for Failed {
 
 impl std::error::Error for Failed {}
 
-/// A store in memory whose appends fail once `succeeding` more have worked; `None` never fails.
+/// A store in memory whose appends fail once `succeeding` more have worked; `None` never fails. When `lands` is set,
+/// the first write that fails is kept all the same, as the disk may keep a write whose flush failed; then the store
+/// refuses every write after it, as `JsonLinesStore` does after a failed flush, until it is opened again.
 #[derive(Debug, Default)]
 pub(crate) struct Flaky {
     pub(crate) inner: MemoryStore,
     pub(crate) succeeding: Cell<Option<u32>>,
+    pub(crate) lands: Cell<bool>,
+    pub(crate) refusing: Cell<bool>,
 }
 
 impl Flaky {
@@ -44,9 +48,9 @@ impl Store for Flaky {
     type Error = Failed;
 
     fn append(&mut self, step: SealedStep) -> Result<(), Failed> {
-        self.write()?;
-        let Ok(()) = self.inner.append(step);
-        Ok(())
+        self.write(|inner| {
+            let Ok(()) = inner.append(step);
+        })
     }
 
     fn step(&self, id: Dot) -> Result<Option<SealedStep>, Failed> {
@@ -76,9 +80,9 @@ impl Store for Flaky {
     }
 
     fn append_lock(&mut self, entry: SealedLock) -> Result<(), Failed> {
-        self.write()?;
-        let Ok(()) = self.inner.append_lock(entry);
-        Ok(())
+        self.write(|inner| {
+            let Ok(()) = inner.append_lock(entry);
+        })
     }
 
     fn locks(&self) -> Result<Vec<SealedLock>, Failed> {
@@ -87,9 +91,9 @@ impl Store for Flaky {
     }
 
     fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Failed> {
-        self.write()?;
-        let Ok(()) = self.inner.prune_locks(pruned, floor);
-        Ok(())
+        self.write(|inner| {
+            let Ok(()) = inner.prune_locks(pruned, floor);
+        })
     }
 
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Failed> {
@@ -98,9 +102,9 @@ impl Store for Flaky {
     }
 
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
-        self.write()?;
-        let Ok(()) = self.inner.save_session(sealed);
-        Ok(())
+        self.write(|inner| {
+            let Ok(()) = inner.save_session(sealed);
+        })
     }
 
     fn session(&self) -> Result<Option<Vec<u8>>, Failed> {
@@ -109,20 +113,31 @@ impl Store for Flaky {
     }
 
     fn clear_session(&mut self) -> Result<(), Failed> {
-        self.write()?;
-        let Ok(()) = self.inner.clear_session();
-        Ok(())
+        self.write(|inner| {
+            let Ok(()) = inner.clear_session();
+        })
     }
 }
 
 impl Flaky {
-    /// Counts a write: fails once the writes that succeed are used up.
-    fn write(&self) -> Result<(), Failed> {
+    /// Counts a write and makes it with `keep`: fails once the writes that succeed are used up, keeping the first
+    /// that fails if it lands, and every write after that one.
+    fn write(&mut self, keep: impl FnOnce(&mut MemoryStore)) -> Result<(), Failed> {
+        if self.refusing.get() {
+            return Err(Failed);
+        }
         match self.succeeding.get() {
-            Some(0) => return Err(Failed),
+            Some(0) => {
+                if self.lands.get() {
+                    keep(&mut self.inner);
+                    self.refusing.set(true);
+                }
+                return Err(Failed);
+            }
             Some(left) => self.succeeding.set(Some(left - 1)),
             None => {}
         }
+        keep(&mut self.inner);
         Ok(())
     }
 }

@@ -23,7 +23,9 @@ pub trait Store {
     type Error: std::error::Error;
 
     /// Keeps `step` after the steps appended before it. Its id is not in the store yet. When it returns an error, the
-    /// step is not in the store: a later append takes its place.
+    /// step is not in the store: a later append takes its place. A store that cannot be sure of that, such as a file
+    /// whose flush failed, refuses every write after it until it is opened again: the replica gives the failed step's
+    /// id to its next step (D3050), and two steps with one id would make the store unreadable.
     ///
     /// # Errors
     ///
@@ -61,7 +63,8 @@ pub trait Store {
     fn blob(&self, address: &BlobAddress) -> Result<Option<Vec<u8>>, Self::Error>;
 
     /// Keeps the lock claim or release `entry` after those appended before it (D3032), as `append` keeps a step: when
-    /// it returns, the entry is durable; when it fails, the entry is not here.
+    /// it returns, the entry is durable; when it fails, the entry is not here, or the store refuses every write after
+    /// it until it is opened again.
     ///
     /// # Errors
     ///

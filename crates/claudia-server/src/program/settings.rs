@@ -1,0 +1,108 @@
+//! The settings file, `<data>/settings.toml` (D3085): the lock times and the radius of a lock (D3028, D3069), and
+//! the author's name. Written with the defaults when it is missing; a value left out takes its default.
+
+use std::path::Path;
+
+use claudia_core::replication::LockTimes;
+use serde::{Deserialize, Serialize};
+
+use super::versioned;
+use crate::Error;
+
+/// The settings file's name in the data folder.
+const FILE: &str = "settings.toml";
+
+/// The program's settings, as the settings file gives them.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    /// The name of the person who writes on this device, shown to the others in presence; empty when they have
+    /// given none. Never logged (coding standards §6).
+    author_name: String,
+    locks: Locks,
+}
+
+/// How locks behave: the times of D3069 in whole seconds, and the radius of D3028.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Locks {
+    idle: u64,
+    longest: u64,
+    pause: u64,
+    /// How many words on each side of the cursor a lock takes (D3028; D11 of the predecessor).
+    radius: u32,
+}
+
+impl Default for Locks {
+    fn default() -> Self {
+        let LockTimes { idle, longest, pause } = LockTimes::default();
+        Self {
+            idle,
+            longest,
+            pause,
+            // A first guess, to be set by experiment, as the times are (D3028).
+            radius: 5,
+        }
+    }
+}
+
+impl std::fmt::Debug for Settings {
+    /// Leaves the author's name out, so that it reaches no log (coding standards §6).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("locks", &self.locks)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Settings {
+    /// The settings in the data folder `data`, written there with the defaults when there are none.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read or written, is of a newer format, is not what this program writes, names a
+    /// setting it does not know, or gives times that cannot work: none zero, and idle no longer than longest.
+    pub fn load(data: &Path) -> Result<Self, Error> {
+        let path = data.join(FILE);
+        let Some(settings) = versioned::read::<Self>(&path)? else {
+            let settings = Self::default();
+            versioned::write(&path, &settings)?;
+            return Ok(settings);
+        };
+        let Locks {
+            idle,
+            longest,
+            pause,
+            radius,
+        } = settings.locks;
+        if idle == 0 || pause == 0 || radius == 0 || longest < idle {
+            return Err(Error::Corrupt {
+                path,
+                reason: "lock times and radius must be above zero, and idle no longer than longest".into(),
+            });
+        }
+        Ok(settings)
+    }
+
+    /// The lock times, for `Replica::set_lock_times` and the document host's timers.
+    #[must_use]
+    pub fn lock_times(&self) -> LockTimes {
+        LockTimes {
+            idle: self.locks.idle,
+            longest: self.locks.longest,
+            pause: self.locks.pause,
+        }
+    }
+
+    /// How many words on each side of the cursor a lock takes.
+    #[must_use]
+    pub fn radius(&self) -> u32 {
+        self.locks.radius
+    }
+
+    /// The author's name, empty when none is given. Never log it (coding standards §6).
+    #[must_use]
+    pub fn author_name(&self) -> &str {
+        &self.author_name
+    }
+}
