@@ -131,6 +131,14 @@ impl<S: Store> Replica<S> {
         Ok(Some(EndedSession { step, names }))
     }
 
+    /// The result of `session` made by an ending that failed after it made it, as when the release or forgetting the
+    /// saved session failed: delivered here, to be sent to the others, while the session is not ended yet. `None` when
+    /// no such step is here.
+    #[must_use]
+    pub fn made_result(&self, session: &Session) -> Option<&Step<Primitives>> {
+        self.made_before(session, &session.result())
+    }
+
     /// The result of `session` made before an ending that failed or a crash: the step with the id its saved session
     /// names, if it is that result, and not another step that took the id after making the result failed.
     fn made_before(&self, session: &Session, result: &Primitives) -> Option<&Step<Primitives>> {

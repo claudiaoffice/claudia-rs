@@ -62,6 +62,24 @@ fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
     assert_eq!(words(&ana), "hell!o");
 }
 
+/// An ending that failed after it made the result tells which step that is, to be sent on before the session ends.
+#[test]
+fn the_result_an_ending_made_before_it_failed_is_named() {
+    let mut ana = flaky(ANA);
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    assert_eq!(ana.made_result(&session), None, "not made yet");
+    // The saved session naming the result fails: nothing is made.
+    ana.store().fail_after(0);
+    assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
+    assert_eq!(ana.made_result(&session), None);
+    // The saved session and the result are kept; the release is not.
+    ana.store().fail_after(2);
+    assert_eq!(ana.end_session(&mut session, 3, &AllowAll), Err(Failed));
+    assert_eq!(ana.made_result(&session).map(|step| step.id), Some(dot(ANA, 6)));
+}
+
 #[test]
 fn a_saved_session_that_cannot_be_unsealed_is_named_and_kept() {
     let mut store = MemoryStore::default();

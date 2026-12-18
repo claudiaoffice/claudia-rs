@@ -48,6 +48,9 @@ pub struct TypingOutcome {
 /// sends on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypingError<E> {
+    /// A step made and delivered here before the command failed, to be sent to the others: the result of the live
+    /// session, made by an ending whose release or clearing failed. The session is not ended then (D3125).
+    pub made: Option<Step<Primitives>>,
     /// The live session ended before the command failed. A [`TypingFailure::NotFound`] carries one only in the race of
     /// a lost claim, when the session's result is hidden behind the winner once it ended.
     pub ended: Option<EndedSession>,
@@ -101,6 +104,8 @@ pub struct TextTyping {
     branch: Branch,
     radius: usize,
     live: Option<Session>,
+    /// Whether ending the live session failed: then it is ended before anything else, never typed into (D3125).
+    ending: bool,
 }
 
 impl TextTyping {
@@ -111,6 +116,7 @@ impl TextTyping {
             branch,
             radius,
             live: None,
+            ending: false,
         }
     }
 
@@ -125,23 +131,36 @@ impl TextTyping {
     ///
     /// # Errors
     ///
-    /// When the store fails, or the session could not be ended ([`MakeError::Unstarted`]): it stays live and saved.
+    /// When the store fails, or the session could not be ended ([`MakeError::Unstarted`]): it stays live and saved,
+    /// its ending unfinished, and nothing is typed into it again; the next command or ending finishes it first. The
+    /// error carries the session's result if the failed ending made it ([`TypingError::made`]).
     pub fn end_session<S: Store>(
         &mut self,
         replica: &mut Replica<S>,
         time: u64,
         rights: &impl Rights<Primitives>,
-    ) -> Result<Option<EndedSession>, MakeError<S::Error>> {
+    ) -> Result<Option<EndedSession>, Box<TypingError<S::Error>>> {
         let Some(session) = self.live.as_mut() else {
             return Ok(None);
         };
         // The kernel ends a session on a branch that keeps its heads; it does not end one whose branch lost them.
-        let ended = replica
-            .end_session(session, time, rights)
-            .map_err(MakeError::Store)?
-            .ok_or(MakeError::Unstarted)?;
-        self.live = None;
-        Ok(Some(ended))
+        let why = match replica.end_session(session, time, rights) {
+            Ok(Some(ended)) => {
+                self.live = None;
+                self.ending = false;
+                return Ok(Some(ended));
+            }
+            Ok(None) => MakeError::Unstarted,
+            Err(error) => MakeError::Store(error),
+        };
+        // D3125: an ending that failed, perhaps after its result was made and its claim released, is finished before
+        // anything else, and the session is never typed into again.
+        self.ending = true;
+        Err(Box::new(TypingError {
+            ended: None,
+            made: replica.made_result(session).cloned(),
+            why: TypingFailure::Make(why),
+        }))
     }
 
     /// Makes `command` at `time`: in the live session if it holds every character named and no paragraph break is
@@ -160,7 +179,7 @@ impl TextTyping {
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<TypingOutcome, Box<TypingError<S::Error>>> {
-        let failed = |ended, why| Box::new(TypingError { ended, why });
+        let failed = |ended, why| Box::new(TypingError { ended, made: None, why });
         let checked = self.read(replica, &command.sequence, |text| {
             self.names_all(command, text)
                 .then(|| (visible_after(command.after, text), dots_in(command, text)))
@@ -179,9 +198,7 @@ impl TextTyping {
         if !in_text {
             return Err(failed(None, TypingFailure::NotFound));
         }
-        let ended = self
-            .end_session(replica, time, rights)
-            .map_err(|why| failed(None, TypingFailure::Make(why)))?;
+        let ended = self.end_session(replica, time, rights)?;
         let names = ended.as_ref().map_or(&[][..], |ended| &ended.names[..]);
         let resolved = DotCommand {
             command,
@@ -236,7 +253,7 @@ impl TextTyping {
         after: Option<SessionChar>,
         time: u64,
     ) -> Result<Option<TypingOutcome>, TypingFailure<S::Error>> {
-        let Some(live) = self.live.as_ref() else {
+        let Some(live) = self.live.as_ref().filter(|_| !self.ending) else {
             return Ok(None);
         };
         if *live.text() != command.sequence || live.author() != command.author || command.text.contains(PARAGRAPH_BREAK)

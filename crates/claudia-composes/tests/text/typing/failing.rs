@@ -130,6 +130,16 @@ fn failing() -> Replica<Failing> {
     replica
 }
 
+/// What `replica` shows, with `¶` written for a paragraph break.
+fn shown(replica: &Replica<Failing>) -> String {
+    let text = replica
+        .content()
+        .text(&crate::common::key())
+        .map(claudia_core::replication::Sequence::text);
+    text.unwrap_or_default()
+        .replace(claudia_core::replication::PARAGRAPH_BREAK, "¶")
+}
+
 /// What `replica` would show on its own, its live session's preview: the store failing, nothing changes.
 fn preview(typing: &TextTyping) -> Option<String> {
     typing.live().map(Session::preview)
@@ -187,4 +197,97 @@ fn a_session_the_store_cannot_end_stays_live() {
             .count(),
         2
     );
+}
+
+/// The coordinator's case: an ending whose step was made and whose release failed. The error carries the step, which
+/// is delivered here and must reach the others; the session is not typed into again, and the next command finishes
+/// its ending first, so its result is made once.
+#[test]
+fn a_session_whose_ending_failed_after_its_step_is_ended_before_anything_else() {
+    let mut ana = failing();
+    let mut typing = typing();
+    let typed = typing.replace_text(&mut ana, &command(HER, Some(kept(12)), None, "!"), 1, &AllowAll);
+    assert!(typed.is_ok());
+    // The saved session naming the result's id, and the step work; the release does not.
+    ana.store().succeeding.set(Some(2));
+    let refused = typing
+        .replace_text(&mut ana, &command(HER, Some(kept(20)), None, "X"), 2, &AllowAll)
+        .map_err(|error| *error);
+    let Err(error) = refused else {
+        panic!("the release failed");
+    };
+    assert_eq!(error.why, TypingFailure::Make(MakeError::Store(Failed)));
+    assert_eq!(error.ended, None, "the session did not end");
+    let made = error.made.expect("the step made, to be sent");
+    assert_eq!(shown(&ana), "¶hello world!¶second line");
+    ana.store().succeeding.set(None);
+    let typed = typing
+        .replace_text(
+            &mut ana,
+            &command(HER, Some(SessionChar::Local(1)), None, "?"),
+            3,
+            &AllowAll,
+        )
+        .expect("the store works again");
+    let ended = typed.ended.expect("the ending is finished first");
+    assert_eq!(
+        ended.step.as_ref().map(|step| step.id),
+        Some(made.id),
+        "the same result, not made again"
+    );
+    typing.end_session(&mut ana, 4, &AllowAll).expect("the store works");
+    assert_eq!(shown(&ana), "¶hello world!?¶second line");
+    assert!(
+        ana.claims(&claudia_core::replication::Branch::Main).is_empty(),
+        "every claim released"
+    );
+}
+
+/// An ending that failed, even of a session that changed nothing, is finished by the next `end_session`.
+#[test]
+fn an_ending_that_failed_is_finished_by_the_next_ending() {
+    let mut ana = failing();
+    let mut typing = typing();
+    let typed = typing.replace_text(&mut ana, &command(HER, Some(kept(12)), None, ""), 1, &AllowAll);
+    assert!(typed.is_ok(), "an empty command begins a session");
+    ana.store().succeeding.set(Some(0));
+    let refused = typing.end_session(&mut ana, 2, &AllowAll).map_err(|error| *error);
+    assert!(matches!(&refused, Err(error) if error.made.is_none()), "{refused:?}");
+    assert!(typing.live().is_some(), "it stays live, its ending unfinished");
+    let refused = typing.replace_text(&mut ana, &command(HER, Some(kept(11)), None, "y"), 3, &AllowAll);
+    assert!(refused.is_err(), "nothing is typed into a session whose ending failed");
+    ana.store().succeeding.set(None);
+    let ended = typing.end_session(&mut ana, 4, &AllowAll).expect("the store works");
+    assert!(ended.is_some_and(|ended| ended.step.is_none()));
+    assert_eq!(
+        ana.claims(&claudia_core::replication::Branch::Main),
+        Vec::<&claudia_core::replication::LockEntry>::new()
+    );
+}
+
+/// An ending whose release was made but whose saved session could not be forgotten: finishing it passes over the
+/// release made already, and the result stays made once.
+#[test]
+fn an_ending_that_failed_after_its_release_is_finished_without_a_second_release() {
+    let mut ana = failing();
+    let mut typing = typing();
+    let typed = typing.replace_text(&mut ana, &command(HER, Some(kept(12)), None, "!"), 1, &AllowAll);
+    assert!(typed.is_ok());
+    // The saved session naming the result's id, the step and the release work; forgetting the session does not.
+    ana.store().succeeding.set(Some(3));
+    let refused = typing.end_session(&mut ana, 2, &AllowAll).map_err(|error| *error);
+    let made = refused.err().and_then(|error| error.made).expect("the step made");
+    assert!(
+        ana.claims(&claudia_core::replication::Branch::Main).is_empty(),
+        "released already"
+    );
+    ana.store().succeeding.set(None);
+    let ended = typing.end_session(&mut ana, 3, &AllowAll).expect("the store works");
+    assert_eq!(ended.and_then(|ended| ended.step).map(|step| step.id), Some(made.id));
+    assert_eq!(shown(&ana), "¶hello world!¶second line");
+    let releases = ana
+        .lock_entries()
+        .into_iter()
+        .filter(|entry| matches!(entry.kind, claudia_core::replication::LockKind::Release { .. }));
+    assert_eq!(releases.count(), 1);
 }

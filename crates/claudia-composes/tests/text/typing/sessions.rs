@@ -176,6 +176,7 @@ fn typing_where_someone_else_holds_the_words_is_refused() {
     assert!(matches!(
         refused,
         Err(TypingError {
+            made: None,
             ended: None,
             why: TypingFailure::Make(MakeError::Held { .. })
         })

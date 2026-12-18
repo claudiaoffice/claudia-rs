@@ -162,6 +162,7 @@ fn enter_at_a_paragraphs_start_is_refused_while_someone_holds_the_end_above() {
     replace(&mut hers, &mut ana, &command(HER, Some(kept(20)), None, "X"), 2).expect("nothing holds it");
     let refused = replace(&mut hers, &mut ana, &command(HER, Some(kept(12)), None, "¶"), 3).map_err(|error| *error);
     let Err(TypingError {
+        made: None,
         ended: Some(ended),
         why: TypingFailure::Make(MakeError::Held { .. }),
     }) = refused
