@@ -1,7 +1,7 @@
 ---
 id: D3124
 title: "The text model lives in claudia-composes and reads a text as paragraphs of chunks"
-status: current
+status: undecided
 applies-to: composes
 date: 2026-12-18
 round: "E18.3 composes: text, reading text and anchors (#1051)"

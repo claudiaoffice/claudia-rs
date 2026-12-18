@@ -1,7 +1,7 @@
 ---
 id: D3123
 title: "An anchor is the head of a text or right after a character, and stays at its character's tombstone"
-status: current
+status: undecided
 applies-to: composes
 date: 2026-12-18
 round: "E18.3 composes: text, reading text and anchors (#1051)"
