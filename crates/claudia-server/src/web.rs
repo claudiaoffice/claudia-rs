@@ -1,7 +1,11 @@
 //! The web server (D3080): the web build at `/`, and the one `WebSocket` route for documents,
-//! `/api/docs/{id}/ws`, the one of the Python server's two routes the transition plan keeps.
+//! `/api/docs/{id}/ws`, the one of the Python server's two routes the transition plan keeps. With `--debug`, the
+//! debug route of the end-to-end tests too (Taiga #1049).
+
+mod debug_route;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
@@ -11,9 +15,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use tower_http::services::{ServeDir, ServeFile};
 
-/// The routes: the documents' `WebSocket`s, and the web build in `web`, if given, for every other path.
-pub(crate) fn router(web: Option<&Path>) -> Router {
-    let router = Router::new().route("/api/docs/{id}/ws", get(document_socket));
+use crate::documents::Documents;
+
+/// The routes: the documents' `WebSocket`s, the debug route when `debug` gives the documents to read, and the web
+/// build in `web`, if given, for every other path. Without `debug`, nothing under `/debug` is served, so that no
+/// path of it is taken for the web client's page.
+pub(crate) fn router(web: Option<&Path>, debug: Option<Arc<Documents>>) -> Router {
+    let router = Router::new()
+        .route("/api/docs/{id}/ws", get(document_socket))
+        .merge(debug_route::router(debug));
     match web {
         Some(folder) => {
             let page = ServeFile::new(folder.join("index.html"));

@@ -12,6 +12,7 @@ mod versioned;
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tokio::net::TcpListener;
 
@@ -26,10 +27,11 @@ use crate::documents::Documents;
 /// A started program: its data folder locked, its settings read.
 #[derive(Debug)]
 pub struct Program {
-    documents: Documents,
+    documents: Arc<Documents>,
     author_name: String,
     devices: Vec<String>,
     web: Option<PathBuf>,
+    debug: bool,
 }
 
 impl Program {
@@ -44,10 +46,11 @@ impl Program {
             .author_name
             .unwrap_or_else(|| data.settings().author_name().to_owned());
         Ok(Self {
-            documents: Documents::new(data),
+            documents: Arc::new(Documents::new(data)),
             author_name,
             devices: line.devices,
             web: line.web,
+            debug: line.debug,
         })
     }
 
@@ -86,7 +89,8 @@ impl Program {
         listener: TcpListener,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
-        let router = crate::web::router(self.web.as_deref());
+        let debug = self.debug.then(|| Arc::clone(&self.documents));
+        let router = crate::web::router(self.web.as_deref(), debug);
         let served = match self.documents.open_all() {
             Ok(()) => axum::serve(listener, router)
                 .with_graceful_shutdown(shutdown)

@@ -1,0 +1,62 @@
+//! The debug route (Taiga #1049, D3100), served only with `--debug`: each open document's fingerprint, which the
+//! end-to-end tests compare across devices. It answers with the document's content: no log may hold what it answers
+//! (coding standards §6), and the tests read it only for documents they made.
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{Path, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use serde::Serialize;
+
+use crate::documents::Documents;
+use crate::host::MainFingerprint;
+
+/// The routes under `/debug`: the fingerprints of the documents in `documents`, if given. Every other path under
+/// `/debug`, and all of them without `documents`, is not found.
+pub(super) fn router(documents: Option<Arc<Documents>>) -> Router {
+    let not_found = || async { StatusCode::NOT_FOUND };
+    let router = Router::new()
+        .route("/debug", get(not_found))
+        .route("/debug/", get(not_found))
+        .route("/debug/{*rest}", get(not_found));
+    match documents {
+        Some(documents) => router.merge(
+            Router::new()
+                .route("/debug/documents/{id}/fingerprint", get(fingerprint))
+                .with_state(documents),
+        ),
+        None => router,
+    }
+}
+
+/// What one device shows of one document: main's fingerprint, and the place of its author, which Taiga #1063 keeps
+/// (`place.toml`); always `null` until then. Each a field of its own, so that the tests compare mains across devices
+/// and each device's place apart.
+#[derive(Debug, Serialize)]
+struct DeviceFingerprint {
+    /// The document's id.
+    document: String,
+    /// Main's fingerprint.
+    main: MainFingerprint,
+    /// The place of this device's author (D3057); `None` until Taiga #1063.
+    author_place: Option<()>,
+}
+
+/// The fingerprint of the document `id`, in JSON; not found when no document host of it runs.
+async fn fingerprint(State(documents): State<Arc<Documents>>, Path(id): Path<String>) -> Response {
+    let Some(main) = documents.main_fingerprint(&id).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let answer = DeviceFingerprint {
+        document: id,
+        main,
+        author_place: None,
+    };
+    match serde_json::to_string(&answer) {
+        Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
