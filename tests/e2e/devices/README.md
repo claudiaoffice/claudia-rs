@@ -9,7 +9,7 @@ configured here.
 
 | File                 | What                                                                                           |
 | -------------------- | ---------------------------------------------------------------------------------------------- |
-| `claudia_devices.py` | `HarnessDevice` (one program), `Devices` (a test's devices), `DeviceFingerprint`, `same_main`  |
+| `claudia_devices.py` | `HarnessDevice` (one program), `HarnessDevices` (a test's devices), `DeviceFingerprint`, `same_main`  |
 | `claudia_windows.py` | `HarnessWindow`: a Chromium page on a device, with what its console said and what it was answered |
 | `conftest.py`        | The fixtures `devices`, `browser` and `windows`; a test that fails shows every device's log     |
 | `test_devices.py`    | The harness's own tests                                                                         |
@@ -42,8 +42,8 @@ job `devices` of `.github/workflows/gate.yml`.
   **Killed** (`kill`) with SIGKILL: nothing closes. **Started again** (`start`) on the same port and data folder, so
   that the windows and the other devices find it where it was; each start logs to a file of its own
   (`<name>-<n>.log`). On Linux each program ends with the test process, however that ends (`../ends_with_parent.py`).
-- **Seeded** (`seed`, or `Devices.start(seeds=…)`) with a document's file from `tests/fixtures/documents/`, before it
-  starts, as a person copies a claudia file: the program makes the rest of the document's folder.
+- **Seeded** (`seed`, or `HarnessDevices.start(seeds=…)`) with a document's file from `tests/fixtures/documents/`,
+  before it starts, as a person copies a claudia file: the program makes the rest of the document's folder.
 
 ## The fingerprint
 
@@ -79,8 +79,8 @@ def test_a_step_reaches_every_device(devices, windows):
 What each task of the cut adds here:
 
 - **#1059 (connections):** the listener's flag and its log line; `HarnessDevice.peer_address` read from that line, so
-  that `Devices.start` gives each device `--device` for those started before it; a wait until every device shows one
-  main, since devices that connect agree only after a while.
+  that `HarnessDevices.start` gives each device `--device` for those started before it; a wait until every device
+  shows one main, since devices that connect agree only after a while.
 - **#1042, #1048, #1055 (windows, the session layer, the text view):** on `HarnessWindow`, opening a document and
   typing into it, beside `load`; the smoke test then opens the seeded document in every window.
 - **#1063 (offline and back):** `author_place` in the debug route's answer, and a comparison of each device's place

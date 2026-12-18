@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from claudia_devices import ROOT, DeviceFingerprint, Devices, HarnessDevice, http_get, same_main, web_build
+from claudia_devices import ROOT, DeviceFingerprint, HarnessDevice, HarnessDevices, http_get, same_main, web_build
 from claudia_windows import HarnessWindow
 
 #: The seed documents (``tests/fixtures/documents``), made by ``claudia-server``'s ``seed_documents`` test.
@@ -24,7 +24,7 @@ def visible_text(fingerprint: DeviceFingerprint) -> str:
 
 
 @pytest.mark.parametrize("count", [2, 3])
-def test_devices_start_each_with_a_data_folder_and_port_of_its_own(devices: Devices, count: int) -> None:
+def test_devices_start_each_with_a_data_folder_and_port_of_its_own(devices: HarnessDevices, count: int) -> None:
     started = devices.start(count)
     assert len({device.port for device in started}) == count
     assert len({device.data for device in started}) == count
@@ -34,7 +34,7 @@ def test_devices_start_each_with_a_data_folder_and_port_of_its_own(devices: Devi
 
 
 @pytest.mark.parametrize("count", [2, 3])
-def test_a_seeded_document_shows_one_main_on_every_device(devices: Devices, count: int) -> None:
+def test_a_seeded_document_shows_one_main_on_every_device(devices: HarnessDevices, count: int) -> None:
     started = devices.start(count, seeds=GREETING)
     shown = [device.fingerprint("greeting") for device in started]
     same_main(shown)
@@ -43,7 +43,7 @@ def test_a_seeded_document_shows_one_main_on_every_device(devices: Devices, coun
     assert [each.author_place for each in shown] == [None] * count
 
 
-def test_a_device_stopped_and_started_again_shows_what_it_showed(devices: Devices) -> None:
+def test_a_device_stopped_and_started_again_shows_what_it_showed(devices: HarnessDevices) -> None:
     ana, ben = devices.start(2, seeds=GREETING)
     before = ben.fingerprint("greeting")
     port = ben.port
@@ -54,7 +54,7 @@ def test_a_device_stopped_and_started_again_shows_what_it_showed(devices: Device
     same_main([before, ben.fingerprint("greeting"), ana.fingerprint("greeting")])
 
 
-def test_a_device_killed_and_started_again_shows_what_it_showed(devices: Devices) -> None:
+def test_a_device_killed_and_started_again_shows_what_it_showed(devices: HarnessDevices) -> None:
     ana, ben = devices.start(2, seeds=GREETING)
     before = ben.fingerprint("greeting")
     ben.kill()
@@ -64,7 +64,7 @@ def test_a_device_killed_and_started_again_shows_what_it_showed(devices: Devices
     assert "--- ben-2.log" in ben.log_text()
 
 
-def test_a_device_that_cannot_start_says_why(devices: Devices, tmp_path: Path) -> None:
+def test_a_device_that_cannot_start_says_why(devices: HarnessDevices, tmp_path: Path) -> None:
     (ana,) = devices.start(1)
     twin = HarnessDevice(name="twin", author="Ana", data=ana.data, logs=tmp_path / "logs")
     devices.all.append(twin)  # stopped with the others, should it start after all
@@ -82,7 +82,7 @@ def test_mains_that_differ_are_shown_side_by_side() -> None:
 
 @pytest.mark.parametrize("count", [2, 3])
 def test_the_web_build_loads_from_every_device_in_a_browser(
-    devices: Devices, windows: Callable[[HarnessDevice], HarnessWindow], count: int
+    devices: HarnessDevices, windows: Callable[[HarnessDevice], HarnessWindow], count: int
 ) -> None:
     started = devices.start(count, web=web_build(), seeds=GREETING)
     for device in started:
@@ -94,7 +94,7 @@ def test_the_web_build_loads_from_every_device_in_a_browser(
 
 
 def test_a_device_started_again_serves_its_web_build_again(
-    devices: Devices, windows: Callable[[HarnessDevice], HarnessWindow]
+    devices: HarnessDevices, windows: Callable[[HarnessDevice], HarnessWindow]
 ) -> None:
     (ana,) = devices.start(1, web=web_build())
     assert ana.stop() == 0
@@ -103,7 +103,7 @@ def test_a_device_started_again_serves_its_web_build_again(
 
 
 def test_a_windows_console_errors_are_told_apart_from_the_ones_expected_today(
-    devices: Devices, windows: Callable[[HarnessDevice], HarnessWindow]
+    devices: HarnessDevices, windows: Callable[[HarnessDevice], HarnessWindow]
 ) -> None:
     (ana,) = devices.start(1, web=web_build())
     window = windows(ana)

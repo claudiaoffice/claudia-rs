@@ -3,8 +3,8 @@ with a data folder of its own, on ports it reads from its own log, stopped, kill
 read over the debug route for their fingerprints.
 
 ``tests/e2e/live.py`` does the same for the Python server; this module is its counterpart for the Rust program, and
-imports nothing of the Python server. A test starts devices with ``Devices.start`` (the ``devices`` fixture), reads
-``HarnessDevice.fingerprint`` of each and compares them with ``same_main``.
+imports nothing of the Python server. A test starts devices with ``HarnessDevices.start`` (the ``devices``
+fixture), reads ``HarnessDevice.fingerprint`` of each and compares them with ``same_main``.
 
 What the harness cannot do yet, and which task adds it, is listed in ``README.md``.
 """
@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -169,7 +170,7 @@ class HarnessDevice:
 
     def fingerprint(self, document: str) -> DeviceFingerprint:
         """What it shows of ``document`` now, read over its debug route."""
-        status, body = http_get(f"{self.url}/debug/documents/{document}/fingerprint")
+        status, body = http_get(f"{self.url}/debug/documents/{urllib.parse.quote(document, safe='')}/fingerprint")
         assert status == 200, f"{self.name} gave no fingerprint of {document}: {status} {body!r}"
         answer = json.loads(body)
         return DeviceFingerprint(answer["document"], answer["main"], answer["author_place"])
@@ -195,7 +196,8 @@ def _wait_for_listening(process: subprocess.Popen[bytes], log: Path) -> int:
     if not said.wait(timeout=START_SECONDS):
         process.kill()
         process.wait(timeout=STOP_SECONDS)
-        raise AssertionError(f"claudia did not say where it listens in {START_SECONDS:.0f} s:\n{log.read_text()}")
+        said_so_far = log.read_text(errors="replace")
+        raise AssertionError(f"claudia did not say where it listens in {START_SECONDS:.0f} s:\n{said_so_far}")
     if not port:
         process.wait(timeout=STOP_SECONDS)
         copier.join(timeout=STOP_SECONDS)
@@ -227,7 +229,7 @@ def http_get(url: str) -> tuple[int, str]:
             return refused.code, refused.read().decode(errors="replace")
 
 
-class Devices:
+class HarnessDevices:
     """The devices of one test, started in order, each connecting to those started before it; all stopped when the
     test ends."""
 

@@ -3,18 +3,20 @@ the test ends; ``browser`` is one Chromium for the run. A test that fails shows 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import Browser, sync_playwright
 
-from claudia_devices import Devices, HarnessDevice
+from claudia_devices import HarnessDevice, HarnessDevices
 from claudia_windows import HarnessWindow, launch_chromium
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Iterator[None]:
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     """Keeps each phase's report on the test, so that its fixtures know at their end whether it failed."""
     report = yield
     setattr(item, f"report_{call.when}", report)
@@ -28,9 +30,9 @@ def _failed(request: pytest.FixtureRequest) -> bool:
 
 
 @pytest.fixture
-def devices(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Devices]:
+def devices(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[HarnessDevices]:
     """The test's devices, each with a data folder of its own under the test's folder."""
-    started = Devices(tmp_path)
+    started = HarnessDevices(tmp_path)
     try:
         yield started
     finally:
