@@ -151,11 +151,18 @@ only. It is made only while the author has a hidden step there, and never kept.
 step hidden behind a claim of the replica itself is not shown there. Ana's laptop types "X" inside the words her
 desktop's live session holds. The desktop's claim hides the "X", since D3063 exempts only the claimant on its own
 device. Her laptop's view shows the "X"; her desktop's does not, since its session shows those words
-(`a_step_hidden_behind_this_replicas_own_claim_is_not_shown`).
+(`a_step_hidden_behind_this_replicas_own_claim_is_not_shown`). That holds also when another claim hides the step
+too: the desktop's view leaves it out until its own claim is released
+(`a_step_hidden_also_behind_this_replicas_own_claim_is_not_shown`).
 
-**What the view does not say.** A character in it that the branch lacks is not always the author's: Carl's step typed
-after one of Ben's hidden characters shows with them. `hidden_step_of` names only the author's own. A hidden merge
-shows what it brings in, but marks only its own characters (`an_authors_hidden_merge_brings_in_what_it_had_seen`).
+**What is marked.** `hidden_step_of` names the hidden step a character waits with: the step that typed it, revived
+it (Ben's undo of a delete, `an_authors_hidden_revive_marks_what_it_shows`) or brought it in (a merge,
+`an_authors_hidden_merge_brings_in_what_it_had_seen`). A character in the view that the branch lacks is not always the
+author's: Carl's step typed after one of Ben's hidden characters shows with them, unmarked. And a hidden delete leaves
+nothing to mark: those characters are simply gone from the author's view.
+
+**Building on it waits.** The branch does not hold a shown hidden step, so the author cannot undo it yet
+(`UndoError::Held`), nor type next to or delete one of its characters (`MakeError::NotFound`, Taiga #1115).
 
 ### Two releases of one claim
 
