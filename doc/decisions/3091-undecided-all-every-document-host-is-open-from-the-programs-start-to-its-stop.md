@@ -21,7 +21,7 @@ How it is built:
 
 - **Start.** `Program::serve` opens every document before it serves: each folder of `<data>/documents/` whose name is
   a document's id and which holds `document.jsonl`. A document that cannot be opened is logged, without its id, and
-  the first window that attaches to it is told why.
+  refused, with the reason, until the program restarts (D3093).
 - **Windows.** A window **attaches** with one request, answered with what the replica has and followed by every event
   from then on, and **detaches** when it is dropped: only that window is dropped.
 - **Stop.** When serving ends, `Documents::stop` tells every document host to stop and waits until each has closed its
