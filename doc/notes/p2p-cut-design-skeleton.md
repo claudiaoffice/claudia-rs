@@ -1,6 +1,7 @@
 # The first P2P cut: a design skeleton
 
-Dec 18, 2026 · draft for the owner, after Steps 0 and 1 of the cut (`2026-12-16-p2p-cut-plan.md`, Taiga tag `p2p-cut`)
+Dec 18, 2026 · draft for the owner, after Steps 0 and 1 of the cut (`2026-12-16-p2p-cut-plan.md`, Taiga tag `p2p-cut`).
+Second opinion: Fable, whose findings are folded in.
 
 The architecture note (`p2p-cut-architecture.md`) says which modules the `claudia` program has and who owns what. This
 note goes one level down: how the modules meet, message by message, so that every remaining task of the cut is built
@@ -14,7 +15,7 @@ Type sketches are Rust, names and fields only, no bodies. Their names are propos
 they follow the owner's rule of composite words (2026-12-18): `StepChunk`, `TextChunk`, `TextAnchor`, never one word
 with two readings. What crosses into protocol 4 is named in protocol 4's words.
 
-The worked examples use the scenarios' text, `doc/specs/p2p-cut/`: "The quick brown fox jumps over the lazy dog" and
+The worked examples use the scenarios' text (`doc/specs/p2p-cut/`): "The quick brown fox jumps over the lazy dog" and
 "Far away", Ana on device A, Ben on device B, 3 words of radius, idle 2 s, longest 10 s.
 
 ## Contents
@@ -35,14 +36,14 @@ The worked examples use the scenarios' text, `doc/specs/p2p-cut/`: "The quick br
    │ protocol 4 over WebSocket                                               ▲
    ▼                                                                         │ peer protocol 0.1 over TCP
  window task ─WindowCommand─►┌──────────────── document host ───────────────┐ (D3160–D3164)
- (one per window)            │ synchronous core: HostCore                    │◄─PeerSteps── connection task
-             ◄─WindowEvent── │   Replica<JsonLinesStore>   (claudia-core)    │◄─PeerPresence (one per connection,
-                             │   TextTyping                (claudia-composes)│──PeerEvent──►  per document, D3161)
+ (one per window)            │ synchronous core: HostCore                    │◄─PeerSteps──── connection task
+             ◄─WindowEvent── │   Replica<JsonLinesStore>   (claudia-core)    │◄─PeerPresence─ (one per connection,
+                             │   TextTyping                (claudia-composes)│──PeerEvent───►  per document, D3161)
                              │   ShownText per window      (host)            │
                              │ thin tokio task: channels, deadline           │
                              └───────────────────────────────────────────────┘
-                 documents: DocumentId → HostHandle, run id per document, diallers, panic watch
-                 DocumentFolder: document.jsonl, session, author.toml, openings.toml, replica id, place
+                 documents: DocumentId → HostSlot, run id per document, diallers, panic watch
+                 DocumentFolder: document.jsonl, session, author.toml, openings.toml, replica id, place.toml
 ```
 
 What is on main or in review, and what this note builds on:
@@ -56,6 +57,7 @@ What is on main or in review, and what this note builds on:
 | The wire between devices | D3160–D3164 | current, nothing built |
 | Text model: `paragraphs`, `TextChunk`, `TextAnchor` | `claudia-composes`, pull request 40 | in review (D3123, D3124 undecided) |
 | Editing: `TextTyping`, `ReplaceTextCommand`, `SessionChar` | `claudia-composes`, branch `e18-3-editing-text` | being built (D3125, D3126 undecided) |
+| The document host | `claudia-server::host`, branch `e18-2-document-host` | being built (#1043) |
 
 ## 2. The flows
 
@@ -64,40 +66,44 @@ K = kernel (`Replica`), T = `TextTyping`, S = the store.
 
 ### 2.1 Ana types a letter and it shows in her window
 
-Ana's caret is after "brown" (`A17`, say); no session is live.
+Ana's caret is after "brown" (`A17`, say); no session is live; Ana's device is connected to Ben's.
 
 ```text
 browser          W                 H (HostCore)                     T / K / S
  draw " " at once
  replace_text{after:A17,text:" "} ─►
                  ReplaceText{window 1, token 7, edit} ─►
-                                   window 1 owns no live session; the edit names
-                                   nothing a session of another window holds
+                                   resolve ids at the door; window 1 is not refused
+                                   by another window's live session (step 4)
                                    T.replace_text(K, command{author, after: Dot(A17)}, now)
                                                            ─► no live session: begin_session on
                                                               "The quick brown fox jumps" (radius 3,
-                                                              this paragraph only, D3121), claim it (K),
+                                                              this paragraph only, D3121), claim (K, S),
                                                               type " ", save_session (S, synced)
-                                   ◄─ TypingOutcome{ended: None, step: None, caret: Local(1)}
-                                   session ~1 of this opening; window 1 now types in it
+                                   ◄─ outcome: session begun (claim entry), caret Local(1)
+                                   session ~1 of this opening belongs to window 1
                                    ShownText of window 1: insert ~1:1 " " after A17
                  ◄─ WindowEvent::Text{cause 7, [insert after A17: ~1:1 " "]}
                  ◄─ EditDone{caret: ~1:1}
  ◄─ insert event, then answer {cursor: ["~1",1]}
-                                   other windows: held words, preview; peers: claim (live), preview
+                                   other windows: held words, preview; connections: the claim, the preview
 ```
 
 1. The browser draws the letter at once and sends `replace_text`; one edit is on its way at a time (D3120, decided).
 2. W turns protocol 4 into a `WindowCommand::ReplaceText`, naming characters as `WindowCharId`s (§3.1).
 3. H resolves provisional ids at the door (D3120, decided): `~k:n` of the live session k is `SessionChar::Local(n)`;
    of an ended session, the dot `named` gave; otherwise `not_found`.
-4. H refuses, with `locked`, an edit of another window of the device that names a character the live session holds
-   (D3120, decided: the claim is the device's own, so the host refuses, not the kernel).
-5. H calls `TextTyping::replace_text`, which saves the session before it returns (D3120, D3125).
+4. H refuses, with `locked`, an edit from another window of the device that touches the words the live session holds:
+   the characters it removes, or the character it puts text after (D3120, decided: the claim is the device's own, so
+   the host refuses, not the kernel). *Follows from* D3121 and the scenario "Backspace joins a paragraph whose end is
+   held in the other window": an `after` that puts no text in touches nothing, as for the kernel's footprint.
+5. H calls `TextTyping::replace_text`, which saves the session before it returns (D3120, D3125). It hands back every
+   lock entry it made, claim and release, and whether a session began (§3.2: still to build), so H sends only what the
+   kernel handed out (#1088).
 6. H works out the window's events by comparing what the window holds with what it should now show (§3.1, *open*: Q4)
    and sends them before the answer (D3005: events before the answer).
-7. H sends the claim, a new lock entry, to every connection as soon as `begin_session` returns it (D3050: stored first,
-   D3162: live), and the preview to every other window and connection (§2.3).
+7. H sends the claim to every connection (D3050: stored first; D3162: live), and the preview to every other window
+   and connection (§2.3).
 
 Later letters: the window sends `replace_text { after: ["~1",1], text: "red" }`; H resolves `~1:1` to `Local(1)`;
 T types it into the live session.
@@ -107,9 +113,9 @@ T types it into the live session.
 ```text
  H: deadline = last keystroke + idle                (Session::is_over, D3069)
  1 thin task wakes at the deadline, HostCore::tick(now)
- 2 T.end_session(K) → EndedSession{step A30, names [(1,A30),(2,A31),(3,A32),(4,A33)]}
+ 2 T.end_session(K) → result step A30, its release, names [(1,A30),(2,A31),(3,A32),(4,A33)]
                       K: result made (one step, D3068), stored, delivered; release stored, delivered
- 3 window 1: WindowEvent::Named{session 1, [~1:1..4 → A30..A33]}     (D3120: the window renames; draws nothing new)
+ 3 window 1: WindowEvent::Named{session 1, [~1:1..4 → A30..A33]}   (D3120: a rename, nothing drawn changes)
  4 other windows: ShownText compares: preview gone, " red" now real → Text{[insert after A17: A30 " red"]}
  5 every connection: PeerEvent::Steps([sealed A30]) then PeerEvent::Locks([sealed release])
                                                                             │ frames (D3160)
@@ -120,34 +126,38 @@ T types it into the live session.
 ```
 
 The step travels as the bytes the store keeps (D3160); `connection` never unseals. Ben's window gets the real ids at
-once and never sees a provisional id (D3120).
+once and never sees a provisional id (D3120). In `ShownText`, `Named` is a rename, never a delete and an insert.
 
 ### 2.3 Ben's window shows Ana's caret, held words and preview
 
 ```text
- Ana's H, after each keystroke and caret move:
+ Ana's H, after each keystroke, look and presence:
    presence of this opening: { author, name, colour, branch, windows: [{window 1, caret, selection}] }
-     – provisional ids are mapped to kept ids before they leave (D3120): a caret on ~1:3 goes out as the
-       character before the stretch, and the preview's caret counts the rest
+     a caret inside the live session goes out as "in the preview of claim A29": the preview's caret
+     counts where it stands (D3120: provisional ids never leave the device)
    preview of claim A29: { after: A14, span: A15..A26 (kept ids), text: "brown red fox jumps", caret: 9 }
  Ana's C: keeps only the latest presence per opening and preview per claim; sends them before waiting steps (D3162)
  Ben's C ─ PeerPresence ─► Ben's H (served before steps): keep greatest number per opening / claim
  Ben's H → Ben's window:
-   WindowEvent::People   Ana's caret after "lazy", with her name     (protocol 4: presence event)
-   WindowEvent::Held     claim A29: the words "quick brown red fox jumps", held by Ana   (presence, locked: true)
-   WindowEvent::Preview  "brown red fox jumps" in place of the span                      (preview event)
+   WindowEvent::People   Ana's caret, with her name                                       (presence event)
+   WindowEvent::Held     claim A29: "quick brown red fox jumps", held by Ana               (presence, locked: true)
+   WindowEvent::Preview  "brown red fox jumps" in place of the span                        (preview event)
 ```
 
 1. Presence is keyed by the opening id, previews by the claim's id; both have a clear header and a body with a format
-   byte (D3162, decided). The body is #1061's (§3.5).
-2. Ben's H shows presence and previews only of people on Ben's branch (follows from D3061 and the scenario "both wrote",
-   where neither window shows the other's caret). So the presence body names the branch (*follows from*; §3.5).
+   byte (D3162, decided). The bodies are #1061's (§3.5).
+2. Ben's H shows presence and previews only of people on Ben's branch (*follows from* D3061 and the scenario "both
+   wrote", where neither window shows the other's caret). So the presence body names the branch.
 3. Held words are the claims `K.claims(branch)` that still hold here: not released, not lost, no older than the longest
    time on the claim's clock (D3065) and no longer than arrival plus the longest time on the monotonic clock (D3164).
-   H keeps the deadline at which each mark ends (D3164: "a deadline the document host keeps").
+   H keeps the deadline at which each mark ends (D3164). When the device is apart, every mark and preview of a peer goes
+   at once (#1099's scenarios; D3162 and D3164 still say "until the longest time": §8).
 4. A preview may come before its claim; it is kept until the claim comes, at most the longest time (D3162).
-5. Own windows: the device's other window gets the same three events, with the holder "her in another window" (D3120,
-   one-device scenarios). The window that types sees no mark of its own lock (D3120).
+5. The device's own other window gets the same three events, keyed by the session's number, not a claim, since a
+   session on an offline branch claims nothing (D3061), with the holder "her in another window" (D3120, one-device
+   scenarios). The window that types sees no mark of its own lock (D3120).
+6. The caret others see is the one of the window's last `look`, or of its last edit answered; the selection comes from
+   protocol 4's `presence { regions }` (§3.1).
 
 ### 2.4 Enter, and Backspace at a paragraph's start
 
@@ -162,13 +172,13 @@ Enter after "brown" while session ~1 is live (D3121, decided):
 
 Enter at the very start of "Far away" (its break is `B1`, the character before it `A44`, the last of the paragraph
 above): the window sends `replace_text { after: A44, text: " " }`; the step puts the new break before `B1`; the
-text keeps `B1`'s id; the window keeps its caret after `B1` (D3121; D3125 says the window ignores the answer's caret
-here; whether protocol 4 should carry a flag instead is *open*: Q9). At the first paragraph: `after: null` (D3122).
+text keeps `B1`'s id; the window keeps its caret after `B1` and sends `look` there, so that others see the caret where
+Ana sees it (D3121; D3125 says the window ignores the answer's caret here; a flag in protocol 4 instead is *open*: Q8).
+At the first paragraph: `after: null` (D3122).
 
 Backspace at the start of "Far away": `replace_text { after: A44, remove: { from: B1, to: B1 }, text: "" }`: a step of
-its own that deletes `B1`; the paragraphs join (D3034). Refused with `locked` only if someone else holds a part it
-touches, which the scenario "Backspace joins a paragraph whose end is held in the other window" shows is not the case
-for a held end of the paragraph above (D3121: a session never holds a break inside its stretch).
+its own that deletes `B1`; the paragraphs join (D3034). It touches only `B1`, so it is not refused where someone holds
+the end of the paragraph above (D3121: a session never holds a break inside its stretch; §2.1 step 4).
 
 ### 2.5 A refused edit (`locked`)
 
@@ -181,57 +191,59 @@ Ben's window shows Ana's held words; Ben types "x" after "quick".
    holder, and sends `named` first if a live session was ended on the way (D3125). The window takes the letter and
    those queued behind it at that place away (D3120).
 3. Own device: Ana's second window types inside the words her first window holds: H refuses with `locked` before T is
-   called (step 4 of §2.1), holder "you, in another window".
+   called (§2.1 step 4), holder "you, in another window".
 
 The race between devices that both claim (two-devices.feature, @extended): both claims are made; on receiving the other's
 claim, each H asks the kernel whether its live claim lost (D3062, smaller stamp wins); the loser's H ends its session at
 once: `named`, then `waiting { step }`, and the window marks those words as waiting (D3120). At the winner's release,
-the kernel releases the pending step; H sends `released { step }` to the author's windows, and a short note to both
-(*follows from* the scenario; how the winner's window learns it is #1056's, §4).
+the kernel releases the pending step. The loser's H sends `released { step }` to the author's windows. The winner's H
+sees, among the branch's pending steps, one released whose claimant was its own (`BranchView::pending`: "both their
+authors and the claimant are to be told") and sends its windows `OtherWaited` (§3.1) for the scenario's short note.
 
 ### 2.6 A device goes apart and comes back
 
-When a device is apart is *open* (Q1). The sequence below holds for any answer.
+When a device is apart, and how long after its last caught-up connection, is *open* (Q1). The meeting decision is
+*open* (Q3); the flow below is its recommendation.
 
 **Going apart** (D3120, decided; the order survives a kill):
 
 ```text
- Ana's C: no byte for 3 s → closes "quiet" (D3164) → ConnectionClosed to H
- H: no connection of the document is caught up → the device is apart
-   1 store the place: apart, H = main's heads + own pending steps (DocumentFolder, §3.3)
+ Ana's C: no byte for 3 s → closes "quiet" (D3164) → PeerSteps::Closed to H
+ H: no connection of the document caught up for 1 s (Q1) → the device is apart
+   1 store the place: apart, H = main's heads + own pending steps (place.toml, §3.3)
    2 K: set the live session's branch to From(H) and save it        (kernel call to build, #1044)
-   3 T.end_session: result on From(H) starts the offline branch Id(R); release on main (D3061)
+   3 T.end_session: result on From(H) starts the offline branch; release on main (D3061)
    4 windows: Connected{false} → the bar "Not connected to other devices"; Named for the session
-     others' carets, held words and previews go at once (#1099, superseding Q14/Q20 in the scenarios)
- later letters: TextTyping on the offline branch; begin_session told to claim nothing (kernel call to build)
+     others' carets go; their held words and previews go at once (#1099)
+ later letters: T on the offline branch; begin_session told to claim nothing (calls to build, #1044, #1052)
 ```
 
-**Coming back, only one wrote** (Ben typed "!" while apart; Ana typed nothing):
+**Coming back.** The dialler dials again within about a second (D3164); hello, then each end's first `have`, then
+catch-up both ways (D3162). Each end keeps the two first `have`s of the connection: what each device held when they met
+(Q3). When the other's `caught up` arrives on the first connection to catch up after the device was apart, H:
 
-1. Ben's dialler dials again within about a second (D3164); hello, have, catch-up both ways (D3162).
-2. Each end sends `caught up` before any live step or lock entry (D3162: catch-up, then live).
-3. On receiving `caught up`, Ben's H ends any live session on the offline branch first (D3120), then asks: does the
-   history hold a step, on any branch, that Ben's offline branch does not hold (D3120, Fable's test, not
-   `went_on(offline, Main)`)? No: main did not move, Ana wrote nothing. So Ben's H merges the offline branch into main
-   (`K.merge`), one step (D3027 as amended), and puts Ben back on main. The merge waits if a claim on main touches what it
-   brings in (D3065); H tries again at that claim's release.
-4. Ana's H receives the merge step on main; Ana's window gets the "!" as an insert. Ben's window sees nothing change.
-5. Both windows: `Connected{true}`, the bar goes, carets come back (presence comes first, D3162).
+1. ends any live session on its offline branch (D3120: before it decides, so its result does not land after a merge);
+2. decides on the two first `have`s: if each holds a step the other lacks, both wrote; otherwise not;
+3. if not both wrote, merges its offline branch, if it has one, into main (`K.merge`, one step, D3027 as amended), and
+   goes back to main; the merge waits if a claim on main touches what it brings in (D3065), and H tries again at that
+   claim's release;
+4. if both wrote, stays on its branch, unmerged (#1099), and tells its windows that the other also wrote, naming them
+   from their presence, or "another device" if none is known (Q3, Q7).
 
-**Coming back, both wrote** (#1099, the owner's answer of 2026-12-17; to be written as a decision by #1063):
+The scenarios, walked through:
 
-1. As above to step 2.
-2. Ana's H: the history holds Ben's offline steps, which Ana's offline branch lacks → both wrote. Ana stays on her
-   branch; nothing is merged. Ben's H decides the same on its side.
-3. Each window gets the note "Ben also wrote while you were apart …" (mirror for Ben). How a device tells this for the
-   other's branch, and for a device that had no offline branch of its own, is *open* (Q3).
-4. From then on Ana and Ben are on different branches: neither sees the other's caret, held words or previews (D3061:
-   a claim covers its branch; presence filtered by branch, §2.3). Ana's sessions on her started branch, now connected,
-   claim again (D3061).
-5. Ana's later typing still travels to Ben as steps on her branch; it changes nothing Ben's window shows.
+| Scenario | Ana's first `have` | Ben's first `have` | Verdict | Then |
+| --- | --- | --- | --- | --- |
+| Only Ben wrote "!" | main as at the break | main + Ben's branch | not both | Ben merges; Ana has no branch; both show "!" |
+| Ana types " red" at once when it is back | main (typed after her `have` went out) | main + Ben's branch | not both | Ben merges his; Ana merges hers (" red", typed while she was still apart); main has both |
+| Both wrote | main + Ana's branch | main + Ben's branch | both | each stays on their branch, each gets the note |
+| Ana killed; Ben types in her words | main + her recovered result | main + Ben's branch | both | Ana stays on main (no branch of her own), Ben on his; both get the note |
 
-What Ana types after `caught up` is not writing while apart (two-devices.feature, @extended): the decision uses the
-history as of `caught up`, and live steps come after it (step 2).
+Both devices decide on the same two vectors, so they agree, whichever `caught up` comes first. After "both wrote",
+Ana and Ben are on different branches: neither sees the other's caret, held words or previews (D3061; §2.3 step 2).
+Ana's sessions on her branch, now connected, claim again (D3061). A device on a kept branch that goes apart again stays
+on it, claims nothing and decides nothing at the next meeting (Q5). "Connected" for the bar is the other's `caught up`
+(D3164); in "only one wrote", the merge step follows it within a round trip, inside the scenarios' 5 s.
 
 ### 2.7 A crash mid-session and recovery
 
@@ -241,15 +253,17 @@ Ana's device is killed half a second after her last letter (two-devices.feature,
  before the kill: every letter answered was in the saved session (D3120: saved before the answer)
  Ana's window: WebSocket closes → "lost the connection to her device", refuses typing, reconnects by itself
  Ben's C: connection closed at once (the system closes it) → Ben's H: presence that came only on it forgotten;
-   Ben's device has no caught-up connection → apart (Q1); Ana's held words and preview go (#1099)
- Ana's device starts again; documents opens Ana's document host when the window's hello names the document
-   1 DocumentFolder::open: author, new opening id O2, list of openings not closed cleanly [O1]   (D3086)
+   1 s later Ben's device is apart (Q1); Ana's held words and preview go (#1099)
+ Ana's device starts again; documents opens Ana's document host (Q2)
+   1 DocumentFolder::open: author, new opening id O2, openings not closed cleanly [O1], place   (D3086, §3.3)
    2 JsonLinesStore::open(file, session); Replica::open(O2, store); set_lock_times              (D3087, D3088)
    3 K.recover([O1]): ends the saved session onto its branch (main) as a step of O2,
      releases O1's claims                                                                      (D3074)
    4 only when recover returned Ok: remove_openings([O1])                                      (#1045, from #1088)
-   5 only now: windows are welcomed, connections attached; the step and releases go out in catch-up
-   6 before O2's first claim: add_this_opening (on the disk before it returns)                 (D3086)
+   5 only now the place is read for typing (an apart H is taken after recovery), windows are welcomed,
+     connections attached; the step and releases go out in catch-up
+   6 before O2's first write to the store: add_this_opening (on the disk before it returns)    (#1088; D3086 says
+                                                                                                 "first claim": §8)
  Ben's device: catch-up brings the recovered step and the releases; Ben's window shows " red" without a mark
 ```
 
@@ -257,9 +271,7 @@ Ana's device is killed half a second after her last letter (two-devices.feature,
    otherwise an old claim refuses Ana's own typing, or a peer gets steps before the recovered result).
 2. A store whose flush failed refuses every later write (D3087); the document host then closes the document (§3.3).
 3. Two crashes in a row: the list keeps both openings; recovering again goes on from where it stopped (D3074).
-4. With Ben typing in Ana's words while her device is down (@extended): Ben's device is apart, so Ben types on his
-   offline branch; Ana's recovered result is on main; on meeting, Ben's test finds a step his branch lacks (the
-   recovered result): both wrote, each keeps their own (§2.6).
+4. With Ben typing in Ana's words while her device is down (@extended): §2.6's table, last row.
 5. Clean close: the document host ends the live session, the claims are released, the opening is removed from the
    list, and presence with no places goes out (D3162).
 
@@ -278,7 +290,7 @@ then answers the window's join with the welcome: the paragraphs, people, held wo
 
 ```text
  Ben's device has no folder for document D; Ana's device has D and is given as a device address
- 1 documents opens a document host for D on no store yet ("first replica")
+ 1 documents opens a document host for D on no store yet (OpenFor::FirstReplica)
  2 the dialler dials Ana's address: hello{document D, run id, step formats}; Ana's listener routes by D (D3161)
  3 have{empty, empty} → Ana's H sends presence, then catch-up in parts of ≤ 64 KiB or 200 steps, creating step first
    (store order, D3162), then lock entries with the floor in one message (#1029), acknowledgements, caught up
@@ -304,7 +316,7 @@ pub enum WindowCharId {
     Real(Dot),
     Provisional(ProvisionalId),
 }
-/// `["~k", n]`: the n-th character typed in this opening's k-th session.
+/// `["~k", n]`: the n-th character typed in this opening's k-th session. The host counts k (§3.2).
 pub struct ProvisionalId { session: u64, local: u64 }
 
 /// The request's id, echoed as `cause` (D3011).
@@ -314,8 +326,10 @@ pub enum WindowCommand {
     Join { window: WindowId, events: mpsc::Sender<WindowEvent>, answer: oneshot::Sender<Result<WindowWelcome, JoinRefusal>> },
     Leave { window: WindowId },                       // closed or reloaded: ends its session at once (D3120)
     ReplaceText { window: WindowId, token: RequestToken, edit: TextEdit, answer: oneshot::Sender<Result<EditDone, EditRefusal>> },
-    Look { window: WindowId, at: Option<WindowCharId> },   // caret; leaving the held words ends the session (D3028)
-    Paragraphs { window: WindowId, answer: oneshot::Sender<ShownText> },   // ends a live session first (D3120)
+    Look { window: WindowId, at: WindowCharId },      // the caret; leaving the held words ends the session (D3028)
+    Presence { window: WindowId, selection: Option<(WindowCharId, WindowCharId)> },   // protocol 4's `presence`
+    ShownTextNow { window: WindowId, answer: oneshot::Sender<ShownText> },  // `paragraphs` and `snapshot`; ends a
+                                                                             // live session first (D3120)
 }
 
 /// Protocol 4's `replace_text` (D3122: `after` may be the start of the text).
@@ -324,11 +338,11 @@ pub struct TextEdit { after: Option<WindowCharId>, remove: Option<(WindowCharId,
 pub struct EditDone { caret: Option<WindowCharId>, waiting: bool }
 pub enum EditRefusal { NotFound, Locked { holder: Holder }, TooLarge, DocumentClosing }
 /// Who holds words: another device's author, or this device's other window.
-pub enum Holder { Person { opening: OpeningId, name: String }, OtherWindow }
+pub enum Holder { Person { opening: OpeningId, name: Option<String> }, OtherWindow }
 
 pub struct WindowWelcome {
     document: DocumentId, window: WindowId, author_name: String, colour: String,
-    branch: BranchLabel, text: ShownText, people: Vec<PersonPlaces>, held: Vec<HeldWords>, connected: bool,
+    place: AuthorPlace, text: ShownText, people: Vec<PersonPlaces>, held: Vec<HeldWords>, connected: bool,
 }
 
 pub enum WindowEvent {
@@ -336,11 +350,12 @@ pub enum WindowEvent {
     Named { session: u64, names: Vec<ProvisionalName> },        // to the typing window only (D3120)
     Waiting { step: Dot, holder: Holder },                      // D3012, D3120: own result pending
     Released { step: Dot },
+    OtherWaited { step: Dot, author_name: Option<String> },     // the winner's note in the race (§2.5)
     People(Vec<PersonPlaces>),                                  // carets and selections, own windows and peers
     Held(Vec<HeldWords>),                                       // marks: claims of others, own other window's session
     Preview(Vec<TypingPreview>),
     Connected { connected: bool },                              // D3164: a protocol 4 event, for #1048 and #1061
-    OtherWroteApart { author_name: String },                    // the note of #1099 (Q3, Q8)
+    OtherWroteApart { branch: Dot, author_name: Option<String> },   // the note of #1099 (Q3, Q7)
     Closing { reason: HostClosing },                            // panic, store failure, program stops (R1 codes)
 }
 pub struct ProvisionalName { from: u64, to: Dot, count: u64 }   // protocol 4's `named` entry (D3120)
@@ -363,10 +378,11 @@ pub enum ShownTextOperation {                                      // protocol 4
 }
 ```
 
-*Who owns what:* the window's caret and its queue of edits not answered yet are the browser's (D3120). The names of the
-last ended session per window, `ShownText` per window and which window types in the live session are the host's
-(D3120). The paragraphs as the history has them are `claudia-composes`' (D3124); provisional runs are never the text
-model's (D3124 (b)), so `ShownText` lives in `host`.
+*Who owns what:* the window's caret and its queue of edits not answered yet are the browser's (D3120); the host keeps
+the caret it was last told, for presence. The names of the last ended session per window, `ShownText` per window,
+which window types in the live session and the session counter k are the host's (D3120). The paragraphs as the history
+has them are `claudia-composes`' (D3124); provisional runs are never the text model's (D3124 (b)), so `ShownText` lives
+in `host`.
 
 ### 3.2 Document host ↔ kernel and `claudia-composes`
 
@@ -380,21 +396,23 @@ pub struct HostCore {
     folder: DocumentFolder,
     typing: TextTyping,              // claudia-composes: the live session
     typing_window: Option<WindowId>, // the window the live session belongs to (D3120: the lock follows it)
+    sessions_begun: u64,             // k of `~k`, counted per opening
     ended_names: BTreeMap<WindowId, (u64, Vec<ProvisionalName>)>,
-    place: AuthorPlace,              // the branch Ana is on, and whether the device is apart (§3.3)
-    windows: BTreeMap<WindowId, WindowState>,     // ShownText, caret, events sender
-    connections: BTreeMap<ConnectionKey, ConnectionState>,
+    place: AuthorPlace,              // the author's branch, whether apart, whether met (§3.3)
+    windows: BTreeMap<WindowId, WindowState>,     // ShownText, caret, selection, events sender
+    connections: BTreeMap<ConnectionKey, ConnectionState>,   // first haves, caught up, what it brought that waits
     others: PeerPlaces,              // presence per opening, previews per claim, mark deadlines (D3162, D3164)
 }
 impl HostCore {
     fn open(folder: DocumentFolder, settings: &Settings, now: HostNow) -> Result<(Self, Vec<HostOutput>), HostOpenError>;
     fn window(&mut self, command: WindowCommand, now: HostNow) -> Vec<HostOutput>;
-    fn peer_presence(&mut self, from: ConnectionKey, message: PeerPresence, now: HostNow) -> Vec<HostOutput>;
-    fn peer_steps(&mut self, from: ConnectionKey, message: PeerSteps, now: HostNow) -> Vec<HostOutput>;
+    fn peer_presence(&mut self, message: PeerPresence, now: HostNow) -> Vec<HostOutput>;
+    fn peer_steps(&mut self, message: PeerSteps, now: HostNow) -> Vec<HostOutput>;
     fn tick(&mut self, now: HostNow) -> Vec<HostOutput>;
     fn deadline(&self) -> Option<HostNow>;
 }
-/// The wall clock in whole seconds for the kernel (D3081, D3069); the monotonic clock for mark deadlines (D3164).
+/// The wall clock in whole seconds for the kernel (D3081, D3069); the monotonic clock for mark deadlines and the
+/// apart grace (D3164, Q1).
 pub struct HostNow { wall_seconds: u64, monotonic: Duration }
 ```
 
@@ -403,36 +421,42 @@ Calls the host makes, and what they still need:
 | Call | For | State |
 | --- | --- | --- |
 | `TextTyping::replace_text`, `end_session`, `live` | every edit, idle end, take-over | #1052 |
+| `TextTyping` hands back every lock entry it made (claim, release) and that a session began | §2.1 step 5 (#1088: send only what is handed out) | to build, #1052 or #1044 |
+| `TextTyping` moves to another branch: apart, the offline branch started, back to main, a kept branch | §2.6 | to build, #1044 with #1063 |
+| Whether an edit touches the live session's held words: removed characters, `after` when text goes in | §2.1 step 4 | to build, #1044 (composes) |
+| The live session's text in order, kept characters by dot, new ones by local number | `ShownText` of the typing window (Q4) | to build, #1044 (kernel `Session`) |
 | `Replica::receive`, `receive_lock`, `claims`, `branch`, `merge`, `recover`, `set_lock_times`, `lock_entries` | peers, marks, meeting, recovery | main |
 | A hand-over at the longest time: result, new claim, then the old release (D3120) | §2.1 | to build, #1044 |
 | Learn on `receive_lock` that the live claim lost (D3062) | §2.5 | to build, #1044 |
-| Set a live session's branch to `From(H)` and save it; `begin_session` that claims nothing, refused on main | §2.6 | to build, #1044 with #1063 |
-| Session undo and redo through `TextTyping`, saved as typing is | not in the cut's window | #1044 if needed, else later |
-| Whether an edit touches the live session's held words (stretch and the character before it) | §2.1 step 4 | to build, #1044 (composes) |
-| The text of a branch with its own author's pending steps shown | §3.1, Q4 | *open*, kernel |
-| `missing_from` in parts; lock entries and the floor taken in as one; drop waiting items by id; limits where made | §3.4 | to build, #1059 (#1028, #1029) |
+| Set a live session's branch to `From(H)` and save it; `begin_session` that claims nothing, refused on main | §2.6 | to build, #1044 |
+| The text of a branch with its own author's pending steps shown | §3.1, Q4 | *open*, kernel, E18.1's block |
+| `missing_from` in parts; a lock entry's sealed bytes by id; entries and the floor taken in as one; dropping waiting items by id; limits where made | §3.4 | to build, #1059 (#1028, #1029) |
+| Session undo and redo through `TextTyping`, saved as typing is | not in the cut's window | later |
 
 ### 3.3 Document host ↔ store and document folder
 
 *Decided:* `JsonLinesStore::open(folder.file(), folder.session())` (D3087, D3088); the folder holds `document.jsonl`,
-`session`, `author.toml`, `openings.toml` and the replica id (D3086, D3162); the opening is listed before its first
-claim and removed only after a clean close or a successful recovery (D3074, D3086, #1088's note on #1045). A failed
-flush makes the store refuse every later write until the program restarts (D3087).
+`session`, `author.toml`, `openings.toml` and the replica id (D3086, D3162); the opening is listed before it writes and
+removed only after a clean close or a successful recovery (D3074, D3086, #1088's note on #1045). A failed flush makes the
+store refuse every later write until the program restarts (D3087).
 
 *Follows from D3120 and D3057:* the host stores that the device is apart, with H, before it ends the session (D3120,
 step 1 of the order that survives a kill), and keeps which branch the author is on (D3057). Neither is in the
-document's file: both are this device's. So the folder gains one file:
+document's file: both are this device's. So the folder gains one file (*open*: Q5):
 
 ```rust
 /// `<data>/documents/<id>/place.toml`: where this device's author works (D3057), written atomically.
-pub enum AuthorPlace {
-    Main,
-    Apart { from: BTreeSet<Dot>, started: Option<Dot> },  // From(H) until the first step, then Id(started)
-    KeptBranch { branch: Dot },                           // both wrote (#1099): stays until #1066
+pub struct AuthorPlace {
+    branch: PlaceBranch,           // where the author's work goes when the device is not apart
+    apart: Option<ApartBranch>,    // set while the device is apart (Q1)
+    has_met: bool,                 // a connection of this document ever caught up here, or it came as a first replica
+}
+pub enum PlaceBranch { Main, Kept { branch: Dot } }               // Kept: both wrote (#1099), until #1066
+pub enum ApartBranch {
+    FromMain { from: BTreeSet<Dot>, started: Option<Dot> },  // From(H), then Id(started) once its first step is made
+    OnKept,                                                  // apart on a kept branch: stays on it, claims nothing
 }
 ```
-
-Its name and form are #1063's; it amends D3086's list (§8).
 
 *Follows from D3087 and D3081:* when the store fails, the document host closes its windows with a protocol 4 close
 code, drops its connections, and `documents` refuses to open the document again until the program restarts.
@@ -451,6 +475,7 @@ pub struct ConnectionKey(u64);                // local to the program
 
 pub enum PeerSteps {                          // served after windows and presence
     Attach { connection: ConnectionKey, events: mpsc::Sender<PeerEvent>, answer: oneshot::Sender<Have> },
+    FirstHave { connection: ConnectionKey, theirs: Have },          // kept for the meeting decision (§2.6, Q3)
     CatchUp { connection: ConnectionKey, theirs: Have, answer: oneshot::Sender<CatchUpPart> },
     Steps { connection: ConnectionKey, steps: Vec<SealedStep>, answer: oneshot::Sender<Have> },
     Locks { connection: ConnectionKey, entries: Vec<SealedLock>, floor: Option<Vec<u8>>, answer: oneshot::Sender<Have> },
@@ -478,8 +503,8 @@ pub enum PeerEvent {
 ```
 
 *Who owns what:* pings, quiet times, byte counts and the dialler's waits are the connection's, on the monotonic clock,
-and never wait for the document host (D3164). Version vectors, the causal buffer and which connection brought what are
-the host's (D3163). "Connected" is the host's: at least one connection whose `caught up` arrived (D3164).
+and never wait for the document host (D3164). Version vectors, the causal buffer, which connection brought what, the
+first haves and whether the device is connected or apart are the host's (D3163, D3164, Q1, Q3).
 
 ### 3.5 Connection ↔ connection, across devices
 
@@ -492,17 +517,15 @@ What #1061 fixes, the bodies (*follows from* D3162 and the scenarios; the format
 ```rust
 pub struct PresenceBody {             // format 1
     author: AuthorId, name: String, colour: String,
-    branch: BranchLabelOnWire,        // Main or the dot that started it: presence is shown only on one's own branch
+    branch: PresenceBranch,           // Main or the dot that started it: presence is shown only on one's own branch
     windows: Vec<WindowPlaces>,       // empty: the opening has no places (it closed cleanly)
 }
-pub struct WindowPlaces { window: u32, caret: Option<TextAnchor>, selection: Option<(Dot, Dot)> }  // kept ids only
+pub struct WindowPlaces { window: u32, caret: PresenceCaret, selection: Option<(Dot, Dot)> }  // kept ids only
+pub enum PresenceCaret { After(TextAnchor), InPreview { claim: Dot } }   // in a live session: the preview's caret
 pub struct PreviewBody {              // format 1; D3120's PreviewData
     after: Option<Dot>, span: Option<(Dot, Dot)>, text: String, caret: u32,   // caret in Unicode scalar values (D3123)
 }
 ```
-
-A caret inside the typing window's live session is mapped to kept ids before it leaves (D3120): after the character
-before the stretch, with the preview's `caret` giving the rest.
 
 ### 3.6 Documents ↔ document host
 
@@ -523,12 +546,12 @@ impl Documents {
     fn open(&self, document: DocumentId, why: OpenFor) -> Result<HostHandle, OpenRefusal>;
     fn run_id(&self, document: DocumentId) -> RunId;
 }
-pub enum OpenFor { Window, Create, Connection, FirstReplica }
+pub enum OpenFor { ProgramStart, Window, Create, Connection, FirstReplica }
 ```
 
 *Follows from D3161:* while a document host is open, `documents` keeps one dialler per device address given, each
-dialling, holding and dialling again one connection for that document (D3164). How long a document host stays open, with
-or without windows, is *open* (Q2).
+dialling, holding and dialling again one connection for that document (D3164). How long a document host stays open,
+with or without windows, is *open* (Q2).
 
 ## 4. The remaining tasks
 
@@ -538,12 +561,12 @@ decide alone.
 ### Step 1
 
 **#1042 · Handshake and dispatch.** Builds `window`: `hello`/`welcome` of protocol 4 for the cut (password ignored,
-`user` from the settings' author name, `id` a `WindowId`), dispatch of `replace_text`, `look`, `paragraphs`,
-`snapshot`, `ping`, and "not in this build" for the rest; turns `WindowEvent` into protocol 4 events and close codes.
-Takes `WindowCommand`/`WindowEvent` from #1043 and the new protocol 4 shapes (`named`, `PreviewData`, `connected`)
-from #1053. Must not add methods beyond the cut (`presence`, `lock`, `unlock` of the description are not needed: the
-caret is `look`, locks come from typing) without the owner. Also turns on `axum`'s `ws` feature with its `deny.toml`
-skips (#1041's note).
+`user` from the settings' author name, `id` a `WindowId`), dispatch of `replace_text`, `look`, `presence` (the
+selection), `paragraphs`, `snapshot`, `ping`, and "not in this build" for the rest; turns `WindowEvent` into protocol 4
+events and close codes. Takes `WindowCommand`/`WindowEvent` from #1043 and the new protocol 4 shapes (`named`,
+`PreviewData`, `connected`, the notes) from #1053. Its description's `lock` and `unlock` are not needed: locks come from
+typing (D3120). Must not add methods beyond the cut without the owner. Also turns on `axum`'s `ws` feature with its
+`deny.toml` skips (#1041's note).
 
 **#1049 · Test harness.** Starts real `claudia` programs, each with its data folder, web port, peer listener and
 `--device` addresses, reads the port from the log line, scripts browsers, kills and restarts, compares fingerprints over
@@ -553,51 +576,54 @@ from #1041. Must not decide the fingerprint's content alone where it has to show
 
 **#1059 · Syncing steps.** Builds `connection` (preamble, frames, hello, have, catch-up, live, pings, diallers, the
 limits) and the host's side of `PeerSteps` and `PeerEvent`, headless first (architecture note, "Tests"). Takes
-`HostCore`'s channel shape from #1043; builds with #1028 and #1029 the kernel pieces (`missing_from` in parts, entries
-and floor as one, dropping waiting items by id, limits where made). Sends `caught up` before any live event (§2.6). Must
-not unseal in `connection` (D3160), nor decide what "connected" or "apart" means (#1063, Q1).
+`HostCore`'s channel shape from #1043; builds with #1028 and #1029 the kernel pieces of §3.2's last rows. Hands the
+host each end's first `have` (§2.6). Must not unseal in `connection` (D3160), nor decide what "connected" or "apart"
+means (#1063, Q1).
 
 **#1062 · A first replica from another device.** Builds `OpenFor::FirstReplica`: a document host on no store yet, the
 folder and file made when the creating step arrives, windows welcomed only after `caught up`; the chain of three.
-Takes #1059. What starts it (a window's hello for an unknown id, or the command line) is *open* (Q6).
+Takes #1059; lock entries with the floor need #1060's side, and with Q9 no floor exists between devices, so the floor is
+tested headless with one made by hand (#1029). What starts a first replica is *open* (Q6).
 
 ### Step 2
 
 **#1043 · The document host.** Builds `HostCore` and its thin task, `documents`, the channels of §3.1, §3.4 and §3.6,
-the panic watch, store failure, `ShownText` per window and its comparison (Q4), joining, leaving, fan-out. Takes
-`paragraphs` and `TextChunk` from #1051, `JsonLinesStore` and `DocumentFolder` from main. It is the seam every other
-task plugs into, so it comes first and lands the types of §3 as code, each command answered or refused, so that later
-tasks fill in handlers rather than change shapes. Must not decide the protocol 4 shapes (#1053) or the peer bodies (#1061).
+the panic watch, store failure, `ShownText` per window and its comparison (Q4), joining, leaving, fan-out, and the
+host's lifetime (Q2). Takes `paragraphs` and `TextChunk` from #1051, `JsonLinesStore` and `DocumentFolder` from main.
+It is the seam every other task plugs into, so it lands the types of §3 as code, each command answered or refused, so
+that later tasks fill in handlers rather than change shapes. Must not decide the protocol 4 shapes (#1053) or the peer
+bodies (#1061).
 
 **#1044 · Lock sessions in the host.** Builds the session rules of D3120 in `HostCore`: the idle deadline, the
-hand-over at the longest time (claim before release), the take-over by another window, refusal of another window inside
-the held words, ending at `Leave`, the lost lock (`named`, `waiting`), and the kernel calls of §3.2. Takes `TextTyping`
-from #1052. Its description still says "release, then a new claim" and "one typing window": D3120 replaced both (Taiga
-comments of 2026-12-17 and 12-18); propose the new text to the owner. Must not decide how pending words show (Q4).
+hand-over at the longest time (claim before release), the take-over by another window, refusal of another window by
+what an edit touches (§2.1 step 4), ending at `Leave`, the lost lock (`named`, `waiting`), going apart (the D3120 order,
+with #1063's place), and the kernel and composes calls of §3.2. Takes `TextTyping` from #1052. Its description still
+says "release, then a new claim" and "one typing window": D3120 replaced both (Taiga comments of 2026-12-17 and 12-18);
+propose the new text to the owner. Must not decide how pending words show (Q4).
 
-**#1045 · Crash recovery.** Builds §2.7: recovery before any window or connection is served, the list kept exactly as
-#1088's note says, two crashes in a row. Takes #1043 and the D3120 order for a device apart (a saved session on
-`From(H)` recovers onto it). Must not make the result under the crashed opening's id (D3074).
+**#1045 · Crash recovery.** Builds §2.7: recovery before any window or connection is served, the list kept as #1088's
+note says (before the first write, not only the first claim), two crashes in a row, an apart H taken after recovery.
+Takes #1043. Must not make the result under the crashed opening's id (D3074).
 
 **#1046 · Create and open.** Builds `OpenFor::Create` and `OpenFor::Window`, the document id's form for folders and URLs,
 the welcome's content. Takes #1043; the creating step from #1021. Must not choose the id's form without the owner if it
 shows in URLs people share.
 
 **#1047 · Presence and locks for the device's own windows.** Builds `WindowEvent::People`, `Held` (own other window,
-"her in another window"), `Waiting`, `Released`, `look` as the caret. Takes #1043 and #1044. The description's
-`presence`, `lock`, `unlock` methods and "carrying presence to other devices is an M9 task" are out of date: #1061 does
+"her in another window", keyed by session), `Waiting`, `Released`, `look` as the caret and `presence` as the selection.
+Takes #1043 and #1044. The description's "carrying presence to other devices is an M9 task" is out of date: #1061 does
 that in the cut. Must not draw marks for the window's own lock (D3120).
 
 **#1053 · Text methods and events.** Builds the protocol 4 side of `replace_text` and the text events: the mapping
 `ShownTextOperation` → `TextEvent`, `named`, `not_found` for a provisional id, `after: null` (D3122), `PreviewData`'s
-`after` and `caret`, and the schema and TypeScript for them. Takes #1113's names first, `ShownText` from #1043. Decides,
-with the owner, the caret flag for Enter at a paragraph's start (Q9). Must not change `replace_text`'s shape beyond
-D3120 and D3122 (M3 answer 2).
+`after` and `caret`, `connected` and the two notes, and the schema and TypeScript for them, as a minor version (D3006).
+Takes #1113's names first, `ShownText` from #1043. Decides, with the owner, the caret flag for Enter at a paragraph's
+start (Q8). Must not change `replace_text`'s shape beyond D3120 and D3122 (M3 answer 2).
 
 **#1054 · Typing and preview events.** Builds `WindowEvent::Preview` from `Session::preview`, `stretch_ids`,
-`before_stretch` and the caret, numbered per claim so a late one never overwrites a newer; drops or types the
-ephemeral kind `typing` (D3120). Takes #1044. The scalar-to-UTF-16 conversion of the preview's `caret` is the web's
-(#1056), the wire counts scalar values (D3123). Its "between devices is M9" is out of date (#1061).
+`before_stretch` and the caret, numbered per session so a late one never overwrites a newer; drops or types the
+ephemeral kind `typing` (D3120). Takes #1044. The wire counts the preview's `caret` in scalar values (D3123); the web
+converts (#1056). Its "between devices is M9" is out of date (#1061).
 
 **#1113 · The four readings of "run".** Names the technical readings before #1053 builds on `TextRun` and the CharId's
 first part, and before #1055 holds them. This note uses `ProvisionalId`, `WindowCharId` and `RunId` as placeholders that
@@ -607,43 +633,46 @@ first part, and before #1055 holds them. This note uses `ProvisionalId`, `Window
 
 **#1048 · The session layer on protocol 4.** Builds the web's connection, handshake, welcome and events for the cut,
 split out of `base-session.ts`, on generated types: `named`, `connected` (the "Not connected" bar and the connection
-indicator), the "also wrote" note, close codes and reconnecting by itself. Takes #1042 and #1053's types. Must not decide
-the bar's or note's look without the mocks or the owner.
+indicator), the notes, close codes and reconnecting by itself. Takes #1042 and #1053's types. Must not decide the bar's
+or notes' look without the mocks or the owner.
 
 **#1055 · The text view.** Builds runs with ids, the queue of edits not answered yet drawn at once, `rename(named)`,
-`applyEvent` on id operations, refusing before drawing where a place is held, taking back after `locked`, UTF-16 ↔
-scalar conversion. Takes #1048, #1053. Must not predict an id (D3120's first condition).
+`applyEvent` on id operations, refusing before drawing where a place is held, taking back after `locked`, `look` after
+Enter at a paragraph's start, UTF-16 ↔ scalar conversion. Takes #1048, #1053. Must not predict an id (D3120's first
+condition).
 
 **#1056 · Others' carets, held words, previews, pending marks.** Builds the drawing of `People`, `Held`, `Preview`,
 `Waiting`/`Released` and the notes ("Ana is typing here", "You are typing here in another window", "waited for the
-other's"). Takes #1047, #1054, #1061. Its comment's "held words stay until the longest time" is superseded by #1099 for
-a device apart (§2.6). Must not invent looks beyond `design/` without the owner.
+other's"). Its own-window half takes #1047 and #1054 and comes before #1057; its between-devices half takes #1061. Its
+comment's "held words stay until the longest time" is superseded by #1099 for a device apart (§2.3 step 3). Must not
+invent looks beyond `design/` without the owner.
 
 **#1057 · The one-device scenarios as tests.** Runs `one-device.feature` against one `claudia` program with two
-windows. Takes everything of Steps 2 and 3 and #1049's harness. With Q1 answered (a), a lone device is apart, so its
-sessions claim nothing and every mark comes from the host's own-window rule; the scenarios hold either way, but the
-tests then do not exercise claims. Must not change a scenario without the owner.
+windows. Takes Steps 2 and 3 (#1056's own-window half) and #1049's harness. With Q1 answered (d), a lone device that
+never met another types on main with claims, so these tests exercise the kernel's claims and the hand-over. Must not
+change a scenario without the owner.
 
 ### Step 4
 
 **#1060 · Syncing locks.** Builds lock entries in catch-up and live, the floor with the entries, acknowledgements keyed
-by the replica id, passed on as they came; the lost-lock path across devices; pending steps released on both. Takes
-#1059, #1044. D3162 makes the cut prune nothing unless every device has the same full set of members; which replicas
-are members is #1060's (Q10). Must not prune with a partial member set.
+by the replica id, passed on as they came; the lost-lock path across devices; pending steps released on both, and the
+winner's `OtherWaited`. Takes #1059, #1044. The cut prunes nothing (Q9). Must not prune with a partial member set
+(D3162).
 
 **#1061 · Presence and previews between devices.** Builds `PresenceBody` and `PreviewBody` (§3.5), the latest per key,
 forgetting rules, the 2 s resend and 5 s forgetting, the 256 and 64 limits, filtering by branch. Takes #1059, #1047,
 #1054. Its description's "shown as left" becomes: carets go when the presence is forgotten; held words and previews go
 when the device is apart (#1099). Must not put names or colours in the hello (D3161).
 
-**#1063 · Offline and back.** Builds when a device is apart (Q1), `AuthorPlace` and its file (§3.3), the D3120 order
-when going apart, the meeting decision at `caught up`, the merge when only this device wrote (and its retry when a claim
-holds it), staying on the branch when both wrote, and the note (Q3). Writes the decision for #1099. Takes #1044, #1059,
-#1060. Must not merge a branch when both wrote (#1099).
+**#1063 · Offline and back.** Builds when a device is apart (Q1), `AuthorPlace` and its file (§3.3, Q5), the D3120
+order when going apart (with #1044), the meeting decision on the first haves (Q3), the merge when not both wrote (and
+its retry when a claim holds it), staying on the branch when both wrote, a kept branch going apart again, and the note.
+Writes the decisions of §8 that are its. Takes #1044, #1059, #1060. Must not merge a branch when both wrote (#1099).
 
 **#1064 · Convergence with real processes.** Faults, restarts, late claims, skewed clocks, three devices; measures the
-first-guess numbers of D3163 and D3164. Takes #1049 and all of Step 4. Checks the meeting decision with steps typed
-right after `caught up` (§2.6), and the host's monotonic cap on marks (D3164).
+first-guess numbers of D3163 and D3164 and the apart grace (Q1). Takes #1049 and all of Step 4. Checks the meeting
+decision with steps typed between reconnecting and `caught up`, and with three devices, where each connection's first
+haves differ (Q3's limit).
 
 **#1065 · The two-device scenario end to end.** Runs `two-devices.feature` and writes the guide to run two devices by
 hand. Takes everything. Its comment's @extended "offline words waiting for a lock" was dropped from the scenarios with
@@ -653,32 +682,39 @@ hand. Takes everything. Its comment's @extended "offline words waiting for a loc
 with its warning). Takes #1065. Must not make the listener bind beyond 127.0.0.1 by default.
 
 **#1107 · Times in UTC.** Lists every time written to a file or the wire: steps and lock entries (kernel, already UTC),
-`place.toml` and the document folder's files (no times so far), logs, protocol 4's `time` fields. Nothing in this
-skeleton adds a local time.
+the document folder's files (no times so far), logs, protocol 4's `time` fields. Nothing in this skeleton adds a local
+time.
 
 **#1108 · A formal rule for claims on a skewed clock.** A kernel rule every replica applies alike. The host's monotonic
 cap (§2.3 step 3) stays beside it. Must not change D3065 without the owner.
 
 ## 5. Open questions
 
-Most consequential first. Each has options, what reversing costs, and a recommendation.
+The most consequential first, Q2 among them because #1043 is being built. Each has options, what reversing costs, and
+a recommendation.
 
-**Q1. When is a device apart?** D3120 says the host ends the session and types on an offline branch "when the device
-counts itself apart"; D3164 says a document is connected while one of its connections has reached caught up. Not said:
-a device with no other device given, a device dialled by others but dialling none, and the seconds after opening before
-the first caught up.
-- (a) Apart whenever no connection of the document has reached caught up: a lone device too, and from opening until the
-  first caught up. Everything typed without a current peer is on an offline branch; on meeting, it goes to main if only
-  that device wrote. A lone device shows the "Not connected" bar always, and its sessions claim nothing.
+**Q1. When is a device apart, and how soon?** D3120 says the host ends the session and types on an offline branch "when
+the device counts itself apart"; D3164 says a document is connected while one of its connections has reached caught up.
+Not said: a device that never met another for this document, and how long a moment without a caught-up connection may
+last. Such moments happen in ordinary work: D3161's "twice" closes a caught-up connection and keeps a newer one not yet
+caught up; D3081 drops a connection that falls behind; a peer's document host restarts after a panic. If someone else
+wrote in that moment, it is "both wrote", and in the cut the two never share a text again (#1066 is out). #1063's
+description says "a brief blip doesn't count".
+- (a) Apart whenever no connection of the document is caught up: a lone device too, and from opening until the first
+  caught up. A lone device always shows the bar and its sessions claim nothing, so the one-device tests (#1057) never
+  exercise the kernel's claims and hand-over, and the place and claim-nothing work moves from Step 4 into Step 2.
 - (b) Apart only after the document was connected in this opening and lost it. A device restarted while the network is
-  down types on main; if both Ana and Ben did so, their texts merge by the text's ids when they meet, which is the case
-  #1099 rejected (Q17).
+  down types on main; if both Ana and Ben do so, their texts merge by the text's ids when they meet, the case #1099
+  rejected.
 - (c) Apart only when device addresses were given and none is caught up. A device that is only dialled never counts
-  itself apart, with the same problem as (b) on its side.
-- *Reversing:* (a) to (b) later is a change in the host only; (b) or (c) to (a) leaves texts merged on main that cannot
-  be taken back.
-- *Recommendation:* (a). The bar on a lone device is a wording question for #1048 ("Not connected to other devices" is
-  true there).
+  itself apart: the same problem as (b) on its side.
+- (d) Apart when no connection of the document has been caught up for a grace of 1 s, and the document has met another
+  device on this device before (`has_met`, kept in `place.toml`: a connection once caught up, or a first replica). A
+  document that never met anyone cannot be on another device, so typing on main there loses nothing. 3 s quiet plus
+  1 s grace leaves under a second of the scenarios' 5 s for the window.
+- *Reversing:* host-only for all; but (b) or (c) leave texts merged on main that cannot be taken back.
+- *Recommendation:* (d): #1099 holds wherever two devices share a document, a lone device shows no bar and tests its
+  claims on one device, and a moment between two connections forks nothing.
 
 **Q2. Does a document host stay open without a window, and until when?** (Asked by #1043, which is being built; #1059
 and #1062 depend on it.) D3161 keeps a document's connections only while its document host is open, and lets the
@@ -701,36 +737,43 @@ were given each other's address. Ben closes his window; Ana types on.
 - *Recommendation:* (c) for the cut: a device keeps the replicas it holds current, as a peer should, and what a person
   sees never depends on another person's windows. Opening on demand comes back when many documents make it costly.
 
-**Q3. How a device tells that the other also wrote.** In "Ben types in Ana's words while her device is down", Ana had no
-offline branch (her recovered result is on main), yet her window says "Ben also wrote".
-- (a) At its first `caught up` after being apart, a device applies D3120's test to every offline branch it holds and
-  that is not merged, its own and others': a branch stays when the history holds a step it lacks. Each branch that stays
-  and is another author's gives the note, named from that author's presence. Both devices reach the same verdict, as
-  they decide on the same steps.
-- (b) Each device tells only its own verdict, and the other learns it from the presence body's branch: a peer whose
-  presence stays on a branch other than one's own gives the note. Simple, but the presence that comes first after the
-  hello names the peer's branch before the peer has decided, so a note may show and be wrong.
-- *Reversing:* both are host-only.
-- *Recommendation:* (a), tested by #1063 on all three "both wrote" scenarios.
+**Q3. On what does a device decide that both wrote?** D3120 asks whether the history holds a step the offline branch
+lacks, when the device meets again; the scenarios say each device decides "on what it had when it caught up". Fable
+walked "Ana types at once when the connection is back": Ana has nothing to send, so Ben gets her `caught up` first and
+decides "only I wrote"; Ana is still apart until Ben's `caught up` reaches her, so her " red" starts her offline branch;
+at her `caught up` her test finds Ben's "!": both wrote. Ana ends on a kept branch without "!", Ben on main without
+" red": the opposite of the scenario. The two ends decide at different moments, on different histories.
+- (a) Decide on the two first `have`s of the connection, which both ends hold: both wrote when each holds a step the
+  other lacks. When not, each device merges its offline branch, if any, into main, including what it typed between
+  reconnecting and `caught up` (§2.6's table). Both reach the same verdict whichever `caught up` comes first. Its limit:
+  with three devices, each connection has its own first haves; #1064 tests that, and the cut's scenarios name two.
+- (b) Decide at the other's `caught up`, on the history then, as drafted; and keep a device that is reconnecting on
+  main (no offline session between hello and `caught up`). Typing in that second goes on main with claims; but the
+  other end may already have decided, and Ben's catch-up may carry Ana's new step, so verdicts can still differ.
+- *Reversing:* host-only; but a wrong verdict in the cut forks a text for good.
+- *Recommendation:* (a), written as a decision by #1063 with D3120's test replaced by it (D3120 is current: the owner's
+  agreement is needed). The note names the other from their presence, or "another device" when none is known.
 
 **Q4. How the window's text events are made, and how own pending words stay shown.**
 The window draws its own pending words, marked waiting, while the kernel's branch view hides them (pending steps are
 hidden, `BranchView::is_hidden`). Others' steps then land next to them.
 - (a) The host keeps a `ShownText` per window and compares it with what the window should show after every change
   (§3.1); "what it should show" is the branch's text with the author's own pending steps shown, which needs a kernel read
-  (`BranchView` showing one author's pending steps), and, for the typing window, the live session's characters with
+  (a branch view showing one author's pending steps), and, for the typing window, the live session's characters with
   their provisional ids (a read of the session's locked text in order).
 - (b) Events made from each step's primitives, placed against the text after it, and special cases for released
   pending steps, a lost lock, a merge and a switch of branch.
 - *Costs:* (a) a copy of the text per window and a pass over it per change, linear in the text (fine for the cut; M2's
-  load test measures it), one kernel read and one session read. (b) a path per source, each a place for the window and
-  the core to disagree, with no tombstones in the window to tell.
+  load test measures it), one kernel read and one session read, both on #1043's path. (b) a path per source, each a
+  place for the window and the core to disagree, with no tombstones in the window to tell.
 - *Reversing:* host-only either way; the kernel read stays useful.
-- *Recommendation:* (a), with Fable's view on the kernel read, which is E18.1's block.
+- *Recommendation:* (a), with `Named` a rename in `ShownText`, never a delete and an insert; the kernel read from
+  E18.1's block, with Fable's view on its shape.
 
-**Q5. Where the author's place is kept.** *Follows from* D3120 and D3057 (§3.3); the only choice is a file of its own
-(`place.toml`) or a field of `openings.toml`. Recommendation: a file of its own, as D3086 does for each item. #1063
-amends D3086.
+**Q5. The author's place: its shape and its file.** *Follows from* D3120 and D3057 (§3.3). The shape keeps the branch
+apart from being apart, so that a device on a kept branch (both wrote) can go apart again: it stays on that branch,
+claims nothing, and decides nothing at the next meeting. Recommendation: `AuthorPlace` as in §3.3, in a file of its own,
+`place.toml`, as D3086 does for each item; #1063 amends D3086.
 
 **Q6. What starts a first replica.**
 - (a) A window's hello for a document id not here: `documents` opens a first-replica host and dials the devices given;
@@ -739,30 +782,30 @@ amends D3086.
 - *Recommendation:* (a): the URL is what Ana gives Ben, and the headless tests call `Documents::open(id,
   FirstReplica)` directly. A typo in a URL then costs a few dial attempts, nothing on disk.
 
-**Q7.** Merged into Q2.
+**Q7. The "also wrote" note in protocol 4.** Reuse `offline_branch { branch }` (D3012), whose `Branch` names whose
+branch it is (in "both wrote" there are two, and D3012's event meant one's own) and which #1066 later turns into the
+offer, or a new event. Recommendation: reuse it, with the other's branch and their name as its label.
 
-**Q8. The "also wrote" note in protocol 4.** Reuse `offline_branch { branch }` (D3012), whose `Branch.label` carries the
-other's name and which #1066 later turns into the offer, or a new event. Recommendation: reuse it; it is what #1066
-builds on.
+**Q8. Enter at a paragraph's start: does protocol 4 carry a caret flag?** (Taiga #1053, 2026-12-18.) D3125 says the
+window keeps its caret after the paragraph's break and ignores the answer's caret. Recommendation: no flag; the window
+sends `look` with its caret after such an Enter, so that others see the caret where Ana does; tested by #1055.
 
-**Q9. Enter at a paragraph's start: does protocol 4 carry a caret flag?** (Taiga #1053, 2026-12-18.) D3125 says the
-window keeps its caret after the paragraph's break and ignores the answer's caret. Recommendation: no flag; one rule in
-the web, tested by #1055.
-
-**Q10. Members for pruning.** D3162: prune nothing unless every device is given the same full set. Recommendation: the
-cut never prunes; acknowledgements are sent and kept, and pruning stays tested in the kernel. #1060's description
-("members are the configured peers") changes accordingly.
+**Q9. Members for pruning.** D3162: prune nothing unless every device is given the same full set. Recommendation: the
+cut never prunes; acknowledgements are sent and kept, pruning stays tested in the kernel, and the floor travelling with
+the entries is tested headless with a floor made by hand (#1029). #1060's description ("members are the configured
+peers") changes accordingly.
 
 ## 6. Out of the cut
 
 Beyond the plan's list, what this skeleton leaves out on purpose:
 
-- Undo and redo in the window, and session undo through `TextTyping` (#1044 builds it only if needed).
+- Undo and redo in the window, and session undo through `TextTyping`.
 - Offering a branch for merging (#1066), partial merges (#1101); a person switching branches.
 - An owner ending a vanished device's lock (#1034); dishonest peers (#1030); rates per peer (M9).
-- Pruning lock entries between devices (Q10); compacting version vectors (#1086).
+- Pruning lock entries between devices (Q9); compacting version vectors (#1086).
 - The head of a text held by a claim (#1089); Enter at a paragraph's start not refused below a held end (#1105).
 - A right-sticking text anchor; what holds an object in text; references to headings (the drafts of the D3123 talk).
+- A meeting decision that holds for three devices and more (Q3's limit).
 - Several documents on one connection; finding peers; connections across routers; QUIC (D3160, D3161).
 - A store write per document host on a thread of its own (D3081: if M2's load test asks for it).
 
@@ -771,35 +814,39 @@ Beyond the plan's list, what this skeleton leaves out on purpose:
 Once the seams of §3 are agreed, the work splits along them.
 
 ```text
-            #1113 names ─────────────┐
+              #1113 names ──────────────────────────┐
  #1051 ─► #1052 ─► #1043 host core ─┬─► #1044 sessions ─► #1053 text events ─► #1042 dispatch ─► #1048 ─► #1055 ─┐
-                    (types of §3)   │         │               │                                        #1056 ─┤
-                                    │         └─► #1054 previews ─► #1047 own windows ────────────────────────┤
-                                    ├─► #1045 recovery, #1046 create/open                                     ├─► #1057
-                                    └─► #1059 sync (headless) ─► #1062 first replica                          │
-                                                   └─► #1060 locks ─► #1061 presence ─► #1063 apart ─► #1064 ─┴─► #1065 ─► #1106
+            ▲        ▲ (types of §3)│        │                                                                 │
+            │   kernel read (Q4),   │        └─► #1054 previews ─► #1047 own windows ─► #1056 own-window half ─┼─► #1057
+            │   session text read   ├─► #1045 recovery, #1046 create/open                                     │
+   TextTyping hands out entries,    └─► #1059 sync (headless) ─► #1062 first replica                          │
+   moves branch (#1052 or #1044)               └─► #1060 locks ─► #1061 presence ─► #1056 rest ─► #1063 ─► #1064 ─► #1065 ─► #1106
  #1049 harness: from now, beside everything;   #1107, #1108: beside Step 4
 ```
 
-- **Critical path:** #1052 → #1043 → #1044 → #1053 → #1042 → #1048 → #1055 → #1057 → #1063 → #1065.
+- **Critical path:** #1052 (with the `TextTyping` additions of §3.2) → #1043 (with the kernel reads of Q4) → #1044 →
+  #1053 → #1042 → #1048 → #1055 → #1057 → #1063 → #1065.
 - **Side by side once #1043's types are in:** #1059/#1062 (headless), #1045, #1046, #1054, #1049, and on the web #1048
   against the generated types.
 - **First:** #1043 lands the types of §3 as code, so that the others build against them, not against this note.
 - #1113 before #1053, as it renames what #1053 puts into the schema.
+- With Q1 (a) instead of (d), the place and claim-nothing half of #1063 moves into Step 2, beside #1044.
 
 ## 8. Decisions to write
 
 | What | From | Task |
 | --- | --- | --- |
 | Offline work stays a branch, unmerged, when both wrote; supersedes D3027 in part | #1099 | #1063 |
-| When a device is apart | Q1 | #1063 |
+| When a device is apart, with the grace and `has_met` | Q1 | #1063 |
+| The meeting decision on the two first haves; amends D3120's test | Q3 | #1063 |
 | The author's place beside the store; amends D3086 | Q5, D3120, D3057 | #1063 |
-| How a device decides on meeting, and tells that the other also wrote | Q3 | #1063 |
-| The window's text events come from comparing what it holds with what it should show | Q4 | #1053 (host side with #1043) |
-| A kernel read of a branch with its author's pending steps shown | Q4 | #1044, from E18.1's block |
-| Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the note (minor version) | D3120, D3164, Q8 | #1053, #1048 |
-| The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
-| What starts a first replica | Q6 | #1062 |
+| A vanished device's held words and previews go when the device is apart; amends D3162 and D3164 | #1099's scenarios | #1061 |
+| An opening is listed before its first write, not only its first claim; amends D3086's wording | #1088's note | #1045 |
 | How long a document host stays open, with or without windows | Q2 | #1043 |
 | A failed store closes its document until the program restarts | D3087 | #1043 |
-| The cut prunes no lock entries between devices | Q10 | #1060 |
+| The window's text events come from comparing what it holds with what it should show | Q4 | #1053 (host side with #1043) |
+| A kernel read of a branch with its author's pending steps shown | Q4 | #1043 or #1044, from E18.1's block |
+| Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the notes (minor version) | D3120, D3164, Q7, Q8 | #1053, #1048 |
+| The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
+| What starts a first replica | Q6 | #1062 |
+| The cut prunes no lock entries between devices | Q9 | #1060 |
