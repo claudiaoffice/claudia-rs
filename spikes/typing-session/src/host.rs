@@ -437,7 +437,7 @@ impl Host {
     fn end(&mut self, now: u64, why: &str) -> Vec<Value> {
         let Some(mut live) = self.live.take() else { return Vec::new() };
         let step = match self.replica.end_session(&mut live.session, now, &AllowAll) {
-            Ok(step) => step,
+            Ok(ended) => ended.and_then(|ended| ended.step),
             Err(error) => return vec![json!({ "event": "log", "data": format!("the store failed: {error:?}") })],
         };
         let run = provisional_run(live.number);

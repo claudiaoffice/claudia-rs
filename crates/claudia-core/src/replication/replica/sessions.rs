@@ -190,8 +190,8 @@ impl<S: Store> Replica<S> {
     }
 }
 
-/// What [`Replica::end_session`] made of a session it ended: its result, to be sent with the release, and which dot each new character
-/// became, for the window that typed them (D3120).
+/// What [`Replica::end_session`] made of a session it ended: its result, to be sent with the release, and which dot
+/// each new character became, for the window that typed them (D3120).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EndedSession {
     /// The session's result, if it changed anything: made now, or before by an ending that failed or a crash.
