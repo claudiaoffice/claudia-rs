@@ -12,8 +12,8 @@ use super::locks::{LockFloor, Locks};
 use super::replicated::{Replicated, StoreFirst};
 use super::undo::Reversal;
 use super::{
-    AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives, ReplayError,
-    Rights, Stacks, Step, Undone, VersionVector,
+    AuthorBranchView, AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives,
+    ReplayError, Rights, Stacks, Step, Undone, VersionVector,
 };
 use crate::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, unseal};
 
@@ -342,6 +342,15 @@ impl<S: Store> Replica<S> {
     /// asked for, it is made from the history (linear in it); from then on it is kept up to date as steps come.
     pub fn branch(&mut self, branch: &Branch) -> &BranchView {
         self.replicated.branch(branch)
+    }
+
+    /// The branch `branch` as `author` sees it (Taiga #1117): its texts with the author's own steps that are hidden
+    /// behind someone's claim shown, where they stand once the claim is released, and marked; everyone else's hidden
+    /// as on the branch. What the author's windows draw, their own pending steps marked as waiting (glossary: pending
+    /// step; D3120). Made from the history (linear in it) while the author has a hidden step there; otherwise it reads
+    /// the branch as [`Replica::branch`] does.
+    pub fn author_branch_view(&mut self, branch: &Branch, author: AuthorId) -> AuthorBranchView<'_> {
+        self.replicated.author_view(branch, author)
     }
 
     /// Whether `others` went on: whether it holds a step that `branch` has not seen (D3027). When a device meets the

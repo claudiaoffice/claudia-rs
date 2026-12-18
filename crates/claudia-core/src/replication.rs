@@ -14,6 +14,7 @@
 //! Beside the history runs the lock stream (D3032): [`LockEntry`] claims and releases of parts of a document. A step
 //! that touched a part someone held, without knowing it, is [`Pending`] on every replica until the release.
 
+mod author_branch_view;
 mod branch;
 mod content;
 mod dot;
@@ -35,6 +36,7 @@ mod step;
 mod undo;
 mod version_vector;
 
+pub use author_branch_view::AuthorBranchView;
 pub use branch::{Branch, BranchView};
 pub use content::Content;
 pub use dot::{Dot, OpeningId};

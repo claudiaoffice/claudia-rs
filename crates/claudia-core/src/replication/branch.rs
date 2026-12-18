@@ -73,6 +73,9 @@ pub struct BranchView {
     /// The numbers of its pending steps (P2P design, decision 25): hidden ones are not applied and pass on nothing
     /// they had seen; released ones count as made after the release.
     pending: Judged,
+    /// The author whose own hidden steps this view shows, as they stand after the release (Taiga #1117); `None` for
+    /// the branch as everyone has it.
+    shown_to: Option<AuthorId>,
     content: Content,
 }
 
@@ -90,11 +93,26 @@ pub(crate) struct Steps<'a> {
 impl BranchView {
     /// The view of `branch` built from every step delivered so far.
     pub(crate) fn build(branch: &Branch, steps: &Steps<'_>) -> Self {
-        let mut view = Self::default();
-        for (number, step) in steps.history.steps().iter().enumerate() {
-            view.take(branch, number, step, steps);
+        Self::default().built(branch, steps)
+    }
+
+    /// The view of `branch` as `author` sees it (Taiga #1117): their own steps hidden behind a claim are shown, as the
+    /// branch shows them once the claim is released. Their text stands where the release puts it, since text keeps
+    /// its own timestamp (D3063); their sets do not, since the release's timestamp is not known yet.
+    pub(crate) fn build_shown_to(branch: &Branch, steps: &Steps<'_>, author: AuthorId) -> Self {
+        Self {
+            shown_to: Some(author),
+            ..Self::default()
         }
-        view
+        .built(branch, steps)
+    }
+
+    /// This view with every step delivered so far taken in.
+    fn built(mut self, branch: &Branch, steps: &Steps<'_>) -> Self {
+        for (number, step) in steps.history.steps().iter().enumerate() {
+            self.take(branch, number, step, steps);
+        }
+        self
     }
 
     /// Takes in the delivered step `number` if it joins `branch` by itself.
@@ -175,9 +193,35 @@ impl BranchView {
         judged != self.pending
     }
 
-    /// Whether the step `number` here is hidden, pending a claim not released.
-    fn is_hidden(&self, number: usize) -> bool {
-        matches!(self.pending.get(&number), Some((_, Pending::Hidden { .. })))
+    /// The content, taken out of the view.
+    pub(crate) fn into_content(self) -> Content {
+        self.content
+    }
+
+    /// The steps of `author` here hidden behind a claim not released, by id, with the last dot each took and the claim,
+    /// save those behind this replica's own claims: the steps an author's view shows (Taiga #1117).
+    pub(crate) fn hidden_of(&self, author: AuthorId, history: &History<Primitives>) -> BTreeMap<Dot, (Dot, Dot)> {
+        self.pending
+            .iter()
+            .filter_map(|(&number, &(id, pending))| match pending {
+                Pending::Hidden { claim } if is_shown_to(author, number, claim, history) => {
+                    Some((id, (history.steps()[number].last(), claim)))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether the step `number` here is hidden, pending a claim not released. A step of the author this view is shown
+    /// to is not, unless the claim is this replica's own (Taiga #1117): that is the live session's, whose locked text
+    /// shows the stretch.
+    fn is_hidden(&self, number: usize, history: &History<Primitives>) -> bool {
+        match self.pending.get(&number) {
+            Some(&(_, Pending::Hidden { claim })) => !self
+                .shown_to
+                .is_some_and(|author| is_shown_to(author, number, claim, history)),
+            _ => false,
+        }
     }
 
     /// The Lamport timestamp the sets of step `number` stand at: one past its claim's release when it was pending.
@@ -199,7 +243,7 @@ impl BranchView {
                 if let Some(pending) = steps.locks.pending(branch, at, steps.history, steps.index) {
                     self.pending.insert(at, (history.steps()[at].id, pending));
                 }
-                if !self.is_hidden(at) {
+                if !self.is_hidden(at, history) {
                     walking.extend(history.seen_by(at));
                 }
             }
@@ -214,7 +258,7 @@ impl BranchView {
                 .insert(at);
             // A refused or hidden step brings nothing in and is no head: the next step made here does not follow it
             // (D3042), and a removal made here does not count as having seen it.
-            let shown = !history.is_refused(step.id) && !self.is_hidden(at);
+            let shown = !history.is_refused(step.id) && !self.is_hidden(at, history);
             if shown {
                 for parent in &step.parents {
                     self.heads.remove(parent);
@@ -281,10 +325,16 @@ impl BranchView {
         self.content = Content::default();
         for &number in &self.steps {
             let step = &history.steps()[number];
-            if !history.is_refused(step.id) && !self.is_hidden(number) {
+            if !history.is_refused(step.id) && !self.is_hidden(number, history) {
                 self.content
                     .apply(step, !self.held_out.contains(&number), self.lamport_of(number, step));
             }
         }
     }
+}
+
+/// Whether `author`'s view shows the delivered step `number`, hidden behind `claim` (Taiga #1117): it is theirs, and the
+/// claim is not this replica's own. Behind its own claim, the live session's locked text shows the stretch instead.
+fn is_shown_to(author: AuthorId, number: usize, claim: Dot, history: &History<Primitives>) -> bool {
+    history.steps()[number].author == author && claim.opening != history.opening()
 }
