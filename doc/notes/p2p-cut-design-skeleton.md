@@ -1,7 +1,8 @@
 # The first P2P cut: a design skeleton
 
-Dec 18, 2026 · draft for the owner, after Steps 0 and 1 of the cut (`2026-12-16-p2p-cut-plan.md`, Taiga tag `p2p-cut`).
-Second opinion: Fable, whose findings are folded in.
+Dec 18, 2026 · after Steps 0 and 1 of the cut (`2026-12-16-p2p-cut-plan.md`, Taiga tag `p2p-cut`). Second opinion:
+Fable, whose findings are folded in. The owner answered every open question on 2026-12-18 (§5), each recorded on the
+Taiga task it is about.
 
 The architecture note (`p2p-cut-architecture.md`) says which modules the `claudia` program has and who owns what. This
 note goes one level down: how the modules meet, message by message, so that every remaining task of the cut is built
@@ -99,8 +100,8 @@ browser          W                 H (DocumentHost)                     T / K / 
    the host refuses, not the kernel). *Follows from* D3121 and the scenario "Backspace joins a paragraph whose end is
    held in the other window": an `after` that puts no text in touches nothing, as for the kernel's footprint.
 5. H calls `TextTyping::replace_text`, which saves the session before it returns (D3120, D3125). It hands back every
-   lock entry it made, claim and release, and whether a session began (§3.2: still to build), so H sends only what the
-   kernel handed out (#1088).
+   lock entry it made, claim and release, and whether a session began (`TypingOutcome::locks`, `began`, #1052), so H
+   sends only what the kernel handed out (#1088).
 6. H works out the window's events by comparing what the window holds with what it should now show (§3.1, Q4, answered)
    and sends them before the answer (D3005: events before the answer).
 7. H sends the claim to every connection (D3050: stored first; D3162: live), and the preview to every other window
@@ -422,7 +423,7 @@ Calls the host makes, and what they still need:
 | Call | For | State |
 | --- | --- | --- |
 | `TextTyping::replace_text`, `end_session`, `live` | every edit, idle end, take-over | #1052 |
-| `TextTyping` hands back every lock entry it made (claim, release) and that a session began | §2.1 step 5 (#1088: send only what is handed out) | to build, #1052 or #1044 |
+| `TextTyping` hands back every lock entry it made (claim, release) and that a session began | §2.1 step 5 (#1088: send only what is handed out) | built, #1052 (`TypingOutcome::locks`, `began`; `TypingEnding`) |
 | `TextTyping` moves to another branch: apart, the offline branch started, back to main, a kept branch | §2.6 | to build, #1044 with #1063 |
 | Whether an edit touches the live session's held words: removed characters, `after` when text goes in | §2.1 step 4 | to build, #1044 (composes) |
 | The live session's text in order, kept characters by dot, new ones by local number | `ShownText` of the typing window (Q4) | to build, #1044 (kernel `Session`) |
@@ -602,7 +603,7 @@ means (#1063, Q1).
 
 **#1062 · A first replica from another device.** Builds `OpenFor::FirstReplica`: a document host on no store yet, the
 folder and file made when the creating step arrives, windows welcomed only after `caught up`; the chain of three.
-Takes #1059; lock entries with the floor need #1060's side, and with Q9 no floor exists between devices, so the floor is
+Takes #1059; lock entries with the floor need #1060's side, and with Q9 (the owner, 2026-12-18) no floor exists between devices, so the floor is
 tested headless with one made by hand (#1029). A window's hello for a document id not here starts it (Q6, the owner, 2026-12-18).
 
 ### Step 2
@@ -638,8 +639,8 @@ that in the cut. Must not draw marks for the window's own lock (D3120).
 **#1053 · Text methods and events.** Builds the protocol 4 side of `replace_text` and the text events: the mapping
 `ShownTextOperation` → `TextEvent`, `named`, `not_found` for a provisional id, `after: null` (D3122), `PreviewData`'s
 `after` and `caret`, `connected` and the two notes, and the schema and TypeScript for them, as a minor version (D3006).
-Takes #1113's names first, `ShownText` from #1043. Decides, with the owner, the caret flag for Enter at a paragraph's
-start (Q8). Must not change `replace_text`'s shape beyond D3120 and D3122 (M3 answer 2).
+Takes #1113's names first, `ShownText` from #1043. No caret flag for Enter at a paragraph's start (Q8, the owner,
+2026-12-18). Must not change `replace_text`'s shape beyond D3120 and D3122 (M3 answer 2).
 
 **#1054 · Typing and preview events.** Builds `WindowEvent::Preview` from `Session::preview`, `stretch_ids`,
 `before_stretch` and the caret, numbered per session so a late one never overwrites a newer; drops or types the
@@ -677,7 +678,7 @@ change a scenario without the owner.
 
 **#1060 · Syncing locks.** Builds lock entries in catch-up and live, the floor with the entries, acknowledgements keyed
 by the replica id, passed on as they came; the lost-lock path across devices; pending steps released on both, and the
-winner's `OtherWaited`. Takes #1059, #1044. The cut prunes nothing (Q9). Must not prune with a partial member set
+winner's `OtherWaited`. Takes #1059, #1044. The cut prunes nothing (Q9, the owner, 2026-12-18). Must not prune with a partial member set
 (D3162).
 
 **#1061 · Presence and previews between devices.** Builds `PresenceBody` and `PreviewBody` (§3.5), the latest per key,
@@ -712,7 +713,20 @@ cap (§2.3 step 3) stays beside it. Must not change D3065 without the owner.
 ## 5. Open questions
 
 The most consequential first, Q2 among them because #1043 is being built. Each has options, what reversing costs, and
-a recommendation.
+a recommendation. All ten were answered by the owner on 2026-12-18:
+
+| Question | Answer | Taiga |
+| --- | --- | --- |
+| Q1 When a device is apart | (d): after 1 s without a caught-up connection, once the document has met another device | #1063 |
+| Q2 How long a document host stays open | (c): every document from the program's start until it stops | #1043 |
+| Q3 On what both wrote is decided | (a): the two first `have`s of the connection | #1063 |
+| Q4 How text events are made | (a): a `ShownText` per window, compared; kernel and session reads | #1053 |
+| Q5 The author's place | `AuthorPlace` in `place.toml` | #1063 |
+| Q6 What starts a first replica | (a): a window's hello for an id not here | #1062 |
+| Q7 The "also wrote" note | `offline_branch` about the other's branch | #1048 |
+| Q8 A caret flag for Enter at a paragraph's start | none; the window keeps its caret and sends `look` | #1053 |
+| Q9 Pruning between devices | none in the cut | #1060 |
+| Q10 A failed store | (a): the document closes until the program restarts | #1043 |
 
 **Q1. When is a device apart, and how soon?** D3120 says the host ends the session and types on an offline branch "when
 the device counts itself apart"; D3164 says a document is connected while one of its connections has reached caught up.
@@ -830,6 +844,7 @@ sends `look` with its caret after such an Enter, so that others see the caret wh
 cut never prunes; acknowledgements are sent and kept, pruning stays tested in the kernel, and the floor travelling with
 the entries is tested headless with a floor made by hand (#1029). #1060's description ("members are the configured
 peers") changes accordingly.
+**Answered by the owner, 2026-12-18: "Agreed."** The cut prunes no lock entries between devices (Taiga #1060).
 
 **Q10. What a document host does when its store fails.** `JsonLinesStore` refuses every later write once a flush failed,
 until the program restarts (D3087). #1043 goes on taking steps, which then wait in the causal buffer, and leaves the
@@ -895,4 +910,4 @@ Once the seams of §3 are agreed, the work splits along them.
 | Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the notes (minor version) | D3120, D3164, Q7, Q8 | #1053, #1048 |
 | The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
 | A window's hello for an unknown id starts a first replica (the owner, 2026-12-18) | Q6 | #1062 |
-| The cut prunes no lock entries between devices | Q9 | #1060 |
+| The cut prunes no lock entries between devices (the owner, 2026-12-18) | Q9 | #1060 |
