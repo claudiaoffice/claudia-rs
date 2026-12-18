@@ -63,17 +63,19 @@ struct StartedHost {
 
 impl StartedHost {
     fn state(&self) -> HostState {
-        *self.state.borrow()
+        self.state.borrow().clone()
     }
 }
 
 /// Where a document host started stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum HostState {
     /// It runs.
     Running,
-    /// It has ended: a window that attaches starts a new one.
+    /// It has ended, as after a panic: a window that attaches starts a new one.
     Ended,
+    /// The document could not be opened, for the reason given: it stays refused until the program restarts (D3093).
+    OpenFailed(Arc<str>),
     /// A write to its store failed: the document stays closed until the program restarts (D3093).
     StoreFailed,
 }
@@ -116,15 +118,15 @@ where
     }
 
     /// Opens every document of the data folder, each in a document host of its own that stays open until
-    /// [`stop`](Self::stop), with or without windows (D3091). A document that cannot be opened is logged, and the
-    /// first window to attach to it is told why.
+    /// [`stop`](Self::stop), with or without windows (D3091). A document that cannot be opened is logged, and refused,
+    /// with the reason, to every window until the program restarts (D3093).
     ///
     /// # Errors
     ///
     /// When the folder of the documents cannot be read.
     pub fn open_all(&self) -> Result<(), Error> {
         for id in self.data.document_ids()? {
-            // Fails only for a document whose store failed in this run, which stays closed (D3093).
+            // Fails only for a document refused in this run, which stays refused (D3093).
             let _ = self.windows_channel(&id);
         }
         Ok(())
@@ -151,7 +153,8 @@ where
     /// # Errors
     ///
     /// When the document cannot be opened: `id` is not a document's id, or its folder, its store or its replica
-    /// cannot be opened; [`Error::StoreFailed`] when a write to its store failed in this run (D3093).
+    /// cannot be opened, which stays so until the program restarts; [`Error::StoreFailed`] when a write to its store
+    /// failed in this run (D3093).
     pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
         DataFolder::check_document_id(id)?;
         loop {
@@ -164,7 +167,7 @@ where
                 return Ok(host::attached_window(attached?, receiver, windows));
             }
             // The document host ended before it answered, as when it panicked or could not open the document: once
-            // it has closed its store, start a new one.
+            // it has ended, start a new one, or say why the document is refused.
             wait_for_the_end(ended).await;
         }
     }
@@ -228,10 +231,11 @@ where
         let state = host.state();
         let channel = (host.windows.clone(), host.state.clone());
         document.host = Some(host);
-        if state == HostState::StoreFailed {
-            return Err(Error::StoreFailed);
+        match state {
+            HostState::Running | HostState::Ended => Ok(channel),
+            HostState::OpenFailed(reason) => Err(Error::Document(reason.to_string().into())),
+            HostState::StoreFailed => Err(Error::StoreFailed),
         }
-        Ok(channel)
     }
 
     /// Starts a document host for `id`, and a watcher that says when it has ended.
@@ -254,6 +258,7 @@ where
             // next window to attach starts a new document host from the store (D3081). Its document is not logged.
             let ended = match task.await {
                 Ok(HostEnd::StoreFailed) => HostState::StoreFailed,
+                Ok(HostEnd::OpenFailed(reason)) => HostState::OpenFailed(reason.into()),
                 Ok(HostEnd::Closed) => HostState::Ended,
                 Err(error) => {
                     if error.is_panic() {

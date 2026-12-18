@@ -143,10 +143,12 @@ pub(crate) fn attached_window(
 }
 
 /// How a document host ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum HostEnd {
-    /// The program stopped, or the document could not be opened: it may be opened again.
+    /// The program stopped: the document may be opened again.
     Closed,
+    /// The document could not be opened, for the reason given: it stays refused until the program restarts (D3093).
+    OpenFailed(String),
     /// A write to its store failed: the document stays closed until the program restarts (D3093).
     StoreFailed,
 }
@@ -154,8 +156,8 @@ pub(crate) enum HostEnd {
 /// Runs a document host: opens its core with `open`, serves the windows' requests before the connections', and
 /// stays open, with or without windows, until the program stops (D3091), or until a write to its store fails
 /// (D3093). It closes the core before its channels, so
-/// that a sender that sees the channels closed knows the store is closed. When the core cannot be opened, it says so,
-/// and tells the first window that attaches why.
+/// that a sender that sees the channels closed knows the store is closed. When the core cannot be opened, it ends at
+/// once with the reason, and every request sent to it is dropped with its channels.
 pub(crate) async fn serve<S: Store>(
     open: impl FnOnce() -> Result<DocumentHost<S>, Error>,
     mut requests: HostRequests,
@@ -168,8 +170,7 @@ where
         Err(error) => {
             // Not the error itself, which names the document's file (§6).
             tracing::warn!("a document could not be opened");
-            refuse(&mut requests, error).await;
-            return HostEnd::Closed;
+            return HostEnd::OpenFailed(error.to_string());
         }
     };
     let mut task = HostTask {
@@ -197,26 +198,6 @@ where
     // Closed after the core, so that a connection that sees its channel closed knows the store is closed.
     drop(requests);
     end
-}
-
-/// Answers the first window that attaches with `error`, unless the program stops first. A fingerprint asked before
-/// it is passed over: its answer is dropped, and the first window is still told why.
-async fn refuse(requests: &mut HostRequests, error: Error) {
-    loop {
-        tokio::select! {
-            _ = requests.stopping.wait_for(|stopping| *stopping) => return,
-            request = requests.windows.recv() => match request {
-                Some(WindowRequest::Attach { answer, .. }) => {
-                    // A window that stopped waiting needs no answer.
-                    let _ = answer.send(Err(error));
-                    return;
-                }
-                // Only a window answered may detach, and a fingerprint has none to answer with.
-                Some(WindowRequest::Detach(_) | WindowRequest::Fingerprint { .. }) => {}
-                None => return,
-            },
-        }
-    }
 }
 
 /// A running document host: its core, and each attached window's channel of events.

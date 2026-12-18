@@ -45,12 +45,13 @@ D3101, undecided until the owner agrees their text. It builds on #1043's branch 
 - **Its own pytest root**: `tests/e2e/devices/pytest.ini`, so that `tests/e2e/conftest.py` and the specs, which still
   import the Python server, are neither loaded nor collected.
 
-## A fix in the document host
+## Found in the document host
 
-`host::refuse`, which serves a document host that could not open its document, took only an attach: a fingerprint
-asked first would have turned that branch off, and every window after it would have waited forever. It now passes over
-anything but an attach until the first one comes. A test (`tests/main_fingerprint.rs`) hangs with the old `refuse`,
-which was checked; it is in its own commit, for #1043 to take.
+A document host that could not open its document waited for the first window to tell it why, and matched only an
+attach: a fingerprint asked first would have turned that off, and every window after it would have waited forever
+(Fable's second opinion found it). #1043 fixed it on its branch (19f4d10): such a document host now ends at once with
+the reason, which `documents` keeps until the restart. `tests/main_fingerprint.rs` asks a fingerprint of such a
+document first and then attaches a window.
 
 ## Assumptions
 

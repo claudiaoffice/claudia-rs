@@ -60,8 +60,8 @@ async fn a_document_without_a_running_document_host_has_no_fingerprint_and_gets_
     assert!(documents.main_fingerprint("memo").await.is_none());
 }
 
-/// A document host that could not open its document waits for the first window to tell it why: a fingerprint asked
-/// first has none, and does not keep the window from being told.
+/// A document that could not be opened has no fingerprint, and asking for one does not keep the next window from
+/// being told why.
 #[tokio::test]
 async fn a_document_that_could_not_be_opened_has_no_fingerprint_and_its_window_is_still_told_why() {
     let scratch = Scratch::new("fingerprint-refused");
@@ -73,5 +73,5 @@ async fn a_document_that_could_not_be_opened_has_no_fingerprint_and_its_window_i
     documents.open_all().unwrap();
     assert!(documents.main_fingerprint("letter").await.is_none());
     let refused = documents.attach_window("letter").await;
-    assert!(matches!(refused, Err(Error::Corrupt { .. })), "{refused:?}");
+    assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
 }

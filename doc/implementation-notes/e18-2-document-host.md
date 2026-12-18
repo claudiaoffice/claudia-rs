@@ -35,7 +35,8 @@ until the program restarts, built here as D3093. Q4: a window's text events come
 
 - **Opening** (D3090). The document host's task opens the document's folder (a new opening id), puts the opening on
   the list of openings not closed cleanly, opens `JsonLinesStore` and `Replica::open`. A failure takes the opening off
-  again; it is logged without the document's id, and the first window that attaches is told why. Crash recovery
+  again; it is logged without the document's id, the document host ends at once, and `documents` refuses the
+  document, with the reason, until the program restarts (D3093). Crash recovery
   (#1045) has its place marked in `DocumentHost::open`, between opening the replica and serving windows.
 - **Start** (D3091). `Program::serve` calls `Documents::open_all` before it serves: one document host for each folder
   of `<data>/documents/` with a document's id for a name and a `document.jsonl` in it.
@@ -67,8 +68,10 @@ until the program restarts, built here as D3093. Q4: a window's text events come
   `ConnectionRequest::Receive`); the connection task, its diallers and the wire are #1059's.
 - A step a connection passed is not stored until the document host takes it: if the document host stops or panics
   first, the step is dropped and the connection catches up again.
-- A document that cannot be opened at the start is tried again when a window attaches to it, and each failure goes to
-  that window; only a write that fails closes it for the run (D3093).
+- A document that cannot be opened is refused until the program restarts, as one whose store failed (D3093); the
+  reason goes to each window as text, in `Error::Document`, as the first error cannot be copied.
+- A new kind of request (such as #1049's fingerprint) that reaches a document host that has ended is dropped with its
+  channel: its caller in `documents` waits for the end and then gets the document's refusal, as `attach_window` does.
 - `documents` keeps an entry per document opened or asked for in a run (its run id and its document host), checked to
   be a document's id first; entries are never removed while the program runs.
 - Opening a document (reading its file and replaying its steps) runs on a runtime worker, as the writes do (D3081);
@@ -84,6 +87,13 @@ until the program restarts, built here as D3093. Q4: a window's text events come
   falling behind. The skeleton's `WindowEvent::Closing { reason }` is #1042's and #1048's.
 - `attach_window` holds no lock across an await: the map's mutex is held only to read or start an entry.
 - Rights are `AllowAll`, as everywhere in M1.
+
+## Wording points for the owner
+
+- D3081 and the architecture note call what windows and connections send a document host "commands"; the code says
+  `WindowRequest` and `ConnectionRequest`, since the glossary's *Command* is one change to a document's content.
+- D3074, D3086 and the architecture note say an opening is listed "before its first claim"; D3090 lists it before any
+  write, as #1088 found is needed.
 
 ## Where it differs from the design skeleton
 
@@ -105,7 +115,7 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
   the opening is on the list before the store opens; a failed store or replica leaves the list as it was; clean close,
   failed writes, a list that cannot be written; attach answers what is there; fan-out; detach; only stored steps go
   out when a receive fails part way; a step that cannot be unsealed is refused; a panic stays in its document (must not break); a store that cannot be opened is
-  said to two windows attaching at once; a store that fails closes its document until the program restarts (must not
+  refused to every request, of any kind, until the program restarts, and tried only once; a store that fails closes its document until the program restarts (must not
   break).
 - `tests/document_host.rs`: fan-out over real channels (must not break), a window attaching later, a window leaving
   drops only it, the document host stays open without windows, every document host closes cleanly at the stop (must

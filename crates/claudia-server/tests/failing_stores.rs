@@ -282,18 +282,37 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     );
 }
 
+/// How often the store that cannot be opened was tried.
+static TRIED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 #[tokio::test]
-async fn a_store_that_cannot_be_opened_is_said_to_every_window_that_attaches() {
+async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_program_restarts() {
     let scratch = Scratch::new("no-store");
-    let documents: Documents<FailingStore> =
-        Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
-            Err(Error::Document("the disk is gone".into()))
-        });
-    // Both ask the same document host; it answers the first, and the second tries again with one of its own.
+    let data = scratch.0.join("data");
+    std::fs::create_dir_all(data.join("documents").join("letter")).unwrap();
+    std::fs::write(data.join("documents").join("letter").join("document.jsonl"), "").unwrap();
+    let documents: Documents<FailingStore> = Documents::with_stores(DataFolder::lock(&data).unwrap(), |_| {
+        TRIED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(Error::Document("the disk is gone".into()))
+    });
+    documents.open_all().unwrap();
+    // A request of another kind than an attach, sent before the document host found it cannot open the document: it
+    // is dropped with the document host's channels, and nothing sent after it waits.
+    let connection = documents.connection("letter").unwrap();
+    let step = steps_of_a_peer(&[]).remove(0);
+    connection.receive(step.clone()).await;
+    connection.closed().await;
+    assert!(!connection.receive(step).await);
     let (ana, ben) = tokio::join!(documents.attach_window("letter"), documents.attach_window("letter"));
-    for refused in [ana, ben] {
-        assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
+    let later = documents.attach_window("letter").await;
+    for refused in [ana, ben, later] {
+        let Err(Error::Document(reason)) = refused else {
+            panic!("not refused: {refused:?}");
+        };
+        assert!(reason.to_string().contains("the disk is gone"), "{reason}");
     }
+    assert!(documents.connection("letter").is_none());
+    assert_eq!(TRIED.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 /// Must not break: E18.2. The key risk of a store that failed: a later write of the opening could land after one the
