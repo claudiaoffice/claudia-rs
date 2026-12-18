@@ -1,7 +1,7 @@
 //! Every lock entry a replica hands out was stored first (D3050), so that recovery (D3074) can release every claim a
 //! crashed opening sent: a claim that reached another device but not its own store would hide the steps behind it on
 //! every replica for good (Taiga #1088). Each path that makes a lock entry is tried with the store failing at each of
-//! its writes, then the device crashes and the next opening recovers; `property.rs` tries them in any order.
+//! its writes, then the device crashes and the next opening recovers; `any_order.rs` tries them in any order.
 
 #[path = "../document/mod.rs"]
 mod document;
@@ -12,8 +12,8 @@ mod document;
 )]
 mod flaky;
 
+mod any_order;
 mod device;
-mod property;
 
 use claudia_core::replication::{Branch, LockKind};
 use claudia_core::storage::Store;
@@ -170,10 +170,10 @@ fn a_claim_whose_write_failed_stays_held_unless_its_opening_counts_as_not_closed
     ana.type_text(0, "hello");
     ana.fail(0, true);
     ana.begin(&Branch::Main, 0..3);
-    assert_eq!(ana.claims(), 0, "the opening that wrote it does not know it");
+    assert_eq!(ana.claims_holding(), 0, "the opening that wrote it does not know it");
     ana.close_as_if_cleanly();
     assert_eq!(
-        ana.claims(),
+        ana.claims_holding(),
         1,
         "read back by the next opening, and released by none: a store that failed is not closed cleanly"
     );

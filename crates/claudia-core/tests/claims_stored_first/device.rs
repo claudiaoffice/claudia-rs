@@ -207,8 +207,8 @@ impl Device {
         self.session = None;
     }
 
-    /// The claims that hold on main.
-    pub(crate) fn claims(&self) -> usize {
+    /// How many claims hold on main.
+    pub(crate) fn claims_holding(&self) -> usize {
         self.replica.claims(&Branch::Main).len()
     }
 
