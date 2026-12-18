@@ -278,3 +278,7 @@ Its README says what else it leaves out, and it has no device apart.
 
 Agreed with the owner on 2026-12-18 (Taiga #1050), with its three conditions; the rule for a device apart was added at
 the owner's request.
+
+Proposed amendment, 2026-12-18 (Taiga #1115), not yet agreed by the owner: the lost-lock paragraph gains that the result
+names only characters its branch holds, so what was typed after a character hidden behind the winner's claim goes after
+the kept character before it, and after the release stands before that character ("worldyx", not "worldxy").
