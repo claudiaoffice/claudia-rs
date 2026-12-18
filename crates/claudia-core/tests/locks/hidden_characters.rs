@@ -370,3 +370,24 @@ fn a_set_replacing_a_set_a_claim_hid_is_not_made() {
         Err(MakeError::NotFound { id: unknown })
     );
 }
+
+/// What an ending says when it fails: the store, or a result its branch would refuse, which is not reached.
+#[test]
+fn an_ending_that_failed_says_why() {
+    let id = Dot {
+        opening: ANA,
+        counter: 3,
+    };
+    assert_eq!(
+        claudia_core::replication::EndError::Store("the disk is full").to_string(),
+        "the store failed: the disk is full"
+    );
+    assert_eq!(
+        claudia_core::replication::EndError::<std::convert::Infallible>::NotFound { id }.to_string(),
+        format!("the session's result names {id:?}, which is not in its branch")
+    );
+    assert_eq!(
+        claudia_core::replication::RecoverError::<std::convert::Infallible>::NotFound { id }.to_string(),
+        format!("the saved session's result names {id:?}, which is not in its branch")
+    );
+}
