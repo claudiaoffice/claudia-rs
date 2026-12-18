@@ -7,6 +7,7 @@ mod document;
 mod pending;
 mod pruning;
 mod refusal;
+mod session_names;
 mod sessions;
 
 use claudia_core::replication::{

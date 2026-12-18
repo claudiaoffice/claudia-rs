@@ -3,7 +3,7 @@
 
 use super::{MakeError, Replica};
 use crate::replication::session::Start;
-use crate::replication::{AuthorId, Branch, Key, LockEntry, OpeningId, Primitives, Rights, Session, Step};
+use crate::replication::{AuthorId, Branch, Dot, Key, LockEntry, OpeningId, Primitives, Rights, Session, Step};
 use crate::storage::{Store, seal, unseal};
 
 impl<S: Store> Replica<S> {
@@ -77,12 +77,13 @@ impl<S: Store> Replica<S> {
     }
 
     /// Ends `session` (D3028): makes its result, if it changed anything, as one step on its branch, after the branch's
-    /// heads, then releases its claim, so that the release follows the result; then forgets the saved session. The
-    /// result is made even if the claim lost or expired meanwhile: it is pending wherever that matters, never lost (P2P
-    /// design, decision 25). The saved session names the result's id before it is made, so that ending again after a
-    /// failure or a crash makes it once. Returns the step made, if any, to be sent with the release. Should the branch
-    /// have lost its heads since the session began, no step is made and nothing released: the session stays saved,
-    /// its result with it, for a later ending.
+    /// heads, then releases its claim, so that the release follows the result; then forgets the saved session. Returns
+    /// the step made, to be sent with the release, and which dot each new character of the session became (D3120).
+    /// The result is made even if the claim lost or expired meanwhile: it is pending wherever that matters, never lost
+    /// (P2P design, decision 25). The saved session names the result's id before it is made, so that ending again
+    /// after a failure or a crash makes it once. Should the branch have lost its heads since the session began, no
+    /// step is made and nothing released: the session is not ended and stays saved, its result with it, for a later
+    /// ending (`None`).
     ///
     /// # Errors
     ///
@@ -92,7 +93,7 @@ impl<S: Store> Replica<S> {
         session: &mut Session,
         time: u64,
         rights: &impl Rights<Primitives>,
-    ) -> Result<Option<Step<Primitives>>, S::Error> {
+    ) -> Result<Option<EndedSession>, S::Error> {
         let result = session.result();
         let step = if result.0.is_empty() {
             None
@@ -126,7 +127,8 @@ impl<S: Store> Replica<S> {
             }
         }
         self.store.clear_session()?;
-        Ok(step)
+        let names = step.as_ref().map(|step| session.names(step.id)).unwrap_or_default();
+        Ok(Some(EndedSession { step, names }))
     }
 
     /// The result of `session` made before an ending that failed or a crash: the step with the id its saved session
@@ -163,6 +165,7 @@ impl<S: Store> Replica<S> {
                 let mut session: Session = unseal(&bytes).map_err(RecoverError::Unseal)?;
                 self.end_session(&mut session, time, rights)
                     .map_err(RecoverError::Store)?
+                    .and_then(|ended| ended.step)
             }
             None => None,
         };
@@ -184,6 +187,17 @@ impl<S: Store> Replica<S> {
             .collect();
         Ok(Recovered { step, releases })
     }
+}
+
+/// What [`Replica::end_session`] made of a session it ended: its result, to be sent with the release, and which dot each new character
+/// became, for the window that typed them (D3120).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EndedSession {
+    /// The session's result, if it changed anything: made now, or before by an ending that failed or a crash.
+    pub step: Option<Step<Primitives>>,
+    /// Each new character of the session left in the result, by its local number, with the dot it became, in the
+    /// order they stand; empty without a step.
+    pub names: Vec<(u64, Dot)>,
 }
 
 /// What [`Replica::recover`] made, to be sent to the others.

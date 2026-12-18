@@ -54,7 +54,13 @@ fn a_session_ended_again_after_its_store_failed_leaves_its_result_once() {
     );
     assert_eq!(words(&opened), "hell!o", "made once");
     assert_eq!(opened.claims(&Branch::Main).len(), 0);
-    assert!(ana.end_session(&mut session, 4, &AllowAll).unwrap().is_some());
+    assert!(
+        ana.end_session(&mut session, 4, &AllowAll)
+            .unwrap()
+            .unwrap()
+            .step
+            .is_some()
+    );
     assert_eq!(words(&ana), "hell!o");
 }
 
@@ -101,7 +107,12 @@ fn a_session_ended_again_after_its_result_failed_does_not_take_another_step_as_i
     assert_eq!(ana.end_session(&mut session, 2, &AllowAll), Err(Failed));
     ana.store().work();
     ana.make(AUTHOR, 2, typing(Some(typed.last()), "?"), &AllowAll).unwrap();
-    let result = ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
+    let result = ana
+        .end_session(&mut session, 3, &AllowAll)
+        .unwrap()
+        .unwrap()
+        .step
+        .unwrap();
     assert_eq!(result.payload, session.result());
     assert_eq!(words(&ana), "hell!o?");
 }
@@ -121,7 +132,12 @@ fn a_session_ended_again_does_not_take_the_same_typing_of_another_author_as_its_
     let recovered = opened.recover(&[ANA], 201, &AllowAll).unwrap().step.unwrap();
     assert_eq!(recovered.author, AUTHOR, "the saved session names the id his step took");
     assert_eq!(words(&opened), "hell!!o");
-    let result = ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
+    let result = ana
+        .end_session(&mut session, 3, &AllowAll)
+        .unwrap()
+        .unwrap()
+        .step
+        .unwrap();
     assert_eq!(result.author, AUTHOR);
     assert_eq!(words(&ana), "hell!!o");
 }

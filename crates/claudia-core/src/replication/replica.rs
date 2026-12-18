@@ -5,7 +5,7 @@ mod locking;
 mod sessions;
 
 pub use errors::{MakeError, OpenError, ReceiveError, UndoError};
-pub use sessions::{RecoverError, Recovered};
+pub use sessions::{EndedSession, RecoverError, Recovered};
 
 use super::locks::{LockFloor, Locks};
 use super::replicated::{Replicated, StoreFirst};

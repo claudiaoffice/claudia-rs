@@ -9,8 +9,9 @@ use super::{AuthorId, Branch, Dot, DotRange, Key, Primitive, Primitives, Sequenc
 enum Slot {
     /// A character that was there when the session began: the others know its id, so it can only be marked removed.
     Kept { id: Dot, character: char, removed: bool },
-    /// A character typed in the session: nobody else knows it, so it has no id until the release.
-    New(char),
+    /// A character typed in the session: nobody else knows it, so it has no id until the release. Its local number
+    /// names it until then (D3120).
+    New { local: u64, character: char },
 }
 
 impl Slot {
@@ -20,7 +21,7 @@ impl Slot {
 
     fn character(&self) -> char {
         match *self {
-            Self::Kept { character, .. } | Self::New(character) => character,
+            Self::Kept { character, .. } | Self::New { character, .. } => character,
         }
     }
 }
@@ -59,6 +60,9 @@ pub struct Session {
     locked_text: LockedText,
     undo: Vec<LockedText>,
     redo: Vec<LockedText>,
+    /// The local number the next character typed takes: never one given before in the session, so that a number
+    /// undone and still held by the window names no other character (D3120).
+    next_local: u64,
     last: Option<(Keystroke, u64)>,
     began: u64,
     /// After how long without a keystroke an undo unit ends.
@@ -110,6 +114,7 @@ impl Session {
             locked_text: LockedText { slots, cursor },
             undo: Vec::new(),
             redo: Vec::new(),
+            next_local: 1,
             last: None,
             began: start.time,
             pause: start.pause,
@@ -188,14 +193,19 @@ impl Session {
         self.locked_text.cursor = cursor.min(self.visible());
     }
 
-    /// Types `typed` at the cursor at `time`.
-    pub fn type_text(&mut self, typed: &str, time: u64) {
+    /// Types `typed` at the cursor at `time`. Returns the local number of its first character, the others taking
+    /// the numbers after it; `None` when nothing was typed.
+    pub fn type_text(&mut self, typed: &str, time: u64) -> Option<u64> {
+        let first = (!typed.is_empty()).then_some(self.next_local);
         for character in typed.chars() {
             self.keystroke(Keystroke::Typing, character.is_whitespace(), time);
             let index = self.slot_index(self.locked_text.cursor);
-            self.locked_text.slots.insert(index, Slot::New(character));
+            let local = self.next_local;
+            self.next_local += 1;
+            self.locked_text.slots.insert(index, Slot::New { local, character });
             self.locked_text.cursor += 1;
         }
+        first
     }
 
     /// Deletes the character before the cursor at `time`. Returns false at the start of the stretch, whose edge is
@@ -261,7 +271,7 @@ impl Session {
         let mut chunk = String::new();
         for slot in &self.locked_text.slots {
             match *slot {
-                Slot::New(character) => chunk.push(character),
+                Slot::New { character, .. } => chunk.push(character),
                 Slot::Kept { id, removed: gone, .. } => {
                     self.flush(&mut primitives, after, &mut chunk);
                     if gone {
@@ -279,6 +289,30 @@ impl Session {
             });
         }
         Primitives(primitives)
+    }
+
+    /// Which dot each new character takes when the result is the step `first` names (D3120): the new characters in the
+    /// order they stand, each by its local number, the k-th taking the counter of `first` plus k, as the result's
+    /// inserts name them ([`Primitive::Insert`]).
+    pub(crate) fn names(&self, first: Dot) -> Vec<(u64, Dot)> {
+        self.locked_text
+            .slots
+            .iter()
+            .filter_map(|slot| match *slot {
+                Slot::New { local, .. } => Some(local),
+                Slot::Kept { .. } => None,
+            })
+            .zip(first.counter..)
+            .map(|(local, counter)| {
+                (
+                    local,
+                    Dot {
+                        opening: first.opening,
+                        counter,
+                    },
+                )
+            })
+            .collect()
     }
 
     /// Ends the chunk of new characters `chunk`, if any, as an insert after `after`.
@@ -308,7 +342,7 @@ impl Session {
     /// Removes the slot at `index`: a new character goes, a kept one is marked removed.
     fn remove(&mut self, index: usize) {
         match &mut self.locked_text.slots[index] {
-            Slot::New(_) => {
+            Slot::New { .. } => {
                 self.locked_text.slots.remove(index);
             }
             Slot::Kept { removed, .. } => *removed = true,
