@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, MakeError, OpeningId, Primitive, Primitives, Replica,
-    Session, Step,
+    Sequence, Session, Step,
 };
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -261,7 +261,7 @@ fn type_on(device: &mut Device, branch: &Branch, position: usize, text: &str) ->
     match device.replica.make_on(device.author, 0, branch, typed, &AllowAll) {
         Ok(step) => Some(step.clone()),
         Err(MakeError::Held { .. }) => None,
-        Err(error) => panic!("a step after a visible character is made: {error:?}"),
+        Err(error) => unreachable!("a step after a visible character is made: {error:?}"),
     }
 }
 
@@ -381,7 +381,7 @@ proptest! {
         }
         everyone_meets(&mut devices);
         everyone_meets(&mut devices);
-        let shown = |device: &Device| device.replica.content().text(&body()).map(claudia_core::replication::Sequence::text);
+        let shown = |device: &Device| device.replica.content().text(&body()).map(Sequence::text);
         for device in &devices[1..] {
             prop_assert_eq!(shown(device), shown(&devices[0]));
         }
