@@ -161,6 +161,12 @@ text, not into steps; at the release its result becomes one step (D3028).
 The text inside a lock as the claimant has changed it so far: the characters it had, with their dots, and those
 typed since. The others see it as the preview (glossary).
 
+**Provisional id**
+The name the core gives a character typed in a live lock session, for the window that typed it only: a character id
+of the session's own run, `["~k", n]`. The core resolves it while the session lives; at the release the window learns
+the dot it became (`named`) and renames it. A character typed and deleted again never gets a dot (D3120).
+_not_: provisional layout (glossary), a layout a slide follows.
+
 **Attempt**
 A step about to be made, as its locks are checked where it is made: who makes it, when, on which branch, and what it
 touches. A claim refuses an attempt it holds a part of (P2P design, decision 25).

@@ -1,0 +1,19 @@
+# A spike for Taiga #1050: typing in the browser through the kernel's lock session, with provisional ids.
+# Outside the Cargo workspace (the root excludes `spikes`); the coding standards do not apply here.
+
+[package]
+name = "typing-session"
+version = "0.1.0"
+edition = "2024"
+description = "Spike: how typing in the browser maps onto a lock session (Taiga #1050)"
+publish = false
+
+[dependencies]
+# The real kernel, by path: the session, the replica, the result step and its dots are claudia-core's own.
+claudia-core = { path = "../../crates/claudia-core" }
+serde_json = "1"
+# A WebSocket on a plain std TcpStream: one ordered channel each way, as the real program's window will have.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+# A workspace of its own, so that cargo never takes it for a member of the root's, wherever the checkout sits.
+[workspace]
