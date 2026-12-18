@@ -130,6 +130,15 @@ through the history; whether they do is for whoever asks (D3030).
 **Branch view**
 What a replica holds of one branch: its content and heads, kept up to date as steps arrive (D3056).
 
+**Author branch view**
+A branch as one author sees it (`AuthorBranchView`): its texts with the author's own steps hidden behind someone's
+claim shown where the release will put them, and marked; everyone else's hidden, as on the branch (D3075).
+_not_: branch view, which hides every hidden step from everyone, its author included.
+
+**Hidden step**
+A pending step (glossary) whose claim is not released yet, so that no replica applies it (`Pending::Hidden`, D3063).
+_not_: a pending step already released, which counts as made after the release (`Pending::After`).
+
 **Crossing**
 A removal and the work it crossed: work made at once with a removal, in or on what the removal takes away. The
 removal is held out of the branch and put on one of its own (D3058).
