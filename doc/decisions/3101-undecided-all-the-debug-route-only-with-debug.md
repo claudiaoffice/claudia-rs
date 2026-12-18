@@ -17,7 +17,7 @@ other paths without a file are. With it, a document whose document host does not
 route starts none: an id that names no document makes no folder.
 
 The route reads through the document host, never the store, as one writer owns each replica (D3081): one request on
-the windows' channel, `WindowRequest::Fingerprint`, which changes nothing and is answered with main's fingerprint. A
+the windows' channel, `WindowRequest::DebugFingerprint`, which changes nothing and is answered with main's fingerprint. A
 document that could not be opened has none.
 
 **Notes.** The answer holds a document's content, which coding standards §6 keeps out of logs: nothing logs it, and the

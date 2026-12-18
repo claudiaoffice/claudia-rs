@@ -47,7 +47,7 @@ struct DeviceFingerprint {
 
 /// The fingerprint of the document `id`, in JSON; not found when no document host of it runs.
 async fn fingerprint(State(documents): State<Arc<Documents>>, Path(id): Path<String>) -> Response {
-    let Some(main) = documents.main_fingerprint(&id).await else {
+    let Some(main) = documents.debug_fingerprint(&id).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let answer = DeviceFingerprint {

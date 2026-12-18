@@ -66,9 +66,11 @@ pub(crate) enum WindowRequest {
     },
     /// Detach the window: it is sent nothing more, and the others go on (D3091).
     Detach(WindowId),
-    /// Tell main's fingerprint (D3100), for the debug route. Served among the windows, before the connections: what a
-    /// connection has passed but the document host not yet taken in does not show.
-    Fingerprint {
+    /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
+    /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
+    /// the document host not yet taken in does not show. A document host that could not open its document never gets
+    /// one, as `documents` refuses that document (D3093).
+    DebugFingerprint {
         /// Where the fingerprint goes.
         answer: oneshot::Sender<MainFingerprint>,
     },
@@ -219,7 +221,7 @@ where
                 let _ = answer.send(Ok(attached));
             }
             WindowRequest::Detach(window) => self.detach(window),
-            WindowRequest::Fingerprint { answer } => {
+            WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());
             }

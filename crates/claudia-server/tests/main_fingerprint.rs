@@ -37,13 +37,13 @@ async fn main_fingerprint_is_read_from_the_document_host() {
     let scratch = Scratch::new("fingerprint");
     let documents = documents(&scratch);
     let mut window = documents.attach_window("letter").await.unwrap();
-    let empty = documents.main_fingerprint("letter").await.unwrap();
+    let empty = documents.debug_fingerprint("letter").await.unwrap();
     assert_eq!(empty.heads, []);
     let (step, peers) = created_by_a_peer("hello");
     assert!(documents.connection("letter").unwrap().receive(step.clone()).await);
     let delivered = WindowEvent::StepsDeliveredInterim { steps: vec![step.id] };
     assert_eq!(window.next_event().await, Some(delivered));
-    let fingerprint = documents.main_fingerprint("letter").await.unwrap();
+    let fingerprint = documents.debug_fingerprint("letter").await.unwrap();
     assert_eq!(fingerprint, peers);
     assert_eq!(fingerprint.texts[0].text, "hello");
 }
@@ -52,12 +52,12 @@ async fn main_fingerprint_is_read_from_the_document_host() {
 async fn a_document_without_a_running_document_host_has_no_fingerprint_and_gets_no_folder() {
     let scratch = Scratch::new("no-fingerprint");
     let documents = documents(&scratch);
-    assert!(documents.main_fingerprint("letter").await.is_none());
-    assert!(documents.main_fingerprint("../elsewhere").await.is_none());
+    assert!(documents.debug_fingerprint("letter").await.is_none());
+    assert!(documents.debug_fingerprint("../elsewhere").await.is_none());
     assert!(!scratch.path().join("documents").join("letter").exists());
     drop(documents.attach_window("memo").await.unwrap());
     documents.stop().await;
-    assert!(documents.main_fingerprint("memo").await.is_none());
+    assert!(documents.debug_fingerprint("memo").await.is_none());
 }
 
 /// A document that could not be opened has no fingerprint, and asking for one does not keep the next window from
@@ -71,7 +71,7 @@ async fn a_document_that_could_not_be_opened_has_no_fingerprint_and_its_window_i
     std::fs::write(folder.join("author.toml"), "format = 1\nauthor = \"12\"\n").unwrap();
     let documents = documents(&scratch);
     documents.open_all().unwrap();
-    assert!(documents.main_fingerprint("letter").await.is_none());
+    assert!(documents.debug_fingerprint("letter").await.is_none());
     let refused = documents.attach_window("letter").await;
     assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
 }

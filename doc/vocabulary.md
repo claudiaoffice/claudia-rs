@@ -224,7 +224,7 @@ _not_: opening id, which names an opening of a replica.
 
 **Window request**
 What a window asks of its document host, on the windows' channel, which the document host serves first (D3081,
-D3092).
+D3092). One request on that channel is not a window's: the debug route's `DebugFingerprint` (D3101).
 _not_: command (glossary), one change to a document's content, which a window request may carry.
 
 **Connection request**

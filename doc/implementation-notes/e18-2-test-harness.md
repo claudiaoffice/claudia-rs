@@ -12,8 +12,8 @@ D3101, undecided until the owner agrees their text. It builds on #1043's branch 
 | --- | --- | --- |
 | `--debug` | `program::CommandLine` | Serves the debug route as well (D3101) |
 | `MainFingerprint` | `host` | Main of one document: heads, pending steps, crossings, and what shows (D3100); `MainFingerprint::of(&Replica)` is a pure function |
-| `WindowRequest::Fingerprint` | `host` | The one read-only request the debug route sends a document host, on the windows' channel |
-| `DocumentHost::main_fingerprint`, `Documents::main_fingerprint` | `host`, `documents` | The read, through a running document host only; `None` when none runs |
+| `WindowRequest::DebugFingerprint` | `host` | The one read-only request the debug route sends a document host, on the windows' channel |
+| `DocumentHost::main_fingerprint`, `Documents::debug_fingerprint` | `host`, `documents` | The read, through a running document host only; `None` when none runs |
 | The debug route | `web::debug_route` | `GET /debug/documents/{id}/fingerprint`: `{document, main, author_place}` in JSON; 404 for everything under `/debug` without `--debug` |
 | `greeting` | `tests/fixtures/documents/` | A seed document, written by `claudia-server`'s `seed_documents` test, which fails when it is stale |
 | `HarnessDevice`, `Devices` | `tests/e2e/devices/claudia_devices.py` | One program, and a test's programs: start, stop, kill, start again, seed, fingerprint, logs |
@@ -33,7 +33,7 @@ D3101, undecided until the owner agrees their text. It builds on #1043's branch 
   claudia file; the program makes the rest of the folder. The one seed, `greeting`, has a deleted character and a
   register, so a fingerprint shows tombstones left out and a value.
 - **The fingerprint** (D3100) comes from the document host, never the store, which one writer owns (D3081): the route
-  sends `WindowRequest::Fingerprint`, which the document host serves among the windows, before connections. The
+  sends `WindowRequest::DebugFingerprint`, which the document host serves among the windows, before connections. The
   answer is in the clear; the harness hashes main's part and compares digests, and prints both mains when they
   differ. `author_place` is `null` until #1063.
 - **The debug route** (D3101) exists only with `--debug`; without it everything under `/debug` is not found. It reads
@@ -51,7 +51,9 @@ A document host that could not open its document waited for the first window to 
 attach: a fingerprint asked first would have turned that off, and every window after it would have waited forever
 (Fable's second opinion found it). #1043 fixed it on its branch (19f4d10): such a document host now ends at once with
 the reason, which `documents` keeps until the restart. `tests/main_fingerprint.rs` asks a fingerprint of such a
-document first and then attaches a window.
+document first and then attaches a window. The request is named `DebugFingerprint`, so that it is not taken for a
+window's (the coordinator, 2026-12-18); it is sent only by the debug route, so only with `--debug`, and never reaches a
+document host that could not open its document, as `documents` refuses that document (D3093).
 
 ## Assumptions
 
