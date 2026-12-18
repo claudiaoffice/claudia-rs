@@ -4,7 +4,7 @@
 
 use claudia_composes::{Paragraph, ReplaceTextCommand, TextAnchor, TextTyping, TypingFailure, paragraphs};
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, OpeningId, PARAGRAPH_BREAK, Pending, Replica, Sequence, SessionChar,
+    AllowAll, AuthorId, Branch, LockEntry, OpeningId, PARAGRAPH_BREAK, Pending, Replica, Sequence, SessionChar,
 };
 use proptest::prelude::*;
 
@@ -26,6 +26,8 @@ struct Device {
     replica: Replica<Failing>,
     author: AuthorId,
     typing: TextTyping,
+    /// Every lock entry its typing handed out, in order, to be sent to the others (#1088).
+    handed_out: Vec<LockEntry>,
 }
 
 /// What a device does.
@@ -94,6 +96,7 @@ fn devices() -> Vec<Device> {
                 replica,
                 author: AuthorId(author),
                 typing: TextTyping::new(Branch::Main, RADIUS),
+                handed_out: Vec::new(),
             }
         })
         .collect()
@@ -196,6 +199,10 @@ fn type_on(device: &mut Device, command: &ReplaceTextCommand, time: u64) {
     let made = device
         .typing
         .replace_text(&mut device.replica, command, time, &AllowAll);
+    device.handed_out.extend(match &made {
+        Ok(typed) => typed.locks.clone(),
+        Err(error) => error.locks.clone(),
+    });
     // Refused where someone else holds a part it touches, or the store failed: the next event goes on. Never for a
     // character the device shows, but in the race of a lost claim (D3125): a claim that won hides characters the
     // session held, or, once the session ended, its result.
@@ -250,6 +257,7 @@ fn ended_alike(copy: &mut Device, command: &ReplaceTextCommand, time: u64) -> Re
         .typing
         .end_session(&mut copy.replica, time, &AllowAll)
         .expect("the copy ends as the device did")
+        .ended
         .expect("a session was live");
     let dot = |character: SessionChar| match character {
         SessionChar::Local(local) => {
@@ -267,7 +275,11 @@ fn ended_alike(copy: &mut Device, command: &ReplaceTextCommand, time: u64) -> Re
 
 /// Ends `device`'s live session at `time`, if any; with a failing store, the ending is finished later.
 fn idle(device: &mut Device, time: u64) {
-    let _ending = device.typing.end_session(&mut device.replica, time, &AllowAll);
+    let ending = device.typing.end_session(&mut device.replica, time, &AllowAll);
+    device.handed_out.extend(match ending {
+        Ok(ending) => ending.locks,
+        Err(error) => error.locks,
+    });
 }
 
 /// Plays `event` at `time` on the devices.
@@ -320,9 +332,25 @@ fn converge(events: &[Event]) -> Result<(), TestCaseError> {
         device.replica.store().succeeding.set(None);
         let ended = device.typing.end_session(&mut device.replica, 1000, &AllowAll);
         prop_assert!(ended.is_ok(), "a session ends once the store works");
+        device
+            .handed_out
+            .extend(ended.map_or_else(|_| Vec::new(), |ending| ending.locks));
         // A claim made before the saved session failed is released by recovering, as after a restart (#1044).
         let opening = device.replica.history().opening();
-        prop_assert!(device.replica.recover(&[opening], 1000, &AllowAll).is_ok());
+        let recovered = device.replica.recover(&[opening], 1000, &AllowAll);
+        prop_assert!(recovered.is_ok());
+        device
+            .handed_out
+            .extend(recovered.map_or_else(|_| Vec::new(), |recovered| recovered.releases));
+        // #1088: every lock entry of its own the device holds was handed out, once and in order.
+        let own: Vec<LockEntry> = device
+            .replica
+            .lock_entries()
+            .into_iter()
+            .filter(|entry| entry.id.opening == opening)
+            .cloned()
+            .collect();
+        prop_assert_eq!(&device.handed_out, &own);
     }
     for _ in 0..2 {
         for from in 0..3 {

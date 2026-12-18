@@ -6,6 +6,7 @@ mod breaks;
 mod convergence;
 mod failing;
 mod failing_store;
+mod lock_entries;
 mod model;
 mod sessions;
 

@@ -81,7 +81,11 @@ impl TextTyping {
             return self.own_step(replica, resolved, &reach.deleted_dots, time, rights);
         }
         let caret = self.type_in_new_session(replica, command, &reach, visible_after, time)?;
-        Ok(Lowered { step: None, caret })
+        Ok(Lowered {
+            step: None,
+            caret,
+            began: true,
+        })
     }
 
     /// Makes `resolved` as one step of its own (D3121): the delete of `deleted`, then the insert of its text after its
@@ -130,6 +134,7 @@ impl TextTyping {
         Ok(Lowered {
             step: Some(step),
             caret,
+            began: false,
         })
     }
 

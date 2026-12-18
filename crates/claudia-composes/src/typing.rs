@@ -2,8 +2,8 @@
 //! the live session, a new session, or a step of its own for an edit of a paragraph break.
 
 use claudia_core::replication::{
-    AuthorId, Branch, Dot, EndedSession, Key, MakeError, PARAGRAPH_BREAK, Primitives, Replica, Rights, Sequence,
-    Session, SessionChar, Step,
+    AuthorId, Branch, Dot, EndedSession, Key, LockEntry, MakeError, PARAGRAPH_BREAK, Primitives, Replica, Rights,
+    Sequence, Session, SessionChar, Step,
 };
 use claudia_core::storage::Store;
 
@@ -42,6 +42,20 @@ pub struct TypingOutcome {
     /// The caret after the command: the last character put in, or the character it is right after; `None` at the
     /// head of the text. Protocol 4's `cursor`.
     pub caret: Option<SessionChar>,
+    /// Whether the command began a new session, whose claim, if any, is among `locks`.
+    pub began: bool,
+    /// The lock entries the command made, in the order made, as the store keeps them: the release of the session it
+    /// ended, then the claim of the one it began. The document host sends them on, after `ended`'s step (#1088).
+    pub locks: Vec<LockEntry>,
+}
+
+/// What [`TextTyping::end_session`] made: the session it ended, and the lock entries made, its release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypingEnding {
+    /// The session ended, with its result and the dots its local numbers became; `None` when none was live.
+    pub ended: Option<EndedSession>,
+    /// The lock entries made, in the order made, as the store keeps them (#1088).
+    pub locks: Vec<LockEntry>,
 }
 
 /// Why a [`ReplaceTextCommand`] was not made, and the live session it ended before, which the document host still
@@ -54,6 +68,10 @@ pub struct TypingError<E> {
     /// The live session ended before the command failed. A [`TypingFailure::NotFound`] carries one only in the race of
     /// a lost claim, when the session's result is hidden behind the winner once it ended.
     pub ended: Option<EndedSession>,
+    /// The lock entries made before the command failed, in the order made, as the store keeps them, to be sent on
+    /// all the same (#1088): a release made before forgetting the saved session failed, a claim made before the new
+    /// session could be saved, which holds until recovery.
+    pub locks: Vec<LockEntry>,
     /// Why.
     pub why: TypingFailure<E>,
 }
@@ -91,6 +109,8 @@ impl DotCommand<'_> {
 struct Lowered {
     step: Option<Step<Primitives>>,
     caret: Option<SessionChar>,
+    /// Whether a new session began.
+    began: bool,
 }
 
 /// The typing of one device in one replica, through lock sessions (D3028, D3120): at most one live session, since a
@@ -127,15 +147,37 @@ impl TextTyping {
         self.live.as_ref().filter(|_| !self.ending)
     }
 
-    /// Ends the live session, if any, as [`Replica::end_session`] does. Returns what it made; `None` when no session
-    /// was live.
+    /// Ends the live session, if any, as [`Replica::end_session`] does. Returns what it made: the session ended, none
+    /// when no session was live, and its release.
     ///
     /// # Errors
     ///
     /// When the store fails, or the session could not be ended ([`MakeError::Unstarted`]): it stays live and saved,
     /// its ending unfinished, and nothing is typed into it again; the next command or ending finishes it first. The
-    /// error carries the session's result if the failed ending made it ([`TypingError::made`]).
+    /// error carries the session's result if the failed ending made it ([`TypingError::made`]), and its release if it
+    /// made that ([`TypingError::locks`]).
     pub fn end_session<S: Store>(
+        &mut self,
+        replica: &mut Replica<S>,
+        time: u64,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<TypingEnding, Box<TypingError<S::Error>>> {
+        let mark = replica.lock_mark();
+        match self.end_live(replica, time, rights) {
+            Ok(ended) => Ok(TypingEnding {
+                ended,
+                locks: replica.lock_entries_since(mark),
+            }),
+            Err(mut error) => {
+                error.locks = replica.lock_entries_since(mark);
+                Err(error)
+            }
+        }
+    }
+
+    /// Ends the live session, if any, as [`TextTyping::end_session`] does, the lock entries it makes left to the
+    /// caller.
+    fn end_live<S: Store>(
         &mut self,
         replica: &mut Replica<S>,
         time: u64,
@@ -160,6 +202,7 @@ impl TextTyping {
         Err(Box::new(TypingError {
             ended: None,
             made: replica.made_result(session).cloned(),
+            locks: Vec::new(),
             why: TypingFailure::Make(why),
         }))
     }
@@ -180,7 +223,36 @@ impl TextTyping {
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<TypingOutcome, Box<TypingError<S::Error>>> {
-        let failed = |ended, why| Box::new(TypingError { ended, made: None, why });
+        // Every lock entry the command makes is handed out, a failure's included (#1088).
+        let mark = replica.lock_mark();
+        match self.replace(replica, command, time, rights) {
+            Ok(mut typed) => {
+                typed.locks = replica.lock_entries_since(mark);
+                Ok(typed)
+            }
+            Err(mut error) => {
+                error.locks = replica.lock_entries_since(mark);
+                Err(error)
+            }
+        }
+    }
+
+    /// Makes `command` as [`TextTyping::replace_text`] does, the lock entries it makes left to the caller.
+    fn replace<S: Store>(
+        &mut self,
+        replica: &mut Replica<S>,
+        command: &ReplaceTextCommand,
+        time: u64,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<TypingOutcome, Box<TypingError<S::Error>>> {
+        let failed = |ended, why| {
+            Box::new(TypingError {
+                ended,
+                made: None,
+                locks: Vec::new(),
+                why,
+            })
+        };
         let checked = self.read(replica, &command.sequence, |text| {
             self.names_all(command, text)
                 .then(|| (visible_after(command.after, text), dots_in(command, text)))
@@ -199,7 +271,7 @@ impl TextTyping {
         if !in_text {
             return Err(failed(None, TypingFailure::NotFound));
         }
-        let ended = self.end_session(replica, time, rights)?;
+        let ended = self.end_live(replica, time, rights)?;
         let names = ended.as_ref().map_or(&[][..], |ended| &ended.names[..]);
         let resolved = DotCommand {
             command,
@@ -217,6 +289,8 @@ impl TextTyping {
                 ended,
                 step: lowered.step,
                 caret: lowered.caret,
+                began: lowered.began,
+                locks: Vec::new(),
             }),
             Err(why) => Err(failed(ended, why)),
         }
@@ -275,6 +349,8 @@ impl TextTyping {
             ended: None,
             step: None,
             caret,
+            began: false,
+            locks: Vec::new(),
         }))
     }
 }

@@ -43,6 +43,15 @@ alone, the visible character before `after`, which the delete may have taken. A
 refusal by the kernel (`Held`, protocol 4's `locked`) or a store failure carries the session ended before, so that the
 document host still sends on its step and release.
 
+**Lock entries handed out.** The document host sends on only what the kernel hands out (#1088), so every answer of
+`TextTyping` carries the lock entries the call made, in the order made, as the store keeps them: the release of the
+session it ended, then the claim of the one it began, and `began` says that a session began. A refusal carries them
+too: a release made before forgetting the saved session failed, or a claim made before the new session could be saved,
+which holds until recovery. They are read from the kernel as every entry of this opening made since a mark taken at the
+start of the call (`Replica::lock_mark`, `Replica::lock_entries_since`), as `recover` reads its releases. Only this
+opening makes entries of its own, so no received entry is among them. Fable chose this read over each kernel call
+returning its entry: those calls cannot hand out an entry made before they fail.
+
 **Enter at a paragraph's very start.** D3121 keeps the caret after the paragraph's break. The core cannot tell this
 command, `{ after: <the character before that break>, text: "¶" }`, from Enter at the end of the paragraph above, so it
 answers the new break as the caret, as for any text put in. For Enter at a paragraph's very start the window keeps its
