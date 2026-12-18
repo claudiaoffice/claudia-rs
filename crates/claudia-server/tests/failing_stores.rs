@@ -1,0 +1,284 @@
+//! The document host over a store that fails or panics (D3081, D3090, D3091, Taiga #1043): first its core, without a
+//! runtime (the opening sequence and the list of openings not closed cleanly, attaching and detaching windows, what
+//! goes to which window when steps come); then whole document hosts, where a panic stays in its document.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica, Step};
+use claudia_core::storage::{MemoryStore, SealedStep, Store};
+
+mod failing_store;
+
+use claudia_server::Error;
+use claudia_server::documents::Documents;
+use claudia_server::host::{DocumentHost, WindowEvent};
+use claudia_server::program::{DataFolder, DocumentFolder};
+use failing_store::{FailingStore, Then, kept};
+
+/// A folder of its own for one test, deleted when the test ends.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(test: &str) -> Self {
+        let path = std::env::temp_dir()
+            .join("claudia-server-tests")
+            .join(format!("{}-core-{test}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        Self(path)
+    }
+
+    fn folder(&self) -> DocumentFolder {
+        DocumentFolder::open(&self.0).unwrap()
+    }
+
+    /// The openings not closed cleanly, as the folder's file lists them now.
+    fn listed(&self) -> Vec<OpeningId> {
+        self.folder().not_closed_cleanly().to_vec()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn typing(text: &str) -> Primitives {
+    Primitives(vec![Primitive::Insert {
+        sequence: Key::of_document("text"),
+        after: None,
+        text: text.to_owned(),
+    }])
+}
+
+/// Steps another device made: the creating step, then one step for each of `texts`.
+fn steps_of_a_peer(texts: &[&str]) -> Vec<Step<Primitives>> {
+    let mut peer = Replica::new(OpeningId::from_random(77));
+    let author = AuthorId(7);
+    let mut steps = vec![
+        peer.create(author, 0, Primitives::default(), &AllowAll)
+            .unwrap()
+            .clone(),
+    ];
+    for text in texts {
+        steps.push(peer.make(author, 0, typing(text), &AllowAll).unwrap().clone());
+    }
+    steps
+}
+
+fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {
+    DocumentHost::open(scratch.folder(), |_| Ok(store)).unwrap()
+}
+
+#[test]
+fn the_opening_is_on_the_list_before_the_store_is_opened() {
+    let scratch = Scratch::new("listed-first");
+    let mut opening = None;
+    let mut listed_then = Vec::new();
+    let _host = DocumentHost::open(scratch.folder(), |folder| {
+        opening = Some(folder.opening());
+        listed_then = scratch.listed();
+        Ok(FailingStore::default())
+    })
+    .unwrap();
+    assert_eq!(listed_then, [opening.unwrap()]);
+    assert_eq!(scratch.listed(), [opening.unwrap()]);
+}
+
+#[test]
+fn a_store_that_cannot_be_opened_leaves_the_list_as_it_was() {
+    let scratch = Scratch::new("store-refused");
+    let refused = DocumentHost::<FailingStore>::open(scratch.folder(), |_| Err(Error::NotADocumentId));
+    assert!(matches!(refused, Err(Error::NotADocumentId)));
+    assert_eq!(scratch.listed(), []);
+}
+
+#[test]
+fn a_replica_that_cannot_be_opened_is_said_and_leaves_the_list_as_it_was() {
+    let scratch = Scratch::new("replica-refused");
+    let mut store = MemoryStore::default();
+    // A step stored without the steps it follows cannot be replayed.
+    let second = steps_of_a_peer(&["hello"]).pop().unwrap();
+    kept(store.append(SealedStep::seal(&second)));
+    let refused = DocumentHost::open(scratch.folder(), |_| Ok(store));
+    assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
+    assert_eq!(scratch.listed(), []);
+}
+
+#[test]
+fn a_clean_close_takes_the_opening_off_the_list() {
+    let scratch = Scratch::new("clean-close");
+    let mut host = opened(&scratch, FailingStore::default());
+    for step in steps_of_a_peer(&["hello"]) {
+        host.receive(step);
+    }
+    host.close();
+    assert_eq!(scratch.listed(), []);
+}
+
+#[test]
+fn a_close_after_a_failed_write_leaves_the_opening_on_the_list() {
+    let scratch = Scratch::new("failed-close");
+    let mut host = opened(&scratch, FailingStore::after(1, Then::Fail));
+    let opening = scratch.listed()[0];
+    for step in steps_of_a_peer(&["hello"]) {
+        host.receive(step);
+    }
+    host.close();
+    assert_eq!(scratch.listed(), [opening]);
+}
+
+#[test]
+fn an_attached_window_is_told_what_is_there() {
+    let scratch = Scratch::new("attached");
+    let mut host = opened(&scratch, FailingStore::default());
+    let steps = steps_of_a_peer(&["hello"]);
+    host.receive(steps[0].clone());
+    let attached = host.attach();
+    assert!(attached.version_vector.contains(steps[0].id));
+    assert!(!attached.version_vector.contains(steps[1].id));
+}
+
+#[test]
+fn what_is_delivered_goes_to_every_window_attached() {
+    let scratch = Scratch::new("fan-out");
+    let mut host = opened(&scratch, FailingStore::default());
+    let ana = host.attach().window;
+    let ben = host.attach().window;
+    let step = steps_of_a_peer(&[]).remove(0);
+    let events = host.receive(step.clone());
+    let delivered = WindowEvent::Delivered { steps: vec![step.id] };
+    assert_eq!(events, [(ana, delivered.clone()), (ben, delivered)]);
+}
+
+#[test]
+fn a_detached_window_is_sent_nothing_more() {
+    let scratch = Scratch::new("detached");
+    let mut host = opened(&scratch, FailingStore::default());
+    let ana = host.attach().window;
+    let ben = host.attach().window;
+    assert_ne!(ana, ben);
+    host.detach(ana);
+    let steps = steps_of_a_peer(&["hello"]);
+    let events = host.receive(steps[0].clone());
+    assert_eq!(
+        events,
+        [(
+            ben,
+            WindowEvent::Delivered {
+                steps: vec![steps[0].id]
+            }
+        )]
+    );
+    host.detach(ben);
+    host.detach(ben);
+    assert_eq!(host.receive(steps[1].clone()), []);
+}
+
+#[test]
+fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
+    let scratch = Scratch::new("part-way");
+    let mut host = opened(&scratch, FailingStore::after(2, Then::Fail));
+    let window = host.attach().window;
+    let steps = steps_of_a_peer(&["a", "b"]);
+    // The last two wait for the creating step; its arrival delivers it and the next, then the store fails.
+    assert_eq!(host.receive(steps[2].clone()), []);
+    assert_eq!(host.receive(steps[1].clone()), []);
+    let events = host.receive(steps[0].clone());
+    assert_eq!(
+        events,
+        [(
+            window,
+            WindowEvent::Delivered {
+                steps: vec![steps[0].id, steps[1].id]
+            }
+        )]
+    );
+}
+
+#[test]
+fn a_step_delivered_before_is_passed_on_to_nobody() {
+    let scratch = Scratch::new("twice");
+    let mut host = opened(&scratch, FailingStore::default());
+    host.attach();
+    let step = steps_of_a_peer(&[]).remove(0);
+    host.receive(step.clone());
+    assert_eq!(host.receive(step), []);
+}
+
+#[test]
+fn a_list_that_cannot_be_written_at_a_clean_close_keeps_the_opening_on_it() {
+    let scratch = Scratch::new("unwritable");
+    let host = opened(&scratch, FailingStore::default());
+    let opening = scratch.listed()[0];
+    // A folder where the list's temporary file goes: no file can be made there, on any system.
+    std::fs::create_dir(scratch.0.join("openings.toml.tmp")).unwrap();
+    host.close();
+    assert_eq!(scratch.listed(), [opening]);
+}
+
+/// Documents whose stores, in memory and new at every opening, panic at their second append.
+fn panicking(scratch: &Scratch) -> Documents<FailingStore> {
+    Documents::with_stores(DataFolder::lock(scratch.0.join("data")).unwrap(), |_| {
+        Ok(FailingStore::after(1, Then::Panic))
+    })
+}
+
+/// Must not break: E18.2. The key risk of one task per document: a panic in one document must close its windows and
+/// leave every other document as it was, and the document must open again (coding standards §6).
+#[tokio::test]
+async fn must_not_break_a_panic_stays_in_its_document() {
+    let scratch = Scratch::new("panic");
+    let documents = panicking(&scratch);
+    let mut letter = documents.attach_window("letter").await.unwrap();
+    let mut memo = documents.attach_window("memo").await.unwrap();
+    let steps = steps_of_a_peer(&["a"]);
+    let letter_connection = documents.connection("letter").unwrap();
+    for step in &steps {
+        letter_connection.receive(step.clone()).await;
+    }
+    assert_eq!(
+        letter.next_event().await,
+        Some(WindowEvent::Delivered {
+            steps: vec![steps[0].id]
+        })
+    );
+    assert_eq!(letter.next_event().await, None);
+
+    documents.connection("memo").unwrap().receive(steps[0].clone()).await;
+    assert_eq!(
+        memo.next_event().await,
+        Some(WindowEvent::Delivered {
+            steps: vec![steps[0].id]
+        })
+    );
+
+    let mut again = documents.attach_window("letter").await.unwrap();
+    documents.connection("letter").unwrap().receive(steps[0].clone()).await;
+    assert_eq!(
+        again.next_event().await,
+        Some(WindowEvent::Delivered {
+            steps: vec![steps[0].id]
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_window_that_stops_waiting_to_attach_is_not_kept_attached() {
+    let scratch = Scratch::new("stopped");
+    let documents = panicking(&scratch);
+    let attaching = documents.attach_window("letter");
+    // Polled once, the window asks to attach and then stops waiting before the document host has run.
+    let stopped = tokio::select! {
+        biased;
+        _ = attaching => false,
+        () = std::future::ready(()) => true,
+    };
+    assert!(stopped, "the document host answered before it ran");
+    let connection = documents.connection("letter").unwrap();
+    // The document host attaches the window, finds nobody waiting, detaches it and ends with no window.
+    connection.closed().await;
+}
