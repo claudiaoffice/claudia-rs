@@ -69,6 +69,13 @@ by dot, new ones by local number. Kept characters the session removed are left o
 typing, the locked text renamed by the ending's `names` is what the history then holds there, so the window needs no
 change at the release.
 
+## Mutants
+
+`cargo mutants` on the changed lines leaves two alive, both in `BranchView::shows_hidden_of`: returning `true`, or
+`||` for `&&`. Each makes `Branches::author_view` build a view where it would have borrowed the kept one, and a view
+built with nothing to lift is the branch: the same texts, no hidden steps. They change only the cost, which no test
+of the public read can see.
+
 ## The handbook
 
 Chapter 8 (`08-locks.md`), "What the author sees of a hidden step", walks through the lost lock above in plain words.
