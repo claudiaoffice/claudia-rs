@@ -83,3 +83,26 @@ fn a_waiting_lock_entry_dropped_by_id_is_gone_and_is_taken_in_when_it_comes_agai
     );
     assert_eq!(ben.receive_lock(claim.clone()), Ok(vec![claim.id]));
 }
+
+#[test]
+fn only_the_lock_entries_named_are_dropped() {
+    let mut ana = Replica::new(ANA);
+    document::receive_document(&mut ana, &AllowAll);
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let first = ana
+        .claim(AUTHOR, 0, &Branch::Main, vec![DotRange::of(dot(ANA, 1))])
+        .unwrap()
+        .clone();
+    let second = ana
+        .claim(AUTHOR, 0, &Branch::Main, vec![DotRange::of(dot(ANA, 5))])
+        .unwrap()
+        .clone();
+    let mut ben = document::replica(BEN);
+    ben.receive_lock(second.clone()).unwrap();
+    ben.receive_lock(first.clone()).unwrap();
+
+    assert_eq!(ben.drop_waiting_locks(&[first.id]), 1);
+
+    assert_eq!(ben.locks_buffered(), 1);
+    assert!(ben.is_lock_waiting(second.id));
+}
