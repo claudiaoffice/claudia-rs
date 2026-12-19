@@ -1,0 +1,43 @@
+// The words a composes window on a device shows about its links (Taiga #1048): to its own device, and the device's to
+// the others. The sentences are the owner's scenarios' (`doc/specs/p2p-cut/two-devices.feature`); how they look has no
+// mock yet, so the window shows them in the plainest existing style. Kept apart from the component so they are tested.
+import { translate as t } from '../i18n'
+import type { AlsoWrote, OtherDevicesState } from './other-devices'
+import type { WindowStatus } from './device-link'
+
+/** The bar while the device is connected to no other device (D3164). */
+export function notConnectedBar(): string {
+  return t('Not connected to other devices: what you write is kept and shared when they are back')
+}
+
+/** The bar while the window has lost its own device and connects again by itself (skeleton §2.7). */
+export function lostDeviceBar(): string {
+  return t('The connection to your device was lost. Connecting again… typing waits until then.')
+}
+
+/** The note that someone else also wrote while the devices were apart (Q7). The scenarios say "his" or "her"; a name
+ *  does not tell which, so the window says "their" (an open question for the owner). */
+export function alsoWroteNote(note: AlsoWrote): string {
+  return t('{name} also wrote while you were apart, merging their work from their branch into yours becomes possible later', { name: note.name })
+}
+
+/** A person's name as the window shows it: a device whose author has given no name sends an empty one, which would
+ *  leave an empty line in the list. */
+export function personName(user: string): string {
+  return user || t('Someone without a name')
+}
+
+/** This window's own person, as the list shows it. */
+export function myName(user: string): string {
+  return user ? t('{user} (you)', { user }) : t('You')
+}
+
+/** What the connection indicator says: the window's own link first, then the device's to the others. */
+export function indicatorWords(status: WindowStatus, devices: OtherDevicesState): string {
+  if (status === 'connecting') return t('Connecting to your device…')
+  if (status === 'reconnecting') return t('Connecting to your device again…')
+  if (status === 'closed') return t('Not connected to your device')
+  if (devices.connected) return t('Connected to other devices')
+  if (devices.apart) return t('Not connected to other devices')
+  return t('Connected to your device') // a device that has not met another
+}

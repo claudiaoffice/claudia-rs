@@ -1,0 +1,28 @@
+/* The bar across the top of a document's window and the overlay over a window that is closed or waits: shared by the
+ * protocol 3 frame (DocumentFrame.vue) and the device's composes window (DeviceComposesWindow.vue), so that both look
+ * the same. Imported scoped by each. */
+.banner {
+  background: var(--apricot);
+  color: var(--ink);
+  padding: 6px 16px;
+  font-weight: 500;
+}
+.gone {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  /* the page of the current scheme, so the words on it (`--text`) stay readable in dark mode as well (E11.6) */
+  background: color-mix(in srgb, var(--page) 92%, transparent);
+  color: var(--text);
+  text-align: center;
+}
+.gone .trying {
+  color: var(--muted);
+  font-size: 13px;
+}
+.gone h2 {
+  font: 400 26px var(--font-display);
+  margin: 0 0 8px;
+}

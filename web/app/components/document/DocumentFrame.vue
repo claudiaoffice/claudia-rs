@@ -355,6 +355,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
   </div>
 </template>
 
+<style scoped src="../../assets/document-overlays.css"></style>
 <style scoped>
 .frame {
   height: 100%;
@@ -386,12 +387,6 @@ const noticeSaid = useNoticeSaid(() => state.notice)
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
-}
-.banner {
-  background: var(--apricot);
-  color: var(--ink);
-  padding: 6px 16px;
-  font-weight: 500;
 }
 /* The preview of a redaction (D721): the colour of the marks, and words that say nothing has changed yet. */
 .banner.preview {
@@ -429,25 +424,6 @@ const noticeSaid = useNoticeSaid(() => state.notice)
 .toast.error {
   background: var(--rose);
   color: #fff;
-}
-.gone {
-  position: absolute;
-  inset: 0;
-  z-index: 70;
-  display: grid;
-  place-items: center;
-  /* the page of the current scheme, so the words on it (`--text`) stay readable in dark mode as well (E11.6) */
-  background: color-mix(in srgb, var(--page) 92%, transparent);
-  color: var(--text);
-  text-align: center;
-}
-.gone .trying {
-  color: var(--muted, #5b5470);
-  font-size: 13px;
-}
-.gone h2 {
-  font: 400 26px var(--font-display);
-  margin: 0 0 8px;
 }
 @media (max-width: 736px) {
   .frame {
