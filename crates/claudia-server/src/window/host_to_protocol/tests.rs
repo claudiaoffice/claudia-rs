@@ -241,14 +241,14 @@ fn the_cursor_is_the_carets_id_or_null_at_the_head() {
 
 #[test]
 fn a_step_or_branch_is_named_by_its_dot_in_hexadecimal_and_its_whole_counter() {
-    assert_eq!(dot_id(dot(30)), "3f9a0c1d2e4b5a69:30");
-    assert_eq!(dot_id(dot(u64::from(u32::MAX) + 1)), "3f9a0c1d2e4b5a69:4294967296");
+    assert_eq!(dot_id(dot(30)), "3f9a0c1d2e4b5a69-1e");
+    assert_eq!(dot_id(dot(u64::from(u32::MAX) + 1)), "3f9a0c1d2e4b5a69-100000000");
 }
 
 #[test]
 fn waiting_names_its_step_and_neither_region_nor_holder_yet() {
     let waiting = waiting_event(dot(30));
-    assert_eq!(waiting.step.0, "3f9a0c1d2e4b5a69:30");
+    assert_eq!(waiting.step.0, "3f9a0c1d2e4b5a69-1e");
     assert_eq!((waiting.region, waiting.held_by), (None, None));
 }
 
@@ -261,11 +261,11 @@ fn connected_says_both() {
 #[test]
 fn the_notes_name_the_other_or_another_device() {
     let waited = other_waited_event(dot(4), Some("Ben"));
-    assert_eq!(waited.step.0, "3f9a0c1d2e4b5a69:4");
+    assert_eq!(waited.step.0, "3f9a0c1d2e4b5a69-4");
     assert_eq!(waited.user.map(|user| user.0), Some("Ben".to_owned()));
     assert_eq!(other_waited_event(dot(4), None).user, None);
     let branch = offline_branch_event(dot(9), Some("Ben")).branch;
-    assert_eq!(branch.id.0, "3f9a0c1d2e4b5a69:9");
+    assert_eq!(branch.id.0, "3f9a0c1d2e4b5a69-9");
     assert_eq!(branch.kind, claudia_protocol::session::BranchKind::Offline);
     assert_eq!(branch.label, "Ben");
     assert!(!branch.active);

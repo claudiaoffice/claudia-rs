@@ -34,6 +34,17 @@ impl DocumentId {
 
 impl fmt::Display for DocumentId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        DotText(self.0).fmt(formatter)
+    }
+}
+
+/// A dot written as D3110 writes one, the one string of a dot wherever the program writes it as a string: a document's
+/// id, and protocol 4's step and branch ids (D3130).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DotText(pub(crate) Dot);
+
+impl fmt::Display for DotText {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let opening = u64::from_be_bytes(self.0.opening.to_bytes());
         write!(formatter, "{opening:016x}-{:x}", self.0.counter)
     }

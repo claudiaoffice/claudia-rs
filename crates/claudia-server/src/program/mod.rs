@@ -21,6 +21,7 @@ pub use command_line::CommandLine;
 pub use data_folder::DataFolder;
 pub use document_folder::DocumentFolder;
 pub use document_id::DocumentId;
+pub(crate) use document_id::DotText;
 pub use settings::Settings;
 
 use crate::Error;
