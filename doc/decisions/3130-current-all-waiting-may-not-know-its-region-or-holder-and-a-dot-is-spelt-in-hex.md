@@ -1,7 +1,7 @@
 ---
 id: D3130
 title: "A step or branch id is its dot in hexadecimal; waiting may not know its region or its holder"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.3 composes: text, text methods and events (#1053)"
@@ -35,3 +35,5 @@ counter through 32 bits, as character ids carry it, which could make two ids one
 main two spellings. *Open:* in "Ana killed; Ben types in her words"
 (skeleton §2.6, last row), the other's branch is main; whether Ben's note then says `kind: 'main'` is #1063's. Second
 opinion (Fable): all three, as written here. Asked by #1042. Taiga #1053.
+
+Agreed with the owner on 2026-12-19 (Taiga #1053).
