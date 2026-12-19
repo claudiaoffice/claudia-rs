@@ -18,7 +18,8 @@ pub struct Paragraph {
 /// opening: the k-th character's dot is `first` with the counter `k` more. It may hold the characters of several steps
 /// of the opening, since their counters go on without gaps. A text chunk ends where the next visible character's dot
 /// does not follow its last one, and at a paragraph break; a tombstone between two characters ends none, since nobody
-/// reading the text sees it. Protocol 4 sends one as a `TextRun` (D3013), and a [`Paragraph`] as a `TextParagraph`.
+/// reading the text sees it. Protocol 4 sends one as a `TextChunk` (D3013, D3135), and a [`Paragraph`] as a
+/// `TextParagraph`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextChunk {
     /// The dot of its first character.
