@@ -1,9 +1,10 @@
 //! A session's result on the branch of a device apart (D3120, Taiga #1115), set here as the document host will once it
 //! can: the branch from main's heads, which leave out a step hidden behind a claim. And what typing a paste costs
-//! (Taiga #1140), counted in slots the lookups visit, with its undo units.
+//! (D3079), counted in slots the lookups visit, with its session units, and the saved session holding them.
 
 use std::cell::Cell;
 
+use super::Session;
 use crate::replication::{AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Replica};
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -11,7 +12,7 @@ const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const CARL: OpeningId = OpeningId::from_random(0xca11);
 
 thread_local! {
-    /// How many slots the session's lookups visited on this thread (Taiga #1140).
+    /// How many slots the session's lookups visited on this thread, for the cost guard of a paste.
     pub(super) static VISITED: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -109,7 +110,7 @@ fn leaving_characters_out_keeps_the_cursor_between_the_same_characters() {
 /// Protocol 4's `limits.max_text`: the longest text a window sends at once.
 const MAX_TEXT: usize = 32_767;
 
-/// Typing a paste of the longest text a window sends costs work in proportion to its length (Taiga #1140): the
+/// Typing a paste of the longest text a window sends costs work in proportion to its length: the
 /// lookups visit a few slots per character, not every slot of the locked text for each one.
 #[test]
 fn a_paste_visits_each_slot_a_few_times_not_once_per_character() {
@@ -132,7 +133,7 @@ fn a_paste_visits_each_slot_a_few_times_not_once_per_character() {
 }
 
 /// A paste of words typed at once undoes a word at a time, as typed one by one, each undo bringing back the cursor too,
-/// and redoes them again: each unit holds the characters typed in it (Taiga #1140).
+/// and redoes them again: each session unit holds the characters typed in it (D3079).
 #[test]
 fn a_paste_of_words_undoes_and_redoes_a_word_at_a_time() {
     let mut ana = Replica::new(ANA);
@@ -159,7 +160,7 @@ fn a_paste_of_words_undoes_and_redoes_a_word_at_a_time() {
     );
 }
 
-/// Typing that begins a new undo unit leaves the units before it as they were: nothing of it, not even an empty
+/// Typing that begins a new session unit leaves the units before it as they were: nothing of it, not even an empty
 /// splice, goes into the unit before, which the saved session holds (D3079).
 #[test]
 fn a_new_unit_leaves_the_units_before_it_as_they_were() {
@@ -174,4 +175,23 @@ fn a_new_unit_leaves_the_units_before_it_as_they_were() {
     session.type_text("zw", 1 + session.pause);
     assert_eq!(session.undo.len(), 2, "after a pause, a unit of its own");
     assert_eq!(session.undo[..1], before[..]);
+}
+
+/// A session saved with units on both stacks reads back as the same session (D3079): the units, their splices and the
+/// cursors they bring back.
+#[test]
+fn a_saved_session_with_units_reads_back_the_same() {
+    let mut ana = Replica::new(ANA);
+    ana.create(AuthorId(1), 0, insert(None, "abcd"), &AllowAll)
+        .expect("an empty replica creates a document");
+    let mut session = ana
+        .begin_session(AuthorId(1), 0, &Branch::Main, body(), 0..4, 2)
+        .expect("nothing holds it");
+    session.type_text("one two", 1);
+    assert!(session.backspace(5));
+    assert!(session.undo(), "the delete, onto redo");
+    let sealed = crate::storage::seal_in(crate::storage::SESSION_FORMAT, &session);
+    let read: Session = crate::storage::unseal_in(crate::storage::SESSION_FORMAT, &sealed).expect("it reads back");
+    assert_eq!((read.undo.len(), read.redo.len()), (2, 1));
+    assert_eq!(read, session);
 }

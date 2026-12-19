@@ -1,6 +1,6 @@
-//! A session's locked text, and how its undo and redo keep their units (Taiga #1140, D3079): each unit as the slot
-//! splices that take the locked text back, not as a copy of it, so that a paste of many words keeps its length once, not
-//! once per word.
+//! A session's locked text, and how its undo and redo keep their session units (D3079): each unit as the slot splices
+//! that take the locked text back, not as a copy of it, so that a paste of many words keeps its length once, not once
+//! per word.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,33 +41,9 @@ pub(super) struct SlotSplice {
     pub(super) cursor: usize,
 }
 
-/// An undo or redo unit of a lock session: the slot splices that take the locked text to the state it names, made last
-/// to first.
+/// A session unit, what one undo or redo brings back within a lock session: the slot splices that take the locked
+/// text to the state it names, made last to first.
 pub(super) type SessionUnit = Vec<SlotSplice>;
-
-impl SlotSplice {
-    /// The splice that takes `from` to `to`: the slots between their common start and their common end.
-    fn between(from: &LockedText, to: &LockedText) -> Self {
-        let start = from
-            .slots
-            .iter()
-            .zip(&to.slots)
-            .take_while(|(one, other)| one == other)
-            .count();
-        let end = from.slots[start..]
-            .iter()
-            .rev()
-            .zip(to.slots[start..].iter().rev())
-            .take_while(|(one, other)| one == other)
-            .count();
-        Self {
-            at: start,
-            len: from.slots.len() - start - end,
-            slots: to.slots[start..to.slots.len() - end].to_vec(),
-            cursor: to.cursor,
-        }
-    }
-}
 
 impl LockedText {
     /// Makes `splice`. Returns the splice that takes it back.
@@ -93,25 +69,76 @@ impl LockedText {
     }
 }
 
-/// `units`, which lead back from `now` one after the other, the last first, made anew for the states with only the kept
-/// characters `here` accepts: each the one splice between two such states. A unit left with nothing to splice still
-/// brings back its cursor, and stays.
-pub(super) fn kept_only(now: &LockedText, units: Vec<SessionUnit>, here: &impl Fn(Dot) -> bool) -> Vec<SessionUnit> {
-    let mut state = now.clone();
-    let mut after = now.clone();
-    after.keep_only(here);
-    let mut kept: Vec<SessionUnit> = units
-        .into_iter()
-        .rev()
-        .map(|unit| {
-            state.take_back(unit);
-            let mut before = state.clone();
-            before.keep_only(here);
-            let splice = SlotSplice::between(&after, &before);
-            after = before;
-            vec![splice]
+/// Where a kept character stands in a state of the locked text, and whether it is removed there. Every state holds the
+/// same kept characters, since a keystroke never adds or takes away one.
+struct KeptPlace {
+    id: Dot,
+    at: usize,
+    removed: bool,
+    /// Whether `keep_only` leaves it out.
+    left_out: bool,
+}
+
+/// `units`, which lead back from `now` one after the other, the last first, made for the states with only the kept
+/// characters `here` accepts, as [`LockedText::keep_only`] leaves them. Each splice is shifted by the kept characters
+/// left out before and within it, followed from state to state, rather than each state being brought back: the work
+/// grows with the splices times the kept characters, not with the units times the length.
+pub(super) fn kept_only(
+    now: &LockedText,
+    mut units: Vec<SessionUnit>,
+    here: &impl Fn(Dot) -> bool,
+) -> Vec<SessionUnit> {
+    let mut kept: Vec<KeptPlace> = now
+        .slots
+        .iter()
+        .enumerate()
+        .filter_map(|(at, slot)| match *slot {
+            Slot::Kept { id, removed, .. } => Some(KeptPlace {
+                id,
+                at,
+                removed,
+                left_out: !here(id),
+            }),
+            Slot::New { .. } => None,
         })
         .collect();
-    kept.reverse();
-    kept
+    for splice in units.iter_mut().rev().flat_map(|unit| unit.iter_mut().rev()) {
+        splice.keep_only(&mut kept, here);
+    }
+    units
+}
+
+impl SlotSplice {
+    /// Leaves out of the splice the kept characters `here` refuses, as [`LockedText::keep_only`] leaves them out of the
+    /// states before and after it. `kept` says where each kept character stands in the state the splice is made in, and
+    /// then where it stands in the state it makes.
+    fn keep_only(&mut self, kept: &mut [KeptPlace], here: &impl Fn(Dot) -> bool) {
+        let end = self.at + self.len;
+        let before = kept.iter().filter(|place| place.left_out && place.at < self.at).count();
+        let within = kept
+            .iter()
+            .filter(|place| place.left_out && (self.at..end).contains(&place.at))
+            .count();
+        for place in kept.iter_mut() {
+            if place.at >= end {
+                place.at = place.at - self.len + self.slots.len();
+            } else if place.at >= self.at
+                && let Some((offset, slot)) = self.slots.iter().enumerate().find(|(_, slot)| slot.names(place.id))
+            {
+                place.at = self.at + offset;
+                place.removed = !slot.is_visible();
+            }
+        }
+        // A visible character left out before the cursor's slot no longer counts: one whose visible index, its place
+        // less the removed characters before it, is below the cursor.
+        let removed_before = |at: usize| kept.iter().filter(|place| place.removed && place.at < at).count();
+        let before_cursor = kept
+            .iter()
+            .filter(|place| place.left_out && !place.removed && place.at - removed_before(place.at) < self.cursor)
+            .count();
+        self.at -= before;
+        self.len -= within;
+        self.slots.retain(|slot| slot.kept_by(here));
+        self.cursor -= before_cursor;
+    }
 }

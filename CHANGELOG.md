@@ -62,7 +62,6 @@ the document file (CONTRIBUTING rule 5). Newest first.
   take the locked text back, not as a copy of it, so a session that typed a paste of 32,767 characters of words saves
   233 KB, not 563 MB. Format 2 is no longer read: recovering such a session fails as an older format, and the session
   stays. None was stored outside development. Steps, lock entries and the file format are unchanged.
-
 - Saved session format 2 (D3126, #1052): the saved lock session (D3067) has a format of its own, apart from the steps'
   (`SESSION_FORMAT`, its first byte). Format 2 names each character typed in it by a local number and keeps the next
   number, so that the typing window can name those characters while the session lives (D3120). Format 1, the steps'

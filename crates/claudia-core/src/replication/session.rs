@@ -16,7 +16,7 @@ use slot::Slot;
 
 use super::{AuthorId, Branch, Dot, DotRange, Key, Sequence};
 
-/// Counts a slot a lookup visits: the cost guard of Taiga #1140 counts them, and only it.
+/// Counts a slot a lookup visits, for the cost guard of a paste, which counts work rather than time.
 #[cfg(test)]
 fn visited() {
     tests::VISITED.with(|visited| visited.set(visited.get() + 1));
@@ -278,7 +278,7 @@ impl Session {
         let (start, end) = (one.min(other), one.max(other));
         // D3126: one keystroke, so that Backspaces sent one by one still undo as one series.
         self.keystroke(Keystroke::Deleting, false, time);
-        // Taiga #1140: in one splice, so that deleting a long paste costs work in proportion to its length.
+        // In one splice, so that deleting a long paste costs work in proportion to its length (D3079).
         let slots = self.locked_text.slots[start..=end]
             .iter()
             .cloned()
@@ -301,14 +301,17 @@ impl Session {
             return None;
         }
         let first = self.next_local;
-        // Taiga #1140: the cursor's slot is looked up once, and the characters of each undo unit go in at once, so a
-        // paste costs work in proportion to its length. Each new character stands right before the slot found.
-        let mut index = self.slot_index(self.locked_text.cursor);
+        // The cursor's slot is looked up once and the whole paste goes in at once, so that a paste costs work in
+        // proportion to its length wherever it goes; each session unit it begins gets the splice that takes its own
+        // characters back (D3079). `starts` holds where each unit's characters start, the first going on the unit
+        // before.
+        let index = self.slot_index(self.locked_text.cursor);
+        let cursor = self.locked_text.cursor;
         let mut typing = Vec::new();
+        let mut starts = vec![0];
         for character in typed.chars() {
             if self.begins_unit(Keystroke::Typing, character.is_whitespace(), time) {
-                index = self.put(index, &mut typing);
-                self.undo.push(SessionUnit::new());
+                starts.push(typing.len());
             }
             self.took(Keystroke::Typing, time);
             typing.push(Slot::New {
@@ -317,22 +320,24 @@ impl Session {
             });
             self.next_local += 1;
         }
-        self.put(index, &mut typing);
-        Some(first)
-    }
-
-    /// Puts the new characters `typing` in at `index`, the cursor after them. Returns the index after them.
-    fn put(&mut self, index: usize, typing: &mut Vec<Slot>) -> usize {
         let count = typing.len();
-        if count > 0 {
-            self.splice(SlotSplice {
-                at: index,
-                len: 0,
-                slots: std::mem::take(typing),
-                cursor: self.locked_text.cursor + count,
-            });
+        self.locked_text.slots.splice(index..index, typing);
+        self.locked_text.cursor += count;
+        for (unit, &start) in starts.iter().enumerate() {
+            if unit > 0 {
+                self.undo.push(SessionUnit::new());
+            }
+            let end = starts.get(unit + 1).copied().unwrap_or(count);
+            if end > start {
+                self.took_back(SlotSplice {
+                    at: index + start,
+                    len: end - start,
+                    slots: Vec::new(),
+                    cursor: cursor + start,
+                });
+            }
         }
-        index + count
+        Some(first)
     }
 
     /// Deletes the character before the cursor at `time`. Returns false at the start of the stretch, whose edge is
@@ -403,7 +408,7 @@ impl Session {
         self.took(kind, time);
     }
 
-    /// Whether a keystroke of `kind` at `time` begins a new undo unit: after a word, a change of kind or a pause.
+    /// Whether a keystroke of `kind` at `time` begins a new session unit: after a word, a change of kind or a pause.
     fn begins_unit(&self, kind: Keystroke, ends_word: bool, time: u64) -> bool {
         !self
             .last
@@ -427,9 +432,14 @@ impl Session {
         });
     }
 
-    /// Makes `splice` in the locked text, as part of the undo unit of the keystroke that made it (Taiga #1140).
+    /// Makes `splice` in the locked text, as part of the session unit of the keystroke that made it (D3079).
     fn splice(&mut self, splice: SlotSplice) {
         let back = self.locked_text.apply(splice);
+        self.took_back(back);
+    }
+
+    /// Records `back`, the splice that takes back what a keystroke made, on the session unit it belongs to.
+    fn took_back(&mut self, back: SlotSplice) {
         if let Some(unit) = self.undo.last_mut() {
             unit.push(back);
         }

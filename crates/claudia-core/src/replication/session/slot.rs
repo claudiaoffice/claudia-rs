@@ -30,6 +30,11 @@ impl Slot {
         !matches!(self, Self::Kept { removed: true, .. })
     }
 
+    /// Whether it is the kept character `id`.
+    pub(super) fn names(&self, id: Dot) -> bool {
+        matches!(*self, Self::Kept { id: kept, .. } if kept == id)
+    }
+
     /// Whether `character` names it.
     pub(super) fn is(&self, character: SessionChar) -> bool {
         match (self, character) {

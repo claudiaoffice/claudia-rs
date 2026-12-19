@@ -1,4 +1,4 @@
-//! Undo and redo kept as slot splices (D3079) behave as the copies they replace (Taiga #1140): a model that keeps a copy of
+//! Undo and redo kept as slot splices (D3079) behave as the copies they replace: a model that keeps a copy of
 //! the locked text for each unit, as sessions did before, and a session run side by side over random keystrokes, undos,
 //! redos and characters left out.
 
@@ -9,7 +9,7 @@ use crate::replication::{AllowAll, AuthorId, Branch, Dot, Key, OpeningId, Primit
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
 
-/// After how long without a keystroke an undo unit ends, in both.
+/// After how long without a keystroke a session unit ends, in both.
 const PAUSE: u64 = 2;
 
 /// A lock session as it was before D3079: a copy of the locked text for each undo and redo unit.
@@ -159,6 +159,9 @@ fn action() -> impl Strategy<Value = Action> {
         1 => (0..16_usize).prop_map(Action::MoveTo),
         3 => Just(Action::Undo),
         2 => Just(Action::Redo),
+        // Mostly nothing or one character left out, so that cases go on with kept characters and units after it.
+        1 => Just(Action::KeepOnly(0)),
+        1 => (0..8_u32).prop_map(|bit| Action::KeepOnly(1 << bit)),
         1 => any::<u8>().prop_map(Action::KeepOnly),
     ]
 }
@@ -226,7 +229,7 @@ fn act(session: &mut Session, model: &mut Model, action: &Action, time: u64) -> 
 }
 
 proptest! {
-    /// Must not break: E18.1. The key risk of keeping undo units as slot splices (D3079): an undo or redo brings back
+    /// Must not break: E18.1. The key risk of keeping session units as slot splices (D3079): an undo or redo brings back
     /// another locked text or cursor than the copy it replaced did, losing typing at the end of a session.
     #[test]
     fn must_not_break_undo_kept_as_splices_brings_back_what_a_copy_did(
