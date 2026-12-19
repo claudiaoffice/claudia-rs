@@ -6,16 +6,13 @@
 use std::collections::BTreeMap;
 
 use claudia_core::replication::{AllowAll, Dot, ReceiveError, VersionVector};
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{OverLimit, SealedStep, Store};
 
 use super::DocumentHost;
 use crate::host::WindowEvent;
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, HostEvents, PART_BYTES, PART_STEPS, StepRefusal,
 };
-
-/// The most parents of one step from another device (D3163).
-const PARENTS_LIMIT: usize = 1024;
 
 /// The connections attached to a document host.
 #[derive(Debug, Default)]
@@ -103,15 +100,44 @@ where
             .is_some_and(|attached| attached.caught_up_received)
     }
 
+    /// How many steps wait in the causal buffer.
+    #[cfg(test)]
+    pub(crate) fn waiting_steps(&self) -> usize {
+        self.replica.history().buffered()
+    }
+
     /// How many connections are attached.
     #[cfg(test)]
     pub(crate) fn attached_connections(&self) -> usize {
         self.connections.attached.len()
     }
 
-    /// Detaches `connection`: it is sent nothing more. One not attached is passed over.
-    pub fn detach_connection(&mut self, connection: ConnectionKey) {
+    /// Detaches `connection`: it is sent nothing more, and the steps it brought that still wait in the causal buffer
+    /// are dropped (D3163). Returns what goes to the other connections: a have to send, for those that brought one of
+    /// the steps dropped again. One not attached is passed over.
+    pub fn detach_connection(&mut self, connection: ConnectionKey) -> Vec<(ConnectionKey, ConnectionEvent)> {
         self.connections.attached.remove(&connection);
+        self.drop_buffer_share(connection)
+    }
+
+    /// Drops the steps `connection` brought that wait in the causal buffer, and says which connections are asked
+    /// anew for them: those attached that brought one again.
+    fn drop_buffer_share(&mut self, connection: ConnectionKey) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        let taken = self.buffer_shares.take(connection);
+        if taken.steps.is_empty() {
+            return Vec::new();
+        }
+        self.replica.drop_waiting(&taken.steps);
+        self.ask_anew(taken.ask_anew)
+    }
+
+    /// A have for each of `connections` that is attached, to send.
+    fn ask_anew(&self, connections: impl IntoIterator<Item = ConnectionKey>) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        connections
+            .into_iter()
+            .filter(|connection| self.connections.attached.contains_key(connection))
+            .map(|connection| (connection, ConnectionEvent::AskAnew(self.have())))
+            .collect()
     }
 
     /// The next part of catch-up for the other end of `connection` (D3162): the steps `theirs` lacks, in the order
@@ -143,9 +169,13 @@ where
 
     /// Takes in a sealed step from another device, or from no connection when `from` is `None`, unsealed here, as a
     /// connection never unseals (D3160), and says what goes to which window and connection: the steps the kernel
-    /// delivered, and so stored, only (D3050), to every window, and to every connection subscribed but the one it came
-    /// from. When the store fails part way, the steps delivered before still go out, the opening no longer closes
-    /// cleanly, and the document closes (D3093).
+    /// delivered, and so stored, only (D3050), to every window, and to every connection subscribed but the one that
+    /// brought each. When the store fails part way, the steps delivered before still go out, the opening no longer
+    /// closes cleanly, and the document closes (D3093).
+    ///
+    /// A step that waits in the causal buffer counts in the buffer share of the connection that brought it first; one
+    /// from no connection counts in none. When a connection's buffer share is full, what it brought that waits is
+    /// dropped and it is asked anew (D3163), as are the connections that brought one of those steps again.
     ///
     /// # Errors
     ///
@@ -157,10 +187,11 @@ where
             tracing::warn!("a step from another device could not be unsealed and is refused");
             return Err(StepRefusal::Malformed);
         };
-        if step.parents.len() > PARENTS_LIMIT {
+        if OverLimit::check_parents(step.parents.len()).is_err() {
             tracing::warn!("a step from another device has more parents than the limit and is refused");
             return Err(StepRefusal::Limit);
         }
+        let waited = self.replica.is_waiting(step.id);
         let delivered = match self.replica.receive(step, &AllowAll) {
             Ok(delivered) => delivered,
             Err(ReceiveError { delivered, .. }) => {
@@ -170,14 +201,58 @@ where
                 delivered
             }
         };
-        if delivered.is_empty() {
-            return Ok(HostEvents::default());
+        let bringers: Vec<Vec<ConnectionKey>> = delivered
+            .iter()
+            .map(|&id| {
+                let mut bringers = self.buffer_shares.bringers(id);
+                if id == sealed.id {
+                    bringers.extend(from);
+                }
+                bringers
+            })
+            .collect();
+        self.buffer_shares.delivered(&delivered);
+        // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
+        let asked_anew = match from {
+            Some(from) if self.connections.attached.contains_key(&from) && self.replica.is_waiting(sealed.id) => {
+                self.keep_waiting(from, sealed, waited)
+            }
+            _ => Vec::new(),
+        };
+        let steps = self.sealed_as_stored(&delivered, &bringers, sealed);
+        let windows = if delivered.is_empty() {
+            Vec::new()
+        } else {
+            self.to_every_window(&WindowEvent::StepsDeliveredInterim { steps: delivered })
+        };
+        let mut connections = self.to_connections_brought(&steps);
+        connections.extend(asked_anew);
+        Ok(HostEvents { windows, connections })
+    }
+
+    /// Keeps that `from` brought `sealed`, which waits in the causal buffer, and was waiting already if `waited`; drops
+    /// `from`'s buffer share once it is full, and says which connections are asked anew.
+    fn keep_waiting(
+        &mut self,
+        from: ConnectionKey,
+        sealed: &SealedStep,
+        waited: bool,
+    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        if waited {
+            self.buffer_shares.brought_again(from, sealed.id);
+            return Vec::new();
         }
-        let steps = self.sealed_as_stored(&delivered, sealed);
-        Ok(HostEvents {
-            windows: self.to_every_window(&WindowEvent::StepsDeliveredInterim { steps: delivered }),
-            connections: self.to_connections(&steps, from),
-        })
+        if !self.buffer_shares.brought(from, sealed.id, sealed.bytes.len()) {
+            return Vec::new();
+        }
+        // Not the connection's address: said at info, as an honest peer fills its share only when what its steps
+        // follow is slow to come over another connection.
+        tracing::info!(
+            "a connection's share of the causal buffer is full: its steps that wait are dropped and asked for again"
+        );
+        let mut asked = self.drop_buffer_share(from);
+        asked.extend(self.ask_anew([from]));
+        asked
     }
 
     /// `steps` for every connection subscribed but `from`, in the order they attached. Steps a window makes are
@@ -188,29 +263,56 @@ where
         steps: &[SealedStep],
         from: Option<ConnectionKey>,
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        let brought: Vec<(SealedStep, Vec<ConnectionKey>)> = steps
+            .iter()
+            .map(|step| (step.clone(), from.into_iter().collect()))
+            .collect();
+        self.to_connections_brought(&brought)
+    }
+
+    /// `steps`, in their order, for every connection subscribed, each step but to the connections that brought it
+    /// (D3162). A connection all of whose steps it brought itself is sent nothing.
+    fn to_connections_brought(
+        &self,
+        steps: &[(SealedStep, Vec<ConnectionKey>)],
+    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         self.connections
             .attached
             .iter()
-            .filter(|&(&key, attached)| attached.subscribed && Some(key) != from)
-            .map(|(&key, _)| (key, ConnectionEvent::Steps(steps.to_vec())))
+            .filter(|(_, attached)| attached.subscribed)
+            .filter_map(|(&key, _)| {
+                let theirs: Vec<SealedStep> = steps
+                    .iter()
+                    .filter(|(_, bringers)| !bringers.contains(&key))
+                    .map(|(step, _)| step.clone())
+                    .collect();
+                (!theirs.is_empty()).then_some((key, ConnectionEvent::Steps(theirs)))
+            })
             .collect()
     }
 
-    /// The steps `delivered`, sealed as the store keeps them (D3160): `received` itself when it alone was delivered,
-    /// else each read from the store, as steps that waited in the causal buffer came in other frames. One the store
-    /// cannot give is said and left out: the other end catches it up when it next connects.
-    fn sealed_as_stored(&self, delivered: &[Dot], received: &SealedStep) -> Vec<SealedStep> {
+    /// The steps `delivered`, sealed as the store keeps them (D3160), each with the connections that brought it, at
+    /// its place in `bringers`: `received` itself when it alone was delivered, else each read from the store, as steps
+    /// that waited in the causal buffer came in other frames. One the store cannot give is said and left out: the
+    /// other end catches it up when it next connects.
+    fn sealed_as_stored(
+        &self,
+        delivered: &[Dot],
+        bringers: &[Vec<ConnectionKey>],
+        received: &SealedStep,
+    ) -> Vec<(SealedStep, Vec<ConnectionKey>)> {
         if delivered == [received.id] {
-            return vec![received.clone()];
+            return vec![(received.clone(), bringers[0].clone())];
         }
         delivered
             .iter()
-            .filter_map(|&id| {
+            .zip(bringers)
+            .filter_map(|(&id, bringers)| {
                 let stored = self.replica.store().step(id).ok().flatten();
                 if stored.is_none() {
                     tracing::warn!("a step delivered could not be read from the store to be passed on");
                 }
-                stored
+                Some((stored?, bringers.clone()))
             })
             .collect()
     }

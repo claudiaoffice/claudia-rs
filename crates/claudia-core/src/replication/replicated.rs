@@ -10,6 +10,7 @@
 mod branches;
 #[cfg(test)]
 mod tests;
+mod waiting;
 
 use std::collections::BTreeSet;
 
@@ -24,6 +25,7 @@ use super::{
     LockKind, LockTimes, MakeError, OpeningId, PassedOver, Payload, Primitive, Primitives, Rights, Session, Stacks,
     Step, UndoError,
 };
+use crate::storage::OverLimit;
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
 pub(crate) trait StoreFirst {
@@ -187,6 +189,7 @@ impl Replicated {
         if parents.is_empty() {
             return Err(MakeError::Unstarted);
         }
+        OverLimit::check_parents(parents.len()).map_err(MakeError::Limit)?;
         let first = self.history.next_id();
         let own = DotRange {
             opening: first.opening,

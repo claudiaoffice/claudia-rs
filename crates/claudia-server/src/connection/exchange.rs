@@ -335,6 +335,9 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     async fn pass_on(&mut self, event: Option<ConnectionEvent>) -> Result<(), Ended> {
         match event {
             Some(ConnectionEvent::Steps(steps)) => self.send_steps(steps).await,
+            // Sent also before the other said caught up, when a have follows each frame anyway: then the other sends
+            // a part more, whose steps are here already or wait again.
+            Some(ConnectionEvent::AskAnew(have)) => send(&self.queue, encode(&Message::Have(have))).await,
             None => Err(self.host_gone()),
         }
     }

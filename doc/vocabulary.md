@@ -57,6 +57,16 @@ For each opening, the greatest counter seen from it: what a replica has, in one 
 Where a received step waits until every step it came after has arrived.
 _not_: pending step (glossary), a step held back by a lock.
 
+**Buffer share**
+The steps one connection brought that wait in the causal buffer, counted for the connection that brought each first
+(`BufferShares`, D3163, D3166). At 1,000 steps or 16 MiB of sealed bytes they are dropped and the connection is asked
+anew.
+_not_: share, alone.
+
+**Over limit**
+Said of a step or lock entry above a limit of D3163, 4 MiB sealed or 1,024 parents: never made, refused when it comes
+(`OverLimit`).
+
 **Concurrent**
 Said of two steps when neither came after the other: made at once, each without knowing the other.
 
@@ -402,9 +412,13 @@ The steps of one frame of catch-up: at most 64 KiB or 200 steps, or one larger s
 **Caught up**
 The message an end sends once it sent all the other lacked; live steps follow (D3162).
 
+**Ask anew**
+To send a have message again outside the order of catch-up, so that the other end's catch-up sends what is still
+lacking (D3162): after a buffer share was dropped (`ConnectionEvent::AskAnew`, D3166).
+
 **Live steps**
 The steps a document host delivers once a connection is caught up, made on the device or received from any other
-connection, passed on to every connection subscribed but the one they came from (D3162).
+connection, passed on to every connection subscribed but those that brought them (D3162 as proposed to amend, D3166).
 
 **Connection key**
 The number a document host gives a connection when it attaches, never given twice by that document host

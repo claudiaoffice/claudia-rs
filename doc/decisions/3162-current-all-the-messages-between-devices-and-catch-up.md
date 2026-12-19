@@ -136,3 +136,8 @@ Closing         { reason: Reason }
 
 Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: the hello's run id became the program run
 id, the field `program_run` (D3135); postcard is positional, so no byte changes.
+
+Proposed amendment, 2026-12-19 (Taiga #1028), not yet agreed by the owner: "live" sends every step and lock entry to
+every connection of the document but all those that brought it, rather than "but the one it came from": a step that
+waited in the causal buffer may have come over several connections, the first that brought it and others whose copy was
+ignored while it waited, and none of them needs it back (D3166).

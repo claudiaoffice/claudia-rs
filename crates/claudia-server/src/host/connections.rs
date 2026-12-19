@@ -77,6 +77,10 @@ pub enum ConnectionEvent {
     /// Steps delivered here, and so stored (D3050), in the order delivered, sealed as stored: made here or received
     /// from any other connection (P2P design, decision 7).
     Steps(Vec<SealedStep>),
+    /// Send this have, as steps the connection brought were dropped from the causal buffer, or steps it brought again
+    /// while another connection's copy waited (D3163): the other end's catch-up offers them again, as only what was
+    /// delivered is in the version vectors.
+    AskAnew(Have),
 }
 
 /// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
@@ -180,15 +184,18 @@ impl ConnectionChannels {
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.catch_up(connection, &theirs, sent).map(|part| answer.send(part));
             }
+            // A frame from a connection detached already, as one dropped for falling behind (D3081), is not taken in:
+            // its steps would count for no one. Its answer is dropped, which ends the connection.
             ConnectionRequest::Steps {
                 connection,
                 steps,
                 answer,
-            } => self.incoming.push_back(IncomingSteps {
+            } if self.events.contains_key(&connection) => self.incoming.push_back(IncomingSteps {
                 connection,
                 steps: steps.into(),
                 answer,
             }),
+            ConnectionRequest::Steps { .. } => {}
             ConnectionRequest::CaughtUpReceived(connection) => host.caught_up_received(connection),
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
@@ -277,13 +284,24 @@ impl ConnectionChannels {
         }
     }
 
-    /// Drops `connection`'s channel, which closes it, and forgets it in the document host.
+    /// Drops `connection`'s channel, which closes it, and its frames not taken in yet, so that no step counts for it
+    /// any more, and forgets it in the document host. The connections asked anew for steps it brought are sent their
+    /// have without waiting; one whose channel is full has fallen behind and is dropped too (D3081).
     fn detach<S: Store>(&mut self, host: &mut DocumentHost<S>, connection: ConnectionKey)
     where
         S::Error: Send + Sync + 'static,
     {
         self.events.remove(&connection);
-        host.detach_connection(connection);
+        self.incoming.retain(|frame| frame.connection != connection);
+        for (other, event) in host.detach_connection(connection) {
+            let sent = self
+                .events
+                .get(&other)
+                .is_some_and(|channel| channel.try_send(event).is_ok());
+            if !sent {
+                self.detach(host, other);
+            }
+        }
     }
 }
 

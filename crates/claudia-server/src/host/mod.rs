@@ -18,7 +18,7 @@ pub use connections::{
     PART_STEPS, StepRefusal,
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest};
-pub use document_host::{DocumentHost, PresentAuthor, TextLock, Welcome};
+pub use document_host::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, PresentAuthor, TextLock, Welcome};
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };

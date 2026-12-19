@@ -86,7 +86,8 @@ pub enum TypingFailure<E> {
     /// The kernel did not make it: someone else holds a character it touches ([`MakeError::Held`], protocol 4's
     /// `locked`); it names a character its branch does not hold ([`MakeError::NotFound`], protocol 4's `not_found`),
     /// which the checks before it leave to a race, or, ending a session, to a broken invariant of the kernel
-    /// (Taiga #1115); or the store failed.
+    /// (Taiga #1115); it would be over a limit of D3163 ([`MakeError::Limit`]), such as a session's result after
+    /// more than 1,024 heads; or the store failed.
     Make(MakeError<E>),
 }
 
@@ -198,6 +199,7 @@ impl TextTyping {
             Ok(None) => MakeError::Unstarted,
             Err(EndError::Store(error)) => MakeError::Store(error),
             Err(EndError::NotFound { id }) => MakeError::NotFound { id },
+            Err(EndError::Limit(over)) => MakeError::Limit(over),
         };
         // D3125: an ending that failed, perhaps after its result was made and its claim released, is finished before
         // anything else, and the session is never typed into again.
