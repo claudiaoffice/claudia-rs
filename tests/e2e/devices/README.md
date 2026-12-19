@@ -16,6 +16,9 @@ configured here.
 
 ## Running it
 
+The harness runs on Linux, Windows and macOS, in CI on all three (the job `devices` of `.github/workflows/gate.yml`).
+It needs Rust, Node 22 and [uv](https://docs.astral.sh/uv/). On Linux and macOS, from the top of the repository:
+
 ```bash
 cargo build --bin claudia
 ```
@@ -28,9 +31,17 @@ cargo build --bin claudia
 cd tests/e2e/devices && uv run --no-project --python 3.14 --with-requirements requirements.txt python -m pytest
 ```
 
+On Windows, in PowerShell, from the top of the repository:
+
+```powershell
+cargo build --bin claudia
+cd web; npm ci; npm run build; cd ..
+cd tests\e2e\devices; uv run --no-project --python 3.14 --with-requirements requirements.txt python -m pytest
+```
+
 `$CLAUDIA_BINARY` names another `claudia` program, `$CLAUDIA_WEB` another web build, `$CLAUDIA_CHROMIUM` a Chromium
-that is already there. Playwright's own Chromium comes with `playwright install chromium`. CI runs the same in the
-job `devices` of `.github/workflows/gate.yml`.
+that is already there. Playwright's own Chromium comes with `playwright install chromium` (on Linux,
+`playwright install --with-deps chromium` adds the system's libraries it needs).
 
 ## How a device runs
 
@@ -38,10 +49,13 @@ job `devices` of `.github/workflows/gate.yml`.
   `--author-name` (Ana, Ben, Cleo, in the order started) and, once there is a listener, `--device` for each device
   started before it. It is ready when its log says `listening address=127.0.0.1:<port>`: the harness reads the port
   from that line, as the log comes, never after a sleep.
-- **Stopped** (`stop`) with SIGINT, as Ctrl-C: every document closes cleanly, and the exit code is returned.
-  **Killed** (`kill`) with SIGKILL: nothing closes. **Started again** (`start`) on the same port and data folder, so
-  that the windows and the other devices find it where it was; each start logs to a file of its own
-  (`<name>-<n>.log`). On Linux each program ends with the test process, however that ends (`../ends_with_parent.py`).
+- **Stopped** (`stop`) as Ctrl-C stops it: every document closes cleanly, and the exit code is returned. On Linux
+  and macOS that is SIGINT. Windows has no SIGINT, and one program can send another only Ctrl-Break, to a process
+  group of its own: there each program is started in one, and `claudia` stops at Ctrl-Break as at Ctrl-C.
+  **Killed** (`kill`) at once (SIGKILL; on Windows, `TerminateProcess`): nothing closes. **Started again** (`start`)
+  on the same port and data folder, so that the windows and the other devices find it where it was; each start logs
+  to a file of its own (`<name>-<n>.log`). On Linux each program ends with the test process, however that ends
+  (`../ends_with_parent.py`); on macOS and Windows a test process that is itself killed leaves its programs running.
 - **Seeded** (`seed`, or `HarnessDevices.start(seeds=…)`) with a document's file from `tests/fixtures/documents/`,
   before it starts, as a person copies a claudia file: the program makes the rest of the document's folder.
 
