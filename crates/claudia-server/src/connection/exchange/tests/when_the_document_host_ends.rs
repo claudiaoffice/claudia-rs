@@ -3,6 +3,17 @@
 use super::*;
 
 #[tokio::test]
+async fn a_connection_whose_document_host_ended_before_it_attached_closes_stopping() {
+    let (requests, served) = mpsc::channel(4);
+    drop(served);
+    let (ours, _theirs) = duplex(64);
+    let (reader, _writer) = split(ours);
+    let (queue, _queued) = mpsc::channel(4);
+    let attached = Exchange::attach(ConnectionSender::of(requests), Incoming::new(reader), queue).await;
+    assert_eq!(attached.err(), Some(Ended::Closed(ClosingReason::Stopping)));
+}
+
+#[tokio::test]
 async fn a_listener_whose_program_stops_closes_stopping() {
     let scratch = Scratch::new("stopping");
     let documents = scratch.documents(&[]);

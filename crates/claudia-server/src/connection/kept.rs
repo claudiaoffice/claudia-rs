@@ -128,12 +128,10 @@ impl KeptConnections {
 }
 
 impl Keeping {
-    /// Completes once another connection is kept in this one's place. Safe to cancel.
+    /// Completes once another connection is kept in this one's place. Safe to cancel. Its sender goes only with this
+    /// connection's entry, which is replaced only after it was set, so the wait ends only once it was.
     pub(super) async fn replaced(&mut self) {
-        if self.twice.wait_for(|&twice| twice).await.is_err() {
-            // Its sender goes only with this connection's entry, which is replaced only after it was set.
-            std::future::pending::<()>().await;
-        }
+        let _ = self.twice.wait_for(|&twice| twice).await;
     }
 }
 

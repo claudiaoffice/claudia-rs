@@ -104,3 +104,16 @@ fn a_connection_that_closed_unsaid_before_caught_up_leaves_no_entry() {
     assert!(channels.events.contains_key(&kept));
     assert!(!channels.events.contains_key(&gone));
 }
+
+#[test]
+fn a_connection_that_stopped_waiting_to_attach_is_forgotten() {
+    let scratch = Scratch::new("stopped-waiting");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (events, _receiver) = mpsc::channel(4);
+    let (answer, answered) = oneshot::channel();
+    drop(answered);
+    channels.serve(&mut host, ConnectionRequest::Attach { events, answer });
+    assert_eq!(host.attached_connections(), 0);
+    assert!(channels.events.is_empty());
+}

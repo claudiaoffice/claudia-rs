@@ -184,8 +184,10 @@ fn hello<S: Store + Send + 'static>(documents: &Documents<S>, document: Dot) -> 
 where
     S::Error: Send + Sync + 'static,
 {
+    let id = DocumentId::of_creating_step(document).to_string();
+    // Fails only when the system gives no random numbers.
     let program_run = documents
-        .program_run_id(&DocumentId::of_creating_step(document).to_string())
+        .program_run_id(&id)
         .map_err(|_| Ended::Closed(ClosingReason::NotHere))?;
     Ok(Hello {
         document,
@@ -265,10 +267,8 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             Received::Message(Message::Steps(steps)) => self.take_steps(steps).await,
             Received::Message(Message::CaughtUp) => {
                 self.caught_up_received = true;
-                self.host
-                    .caught_up_received(self.connection)
-                    .await
-                    .ok_or_else(|| self.host_gone())
+                let told = self.host.caught_up_received(self.connection).await;
+                told.ok_or_else(|| self.host_gone())
             }
             Received::Message(Message::Ping) => Ok(()),
             Received::Message(Message::Closing(reason)) => Err(Ended::ClosedByOther(reason)),

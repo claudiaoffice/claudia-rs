@@ -108,3 +108,39 @@ fn after_a_failed_attempt_a_dialler_waits_a_second_a_quarter_either_way() {
     assert_eq!(again(u64::MAX / 2), Duration::from_secs(1));
     assert_eq!(again(u64::MAX), Duration::from_millis(1250));
 }
+
+/// D3164: a dialler whose connection closed "twice" dials again only once a kept connection ended, and then at once.
+/// The dialler is the device with the larger program run id, and it keeps a connection the other dialled: that one
+/// wins by D3161's rule, so the dialler's own closes "twice".
+#[tokio::test]
+async fn a_dialler_whose_connection_closed_twice_dials_again_once_a_kept_one_ended() {
+    let (one, other) = (Scratch::new("twice-one"), Scratch::new("twice-other"));
+    let devices = [one.documents(), other.documents()];
+    let runs = devices
+        .each_ref()
+        .map(|documents| documents.program_run_id(LETTER).unwrap().to_bytes());
+    let (dialler, listener_end) = if runs[0] > runs[1] { (0, 1) } else { (1, 0) };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(listen(
+        Arc::clone(&devices[listener_end]),
+        KeptConnections::new(),
+        listener,
+    ));
+    let kept = KeptConnections::new();
+    let mut counts = kept.counts();
+    let dialled_by_the_other = kept.keep(letter(), runs[dialler], runs[listener_end], false).unwrap();
+    let dialling = tokio::spawn(dial(
+        Arc::clone(&devices[dialler]),
+        Arc::clone(&kept),
+        letter(),
+        address,
+    ));
+    let refused = counts.wait_for(|counts| counts.met >= 2);
+    timeout(Duration::from_secs(10), refused).await.unwrap().unwrap();
+    assert_eq!(counts.borrow().kept, 1);
+    drop(dialled_by_the_other);
+    let dialled_again = counts.wait_for(|counts| counts.met >= 3 && counts.kept == 1);
+    timeout(Duration::from_secs(10), dialled_again).await.unwrap().unwrap();
+    dialling.abort();
+}

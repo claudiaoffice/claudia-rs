@@ -193,10 +193,7 @@ async fn bind_for_devices(address: SocketAddr) -> Result<TcpListener, Error> {
 fn warn_when_others_reach(address: SocketAddr) -> bool {
     let reached = !address.ip().is_loopback();
     if reached {
-        tracing::warn!(
-            %address,
-            "anyone who reaches this address can read and change the documents: no device proves who it is yet"
-        );
+        tracing::warn!(%address, "others who reach it can read and change the documents: none proves who it is yet");
     }
     reached
 }
