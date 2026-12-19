@@ -1,0 +1,246 @@
+//! Syncing steps between devices, headless (Taiga #1059): two and three devices in one process, connected over real
+//! sockets on 127.0.0.1, converge, online and after one was disconnected; one that rejoins gets exactly what it
+//! lacks (D3160–D3164).
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+mod common;
+mod devices;
+
+use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::storage::SealedStep;
+use claudia_server::connection::wire::{ClosingReason, FrameReader, Hello, Message, PREAMBLE, Received, encode};
+use claudia_server::host::Have;
+use devices::{Author, Device, creating_step};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+/// Completes once every one of `devices` has every one of `steps`, and checks that their mains are the same.
+async fn agree(devices: &[&Device], steps: &[SealedStep]) {
+    for device in devices {
+        device.has(steps).await;
+    }
+    let first = devices[0].main().await;
+    for device in &devices[1..] {
+        assert_eq!(device.main().await, first);
+    }
+}
+
+#[tokio::test]
+async fn two_devices_that_each_wrote_offline_get_what_they_lack_when_they_connect() {
+    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let (anas, bens) = (ana.types("a", 3), ben.types("b", 250));
+    let a = Device::start("a", &anas, &[]).await;
+    let b = Device::start("b", &bens, &[a.address()]).await;
+    agree(&[&a, &b], &[anas, bens].concat()).await;
+}
+
+/// Must not break: E18.9. The key risk of syncing steps: what one device types reaches the others while they are
+/// connected, passed on by a device that did not write it when they are not connected to each other (P2P design,
+/// decision 7).
+#[tokio::test]
+async fn must_not_break_a_step_typed_on_one_device_reaches_every_device_of_a_chain_of_three() {
+    let (mut ana, mut cleo) = (Author::new(10), Author::new(30));
+    let a = Device::start("a", &[], &[]).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let c = Device::start("c", &[], &[b.address()]).await;
+    agree(&[&a, &b, &c], &[creating_step()]).await;
+    let typed_on_a = ana.types("a", 2);
+    a.types(&typed_on_a).await;
+    agree(&[&a, &b, &c], &typed_on_a).await;
+    let typed_on_c = cleo.types("c", 2);
+    c.types(&typed_on_c).await;
+    agree(&[&a, &b, &c], &[typed_on_a, typed_on_c].concat()).await;
+}
+
+#[tokio::test]
+async fn three_devices_that_each_dial_the_others_converge() {
+    let (mut ana, mut ben, mut cleo) = (Author::new(10), Author::new(20), Author::new(30));
+    let offline = [ana.types("a", 2), ben.types("b", 2), cleo.types("c", 2)];
+    let a = Device::start("a", &offline[0], &[]).await;
+    let b = Device::start("b", &offline[1], &[a.address()]).await;
+    let c = Device::start("c", &offline[2], &[a.address(), b.address()]).await;
+    let online = [ana.types("a", 1), ben.types("b", 1), cleo.types("c", 1)];
+    a.types(&online[0]).await;
+    b.types(&online[1]).await;
+    c.types(&online[2]).await;
+    agree(&[&a, &b, &c], &[offline.concat(), online.concat()].concat()).await;
+}
+
+/// D3161: two devices that each dial the other meet twice, keep the same one of the two connections, and converge.
+#[tokio::test]
+async fn two_devices_that_dial_each_other_keep_one_connection_and_converge() {
+    let (to_a, to_b) = (listener().await, listener().await);
+    let (a_address, b_address) = (to_a.local_addr().unwrap(), to_b.local_addr().unwrap());
+    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let offline = [ana.types("a", 2), ben.types("b", 2)];
+    let a = Device::start_on("a", &offline[0], to_a, &[b_address]);
+    let b = Device::start_on("b", &offline[1], to_b, &[a_address]);
+    for device in [&a, &b] {
+        let mut counts = device.counts();
+        let met_twice = counts.wait_for(|counts| counts.met >= 2);
+        tokio::time::timeout(std::time::Duration::from_secs(20), met_twice)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(counts.borrow().kept, 1);
+    }
+    let online = [ana.types("a", 1), ben.types("b", 1)];
+    a.types(&online[0]).await;
+    b.types(&online[1]).await;
+    agree(&[&a, &b], &[offline.concat(), online.concat()].concat()).await;
+}
+
+async fn listener() -> tokio::net::TcpListener {
+    tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()
+}
+
+#[tokio::test]
+async fn a_device_that_was_disconnected_catches_up_and_the_others_get_what_it_wrote_apart() {
+    let (mut ana, mut ben, mut cleo) = (Author::new(10), Author::new(20), Author::new(30));
+    let a = Device::start("a", &[], &[]).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let mut c = Device::start("c", &[], &[b.address()]).await;
+    let before = cleo.types("c", 1);
+    c.types(&before).await;
+    agree(&[&a, &b, &c], &before).await;
+    c.disconnect();
+    let while_apart = [ana.types("a", 120), ben.types("b", 120)];
+    a.types(&while_apart[0]).await;
+    b.types(&while_apart[1]).await;
+    agree(&[&a, &b], &while_apart.concat()).await;
+    let written_apart = cleo.types("c", 3);
+    c.types(&written_apart).await;
+    c.connect(&[b.address()]).await;
+    agree(&[&a, &b, &c], &[before, while_apart.concat(), written_apart].concat()).await;
+}
+
+#[tokio::test]
+async fn a_device_that_stopped_and_started_again_catches_up() {
+    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let offline = ana.types("a", 2);
+    let a = Device::start("a", &offline, &[]).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let first = ana.types("a", 1);
+    a.types(&first).await;
+    b.stop().await;
+    let later = ana.types("a", 2);
+    a.types(&later).await;
+    let bens = ben.types("b", 1);
+    let b = Device::start("b-again", &bens, &[a.address()]).await;
+    agree(&[&a, &b], &[offline, first, later, bens].concat()).await;
+}
+
+/// The other end of a connection, scripted over a real socket: it says what it has and reads what comes.
+struct Scripted {
+    stream: TcpStream,
+    frames: FrameReader,
+}
+
+impl Scripted {
+    async fn dial(device: &Device) -> Self {
+        let mut stream = TcpStream::connect(device.address()).await.unwrap();
+        stream.write_all(&PREAMBLE).await.unwrap();
+        let hello = Hello {
+            document: creating_step().id,
+            program_run: [9; 8],
+            step_formats: vec![1],
+        };
+        stream.write_all(&encode(&Message::Hello(hello))).await.unwrap();
+        let mut scripted = Self {
+            stream,
+            frames: FrameReader::default(),
+        };
+        while scripted.frames.preamble().unwrap().is_none() {
+            scripted.fill().await;
+        }
+        scripted
+    }
+
+    async fn fill(&mut self) {
+        let mut bytes = [0; 4096];
+        let count = self.stream.read(&mut bytes).await.unwrap();
+        assert_ne!(count, 0, "the device closed the connection");
+        self.frames.push(&bytes[..count]);
+    }
+
+    /// The next message other than a ping.
+    async fn message(&mut self) -> Message {
+        loop {
+            match self.frames.frame().unwrap() {
+                Some(Received::Message(Message::Ping)) => {}
+                Some(Received::Message(message)) => return message,
+                Some(other) => panic!("not a message: {other:?}"),
+                None => self.fill().await,
+            }
+        }
+    }
+}
+
+fn ids(steps: &[SealedStep]) -> Vec<Dot> {
+    steps.iter().map(|step| step.id).collect()
+}
+
+/// What a replica that has `steps` and the creating step has.
+fn have_of(steps: &[SealedStep]) -> VersionVector {
+    let mut replica = claudia_core::replication::Replica::new(claudia_core::replication::OpeningId::from_random(2));
+    for step in std::iter::once(creating_step()).chain(steps.iter().cloned()) {
+        replica
+            .receive(step.unseal().unwrap(), &claudia_core::replication::AllowAll)
+            .unwrap();
+    }
+    replica.history().version_vector().clone()
+}
+
+/// Must not break: E18.9. The key risk of rejoining: a device that comes back gets exactly the steps it lacks, over a
+/// real socket, in the order stored, and then caught up (D3162).
+#[tokio::test]
+async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
+    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let anas = ana.types("a", 4);
+    let bens = ben.types("b", 3);
+    let a = Device::start("a", &[anas.clone(), bens.clone()].concat(), &[]).await;
+    let mut rejoining = Scripted::dial(&a).await;
+    assert!(matches!(rejoining.message().await, Message::Hello(_)));
+    assert!(matches!(rejoining.message().await, Message::Have(_)));
+    let had = [&anas[..2], &bens[..]].concat();
+    rejoining
+        .stream
+        .write_all(&encode(&Message::Have(Have {
+            steps: have_of(&had),
+            locks: VersionVector::default(),
+        })))
+        .await
+        .unwrap();
+    let Message::Steps(lacked) = rejoining.message().await else {
+        panic!("the steps it lacks");
+    };
+    assert_eq!(ids(&lacked), ids(&anas[2..]));
+    assert_eq!(rejoining.message().await, Message::CaughtUp);
+}
+
+#[tokio::test]
+async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
+    let a = Device::start("a", &[], &[]).await;
+    let mut stream = TcpStream::connect(a.address()).await.unwrap();
+    stream.write_all(&PREAMBLE).await.unwrap();
+    let hello = Hello {
+        document: Dot {
+            opening: claudia_core::replication::OpeningId::from_random(2),
+            counter: 1,
+        },
+        program_run: [9; 8],
+        step_formats: vec![1],
+    };
+    stream.write_all(&encode(&Message::Hello(hello))).await.unwrap();
+    let mut came = Vec::new();
+    stream.read_to_end(&mut came).await.unwrap();
+    assert_eq!(
+        came,
+        [&PREAMBLE[..], &encode(&Message::Closing(ClosingReason::NotHere))].concat()
+    );
+}

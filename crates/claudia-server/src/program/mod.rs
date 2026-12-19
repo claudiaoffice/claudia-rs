@@ -24,6 +24,7 @@ pub use document_id::DocumentId;
 pub use settings::Settings;
 
 use crate::Error;
+use crate::connection::Connections;
 use crate::documents::Documents;
 
 /// A started program: its data folder locked, its settings read.
@@ -32,6 +33,7 @@ pub struct Program {
     documents: Arc<Documents>,
     author_name: String,
     devices: Vec<String>,
+    listen: SocketAddr,
     web: Option<PathBuf>,
     debug: bool,
 }
@@ -51,6 +53,7 @@ impl Program {
             documents: Arc::new(Documents::new(data)),
             author_name,
             devices: line.devices,
+            listen: line.listen,
             web: line.web,
             debug: line.debug,
         })
@@ -80,8 +83,15 @@ impl Program {
         &self.devices
     }
 
+    /// The address other devices connect to, as the command line gave it (D3160).
+    #[must_use]
+    pub fn listen(&self) -> SocketAddr {
+        self.listen
+    }
+
     /// Opens every document of the data folder (D3091), then serves the web build and the documents' `WebSocket`s on
-    /// `listener` until `shutdown` completes, and then stops every document host, each closing its store cleanly.
+    /// `listener` until `shutdown` completes, and then stops every document host, each closing its store cleanly. No
+    /// document connects to other devices.
     ///
     /// # Errors
     ///
@@ -91,16 +101,47 @@ impl Program {
         listener: TcpListener,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
+        self.serve_connected(listener, None, shutdown).await
+    }
+
+    /// As [`serve`](Self::serve), and connects every document to the other devices (Taiga #1059): takes the
+    /// connections they open on `devices`, and dials the addresses the command line gave.
+    ///
+    /// # Errors
+    ///
+    /// As [`serve`](Self::serve).
+    pub async fn serve_with_devices(
+        self,
+        listener: TcpListener,
+        devices: TcpListener,
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> Result<(), Error> {
+        self.serve_connected(listener, Some(devices), shutdown).await
+    }
+
+    async fn serve_connected(
+        self,
+        listener: TcpListener,
+        devices: Option<TcpListener>,
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> Result<(), Error> {
         let debug = self.debug.then(|| Arc::clone(&self.documents));
         let router = crate::web::router(self.web.as_deref(), debug);
-        let served = match self.documents.open_all() {
-            Ok(()) => axum::serve(listener, router)
-                .with_graceful_shutdown(shutdown)
-                .await
-                .map_err(Error::Serve),
-            Err(error) => Err(error),
+        let started = self.documents.open_all().and_then(|()| {
+            devices
+                .map(|devices| Connections::start(Arc::clone(&self.documents), devices, &self.devices))
+                .transpose()
+        });
+        let (served, connections) = match started {
+            Ok(connections) => {
+                let served = axum::serve(listener, router).with_graceful_shutdown(shutdown).await;
+                (served.map_err(Error::Serve), connections)
+            }
+            Err(error) => (Err(error), None),
         };
+        // The document hosts first, so that each connection closes saying the program stops; then the diallers.
         self.documents.stop().await;
+        drop(connections);
         served
     }
 }
@@ -130,8 +171,31 @@ fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Resu
             .map_err(|source| Error::Bind { address, source })?;
         let address = listener.local_addr().map_err(Error::Serve)?;
         tracing::info!(%address, "listening");
-        program.serve(listener, shutdown).await
+        let devices = bind_for_devices(program.listen()).await?;
+        program.serve_with_devices(listener, devices, shutdown).await
     })
+}
+
+/// The listener for other devices at `address`, said in the log after the browser's (D3160); with a warning when
+/// other machines can reach it.
+async fn bind_for_devices(address: SocketAddr) -> Result<TcpListener, Error> {
+    let listener = TcpListener::bind(address)
+        .await
+        .map_err(|source| Error::Bind { address, source })?;
+    let address = listener.local_addr().map_err(Error::Serve)?;
+    tracing::info!(%address, "listening for devices");
+    warn_when_others_reach(address);
+    Ok(listener)
+}
+
+/// Warns in the log when other machines can reach `address`, as no device proves who it is yet (D3160); says whether
+/// it warned. The warning stops nothing.
+fn warn_when_others_reach(address: SocketAddr) -> bool {
+    let reached = !address.ip().is_loopback();
+    if reached {
+        tracing::warn!(%address, "others who reach it can read and change the documents: none proves who it is yet");
+    }
+    reached
 }
 
 /// Sends the logs to the standard error, from level info up, coloured only on a terminal.
@@ -200,6 +264,7 @@ mod tests {
             port: 0,
             author_name: None,
             devices: Vec::new(),
+            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
         };
@@ -233,6 +298,31 @@ mod tests {
     }
 
     #[test]
+    fn a_warning_is_logged_only_for_an_address_others_can_reach() {
+        assert!(!warn_when_others_reach(SocketAddr::from((Ipv4Addr::LOCALHOST, 8766))));
+        assert!(warn_when_others_reach(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 8766))));
+    }
+
+    #[test]
+    fn an_address_for_devices_that_is_taken_is_said() {
+        let data = std::env::temp_dir().join(format!("claudia-server-devices-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let line = CommandLine {
+            data: data.clone(),
+            port: 0,
+            author_name: None,
+            devices: Vec::new(),
+            listen: taken.local_addr().unwrap(),
+            web: None,
+            debug: false,
+        };
+        let refused = run_until(line, || Ok(Box::pin(std::future::ready(()))));
+        let _ = std::fs::remove_dir_all(&data);
+        assert!(matches!(refused, Err(Error::Bind { .. })), "{refused:?}");
+    }
+
+    #[test]
     fn a_stop_that_cannot_be_set_up_is_said() {
         let data = std::env::temp_dir().join(format!("claudia-server-no-stop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
@@ -241,6 +331,7 @@ mod tests {
             port: 0,
             author_name: None,
             devices: Vec::new(),
+            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
         };
