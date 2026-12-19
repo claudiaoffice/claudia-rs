@@ -40,6 +40,13 @@ pub(crate) fn creating_step() -> SealedStep {
     )
 }
 
+/// The name of the test that runs, for a folder of its own: tests of one process (`cargo test`) run side by side, each
+/// on a thread named after it, as `#[tokio::test]` runs on that thread.
+fn this_test() -> String {
+    let thread = std::thread::current();
+    thread.name().unwrap_or("test").replace("::", "-")
+}
+
 /// Someone who writes on a device: a replica of the document of their own.
 pub(crate) struct Author {
     replica: Replica,
@@ -83,7 +90,7 @@ impl Device {
     /// A device named `name` whose document holds the creating step and `written`, written while it was offline,
     /// connected: listening on a free port of 127.0.0.1 and dialling `dials`.
     pub(crate) async fn start(name: &str, written: &[SealedStep], dials: &[SocketAddr]) -> Self {
-        let scratch = Scratch::new(name);
+        let scratch = Scratch::new(&format!("{}-{name}", this_test()));
         let folder = scratch.path().join("documents").join(DOCUMENT);
         let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
         for step in std::iter::once(creating_step()).chain(written.iter().cloned()) {
