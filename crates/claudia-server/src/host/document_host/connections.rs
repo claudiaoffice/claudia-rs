@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use claudia_core::replication::{AllowAll, Dot, ReceiveError, VersionVector};
 use claudia_core::storage::{OverLimit, SealedStep, Store};
 
-use super::{DocumentHost, HostOutput, MadeHere};
+use super::{DocumentHost, HostNow, HostOutput, MadeHere};
 use crate::host::connections::{
-    CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, HostEvents, PART_BYTES, PART_STEPS, StepRefusal,
+    CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, PART_BYTES, PART_STEPS, StepRefusal,
 };
 
 /// The connections attached to a document host.
@@ -167,10 +167,12 @@ where
     }
 
     /// Takes in a sealed step from another device, or from no connection when `from` is `None`, unsealed here, as a
-    /// connection never unseals (D3160), and says what goes to which window and connection: the steps the kernel
-    /// delivered, and so stored, only (D3050), as each window's text event, and to every connection subscribed but the one that
-    /// brought each. When the store fails part way, the steps delivered before still go out, the opening no longer
-    /// closes cleanly, and the document closes (D3093).
+    /// connection never unseals (D3160), at `now`, and says in one output what goes to which window and connection
+    /// (D3094): the steps the kernel delivered, and so stored, only (D3050), as each window's text event, and to every
+    /// connection subscribed but the one that brought each. It settles too: a live session whose claim lost to one
+    /// these steps delivered ends (D3102), its window told `named` and `waiting`, its result in `made`. When the store
+    /// fails part way, the steps delivered before still go out, the opening no longer closes cleanly, and the document
+    /// closes (D3093).
     ///
     /// A step that waits in the causal buffer counts in the buffer share of the connection that brought it first; one
     /// from no connection counts in none. When a connection's buffer share is full, what it brought that waits is
@@ -180,7 +182,12 @@ where
     ///
     /// When the bytes are not a step this build reads, or it has more parents than the limit (D3163): nothing goes
     /// out.
-    pub fn receive(&mut self, from: Option<ConnectionKey>, sealed: &SealedStep) -> Result<HostEvents, StepRefusal> {
+    pub fn receive(
+        &mut self,
+        from: Option<ConnectionKey>,
+        sealed: &SealedStep,
+        now: HostNow,
+    ) -> Result<HostOutput, StepRefusal> {
         let Ok(step) = sealed.unseal() else {
             // Untrusted input (coding standards §6): said without its bytes.
             tracing::warn!("a step from another device could not be unsealed and is refused");
@@ -219,15 +226,15 @@ where
             _ => Vec::new(),
         };
         let steps = self.sealed_as_stored(&delivered, &bringers, sealed);
-        // Each window's text event: what the steps delivered changed in the text it is shown (the skeleton's Q4).
+        // The finishing step, in D3094's order: what came may have delivered a claim that waited for it, and made the
+        // live session's claim lose (D3102); then each window's text event (the skeleton's Q4); then the connections.
         let mut output = HostOutput::default();
-        if !delivered.is_empty() {
-            self.refresh(&mut output, None);
-        }
-        let windows = output.windows;
-        let mut connections = self.to_connections_brought(&steps);
-        connections.extend(asked_anew);
-        Ok(HostEvents { windows, connections })
+        let (sessions, mut parts) = self.parts();
+        sessions.settle(&mut parts, &mut output, now);
+        self.refresh(&mut output, None);
+        output.connections = self.to_connections_brought(&steps);
+        output.connections.extend(asked_anew);
+        Ok(output)
     }
 
     /// Keeps that `from` brought `sealed`, which waits in the causal buffer, and was waiting already if `waited`; drops

@@ -110,7 +110,7 @@ fn shows(event: Option<&WindowEvent>, text: &str) -> bool {
 
 /// What goes to which window when `step` comes from another device; nothing when it is refused.
 fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
-    host.receive(None, step).unwrap_or_default().windows
+    host.receive(None, step, NOW).unwrap_or_default().windows
 }
 
 fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {

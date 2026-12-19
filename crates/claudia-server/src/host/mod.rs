@@ -15,8 +15,8 @@ use claudia_core::storage::Store;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use connections::{
-    CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, HostEvents, PART_BYTES,
-    PART_STEPS, StepRefusal,
+    CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, PART_BYTES, PART_STEPS,
+    StepRefusal,
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest};
 pub use document_host::{
@@ -363,28 +363,19 @@ where
     }
 
     fn serve_connection(&mut self, request: ConnectionRequest) {
-        let windows = self.connections.serve(&mut self.host, request);
-        self.took_in(windows);
+        let output = self.connections.serve(&mut self.host, request);
+        self.send(output);
     }
 
     fn take_one_step(&mut self) {
-        let windows = self.connections.take_one_step(&mut self.host);
-        self.took_in(windows);
+        let output = self.connections.take_one_step(&mut self.host);
+        self.send(output);
     }
 
-    /// Sends the windows' events of what came from another device. What came may have delivered a claim that waited
-    /// for it, and made the live session's claim lose (D3102).
-    fn took_in(&mut self, windows: Vec<(WindowId, WindowEvent)>) {
-        self.send(HostOutput {
-            windows,
-            made: Vec::new(),
-        });
-        let settled = self.host.settle(now());
-        self.send(settled);
-    }
-
-    /// Sends what `output` holds: each event to its window, and what the device made to the connections.
+    /// Sends what `output` holds: each connection its events, each window its events, and what the device made to the
+    /// connections.
     fn send(&mut self, output: HostOutput) {
+        let output = self.connections.send(&mut self.host, output);
         let made = self.deliver(output);
         self.made_here(&made);
     }

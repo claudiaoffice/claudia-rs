@@ -163,7 +163,7 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
     };
     let made = task.deliver(HostOutput {
         windows: vec![(window, event.clone()), (window, event)],
-        made: Vec::new(),
+        ..HostOutput::default()
     });
     assert!(task.windows.is_empty(), "the window fell behind, and is detached");
     assert!(
