@@ -9,7 +9,7 @@ use claudia_core::storage::{MemoryStore, SealedStep};
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::*;
-use crate::program::DocumentFolder;
+use crate::program::{DocumentFolder, Settings};
 
 fn insert(after: Option<Dot>, text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
@@ -36,8 +36,13 @@ fn on_hi(test: &str) -> (std::path::PathBuf, HostTask<MemoryStore>, Dot) {
         .expect("nothing holds it")
         .id;
     let store = replica.store().clone();
-    let host = DocumentHost::open(DocumentFolder::open(&path).expect("the folder opens"), |_| Ok(store))
-        .expect("the document opens");
+    let (host, _) = DocumentHost::open(
+        DocumentFolder::open(&path).expect("the folder opens"),
+        &Settings::default(),
+        HostNow { wall_seconds: 0 },
+        |_| Ok(store),
+    )
+    .expect("the document opens");
     let task = HostTask {
         host,
         windows: BTreeMap::new(),
@@ -174,8 +179,13 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
     let mut peer = Replica::new(OpeningId::from_random(9));
     peer.receive(created.clone(), &AllowAll).expect("the creating step");
     let store = replica.store().clone();
-    let host = DocumentHost::open(DocumentFolder::open(&path).expect("the folder opens"), |_| Ok(store))
-        .expect("the document opens");
+    let (host, _) = DocumentHost::open(
+        DocumentFolder::open(&path).expect("the folder opens"),
+        &Settings::default(),
+        HostNow { wall_seconds: 0 },
+        |_| Ok(store),
+    )
+    .expect("the document opens");
     let mut task = HostTask {
         host,
         windows: BTreeMap::new(),

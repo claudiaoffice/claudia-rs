@@ -11,7 +11,7 @@
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
 use claudia_server::host::{DocumentHost, HostNow, ShownTextOperation, WindowEvent, WindowId};
-use claudia_server::program::{DataFolder, DocumentFolder};
+use claudia_server::program::{DataFolder, DocumentFolder, Settings};
 use failing_store::FailingStore;
 
 #[path = "../empty_document/mod.rs"]
@@ -114,7 +114,9 @@ fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(Wi
 }
 
 fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {
-    DocumentHost::open(scratch.folder(), |_| Ok(store)).unwrap()
+    DocumentHost::open(scratch.folder(), &Settings::default(), NOW, |_| Ok(store))
+        .unwrap()
+        .0
 }
 
 /// A data folder of the test's own, which holds the documents LETTER and MEMO.

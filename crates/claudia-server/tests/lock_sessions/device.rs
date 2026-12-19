@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, Dot, Key, LockEntry, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Step,
 };
-use claudia_core::storage::SealedStep;
+use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::host::{
@@ -63,15 +63,49 @@ impl Device {
             file.receive(step.clone(), &AllowAll).unwrap();
         }
         drop(file);
-        let host = DocumentHost::open(folder, |folder| Ok(open(folder.file(), folder.session())))
-            .unwrap()
-            .with_settings(&settings(&scratch));
-        Self {
+        let mut device = Self {
             scratch,
-            host: Some(host),
+            host: None,
             ben,
             now: 100,
-        }
+        };
+        assert_eq!(device.start_again(), [], "a new document has nothing to recover");
+        device
+    }
+
+    /// Ana's device starts (again): it opens the document, which recovers the openings not closed cleanly (D3095);
+    /// what recovering made goes to Ben, as events.
+    pub(crate) fn start_again(&mut self) -> Vec<Event> {
+        assert!(self.host.is_none(), "the device was stopped or killed");
+        let folder = DocumentFolder::open(self.scratch.path().join("document")).unwrap();
+        let settings = settings(&self.scratch);
+        let (host, output) = DocumentHost::open(folder, &settings, self.time(), |folder| {
+            Ok(open(folder.file(), folder.session()))
+        })
+        .unwrap();
+        self.host = Some(host);
+        self.take(output)
+    }
+
+    /// The saved session in the document's folder, as the store reads it, while the device is stopped or killed.
+    pub(crate) fn saved_session(&self) -> Option<Vec<u8>> {
+        assert!(self.host.is_none(), "the device was stopped or killed");
+        let folder = DocumentFolder::open(self.scratch.path().join("document")).unwrap();
+        open(folder.file(), folder.session()).session().unwrap()
+    }
+
+    /// Puts `sealed` in place of the saved session, as a version of another format left it, while the device is
+    /// stopped or killed.
+    pub(crate) fn save_session(&self, sealed: &[u8]) {
+        assert!(self.host.is_none(), "the device was stopped or killed");
+        let folder = DocumentFolder::open(self.scratch.path().join("document")).unwrap();
+        open(folder.file(), folder.session()).save_session(sealed).unwrap();
+    }
+
+    /// The id of the running opening.
+    pub(crate) fn opening(&self) -> OpeningId {
+        let listed = self.not_closed_cleanly();
+        *listed.last().expect("the running opening is listed last")
     }
 
     pub(crate) fn host(&mut self) -> &mut DocumentHost<JsonLinesStore> {

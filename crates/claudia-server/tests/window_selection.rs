@@ -21,7 +21,8 @@ fn a_selection_is_kept_until_it_is_told_again_or_the_window_detaches() {
     let scratch = Scratch::new("window-selection");
     let data = DataFolder::lock(scratch.path()).unwrap();
     let folder = data.open_document("0000000000000003-1").unwrap();
-    let mut host = DocumentHost::open(folder, |_| Ok(MemoryStore::default())).unwrap();
+    let now = HostNow { wall_seconds: 0 };
+    let (mut host, _) = DocumentHost::open(folder, data.settings(), now, |_| Ok(MemoryStore::default())).unwrap();
     let window = host.attach(HostNow { wall_seconds: 0 }).0.window;
     let other = host.attach(HostNow { wall_seconds: 0 }).0.window;
     let selection = (character(2), character(4));

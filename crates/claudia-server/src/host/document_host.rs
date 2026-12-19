@@ -73,35 +73,40 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Opens the replica of the document in `folder` from the store `open_store` opens. This opening goes on the
-    /// document's list of openings not closed cleanly first, on the disk before the store is opened, so that a crash
-    /// at any later point leaves it to be recovered (D3074, D3090); it comes off again if the store or the replica
-    /// cannot be opened, as it made nothing.
+    /// Opens the replica of the document in `folder` from the store `open_store` opens, with the lock times and the
+    /// radius of `settings` (D3028, D3069), and recovers from crashes at `now` (D3095). This opening goes on the
+    /// document's list of openings not closed cleanly first, on the disk before the store is opened, so that a crash at
+    /// any later point leaves it to be recovered (D3074, D3090); it comes off again if the store or the replica cannot
+    /// be opened, as it made nothing. Returns the document host, and what recovering made, before any window or
+    /// connection is attached.
     ///
     /// # Errors
     ///
-    /// When the list cannot be written, the store cannot be opened, or the replica cannot be opened from it.
+    /// When the list cannot be written, the store cannot be opened, or the replica cannot be opened from it. A store
+    /// that fails while recovering is no error here: the document host is returned with
+    /// [`store_failed`](Self::store_failed), and its opening stays on the list (D3093).
     pub fn open(
         mut folder: DocumentFolder,
+        settings: &Settings,
+        now: HostNow,
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
-    ) -> Result<Self, Error> {
+    ) -> Result<(Self, HostOutput), Error> {
         folder.add_this_opening()?;
         let replica = open_store(&folder)
             .and_then(|store| {
                 Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
             })
             .and_then(|replica| creating::named_by_its_folder(&folder, replica));
-        let replica = match replica {
+        let mut replica = match replica {
             Ok(replica) => replica,
             Err(error) => {
                 take_off_the_list(&mut folder);
                 return Err(error);
             }
         };
-        // Crash recovery (Taiga #1045) goes here, before any window attaches: it recovers the openings of
-        // `folder.not_closed_cleanly()` other than this one, then takes them off the list.
+        replica.set_lock_times(settings.lock_times());
         let mut host = Self {
-            sessions: sessions(&folder, &Settings::default()),
+            sessions: sessions(&folder, settings),
             folder,
             replica,
             windows: BTreeSet::new(),
@@ -112,16 +117,8 @@ where
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
         };
-        host.replica.set_lock_times(Settings::default().lock_times());
-        Ok(host)
-    }
-
-    /// The document host with the lock times and the radius of `settings` (D3028, D3069), before any window attaches.
-    #[must_use]
-    pub fn with_settings(mut self, settings: &Settings) -> Self {
-        self.replica.set_lock_times(settings.lock_times());
-        self.sessions = sessions(&self.folder, settings);
-        self
+        let output = host.recover(now);
+        Ok((host, output))
     }
 
     /// Attaches a new window at `now`: it is sent every event from now on, and is told what is there now, so that it
@@ -316,6 +313,7 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
 mod buffer_shares;
 mod connections;
 mod creating;
+mod recovery;
 #[cfg(test)]
 mod tests;
 mod welcome;
