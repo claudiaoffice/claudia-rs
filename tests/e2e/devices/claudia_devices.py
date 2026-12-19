@@ -30,7 +30,8 @@ from typing import IO, Any
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
-#: Ends a program when the test process ends, however it ends (PROC-93); Linux only, elsewhere it only starts it.
+#: Ends a program when the test process ends, however it ends (PROC-93); Linux only. On macOS and Windows a program
+#: of a test process that is itself killed runs on, and the ``devices`` fixture's end is all that stops it.
 ENDS_WITH_PARENT = HERE.parent / "ends_with_parent.py"
 #: The program to start: ``$CLAUDIA_BINARY``, else the debug build of the workspace.
 BINARY = "CLAUDIA_BINARY"
@@ -46,6 +47,15 @@ LISTENING = re.compile(r"\blistening address=127\.0\.0\.1:(\d+)")
 COLOURS = re.compile(r"\x1b\[[0-9;]*m")
 #: The authors of the devices, in the order they are started; a fourth device is ``device-3``.
 AUTHORS = ("Ana", "Ben", "Cleo")
+#: How a device is stopped as a person stops it (``HarnessDevice.stop``): Ctrl-C on Linux and macOS; on Windows, where
+#: one program can send another only Ctrl-Break, and only to a process group of its own, each program is started in
+#: one, and ``claudia`` stops at Ctrl-Break as it does at Ctrl-C (``program::interrupted``).
+if sys.platform == "win32":
+    STOP_SIGNAL = signal.CTRL_BREAK_EVENT
+    GROUP_OF_ITS_OWN = subprocess.CREATE_NEW_PROCESS_GROUP
+else:
+    STOP_SIGNAL = signal.SIGINT
+    GROUP_OF_ITS_OWN = 0
 
 
 def claudia_binary() -> Path:
@@ -151,15 +161,18 @@ class HarnessDevice:
         self._starts += 1
         log = self.logs / f"{self.name}-{self._starts}.log"
         quiet = subprocess.DEVNULL
-        self._process = subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=subprocess.PIPE)
+        self._process = subprocess.Popen(
+            command, stdin=quiet, stdout=quiet, stderr=subprocess.PIPE, creationflags=GROUP_OF_ITS_OWN
+        )
         port = _wait_for_listening(self._process, log)
         assert self.port in (None, port), f"{self.name} came back on port {port}, not {self.port}"
         self.port = port
 
     def stop(self) -> int:
-        """Stops its program as Ctrl-C does, so that it closes every document cleanly, and says how it ended."""
+        """Stops its program as Ctrl-C does, so that it closes every document cleanly, and says how it ended: with
+        SIGINT, or on Windows, which has none, with Ctrl-Break to the process group it was started in."""
         process = self._running_process()
-        process.send_signal(signal.SIGINT)
+        process.send_signal(STOP_SIGNAL)
         return process.wait(timeout=STOP_SECONDS)
 
     def kill(self) -> None:
