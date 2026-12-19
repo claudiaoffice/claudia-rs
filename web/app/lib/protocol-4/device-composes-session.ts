@@ -23,6 +23,7 @@ export interface Me {
   color: string
 }
 
+/** Everything a composes window on a device shows of its session: the parts of each module, and who it is. */
 export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState {
   app: 'composes'
   doc: string
@@ -48,6 +49,8 @@ function initialState(): ComposesWindowState {
   }
 }
 
+/** The session of a composes window on its device: it composes the device link, people and other devices (and the
+ *  features it is given) over one reactive state, which the window draws from (D3117). */
 export class DeviceComposesSession {
   readonly state: ComposesWindowState = reactive(initialState())
   private link: DeviceLink

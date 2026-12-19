@@ -365,6 +365,24 @@ takes the opening off the list of openings not closed cleanly (D3074, D3090).
 The routes under `/debug` the program serves only when started with `--debug`: each open document's fingerprint, for
 the end-to-end tests (D3101).
 
+**Window socket**
+A window's `WebSocket` to its own device, on protocol 4 (`WindowSocket`): the hello, then requests and events. Its
+close codes are protocol 3's (D3005, D3116).
+_not_: connection, which is between two devices.
+
+**Device link**
+A window's link to its own device, kept open (`DeviceLink`): the first connect, and after a loss connecting again by
+itself, with the window's status (D3116).
+_not_: connection, which is between two devices.
+
+**Feature module**
+One part of the web's protocol 4 session, with one job and its own part of the window's state, told every welcome
+with its window socket (`WindowFeature`): people, other devices, and later the text view (D3117).
+
+**Also-wrote note**
+What a window shows when someone else also wrote while the devices were apart, so that both works stay branches: from
+protocol 4's `offline_branch` about the other's branch, named by its label (the owner's Q7, 2026-12-18).
+
 **Main fingerprint**
 Main of one document as a device holds it: its heads, its pending steps and crossings, every text and id list that
 is not empty and every register set; equal on two devices exactly when their mains are (D3100).
@@ -388,6 +406,11 @@ _not_: window, the web client's own word for a window on a document.
 **Seed document**
 A document's file in `tests/fixtures/documents/`, which a test puts into a harness device's data folder before it
 starts.
+
+**Scripted device**
+The web tests' stand-in for a device's window socket (`web/tests/protocol-4/scripted-device.ts`): it records what the
+window sends, and a test answers, refuses, pushes events and closes, frame by frame (D3117).
+_not_: harness device, a real `claudia` program.
 
 ## Between devices
 

@@ -3,7 +3,7 @@
 // with the others, the notes, and who is here with their locks. The text view (#1055) and the drawing of carets, locks
 // and previews (#1056) come into it later. No mock exists for the bar or the notes yet (design/README.md): they take
 // the plainest existing styles, the document frame's banner and the people's colour dots, until the owner decides.
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
 import { showsNotConnected } from '~/lib/protocol-4/other-devices'
 import { locksOf } from '~/lib/protocol-4/people'
@@ -22,6 +22,14 @@ const bar = computed(() => {
 })
 const locks = computed(() => locksOf(state))
 const indicator = computed(() => indicatorWords(state.status, state))
+const goneAction = ref<HTMLButtonElement | null>(null)
+// The overlay of a closed window takes the focus, as the document frame's does, so that the keyboard is on its button.
+watch(
+  () => state.status,
+  (status) => {
+    if (status === 'closed') void nextTick(() => goneAction.value?.focus())
+  },
+)
 const indicatorTone = computed(() => (state.status === 'open' && !state.apart ? 'open' : state.status === 'closed' ? 'closed' : 'reconnecting'))
 
 </script>
@@ -30,7 +38,7 @@ const indicatorTone = computed(() => (state.status === 'open' && !state.apart ? 
   <main class="device-window" data-testid="device-composes-window">
     <header>
       <h1>{{ state.doc }}</h1>
-      <p class="indicator" role="status" data-testid="connection-indicator">
+      <p class="indicator" role="status" data-testid="device-link-indicator">
         <span class="dot" :class="indicatorTone" aria-hidden="true" />
         {{ indicator }}
       </p>
@@ -53,16 +61,17 @@ const indicatorTone = computed(() => (state.status === 'open' && !state.apart ? 
         <li v-for="lock in locks" :key="lock.user" data-testid="lock">{{ t('{user} has a lock on part of the text', { user: personName(lock.user) }) }}</li>
       </ul>
     </section>
-    <div v-if="state.status === 'closed'" class="gone" role="alertdialog" aria-labelledby="device-gone-title">
+    <div v-if="state.status === 'closed'" class="gone" role="alertdialog" aria-modal="true" aria-labelledby="device-gone-title" aria-describedby="device-gone-said">
       <div>
         <h2 id="device-gone-title">{{ t('This window is closed') }}</h2>
-        <p>{{ state.error }}</p>
-        <button type="button" @click="emit('leave')">{{ t('Back to the start') }}</button>
+        <p id="device-gone-said">{{ state.error }}</p>
+        <button ref="goneAction" class="btn primary" type="button" @click="emit('leave')">{{ t('Back to the start') }}</button>
       </div>
     </div>
   </main>
 </template>
 
+<style scoped src="../../assets/document-overlays.css"></style>
 <style scoped>
 .device-window {
   position: relative;
@@ -101,12 +110,6 @@ h1 {
 .dot.reconnecting {
   background: var(--apricot);
 }
-.banner {
-  background: var(--apricot);
-  color: var(--ink);
-  padding: 6px 16px;
-  font-weight: 500;
-}
 .notes {
   margin: 0;
   padding: 6px 16px;
@@ -136,12 +139,5 @@ h1 {
   height: 9px;
   border-radius: 50%;
   margin-right: 6px;
-}
-.gone {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--page) 92%, transparent);
 }
 </style>

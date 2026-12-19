@@ -25,6 +25,7 @@ export interface Lock {
   char_ranges: CharRange[]
 }
 
+/** Nobody here yet: the state before the first welcome. */
 export function emptyPeople(): PeopleState {
   return { people: [], presence: {}, previews: {} }
 }
@@ -37,6 +38,8 @@ export function locksOf(state: PeopleState): Lock[] {
     .filter((lock) => lock.char_ranges.length > 0)
 }
 
+/** Keeps who is on the document, where each person is, their locks and previews, from each welcome and the events
+ *  `joined`, `left` and `ephemeral`; and tells the device where this window is. */
 export class People {
   private socket: WindowSocket | null = null
 

@@ -23,6 +23,7 @@ export interface OtherDevicesState {
   alsoWrote: AlsoWrote[]
 }
 
+/** Not connected, not apart, no note: the state before the first welcome. */
 export function emptyOtherDevices(): OtherDevicesState {
   return { connected: false, apart: false, alsoWrote: [] }
 }
@@ -33,6 +34,8 @@ export function showsNotConnected(state: OtherDevicesState): boolean {
   return state.apart
 }
 
+/** Keeps `connected` and `apart` from each welcome and the `connected` event, and the also-wrote notes from
+ *  `offline_branch`. */
 export class OtherDevices {
   constructor(private state: OtherDevicesState) {}
 
