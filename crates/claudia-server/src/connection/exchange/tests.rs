@@ -14,6 +14,8 @@ use super::*;
 use crate::connection::wire::Kind;
 use crate::program::DataFolder;
 
+mod dialling_end;
+
 /// The document of the tests, named by the dot of its creating step, which `steps_of_a_peer` makes.
 const LETTER: &str = "000000000000004d-1";
 
@@ -171,70 +173,12 @@ fn listening_on(documents: std::sync::Arc<Documents>) -> (Scripted, tokio::task:
     (scripted, ended)
 }
 
-/// A connection whose dialling end runs against `documents`, for [`LETTER`], its other end scripted as the listener.
-fn dialling(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) {
-    let (ours, theirs) = duplex(1 << 20);
-    let (reader, writer) = split(ours);
-    let ended =
-        tokio::spawn(async move { run(reader, writer, &documents, Side::Dialler { document: letter() }).await });
-    let (reader, writer) = split(theirs);
-    let scripted = Scripted {
-        incoming: Incoming::new(reader),
-        writer,
-    };
-    (scripted, ended)
-}
-
-impl Scripted {
-    /// As the listener: reads the dialler's preamble and hello, and sends its preamble.
-    async fn listen(&mut self) -> Hello {
-        self.writer.write_all(&PREAMBLE).await.unwrap();
-        self.incoming.preamble().await.unwrap();
-        let Message::Hello(hello) = self.message().await else {
-            panic!("a hello first");
-        };
-        hello
-    }
-}
-
 fn hello_for(document: Dot) -> Message {
     Message::Hello(Hello {
         document,
         program_run: [9; 8],
         step_formats: vec![1],
     })
-}
-
-/// The listener's writer pings while it waits for the dialler's hello, which may take more than a second (D3165).
-#[tokio::test]
-async fn the_dialler_passes_over_pings_before_the_listeners_hello() {
-    let scratch = Scratch::new("pings-first");
-    let (mut other, _ended) = dialling(scratch.documents(&[]));
-    assert_eq!(other.listen().await.document, letter());
-    other.write(&Message::Ping).await;
-    other.write(&Message::Ping).await;
-    other.write(&hello_for(letter())).await;
-    assert!(matches!(other.message().await, Message::Have(_)));
-}
-
-#[tokio::test]
-async fn a_listener_that_closes_before_its_hello_ends_the_dialler_with_its_reason() {
-    let scratch = Scratch::new("closed-first");
-    let (mut other, ended) = dialling(scratch.documents(&[]));
-    other.listen().await;
-    other.write(&Message::Closing(ClosingReason::NotHere)).await;
-    assert_eq!(ended.await.unwrap(), Ended::ClosedByOther(ClosingReason::NotHere));
-}
-
-#[tokio::test]
-async fn a_hello_for_another_document_or_another_first_frame_is_malformed() {
-    let scratch = Scratch::new("other-document");
-    for first in [hello_for(memo()), Message::Have(Have::default())] {
-        let (mut other, ended) = dialling(scratch.documents(&[]));
-        other.listen().await;
-        other.write(&first).await;
-        assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
-    }
 }
 
 /// An end that is no device cannot make the other keep a long frame before it said what it is (D3165).
