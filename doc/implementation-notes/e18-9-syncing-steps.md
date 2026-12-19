@@ -158,18 +158,20 @@ agrees.
 
 ## Mutation testing
 
-`cargo mutants --in-diff` against `origin/main`, as CI runs it: 232 mutants, 161 caught, 48 unviable, 10 timed out
-(a hang is the tests noticing, as CI counts it) and 13 missed. Each missed one got a test, or code that does not make
-it, or an exclusion with its reason in `.cargo/mutants.toml`; those 13 and every mutant of `Exchange::catch_up`, which
-changed, then ran again: 20 caught, none missed.
+`cargo mutants --in-diff` against `origin/main`, the whole diff, as CI runs it: 263 mutants, 189 caught, 61 unviable,
+9 timed out (a hang is the tests noticing, as CI counts it) and 4 missed, all in `connection::kept`. Three, in
+`KeptConnections::one_ended`, are caught by a test that the wait lasts while the kept connection lives; the fourth is
+excluded with its reason; run again, all of `one_ended` and `new_one_kept` are caught. An earlier run on the branch
+had missed 13, each since caught by a test, made impossible by the code, or excluded with its reason.
 
-- *Tested:* `ConnectionSender::is_closed`; the limits pinned to D3163's numbers; `ConnectionChannels::detach` (a
-  connection that falls behind, or closes, is dropped and its channel closed).
+- *Tested:* `ConnectionSender::is_closed`; the limits pinned to D3163's numbers; `ConnectionChannels::detach` and the
+  forgetting of closed connections; a connection that ends tells its document host (`closed_now`, `Exchange`'s
+  `Drop`); a dialler waits while a kept connection lives.
 - *Code that makes no mutant:* the connection no longer keeps whether a first have message came, as the document host
   keeps only the first; the read size is a literal, as any size reads every frame.
-- *Excluded, with reasons:* `closed_now` and `Exchange`'s `Drop` (the document host drops a connection whose channel
-  closed at the next step it would send it); handing the first have message and caught up to the document host, which
-  nothing reads until #1063; the random part of the dialler's waits.
+- *Excluded, with reasons in `.cargo/mutants.toml`:* handing the first have message and caught up to the document
+  host, which nothing reads until #1063; the random part of the dialler's waits; `<=` for `<` in `new_one_kept`, which
+  differs only for two equal program run ids, an end that reached itself, closed "self" before.
 
 ## Bugs found
 

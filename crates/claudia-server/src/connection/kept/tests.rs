@@ -48,11 +48,14 @@ async fn a_connection_that_loses_is_refused_and_one_that_wins_tells_the_one_it_r
     );
     drop(first);
     assert_eq!(kept.counts().borrow().kept, 1, "the one kept in its place stays");
-    let ended = tokio::spawn({
-        let kept = Arc::clone(&kept);
-        async move { kept.one_ended().await }
-    });
-    tokio::task::yield_now().await;
+    let one_ended = kept.one_ended();
+    tokio::pin!(one_ended);
+    assert!(
+        tokio::time::timeout(std::time::Duration::ZERO, &mut one_ended)
+            .await
+            .is_err(),
+        "a dialler waits while the kept connection lives"
+    );
     drop(second);
     assert_eq!(
         *kept.counts().borrow(),
@@ -62,7 +65,7 @@ async fn a_connection_that_loses_is_refused_and_one_that_wins_tells_the_one_it_r
             ended: 2
         }
     );
-    ended.await.unwrap();
+    one_ended.await;
 }
 
 #[tokio::test]
