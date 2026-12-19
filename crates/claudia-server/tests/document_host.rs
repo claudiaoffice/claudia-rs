@@ -18,10 +18,15 @@ use claudia_server::host::{AttachedWindow, WINDOW_EVENTS, WindowEvent};
 use claudia_server::program::DataFolder;
 use common::Scratch;
 
-/// The documents of a data folder of the test's own, which holds the documents "letter" and "memo".
+/// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
+const LETTER: &str = "000000000000004d-1";
+/// The document "memo", which is empty: named by an id no creating step here makes (D3110).
+const MEMO: &str = "00000000000000e0-1";
+
+/// The documents of a data folder of the test's own, which holds the documents LETTER and MEMO.
 fn documents(scratch: &Scratch) -> Documents {
-    empty_document::make(scratch.path(), "letter");
-    empty_document::make(scratch.path(), "memo");
+    empty_document::make(scratch.path(), LETTER);
+    empty_document::make(scratch.path(), MEMO);
     Documents::new(DataFolder::lock(scratch.path()).unwrap())
 }
 
@@ -66,10 +71,10 @@ async fn next(window: &mut AttachedWindow) -> Option<WindowEvent> {
 async fn must_not_break_a_step_received_reaches_every_window_on_the_document() {
     let scratch = Scratch::new("fan-out");
     let documents = documents(&scratch);
-    let mut ana = documents.attach_window("letter").await.unwrap();
-    let mut ben = documents.attach_window("letter").await.unwrap();
+    let mut ana = documents.attach_window(LETTER).await.unwrap();
+    let mut ben = documents.attach_window(LETTER).await.unwrap();
     let steps = steps_of_a_peer(1);
-    let connection = connection(&documents, "letter");
+    let connection = connection(&documents, LETTER);
     for step in &steps {
         assert!(connection.receive(step.clone()).await);
     }
@@ -83,12 +88,12 @@ async fn must_not_break_a_step_received_reaches_every_window_on_the_document() {
 async fn a_window_that_attaches_later_is_told_what_is_there_and_sent_only_what_comes_after() {
     let scratch = Scratch::new("later");
     let documents = documents(&scratch);
-    let mut ana = documents.attach_window("letter").await.unwrap();
+    let mut ana = documents.attach_window(LETTER).await.unwrap();
     let steps = steps_of_a_peer(1);
-    let connection = connection(&documents, "letter");
+    let connection = connection(&documents, LETTER);
     connection.receive(steps[0].clone()).await;
     assert_eq!(next(&mut ana).await, Some(delivered(&steps[0])));
-    let mut ben = documents.attach_window("letter").await.unwrap();
+    let mut ben = documents.attach_window(LETTER).await.unwrap();
     assert!(ben.version_vector().contains(steps[0].id));
     connection.receive(steps[1].clone()).await;
     assert_eq!(next(&mut ben).await, Some(delivered(&steps[1])));
@@ -98,12 +103,12 @@ async fn a_window_that_attaches_later_is_told_what_is_there_and_sent_only_what_c
 async fn a_window_that_detaches_is_sent_nothing_more_and_the_others_go_on() {
     let scratch = Scratch::new("detach");
     let documents = documents(&scratch);
-    let ana = documents.attach_window("letter").await.unwrap();
-    let mut ben = documents.attach_window("letter").await.unwrap();
+    let ana = documents.attach_window(LETTER).await.unwrap();
+    let mut ben = documents.attach_window(LETTER).await.unwrap();
     assert_ne!(ana.id(), ben.id());
     drop(ana);
     let step = steps_of_a_peer(0).remove(0);
-    assert!(connection(&documents, "letter").receive(step.clone()).await);
+    assert!(connection(&documents, LETTER).receive(step.clone()).await);
     assert_eq!(next(&mut ben).await, Some(delivered(&step)));
 }
 
@@ -111,10 +116,10 @@ async fn a_window_that_detaches_is_sent_nothing_more_and_the_others_go_on() {
 async fn a_document_host_stays_open_when_its_last_window_leaves() {
     let scratch = Scratch::new("stays");
     let documents = documents(&scratch);
-    drop(documents.attach_window("letter").await.unwrap());
+    drop(documents.attach_window(LETTER).await.unwrap());
     // Asked after the detach on the same channel, so answered after it is served: the window had left.
-    let mut window = documents.attach_window("letter").await.unwrap();
-    let connection = connection(&documents, "letter");
+    let mut window = documents.attach_window(LETTER).await.unwrap();
+    let connection = connection(&documents, LETTER);
     let closed = tokio::select! {
         biased;
         () = connection.closed() => true,
@@ -132,14 +137,14 @@ async fn a_document_host_stays_open_when_its_last_window_leaves() {
 async fn must_not_break_every_document_host_closes_cleanly_when_the_program_stops() {
     let scratch = Scratch::new("stop");
     let documents = documents(&scratch);
-    let mut letter = documents.attach_window("letter").await.unwrap();
-    let connection = connection(&documents, "letter");
-    drop(documents.attach_window("memo").await.unwrap());
+    let mut letter = documents.attach_window(LETTER).await.unwrap();
+    let connection = connection(&documents, LETTER);
+    drop(documents.attach_window(MEMO).await.unwrap());
     documents.stop().await;
     connection.closed().await;
     assert_eq!(next(&mut letter).await, None);
     assert!(!connection.receive(steps_of_a_peer(0).remove(0)).await);
-    for id in ["letter", "memo"] {
+    for id in [LETTER, MEMO] {
         let folder = documents.data().open_document(id).unwrap();
         assert_eq!(folder.not_closed_cleanly(), [], "{id}");
     }
@@ -151,10 +156,10 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
     let step = steps_of_a_peer(0).remove(0);
     {
         let documents = documents(&scratch);
-        let mut window = documents.attach_window("letter").await.unwrap();
-        connection(&documents, "letter").receive(step.clone()).await;
+        let mut window = documents.attach_window(LETTER).await.unwrap();
+        connection(&documents, LETTER).receive(step.clone()).await;
         assert_eq!(next(&mut window).await, Some(delivered(&step)));
-        drop(documents.attach_window("memo").await.unwrap());
+        drop(documents.attach_window(MEMO).await.unwrap());
         documents.stop().await;
     }
     // A folder without a document's file, and one whose name is no document's id, are no documents.
@@ -168,11 +173,11 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
 
     let documents = documents(&scratch);
     documents.open_all().unwrap();
-    assert!(documents.connection("letter").is_some());
-    assert!(documents.connection("memo").is_some());
+    assert!(documents.connection(LETTER).is_some());
+    assert!(documents.connection(MEMO).is_some());
     assert!(documents.connection("notes").is_none());
     assert!(documents.connection("not one").is_none());
-    let window = documents.attach_window("letter").await.unwrap();
+    let window = documents.attach_window(LETTER).await.unwrap();
     assert!(window.version_vector().contains(step.id));
 }
 
@@ -180,10 +185,10 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
 async fn a_window_on_an_id_with_no_document_is_refused_and_nothing_is_made() {
     let scratch = Scratch::new("unknown");
     let documents = documents(&scratch);
-    let refused = documents.attach_window("lettre").await;
+    let refused = documents.attach_window("000000000000004e-1").await;
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
-    assert!(!scratch.path().join("documents").join("lettre").exists());
-    assert!(documents.connection("lettre").is_none());
+    assert!(!scratch.path().join("documents").join("000000000000004e-1").exists());
+    assert!(documents.connection("000000000000004e-1").is_none());
 }
 
 #[tokio::test]
@@ -198,10 +203,10 @@ async fn a_data_folder_without_documents_opens_none() {
 async fn a_window_that_falls_behind_is_detached_and_the_others_are_served() {
     let scratch = Scratch::new("behind");
     let documents = documents(&scratch);
-    let mut slow = documents.attach_window("letter").await.unwrap();
-    let mut quick = documents.attach_window("letter").await.unwrap();
+    let mut slow = documents.attach_window(LETTER).await.unwrap();
+    let mut quick = documents.attach_window(LETTER).await.unwrap();
     let steps = steps_of_a_peer(WINDOW_EVENTS);
-    let connection = connection(&documents, "letter");
+    let connection = connection(&documents, LETTER);
     for step in &steps {
         connection.receive(step.clone()).await;
         assert_eq!(next(&mut quick).await, Some(delivered(step)));
@@ -216,12 +221,12 @@ async fn a_window_that_falls_behind_is_detached_and_the_others_are_served() {
 async fn documents_have_document_hosts_of_their_own() {
     let scratch = Scratch::new("two");
     let documents = documents(&scratch);
-    let mut letter = documents.attach_window("letter").await.unwrap();
-    let mut memo = documents.attach_window("memo").await.unwrap();
+    let mut letter = documents.attach_window(LETTER).await.unwrap();
+    let mut memo = documents.attach_window(MEMO).await.unwrap();
     let step = steps_of_a_peer(0).remove(0);
-    connection(&documents, "memo").receive(step.clone()).await;
+    connection(&documents, MEMO).receive(step.clone()).await;
     assert_eq!(next(&mut memo).await, Some(delivered(&step)));
-    connection(&documents, "letter").receive(step.clone()).await;
+    connection(&documents, LETTER).receive(step.clone()).await;
     assert_eq!(next(&mut letter).await, Some(delivered(&step)));
 }
 
@@ -240,18 +245,18 @@ async fn a_document_that_cannot_be_opened_is_said_to_the_window() {
 #[tokio::test]
 async fn a_document_without_a_document_host_has_no_connection() {
     let scratch = Scratch::new("none");
-    assert!(documents(&scratch).connection("letter").is_none());
+    assert!(documents(&scratch).connection(LETTER).is_none());
 }
 
 #[tokio::test]
 async fn a_documents_program_run_id_stays_the_same_in_a_run_also_across_its_document_hosts() {
     let scratch = Scratch::new("program-run");
     let documents = documents(&scratch);
-    let program_run = documents.program_run_id("letter").unwrap();
-    drop(documents.attach_window("letter").await.unwrap());
-    let window = documents.attach_window("letter").await.unwrap();
-    assert_eq!(documents.program_run_id("letter").unwrap(), program_run);
-    let memo = documents.program_run_id("memo").unwrap();
+    let program_run = documents.program_run_id(LETTER).unwrap();
+    drop(documents.attach_window(LETTER).await.unwrap());
+    let window = documents.attach_window(LETTER).await.unwrap();
+    assert_eq!(documents.program_run_id(LETTER).unwrap(), program_run);
+    let memo = documents.program_run_id(MEMO).unwrap();
     assert_ne!(memo, program_run);
     assert_ne!(memo.to_bytes(), program_run.to_bytes());
     drop(window);
@@ -261,11 +266,11 @@ async fn a_documents_program_run_id_stays_the_same_in_a_run_also_across_its_docu
 async fn once_the_program_stops_no_document_is_opened_again() {
     let scratch = Scratch::new("stopped");
     let documents = documents(&scratch);
-    drop(documents.attach_window("letter").await.unwrap());
+    drop(documents.attach_window(LETTER).await.unwrap());
     documents.stop().await;
-    let refused = documents.attach_window("letter").await;
+    let refused = documents.attach_window(LETTER).await;
     assert!(matches!(refused, Err(Error::Stopping)), "{refused:?}");
-    assert!(matches!(documents.attach_window("memo").await, Err(Error::Stopping)));
+    assert!(matches!(documents.attach_window(MEMO).await, Err(Error::Stopping)));
     documents.open_all().unwrap();
-    assert!(documents.connection("letter").is_none());
+    assert!(documents.connection(LETTER).is_none());
 }
