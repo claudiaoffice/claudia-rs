@@ -4,7 +4,6 @@
 
 use axum::extract::ws::{Message, WebSocket};
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
-use claudia_protocol::session_events::ConnectedEvent;
 use claudia_protocol::table::METHODS;
 
 use super::{frames, host_to_protocol, methods};
@@ -104,11 +103,18 @@ pub(super) async fn event(socket: &mut WebSocket, event: WindowEvent) -> Result<
         WindowEvent::Named { session, names } => {
             frames::event("named", &host_to_protocol::named_event(session, &names))
         }
-        WindowEvent::Connected { connected, apart } => frames::event("connected", &ConnectedEvent { connected, apart }),
-        // Not yet in protocol 4's words (Taiga #1053): nothing sends them in this build yet.
-        WindowEvent::Waiting { .. }
-        | WindowEvent::OtherWaited { .. }
-        | WindowEvent::OtherWroteApart { .. } => return Ok(()),
+        WindowEvent::Connected { connected, apart } => {
+            frames::event("connected", &host_to_protocol::connected_event(connected, apart))
+        }
+        WindowEvent::Waiting { step } => frames::event("waiting", &host_to_protocol::waiting_event(step)),
+        WindowEvent::OtherWaited { step, author_name } => frames::event(
+            "other_waited",
+            &host_to_protocol::other_waited_event(step, author_name.as_deref()),
+        ),
+        WindowEvent::OtherWroteApart { branch, author_name } => frames::event(
+            "offline_branch",
+            &host_to_protocol::offline_branch_event(branch, author_name.as_deref()),
+        ),
     };
     send(socket, frame).await
 }

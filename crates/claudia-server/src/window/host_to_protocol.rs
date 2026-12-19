@@ -8,7 +8,9 @@
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_protocol::command_event::RequestId;
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
-use claudia_protocol::ids::StyleId;
+use claudia_protocol::ids::{BranchId, StepId, StyleId, User};
+use claudia_protocol::session::{Branch, BranchKind};
+use claudia_protocol::session_events::{ConnectedEvent, OfflineBranchEvent, OtherWaitedEvent, WaitingEvent};
 use claudia_protocol::text::{CharId, CharRange, ParagraphId, TextChunk, TextParagraph};
 use claudia_protocol::text_events::{NamedEvent, ProvisionalSeries, TextEvent, TextEventBatch};
 use claudia_protocol::text_methods::ReplaceText;
@@ -170,6 +172,56 @@ pub(crate) fn protocol_error(refusal: &EditRefusal) -> ProtocolError {
         message: message.to_owned(),
         held_by: None,
         retry_after: None,
+    }
+}
+
+/// A dot as protocol 4's step or branch id (D3130): its opening in 16 lowercase hexadecimal digits, `:`, its counter.
+#[must_use]
+pub(crate) fn dot_id(dot: Dot) -> String {
+    format!("{}:{}", series(dot.opening), dot.counter)
+}
+
+/// `WindowEvent::Waiting` as protocol 4's `waiting`: neither its region nor its holder is known here yet (D3130).
+#[must_use]
+pub(crate) fn waiting_event(step: Dot) -> WaitingEvent {
+    WaitingEvent {
+        step: StepId(dot_id(step)),
+        region: None,
+        held_by: None,
+    }
+}
+
+/// `WindowEvent::Connected` as protocol 4's `connected` (D3164, D3129).
+#[must_use]
+pub(crate) fn connected_event(connected: bool, apart: bool) -> ConnectedEvent {
+    ConnectedEvent { connected, apart }
+}
+
+/// `WindowEvent::OtherWaited` as protocol 4's `other_waited`.
+#[must_use]
+pub(crate) fn other_waited_event(step: Dot, author_name: Option<&str>) -> OtherWaitedEvent {
+    OtherWaitedEvent {
+        step: StepId(dot_id(step)),
+        user: author_name.map(|name| User(name.to_owned())),
+    }
+}
+
+/// What a note names another device's author by whose name is not known here (the design skeleton's Q7).
+pub(crate) const ANOTHER_DEVICE: &str = "another device";
+
+/// `WindowEvent::OtherWroteApart` as protocol 4's `offline_branch` (Q7, D3130): the other's branch, labelled with
+/// their name; where it forked and its last step are not known here.
+#[must_use]
+pub(crate) fn offline_branch_event(branch: Dot, author_name: Option<&str>) -> OfflineBranchEvent {
+    OfflineBranchEvent {
+        branch: Branch {
+            id: BranchId(dot_id(branch)),
+            kind: BranchKind::Offline,
+            label: author_name.unwrap_or(ANOTHER_DEVICE).to_owned(),
+            active: false,
+            forked_from: None,
+            head: None,
+        },
     }
 }
 

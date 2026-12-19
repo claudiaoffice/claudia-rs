@@ -1,7 +1,7 @@
 ---
 id: D3127
 title: "A text event carries one change: its operations in order, and its cause once"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.3 composes: text, text methods and events (#1053)"
@@ -36,3 +36,5 @@ operation: `deny_unknown_fields` cannot be kept with serde's `flatten`.
 stays 4.0, recorded in the changelog (D3006 as amended, coding standards §4). Second opinion (Fable), given the options
 above: chose this, for the two reasons in *Why*, and asked that it be a decision with the owner's agreement rather
 than called a minor version. Taiga #1053.
+
+Agreed with the owner on 2026-12-19 (Taiga #1053).

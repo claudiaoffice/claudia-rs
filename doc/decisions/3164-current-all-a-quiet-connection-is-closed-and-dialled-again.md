@@ -79,6 +79,6 @@ waiting for the document host; dialling again at once, then every second, as dou
 30 s after "not here" and "step format" too, or ten documents a peer lacks cost ten hellos a second for good;
 "connected" meaning caught up; and found the clock skew and the deadline the host must keep.
 
-Proposed amendment, 2026-12-19 (Taiga #1053), not yet agreed by the owner: the "not connected" bar follows whether
+Amended 2026-12-19 with the owner's agreement (Taiga #1053): the "not connected" bar follows whether
 the device is apart, which protocol 4 says beside `connected` (D3129); a device that never met another for the document
 shows no bar (the design skeleton's Q1).
