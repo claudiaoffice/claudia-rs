@@ -54,5 +54,5 @@ the live claim lost, what a session undo or redo changed for events, and the cal
 
 *Tests.* `crates/claudia-core/tests/locks/session_names.rs` and `session_chars.rs`.
 
-Amended 2026-12-19 (Taiga #1124), wording only: protocol 4's `Span` became `CharRange`, so the preview's span became its
-character range (D3136).
+Amended 2026-12-19 with the owner's agreement to the name (Taiga #1124), wording only; D3126 itself stays undecided:
+protocol 4's `Span` became `CharRange`, so the preview's span became its character range (D3136).

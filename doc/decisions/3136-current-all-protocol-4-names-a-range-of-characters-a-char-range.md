@@ -30,6 +30,7 @@ rejected, since the glossary defines a run, styled words and a paragraph as "a s
 too, unlike D3135's `series`. The owner pointed out that "range" will be very common in computes, for cell ranges, so a
 bare `range` stays free for them. Rust's ranges are half-open, so the type's comment says both ends are inclusive.
 
-D3008 is amended for wording only, and so are D3120, D3123 and D3126. A step's span in the kernel (D3041) is another
-reading of the word and not part of this decision. Second opinion (Fable): recommended `CharRange`, and warned about
-the computes' `range`. The owner agreed to the type's name on 2026-12-19, and to composite field names (Taiga #1124).
+D3008 is amended for wording only, and so are D3120, D3123, D3126 and D3135. A step's span in the kernel (D3041) is
+another reading of the word and not part of this decision. Second opinion (Fable): recommended `CharRange`, and warned
+about the computes' `range`. The owner agreed to the type's name on 2026-12-19, and to composite field names (Taiga
+#1124).
