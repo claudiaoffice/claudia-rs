@@ -1,11 +1,18 @@
 //! A session's result on the branch of a device apart (D3120, Taiga #1115), set here as the document host will once it
 //! can: the branch from main's heads, which leave out a step hidden behind a claim.
 
+use std::cell::Cell;
+
 use crate::replication::{AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Replica};
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
 const BEN: OpeningId = OpeningId::from_random(0xbe11);
 const CARL: OpeningId = OpeningId::from_random(0xca11);
+
+thread_local! {
+    /// How many slots the session's lookups visited on this thread (Taiga #1140).
+    pub(super) static VISITED: Cell<usize> = const { Cell::new(0) };
+}
 
 fn body() -> Key {
     Key::of_document("body")
@@ -96,4 +103,29 @@ fn leaving_characters_out_keeps_the_cursor_between_the_same_characters() {
     );
     session.keep_only(|dot| dot != b, None);
     assert_eq!((session.preview(), session.cursor()), ("ad".to_owned(), 1));
+}
+
+/// Protocol 4's `limits.max_text`: the longest text a window sends at once.
+const MAX_TEXT: usize = 32_767;
+
+/// Typing a paste of the longest text a window sends costs work in proportion to its length (Taiga #1140): the
+/// lookups visit a few slots per character, not every slot of the locked text for each one.
+#[test]
+fn a_paste_visits_each_slot_a_few_times_not_once_per_character() {
+    let mut ana = Replica::new(ANA);
+    ana.create(AuthorId(1), 0, insert(None, "abcd"), &AllowAll)
+        .expect("an empty replica creates a document");
+    let mut session = ana
+        .begin_session(AuthorId(1), 0, &Branch::Main, body(), 0..4, 2)
+        .expect("nothing holds it");
+    let paste = "x".repeat(MAX_TEXT);
+    VISITED.with(|visited| visited.set(0));
+    assert_eq!(session.type_text(&paste, 1), Some(1));
+    let visited = VISITED.with(Cell::get);
+    assert!(
+        visited <= 2 * (MAX_TEXT + 4),
+        "{visited} slots visited for {MAX_TEXT} characters"
+    );
+    assert_eq!(session.preview(), format!("ab{paste}cd"));
+    assert_eq!(session.cursor(), MAX_TEXT + 2);
 }

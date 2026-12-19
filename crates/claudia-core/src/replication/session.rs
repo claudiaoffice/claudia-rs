@@ -12,6 +12,15 @@ use slot::Slot;
 
 use super::{AuthorId, Branch, Dot, DotRange, Key, Sequence};
 
+/// Counts a slot a lookup visits: the cost guard of Taiga #1140 counts them, and only it.
+#[cfg(test)]
+fn visited() {
+    tests::VISITED.with(|visited| visited.set(visited.get() + 1));
+}
+
+#[cfg(not(test))]
+fn visited() {}
+
 /// The locked text and cursor, as an undo in the session brings them back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct LockedText {
@@ -290,9 +299,10 @@ impl Session {
         // D3126: one keystroke, so that Backspaces sent one by one still undo as one series.
         self.keystroke(Keystroke::Deleting, false, time);
         self.locked_text.cursor = self.visible_before(start);
-        for index in (start..=end).rev() {
-            self.delete_slot(index);
-        }
+        // Taiga #1140: in one pass, so that deleting a long paste costs work in proportion to its length.
+        let slots = &mut self.locked_text.slots;
+        let kept: Vec<Slot> = slots.drain(start..=end).filter_map(Slot::deleted).collect();
+        slots.splice(start..start, kept);
         true
     }
 
@@ -300,15 +310,32 @@ impl Session {
     /// the numbers after it; `None` when nothing was typed.
     pub fn type_text(&mut self, typed: &str, time: u64) -> Option<u64> {
         let first = (!typed.is_empty()).then_some(self.next_local);
+        // Taiga #1140: the cursor's slot is looked up once, and the characters of each undo unit go in at once, so a
+        // paste costs work in proportion to its length. Each new character stands right before the slot found.
+        let mut index = self.slot_index(self.locked_text.cursor);
+        let mut typing = Vec::new();
         for character in typed.chars() {
-            self.keystroke(Keystroke::Typing, character.is_whitespace(), time);
-            let index = self.slot_index(self.locked_text.cursor);
-            let local = self.next_local;
+            if self.begins_unit(Keystroke::Typing, character.is_whitespace(), time) {
+                index = self.put(index, &mut typing);
+                self.undo.push(self.locked_text.clone());
+            }
+            self.took(Keystroke::Typing, time);
+            typing.push(Slot::New {
+                local: self.next_local,
+                character,
+            });
             self.next_local += 1;
-            self.locked_text.slots.insert(index, Slot::New { local, character });
-            self.locked_text.cursor += 1;
         }
+        self.put(index, &mut typing);
         first
+    }
+
+    /// Puts the new characters `typing` in at `index`, the cursor after them. Returns the index after them.
+    fn put(&mut self, index: usize, typing: &mut Vec<Slot>) -> usize {
+        let count = typing.len();
+        self.locked_text.slots.splice(index..index, typing.drain(..));
+        self.locked_text.cursor += count;
+        index + count
     }
 
     /// Deletes the character before the cursor at `time`. Returns false at the start of the stretch, whose edge is
@@ -373,12 +400,21 @@ impl Session {
     /// Takes in a keystroke of `kind` at `time`: it starts a new undo unit after a word, a change of kind or a pause,
     /// and clears what there is to redo.
     fn keystroke(&mut self, kind: Keystroke, ends_word: bool, time: u64) {
-        let continues = self
-            .last
-            .is_some_and(|(last, at)| last == kind && time.saturating_sub(at) < self.pause && !ends_word);
-        if !continues {
+        if self.begins_unit(kind, ends_word, time) {
             self.undo.push(self.locked_text.clone());
         }
+        self.took(kind, time);
+    }
+
+    /// Whether a keystroke of `kind` at `time` begins a new undo unit: after a word, a change of kind or a pause.
+    fn begins_unit(&self, kind: Keystroke, ends_word: bool, time: u64) -> bool {
+        !self
+            .last
+            .is_some_and(|(last, at)| last == kind && time.saturating_sub(at) < self.pause && !ends_word)
+    }
+
+    /// Records a keystroke of `kind` at `time`, which clears what there is to redo.
+    fn took(&mut self, kind: Keystroke, time: u64) {
         self.redo.clear();
         self.last = Some((kind, time));
     }
@@ -402,29 +438,29 @@ impl Session {
         Some(self.visible_before(index + 1))
     }
 
+    /// The slots in order, each counted as visited.
+    fn slots(&self) -> impl Iterator<Item = &Slot> + '_ {
+        self.locked_text.slots.iter().inspect(|_| visited())
+    }
+
     /// The index of the slot `character` names.
     fn index_of(&self, character: SessionChar) -> Option<usize> {
-        self.locked_text.slots.iter().position(|slot| slot.is(character))
+        self.slots().position(|slot| slot.is(character))
     }
 
     /// How many of the first `count` slots are visible.
     fn visible_before(&self, count: usize) -> usize {
-        self.locked_text.slots[..count]
-            .iter()
-            .filter(|slot| slot.is_visible())
-            .count()
+        self.slots().take(count).filter(|slot| slot.is_visible()).count()
     }
 
     /// How many characters are visible.
     fn visible(&self) -> usize {
-        self.locked_text.slots.iter().filter(|slot| slot.is_visible()).count()
+        self.slots().filter(|slot| slot.is_visible()).count()
     }
 
     /// The index of the visible slot number `visible`, or the end.
     fn slot_index(&self, visible: usize) -> usize {
-        self.locked_text
-            .slots
-            .iter()
+        self.slots()
             .enumerate()
             .filter(|(_, slot)| slot.is_visible())
             .nth(visible)

@@ -47,6 +47,18 @@ impl Slot {
         }
     }
 
+    /// What is left of it once deleted: a kept character marked removed, nothing of a new one.
+    pub(super) fn deleted(self) -> Option<Self> {
+        match self {
+            Self::Kept { id, character, .. } => Some(Self::Kept {
+                id,
+                character,
+                removed: true,
+            }),
+            Self::New { .. } => None,
+        }
+    }
+
     pub(super) fn character(&self) -> char {
         match *self {
             Self::Kept { character, .. } | Self::New { character, .. } => character,
