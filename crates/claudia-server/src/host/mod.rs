@@ -30,7 +30,7 @@ pub use main_fingerprint::{
 };
 pub use window_event::{RequestToken, WindowEvent, WindowGone};
 
-pub(crate) use attached_window::{WindowChannels, WindowEnds, window_channels};
+pub(crate) use attached_window::{WindowChannels, attached_window, window_channels};
 
 use crate::Error;
 use crate::program::DocumentId;
@@ -209,15 +209,6 @@ impl AttachedWindow {
         let _ = self.requests.send(request);
         async move { answered.await.ok() }
     }
-
-    /// Tells the document host that the window's caret is right after `at`, or at the head of the text (protocol 4's
-    /// `look`). Nothing is answered; a document host that has ended is told nothing.
-    pub fn look(&self, at: Option<WindowCharId>) {
-        let _ = self.requests.send(WindowRequest::Look {
-            window: self.window,
-            at,
-        });
-    }
 }
 
 impl Drop for AttachedWindow {
@@ -236,24 +227,6 @@ pub(crate) struct HostRequests {
     pub(crate) connections: mpsc::Receiver<ConnectionRequest>,
     /// Set when the program stops, or gone with the program's documents: the document host closes (D3091).
     pub(crate) stopping: watch::Receiver<bool>,
-}
-
-/// The window's side of an attachment to the document `document`, made when its answer comes.
-pub(crate) fn attached_window(
-    attached: Attached,
-    document: DocumentId,
-    (events, gone): WindowEnds,
-    requests: mpsc::UnboundedSender<WindowRequest>,
-) -> AttachedWindow {
-    AttachedWindow {
-        window: attached.window,
-        document,
-        version_vector: attached.version_vector,
-        welcome: attached.welcome,
-        events,
-        gone,
-        requests,
-    }
 }
 
 /// How a document host ended.
