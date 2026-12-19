@@ -140,13 +140,13 @@ once and never sees a provisional id (D3120). In `ShownText`, `Named` is a renam
    presence of this opening: { author, name, colour, branch, windows: [{window 1, caret, selection}] }
      a caret inside the live session goes out as "in the preview of claim A29": the preview's caret
      counts where it stands (D3120: provisional ids never leave the device)
-   preview of claim A29: { after: A14, span: A15..A26 (kept ids), text: "brown red fox jumps", caret: 9 }
+   preview of claim A29: { after: A14, char_range: A15..A26 (kept ids), text: "brown red fox jumps", caret: 9 }
  Ana's C: keeps only the latest presence per opening and preview per claim; sends them before waiting steps (D3162)
  Ben's C ─ PresenceRequest ─► Ben's H (served before steps): keep greatest number per opening / claim
  Ben's H → Ben's window:
    WindowEvent::People   Ana's caret, with her name                                       (presence event)
    WindowEvent::Held     claim A29: "quick brown red fox jumps", held by Ana               (presence, locked: true)
-   WindowEvent::Preview  "brown red fox jumps" in place of the span                        (preview event)
+   WindowEvent::Preview  "brown red fox jumps" in place of the character range             (preview event)
 ```
 
 1. Presence is keyed by the opening id, previews by the claim's id; both have a clear header and a body with a format
@@ -382,7 +382,7 @@ pub struct ShownChunk { first: WindowCharId, text: String }        // consecutiv
 pub enum ShownTextOperation {                                      // protocol 4's TextEvent (§3g)
     Insert { after: Option<WindowCharId>, chunk: ShownChunk },
     ParagraphBreak { after: Option<WindowCharId>, paragraph: Dot },
-    Delete { spans: Vec<(WindowCharId, WindowCharId)> },
+    Delete { char_ranges: Vec<(WindowCharId, WindowCharId)> },
 }
 ```
 
@@ -532,7 +532,8 @@ pub struct PresenceBody {             // format 1
 pub struct WindowPlaces { window: u64, caret: PresenceCaret, selection: Option<(Dot, Dot)> }  // kept ids only
 pub enum PresenceCaret { After(TextAnchor), InPreview { claim: Dot } }   // in a live session: the preview's caret
 pub struct PreviewBody {              // format 1; D3120's PreviewData
-    after: Option<Dot>, span: Option<(Dot, Dot)>, text: String, caret: u32,   // caret in Unicode scalar values (D3123)
+    after: Option<Dot>, char_range: Option<(Dot, Dot)>,
+    text: String, caret: u32,   // caret in Unicode scalar values (D3123)
 }
 ```
 

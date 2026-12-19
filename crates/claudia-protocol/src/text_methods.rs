@@ -9,7 +9,7 @@ use crate::composes::{PageSetup, ParagraphSummary};
 use crate::ids::{ProposalId, StyleId, Version};
 use crate::later::TypedLater;
 use crate::nullable::Nullable;
-use crate::text::{CharId, ParagraphId, Span, TextParagraph};
+use crate::text::{CharId, CharRange, ParagraphId, TextParagraph};
 
 /// `paragraphs`' answer: the whole text, and what its paragraphs refer to.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -27,7 +27,7 @@ pub struct Paragraphs {
     pub paragraphs: Vec<TextParagraph>,
 }
 
-/// `replace_text`: remove a span (its paragraph breaks too: paragraphs join), then put text after a character.
+/// `replace_text`: remove a character range (and its paragraph breaks), then put text after a character.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReplaceText {
@@ -35,7 +35,7 @@ pub struct ReplaceText {
     pub after: CharId,
     /// What to remove first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remove: Option<Span>,
+    pub remove: Option<CharRange>,
     /// What to put in; a line break makes a paragraph.
     pub text: String,
 }
@@ -150,7 +150,7 @@ pub struct SetParagraphLanguage {
 #[serde(deny_unknown_fields)]
 pub struct SetWordsLanguage {
     /// The words.
-    pub spans: Vec<Span>,
+    pub char_ranges: Vec<CharRange>,
     /// Their language; none: the paragraph's.
     #[schemars(with = "Nullable<String>")]
     pub language: Option<String>,
@@ -161,7 +161,7 @@ pub struct SetWordsLanguage {
 #[serde(deny_unknown_fields)]
 pub struct Propose {
     /// The words.
-    pub span: Span,
+    pub char_range: CharRange,
     /// Why.
     pub reason: String,
     /// What they would become; none: a remark.
@@ -321,6 +321,23 @@ mod tests {
             serde_json::from_value::<Written>(old).is_err(),
             "no position travels back"
         );
+    }
+
+    #[test]
+    fn marking_words_with_a_language_names_them_in_char_ranges_not_spans() {
+        let range = json!({"from": ["a", 0], "to": ["a", 3]});
+        let marking: SetWordsLanguage =
+            serde_json::from_value(json!({"char_ranges": [range], "language": "fr"})).unwrap();
+        assert_eq!(marking.char_ranges[0].from, CharId("a".to_owned(), 0));
+        assert!(serde_json::from_value::<SetWordsLanguage>(json!({"spans": [range], "language": "fr"})).is_err());
+    }
+
+    #[test]
+    fn a_proposal_names_its_words_in_char_range_not_span() {
+        let range = json!({"from": ["a", 0], "to": ["a", 3]});
+        let propose: Propose = serde_json::from_value(json!({"char_range": range, "reason": "a typo?"})).unwrap();
+        assert_eq!(propose.char_range.to, CharId("a".to_owned(), 3));
+        assert!(serde_json::from_value::<Propose>(json!({"span": range, "reason": "a typo?"})).is_err());
     }
 
     #[test]

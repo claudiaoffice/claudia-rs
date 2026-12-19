@@ -56,6 +56,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Protocol 4
 
+- A range of characters is a `CharRange`, not a `Span`, since the glossary avoids "span" (D3136, #1124). Six JSON field
+  names change: `span` is `char_range` in `Proposal`, `propose`, a `languages` event's mark and `PreviewData`, and
+  `spans` is `char_ranges` in `set_words_language` and the `delete` event. Protocol 4 stays 4.0, since nobody speaks it
+  yet.
 - "Run" keeps only the glossary's reading (D3135, #1113): `TextRun` is `TextChunk`, and three JSON field names change:
   `TextParagraph.runs` is `chunks`, the insert event's `run` is `chunk`, and a chunk's `run` is `series`, a
   character id's id series (`CharId = [series, counter]`). Protocol 4 stays 4.0, since nobody speaks it yet.

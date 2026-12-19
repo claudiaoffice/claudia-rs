@@ -407,13 +407,13 @@ type ConnectionId = number  // one window's connection to the core, for presence
 type User = string          // a name in the document's list of people
 type Role = 'owner' | 'editor' | 'viewer'
 
-// Where (D3008)
-type Span = { from: CharId; to: CharId }                                    // both ends inclusive
+// Where (D3008; the character range is D3136's)
+type CharRange = { from: CharId; to: CharId }                               // both ends inclusive
 type Cells = { sheet: SheetId; rows: [RowId, RowId]; columns: [ColumnId, ColumnId] }
 
 // What presence shows and a lock holds: the parts of P2P design, decision 23
 type Region =
-  | { text: Span }                                        // a lock widens it to n words on each side (D11)
+  | { text: CharRange }                                   // a lock widens it to n words on each side (D11)
   | { block: { from: ParagraphId; to: ParagraphId } }     // whole paragraphs, before a move
   | { objects: ObjectId[] }
   | { cells: Cells }
@@ -547,7 +547,7 @@ type TextParagraph = {
 }
 type ParagraphSummary = { id: ParagraphId; index: number; style: StyleId; text: string; label?: Label; name?: string }
 type Proposal = {
-  id: string; author: User; span: Span; original: string; replacement: string | null   // null: a remark
+  id: string; author: User; char_range: CharRange; original: string; replacement: string | null   // null: a remark
   reason: string; state: 'open' | 'accepted' | 'rejected' | 'dismissed' | 'withdrawn'; outdated: boolean
 }
 type PageSetup = {                   // lengths in mpt, thousandths of a point (D904)
@@ -564,16 +564,16 @@ type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Propo
 | Method | Parameters | Answer | Change beyond the rules |
 | ------ | ---------- | ------ | ----------------------- |
 | `paragraphs` | — | `{ version; styles; lists; schemes; paragraphs: TextParagraph[] }` | text chunks carry ids; styles, lists, schemes as in 3, typed with M4 |
-| `proposals` | — | `Proposal[]`, the open ones | a proposal covers a `span` |
-| `replace_text` | `{ after: CharId; remove?: Span; text: string }` | `Done & { cursor: CharId }` | remove the span (its paragraph breaks too: paragraphs join), then put `text` after `after`; a line break makes a paragraph; `cursor` is the last character put in, or `after` |
+| `proposals` | — | `Proposal[]`, the open ones | a proposal covers a `char_range` |
+| `replace_text` | `{ after: CharId; remove?: CharRange; text: string }` | `Done & { cursor: CharId }` | remove the characters of `remove` (its paragraph breaks too: paragraphs join), then put `text` after `after`; a line break makes a paragraph; `cursor` is the last character put in, or `after` |
 | `replace_words` | `{ paragraph: ParagraphId; find: string; text: string; occurrence?: number }` | `Done & { cursor: CharId }` | `occurrence` counts appearances, it is no position |
 | `add_paragraph_after` | `{ paragraph: ParagraphId }` | `Done & { paragraph: ParagraphId }` | no offset in the answer |
 | `add_paragraphs` | `{ after: ParagraphId \| null; text: string; style?: StyleId }` | `Done & { paragraphs: ParagraphId[] }` | |
 | `move_section` | `{ heading: ParagraphId; before: ParagraphId \| null }` | `Done` | takes the block lock first (P2P design, decision 23) |
 | `set_style` | `{ paragraph: ParagraphId; style: StyleId }` | `Done` | |
 | `set_paragraph_language` | `{ paragraphs: ParagraphId[]; language: string \| null }` | `Done` | |
-| `set_words_language` | `{ spans: Span[]; language: string \| null }` | `Done` | a mark from character to character (P2P design, decision 17) |
-| `propose` | `{ span: Span; reason: string; replacement?: string }` | `Done & { proposal: string }` | the ai only, as in 3 |
+| `set_words_language` | `{ char_ranges: CharRange[]; language: string \| null }` | `Done` | a mark from character to character (P2P design, decision 17) |
+| `propose` | `{ char_range: CharRange; reason: string; replacement?: string }` | `Done & { proposal: string }` | the ai only, as in 3 |
 | `propose_words` | `{ paragraph: ParagraphId; find: string; occurrence?: number; reason: string; replacement?: string }` | `Done & { proposal: string }` | |
 | `accept_proposal` | `{ id: string }` | `Done` | |
 | `reject_proposal` | `{ id: string }` | `Done` | |
@@ -596,15 +596,15 @@ nothing else, since every anchor stays valid.
 type TextEvent =
   | { op: 'insert'; after: CharId; chunk: TextChunk }      // new characters right after a visible one
   | { op: 'paragraph'; after: CharId; paragraph: ParagraphId; style: StyleId }   // a paragraph break: a paragraph begins
-  | { op: 'delete'; spans: Span[] }                        // gone; a paragraph break among them joins two paragraphs
+  | { op: 'delete'; char_ranges: CharRange[] }             // gone; a paragraph break among them joins two paragraphs
   | { op: 'move'; first: ParagraphId; last: ParagraphId; before: ParagraphId | null }
   | { op: 'style'; paragraph: ParagraphId; style: StyleId }
-  | { op: 'languages'; paragraph: ParagraphId; language: string | null; marks: { span: Span; language: string | null }[] }
+  | { op: 'languages'; paragraph: ParagraphId; language: string | null; marks: { char_range: CharRange; language: string | null }[] }
 type ProposalsEvent = { items: Proposal[] }                // new or changed; replace what is held under their ids
 type PageEvent = { setup: PageSetup }
 type LanguageEvent = { language: string }                  // the document's language
 // Ephemeral, while somebody holds words (P2P design, decision 26): the preview of what she types
-type PreviewData = { span: Span; text: string }            // EphemeralEvent kind 'preview'
+type PreviewData = { char_range: CharRange; text: string }  // EphemeralEvent kind 'preview'
 ```
 
 `split` and `join` of protocol 3 are gone: a paragraph begins with its paragraph break, so they are an insert and a
@@ -615,5 +615,6 @@ M4.
 
 1. A character's id is `[series, counter]`, and a client counts within an id series (D3013, which supersedes D3007 in
    part; the words are D3135's).
-2. `replace_text` stays one method: remove a span, then put text after a character.
+2. `replace_text` stays one method: remove a character range, then put text after a character (the words are
+   D3136's).
 3. `split` and `join` go: a paragraph's break is inserted and deleted like any other character.

@@ -38,6 +38,9 @@ the vocabulary does. "End id" was rejected for the program run id, since one id 
 library's "glyph run" and "right-to-left run" stay as they are: they are typography's composite words.
 
 The current decisions that used the old words are amended for wording only: D3007, D3011, D3013, D3083, D3120, D3124,
-D3161, D3162. D3006 says that its rule applies from protocol 4's first release. Protocol 4's `Span`, which uses a word
-the glossary avoids, is a task of its own. Second opinion (Fable): recommended these names, and found which renames
-reach the wire. The owner agreed to the names and the version on 2026-12-19 (Taiga #1113).
+D3161, D3162. D3006 says that its rule applies from protocol 4's first release. Protocol 4's range of characters, whose
+name used a word the glossary avoids, was a task of its own (D3136). Second opinion (Fable): recommended these names,
+and found which renames reach the wire. The owner agreed to the names and the version on 2026-12-19 (Taiga #1113).
+
+Amended 2026-12-19 with the owner's agreement (Taiga #1124), wording only: protocol 4's range of characters is
+`CharRange` now (D3136).
