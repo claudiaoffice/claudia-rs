@@ -81,3 +81,88 @@ async fn a_folder_of_documents_that_cannot_be_read_is_said_when_the_program_serv
     let refused = program.serve(listener, std::future::ready(())).await;
     assert!(matches!(refused, Err(claudia_server::Error::Io { .. })), "{refused:?}");
 }
+
+/// The bytes a device sends first: the preamble, then its hello, which is returned (D3160, D3161).
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a helper of the tests, where a panic is the failure wanted"
+)]
+async fn read_hello(stream: &mut tokio::net::TcpStream) -> claudia_server::connection::wire::Hello {
+    use claudia_server::connection::wire::{FrameReader, Message, Received};
+    use tokio::io::AsyncReadExt;
+    let mut frames = FrameReader::default();
+    let mut bytes = [0; 1024];
+    loop {
+        let count = stream.read(&mut bytes).await.unwrap();
+        assert_ne!(count, 0, "the device closed the connection");
+        frames.push(&bytes[..count]);
+        if frames.preamble().unwrap().is_some() {
+            break;
+        }
+    }
+    loop {
+        match frames.frame().unwrap() {
+            Some(Received::Message(Message::Hello(hello))) => return hello,
+            Some(other) => panic!("not a hello: {other:?}"),
+            None => {
+                let count = stream.read(&mut bytes).await.unwrap();
+                assert_ne!(count, 0, "the device closed the connection");
+                frames.push(&bytes[..count]);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_program_dials_the_devices_its_command_line_names_for_every_document() {
+    let scratch = Scratch::new("program-dials");
+    empty_document::make(scratch.path(), "letter");
+    let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = other.local_addr().unwrap().to_string();
+    let program = start(&scratch, &["--device", &address]);
+    let web = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let devices = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(program.serve_with_devices(web, devices, async {
+        let _ = stopped.await;
+    }));
+    let (mut stream, _) = other.accept().await.unwrap();
+    assert_eq!(read_hello(&mut stream).await.document, "letter");
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_program_answers_a_device_that_connects_to_it() {
+    use claudia_server::connection::wire::{Hello, Message, PREAMBLE, encode};
+    use tokio::io::AsyncWriteExt;
+    let scratch = Scratch::new("program-answers");
+    empty_document::make(scratch.path(), "letter");
+    let program = start(&scratch, &[]);
+    let web = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let devices = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = devices.local_addr().unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(program.serve_with_devices(web, devices, async {
+        let _ = stopped.await;
+    }));
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream.write_all(&PREAMBLE).await.unwrap();
+    let hello = Hello {
+        document: "letter".into(),
+        program_run: [9; 8],
+        step_formats: vec![1],
+    };
+    stream.write_all(&encode(&Message::Hello(hello))).await.unwrap();
+    assert_eq!(read_hello(&mut stream).await.document, "letter");
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[test]
+fn the_address_for_other_devices_is_the_command_lines() {
+    let scratch = Scratch::new("program-listen");
+    let program = start(&scratch, &["--listen", "127.0.0.1:9007"]);
+    assert_eq!(program.listen(), "127.0.0.1:9007".parse().unwrap());
+}
