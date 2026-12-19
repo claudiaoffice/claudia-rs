@@ -436,36 +436,97 @@ fn a_window_not_attached_is_shown_no_text() {
     assert_eq!(ana.shown_text_now(window).0, None);
 }
 
-/// A text whose every paragraph break was deleted still shows its characters, in the paragraph of its first break
-/// (D3073), to a window attached then, and its events took the break away from a window attached before.
+/// Whether `mirror` holds what a window attached now is welcomed with: the same ids in the same order.
+fn holds_what_is_welcomed(ana: &mut Device, mirror: &WindowMirror) -> bool {
+    let (fresh, text) = ana.attach_shown();
+    let welcomed = WindowMirror::new(fresh, &text).ids();
+    ana.detach(fresh);
+    welcomed == mirror.ids()
+}
+
+/// Carl's step that deletes the character `character`.
+#[expect(clippy::expect_used, reason = "a helper of the tests")]
+fn carl_deletes(ana: &Device, character: Dot) -> Step<Primitives> {
+    let delete = Primitives(vec![Primitive::Delete {
+        sequence: text_key(),
+        ranges: vec![DotRange {
+            opening: character.opening,
+            first: character.counter,
+            last: character.counter,
+        }],
+    }]);
+    carl(ana)
+        .make(AuthorId(3), ana.now, delete, &AllowAll)
+        .expect("a delete is never held")
+        .clone()
+}
+
+/// Carl's step that puts `text` at the head of the text, before its first break.
+#[expect(clippy::expect_used, reason = "a helper of the tests")]
+fn carl_types_at_the_head(ana: &Device, text: &str) -> Step<Primitives> {
+    let insert = Primitives(vec![Primitive::Insert {
+        sequence: text_key(),
+        after: None,
+        text: text.to_owned(),
+    }]);
+    carl(ana)
+        .make(AuthorId(3), ana.now, insert, &AllowAll)
+        .expect("nothing holds the head")
+        .clone()
+}
+
+/// Characters before the first break in the history belong to its paragraph (D3073): a window holds them right after
+/// that break, whether welcomed or told by events, and a break put in at the head or after them lands as it should.
+#[test]
+fn characters_before_the_first_break_stand_in_its_paragraph_in_every_window() {
+    let mut ana = Device::new("text-before-break", &[DOG]);
+    let (before, shown) = ana.attach_shown();
+    let mut told = WindowMirror::new(before, &shown);
+    let step = carl_types_at_the_head(&ana, "x");
+    let x = WindowCharId::Real(step.id);
+    told.apply(&ana.receive_step(&step));
+    assert_eq!(told.text(), format!("x{DOG}"));
+    assert!(holds_what_is_welcomed(&mut ana, &told));
+    let (typing_window, shown) = ana.attach_shown();
+    let mut welcomed = WindowMirror::new(typing_window, &shown);
+    assert_eq!(welcomed.ids(), told.ids());
+    for (after, token_id) in [(None, "1"), (Some(x), "2")] {
+        let events = ana.edit_for(typing_window, token(token_id), typing(after, "¶")).1;
+        told.apply(&events);
+        welcomed.apply(&events);
+        assert_eq!(told.ids(), welcomed.ids());
+        assert!(holds_what_is_welcomed(&mut ana, &told), "after a break after {after:?}");
+    }
+    assert_eq!(
+        told.text(),
+        format!("x¶¶{DOG}"),
+        "the break at the head, x, its break, then the first break"
+    );
+}
+
+/// A text whose every paragraph break was deleted still shows its characters, in the paragraph of its first break, a
+/// tombstone (D3073): to a window attached then, and to one attached before, which keeps that break; a break put in
+/// at the head or inside the text lands as it should.
 #[test]
 fn a_text_with_no_break_left_shows_its_characters_in_the_first_breaks_paragraph() {
     let mut ana = Device::new("text-no-break", &[DOG]);
     let (before, shown) = ana.attach_shown();
-    let mut mirror = WindowMirror::new(before, &shown);
-    let first_break = dot(mirror.ids()[0]);
-    let delete = Primitives(vec![Primitive::Delete {
-        sequence: text_key(),
-        ranges: vec![DotRange {
-            opening: first_break.opening,
-            first: first_break.counter,
-            last: first_break.counter,
-        }],
-    }]);
-    let step = carl(&ana)
-        .make(AuthorId(3), ana.now, delete, &AllowAll)
-        .unwrap()
-        .clone();
-    mirror.apply(&ana.receive_step(&step));
-    assert_eq!(mirror.text(), DOG);
-    assert_eq!(mirror.ids().len(), DOG.len(), "the break is gone");
-    let (_, text) = ana.attach_shown();
+    let mut told = WindowMirror::new(before, &shown);
+    let first_break = dot(told.ids()[0]);
+    assert_eq!(told.apply(&ana.receive_step(&carl_deletes(&ana, first_break))), []);
+    assert_eq!(told.text(), DOG);
+    assert!(holds_what_is_welcomed(&mut ana, &told));
+    let (typing_window, text) = ana.attach_shown();
     assert_eq!(text.paragraphs.len(), 1);
     assert_eq!(text.paragraphs[0].id, first_break, "the paragraph keeps its id");
-    let chunks: String = text.paragraphs[0]
-        .chunks
-        .iter()
-        .map(|chunk| chunk.text.as_str())
-        .collect();
-    assert_eq!(chunks, DOG);
+    let mut welcomed = WindowMirror::new(typing_window, &text);
+    let the = ana.after("The");
+    for (after, token_id) in [(None, "1"), (Some(the), "2")] {
+        let events = ana.edit_for(typing_window, token(token_id), typing(after, "¶")).1;
+        told.apply(&events);
+        welcomed.apply(&events);
+        assert_eq!(told.ids(), welcomed.ids());
+        assert!(holds_what_is_welcomed(&mut ana, &told), "after a break after {after:?}");
+    }
+    assert_eq!(told.text(), "The¶ quick brown fox jumps over the lazy dog");
 }

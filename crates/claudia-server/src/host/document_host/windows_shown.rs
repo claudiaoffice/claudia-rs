@@ -11,7 +11,10 @@ use super::shown_text::{ShownChar, compare};
 use super::{DocumentHost, HostOutput, ShownChunk, ShownParagraph, ShownText, WindowCharId, creating};
 use crate::host::{ProvisionalId, ProvisionalName, RequestToken, WindowEvent, WindowId};
 
-/// What each attached window holds of the text, as it was last sent: the characters in order, breaks included.
+/// What each attached window holds of the text, as it was last sent: the characters in the order the window holds
+/// them, breaks included. That is the order of [`ShownText`], each break before the characters of its paragraph, so
+/// characters that stand before the first visible break in the history come right after it here (D3073), and a text
+/// with no visible break starts with the break that names its paragraph, a tombstone.
 #[derive(Debug, Default)]
 pub(super) struct WindowsShown {
     held: BTreeMap<WindowId, Vec<ShownChar>>,
@@ -31,21 +34,20 @@ where
     /// The text a window just attached is shown, which it holds from now on.
     pub(super) fn shown_to_new(&mut self, window: WindowId) -> ShownText {
         let base = self.base();
-        let characters = self.should_show(&base.characters, window);
-        self.shown.held.insert(window, characters.clone());
-        shown_text(&ShouldShow {
-            characters,
+        let text = shown_text(&ShouldShow {
+            characters: self.should_show(&base.characters, window),
             first_paragraph: base.first_paragraph,
-        })
+        });
+        self.shown.held.insert(window, characters_of(&text));
+        text
     }
 
     /// The text `window` holds now; `None` when it is not attached.
-    pub(super) fn shown_to(&mut self, window: WindowId) -> Option<ShownText> {
+    pub(super) fn shown_to(&self, window: WindowId) -> Option<ShownText> {
         let characters = self.shown.held.get(&window)?.clone();
-        let first_paragraph = self.base().first_paragraph;
         Some(shown_text(&ShouldShow {
             characters,
-            first_paragraph,
+            first_paragraph: None,
         }))
     }
 
@@ -67,10 +69,13 @@ where
         if self.shown.held.is_empty() {
             return;
         }
-        let base = self.base().characters;
+        let base = self.base();
         let windows: Vec<WindowId> = self.shown.held.keys().copied().collect();
         for window in windows {
-            let should = self.should_show(&base, window);
+            let should = characters_of(&shown_text(&ShouldShow {
+                characters: self.should_show(&base.characters, window),
+                first_paragraph: base.first_paragraph,
+            }));
             let held = self.shown.held.entry(window).or_default();
             let operations = compare(held, &should);
             *held = should;
@@ -192,13 +197,47 @@ fn shown_text(should: &ShouldShow) -> ShownText {
         }
         last = Some(shown.id);
     }
+    // As composes: without a visible break, one paragraph named by the first break, a tombstone, if the text ever held
+    // one; empty when nothing is visible.
     if paragraphs.is_empty()
-        && !start.is_empty()
         && let Some(id) = should.first_paragraph
     {
         paragraphs.push(ShownParagraph { id, chunks: start });
     }
     ShownText { paragraphs }
+}
+
+/// The characters of `text` in the order a window holds them: each paragraph's break, then its characters.
+fn characters_of(text: &ShownText) -> Vec<ShownChar> {
+    let mut characters = Vec::new();
+    for paragraph in &text.paragraphs {
+        characters.push(ShownChar {
+            id: WindowCharId::Real(paragraph.id),
+            character: PARAGRAPH_BREAK,
+        });
+        for chunk in &paragraph.chunks {
+            let mut id = chunk.first;
+            for character in chunk.text.chars() {
+                characters.push(ShownChar { id, character });
+                id = next_of(id);
+            }
+        }
+    }
+    characters
+}
+
+/// The id counted right after `id`, in its id series.
+fn next_of(id: WindowCharId) -> WindowCharId {
+    match id {
+        WindowCharId::Real(dot) => WindowCharId::Real(Dot {
+            opening: dot.opening,
+            counter: dot.counter.saturating_add(1),
+        }),
+        WindowCharId::Provisional(ProvisionalId { session, local }) => WindowCharId::Provisional(ProvisionalId {
+            session,
+            local: local.saturating_add(1),
+        }),
+    }
 }
 
 #[cfg(test)]

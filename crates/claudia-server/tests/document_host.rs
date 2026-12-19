@@ -10,7 +10,7 @@
 mod common;
 mod empty_document;
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::{ConnectionSender, Documents};
@@ -38,29 +38,34 @@ fn typing(text: &str) -> Primitives {
     }])
 }
 
-/// Steps another device made, sealed as they come over a connection: the creating step, then `more` steps after it,
-/// each of which puts in one character.
+/// Steps another device made, sealed as they come over a connection: the creating step, a paragraph break and "a",
+/// then `more` steps after it, each of which puts in one "a" at the head of the text, in its first paragraph (D3073).
 fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
     let mut peer = Replica::new(OpeningId::from_random(77));
     let author = AuthorId(7);
-    let mut steps = vec![peer.create(author, 0, typing("a"), &AllowAll).unwrap().clone()];
+    let first = format!("{PARAGRAPH_BREAK}a");
+    let mut steps = vec![peer.create(author, 0, typing(&first), &AllowAll).unwrap().clone()];
     for _ in 0..more {
         steps.push(peer.make(author, 0, typing("a"), &AllowAll).unwrap().clone());
     }
     steps.iter().map(SealedStep::seal).collect()
 }
 
-/// Whether `event` is the text event of `step`: its one character, put in by another device, caused by no request.
+/// Whether `event` is the text event of `step`, put in by another device and caused by no request: it puts in the
+/// character named by the step's id, a break or an "a".
 fn delivered(event: Option<WindowEvent>, step: &SealedStep) -> bool {
-    matches!(
-        event,
-        Some(WindowEvent::Text { cause: None, operations })
-            if matches!(
-                operations.as_slice(),
-                [ShownTextOperation::Insert { chunk, .. }]
-                    if chunk.first == WindowCharId::Real(step.id) && chunk.text == "a"
-            )
-    )
+    let Some(WindowEvent::Text {
+        cause: None,
+        operations,
+    }) = event
+    else {
+        return false;
+    };
+    operations.iter().any(|operation| match operation {
+        ShownTextOperation::ParagraphBreak { paragraph, .. } => *paragraph == step.id,
+        ShownTextOperation::Insert { chunk, .. } => chunk.first == WindowCharId::Real(step.id) && chunk.text == "a",
+        ShownTextOperation::Delete { .. } => false,
+    })
 }
 
 fn connection(documents: &Documents, id: &str) -> ConnectionSender {
