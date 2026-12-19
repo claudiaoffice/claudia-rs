@@ -285,3 +285,7 @@ the kept character before it, and after the release stands before that character
 
 Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: a session's run became its id series, and
 protocol 4's runs became text chunks, so the event is `named { series, ids }` (D3135).
+
+Proposed amendment, 2026-12-19 (Taiga #1044), not yet agreed by the owner: in the Apart section and in "What it
+changes", "`begin_session` told to claim nothing" becomes a call of its own, `begin_unclaimed_session`, which the kernel
+refuses on main (D3077); `begin_session` keeps its arguments, as every caller of it claims.

@@ -13,15 +13,15 @@ owner agrees their text.
 | `Replica::move_session` | `claudia-core` | A live session saved onto another branch with its claim: step 2 of D3120's order when apart (D3077) |
 | `Session::deadline` | `claudia-core` | The first second a session is over; `is_over` is now defined by it |
 | `TextTyping::hand_session_over` | `claudia-composes` | Result, new claim around the caret, old release; the old session ends as usual when the new claim is refused (D3076) |
-| `TextTyping::go_apart`, `come_back`, `branch` | `claudia-composes` | Typing on the offline branch without claims, and back; `From(H)` becomes `Id(first step)` (D3077) |
+| `TextTyping::go_apart`, `come_back`, `branch`, `claims` | `claudia-composes` | Typing on the offline branch without claims, and back; `From(H)` becomes `Id(first step)` (D3077) |
 | `TextTyping::touches_live_session` | `claudia-composes` | Whether another window's edit touches the held characters (skeleton §2.1 step 4) |
 | `TextTyping::claim_lost` | `claudia-composes` | Whether the live session's claim no longer holds (D3062) |
 | `TextTyping::undo` | `claudia-composes` | Ctrl-Z in the session; ends it with nothing left to undo |
 | `Sessions` | `claudia-server::host` (`document_host/sessions.rs`) | The session rules of D3102 |
-| `Door`, `WindowCharId`, `ProvisionalId`, `ProvisionalName` | `document_host/sessions/door.rs` | Provisional ids resolved per window, names in runs (D3103) |
-| `HostNow`, `HostOutput`, `MadeHere` | `host` | The time each request is told; what a request gave: window events, and steps and lock entries made, in order |
+| `ProvisionalIdDoor`, `WindowCharId`, `ProvisionalId`, `ProvisionalName` | `document_host/sessions/provisional_id_door.rs` | Provisional ids resolved per window without changing anything, names forgotten once a later session is named, names in runs (D3103) |
+| `HostNow`, `HostOutput`, `MadeHere`, `HostClosed` | `host` (`sessions/host_types.rs`, `document_host.rs`) | The time each request is told; what a request gave: window events, and steps and lock entries made, in order |
 | `TextEdit`, `EditDone`, `EditRefusal`, `Holder` | `host` | Protocol 4's `replace_text` as the host takes it, and its answer |
-| `DocumentHost::replace_text`, `look`, `undo`, `tick`, `deadline`, `receive_lock`, `settle`, `device_apart`, `with_settings` | `host` | The core's new calls; `detach` and `close` now take the time |
+| `DocumentHost::replace_text`, `look`, `undo`, `tick`, `deadline`, `receive_lock`, `settle`, `device_apart`, `with_settings` | `host` | The core's new calls; `detach` and `close` now take the time, and `close` returns `HostClosed` |
 | `WindowRequest::ReplaceText`, `Look`; `AttachedWindow::replace_text`, `look` | `host` | The windows' new requests, and their senders for #1042 |
 | `WindowEvent::Named`, `Waiting` | `host` | The two window events added (below) |
 
@@ -35,9 +35,10 @@ owner agrees their text.
 - **The door** (D3120, D3103). Every character a window names is resolved first: a real id is its dot; `~k:n` of the
   live session, for its own window, is local number n; `~k:n` of an ended session of that window is the dot it became,
   until the window names a later session; anything else is `not_found`.
-- **Timers.** The core is told `HostNow { wall_seconds }` with every request and reads no clock. `tick` ends an idle
-  session, or hands it over at the longest time; `deadline` says when the next tick is due. The task reads the system
-  clock and wakes at the deadline, after a second at most.
+- **Timers.** The core is told `HostNow { wall_seconds }` with every request and reads no clock. What is due is done
+  first, at every window request as at `tick`, so that requests without a pause do not starve the timer: an idle
+  session ends, one at the longest time is handed over, idle winning when both fall on the same second. `deadline`
+  says when the next is due. The task reads the system clock and wakes at the deadline, after a second at most.
 - **Session hand-over** (D3076). The result is made with the old claim kept, then the new session begins on the radius
   words around the caret (claiming them, its saved session written over the old), then the old claim is released. If
   the new session cannot begin, or the caret's character is hidden behind a claim that won, the old session ends as
@@ -58,7 +59,13 @@ owner agrees their text.
   answer goes after the events, on the one channel.
 - **What a request gives** (`HostOutput`): the windows' events in order, and the steps and lock entries made here in
   the order made (result, release, claim, step of its own). Steps made here also go to every window as the interim
-  `StepsDeliveredInterim`. The task sends the events; `made` goes to no connection yet (#1059, #1060).
+  `StepsDeliveredInterim`. In the task, everything made leaves in one place, `made_here` in `host/mod.rs`: what a
+  request made, what detaching a window that fell behind made (`HostTask::deliver` gathers it), and what closing made
+  (`HostClosed`). It reaches no connection yet: that is where #1059's `to_connections` and #1060's lock entries go.
+- **A failed store** (D3093). An edit is not taken in once a write failed; a take-over whose ending fails answers
+  `DocumentClosing` at once, and nothing more is made. A window the document host detached is answered
+  `DocumentClosing` too, and begins no session.
+- **Going apart once.** A second `device_apart` while the typing claims nothing changes nothing.
 
 ## Window events added
 
@@ -83,7 +90,7 @@ belonged to (protocol 4's `named`), and `WindowEvent::Waiting { step }` (protoco
   session's start and the next tick may end it.
 - `device_apart` stores nothing: storing that the device is apart, with H, before it (step 1 of D3120's order) is
   #1063's `AuthorPlace`, and so is calling it. Until then nothing in the program calls it.
-- A `look` at an id the door cannot resolve changes nothing. A `look` is not saved: it moves no cursor in the session,
+- A `look` at an id the provisional id door cannot resolve changes nothing. A `look` is not saved: it moves no cursor in the session,
   since the next edit names where it types.
 - The held characters are read from the session (the character before its stretch to the last of its stretch,
   tombstones included), not from its claim, so that a session that claims nothing, while apart, is refused alike.
@@ -113,8 +120,49 @@ are taken (D3076, D3077, D3102).
   `saving.rs`: a kill after every answered letter across an idle end (must not break: E18.2), a clean close, and a
   property test of two windows whose kill keeps what a clean close keeps, and whose session never outlives the window
   that typed last.
-- `claudia-server/tests/window_typing.rs`: through `Documents` and `AttachedWindow`: an edit answered, a window closed
-  ending its session, a `look` out of it with `named`, an edit after the stop.
+- `claudia-server/tests/window_typing.rs`: through `Documents` and `AttachedWindow`, sessions idle for an hour so that
+  the wall clock ends none: an edit answered, a window closed ending its session, a `look` out of it with `named`, an
+  edit after the stop.
+- Since the second review: an edit, a `look` and a Ctrl-Z at the deadline without a tick; idle and longest on the same
+  second; typing past the stretch's edge; going apart twice; the offline heads (`sessions/tests.rs`); a window that
+  fell behind handing out what ending its session made (`host/tests.rs`); closing handing out the result and the
+  release; a take-over whose ending cannot be written.
+
+## Found while building
+
+- **A caret hidden after the result** (size 1): a session hand-over whose old claim lost began the new session at the
+  head of the text, as its caret's character was hidden; found by the composes test of a refused hand-over. It now
+  begins none and ends the old session.
+- **A lost claim checked before, not after, a connection's request** (size 1): the task settled before taking the step
+  in; found writing D3102. Now after, with a test of a claim delivered by a later step.
+- **Hand-over in the glossary** (size 1): the glossary's hand-over is an owner's; the names became
+  `make_result_keeping_claim`, `hand_session_over` and "session hand-over".
+- **The coverage floor and generic code** (below).
+- **From the first review** (sizes 1–2): a detached window could still type; an edit refused as not found took the
+  lock over; a write that failed at close was not told.
+- **From the second review** (sizes 1–2): requests without a pause starved the timer; a take-over went on after a
+  failed store; a refused edit could forget names at the door; detaching a window that fell behind and closing
+  skipped the one place what is made leaves; a second going apart started a second branch; the window tests leaned on
+  the wall clock. All fixed, test first.
+
+## Left open / not done here
+
+- What is made reaches no connection: `made_here` is where #1059 sends the steps and #1060 the lock entries.
+- Storing that the device is apart before its session moves (step 1 of D3120's order), and calling `device_apart`:
+  #1063.
+- Window undo and redo through protocol 4: out of the cut; `DocumentHost::undo` is ready for it.
+- An edit of another window that the kernel then refuses with `locked` has ended the typing window's session (D3102):
+  written down, not avoided.
+- The two kernel decisions and the two host decisions, and D3120's proposed amendment, wait for the owner.
+
+## What could not be run
+
+- No browser or protocol 4 window types through this yet (#1042, #1053): the host is driven by its core's calls and by
+  `AttachedWindow`, headless.
+- No second device: Ben's replica in the tests takes in what Ana's device made, as a connection would, without one.
+- The timer of the real task (`wake_at`) is not run in a test: a test of it would wait on the wall clock. Its mutants
+  hang the tests, which counts as caught.
+- The scenarios of `one-device.feature` are not run end to end (#1057).
 
 ## Coverage of generic code
 

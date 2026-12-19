@@ -321,9 +321,9 @@ What a document host sends an attached window, on the window's bounded channel; 
 The window a device's live lock session belongs to: the one that typed last (D3120, D3102). Another window's edit
 elsewhere takes the lock over: the typing window's session ends, and the other window becomes the typing window.
 
-**Door**
-Where the document host resolves every character a window names, before anything else: a real id, or a provisional
-id of the live session or of an ended one of the same window (D3120, D3103).
+**Provisional id door**
+Where the document host resolves every character a window names, before anything else (`ProvisionalIdDoor`): a real
+id, or a provisional id of the live session or of an ended one of the same window (D3120, D3103).
 
 **Host time**
 The time a document host's core is told with each request (`HostNow`): the wall clock in whole seconds, as the kernel

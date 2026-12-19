@@ -23,8 +23,9 @@ marks others draw have no gap. The kernel gives it as one new call and two it ha
 3. `Replica::release` releases the old claim.
 
 When the new session cannot begin, as when another device's claim holds those words by now, the old session ends
-with `end_session`. That call finds the result made by its saved id, so it only releases and forgets. `TextTyping::
-hand_over` in `claudia-composes` runs these steps and hands out every lock entry made, in order (#1088).
+with `end_session`. That call finds the result made by its saved id, so it only releases and forgets.
+`TextTyping::hand_session_over` in `claudia-composes` runs these steps and hands out every lock entry made, in order
+(#1088); #1088's tests repeat its kernel calls in the same order, since the kernel's tests cannot call composes.
 
 A session's deadline is a read of the kernel, `Session::deadline(idle, longest)`: the first second at which
 `Session::is_over` holds, which is now defined by it.
