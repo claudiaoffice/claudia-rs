@@ -1,11 +1,10 @@
 //! The welcome (Taiga #1046): what a window is told as it attaches, at the document host's level; the window turns it
 //! into protocol 4 (Taiga #1042, #1053).
 
-use claudia_composes::paragraphs;
 use claudia_core::replication::{AuthorId, Branch, Dot, DotRange, OpeningId};
 use claudia_core::storage::Store;
 
-use super::{DocumentHost, ShownText, WindowId, creating};
+use super::{DocumentHost, ShownText, WindowId};
 
 /// What a window is told as it attaches: the text, who is on the document and the locks on it, and whether the
 /// device is connected.
@@ -54,17 +53,10 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// The welcome for a window attached now.
-    pub(super) fn welcome(&mut self) -> Welcome {
+    /// The welcome for `window`, attached now: the text it is shown, which it holds from now on.
+    pub(super) fn welcome(&mut self, window: WindowId) -> Welcome {
         let author = self.folder.author();
-        let key = creating::text();
-        let text = ShownText::of(
-            &self
-                .replica
-                .author_branch_view(&Branch::Main, author)
-                .text(&key)
-                .map_or_default(paragraphs),
-        );
+        let text = self.shown_to_new(window);
         let present = vec![PresentAuthor {
             author,
             opening: self.folder.opening(),

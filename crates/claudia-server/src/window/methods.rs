@@ -75,12 +75,20 @@ pub(super) async fn replace_text(
     }))
 }
 
-/// `look`: the caret is right after `at` (D3028); `words` is the device's radius, so it is not read.
-pub(super) fn look(window: &AttachedWindow, params: Value) -> Answer {
-    let look: Look = parameters(params)?;
-    let at = host_to_protocol::window_char_id(&look.at).map_err(|BadCharId| bad_char_id())?;
+/// `look`: the caret is right after `at` (D3028); `words` is the device's radius, so it is not read. Answered once
+/// the document host has taken it in, after the events it caused, such as `named` for a session it ended (D3005).
+pub(super) async fn look(socket: &mut WebSocket, window: &mut AttachedWindow, params: Value) -> Result<Answer, Gone> {
+    let look: Look = match parameters(params) {
+        Ok(look) => look,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let Ok(at) = host_to_protocol::window_char_id(&look.at) else {
+        return Ok(Err(bad_char_id()));
+    };
     window.look(Some(at));
-    result(&Empty {})
+    // The document host serves a window's requests in order: once this is answered, the look has been taken in.
+    version_now(socket, window).await?;
+    Ok(result(&Empty {}))
 }
 
 /// `presence`: the window's selection, the first text region it names; none for no text region. Regions of other

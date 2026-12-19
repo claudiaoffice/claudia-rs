@@ -14,12 +14,6 @@ pub struct RequestToken(pub String);
 /// sees its channel close, so neither is an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowEvent {
-    /// Interim, gone in Taiga #1053's next commit, replaced by [`WindowEvent::Text`]: steps were delivered, and so
-    /// stored (D3050), in this order. Nothing is to be built on it.
-    StepsDeliveredInterim {
-        /// The ids of the steps.
-        steps: Vec<Dot>,
-    },
     /// One change of the text the window is shown, by anyone (D3127): the operations that take what it holds to what
     /// it should show, in order (the design skeleton's Q4). Protocol 4's `text` event.
     Text {

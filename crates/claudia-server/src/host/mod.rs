@@ -384,11 +384,8 @@ where
     fn serve_connection(&mut self, request: ConnectionRequest) {
         match request {
             ConnectionRequest::Receive(step) => {
-                let windows = self.host.receive(&step);
-                self.send(HostOutput {
-                    windows,
-                    made: Vec::new(),
-                });
+                let output = self.host.receive(&step);
+                self.send(output);
             }
         }
         // What came may have delivered a claim that waited for it, and made the live session's claim lose (D3102).

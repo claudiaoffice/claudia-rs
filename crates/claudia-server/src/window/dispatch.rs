@@ -55,7 +55,7 @@ async fn request(socket: &mut WebSocket, window: &mut AttachedWindow, frame: &st
     let answer = match request.method.as_str() {
         "ping" => methods::ping(socket, window).await?,
         "replace_text" => methods::replace_text(socket, window, &request.id, params).await?,
-        "look" => methods::look(window, params),
+        "look" => methods::look(socket, window, params).await?,
         "presence" => methods::presence(window, params),
         "paragraphs" => methods::paragraphs(socket, window).await?,
         "snapshot" => methods::snapshot(socket, window).await?,
@@ -106,8 +106,7 @@ pub(super) async fn event(socket: &mut WebSocket, event: WindowEvent) -> Result<
         }
         WindowEvent::Connected { connected, apart } => frames::event("connected", &ConnectedEvent { connected, apart }),
         // Not yet in protocol 4's words (Taiga #1053): nothing sends them in this build yet.
-        WindowEvent::StepsDeliveredInterim { .. }
-        | WindowEvent::Waiting { .. }
+        WindowEvent::Waiting { .. }
         | WindowEvent::OtherWaited { .. }
         | WindowEvent::OtherWroteApart { .. } => return Ok(()),
     };
