@@ -17,7 +17,7 @@ use crate::common::Scratch;
 use crate::failing_store::{FailingStore, Then};
 
 /// Carl's opening: the peer that made the document.
-const CARL: OpeningId = OpeningId::from_random(77);
+pub(super) const CARL: OpeningId = OpeningId::from_random(77);
 
 /// Carl's replica of "brown fox", which he made in two steps: the creating step, then the text.
 fn carl() -> (Replica, Dot) {
@@ -33,7 +33,7 @@ fn carl() -> (Replica, Dot) {
 }
 
 /// The `index`th character of "brown fox", for a window.
-fn character(text: Dot, index: u64) -> WindowCharId {
+pub(super) fn character(text: Dot, index: u64) -> WindowCharId {
     WindowCharId::Real(Dot {
         counter: text.counter + index,
         ..text
@@ -41,7 +41,7 @@ fn character(text: Dot, index: u64) -> WindowCharId {
 }
 
 /// Ana's document host over `store`, which holds Carl's two steps; idle 2 s and longest 3 s; and the dot of the text.
-fn ana(scratch: &Scratch, store: FailingStore) -> (DocumentHost<FailingStore>, Replica, Dot) {
+pub(super) fn ana(scratch: &Scratch, store: FailingStore) -> (DocumentHost<FailingStore>, Replica, Dot) {
     let data = scratch.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(
@@ -67,12 +67,12 @@ fn failing(set: impl FnOnce(&mut FailingStore)) -> FailingStore {
     store
 }
 
-fn at(wall_seconds: u64) -> HostNow {
+pub(super) fn at(wall_seconds: u64) -> HostNow {
     HostNow { wall_seconds }
 }
 
 /// `text` typed after `after`.
-fn typing(after: Option<WindowCharId>, text: &str) -> TextEdit {
+pub(super) fn typing(after: Option<WindowCharId>, text: &str) -> TextEdit {
     TextEdit {
         after,
         remove: None,
