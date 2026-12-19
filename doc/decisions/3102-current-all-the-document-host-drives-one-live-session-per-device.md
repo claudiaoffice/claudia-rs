@@ -1,7 +1,7 @@
 ---
 id: D3102
 title: "The document host drives one live session per device: who types, who is refused, and when a session ends"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 M2: lock sessions in the document host (#1044)"
@@ -63,3 +63,5 @@ all are taken above.
 
 *Ctrl-Z and the idle time.* An undo in a session clears its last keystroke's time, so the idle time then counts from
 the session's start, and the next tick may end the session. That is the kernel's rule, kept here.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).
