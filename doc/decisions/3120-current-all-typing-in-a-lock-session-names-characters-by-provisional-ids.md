@@ -279,7 +279,8 @@ Its README says what else it leaves out, and it has no device apart.
 Agreed with the owner on 2026-12-18 (Taiga #1050), with its three conditions; the rule for a device apart was added at
 the owner's request.
 
-Proposed amendment, 2026-12-18 (Taiga #1115), not yet agreed by the owner: the lost-lock paragraph gains that the result
+Amended 2026-12-19 with the owner's agreement (Taiga #1115, decisions review; the fix itself agreed 2026-12-18):
+the lost-lock paragraph gains that the result
 names only characters its branch holds, so what was typed after a character hidden behind the winner's claim goes after
 the kept character before it, and after the release stands before that character ("worldyx", not "worldxy").
 
@@ -294,4 +295,4 @@ Proposed amendment, 2026-12-19 (Taiga #1044), rejected by the owner on 2026-12-1
 section and in "What it changes", "`begin_session` told to claim nothing" was to become a call of its own,
 `begin_unclaimed_session`. The owner: "begin_session should get its flag … begin_session and begin_unclaimed_session
 should really fold into begin_session." So the text above stands: one `begin_session`, told whether to claim (see D3077).
-The code change is a Taiga task.
+The code change is Taiga #1184.

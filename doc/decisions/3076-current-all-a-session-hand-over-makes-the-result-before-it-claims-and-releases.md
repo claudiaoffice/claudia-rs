@@ -1,7 +1,7 @@
 ---
 id: D3076
 title: "A session hand-over at the longest time makes the result with the claim kept, then claims the new session, then releases"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 M2: lock sessions in the document host (#1044)"
@@ -44,3 +44,5 @@ maps through them before the new session begins, and it is not named like the pr
 
 *A caret hidden after the result.* If the old claim lost, its result is pending and hidden, and so is the caret's
 character. `TextTyping` then begins no new session and ends the old one (found by its test of a refused session hand-over).
+
+Agreed by the owner on 2026-12-19, as written (decisions review).
