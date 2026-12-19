@@ -309,7 +309,10 @@ impl Session {
     /// Types `typed` at the cursor at `time`. Returns the local number of its first character, the others taking
     /// the numbers after it; `None` when nothing was typed.
     pub fn type_text(&mut self, typed: &str, time: u64) -> Option<u64> {
-        let first = (!typed.is_empty()).then_some(self.next_local);
+        if typed.is_empty() {
+            return None;
+        }
+        let first = self.next_local;
         // Taiga #1140: the cursor's slot is looked up once, and the characters of each undo unit go in at once, so a
         // paste costs work in proportion to its length. Each new character stands right before the slot found.
         let mut index = self.slot_index(self.locked_text.cursor);
@@ -327,7 +330,7 @@ impl Session {
             self.next_local += 1;
         }
         self.put(index, &mut typing);
-        first
+        Some(first)
     }
 
     /// Puts the new characters `typing` in at `index`, the cursor after them. Returns the index after them.
