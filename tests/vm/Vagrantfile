@@ -1,0 +1,48 @@
+# -*- mode: ruby -*-
+# Two VirtualBox VMs, A and B, each with the Xfce desktop, Firefox open on its own claudia, and claudia connected to
+# the other VM's over a private network (Taiga #1133). Driven by vms.sh; README.md says how.
+
+# The Ubuntu release of both VMs: 26.04 unless UBUNTU names another, such as 24.04 or 22.04. It takes effect when a VM
+# is made, so changing it needs `vms.sh destroy` first.
+UBUNTU = ENV.fetch("UBUNTU", "26.04")
+
+# Each VM's address on the private network, and the other VM's, which it dials.
+VMS = {
+  "a" => { own: "192.168.56.11", other: "192.168.56.12" },
+  "b" => { own: "192.168.56.12", other: "192.168.56.11" },
+}.freeze
+
+# The checkout this file is in, shared into each VM.
+CHECKOUT = File.expand_path("../..", __dir__)
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-#{UBUNTU}"
+
+  # Read only: each VM copies the checkout and builds in a folder of its own, so it never writes into the host's
+  # target/ or web/.output, nor the other VM's.
+  config.vm.synced_folder CHECKOUT, "/claudia-checkout", mount_options: ["ro"]
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  VMS.each do |name, address|
+    config.vm.define name do |machine|
+      machine.vm.hostname = "claudia-#{name}"
+      machine.vm.network "private_network", ip: address[:own]
+
+      machine.vm.provider "virtualbox" do |vb|
+        vb.name = "claudia-#{name}"
+        vb.gui = true
+        vb.cpus = 4
+        # Linking claudia and building the web build each want a few GB at once.
+        vb.memory = 6144
+        vb.customize ["modifyvm", :id, "--graphicscontroller", "vmsvga", "--vram", "128"]
+      end
+
+      # Once, when the VM is made: the desktop, the browsers, the toolchains and claudia's service.
+      machine.vm.provision "system", type: "shell", path: "provision/system.sh",
+                                     args: [address[:own], address[:other]]
+      # At every `up`, and at `vms.sh rebuild`: a fresh copy of the checkout built, and claudia restarted on it.
+      machine.vm.provision "build", type: "shell", path: "provision/build.sh",
+                                    privileged: false, run: "always"
+    end
+  end
+end
