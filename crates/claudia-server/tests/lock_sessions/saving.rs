@@ -1,7 +1,8 @@
 //! The session is saved as it goes, before each edit is answered (D3120, the scenarios' Q19), so a kill keeps every
 //! letter answered; a session never outlives its window; a clean close ends the session and its claim.
 
-use claudia_server::host::{TextEdit, WindowCharId, WindowId};
+use claudia_core::replication::LockKind;
+use claudia_server::host::{MadeHere, TextEdit, WindowCharId, WindowId};
 use proptest::prelude::*;
 
 use super::device::Device;
@@ -37,7 +38,18 @@ fn a_clean_close_ends_the_session_and_closes_cleanly() {
     let window = ana.attach();
     let brown = ana.after("brown");
     ana.type_after(window, Some(brown), " red");
-    ana.close();
+    let made: Vec<_> = ana
+        .close()
+        .into_iter()
+        .filter_map(|event| match event {
+            super::device::Event::Made(made) => Some(made),
+            super::device::Event::Window(..) => None,
+        })
+        .collect();
+    assert!(
+        matches!(made.as_slice(), [MadeHere::Step(_), MadeHere::Lock(release)] if matches!(release.kind, LockKind::Release { .. })),
+        "closing hands out the session's result and its release, for the connections: {made:?}"
+    );
     assert!(ana.not_closed_cleanly().is_empty(), "every claim was released");
     assert_eq!(ana.recovered_text(), "The quick brown red fox jumps over the lazy dog");
 }

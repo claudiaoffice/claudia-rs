@@ -245,3 +245,34 @@ fn an_edit_of_the_other_window_that_is_not_found_takes_nothing_over() {
     assert_eq!(told(&events, first), [], "the first window's session goes on");
     assert_eq!(ana.deadline(), Some(102));
 }
+
+/// Backspace at the start of the session stretch deletes the character before it, which the session holds but may not
+/// delete: the session ends, and a new one begins around the caret (D3028, typing past the edge).
+#[test]
+fn typing_past_the_edge_of_the_stretch_ends_the_session_and_begins_another() {
+    let mut ana = Device::new("past-the-edge", &["Once The quick brown fox"]);
+    let window = ana.attach();
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let once = ana.after("Once");
+    let WindowCharId::Real(e) = once else {
+        panic!("a real id");
+    };
+    let space = WindowCharId::Real(claudia_core::replication::Dot {
+        counter: e.counter + 1,
+        ..e
+    });
+    let edit = TextEdit {
+        after: Some(once),
+        remove: Some((space, space)),
+        text: String::new(),
+    };
+    let (done, events) = ana.edit(window, edit);
+    assert!(matches!(
+        told(&events, window).as_slice(),
+        [WindowEvent::Named { session: 1, .. }]
+    ));
+    assert_eq!(done.map(|done| done.caret), Ok(Some(once)));
+    ana.tick(200);
+    assert_eq!(ana.ben_text(), "OnceThe quick brown red fox");
+}

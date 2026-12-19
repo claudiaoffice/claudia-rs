@@ -119,7 +119,7 @@ fn a_clean_close_takes_the_opening_off_the_list() {
     for step in steps_of_a_peer(&["hello"]) {
         host.receive(&step);
     }
-    assert!(!host.close(NOW), "no write failed");
+    assert!(!host.close(NOW).store_failed, "no write failed");
     assert_eq!(scratch.listed(), []);
 }
 
@@ -131,7 +131,7 @@ fn a_close_after_failed_writes_leaves_the_opening_on_the_list() {
     for step in steps_of_a_peer(&["hello", "world"]) {
         host.receive(&step);
     }
-    assert!(host.close(NOW), "a write failed");
+    assert!(host.close(NOW).store_failed, "a write failed");
     assert_eq!(scratch.listed(), [opening]);
 }
 
@@ -155,7 +155,7 @@ fn a_close_whose_session_result_cannot_be_written_says_the_store_failed() {
         host.replace_text(window, edit, NOW).0.is_ok(),
         "the session is saved, not appended"
     );
-    assert!(host.close(NOW), "the result could not be appended");
+    assert!(host.close(NOW).store_failed, "the result could not be appended");
     assert_eq!(scratch.listed(), [opening]);
 }
 
@@ -448,4 +448,32 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
     };
     let (slow, ()) = tokio::join!(slow, letter);
     assert!(slow.is_ok());
+}
+
+/// Another window takes the lock over, and the session it ends cannot be written: the edit is answered at once with
+/// the document closing (D3093), and nothing more is made.
+#[test]
+fn a_take_over_whose_ending_cannot_be_written_closes_the_document_at_once() {
+    let scratch = Scratch::new("failed-take-over");
+    let mut host = opened(&scratch, FailingStore::after(2, Then::Fail));
+    for step in steps_of_a_peer(&["hello"]) {
+        host.receive(&step);
+    }
+    let (first, second) = (host.attach().window, host.attach().window);
+    let edit = |text: &str| claudia_server::host::TextEdit {
+        after: None,
+        remove: None,
+        text: text.to_owned(),
+    };
+    assert!(host.replace_text(first, edit("!"), NOW).0.is_ok());
+    let (refused, output) = host.replace_text(second, edit("?"), NOW);
+    assert_eq!(refused, Err(claudia_server::host::EditRefusal::DocumentClosing));
+    assert!(host.store_failed());
+    assert!(output.made.iter().all(|made| !matches!(made, claudia_server::host::MadeHere::Lock(entry) if matches!(entry.kind, claudia_core::replication::LockKind::Claim { .. }))), "no new claim: {output:?}");
+    let (refused, _) = host.replace_text(first, edit("x"), NOW);
+    assert_eq!(
+        refused,
+        Err(claudia_server::host::EditRefusal::DocumentClosing),
+        "nothing more is taken in"
+    );
 }

@@ -8,89 +8,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_composes::{ReplaceTextCommand, TextTyping, TypingEnding, TypingError, TypingFailure, TypingOutcome};
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, EndedSession, Key, LockEntry, MakeError, OpeningId, Primitives, Replica,
-    SessionChar, Step,
+    AllowAll, AuthorId, Branch, Dot, EndedSession, Key, LockEntry, MakeError, Primitives, Replica, SessionChar, Step,
 };
 use claudia_core::storage::Store;
 
 use super::super::{WindowEvent, WindowId};
 
-mod door;
+mod host_types;
+mod provisional_id_door;
 
-use door::Door;
-pub use door::{ProvisionalId, ProvisionalName, WindowCharId};
-
-/// The time a document host is told with each request (D3081): the wall clock in whole seconds, as the kernel takes
-/// it for steps, lock entries and lock sessions (D3069). Nothing in the document host's core reads a clock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct HostNow {
-    /// Seconds since the Unix epoch, in UTC.
-    pub wall_seconds: u64,
-}
-
-/// Protocol 4's `replace_text` as a window sends it (D3120, D3122): delete the characters from one end of `remove` to
-/// the other, then put `text` right after `after`, or at the head of the text for `None`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TextEdit {
-    /// The character the text goes after.
-    pub after: Option<WindowCharId>,
-    /// The two ends of the characters deleted, both included, in either order.
-    pub remove: Option<(WindowCharId, WindowCharId)>,
-    /// What is put in.
-    pub text: String,
-}
-
-/// An edit made: the caret after it, protocol 4's `cursor`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EditDone {
-    /// The last character put in, or the character the edit is right after; `None` at the head of the text.
-    pub caret: Option<WindowCharId>,
-}
-
-/// Why an edit was not made.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EditRefusal {
-    /// It names a character not here: protocol 4's `not_found`.
-    NotFound,
-    /// Someone else holds a character it touches: protocol 4's `locked`.
-    Locked {
-        /// Who holds it.
-        holder: Holder,
-    },
-    /// The store failed, and the document closes until the program restarts (D3093).
-    DocumentClosing,
-}
-
-/// Who holds the characters an edit touches.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Holder {
-    /// The claimant of another opening: another device, or this one before a crash. Their name is #1061's.
-    Person {
-        /// The claimant's opening.
-        opening: OpeningId,
-    },
-    /// This device's live session, which another of its windows types in (D3120).
-    OtherWindow,
-}
-
-/// What a request to the document host gave: each window's events, in order, and what this device made, in the
-/// order made, to be sent to the other devices.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct HostOutput {
-    /// The events, each for its window.
-    pub windows: Vec<(WindowId, WindowEvent)>,
-    /// The steps and lock entries made here, each stored before it was delivered (D3050, #1088).
-    pub made: Vec<MadeHere>,
-}
-
-/// A step or a lock entry this device made.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MadeHere {
-    /// A step: a session's result, or a step of its own.
-    Step(Step<Primitives>),
-    /// A claim or a release.
-    Lock(LockEntry),
-}
+pub use host_types::{EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, TextEdit};
+use provisional_id_door::ProvisionalIdDoor;
+pub use provisional_id_door::{ProvisionalId, ProvisionalName, WindowCharId};
 
 /// What the sessions act on: the document host's replica, the windows attached, and whether a write to its store
 /// failed.
@@ -133,7 +62,7 @@ pub(super) struct Sessions {
     author: AuthorId,
     /// The text typed in.
     text: Key,
-    door: Door,
+    door: ProvisionalIdDoor,
     /// The window the live session belongs to: the one that typed last (D3120).
     typing_window: Option<WindowId>,
 }
@@ -145,7 +74,7 @@ impl Sessions {
             typing: TextTyping::new(Branch::Main, radius),
             author,
             text,
-            door: Door::default(),
+            door: ProvisionalIdDoor::default(),
             typing_window: None,
         }
     }
@@ -175,13 +104,14 @@ impl Sessions {
         now: HostNow,
     ) -> Result<EditDone, EditRefusal> {
         // A window the document host detached, as one that fell behind, may still send: it types nothing, and begins
-        // no session that would outlive it.
-        if !parts.windows.contains(&window) {
+        // no session that would outlive it. A document whose store failed takes nothing in (D3093).
+        if !parts.windows.contains(&window) || *parts.write_failed {
             return Err(EditRefusal::DocumentClosing);
         }
+        self.due(parts, output, now)?;
         let typing = self.typing_window == Some(window);
-        let mut resolve = |id| self.door.resolve(window, id, typing).ok_or(EditRefusal::NotFound);
-        let after = edit.after.map(&mut resolve).transpose()?;
+        let resolve = |id| self.door.resolve(window, id, typing).ok_or(EditRefusal::NotFound);
+        let after = edit.after.map(resolve).transpose()?;
         let delete = match edit.remove {
             Some((first, last)) => Some((resolve(first)?, resolve(last)?)),
             None => None,
@@ -203,15 +133,25 @@ impl Sessions {
                     holder: Holder::OtherWindow,
                 });
             }
-            self.end(parts, output, now);
+            self.end(parts, output, now)?;
         }
         match self
             .typing
             .replace_text(parts.replica, &command, now.wall_seconds, &AllowAll)
         {
-            Ok(outcome) => Ok(EditDone {
-                caret: self.typed(parts, output, Some(window), outcome),
-            }),
+            Ok(outcome) => {
+                // Made: the window has named these, and the names of its sessions before them are forgotten.
+                let named = edit
+                    .after
+                    .into_iter()
+                    .chain(edit.remove.into_iter().flat_map(|(first, last)| [first, last]));
+                for id in named {
+                    self.door.named(window, id);
+                }
+                Ok(EditDone {
+                    caret: self.typed(parts, output, Some(window), outcome),
+                })
+            }
             Err(error) => Err(self.failed(parts, output, *error)),
         }
     }
@@ -241,12 +181,15 @@ impl Sessions {
         now: HostNow,
     ) -> HostOutput {
         let mut output = HostOutput::default();
-        if self.typing_window != Some(window) {
+        if self.typing_window != Some(window) || self.due(parts, &mut output, now).is_err() {
             return output;
         }
         let at = match at {
             Some(id) => match self.door.resolve(window, id, true) {
-                Some(character) => Some(character),
+                Some(character) => {
+                    self.door.named(window, id);
+                    Some(character)
+                }
                 // Not a character here: the window's caret is unknown, and the session stays.
                 None => return output,
             },
@@ -260,7 +203,8 @@ impl Sessions {
             None => live.before_stretch().is_none(),
         });
         if !inside {
-            self.end(parts, &mut output, now);
+            // A failure closes the document (D3093): nothing more to do here.
+            let _ended_or_failed = self.end(parts, &mut output, now);
         }
         output
     }
@@ -274,9 +218,9 @@ impl Sessions {
     ) -> HostOutput {
         let mut output = HostOutput::default();
         if self.typing_window == Some(window) {
-            // Nobody to tell the names to.
+            // Nobody to tell the names to. A failure closes the document (D3093).
             self.typing_window = None;
-            self.end(parts, &mut output, now);
+            let _ended_or_failed = self.end(parts, &mut output, now);
         }
         self.door.forget(window);
         output
@@ -291,6 +235,10 @@ impl Sessions {
         now: HostNow,
     ) -> HostOutput {
         let mut output = HostOutput::default();
+        if self.typing_window != Some(window) || self.due(parts, &mut output, now).is_err() {
+            return output;
+        }
+        // A session past its deadline has just ended: this Ctrl-Z undoes nothing of the sessions'.
         if self.typing_window != Some(window) {
             return output;
         }
@@ -307,6 +255,21 @@ impl Sessions {
     /// The time is `now`: the live session ends once idle, or is handed over at the longest time (D3028, D3120).
     pub(super) fn tick<S: Store>(&mut self, parts: &mut HostParts<'_, S>, now: HostNow) -> HostOutput {
         let mut output = HostOutput::default();
+        // A failure closes the document (D3093).
+        let _due_or_failed = self.due(parts, &mut output, now);
+        self.settle(parts, &mut output, now);
+        output
+    }
+
+    /// Does what is due at `now`, before anything else a request asks, so that requests coming without a pause do not
+    /// starve the timer: the live session ends once idle, or is handed over at the longest time; idle wins when both
+    /// fall on the same second. A failure is said, and the document closes (D3093).
+    fn due<S: Store>(
+        &mut self,
+        parts: &mut HostParts<'_, S>,
+        output: &mut HostOutput,
+        now: HostNow,
+    ) -> Result<(), EditRefusal> {
         let times = parts.replica.lock_times();
         let over = |idle, longest| {
             self.typing
@@ -314,23 +277,21 @@ impl Sessions {
                 .is_some_and(|live| live.is_over(now.wall_seconds, idle, longest))
         };
         if over(times.idle, u64::MAX) {
-            self.end(parts, &mut output, now);
-        } else if over(times.idle, times.longest) {
+            return self.end(parts, output, now);
+        }
+        if over(times.idle, times.longest) {
             match self
                 .typing
                 .hand_session_over(parts.replica, now.wall_seconds, &AllowAll)
             {
                 Ok(outcome) => {
                     let window = self.typing_window;
-                    self.typed(parts, &mut output, window, outcome);
+                    self.typed(parts, output, window, outcome);
                 }
-                Err(error) => {
-                    self.failed(parts, &mut output, *error);
-                }
+                Err(error) => return Err(self.failed(parts, output, *error)),
             }
         }
-        self.settle(parts, &mut output, now);
-        output
+        Ok(())
     }
 
     /// When the live session is to end next, idle or at the longest time; `None` when none is live.
@@ -404,18 +365,27 @@ impl Sessions {
     }
 
     /// The document host closes: the live session ends, its claim released, so that the opening closes cleanly.
-    pub(super) fn close<S: Store>(&mut self, parts: &mut HostParts<'_, S>, now: HostNow) {
+    pub(super) fn close<S: Store>(&mut self, parts: &mut HostParts<'_, S>, now: HostNow) -> HostOutput {
         self.typing_window = None;
-        self.end(parts, &mut HostOutput::default(), now);
+        let mut output = HostOutput::default();
+        // A failure leaves the opening on the list, for recovery (D3074).
+        let _ended_or_failed = self.end(parts, &mut output, now);
+        output
     }
 
-    /// Ends the live session, if any.
-    fn end<S: Store>(&mut self, parts: &mut HostParts<'_, S>, output: &mut HostOutput, now: HostNow) {
+    /// Ends the live session, if any; says why when it could not, such as a store that failed (D3093).
+    fn end<S: Store>(
+        &mut self,
+        parts: &mut HostParts<'_, S>,
+        output: &mut HostOutput,
+        now: HostNow,
+    ) -> Result<(), EditRefusal> {
         match self.typing.end_session(parts.replica, now.wall_seconds, &AllowAll) {
-            Ok(ending) => self.ending(parts, output, ending),
-            Err(error) => {
-                self.failed(parts, output, *error);
+            Ok(ending) => {
+                self.ending(parts, output, ending);
+                Ok(())
             }
+            Err(error) => Err(self.failed(parts, output, *error)),
         }
     }
 

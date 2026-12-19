@@ -211,9 +211,12 @@ impl Device {
     }
 
     /// The device closes its document host cleanly.
-    pub(crate) fn close(&mut self) {
+    /// The device closes its document host cleanly; what closing made, as events.
+    pub(crate) fn close(&mut self) -> Vec<Event> {
         let now = self.time();
-        self.host.take().expect("the device runs").close(now);
+        let closed = self.host.take().expect("the device runs").close(now);
+        assert!(!closed.store_failed, "the file store works");
+        self.take(closed.output)
     }
 
     /// What the next opening of the document reads, once it recovered the openings not closed cleanly (D3074): main's

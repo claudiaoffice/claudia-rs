@@ -127,3 +127,75 @@ fn a_session_hand_over_claims_the_new_words_before_it_releases_the_old() {
     assert_eq!(ana.ben_claims(), [claim.id]);
     assert_eq!(ana.deadline(), Some(112), "the new session's idle time");
 }
+
+/// Edits that come without a pause may starve the document host's timer: an edit at the idle deadline, with no tick
+/// before it, finds the session over, ends it first, and begins a new one.
+#[test]
+fn an_edit_at_the_deadline_without_a_tick_ends_the_session_first() {
+    let mut ana = Device::new("deadline-edit", &[DOG]);
+    let window = ana.attach();
+    let brown = ana.after("brown");
+    let caret = ana.type_after(window, Some(brown), " red");
+    ana.now = 102;
+    let edit = claudia_server::host::TextEdit {
+        after: caret,
+        remove: None,
+        text: "!".to_owned(),
+    };
+    let (done, events) = ana.edit(window, edit);
+    assert!(matches!(
+        told(&events, window).as_slice(),
+        [WindowEvent::Named { session: 1, .. }]
+    ));
+    assert_eq!(
+        done.map(|done| done.caret),
+        Ok(Some(provisional(2, 1))),
+        "a new session"
+    );
+}
+
+/// The same for a `look` and a Ctrl-Z: the session past its deadline ends before either is taken in.
+#[test]
+fn a_look_or_an_undo_at_the_deadline_without_a_tick_ends_the_session_first() {
+    for undo in [false, true] {
+        let mut ana = Device::new(&format!("deadline-look-{undo}"), &[DOG]);
+        let window = ana.attach();
+        let brown = ana.after("brown");
+        let caret = ana.type_after(window, Some(brown), " red");
+        ana.now = 102;
+        let events = if undo {
+            ana.undo(window)
+        } else {
+            ana.look(window, caret)
+        };
+        assert!(matches!(
+            told(&events, window).as_slice(),
+            [WindowEvent::Named { session: 1, .. }]
+        ));
+        ana.tick(200);
+        assert_eq!(
+            ana.ben_text(),
+            "The quick brown red fox jumps over the lazy dog",
+            "nothing undone"
+        );
+    }
+}
+
+/// Idle and longest fall on the same second: the session ends, and is not handed over.
+#[test]
+fn a_session_idle_at_its_longest_time_ends_without_a_hand_over() {
+    let mut ana = Device::new("idle-and-longest", &[DOG]);
+    let window = ana.attach();
+    let dog = ana.after("dog");
+    let mut caret = ana.type_after(window, Some(dog), "s");
+    ana.now = 108;
+    caret = ana.type_after(window, caret, "s");
+    assert!(caret.is_some());
+    let events = ana.tick(110);
+    let kinds: Vec<_> = locks(&events).into_iter().map(|entry| entry.kind).collect();
+    assert!(
+        matches!(kinds.as_slice(), [LockKind::Release { .. }]),
+        "a release, no new claim: {kinds:?}"
+    );
+    assert_eq!(ana.deadline(), None);
+}

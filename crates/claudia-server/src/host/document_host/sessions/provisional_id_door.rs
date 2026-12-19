@@ -42,7 +42,7 @@ pub struct ProvisionalName {
 /// What the document host keeps to resolve provisional ids: how many sessions this opening began, and the names of
 /// each window's sessions that ended.
 #[derive(Debug, Default)]
-pub(super) struct Door {
+pub(super) struct ProvisionalIdDoor {
     /// k of the last session begun.
     begun: u64,
     /// For each window, its ended sessions, the oldest first.
@@ -52,7 +52,7 @@ pub(super) struct Door {
 /// An ended session's number, and the dot each of its local numbers that survived became.
 type EndedNames = (u64, Vec<(u64, Dot)>);
 
-impl Door {
+impl ProvisionalIdDoor {
     /// Counts a session begun: it is the live one, k.
     pub(super) fn began(&mut self) {
         self.begun += 1;
@@ -70,22 +70,31 @@ impl Door {
     }
 
     /// `id`, named by `window`, as the typing names it; `None` when it is not found. `typing` says whether the live
-    /// session, if any, is the window's. Naming a session forgets the names of the window's sessions before it.
-    pub(super) fn resolve(&mut self, window: WindowId, id: WindowCharId, typing: bool) -> Option<SessionChar> {
+    /// session, if any, is the window's. It changes nothing: an edit refused forgets no names.
+    pub(super) fn resolve(&self, window: WindowId, id: WindowCharId, typing: bool) -> Option<SessionChar> {
         let ProvisionalId { session, local } = match id {
             WindowCharId::Real(dot) => return Some(SessionChar::Dot(dot)),
             WindowCharId::Provisional(id) => id,
         };
-        let ended = self.ended.entry(window).or_default();
-        ended.retain(|&(number, _)| number >= session);
         if typing && session == self.begun {
             return Some(SessionChar::Local(local));
         }
-        ended
+        self.ended
+            .get(&window)?
             .iter()
             .find(|&&(number, _)| number == session)
             .and_then(|(_, names)| names.iter().find(|&&(number, _)| number == local))
             .map(|&(_, dot)| SessionChar::Dot(dot))
+    }
+
+    /// Takes in that `window` named `id` in a request taken in: the names of its sessions before `id`'s are forgotten
+    /// (D3120: kept until the window names an id of a later session).
+    pub(super) fn named(&mut self, window: WindowId, id: WindowCharId) {
+        if let (WindowCharId::Provisional(ProvisionalId { session, .. }), Some(ended)) =
+            (id, self.ended.get_mut(&window))
+        {
+            ended.retain(|&(number, _)| number >= session);
+        }
     }
 
     /// Takes in that the live session of `window` ended with `names`: they resolve from now on. Returns them as

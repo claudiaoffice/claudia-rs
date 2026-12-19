@@ -13,8 +13,8 @@ use claudia_core::storage::{SealedStep, Store};
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use document_host::{
-    DocumentHost, EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName,
-    TextEdit, WindowCharId,
+    DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow, HostOutput, MadeHere, ProvisionalId,
+    ProvisionalName, TextEdit, WindowCharId,
 };
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
@@ -265,8 +265,13 @@ where
             break;
         }
     }
-    // Closing ends the live session, which writes: a failure then closes the document as any other (D3093).
-    let end = if task.host.close(now()) {
+    // Closing ends the live session, which writes: a failure then closes the document as any other (D3093), and what
+    // it made goes where all else made here goes.
+    let HostTask { host, windows } = task;
+    let closed = host.close(now());
+    made_here(closed.output.made);
+    drop(windows);
+    let end = if closed.store_failed {
         HostEnd::StoreFailed
     } else {
         HostEnd::Closed
@@ -328,16 +333,16 @@ where
         self.send(settled);
     }
 
-    /// Sends each event to its window without waiting; a window whose channel is full has fallen behind, and one
-    /// whose channel is closed is gone: either is detached (D3081). What the device made leaves here too, in one place.
+    /// Sends what `output` holds: each event to its window, and what the device made to [`made_here`].
     fn send(&mut self, output: HostOutput) {
-        // Made here: the one place where what this device made, each item stored before it was delivered (D3050),
-        // leaves the document host for the connections, in the order made. Taiga #1059: its steps go to every
-        // connection here, sealed (`DocumentHost::to_connections` with no connection they came from), with a test that
-        // a lock session's result reaches a connection. Taiga #1060: its lock entries, the same way. Until then they
-        // reach no connection.
-        let made_here: Vec<MadeHere> = output.made;
-        drop(made_here);
+        made_here(self.deliver(output));
+    }
+
+    /// Sends each event of `output` to its window without waiting; a window whose channel is full has fallen behind,
+    /// and one whose channel is closed is gone: either is detached (D3081), which may end its live session. Returns
+    /// everything the device made, `output`'s and what those detaches made, in the order made.
+    fn deliver(&mut self, output: HostOutput) -> Vec<MadeHere> {
+        let mut made = output.made;
         let mut events = output.windows;
         while !events.is_empty() {
             let mut gone = Vec::new();
@@ -351,11 +356,14 @@ where
                 }
             }
             // Detaching ends a live session, whose events go out in turn.
-            events = gone
-                .into_iter()
-                .flat_map(|window| self.detach_window(window).windows)
-                .collect();
+            events = Vec::new();
+            for window in gone {
+                let detached = self.detach_window(window);
+                events.extend(detached.windows);
+                made.extend(detached.made);
+            }
         }
+        made
     }
 
     /// Detaches `window`, and sends what that made.
@@ -372,6 +380,14 @@ where
         }
         self.host.detach(window, now())
     }
+}
+
+/// Made here: the one place where what this device made, each item stored before it was delivered (D3050), leaves the
+/// document host for the connections, in the order made. Taiga #1059: its steps go to every connection here, sealed
+/// (`DocumentHost::to_connections` with no connection they came from), with a test that a lock session's result
+/// reaches a connection. Taiga #1060: its lock entries, the same way. Until then they reach no connection.
+fn made_here(made: Vec<MadeHere>) {
+    drop(made);
 }
 
 /// The time now, for the document host's core, which reads no clock (D3081).
@@ -393,3 +409,6 @@ async fn wake_at(deadline: Option<HostNow>) {
     let seconds = deadline.wall_seconds.saturating_sub(now().wall_seconds).min(1);
     tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
 }
+
+#[cfg(test)]
+mod tests;

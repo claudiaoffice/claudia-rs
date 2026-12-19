@@ -18,7 +18,7 @@ fn provisional(session: u64, local: u64) -> WindowCharId {
 
 #[test]
 fn a_real_id_is_its_dot_for_every_window() {
-    let mut door = Door::default();
+    let door = ProvisionalIdDoor::default();
     assert_eq!(
         door.resolve(OTHER, WindowCharId::Real(dot(3)), false),
         Some(SessionChar::Dot(dot(3)))
@@ -27,7 +27,7 @@ fn a_real_id_is_its_dot_for_every_window() {
 
 #[test]
 fn a_provisional_id_of_the_live_session_is_a_local_number_for_its_window_only() {
-    let mut door = Door::default();
+    let mut door = ProvisionalIdDoor::default();
     door.began();
     assert_eq!(
         door.resolve(WINDOW, provisional(1, 4), true),
@@ -45,7 +45,7 @@ fn a_provisional_id_of_the_live_session_is_a_local_number_for_its_window_only() 
 
 #[test]
 fn a_provisional_id_of_an_ended_session_is_the_dot_it_became_until_a_later_session_is_named() {
-    let mut door = Door::default();
+    let mut door = ProvisionalIdDoor::default();
     door.began();
     let (session, named) = door.ended(WINDOW, vec![(1, dot(10)), (2, dot(11)), (4, dot(12))]);
     assert_eq!(session, 1);
@@ -74,11 +74,30 @@ fn a_provisional_id_of_an_ended_session_is_the_dot_it_became_until_a_later_sessi
         "typed and deleted again"
     );
     assert_eq!(door.resolve(OTHER, provisional(1, 2), false), None, "another window's");
+    door.named(WINDOW, provisional(1, 2));
+    assert_eq!(
+        door.resolve(WINDOW, provisional(1, 2), false),
+        Some(SessionChar::Dot(dot(11))),
+        "not a later one"
+    );
     door.began();
     assert_eq!(
         door.resolve(WINDOW, provisional(2, 1), true),
         Some(SessionChar::Local(1))
     );
+    assert_eq!(
+        door.resolve(WINDOW, provisional(1, 2), true),
+        Some(SessionChar::Dot(dot(11))),
+        "resolving forgets nothing"
+    );
+    door.named(OTHER, provisional(2, 1));
+    door.named(WINDOW, WindowCharId::Real(dot(3)));
+    assert_eq!(
+        door.resolve(WINDOW, provisional(1, 2), true),
+        Some(SessionChar::Dot(dot(11))),
+        "a real id is no later session"
+    );
+    door.named(WINDOW, provisional(2, 1));
     assert_eq!(
         door.resolve(WINDOW, provisional(1, 2), true),
         None,
@@ -121,7 +140,7 @@ fn names_run_on_only_where_local_numbers_and_dots_both_run_on() {
 
 #[test]
 fn a_forgotten_window_resolves_none_of_its_ended_sessions() {
-    let mut door = Door::default();
+    let mut door = ProvisionalIdDoor::default();
     door.began();
     door.ended(WINDOW, vec![(1, dot(10))]);
     door.forget(WINDOW);

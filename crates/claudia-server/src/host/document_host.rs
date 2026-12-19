@@ -23,6 +23,16 @@ use sessions::{HostParts, Sessions};
 /// until then it is this one.
 const TEXT: &str = "text";
 
+/// What closing a document host gave.
+#[derive(Debug, PartialEq, Eq)]
+pub struct HostClosed {
+    /// Whether a write to the store failed in this opening: the document then stays closed until the program restarts
+    /// (D3093).
+    pub store_failed: bool,
+    /// What ending the live session made.
+    pub output: HostOutput,
+}
+
 /// The core of one document host: the replica of one open document, its store in it, and the windows attached.
 #[derive(Debug)]
 pub struct DocumentHost<S> {
@@ -214,15 +224,18 @@ where
     }
 
     /// Closes the replica and its store, the live session ended first. A clean close takes this opening off the list
-    /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns whether a
-    /// write to the store failed in this opening, ending the session included (D3093).
-    pub fn close(mut self, now: HostNow) -> bool {
+    /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns what ending
+    /// the session made, and whether a write to the store failed in this opening, that ending included (D3093).
+    pub fn close(mut self, now: HostNow) -> HostClosed {
         let (sessions, mut parts) = self.parts();
-        sessions.close(&mut parts, now);
+        let output = sessions.close(&mut parts, now);
         if closes_cleanly(&self.replica, self.write_failed) {
             take_off_the_list(&mut self.folder);
         }
-        self.write_failed
+        HostClosed {
+            store_failed: self.write_failed,
+            output,
+        }
     }
 
     /// `event` for every window attached, in the order they attached.
