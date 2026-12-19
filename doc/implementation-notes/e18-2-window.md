@@ -29,7 +29,7 @@ cut's methods, the document host's events as protocol 4's, and the close codes. 
 - **The route.** `web::router` gives every upgrade of `/api/docs/{id}/ws` to `Windows::open`, which serves it in a task
   of its own, with frames of 16 MiB at most. `Program::serve` turns its shutdown into a `watch` that every window
   task watches, and each closes itself with 1001: `axum`'s graceful shutdown does not wait for a `WebSocket` once it
-  is upgraded (found while testing; #1043's note said it did).
+  is upgraded (found while testing; #1043's hand-over note said it did, corrected there).
 - **The hello** must come within 5 s. A `protocol` other than 4, or none, is refused before the rest is read, as
   protocol 3 did (D2162), so that the web can tell a protocol 3 server. `create: true` makes a document
   (`Documents::create`), otherwise the window attaches to the URL's id (`Documents::attach_window`). The welcome comes
@@ -137,7 +137,7 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
   of the device first.
 - **A window that reads nothing kept its task alive for good** (size 2), as a send to it waited for ever; found by the
   coordinator's review. Every send and the close now have a wait. It did not hold up the program's stop:
-  `axum`'s graceful shutdown does not wait for an upgraded `WebSocket`, against what #1043's note says.
+  `axum`'s graceful shutdown does not wait for an upgraded `WebSocket`, against what #1043's hand-over note said.
 - **A close not answered before the socket was dropped showed as 1006 on Windows** (size 1): the window task now
   reads on until the window answers its close, within the close's wait; found by CI on Windows.
 - **A socket test of 1011 depended on the system's socket buffers** (size 1): on Windows the send gave up first and
