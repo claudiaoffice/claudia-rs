@@ -3,10 +3,10 @@
 //! paragraph's start may join it to a paragraph whose end someone else holds.
 
 use claudia_composes::{TypingError, TypingFailure};
-use claudia_core::replication::{AllowAll, Branch, Replica, SessionChar};
+use claudia_core::replication::{AllowAll, Branch, LockEntry, LockKind, OpeningId, Pending, Replica, SessionChar};
 
 use super::{SECOND, command, kept, replace, shown, two_paragraphs, typing};
-use crate::common::{HER, HIM, body, exchange};
+use crate::common::{ANA, HER, HIM, body, dot, exchange, insert, make};
 
 /// Each replica receives every claim and release of the other.
 fn exchange_locks(ana: &mut Replica, ben: &mut Replica) {
@@ -15,6 +15,13 @@ fn exchange_locks(ana: &mut Replica, ben: &mut Replica) {
     }
     for entry in ana.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
         let Ok(_) = ben.receive_lock(entry);
+    }
+}
+
+/// `replica` receives the lock entries a typing command or an ending handed out.
+fn hand_over(replica: &mut Replica, entries: Vec<LockEntry>) {
+    for entry in entries {
+        let Ok(_) = replica.receive_lock(entry);
     }
 }
 
@@ -77,7 +84,9 @@ fn backspace_joins_a_paragraph_to_one_whose_end_someone_else_holds() {
 }
 
 /// A step turned pending behind someone else's claim is hidden on its author's replica too: the live session that
-/// holds its characters still takes what is typed after them, and nothing is lost once the claim is released.
+/// holds its characters still takes what is typed after them, and nothing is lost once the claim is released. Its
+/// result names none of them (Taiga #1115): typed after her own hidden Enter, "yx" goes after the "d" before it, so it
+/// ends before the break, not after it.
 #[test]
 fn a_session_types_on_after_characters_a_claim_hid() {
     let (mut ana, mut ben) = two_paragraphs();
@@ -97,11 +106,7 @@ fn a_session_types_on_after_characters_a_claim_hid() {
     his.end_session(&mut ben, 4, &AllowAll).expect("the store keeps it");
     meet(&mut ana, &mut ben);
     meet(&mut ana, &mut ben);
-    assert!(
-        shown(&ana).contains('?') && shown(&ana).contains("¶yx¶second line"),
-        "{}",
-        shown(&ana)
-    );
+    assert_eq!(shown(&ana), "¶hello worldyx?¶¶second line");
     assert_eq!(shown(&ben), shown(&ana));
 }
 
@@ -172,4 +177,66 @@ fn a_command_naming_a_character_of_a_session_whose_claim_lost_is_not_found_once_
         ended.step.is_some(),
         "the result is made all the same, pending behind the winner"
     );
+}
+
+/// A session's result never names a character a third device's claim hid (Taiga #1115): Carl's "x" turns pending
+/// behind Ben's claim while Ana's session holds it, so her "y" typed after it goes after the "d" before it instead, and
+/// waits for Ben's release. Ben, who receives her result before Carl's step, ends with the same text as she does.
+#[test]
+fn a_result_typed_after_a_character_a_claim_hid_ends_the_same_everywhere() {
+    let (mut ana, mut ben) = two_paragraphs();
+    let mut carl = Replica::new(OpeningId::from_random(0xca11));
+    for step in ana.history().steps().to_vec() {
+        let Ok(_) = carl.receive(step, &AllowAll);
+    }
+    let x = make(&mut carl, HIM, vec![insert(Some(dot(ANA, 12)), "x")]);
+    for step in carl.history().steps().to_vec() {
+        let Ok(_) = ana.receive(step, &AllowAll);
+    }
+    let mut hers = typing();
+    let her_claim = replace(
+        &mut hers,
+        &mut ana,
+        &command(HER, Some(SessionChar::Dot(x)), None, "y"),
+        1,
+    )
+    .expect("nothing holds it")
+    .locks;
+    let mut his = typing();
+    let his_claim = replace(&mut his, &mut ben, &command(HIM, Some(kept(11)), None, ""), 1)
+        .expect("nothing holds it")
+        .locks;
+    hand_over(&mut ana, his_claim);
+    hand_over(&mut ben, her_claim);
+    assert!(!body(&ana).contains(x), "Carl's step is pending behind Ben's claim");
+    let her_ending = hers.end_session(&mut ana, 2, &AllowAll).expect("the store keeps it");
+    let result = her_ending.ended.and_then(|ended| ended.step).expect("a result");
+    assert!(
+        matches!(ana.main().pending().get(&result.id), Some(Pending::Hidden { .. })),
+        "her result goes after the \"d\" Ben holds, so it waits for his release"
+    );
+    assert!(
+        matches!(
+            her_ending.locks[..],
+            [LockEntry {
+                kind: LockKind::Release { .. },
+                ..
+            }]
+        ),
+        "her ending hands out her release"
+    );
+    let Ok(_) = ben.receive(result, &AllowAll);
+    for step in carl.history().steps().to_vec() {
+        let Ok(_) = ben.receive(step, &AllowAll);
+    }
+    hand_over(&mut ben, her_ending.locks);
+    let his_ending = his.end_session(&mut ben, 3, &AllowAll).expect("the store keeps it");
+    hand_over(&mut ana, his_ending.locks);
+    exchange(&mut ana, &mut ben);
+    assert_eq!(
+        shown(&ana),
+        "¶hello worldyx¶second line",
+        "Taiga #1115's cost: \"y\" stands before \"x\""
+    );
+    assert_eq!(shown(&ben), shown(&ana));
 }

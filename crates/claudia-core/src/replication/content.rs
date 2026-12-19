@@ -35,6 +35,15 @@ impl Content {
         &self.registers
     }
 
+    /// The first dot of `named` that is not here, tombstones counting as here; `None` when every one is.
+    pub(crate) fn first_missing(&self, named: &NamedRange<'_>) -> Option<Dot> {
+        if named.in_text {
+            first_missing(self.texts.get(named.sequence), named.range)
+        } else {
+            first_missing(self.id_lists.get(named.sequence), named.range)
+        }
+    }
+
     /// Applies the primitives of `step`, in order, its removals (`DeleteIds`) only when `removals` is true: a crossed
     /// removal is held out (D3036). Its sets stand at `lamport`: the step's own, or later for a step that was pending
     /// (P2P design, decision 25). The inserts take the step's dots one after the other; what a peer's step inserts
@@ -93,6 +102,52 @@ impl Content {
     }
 }
 
+/// Elements of a sequence a primitive names (Taiga #1115): the dots `range` of the text, or of the id list,
+/// `sequence`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NamedRange<'a> {
+    sequence: &'a Key,
+    in_text: bool,
+    range: DotRange,
+}
+
+impl NamedRange<'_> {
+    /// Whether every one of its dots is among `dots`.
+    pub(crate) fn is_within(&self, dots: DotRange) -> bool {
+        self.range.opening == dots.opening && dots.first <= self.range.first && self.range.last <= dots.last
+    }
+}
+
+/// The elements of sequences that `primitives` name: the one each insert goes after, and those each delete and revive
+/// changes. Every one must be created by a step in the parents' past of the step that names it, or a replica that
+/// receives the step first changes nothing where another changes something.
+pub(crate) fn named_ranges(primitives: &Primitives) -> Vec<NamedRange<'_>> {
+    let mut named = Vec::new();
+    for primitive in &primitives.0 {
+        let (sequence, in_text, ranges) = match primitive {
+            Primitive::Insert { sequence, after, .. } => {
+                (sequence, true, after.map(DotRange::of).into_iter().collect())
+            }
+            Primitive::InsertIds { sequence, after, .. } => {
+                (sequence, false, after.map(DotRange::of).into_iter().collect())
+            }
+            Primitive::Delete { sequence, ranges } | Primitive::Revive { sequence, ranges, .. } => {
+                (sequence, true, ranges.clone())
+            }
+            Primitive::DeleteIds { sequence, ranges } | Primitive::ReviveIds { sequence, ranges, .. } => {
+                (sequence, false, ranges.clone())
+            }
+            Primitive::Set { .. } => continue,
+        };
+        named.extend(ranges.into_iter().map(|range| NamedRange {
+            sequence,
+            in_text,
+            range,
+        }));
+    }
+    named
+}
+
 /// How many dots each primitive of `step` takes, in order: one per character or id it inserts, until the step's dots
 /// run out (D3041); none for the others. What an insert would take past the step's last dot is passed over, so that no
 /// dot is ever used twice.
@@ -107,6 +162,14 @@ pub(crate) fn taken(step: &Step<Primitives>) -> Vec<usize> {
             _ => 0,
         })
         .collect()
+}
+
+/// The first dot of `range` not in `sequence`, if it is there; else the first of `range`, unless it is empty.
+fn first_missing<T: Clone>(sequence: Option<&Sequence<T>>, range: DotRange) -> Option<Dot> {
+    match sequence {
+        Some(sequence) => sequence.first_missing(range),
+        None => (range.first <= range.last).then(|| range.first_dot()),
+    }
 }
 
 /// Deletes or revives the dots of `ranges` in `sequence`, if it is there, by `change`.

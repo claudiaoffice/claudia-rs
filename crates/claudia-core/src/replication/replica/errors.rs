@@ -23,6 +23,14 @@ pub enum MakeError<E> {
     Unstarted,
     /// A release of a claim that is not here, or released already.
     NotHeld,
+    /// The step names a character or an id that its branch does not hold, not even as a tombstone, such as one of a
+    /// step hidden behind someone's claim, or a stale caret's, or replaces a set that is no applied step of its branch
+    /// (Taiga #1115): a replica that received the step before the one that made it would change nothing there, or
+    /// read the register otherwise. Merged branches count for a merge.
+    NotFound {
+        /// The first id named that is not there.
+        id: Dot,
+    },
     /// The store failed.
     Store(E),
 }
@@ -35,12 +43,42 @@ impl<E: std::fmt::Display> std::fmt::Display for MakeError<E> {
             Self::HasDocument => write!(formatter, "the replica has a document already"),
             Self::Unstarted => write!(formatter, "the branch has not started here"),
             Self::NotHeld => write!(formatter, "the claim is not held"),
+            Self::NotFound { id } => write!(formatter, "the step names {id:?}, which is not in its branch"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
     }
 }
 
 impl<E: std::error::Error> std::error::Error for MakeError<E> {}
+
+/// Why a lock session was not ended ([`Replica::end_session`](super::Replica::end_session)). The session stays saved,
+/// and its result with it, for a later ending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EndError<E> {
+    /// The store failed: what was stored before stays.
+    Store(E),
+    /// Its result names a character or an id that its branch does not hold (Taiga #1115). The session keeps to what
+    /// its branch holds before its result is made, so this is not reached: were it, the kernel's own invariant broke,
+    /// and it is told apart from a session that cannot end yet.
+    NotFound {
+        /// The first id named that is not there.
+        id: Dot,
+    },
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for EndError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Store(error) => write!(formatter, "the store failed: {error}"),
+            Self::NotFound { id } => write!(
+                formatter,
+                "the session's result names {id:?}, which is not in its branch"
+            ),
+        }
+    }
+}
+
+impl<E: std::error::Error> std::error::Error for EndError<E> {}
 
 /// Why an undo or a redo made no step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +97,12 @@ pub enum UndoError<E> {
         /// The claim that holds it.
         claim: Dot,
     },
+    /// The reversal names a character or an id that the branch does not hold, as the revive of a delete of characters
+    /// whose step is hidden behind someone's claim since (Taiga #1115): it can be made once the claim is released.
+    NotFound {
+        /// The first id named that is not there.
+        id: Dot,
+    },
     /// The store failed.
     Store(E),
 }
@@ -71,6 +115,7 @@ impl<E: std::fmt::Display> std::fmt::Display for UndoError<E> {
                 write!(formatter, "every unit would overwrite work done since: {passed_over:?}")
             }
             Self::Held { claim } => write!(formatter, "the part is held by the claim {claim:?}"),
+            Self::NotFound { id } => write!(formatter, "the undo names {id:?}, which is not in its branch"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
     }

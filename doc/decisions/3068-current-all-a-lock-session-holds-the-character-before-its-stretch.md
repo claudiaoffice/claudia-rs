@@ -36,3 +36,6 @@ saved session as a step of the current opening and releases the claims not relea
 What stands: the session's result is made once, after a crash too, then released, and the rest of the session. Amended
 2026-12-18 with the owner, wording only: "one insert per chunk of new characters" became "one insert per stretch of new
 characters", since the text model has a text chunk of its own (Taiga #1051).
+
+Proposed amendment, 2026-12-18 (Taiga #1115), not yet agreed by the owner: the result names only characters its branch
+holds.

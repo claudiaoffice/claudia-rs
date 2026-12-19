@@ -120,6 +120,23 @@ impl<T: Clone> Sequence<T> {
         self.tree.locate(dot).is_some()
     }
 
+    /// The first dot of `range` that is not here, tombstones counting as here; `None` when every one is. A step
+    /// chunk at a time, so a long range costs no more than the step chunks it spans.
+    pub(crate) fn first_missing(&self, range: DotRange) -> Option<Dot> {
+        let mut counter = range.first;
+        while counter <= range.last {
+            let dot = Dot {
+                opening: range.opening,
+                counter,
+            };
+            let Some((at, _)) = self.tree.locate(dot) else {
+                return Some(dot);
+            };
+            counter = self.tree.step_chunk(at).last_counter().checked_add(1)?;
+        }
+        None
+    }
+
     /// The dot of the visible character at `position`, counted from 0.
     #[must_use]
     pub fn id_at(&self, position: usize) -> Option<Dot> {
