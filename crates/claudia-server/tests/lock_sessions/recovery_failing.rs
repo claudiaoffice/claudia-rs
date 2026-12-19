@@ -100,15 +100,10 @@ fn listed(scratch: &Scratch) -> Vec<OpeningId> {
         .to_vec()
 }
 
-/// Two crashes in a row, the second before recovery finished, are both recovered (D3095): Ana's device is killed in a
-/// lock session; the next opening makes the session's result, but its release cannot be written, so the document
-/// closes, not cleanly. The third opening recovers both: the result is not made again, the claim is released, and
-/// both crashed openings come off the list.
-#[test]
-fn two_crashes_in_a_row_the_second_while_recovering_are_both_recovered() {
-    let scratch = Scratch::new("recovery-twice");
-    let store = SharedStore::default();
-    let (mut first, _) = open(&scratch, &store);
+/// Ana's device, killed in a lock session on Carl's "brown fox", after typing " red" after "brown": the number of
+/// steps the document then holds.
+fn killed_in_a_session(scratch: &Scratch, store: &SharedStore) -> usize {
+    let (mut first, _) = open(scratch, store);
     let (carl, text) = carl();
     for step in carl.history().steps() {
         let _ = first.receive(None, &SealedStep::seal(step), NOW);
@@ -121,6 +116,18 @@ fn two_crashes_in_a_row_the_second_while_recovering_are_both_recovered() {
     };
     assert!(first.replace_text(window, token(), typed, NOW).0.is_ok());
     drop(first);
+    carl.history().steps().len()
+}
+
+/// Two crashes in a row, the second before recovery finished, are both recovered (D3095): Ana's device is killed in a
+/// lock session; the next opening makes the session's result, but its release cannot be written, so the document
+/// closes, not cleanly. The third opening recovers both: the result is not made again, the claim is released, and
+/// both crashed openings come off the list.
+#[test]
+fn two_crashes_in_a_row_the_second_while_recovering_are_both_recovered() {
+    let scratch = Scratch::new("recovery-twice");
+    let store = SharedStore::default();
+    let before = killed_in_a_session(&scratch, &store);
 
     store.fail_locks(true);
     let (second, recovered) = open(&scratch, &store);
@@ -145,11 +152,7 @@ fn two_crashes_in_a_row_the_second_while_recovering_are_both_recovered() {
     let (third, recovered) = open(&scratch, &store);
     assert!(!third.store_failed());
     let steps = store.inner().0.missing_from(&VersionVector::default());
-    assert_eq!(
-        kept(steps).len(),
-        carl.history().steps().len() + 1,
-        "the result is made once"
-    );
+    assert_eq!(kept(steps).len(), before + 1, "the result is made once");
     assert!(
         matches!(recovered.made.as_slice(), [MadeHere::Step(_), MadeHere::Lock(release)]
             if matches!(release.kind, LockKind::Release { .. })),
