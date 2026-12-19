@@ -4,9 +4,14 @@
 #[path = "../document/mod.rs"]
 mod document;
 
+mod author_branch_view;
+mod hidden_characters;
+mod locked_text;
 mod pending;
 mod pruning;
 mod refusal;
+mod session_chars;
+mod session_names;
 mod sessions;
 
 use claudia_core::replication::{

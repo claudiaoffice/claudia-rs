@@ -14,7 +14,7 @@ use crate::Error;
 const AUTHOR: &str = "author.toml";
 
 /// The document's file, in a document's folder: its store, one file of JSON Lines, the one that travels (D3086, D3087).
-const FILE: &str = "document.jsonl";
+pub(crate) const FILE: &str = "document.jsonl";
 
 /// The file of the saved session, beside the document's file and never in it (D3088).
 const SESSION: &str = "session";

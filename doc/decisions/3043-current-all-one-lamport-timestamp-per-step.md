@@ -16,6 +16,7 @@ delivered. Steps are ordered by timestamp, then by device id (`Stamp`), an order
 every step comes after its parents. Received timestamps are taken as they are, not checked.
 
 **Notes.** The spike gave each character of a run a timestamp of its own (`lamport += size`), but read only the first
-character's: chunks are ordered as units (D3033). #1010 confirms this when it ports the spike's id list. A step from a
-peer whose timestamp is not above its parents' breaks no replica's convergence, since every replica uses the same
-value; checking it is M9's, with signatures.
+character's: step chunks are ordered as units (D3033). #1010 confirms this when it ports the spike's id list. A step
+from a peer whose timestamp is not above its parents' breaks no replica's convergence, since every replica uses the same
+value; checking it is M9's, with signatures. Amended 2026-12-18 with the owner, wording only: "chunks" became "step
+chunks", since the text model has text chunks of its own (Taiga #1051).

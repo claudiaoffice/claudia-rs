@@ -74,8 +74,24 @@ Turning a command into merge primitives. The app does it; the kernel never reads
 An ordered list of characters (a text) or of ids (rows, columns), each named by its dot, that several people can
 insert into and delete from at once.
 
-**Chunk**
-Characters of one step with consecutive dots, kept together in a sequence while they are all deleted or none is.
+**Sequence element**
+One character or id of a sequence, with its dot and whether it is visible or a tombstone, as `Sequence::elements`
+reads them in order (D3124).
+
+**Named range**
+Elements of one sequence that a merge primitive names by their dots: the one an insert goes after, or those a delete
+or a revive changes (`NamedRange`). Every one must be created by a step in its step's parents' past, or by the step
+itself (Taiga #1115).
+
+**Step chunk**
+Elements of a sequence, characters or ids, that one step inserted with consecutive dots, kept together while they are
+all deleted or none is (`StepChunk`). An insert starts as one step chunk, which is split when typed into or partly
+deleted.
+_not_: run (glossary), a stretch of a paragraph written by one author.
+
+**Text chunk**
+In the text model (`claudia-composes`), the visible characters of a paragraph that stand together with consecutive dots
+of one opening, which may come from several steps of it (`TextChunk`, D3124). Protocol 4 sends one as a `TextRun`.
 _not_: run (glossary), a stretch of a paragraph written by one author.
 
 **Tombstone**
@@ -85,6 +101,13 @@ can revive it.
 **Paragraph break**
 The character U+2029 at the start of a paragraph in a text's sequence; its dot is the paragraph's id (D3045).
 _not_: marker (glossary), the bullet or number of a list item.
+
+**Text anchor**
+A place in a text between two characters that a view holds: the start of the text, or right after a character,
+visible or deleted (`TextAnchor`, D3123). What the caret, a selection's ends, presence, a lock's ends and a typing
+command's `after` hold on to, so that it stays between the same characters while others type. What holds an object in
+text, or what a reference to a heading points at, is not a text anchor.
+_not_: protocol 4's `Anchor` (D3008), which is a place in a text, a cell or a slide.
 
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
@@ -111,6 +134,15 @@ through the history; whether they do is for whoever asks (D3030).
 
 **Branch view**
 What a replica holds of one branch: its content and heads, kept up to date as steps arrive (D3056).
+
+**Author branch view**
+A branch as one author sees it (`AuthorBranchView`): its texts with the author's own steps hidden behind someone's
+claim shown where the release will put them, and marked; everyone else's hidden, as on the branch (D3075).
+_not_: branch view, which hides every hidden step from everyone, its author included.
+
+**Hidden step**
+A pending step (glossary) whose claim is not released yet, so that no replica applies it (`Pending::Hidden`, D3063).
+_not_: a pending step already released, which counts as made after the release (`Pending::After`).
 
 **Crossing**
 A removal and the work it crossed: work made at once with a removal, in or on what the removal takes away. The
@@ -167,6 +199,37 @@ of the session's own run, `["~k", n]`. The core resolves it while the session li
 the dot it became (`named`) and renames it. A character typed and deleted again never gets a dot (D3120).
 _not_: provisional layout (glossary), a layout a slide follows.
 
+**Session stretch**
+The visible characters of one text that a lock session holds: n words on each side of the caret, cut to the caret's
+paragraph, so that it never holds a paragraph break (D3121). The session holds the character before it as well
+(D3068). In the kernel's `Session`, whose own it is, the stretch.
+_not_: styled words (glossary), a stretch of a paragraph that takes one word style.
+
+**Caret**
+Where the typing window types: right after a character, or at the start of the text, a text anchor (D3123). The
+kernel's `Session` also counts it as the visible characters of its session stretch before it.
+_not_: presence (glossary), where each user is, shown to the others.
+
+**Local number**
+The number a lock session gives a character typed in it, in the order typed, never twice in the session. It names the
+character until the session ends, which tells the dot it became (D3120, D3126). The host makes the provisional id
+from it.
+
+**Session character**
+A character as a lock session names it (`SessionChar`): by its dot, or, if typed in the session, by its local number
+(D3126).
+
+**Ended session**
+What ending a lock session made (`EndedSession`): its result, if it changed anything, and the dot each local number
+became (D3126).
+
+**Text typing**
+The typing of one device in one replica (`TextTyping`): at most one live lock session, and the lowering of each
+`replace_text` command into it, into a new session, or into a step of its own (D3125).
+
+**Step of its own**
+An edit of a paragraph break, made as one step once the live session ended, never typed into a session (D3121).
+
 **Attempt**
 A step about to be made, as its locks are checked where it is made: who makes it, when, on which branch, and what it
 touches. A claim refuses an attempt it holds a part of (P2P design, decision 25).
@@ -206,6 +269,65 @@ _not_: peer (glossary), which is the device at the other end.
 
 **Data folder**
 The folder a program keeps its settings and its documents' folders in, used by one program at a time (D3084).
+
+**Attach**, **detach** (a window)
+A window attaches to a document's document host with one request, answered with what the replica has, and is sent
+every event from then on; it detaches when it closes, which drops only that window. The document host stays open
+without windows, until the program stops (D3091).
+_not_: leave (glossary), ending one's place in a document; merge (glossary), which avoids "join".
+
+**Attached window**
+A window's side of its attachment to a document host: its window id, the version vector it was told, and its channel
+of window events, which closes when the window falls behind, the document host panics or its store fails, or the
+program stops (D3091, D3093).
+
+**Window id**
+The number a document host gives a window when it attaches, never given twice by that document host.
+_not_: opening id, which names an opening of a replica.
+
+**Window request**
+What a window asks of its document host, on the windows' channel, which the document host serves first (D3081,
+D3092). One request on that channel is not a window's: the debug route's `DebugFingerprint` (D3101).
+_not_: command (glossary), one change to a document's content, which a window request may carry.
+
+**Connection request**
+What a connection asks of its document host, on the connections' channel, served after the windows' (D3081, D3092).
+
+**Window event**
+What a document host sends an attached window, on the window's bounded channel; the window turns it into protocol 4
+(D3081).
+
+**Clean close**
+The end of an opening in which no write to the store failed and every claim it made has a release; only a clean close
+takes the opening off the list of openings not closed cleanly (D3074, D3090).
+
+**Debug route**
+The routes under `/debug` the program serves only when started with `--debug`: each open document's fingerprint, for
+the end-to-end tests (D3101).
+
+**Main fingerprint**
+Main of one document as a device holds it: its heads, its pending steps and crossings, every text and id list that
+is not empty and every register set; equal on two devices exactly when their mains are (D3100).
+_not_: main (glossary) itself.
+
+## Tests
+
+**Harness device**
+One `claudia` program an end-to-end test starts, with its data folder, port and log, which it stops, kills and starts
+again (Taiga #1049).
+_not_: device (glossary): a harness device is the test's handle on one.
+
+**Device fingerprint**
+What one device shows of one document for the tests: its main fingerprint, compared across devices, and its author's
+place, compared device by device (D3100).
+
+**Harness window**
+A browser page an end-to-end test opens on a harness device, with what its console said and what it was answered.
+_not_: window, the web client's own word for a window on a document.
+
+**Seed document**
+A document's file in `tests/fixtures/documents/`, which a test puts into a harness device's data folder before it
+starts.
 
 ## Between devices
 

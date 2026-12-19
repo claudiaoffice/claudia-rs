@@ -1,0 +1,108 @@
+//! A store in memory that fails when told to, for the tests of typing over a failing store (D3050).
+
+use std::cell::Cell;
+
+use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
+
+/// A store failure, injected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Failed;
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "the disk is full")
+    }
+}
+
+impl std::error::Error for Failed {}
+
+/// A store in memory whose writes fail once `succeeding` more have worked; `None` never fails.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Failing {
+    inner: MemoryStore,
+    /// How many more writes work; `None` never fails.
+    pub(crate) succeeding: Cell<Option<u32>>,
+}
+
+impl Failing {
+    fn write(&mut self, keep: impl FnOnce(&mut MemoryStore)) -> Result<(), Failed> {
+        match self.succeeding.get() {
+            Some(0) => return Err(Failed),
+            Some(left) => self.succeeding.set(Some(left - 1)),
+            None => {}
+        }
+        keep(&mut self.inner);
+        Ok(())
+    }
+}
+
+impl Store for Failing {
+    type Error = Failed;
+
+    fn append(&mut self, step: SealedStep) -> Result<(), Failed> {
+        self.write(|inner| {
+            let Ok(()) = inner.append(step);
+        })
+    }
+
+    fn step(&self, id: Dot) -> Result<Option<SealedStep>, Failed> {
+        let Ok(step) = self.inner.step(id);
+        Ok(step)
+    }
+
+    fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, Failed> {
+        let Ok(steps) = self.inner.missing_from(version_vector);
+        Ok(steps)
+    }
+
+    fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Failed> {
+        self.write(|inner| {
+            let Ok(()) = inner.put_blob(address, bytes);
+        })
+    }
+
+    fn blob(&self, address: &BlobAddress) -> Result<Option<Vec<u8>>, Failed> {
+        let Ok(blob) = self.inner.blob(address);
+        Ok(blob)
+    }
+
+    fn append_lock(&mut self, entry: SealedLock) -> Result<(), Failed> {
+        self.write(|inner| {
+            let Ok(()) = inner.append_lock(entry);
+        })
+    }
+
+    fn locks(&self) -> Result<Vec<SealedLock>, Failed> {
+        let Ok(locks) = self.inner.locks();
+        Ok(locks)
+    }
+
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Failed> {
+        self.write(|inner| {
+            let Ok(()) = inner.prune_locks(pruned, floor);
+        })
+    }
+
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, Failed> {
+        let Ok(floor) = self.inner.lock_floor();
+        Ok(floor)
+    }
+
+    fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
+        self.write(|inner| {
+            let Ok(()) = inner.save_session(sealed);
+        })
+    }
+
+    fn session(&self) -> Result<Option<Vec<u8>>, Failed> {
+        let Ok(sealed) = self.inner.session();
+        Ok(sealed)
+    }
+
+    fn clear_session(&mut self) -> Result<(), Failed> {
+        self.write(|inner| {
+            let Ok(()) = inner.clear_session();
+        })
+    }
+}

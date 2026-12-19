@@ -67,7 +67,7 @@ rights check:
 | Opening                  | 3 reads of the store (steps, lock floor, lock entries), each step read once and checked once |
 
 The text's lookups are guarded since #1010: `check()` asserts after every edit of the sequence's property tests that
-the tree's depth is at most 2 + log₈(chunks), and a lookup is one step per level.
+the tree's depth is at most 2 + log₈(step chunks), and a lookup is one step per level.
 
 Not counted, and why: the work in memory of the history, the sequences and the registers (the causal buffer is searched
 again after each delivery, quadratic in the steps waiting, see `e18-1-ids-and-steps.md`; `Registers::ordered` scans the
@@ -83,7 +83,7 @@ a test. Those the kernel can cover now have one; the others name what brings the
 | # | Decision (short) | Test(s), or what brings it |
 | --- | --- | --- |
 | 4 | Steps made where typed, author gives id and time, signs | `history.rs`: `the_counters_of_a_device_go_on_without_gaps_one_per_dot`, `a_new_step_names_the_heads_its_author_had_seen_as_parents` (time); signing: M9 |
-| 5 | Ids are device + counter; chunks | `history.rs`: counters; `sequence/tests.rs`: `the_characters_of_one_insert_are_one_chunk`; the harness (ids unique across five devices) |
+| 5 | Ids are device + counter; step chunks | `history.rs`: counters; `sequence/tests.rs`: `the_characters_of_one_insert_are_one_step_chunk`; the harness (ids unique across five devices) |
 | 6 | Order from parents and Lamport; UTC for people | `history.rs`: `steps_are_ordered_by_lamport_timestamp_then_device`; `causal_delivery.rs`: `a_step_is_stamped_after_each_of_its_parents`; `registers_and_id_sequences.rs`: `the_time_for_people_decides_no_set` (new: of two sets made at once, the one with the far later clock loses to the later Lamport timestamp) |
 | 7 | Anyone passes steps on | The harness: partial gossip syncs and a newcomer from one peer; `must_not_break_…` |
 | 8 | Names, not positions: character ids, row and column ids, position keys | `text.rs`: `a_received_step_is_applied_and_its_characters_keep_their_dots`; `registers_and_id_sequences.rs`: `rows_take_the_steps_dots_and_are_deleted_like_characters`; `position_key.rs` tests; the harness. "B7" as display: M7 |

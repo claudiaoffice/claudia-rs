@@ -1,9 +1,11 @@
 //! Starting the program: the author's name and the other devices' addresses.
 
 mod common;
+mod empty_document;
 
 use clap::Parser;
-use claudia_server::program::{CommandLine, Program};
+use claudia_document_file::JsonLinesStore;
+use claudia_server::program::{CommandLine, DataFolder, Program};
 use common::Scratch;
 
 /// The program started on the data folder `scratch`, with `more` on its command line.
@@ -34,4 +36,48 @@ fn the_other_devices_are_kept_for_the_connections() {
     let program = start(&scratch, &["--device", "192.0.2.7:8765"]);
     assert_eq!(program.devices(), ["192.0.2.7:8765"]);
     assert_eq!(program.data().settings().radius(), 5);
+}
+
+#[tokio::test]
+async fn the_program_opens_its_documents_in_its_data_folder() {
+    let scratch = Scratch::new("program-documents");
+    empty_document::make(scratch.path(), "letter");
+    let program = start(&scratch, &[]);
+    let window = program.documents().attach_window("letter").await;
+    assert!(window.is_ok());
+    assert!(
+        scratch
+            .path()
+            .join("documents")
+            .join("letter")
+            .join("document.jsonl")
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn the_program_opens_every_document_at_its_start_and_closes_each_cleanly_at_its_stop() {
+    let scratch = Scratch::new("program-start-stop");
+    let letter = scratch.path().join("documents").join("letter");
+    drop(JsonLinesStore::open(letter.join("document.jsonl"), letter.join("session")).unwrap());
+    let program = start(&scratch, &[]);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    program.serve(listener, std::future::ready(())).await.unwrap();
+    // Opened: its folder got its author and an opening; closed cleanly: no opening is left on its list.
+    assert!(letter.join("author.toml").exists());
+    assert!(letter.join("openings.toml").exists());
+    let data = DataFolder::lock(scratch.path()).unwrap();
+    assert_eq!(data.open_document("letter").unwrap().not_closed_cleanly(), []);
+}
+
+#[tokio::test]
+async fn a_folder_of_documents_that_cannot_be_read_is_said_when_the_program_serves() {
+    let scratch = Scratch::new("program-unreadable");
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    // A file where the folder of the documents goes.
+    std::fs::write(scratch.path().join("documents"), "").unwrap();
+    let program = start(&scratch, &[]);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let refused = program.serve(listener, std::future::ready(())).await;
+    assert!(matches!(refused, Err(claudia_server::Error::Io { .. })), "{refused:?}");
 }

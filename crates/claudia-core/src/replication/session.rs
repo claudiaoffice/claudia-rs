@@ -2,34 +2,39 @@
 
 use serde::{Deserialize, Serialize};
 
+mod slot;
+#[cfg(test)]
+mod tests;
+
+pub use slot::SessionChar;
+use slot::Slot;
+
 use super::{AuthorId, Branch, Dot, DotRange, Key, Primitive, Primitives, Sequence};
-
-/// One place in a session's locked text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-enum Slot {
-    /// A character that was there when the session began: the others know its id, so it can only be marked removed.
-    Kept { id: Dot, character: char, removed: bool },
-    /// A character typed in the session: nobody else knows it, so it has no id until the release.
-    New(char),
-}
-
-impl Slot {
-    fn is_visible(&self) -> bool {
-        !matches!(self, Self::Kept { removed: true, .. })
-    }
-
-    fn character(&self) -> char {
-        match *self {
-            Self::Kept { character, .. } | Self::New(character) => character,
-        }
-    }
-}
 
 /// The locked text and cursor, as an undo in the session brings them back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct LockedText {
     slots: Vec<Slot>,
     cursor: usize,
+}
+
+impl LockedText {
+    /// Leaves out the kept characters `here` refuses, the cursor staying between the same characters.
+    fn keep_only(&mut self, here: &impl Fn(Dot) -> bool) {
+        let stays = |slot: &Slot| !matches!(*slot, Slot::Kept { id, .. } if !here(id));
+        let at = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.is_visible())
+            .nth(self.cursor)
+            .map_or(self.slots.len(), |(index, _)| index);
+        self.cursor = self.slots[..at]
+            .iter()
+            .filter(|slot| slot.is_visible() && stays(slot))
+            .count();
+        self.slots.retain(stays);
+    }
 }
 
 /// What the last keystroke did, so that an undo unit is a word or what was typed before a pause.
@@ -41,7 +46,7 @@ enum Keystroke {
 
 /// A lock session (D3028): the locked text, the stretch of one text a lock holds, kept privately on the device while
 /// the claimant types. Others see its [`Session::preview`]; characters typed and deleted again never get ids; at the
-/// end its [`Session::result`] is a few chunk inserts and at most one delete, one step and one undo unit. While it is
+/// end its [`Session::result`] is a few inserts and at most one delete, one step and one undo unit. While it is
 /// live, undo works on the locked text, a word or what was typed before a pause at a time; a keystroke clears what
 /// there is to redo. It is saved on the device as it goes, so that a crash loses nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +64,9 @@ pub struct Session {
     locked_text: LockedText,
     undo: Vec<LockedText>,
     redo: Vec<LockedText>,
+    /// The local number the next character typed takes: never one given before in the session, so that a number
+    /// undone and still held by the window names no other character (D3120).
+    next_local: u64,
     last: Option<(Keystroke, u64)>,
     began: u64,
     /// After how long without a keystroke an undo unit ends.
@@ -110,6 +118,7 @@ impl Session {
             locked_text: LockedText { slots, cursor },
             undo: Vec::new(),
             redo: Vec::new(),
+            next_local: 1,
             last: None,
             began: start.time,
             pause: start.pause,
@@ -169,12 +178,20 @@ impl Session {
     /// The held stretch as the claimant sees it now: what the others see as a preview (P2P design, decision 26).
     #[must_use]
     pub fn preview(&self) -> String {
+        self.locked_text().map(|(_, character)| character).collect()
+    }
+
+    /// The locked text as the claimant sees it now, in order (Taiga #1117): each visible character with its name, a
+    /// kept one by its dot and a new one by its local number (D3120). Kept characters the session removed are left
+    /// out. What the typing window shows of the stretch, for the document host to compare with what it holds: in the
+    /// branch's text it stands in place of [`Session::stretch_ids`], right after [`Session::before_stretch`], which
+    /// bound the stretch also when every kept character is removed.
+    pub fn locked_text(&self) -> impl Iterator<Item = (SessionChar, char)> + '_ {
         self.locked_text
             .slots
             .iter()
             .filter(|slot| slot.is_visible())
-            .map(Slot::character)
-            .collect()
+            .map(|slot| (slot.name(), slot.character()))
     }
 
     /// The cursor: how many visible characters of the stretch are before it.
@@ -188,14 +205,104 @@ impl Session {
         self.locked_text.cursor = cursor.min(self.visible());
     }
 
-    /// Types `typed` at the cursor at `time`.
-    pub fn type_text(&mut self, typed: &str, time: u64) {
+    /// Puts the cursor right after the character `after`, or at the head of the text for `None`: after a character
+    /// of the locked text, where it stands, or where its tombstone stands if the session deleted it; after the
+    /// character before the stretch at its start. Returns false, leaving the cursor where it is, for any other
+    /// character, which the session does not hold: then the host ends it and claims anew (D3120).
+    pub fn move_after(&mut self, after: Option<SessionChar>) -> bool {
+        let Some(cursor) = self.cursor_after(after) else {
+            return false;
+        };
+        self.locked_text.cursor = cursor;
+        true
+    }
+
+    /// The character the cursor is right after: one of the locked text, the character before the stretch at its
+    /// start, or `None` at the head of the text.
+    #[must_use]
+    pub fn caret(&self) -> Option<SessionChar> {
+        match self.locked_text.cursor.checked_sub(1) {
+            None => self.left.map(SessionChar::Dot),
+            Some(before) => self
+                .locked_text
+                .slots
+                .iter()
+                .filter(|slot| slot.is_visible())
+                .nth(before)
+                .map(Slot::name),
+        }
+    }
+
+    /// Whether `character` is one of the locked text, a kept one the session deleted included: one it may delete.
+    /// The character before the stretch is not, and neither is one typed and deleted again.
+    #[must_use]
+    pub fn contains(&self, character: SessionChar) -> bool {
+        self.index_of(character).is_some()
+    }
+
+    /// The character before the stretch, which typing at its start goes after; `None` when it starts at the head.
+    #[must_use]
+    pub fn before_stretch(&self) -> Option<Dot> {
+        self.left
+    }
+
+    /// Takes in that the branch no longer holds some of the characters the session held (Taiga #1115): the kept ones
+    /// `here` refuses leave the locked text, as in every undo and redo, so that the result neither goes after them nor
+    /// deletes them, and `left` becomes the character before the stretch. Typing after a character left out then goes
+    /// after the kept one before it; a delete of one is lost, and the character shows again at its release.
+    pub(crate) fn keep_only(&mut self, here: impl Fn(Dot) -> bool, left: Option<Dot>) {
+        for locked_text in std::iter::once(&mut self.locked_text)
+            .chain(&mut self.undo)
+            .chain(&mut self.redo)
+        {
+            locked_text.keep_only(&here);
+        }
+        self.left = left;
+    }
+
+    /// The ids of the stretch's kept characters, in order, those the session deleted included: what the preview spans.
+    #[must_use]
+    pub fn stretch_ids(&self) -> Vec<Dot> {
+        self.locked_text
+            .slots
+            .iter()
+            .filter_map(|slot| match *slot {
+                Slot::Kept { id, .. } => Some(id),
+                Slot::New { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Deletes the characters of the locked text from `first` to `last`, both included, whichever stands first, at
+    /// `time`: one keystroke, so one undo unit or part of a series of deletes. The cursor goes to where the range
+    /// was. Returns false, deleting nothing, when an end is not one of the locked text ([`Session::contains`]).
+    pub fn delete_range(&mut self, first: SessionChar, last: SessionChar, time: u64) -> bool {
+        let (Some(one), Some(other)) = (self.index_of(first), self.index_of(last)) else {
+            return false;
+        };
+        let (start, end) = (one.min(other), one.max(other));
+        // D3126: one keystroke, so that Backspaces sent one by one still undo as one series.
+        self.keystroke(Keystroke::Deleting, false, time);
+        self.locked_text.cursor = self.visible_before(start);
+        for index in (start..=end).rev() {
+            self.delete_slot(index);
+        }
+        true
+    }
+
+    /// Types `typed` at the cursor at `time`. Returns the local number of its first character, the others taking
+    /// the numbers after it; `None` when nothing was typed.
+    pub fn type_text(&mut self, typed: &str, time: u64) -> Option<u64> {
+        let first = (!typed.is_empty()).then_some(self.next_local);
         for character in typed.chars() {
             self.keystroke(Keystroke::Typing, character.is_whitespace(), time);
             let index = self.slot_index(self.locked_text.cursor);
-            self.locked_text.slots.insert(index, Slot::New(character));
+            let local = self.next_local;
+            self.next_local += 1;
+            self.locked_text.slots.insert(index, Slot::New { local, character });
             self.locked_text.cursor += 1;
         }
+        first
     }
 
     /// Deletes the character before the cursor at `time`. Returns false at the start of the stretch, whose edge is
@@ -206,7 +313,7 @@ impl Session {
         }
         self.keystroke(Keystroke::Deleting, false, time);
         self.locked_text.cursor -= 1;
-        self.remove(self.slot_index(self.locked_text.cursor));
+        self.delete_slot(self.slot_index(self.locked_text.cursor));
         true
     }
 
@@ -216,7 +323,7 @@ impl Session {
             return false;
         }
         self.keystroke(Keystroke::Deleting, false, time);
-        self.remove(self.slot_index(self.locked_text.cursor));
+        self.delete_slot(self.slot_index(self.locked_text.cursor));
         true
     }
 
@@ -250,7 +357,7 @@ impl Session {
         now.saturating_sub(quiet_since) >= idle || now.saturating_sub(self.began) >= longest
     }
 
-    /// What the session leaves (P2P design, decision 26): one insert for each chunk of new characters, after the kept
+    /// What the session leaves (P2P design, decision 26): one insert for each stretch of new characters, after the kept
     /// character before it (removed or not) or the character before the stretch, and at most one delete, of the kept
     /// characters removed. Characters typed and deleted again leave nothing.
     #[must_use]
@@ -258,12 +365,12 @@ impl Session {
         let mut primitives = Vec::new();
         let mut removed: Vec<DotRange> = Vec::new();
         let mut after = self.left;
-        let mut chunk = String::new();
+        let mut new_characters = String::new();
         for slot in &self.locked_text.slots {
             match *slot {
-                Slot::New(character) => chunk.push(character),
+                Slot::New { character, .. } => new_characters.push(character),
                 Slot::Kept { id, removed: gone, .. } => {
-                    self.flush(&mut primitives, after, &mut chunk);
+                    self.flush(&mut primitives, after, &mut new_characters);
                     if gone {
                         extend(&mut removed, id);
                     }
@@ -271,7 +378,7 @@ impl Session {
                 }
             }
         }
-        self.flush(&mut primitives, after, &mut chunk);
+        self.flush(&mut primitives, after, &mut new_characters);
         if !removed.is_empty() {
             primitives.push(Primitive::Delete {
                 sequence: self.text.clone(),
@@ -281,13 +388,37 @@ impl Session {
         Primitives(primitives)
     }
 
-    /// Ends the chunk of new characters `chunk`, if any, as an insert after `after`.
-    fn flush(&self, primitives: &mut Vec<Primitive>, after: Option<Dot>, chunk: &mut String) {
-        if !chunk.is_empty() {
+    /// Which dot each new character takes when the result is the step `first` names (D3120): the new characters in the
+    /// order they stand, each by its local number, the k-th taking the counter of `first` plus k, as the result's
+    /// inserts name them ([`Primitive::Insert`]).
+    pub(crate) fn names(&self, first: Dot) -> Vec<(u64, Dot)> {
+        self.locked_text
+            .slots
+            .iter()
+            .filter_map(|slot| match *slot {
+                Slot::New { local, .. } => Some(local),
+                Slot::Kept { .. } => None,
+            })
+            .zip(first.counter..)
+            .map(|(local, counter)| {
+                (
+                    local,
+                    Dot {
+                        opening: first.opening,
+                        counter,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// Ends the stretch of new characters `new_characters`, if any, as an insert after `after`.
+    fn flush(&self, primitives: &mut Vec<Primitive>, after: Option<Dot>, new_characters: &mut String) {
+        if !new_characters.is_empty() {
             primitives.push(Primitive::Insert {
                 sequence: self.text.clone(),
                 after,
-                text: std::mem::take(chunk),
+                text: std::mem::take(new_characters),
             });
         }
     }
@@ -305,14 +436,36 @@ impl Session {
         self.last = Some((kind, time));
     }
 
-    /// Removes the slot at `index`: a new character goes, a kept one is marked removed.
-    fn remove(&mut self, index: usize) {
+    /// Deletes the slot at `index`: a new character goes, a kept one is marked removed.
+    fn delete_slot(&mut self, index: usize) {
         match &mut self.locked_text.slots[index] {
-            Slot::New(_) => {
+            Slot::New { .. } => {
                 self.locked_text.slots.remove(index);
             }
             Slot::Kept { removed, .. } => *removed = true,
         }
+    }
+
+    /// The cursor right after `after`, as [`Session::move_after`] puts it, if the session holds that character.
+    fn cursor_after(&self, after: Option<SessionChar>) -> Option<usize> {
+        if after == self.left.map(SessionChar::Dot) {
+            return Some(0);
+        }
+        let index = self.index_of(after?)?;
+        Some(self.visible_before(index + 1))
+    }
+
+    /// The index of the slot `character` names.
+    fn index_of(&self, character: SessionChar) -> Option<usize> {
+        self.locked_text.slots.iter().position(|slot| slot.is(character))
+    }
+
+    /// How many of the first `count` slots are visible.
+    fn visible_before(&self, count: usize) -> usize {
+        self.locked_text.slots[..count]
+            .iter()
+            .filter(|slot| slot.is_visible())
+            .count()
     }
 
     /// How many characters are visible.

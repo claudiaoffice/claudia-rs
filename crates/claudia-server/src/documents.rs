@@ -1,0 +1,336 @@
+//! From a document to its document host (D3081): every document of the data folder has one from the program's start
+//! to its stop (D3091), started again when a window attaches after a panic, and never two for one store. Each
+//! document's program run id is drawn here too (D3161).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use claudia_core::storage::{SealedStep, Store};
+use claudia_document_file::JsonLinesStore;
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::Error;
+use crate::host::{
+    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, HostEnd, HostRequests, MainFingerprint,
+    WINDOW_EVENTS, WindowRequest,
+};
+use crate::program::{DataFolder, DocumentFolder, random};
+
+/// The random number drawn for a document once per run of the program, and kept nowhere: a connection's hello carries
+/// it (D3161).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ProgramRunId(u64);
+
+impl ProgramRunId {
+    /// Its 8 bytes, the most significant first, for the hello.
+    #[must_use]
+    pub fn to_bytes(self) -> [u8; 8] {
+        self.0.to_be_bytes()
+    }
+}
+
+/// How a document host opens its store, from the document's folder.
+pub type OpenStore<S> = fn(&DocumentFolder) -> Result<S, Error>;
+
+/// The open documents of the data folder, each served by its document host.
+#[derive(Debug)]
+pub struct Documents<S = JsonLinesStore> {
+    data: Arc<DataFolder>,
+    open_store: OpenStore<S>,
+    /// Every document opened or asked for in this run.
+    known: Mutex<HashMap<String, KnownDocument>>,
+    /// Set when the program stops: every document host closes (D3091).
+    stopping: watch::Sender<bool>,
+}
+
+/// What this program keeps of one document while it runs.
+#[derive(Debug, Default)]
+struct KnownDocument {
+    /// Its program run id, once drawn: never drawn again in this run, also when its document host starts again.
+    program_run: Option<ProgramRunId>,
+    /// Its document host, the last one started.
+    host: Option<StartedHost>,
+}
+
+/// A document host started, and the ends of its channels the others use.
+#[derive(Debug)]
+struct StartedHost {
+    windows: mpsc::UnboundedSender<WindowRequest>,
+    connections: mpsc::Sender<ConnectionRequest>,
+    /// Whether it runs; once it has ended, its store is closed, after a panic too.
+    state: watch::Receiver<HostState>,
+}
+
+impl StartedHost {
+    fn state(&self) -> HostState {
+        self.state.borrow().clone()
+    }
+}
+
+/// Where a document host started stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HostState {
+    /// It runs.
+    Running,
+    /// It has ended, as after a panic: a window that attaches starts a new one.
+    Ended,
+    /// The document could not be opened, for the reason given: it stays refused until the program restarts (D3093).
+    OpenFailed(Arc<str>),
+    /// A write to its store failed: the document stays closed until the program restarts (D3093).
+    StoreFailed,
+}
+
+impl HostState {
+    /// Why the document is refused, in this state.
+    fn refusal(&self) -> Option<Error> {
+        match self {
+            Self::Running | Self::Ended => None,
+            Self::OpenFailed(reason) => Some(Error::Document(reason.to_string().into())),
+            Self::StoreFailed => Some(Error::StoreFailed),
+        }
+    }
+}
+
+/// Completes once the document host `state` watches has ended, with how it ended.
+async fn wait_for_the_end(mut state: watch::Receiver<HostState>) -> HostState {
+    match state.wait_for(|state| *state != HostState::Running).await {
+        Ok(ended) => ended.clone(),
+        // The watcher is gone, which means the document host has ended too.
+        Err(_) => HostState::Ended,
+    }
+}
+
+impl Documents {
+    /// The documents of `data`, each kept in one file of JSON Lines (D3087).
+    #[must_use]
+    pub fn new(data: DataFolder) -> Self {
+        Self::with_stores(data, |folder| {
+            JsonLinesStore::open(folder.file(), folder.session()).map_err(|error| Error::Document(Box::new(error)))
+        })
+    }
+}
+
+impl<S: Store + Send + 'static> Documents<S>
+where
+    S::Error: Send + Sync + 'static,
+{
+    /// The documents of `data`, whose stores `open_store` opens, such as stores in memory for tests.
+    #[must_use]
+    pub fn with_stores(data: DataFolder, open_store: OpenStore<S>) -> Self {
+        Self {
+            data: Arc::new(data),
+            open_store,
+            known: Mutex::new(HashMap::new()),
+            stopping: watch::Sender::new(false),
+        }
+    }
+
+    /// The data folder, locked for this program.
+    #[must_use]
+    pub fn data(&self) -> &DataFolder {
+        &self.data
+    }
+
+    /// Opens every document of the data folder, each in a document host of its own that stays open until
+    /// [`stop`](Self::stop), with or without windows (D3091). A document that cannot be opened is logged, and refused,
+    /// with the reason, to every window until the program restarts (D3093).
+    ///
+    /// # Errors
+    ///
+    /// When the folder of the documents cannot be read.
+    pub fn open_all(&self) -> Result<(), Error> {
+        for id in self.data.document_ids()? {
+            // Fails only for a document refused in this run, which stays refused (D3093).
+            let _ = self.windows_channel(&id);
+        }
+        Ok(())
+    }
+
+    /// Stops every document host, and completes once each has closed its replica and store, cleanly if it can
+    /// (D3090, D3091). Their windows' channels close.
+    pub async fn stop(&self) {
+        // Under the lock, so that no document host starts after the flag without being waited for.
+        let hosts: Vec<_> = {
+            let documents = self.documents();
+            self.stopping.send_replace(true);
+            documents
+                .values()
+                .filter_map(|document| document.host.as_ref())
+                .map(|host| host.state.clone())
+                .collect()
+        };
+        for ended in hosts {
+            wait_for_the_end(ended).await;
+        }
+    }
+
+    /// Attaches a window to the document `id`, starting its document host if it has none, as after a panic: the
+    /// window is told what is there and is sent what comes next.
+    ///
+    /// # Errors
+    ///
+    /// When the document cannot be opened: `id` is not a document's id, or its folder, its store or its replica
+    /// cannot be opened, which stays so until the program restarts; [`Error::NoSuchDocument`] when the data folder
+    /// has no document `id`, for which nothing is made; [`Error::StoreFailed`] when a write to its store
+    /// failed in this run (D3093); [`Error::DocumentHostEnded`] when the document host ended before it answered, and
+    /// a new one did too, as when it panics as it opens; [`Error::Stopping`] once the program stops.
+    pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
+        DataFolder::check_document_id(id)?;
+        let mut started_again = false;
+        loop {
+            let (windows, ended) = self.windows_channel(id)?;
+            let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
+            let (answer, answered) = oneshot::channel();
+            if windows.send(WindowRequest::Attach { events, answer }).is_ok()
+                && let Ok(attached) = answered.await
+            {
+                return Ok(host::attached_window(attached?, receiver, windows));
+            }
+            // The document host ended before it answered: once it has, say why the document is refused, or start a
+            // new one, once only, so that a document host that panics as it opens is not started again and again.
+            let state = wait_for_the_end(ended).await;
+            if let Some(refusal) = state.refusal() {
+                return Err(refusal);
+            }
+            if started_again {
+                return Err(Error::DocumentHostEnded);
+            }
+            started_again = true;
+        }
+    }
+
+    /// The channel of the document host serving the document `id` for a connection to another device (Taiga
+    /// #1059); `None` when none is running, or the one there has ended.
+    #[must_use]
+    pub fn connection(&self, id: &str) -> Option<ConnectionSender> {
+        let documents = self.documents();
+        let running = documents.get(id)?.host.as_ref()?;
+        // The channel closes when the document host ends, however it ends, before its watcher says so.
+        (!running.connections.is_closed()).then(|| ConnectionSender {
+            requests: running.connections.clone(),
+        })
+    }
+
+    /// Main's fingerprint of the document `id` (D3100), for the debug route only, which only a program started with
+    /// `--debug` serves (D3101): `None` when no document host of it runs, as for an id that names no document of the
+    /// data folder, or when its document could not be opened. It starts no document host, so that it makes no folder.
+    /// It is served before the connections' requests, so it may not yet show a step a connection has passed: a test
+    /// that waits for devices to agree reads it until they do.
+    pub async fn debug_fingerprint(&self, id: &str) -> Option<MainFingerprint> {
+        let windows = {
+            let documents = self.documents();
+            let host = documents.get(id)?.host.as_ref()?;
+            (host.state() == HostState::Running).then(|| host.windows.clone())?
+        };
+        let (answer, answered) = oneshot::channel();
+        windows.send(WindowRequest::DebugFingerprint { answer }).ok()?;
+        answered.await.ok()
+    }
+
+    /// The program run id of the document `id` (D3161): drawn the first time it is asked for in this run, the same
+    /// afterwards.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotADocumentId`] when `id` is not a document's id; when the system gives no random numbers.
+    pub fn program_run_id(&self, id: &str) -> Result<ProgramRunId, Error> {
+        DataFolder::check_document_id(id)?;
+        let mut documents = self.documents();
+        let document = documents.entry(id.to_owned()).or_default();
+        if let Some(program_run) = document.program_run {
+            return Ok(program_run);
+        }
+        let program_run = ProgramRunId(random::draw()?);
+        document.program_run = Some(program_run);
+        Ok(program_run)
+    }
+
+    /// The windows' channel of the document host of `id`, started if none is running and the document is in the data
+    /// folder, and what says when it has ended. Never two for one store: one is started only once the last has ended.
+    fn windows_channel(
+        &self,
+        id: &str,
+    ) -> Result<(mpsc::UnboundedSender<WindowRequest>, watch::Receiver<HostState>), Error> {
+        let mut documents = self.documents();
+        // Under the lock, so that `stop` waits for every document host started before.
+        if *self.stopping.borrow() {
+            return Err(Error::Stopping);
+        }
+        let started = documents.get(id).and_then(|document| document.host.as_ref());
+        if let Some(host) = started.filter(|host| host.state() != HostState::Ended) {
+            let channel = (host.windows.clone(), host.state.clone());
+            return host.state().refusal().map_or(Ok(channel), Err);
+        }
+        // Checked before anything is made: opening the folder of an id with no document would make one.
+        if !self.data.has_document(id) {
+            return Err(Error::NoSuchDocument);
+        }
+        let host = self.start(id);
+        let channel = (host.windows.clone(), host.state.clone());
+        documents.entry(id.to_owned()).or_default().host = Some(host);
+        Ok(channel)
+    }
+
+    /// Starts a document host for `id`, and a watcher that says when it has ended.
+    fn start(&self, id: &str) -> StartedHost {
+        let (windows, windows_requests) = mpsc::unbounded_channel();
+        let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
+        let (state, watched) = watch::channel(HostState::Running);
+        let data = Arc::clone(&self.data);
+        let open_store = self.open_store;
+        let id = id.to_owned();
+        let open = move || DocumentHost::open(data.open_document(&id)?, open_store);
+        let requests = HostRequests {
+            windows: windows_requests,
+            connections: connections_requests,
+            stopping: self.stopping.subscribe(),
+        };
+        let task = tokio::spawn(host::serve(open, requests));
+        tokio::spawn(async move {
+            // A panic stays in its document (coding standards §6): its windows' channels are closed with it, and the
+            // next window to attach starts a new document host from the store (D3081). Its document is not logged.
+            let ended = match task.await {
+                Ok(HostEnd::StoreFailed) => HostState::StoreFailed,
+                Ok(HostEnd::OpenFailed(reason)) => HostState::OpenFailed(reason.into()),
+                Ok(HostEnd::Closed) => HostState::Ended,
+                Err(error) => {
+                    if error.is_panic() {
+                        tracing::error!("a document host panicked; its windows are closed");
+                    }
+                    HostState::Ended
+                }
+            };
+            state.send_replace(ended);
+        });
+        StartedHost {
+            windows,
+            connections,
+            state: watched,
+        }
+    }
+
+    /// The documents, also after a thread panicked holding them: each change to them is whole.
+    fn documents(&self) -> MutexGuard<'_, HashMap<String, KnownDocument>> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A connection's way to its document host (Taiga #1059).
+#[derive(Debug, Clone)]
+pub struct ConnectionSender {
+    requests: mpsc::Sender<ConnectionRequest>,
+}
+
+impl ConnectionSender {
+    /// Passes `step`, from another device and sealed as it came, to the document host, which unseals it (D3160);
+    /// waits while the channel is full; `false` when the document host has ended. A step passed is not yet stored: a
+    /// document host that stops or panics first drops it, and the connection catches up again (D3162).
+    pub async fn receive(&self, step: SealedStep) -> bool {
+        self.requests.send(ConnectionRequest::Receive(step)).await.is_ok()
+    }
+
+    /// Completes once the document host has ended, its store closed.
+    pub async fn closed(&self) {
+        self.requests.closed().await;
+    }
+}

@@ -249,3 +249,30 @@ proptest! {
         }
     }
 }
+
+/// Every element of a text, in order, tombstones included: what a reader needs to name a paragraph by a deleted break
+/// (D3073).
+#[test]
+fn a_texts_elements_are_read_in_order_with_its_tombstones_not_visible() {
+    let mut ana = hello();
+    let ids: Vec<Dot> = (0..5).filter_map(|position| body(&ana).id_at(position)).collect();
+    make(
+        &mut ana,
+        vec![Primitive::Delete {
+            sequence: key(),
+            ranges: vec![DotRange::of(ids[1])],
+        }],
+    );
+    let text = body(&ana);
+    let elements: Vec<(Dot, char, bool)> = text
+        .elements()
+        .map(|element| (element.dot, *element.value, element.is_visible()))
+        .collect();
+    let expected: Vec<(Dot, char, bool)> = ids
+        .iter()
+        .zip("hello".chars())
+        .enumerate()
+        .map(|(at, (&id, character))| (id, character, at != 1))
+        .collect();
+    assert_eq!(elements, expected);
+}

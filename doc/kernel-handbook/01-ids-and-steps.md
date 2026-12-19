@@ -130,12 +130,12 @@ That is the test `a_refused_step_changes_the_text_nowhere_also_where_it_was_made
 
 ### What clients see
 
-Clients (the web client, the desktop client) get these ids as opaque values. They keep them, send them back, and
-compare them only for equality; they never make one (D3007). Commands name places by ids, never by numbers: "after
-this character", "this row" (D3008). For characters there is one allowance: on the wire a text travels in runs,
-consecutive characters by one author (protocol 4's run, not the kernel's chunk of chapter 2), and a character's id is
-its run's id and a counter, so a client may compute the counter of the k-th character of a run, and only that. It
-never compares counters of different runs and never orders by them (D3013).
+Clients (the web client, the desktop client) get these ids as opaque values. They keep them, send them back, and compare
+them only for equality; they never make one (D3007). Commands name places by ids, never by numbers: "after this
+character", "this row" (D3008). For characters there is one allowance: on the wire a text travels in runs, consecutive
+characters by one author (protocol 4's run, not the kernel's step chunk of chapter 2), and a character's id is its run's
+id and a counter, so a client may compute the counter of the k-th character of a run, and only that. It never compares
+counters of different runs and never orders by them (D3013).
 
 ## Why this way
 

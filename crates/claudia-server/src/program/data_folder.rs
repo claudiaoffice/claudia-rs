@@ -3,7 +3,7 @@
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 
-use super::{DocumentFolder, Settings, durable};
+use super::{DocumentFolder, Settings, document_folder, durable};
 use crate::Error;
 use crate::error::io_error;
 
@@ -67,10 +67,53 @@ impl DataFolder {
     /// [`Error::NotADocumentId`] when `id` is not made only of ASCII letters, digits, `-` and `_`; otherwise as
     /// [`DocumentFolder::open`].
     pub fn open_document(&self, id: &str) -> Result<DocumentFolder, Error> {
+        Self::check_document_id(id)?;
+        DocumentFolder::open(self.path.join(DOCUMENTS).join(id))
+    }
+
+    /// Whether the data folder holds the document `id`: its folder with a document's file in it. Makes nothing.
+    #[must_use]
+    pub fn has_document(&self, id: &str) -> bool {
+        Self::check_document_id(id).is_ok() && self.path.join(DOCUMENTS).join(id).join(document_folder::FILE).is_file()
+    }
+
+    /// The ids of the documents in the data folder, in order: each folder of `<data>/documents/` whose name is a
+    /// document's id and which holds a document's file. Anything else there is passed over.
+    ///
+    /// # Errors
+    ///
+    /// When the folder of the documents cannot be read.
+    pub fn document_ids(&self) -> Result<Vec<String>, Error> {
+        let documents = self.path.join(DOCUMENTS);
+        let entries = match std::fs::read_dir(&documents) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(io_error(&documents)(error)),
+        };
+        let mut ids = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(io_error(&documents))?;
+            // A name that is not UTF-8 is no document's id: its lossy form has a character no id has.
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if self.has_document(&id) {
+                ids.push(id);
+            }
+        }
+        ids.sort();
+        Ok(ids)
+    }
+
+    /// Checks that `id` is a document's id: made only of ASCII letters, digits, `-` and `_`, so that it names no
+    /// other folder.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotADocumentId`] when it is not.
+    pub fn check_document_id(id: &str) -> Result<(), Error> {
         let safe = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
         if id.is_empty() || !id.chars().all(safe) {
             return Err(Error::NotADocumentId);
         }
-        DocumentFolder::open(self.path.join(DOCUMENTS).join(id))
+        Ok(())
     }
 }
