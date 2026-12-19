@@ -107,8 +107,12 @@ deferred. Dropping a buffer share is invisible: the steps come again through cat
 
 ## Mutation testing
 
-`cargo mutants --in-diff` against `e18-9-syncing-steps`, as CI runs it: see the end of this note, filled in with the
-result.
+`cargo mutants --in-diff` against `e18-9-syncing-steps`, as CI runs it (with `-j 4`): 124 mutants, 71 caught, 49
+unviable, 2 timed out, 2 missed at first. The two missed were in the lock stream's dropping: the count was tested only
+with nothing left waiting, and `is_lock_waiting` only where it is true; `only_the_lock_entries_named_are_dropped` now
+catches both (16 of 16 caught in `locks.rs` and `locking.rs` on a second run). The two that time out make
+`DocumentHost::receive` or `ask_anew` send nothing, so the exchange test waits for a have that never comes: the tests
+notice them, and CI counts a timeout without a survivor as passed. No exclusion was added.
 
 ## Bugs found
 
