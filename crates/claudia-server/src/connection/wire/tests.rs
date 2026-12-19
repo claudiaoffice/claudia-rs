@@ -27,8 +27,32 @@ fn read(bytes: &[u8]) -> Result<Option<Received>, WireError> {
 }
 
 #[test]
-fn the_preamble_is_claudia_a_zero_byte_and_the_version_0_1() {
-    assert_eq!(&PREAMBLE, b"claudia\0\x00\x00\x00\x01");
+fn the_preamble_is_claudia_a_zero_byte_and_this_builds_version() {
+    let mut reader = FrameReader::default();
+    reader.push(&PREAMBLE);
+    assert_eq!(
+        reader.preamble(),
+        Ok(Some(Version {
+            major: MAJOR,
+            minor: MINOR
+        }))
+    );
+    assert_eq!((MAJOR, MINOR), (0, 1));
+}
+
+#[test]
+fn a_frame_over_a_lower_limit_is_refused_from_its_length() {
+    let mut reader = FrameReader::default();
+    reader.push(&PREAMBLE);
+    reader.preamble().unwrap();
+    let limit = u32::try_from(HELLO_FRAME_LIMIT).unwrap();
+    reader.push(&(limit + 1).to_be_bytes());
+    assert_eq!(reader.frame_within(HELLO_FRAME_LIMIT), Err(WireError::Limit));
+    let mut reader = FrameReader::default();
+    reader.push(&PREAMBLE);
+    reader.preamble().unwrap();
+    reader.push(&limit.to_be_bytes());
+    assert_eq!(reader.frame_within(HELLO_FRAME_LIMIT), Ok(None));
 }
 
 /// The bytes of every kind are pinned (D3160, D3165): a change to any is a new version of the peer protocol.
@@ -81,6 +105,10 @@ fn every_closing_reason_has_its_byte() {
     for (byte, reason) in (1..).zip(reasons) {
         assert_eq!(encode(&Message::Closing(reason)), [0, 0, 0, 2, 10, byte]);
     }
+    assert_eq!(
+        encode(&Message::Closing(ClosingReason::Unknown(77))),
+        [0, 0, 0, 2, 10, 77]
+    );
     assert_eq!(
         read(&[0, 0, 0, 2, 10, 77]),
         Ok(Some(Received::Message(Message::Closing(ClosingReason::Unknown(77)))))

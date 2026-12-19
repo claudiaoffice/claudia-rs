@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
-use super::wire::{ClosingReason, Hello, MAJOR, Message, PREAMBLE, Received, encode};
+use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAMBLE, Received, encode};
 use crate::Error;
 use crate::documents::{ConnectionSender, Documents};
 use crate::host::{CatchUpPart, ConnectionEvent, ConnectionKey, Have, PART_BYTES, PART_STEPS, StepRefusal};
@@ -108,10 +108,14 @@ where
     if incoming.preamble().await?.major != MAJOR {
         return Err(Ended::Closed(ClosingReason::Version));
     }
-    let theirs = match incoming.next().await? {
-        Received::Message(Message::Hello(hello)) => hello,
-        Received::Message(Message::Closing(reason)) => return Err(Ended::ClosedByOther(reason)),
-        _ => return Err(Ended::Closed(ClosingReason::Malformed)),
+    let theirs = loop {
+        match incoming.next_within(HELLO_FRAME_LIMIT).await? {
+            Received::Message(Message::Hello(hello)) => break hello,
+            // The listener's writer pings while it waits for the dialler's hello (D3164, D3165).
+            Received::Message(Message::Ping) => {}
+            Received::Message(Message::Closing(reason)) => return Err(Ended::ClosedByOther(reason)),
+            _ => return Err(Ended::Closed(ClosingReason::Malformed)),
+        }
     };
     let document = match side {
         Side::Dialler { document } if theirs.document != document => {
@@ -241,7 +245,8 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
                 Ok(())
             }
             Received::Unknown(kind) => {
-                tracing::info!(kind, "a frame of a kind this version does not know was passed over");
+                // Not above debug: a peer could fill the log with them.
+                tracing::debug!(kind, "a frame of a kind this version does not know was passed over");
                 Ok(())
             }
         }
@@ -326,16 +331,16 @@ fn frames_of(steps: Vec<SealedStep>) -> Vec<Vec<SealedStep>> {
     let mut frames: Vec<Vec<SealedStep>> = Vec::new();
     let mut bytes = 0;
     for step in steps {
-        let fits = frames
-            .last()
-            .is_some_and(|frame| frame.len() < PART_STEPS && bytes + step.bytes.len() <= PART_BYTES);
-        if !fits {
-            frames.push(Vec::new());
-            bytes = 0;
-        }
-        bytes += step.bytes.len();
-        if let Some(frame) = frames.last_mut() {
-            frame.push(step);
+        let size = step.bytes.len();
+        match frames.last_mut() {
+            Some(frame) if frame.len() < PART_STEPS && bytes + size <= PART_BYTES => {
+                bytes += size;
+                frame.push(step);
+            }
+            _ => {
+                bytes = size;
+                frames.push(vec![step]);
+            }
         }
     }
     frames

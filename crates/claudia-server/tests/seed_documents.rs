@@ -53,9 +53,12 @@ fn write_empty(folder: &Path) {
     drop(JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap());
 }
 
+/// What writes one seed document into the folder it is given.
+type Writer = fn(&Path);
+
 #[test]
 fn the_seed_documents_are_what_this_build_writes() {
-    let writers: [(&str, fn(&Path)); 2] = [("greeting", write_greeting), ("empty", write_empty)];
+    let writers: [(&str, Writer); 2] = [("greeting", write_greeting), ("empty", write_empty)];
     for (name, write) in writers {
         let scratch = Scratch::new(&format!("seeds-{name}"));
         write(scratch.path());

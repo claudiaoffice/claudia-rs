@@ -182,13 +182,21 @@ async fn bind_for_devices(address: SocketAddr) -> Result<TcpListener, Error> {
         .map_err(|source| Error::Bind { address, source })?;
     let address = listener.local_addr().map_err(Error::Serve)?;
     tracing::info!(%address, "listening for devices");
-    if !address.ip().is_loopback() {
+    warn_when_others_reach(address);
+    Ok(listener)
+}
+
+/// Warns in the log when other machines can reach `address`, as no device proves who it is yet (D3160); says whether
+/// it warned. The warning stops nothing.
+fn warn_when_others_reach(address: SocketAddr) -> bool {
+    let reached = !address.ip().is_loopback();
+    if reached {
         tracing::warn!(
             %address,
             "anyone who reaches this address can read and change the documents: no device proves who it is yet"
         );
     }
-    Ok(listener)
+    reached
 }
 
 /// Sends the logs to the standard error, from level info up, coloured only on a terminal.
@@ -288,6 +296,31 @@ mod tests {
         assert!(completes_at_once(either_stop(ready(), pending())));
         assert!(completes_at_once(either_stop(pending(), ready())));
         assert!(!completes_at_once(either_stop(pending(), pending())));
+    }
+
+    #[test]
+    fn a_warning_is_logged_only_for_an_address_others_can_reach() {
+        assert!(!warn_when_others_reach(SocketAddr::from((Ipv4Addr::LOCALHOST, 8766))));
+        assert!(warn_when_others_reach(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 8766))));
+    }
+
+    #[test]
+    fn an_address_for_devices_that_is_taken_is_said() {
+        let data = std::env::temp_dir().join(format!("claudia-server-devices-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let line = CommandLine {
+            data: data.clone(),
+            port: 0,
+            author_name: None,
+            devices: Vec::new(),
+            listen: taken.local_addr().unwrap(),
+            web: None,
+            debug: false,
+        };
+        let refused = run_until(line, || Ok(Box::pin(std::future::ready(()))));
+        let _ = std::fs::remove_dir_all(&data);
+        assert!(matches!(refused, Err(Error::Bind { .. })), "{refused:?}");
     }
 
     #[test]

@@ -38,8 +38,11 @@ folder id before it looks for the document, and answers "not here" for one it do
 
 **The listener's hello comes second.** Both ends send the preamble at once (D3160); the dialler sends its hello with it,
 and the listener sends its own once it read the dialler's, as it learns the document from it, or closes "not here"
-without one. The first frame each end reads after the preamble is the other's hello or a closing; anything else is
-malformed. Both must come within 5 s (D3163), else "limit".
+without one. The first frame each end reads after the preamble, but for pings, is the other's hello or a closing;
+anything else is malformed. Pings may come first, as an end that waits for the other's hello pings after 1 s without
+sending (D3164). Until the hello came, a frame may be at most 4 KiB, a hello being far shorter, so that an end that is
+no device cannot make the other keep a frame of 5 MiB before it said what it is; a longer one is "limit". Both must
+come within 5 s (D3163), else "limit".
 
 **Kinds not built yet.** Until Taiga #1060 and #1061, a device reads frames of kinds 4, 6, 7 and 8 as known kinds it does
 not take in, logs them and goes on, as with a kind it does not know (D3160); it sends none. Its have's lock version

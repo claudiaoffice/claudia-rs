@@ -265,5 +265,9 @@ fn a_connection_detached_is_sent_nothing_more() {
     host.detach_connection(connection);
     host.keep_first_have(connection, Have::default());
     host.caught_up_received(connection);
+    assert_eq!(
+        host.catch_up(connection, &Have::default(), 0),
+        Ok(CatchUpPart::LastSteps(Vec::new()))
+    );
     assert_eq!(host.receive(None, &steps[0]).unwrap().connections, []);
 }

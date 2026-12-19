@@ -1,4 +1,60 @@
+use std::path::PathBuf;
+
+use claudia_document_file::JsonLinesStore;
+
 use super::*;
+use crate::program::DataFolder;
+
+/// A data folder of its own with the document "letter", deleted when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(test: &str) -> Self {
+        let path = std::env::temp_dir()
+            .join("claudia-server-tests")
+            .join(format!("{}-dialling-{test}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let folder = path.join("documents").join("letter");
+        drop(JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap());
+        Self(path)
+    }
+
+    fn documents(&self) -> Arc<Documents> {
+        Arc::new(Documents::new(DataFolder::lock(&self.0).unwrap()))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test]
+async fn a_dialler_that_reaches_its_own_listener_stops() {
+    let scratch = Scratch::new("itself");
+    let documents = scratch.documents();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(listen(Arc::clone(&documents), listener));
+    let dialled = timeout(Duration::from_secs(10), dial(documents, "letter".into(), address)).await;
+    assert!(dialled.is_ok(), "the dialler went on dialling itself");
+}
+
+/// With the clock paused: a dialler whose attempts fail dials again and again, and never stops.
+#[tokio::test(start_paused = true)]
+async fn a_dialler_whose_attempts_fail_goes_on_dialling() {
+    let scratch = Scratch::new("nobody");
+    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = nobody.local_addr().unwrap().to_string();
+    drop(nobody);
+    let dialled = timeout(
+        Duration::from_secs(30),
+        dial(scratch.documents(), "letter".into(), address),
+    )
+    .await;
+    assert!(dialled.is_err());
+}
 
 #[test]
 fn a_dialler_dials_again_at_once_after_a_connection_that_broke_or_was_dropped_or_stopped() {

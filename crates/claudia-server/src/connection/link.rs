@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use super::wire::{ClosingReason, FrameReader, Message, Received, Version, WireError, encode};
+use super::wire::{ClosingReason, FRAME_LIMIT, FrameReader, Message, Received, Version, WireError, encode};
 
 /// An end sends a ping when it has sent nothing for this long (D3164).
 pub const PING_AFTER: Duration = Duration::from_secs(1);
@@ -84,8 +84,17 @@ impl<R: AsyncRead + Unpin> Incoming<R> {
     ///
     /// How the connection ended, as when a frame broke a limit.
     pub(super) async fn next(&mut self) -> Result<Received, Ended> {
+        self.next_within(FRAME_LIMIT).await
+    }
+
+    /// As [`next`](Self::next), for a frame of at most `limit` bytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`next`](Self::next).
+    pub(super) async fn next_within(&mut self, limit: usize) -> Result<Received, Ended> {
         loop {
-            if let Some(received) = self.frames.frame()? {
+            if let Some(received) = self.frames.frame_within(limit)? {
                 return Ok(received);
             }
             self.fill().await?;

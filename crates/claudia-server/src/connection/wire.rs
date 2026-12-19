@@ -17,7 +17,7 @@ pub const MINOR: u16 = 1;
 
 /// What each end sends first, without waiting for the other's: `claudia`, a zero byte, then the major and the minor
 /// version, each a `u16`, big-endian (D3160).
-pub const PREAMBLE: [u8; 12] = preamble();
+pub const PREAMBLE: [u8; 12] = *b"claudia\0\x00\x00\x00\x01";
 
 /// The longest frame, read from its length before anything of it is kept (D3163).
 pub const FRAME_LIMIT: usize = 5 * 1024 * 1024;
@@ -28,27 +28,15 @@ pub const SEALED_LIMIT: usize = 4 * 1024 * 1024;
 /// The longest document id a hello may name; the data folder's ids are far shorter (D3165).
 pub const DOCUMENT_ID_LIMIT: usize = 128;
 
+/// The longest frame before the hello came: a hello is far shorter, so that an end that is no device cannot make the
+/// other keep a frame of [`FRAME_LIMIT`] before it said what it is (D3165).
+pub const HELLO_FRAME_LIMIT: usize = 4 * 1024;
+
 /// The bytes the preamble starts with.
 const MAGIC: &[u8; 8] = b"claudia\0";
 
 /// The bytes of the length before each frame.
 const LENGTH: usize = 4;
-
-const fn preamble() -> [u8; 12] {
-    let mut bytes = [0; 12];
-    let mut place = 0;
-    while place < MAGIC.len() {
-        bytes[place] = MAGIC[place];
-        place += 1;
-    }
-    let major = MAJOR.to_be_bytes();
-    let minor = MINOR.to_be_bytes();
-    bytes[8] = major[0];
-    bytes[9] = major[1];
-    bytes[10] = minor[0];
-    bytes[11] = minor[1];
-    bytes
-}
 
 /// The version an end's preamble names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +107,26 @@ pub enum ClosingReason {
     Stopping,
     /// A reason this version does not know, by its byte: logged, not refused.
     Unknown(u8),
+}
+
+impl Kind {
+    const ALL: [Self; 10] = [
+        Self::Hello,
+        Self::Have,
+        Self::Steps,
+        Self::Locks,
+        Self::CaughtUp,
+        Self::Acknowledgement,
+        Self::Presence,
+        Self::Preview,
+        Self::Ping,
+        Self::Closing,
+    ];
+
+    /// The kind `byte` names, if this version knows it.
+    fn of_byte(byte: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|&kind| kind as u8 == byte)
+    }
 }
 
 impl ClosingReason {
@@ -293,14 +301,23 @@ impl FrameReader {
     ///
     /// # Errors
     ///
-    /// [`WireError::Limit`] as soon as a frame's length is over the limit, before the frame comes; either error when
-    /// the frame holds no message of this version.
+    /// [`WireError::Limit`] as soon as a frame's length is over [`FRAME_LIMIT`], before the frame comes; either error
+    /// when the frame holds no message of this version.
     pub fn frame(&mut self) -> Result<Option<Received>, WireError> {
+        self.frame_within(FRAME_LIMIT)
+    }
+
+    /// As [`frame`](Self::frame), for a frame of at most `limit` bytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`frame`](Self::frame), with `limit` in place of [`FRAME_LIMIT`].
+    pub fn frame_within(&mut self, limit: usize) -> Result<Option<Received>, WireError> {
         let Some(length) = self.buffer.first_chunk::<LENGTH>() else {
             return Ok(None);
         };
         let length = usize::try_from(u32::from_be_bytes(*length)).map_err(|_| WireError::Limit)?;
-        if length > FRAME_LIMIT {
+        if length > limit {
             return Err(WireError::Limit);
         }
         if length == 0 {
@@ -316,27 +333,26 @@ impl FrameReader {
 
 /// The message of kind `kind` that `body` holds.
 fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
-    let message = match kind {
-        1 => Message::Hello(hello(body)?),
-        2 => {
+    let Some(known) = Kind::of_byte(kind) else {
+        return Ok(Received::Unknown(kind));
+    };
+    let message = match known {
+        Kind::Hello => Message::Hello(hello(body)?),
+        Kind::Have => {
             let have: WireHave = from_body(body)?;
             Message::Have(Have {
                 steps: have.steps,
                 locks: have.locks,
             })
         }
-        3 => Message::Steps(steps(body)?),
-        5 => empty(body, Message::CaughtUp)?,
-        9 => empty(body, Message::Ping)?,
-        10 => match body {
+        Kind::Steps => Message::Steps(steps(body)?),
+        Kind::CaughtUp => empty(body, Message::CaughtUp)?,
+        Kind::Ping => empty(body, Message::Ping)?,
+        Kind::Closing => match body {
             &[byte] => Message::Closing(ClosingReason::of_byte(byte)),
             _ => return Err(WireError::Malformed),
         },
-        4 => return Ok(Received::NotBuilt(Kind::Locks)),
-        6 => return Ok(Received::NotBuilt(Kind::Acknowledgement)),
-        7 => return Ok(Received::NotBuilt(Kind::Presence)),
-        8 => return Ok(Received::NotBuilt(Kind::Preview)),
-        unknown => return Ok(Received::Unknown(unknown)),
+        Kind::Locks | Kind::Acknowledgement | Kind::Presence | Kind::Preview => return Ok(Received::NotBuilt(known)),
     };
     Ok(Received::Message(message))
 }

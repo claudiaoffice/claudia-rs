@@ -29,7 +29,8 @@ owner agrees, and an amendment of D3161.
   reads the dialler's hello, finds the document by the data folder id it names (`Documents::connect`, which starts its
   document host if none runs, as after a panic), and answers with its own hello, or closes "not here". Each end closes
   "self" on its own program run id, and "step format" when the other does not read step format 1. The preamble and
-  the hello must come within 5 s ("limit"); a first frame that is not a hello is "malformed"; another major version
+  the hello must come within 5 s ("limit"), in a frame of at most 4 KiB; pings before it are passed over, as the
+  listener pings while it waits for the dialler's hello; any other first frame is "malformed"; another major version
   is closed without a frame, as the other may not read this version's.
 - **Have and catch-up** (D3162). After the hellos each end attaches to its document host, which answers with its have
   (its first) and does not subscribe it yet, and sends that have. On the other's first have, the document host keeps
@@ -88,7 +89,8 @@ owner agrees, and an amendment of D3161.
   whether the other said caught up; nothing reads them yet but tests.
 - Steps of format 1 only: "step format" closes an end whose hello does not list 1, whatever the store holds.
 - The listener routes by the document an untrusted hello names: checked as a data folder id and at most 128 bytes
-  first. Logs name no document and no address of a document, only how a connection ended.
+  first. It takes any number of connections: a cap on them, and limits per peer, wait for peers that are known (M9,
+  D3163); until the hello a frame is at most 4 KiB. Logs name no document and no address of a document, only how a connection ended.
 - New dependency: `postcard` 1 in `claudia-server`, the version `claudia-core` already locks (no new crate in
   `Cargo.lock`), as D3160 decided the frames are postcard. `tokio` gains `io-util` and `time`, and `test-util` for the
   tests' paused clock.

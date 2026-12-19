@@ -38,7 +38,8 @@ pub(super) const WAIT_AFTER_REFUSAL: Duration = Duration::from_secs(30);
 #[derive(Debug)]
 pub struct Connections {
     address: SocketAddr,
-    tasks: JoinSet<()>,
+    /// The listener and the diallers, kept for their end: dropping the set aborts them, and so every connection.
+    _tasks: JoinSet<()>,
 }
 
 impl Connections {
@@ -61,19 +62,13 @@ impl Connections {
             }
         }
         tasks.spawn(listen(documents, listener));
-        Ok(Self { address, tasks })
+        Ok(Self { address, _tasks: tasks })
     }
 
     /// The address other devices dial.
     #[must_use]
     pub fn address(&self) -> SocketAddr {
         self.address
-    }
-
-    /// How many tasks run: the listener and the diallers.
-    #[must_use]
-    pub fn tasks(&self) -> usize {
-        self.tasks.len()
     }
 }
 

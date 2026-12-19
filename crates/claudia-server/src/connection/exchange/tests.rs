@@ -136,6 +136,11 @@ impl Scripted {
 
 /// A connection whose listening end runs against `documents`, its other end scripted; its end comes on the handle.
 fn listening(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) {
+    listening_on(std::sync::Arc::new(documents))
+}
+
+/// As [`listening`], on documents the test keeps too.
+fn listening_on(documents: std::sync::Arc<Documents>) -> (Scripted, tokio::task::JoinHandle<Ended>) {
     let (ours, theirs) = duplex(1 << 20);
     let (reader, writer) = split(ours);
     let ended = tokio::spawn(async move { run(reader, writer, &documents, Side::Listener).await });
@@ -145,6 +150,121 @@ fn listening(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>)
         writer,
     };
     (scripted, ended)
+}
+
+/// A connection whose dialling end runs against `documents`, for "letter", its other end scripted as the listener.
+fn dialling(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) {
+    let (ours, theirs) = duplex(1 << 20);
+    let (reader, writer) = split(ours);
+    let ended =
+        tokio::spawn(async move { run(reader, writer, &documents, Side::Dialler { document: "letter" }).await });
+    let (reader, writer) = split(theirs);
+    let scripted = Scripted {
+        incoming: Incoming::new(reader),
+        writer,
+    };
+    (scripted, ended)
+}
+
+impl Scripted {
+    /// As the listener: reads the dialler's preamble and hello, and sends its preamble.
+    async fn listen(&mut self) -> Hello {
+        self.writer.write_all(&PREAMBLE).await.unwrap();
+        self.incoming.preamble().await.unwrap();
+        let Message::Hello(hello) = self.message().await else {
+            panic!("a hello first");
+        };
+        hello
+    }
+}
+
+fn hello_for(document: &str) -> Message {
+    Message::Hello(Hello {
+        document: document.into(),
+        program_run: [9; 8],
+        step_formats: vec![1],
+    })
+}
+
+/// The listener's writer pings while it waits for the dialler's hello, which may take more than a second (D3165).
+#[tokio::test]
+async fn the_dialler_passes_over_pings_before_the_listeners_hello() {
+    let scratch = Scratch::new("pings-first");
+    let (mut other, _ended) = dialling(scratch.documents(&[]));
+    assert_eq!(other.listen().await.document, "letter");
+    other.write(&Message::Ping).await;
+    other.write(&Message::Ping).await;
+    other.write(&hello_for("letter")).await;
+    assert!(matches!(other.message().await, Message::Have(_)));
+}
+
+#[tokio::test]
+async fn a_listener_that_closes_before_its_hello_ends_the_dialler_with_its_reason() {
+    let scratch = Scratch::new("closed-first");
+    let (mut other, ended) = dialling(scratch.documents(&[]));
+    other.listen().await;
+    other.write(&Message::Closing(ClosingReason::NotHere)).await;
+    assert_eq!(ended.await.unwrap(), Ended::ClosedByOther(ClosingReason::NotHere));
+}
+
+#[tokio::test]
+async fn a_hello_for_another_document_or_another_first_frame_is_malformed() {
+    let scratch = Scratch::new("other-document");
+    for first in [hello_for("memo"), Message::Have(Have::default())] {
+        let (mut other, ended) = dialling(scratch.documents(&[]));
+        other.listen().await;
+        other.write(&first).await;
+        assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
+    }
+}
+
+/// An end that is no device cannot make the other keep a long frame before it said what it is (D3165).
+#[tokio::test]
+async fn a_frame_before_the_hello_longer_than_a_hellos_limit_is_closed_limit() {
+    let scratch = Scratch::new("long-hello");
+    let (mut other, ended) = listening(scratch.documents(&[]));
+    other.writer.write_all(&PREAMBLE).await.unwrap();
+    let longer = u32::try_from(crate::connection::wire::HELLO_FRAME_LIMIT + 1).unwrap();
+    other.writer.write_all(&longer.to_be_bytes()).await.unwrap();
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Limit));
+}
+
+#[tokio::test]
+async fn a_listener_whose_program_stops_closes_stopping() {
+    let scratch = Scratch::new("stopping");
+    let documents = scratch.documents(&[]);
+    documents.stop().await;
+    let (mut other, ended) = listening(documents);
+    other.writer.write_all(&PREAMBLE).await.unwrap();
+    other.write(&hello_for("letter")).await;
+    other.incoming.preamble().await.unwrap();
+    assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Stopping));
+}
+
+#[tokio::test]
+async fn a_connection_whose_program_stops_closes_stopping() {
+    let scratch = Scratch::new("stops-later");
+    let documents = std::sync::Arc::new(scratch.documents(&[]));
+    let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
+    other.met().await;
+    other.write(&Message::Have(Have::default())).await;
+    assert_eq!(other.message().await, Message::CaughtUp);
+    documents.stop().await;
+    assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Stopping));
+}
+
+#[tokio::test]
+async fn a_step_with_more_parents_than_the_limit_closes_the_connection_limit() {
+    let scratch = Scratch::new("parents");
+    let (mut other, ended) = listening(scratch.documents(&[]));
+    other.met().await;
+    let mut step = steps_of_a_peer(1)[1].unseal().unwrap();
+    step.parents = vec![step.parents[0]; 1025];
+    other.write(&Message::Steps(vec![SealedStep::seal(&step)])).await;
+    assert_eq!(other.message().await, Message::Closing(ClosingReason::Limit));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Limit));
 }
 
 #[tokio::test]
@@ -190,8 +310,10 @@ async fn catch_up_goes_one_part_per_have() {
         panic!("a first part");
     };
     assert_eq!(ids(&first), ids(&steps[..PART_STEPS]));
-    // Nothing more until the next have: a ping is all that comes.
-    assert!(timeout(Duration::from_millis(50), other.message()).await.is_err());
+    // Nothing more until the next have: steps that come are answered with a have, which would come after a second
+    // part sent without waiting for one.
+    other.write(&Message::Steps(Vec::new())).await;
+    assert!(matches!(other.message().await, Message::Have(_)));
     other.write(&Message::Have(have_of(&first))).await;
     assert_eq!(other.message().await, Message::Steps(steps[PART_STEPS..].to_vec()));
     assert_eq!(other.message().await, Message::CaughtUp);
@@ -322,6 +444,7 @@ async fn the_kinds_not_built_yet_and_unknown_kinds_are_passed_over_and_the_conne
         other.writer.write_all(&[0, 0, 0, 2, kind as u8, 0]).await.unwrap();
     }
     other.writer.write_all(&[0, 0, 0, 1, 99]).await.unwrap();
+    other.write(&Message::Ping).await;
     other.write(&Message::Have(Have::default())).await;
     assert_eq!(other.message().await, Message::Steps(steps));
 }
