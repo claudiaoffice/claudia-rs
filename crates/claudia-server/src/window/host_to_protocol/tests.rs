@@ -71,6 +71,7 @@ fn an_id_of_another_spelling_is_refused() {
         assert_eq!(window_char_id(&wire(series, 1)), Err(BadCharId), "{series}");
     }
     assert_eq!(window_char_id(&wire("~0", 1)), Err(BadCharId), "sessions count from 1");
+    assert_eq!(window_char_id(&wire("~01", 1)), Err(BadCharId), "one spelling");
     assert_eq!(
         window_char_id(&wire("~1", 0)),
         Err(BadCharId),

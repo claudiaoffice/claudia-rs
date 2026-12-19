@@ -152,6 +152,21 @@ fn a_character_that_moved_is_taken_out_and_put_back_where_it_stands() {
     assert_eq!(apply(&held, &compare(&held, &should)), should);
 }
 
+#[test]
+fn of_characters_in_another_order_the_most_that_keep_their_order_stay() {
+    let held = joined(&[chars(A, 1, "¶"), chars(B, 1, "x"), chars(A, 2, "abc")]);
+    let should = joined(&[chars(A, 1, "¶"), chars(A, 2, "abc"), chars(B, 1, "x")]);
+    let operations = compare(&held, &should);
+    assert_eq!(
+        operations[0],
+        ShownTextOperation::Delete {
+            char_ranges: vec![(real(B, 1), real(B, 1))],
+        },
+        "x is put back, not abc"
+    );
+    assert_eq!(apply(&held, &operations), should);
+}
+
 /// `operations` applied to `held` as a window applies them.
 fn apply(held: &[ShownChar], operations: &[ShownTextOperation]) -> Vec<ShownChar> {
     let mut text = held.to_vec();

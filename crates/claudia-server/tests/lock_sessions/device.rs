@@ -110,7 +110,7 @@ impl Device {
     }
 
     /// The text `window` is shown now, its live session ended first; what ending it made, as events.
-    pub(crate) fn shown_text_now(&mut self, window: WindowId) -> (ShownText, Vec<Event>) {
+    pub(crate) fn shown_text_now(&mut self, window: WindowId) -> (Option<ShownText>, Vec<Event>) {
         let now = self.time();
         let (text, output) = self.host().shown_text_now(window, now);
         (text, self.take(output))
