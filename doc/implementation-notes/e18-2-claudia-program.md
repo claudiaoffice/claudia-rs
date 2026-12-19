@@ -81,8 +81,8 @@ rest of the tree is on `rand_core` 0.10 and `getrandom` 0.4, so #1042 will need 
   the `hello` handshake. (The coordinator's call; a close code 4501 was built first and taken out.)
 - **Document ids** are checked for their alphabet only; Windows' reserved names (`CON`, `NUL`, …) are #1046's to
   rule out when it chooses the form.
-- **No run id here.** D3161 superseded D3083 in part: the run id is drawn per run and document, by `documents`, so
-  `Program` draws none; the document host's task (#1043) draws it.
+- **No program run id here.** D3161 superseded D3083 in part: the program run id is drawn per run and document, by
+  `documents`, so `Program` draws none; the document host's task (#1043) draws it.
 - **Without `--web`** nothing is served at `/`, so the programs of #1042's and #1059's tests need no web build.
 
 ## Tests

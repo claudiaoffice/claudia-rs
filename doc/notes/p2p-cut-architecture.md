@@ -158,7 +158,7 @@ needed, each with its reason.
 | `axum`, `tower-http`            | The web server, its WebSocket, static files     |
 | `tracing`, `tracing-subscriber` | Logs (coding standards §6)                      |
 | `clap`                          | The command line                                |
-| `getrandom`                     | Opening, author and run ids                     |
+| `getrandom`                     | Opening, author and program run ids             |
 | `toml`                          | The settings file (already used by `xtask`)     |
 
 What the connections put on the wire, and with which crate, is #1058's.

@@ -75,8 +75,10 @@ export type Region =
       style: StyleId
     }
 /**
- * A character's id: the id of its run and its counter within the run (D3013). The first character of a run is
- * `[run, start]`, the next `[run, start + 1]`. On the wire it is a pair, `["r7", 3]`.
+ * A character's id: its id series and its counter within the series (D3013, D3135). The series is the opening id of
+ * the character's dot, or a lock session's `~k` for a provisional id (D3120); a client keeps it opaque. The first
+ * character of a [`TextChunk`] is `[series, start]`, the next `[series, start + 1]`. On the wire it is a pair,
+ * `["r7", 3]`.
  *
  * @minItems 2
  * @maxItems 2
@@ -86,7 +88,7 @@ export type Region =
  */
 export type CharId = [string, number]
 /**
- * A paragraph's id: the id of the marker that begins it, a character too (P2P design, decision 9).
+ * A paragraph's id: the id of the paragraph break that begins it, a character too (P2P design, decision 9).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ParagraphId".
@@ -331,7 +333,7 @@ export type TextEvent =
       /**
        * The characters.
        */
-      run: TextRun
+      chunk: TextChunk
     }
   | {
       op: 'paragraph'
@@ -340,7 +342,7 @@ export type TextEvent =
        */
       after: CharId
       /**
-       * The marker.
+       * The paragraph break.
        */
       paragraph: ParagraphId
       /**
@@ -965,7 +967,7 @@ export interface ComposesState {
  */
 export interface TextParagraph {
   /**
-   * Its marker.
+   * The paragraph break that begins it.
    */
   id: ParagraphId
   /**
@@ -973,9 +975,9 @@ export interface TextParagraph {
    */
   style: StyleId
   /**
-   * Its visible characters, in order.
+   * Its visible characters, in order, as text chunks.
    */
-  runs: TextRun[]
+  chunks: TextChunk[]
   /**
    * Its own language; none: the document's.
    */
@@ -1014,22 +1016,22 @@ export interface TextParagraph {
   shown?: TypedLater[] | null
 }
 /**
- * Consecutive characters by one author, with consecutive counters.
+ * A text chunk: consecutive visible characters of one opening, with consecutive counters in one id series (D3135).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "TextRun".
+ * via the `definition` "TextChunk".
  */
-export interface TextRun {
+export interface TextChunk {
   /**
-   * The run's id.
+   * The id series of its characters.
    */
-  run: string
+  series: string
   /**
    * The counter of its first character.
    */
   start: number
   /**
-   * Its characters; a paragraph marker is not among them, it begins a [`TextParagraph`].
+   * Its characters; a paragraph break is not among them, it begins a [`TextParagraph`].
    */
   text: string
   /**
@@ -1547,7 +1549,7 @@ export interface Paragraphs {
   paragraphs: TextParagraph[]
 }
 /**
- * `replace_text`: remove a span (its markers too: paragraphs join), then put text after a character.
+ * `replace_text`: remove a span (its paragraph breaks too: paragraphs join), then put text after a character.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ReplaceText".

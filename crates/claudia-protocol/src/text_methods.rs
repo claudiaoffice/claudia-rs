@@ -27,7 +27,7 @@ pub struct Paragraphs {
     pub paragraphs: Vec<TextParagraph>,
 }
 
-/// `replace_text`: remove a span (its markers too: paragraphs join), then put text after a character.
+/// `replace_text`: remove a span (its paragraph breaks too: paragraphs join), then put text after a character.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReplaceText {

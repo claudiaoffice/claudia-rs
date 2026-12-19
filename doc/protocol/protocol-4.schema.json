@@ -216,7 +216,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "description": "Its marker.",
+          "description": "The paragraph break that begins it.",
           "allOf": [
             {
               "$ref": "#/definitions/ParagraphId"
@@ -231,11 +231,11 @@
             }
           ]
         },
-        "runs": {
-          "description": "Its visible characters, in order.",
+        "chunks": {
+          "description": "Its visible characters, in order, as text chunks.",
           "type": "array",
           "items": {
-            "$ref": "#/definitions/TextRun"
+            "$ref": "#/definitions/TextChunk"
           }
         },
         "language": {
@@ -327,11 +327,11 @@
       "required": [
         "id",
         "style",
-        "runs"
+        "chunks"
       ]
     },
     "ParagraphId": {
-      "description": "A paragraph's id: the id of the marker that begins it, a character too (P2P design, decision 9).",
+      "description": "A paragraph's id: the id of the paragraph break that begins it, a character too (P2P design, decision 9).",
       "allOf": [
         {
           "$ref": "#/definitions/CharId"
@@ -339,7 +339,7 @@
       ]
     },
     "CharId": {
-      "description": "A character's id: the id of its run and its counter within the run (D3013). The first character of a run is\n`[run, start]`, the next `[run, start + 1]`. On the wire it is a pair, `[\"r7\", 3]`.",
+      "description": "A character's id: its id series and its counter within the series (D3013, D3135). The series is the opening id of\nthe character's dot, or a lock session's `~k` for a provisional id (D3120); a client keeps it opaque. The first\ncharacter of a [`TextChunk`] is `[series, start]`, the next `[series, start + 1]`. On the wire it is a pair,\n`[\"r7\", 3]`.",
       "type": "array",
       "minItems": 2,
       "maxItems": 2,
@@ -358,12 +358,12 @@
       "description": "A style of the style book.",
       "type": "string"
     },
-    "TextRun": {
-      "description": "Consecutive characters by one author, with consecutive counters.",
+    "TextChunk": {
+      "description": "A text chunk: consecutive visible characters of one opening, with consecutive counters in one id series (D3135).",
       "type": "object",
       "properties": {
-        "run": {
-          "description": "The run's id.",
+        "series": {
+          "description": "The id series of its characters.",
           "type": "string"
         },
         "start": {
@@ -373,7 +373,7 @@
           "minimum": 0
         },
         "text": {
-          "description": "Its characters; a paragraph marker is not among them, it begins a [`TextParagraph`].",
+          "description": "Its characters; a paragraph break is not among them, it begins a [`TextParagraph`].",
           "type": "string"
         },
         "author": {
@@ -408,7 +408,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "run",
+        "series",
         "start",
         "text",
         "author",
@@ -1767,7 +1767,7 @@
       ]
     },
     "ReplaceText": {
-      "description": "`replace_text`: remove a span (its markers too: paragraphs join), then put text after a character.",
+      "description": "`replace_text`: remove a span (its paragraph breaks too: paragraphs join), then put text after a character.",
       "type": "object",
       "properties": {
         "after": {
@@ -3146,11 +3146,11 @@
                 }
               ]
             },
-            "run": {
+            "chunk": {
               "description": "The characters.",
               "allOf": [
                 {
-                  "$ref": "#/definitions/TextRun"
+                  "$ref": "#/definitions/TextChunk"
                 }
               ]
             }
@@ -3159,11 +3159,11 @@
           "required": [
             "op",
             "after",
-            "run"
+            "chunk"
           ]
         },
         {
-          "description": "A paragraph marker: a paragraph begins.",
+          "description": "A paragraph break: a paragraph begins.",
           "type": "object",
           "properties": {
             "op": {
@@ -3179,7 +3179,7 @@
               ]
             },
             "paragraph": {
-              "description": "The marker.",
+              "description": "The paragraph break.",
               "allOf": [
                 {
                   "$ref": "#/definitions/ParagraphId"
@@ -3204,7 +3204,7 @@
           ]
         },
         {
-          "description": "Characters gone; a marker among them joins two paragraphs.",
+          "description": "Characters gone; a paragraph break among them joins two paragraphs.",
           "type": "object",
           "properties": {
             "op": {
