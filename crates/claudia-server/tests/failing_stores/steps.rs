@@ -3,7 +3,7 @@
 
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
-use claudia_server::documents::Documents;
+use claudia_server::documents::{Documents, WindowGone};
 
 use super::failing_store::{FailingStore, Then};
 use super::{LETTER, MEMO, Scratch, data_with_documents, opened, shows, steps_of_a_peer};
@@ -85,6 +85,7 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
     // What was stored before the failure still goes out (D3050); then the document closes.
     assert!(shows(window.next_event().await.as_ref(), "c"));
     assert_eq!(window.next_event().await, None);
+    assert_eq!(documents.why_window_gone(LETTER).await, WindowGone::Refused);
     connection.closed().await;
     // Closed, its channel gives no connection, whether or not the watcher has marked the document yet.
     assert!(documents.connection(LETTER).is_none());

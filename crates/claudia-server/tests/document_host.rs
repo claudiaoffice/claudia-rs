@@ -13,7 +13,7 @@ mod empty_document;
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
-use claudia_server::documents::{ConnectionSender, Documents};
+use claudia_server::documents::{ConnectionSender, Documents, WindowGone};
 use claudia_server::host::{AttachedWindow, ShownTextOperation, WINDOW_EVENTS, WindowCharId, WindowEvent};
 use claudia_server::program::DataFolder;
 use common::Scratch;
@@ -149,6 +149,7 @@ async fn must_not_break_every_document_host_closes_cleanly_when_the_program_stop
     documents.stop().await;
     connection.closed().await;
     assert_eq!(next(&mut letter).await, None);
+    assert_eq!(documents.why_window_gone(LETTER).await, WindowGone::Stopping);
     assert!(!connection.receive(steps_of_a_peer(0).remove(0)).await);
     for id in [LETTER, MEMO] {
         let folder = documents.data().open_document(id).unwrap();
@@ -221,6 +222,9 @@ async fn a_window_that_falls_behind_is_detached_and_the_others_are_served() {
         assert!(delivered(next(&mut slow).await, step));
     }
     assert_eq!(next(&mut slow).await, None);
+    assert_eq!(documents.why_window_gone(LETTER).await, WindowGone::FellBehind);
+    // A document whose document host never started has none that runs on.
+    assert_eq!(documents.why_window_gone(MEMO).await, WindowGone::HostEnded);
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 //! A panic in a document host stays in its document.
 
-use claudia_server::documents::Documents;
+use claudia_server::documents::{Documents, WindowGone};
 
 use super::failing_store::{FailingStore, Then};
 use super::{LETTER, MEMO, Scratch, data_with_documents, shows, steps_of_a_peer};
@@ -27,6 +27,7 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     }
     assert!(shows(letter.next_event().await.as_ref(), "c"));
     assert_eq!(letter.next_event().await, None);
+    assert_eq!(documents.why_window_gone(LETTER).await, WindowGone::HostEnded);
 
     documents.connection(MEMO).unwrap().receive(steps[0].clone()).await;
     assert!(shows(memo.next_event().await.as_ref(), "c"));
