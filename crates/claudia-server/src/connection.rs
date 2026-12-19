@@ -1,0 +1,4 @@
+//! Connections to other devices (Taiga #1059, D3160–D3164): the peer protocol's bytes, a listener, a dialler per
+//! document and device address, and one task per connection that catches up and then passes steps on live.
+
+pub mod wire;
