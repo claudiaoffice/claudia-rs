@@ -28,9 +28,10 @@ it, current; D3111–D3113 are undecided until the owner agrees their text.
   step's, so the id is known first. Under the documents' lock, refused once the program stops, it starts a document
   host whose opening (`HostOpening::Create`) makes the folder with `create_dir`, which fails if it exists, opens it
   with `DocumentHost::open` as any document (D3090), and calls `DocumentHost::create`. The window is then attached by
-  `attach_window`, the same path as for any document, so that a document host started again after a panic opens the
-  document, never creates it twice. When creating fails, the folder just made is removed; one the call did not make
-  is never touched.
+  the same path as for any document, but a document host that ended before it answered is not started again: after a
+  panic as it creates, the folder may hold the store's first line and no creating step, which an open would serve as
+  a document (`Error::DocumentHostEnded`). When creating fails, the folder just made is removed, also when the author
+  file cannot be written; one the call did not make is never touched.
 - **Opening.** Unchanged from #1043, but `DocumentHost::open` now refuses a file whose creating step is not the dot
   its folder is named after (`named_by_its_folder`), and takes the opening off the list again. A folder opened by no
   id, as `DocumentFolder::open` on a path, and a file with no creating step, pass.
@@ -44,6 +45,9 @@ it, current; D3111–D3113 are undecided until the owner agrees their text.
 ## Assumptions
 
 - The creating step's time is the wall clock in whole seconds (D3022); the tests check only that it is after 2023.
+- A create racing the program's stop may make the document and still answer `Error::Stopping`: the document is whole
+  and opens at the next start, but the window was not told its id.
+- After a panic as it creates, the folder stays as the panic left it, as after a crash (the sweep rule of D3112).
 - A failed create leaves its id in `documents`' map, refused until the restart, as any document that could not be
   opened (D3093). Nobody was told the id, so nothing asks for it.
 - A crash between the store's first line and the creating step leaves a folder with an empty file: it opens as an

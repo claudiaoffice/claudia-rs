@@ -429,3 +429,19 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
     let (slow, ()) = tokio::join!(slow, letter);
     assert!(slow.is_ok());
 }
+
+/// A document host that panics as it creates its document is not started again: the folder holds the store's first
+/// line but no creating step, which an open would serve as a document (D3112, Taiga #1046).
+#[tokio::test]
+async fn a_document_host_that_panics_as_it_creates_is_not_started_again() {
+    let scratch = Scratch::new("create-panics");
+    let data = DataFolder::lock(scratch.0.join("data")).unwrap();
+    let documents = Documents::with_stores(data, |folder| {
+        // The file the program's store would make first, so that the document seems to be there.
+        drop(claudia_document_file::JsonLinesStore::open(folder.file(), folder.session()).unwrap());
+        Ok(FailingStore::after(0, Then::Panic))
+    });
+    let created = documents.create().await;
+    assert!(matches!(created, Err(Error::DocumentHostEnded)), "{created:?}");
+    documents.stop().await;
+}

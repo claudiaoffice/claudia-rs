@@ -78,12 +78,14 @@ where
     ///
     /// # Errors
     ///
-    /// When the system gives no random numbers; [`Error::Stopping`] once the program stops; when the document's folder,
-    /// its store or its creating step cannot be made, which leaves nothing of it on the disk; otherwise as
-    /// [`attach_window`](Self::attach_window).
+    /// When the system gives no random numbers; [`Error::Stopping`] once the program stops, also when it stops as the
+    /// document is created, which then opens at the next start; when the document's folder, its store or its creating
+    /// step cannot be made, which leaves nothing of it on the disk; [`Error::DocumentHostEnded`] when the document host
+    /// ended before it answered, as when it panics as it creates: it is not started again, as the folder may hold no
+    /// creating step (D3112).
     pub async fn create(&self) -> Result<AttachedWindow, Error> {
         let id = self.start_creating()?;
-        self.attach_window(&id.to_string()).await
+        self.attach(&id.to_string(), false).await
     }
 
     /// Draws a new document's id and starts the document host that creates it. Its opening is drawn here, as the

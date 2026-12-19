@@ -179,8 +179,14 @@ where
     /// failed in this run (D3093); [`Error::DocumentHostEnded`] when the document host ended before it answered, and
     /// a new one did too, as when it panics as it opens; [`Error::Stopping`] once the program stops.
     pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
+        self.attach(id, true).await
+    }
+
+    /// Attaches a window to the document `id` as [`attach_window`](Self::attach_window) does; a document host that
+    /// ended before it answered is started again only if `may_start_again`.
+    async fn attach(&self, id: &str, may_start_again: bool) -> Result<AttachedWindow, Error> {
         let document: DocumentId = id.parse()?;
-        let mut started_again = false;
+        let mut started_again = !may_start_again;
         loop {
             let (windows, ended) = self.windows_channel(id)?;
             let (events, receiver) = mpsc::channel(WINDOW_EVENTS);

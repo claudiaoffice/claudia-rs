@@ -80,8 +80,17 @@ impl DocumentFolder {
         durable::make_folder(documents)?;
         // Not `make_folder`: making a folder that exists fails, which no other way of making it does.
         std::fs::create_dir(&folder).map_err(io_error(&folder))?;
-        durable::sync_folder(documents).map_err(io_error(documents))?;
-        let author = author(&folder.join(AUTHOR), &mut random::draw)?;
+        let made = durable::sync_folder(documents)
+            .map_err(io_error(documents))
+            .and_then(|()| author(&folder.join(AUTHOR), &mut random::draw));
+        let author = match made {
+            Ok(author) => author,
+            Err(error) => {
+                // Made by this call, so removed by it: no folder is left without a document (D3112).
+                let _ = std::fs::remove_dir_all(&folder);
+                return Err(error);
+            }
+        };
         Ok(Self {
             folder,
             id: Some(id),
