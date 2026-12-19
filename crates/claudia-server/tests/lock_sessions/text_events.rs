@@ -356,6 +356,7 @@ fn the_text_shown_now_ends_the_session_and_names_only_real_ids() {
     let brown = ana.after("brown");
     mirror.apply(&ana.edit_for(window, token("1"), typing(Some(brown), " red")).1);
     let (text, events) = ana.shown_text_now(window);
+    let text = text.unwrap();
     assert!(matches!(
         told(&events, window).as_slice(),
         [WindowEvent::Named { session: 1, .. }]
@@ -366,6 +367,28 @@ fn the_text_shown_now_ends_the_session_and_names_only_real_ids() {
     assert!(now.all_real());
     assert_eq!(ana.deadline(), None, "the session ended");
     assert_eq!(texts(&events, window), []);
+}
+
+#[test]
+fn the_text_shown_now_to_another_window_leaves_the_live_session_as_it_is() {
+    let mut ana = Device::new("text-shown-now-other", &[DOG]);
+    let (typing_window, _) = ana.attach_shown();
+    let (watching, _) = ana.attach_shown();
+    let brown = ana.after("brown");
+    assert!(
+        ana.edit_for(typing_window, token("1"), typing(Some(brown), " red"))
+            .0
+            .is_ok()
+    );
+    let (text, events) = ana.shown_text_now(watching);
+    let text = text.unwrap();
+    assert_eq!(events, []);
+    assert_eq!(
+        WindowMirror::new(watching, &text).text(),
+        DOG,
+        "the session's words are not shown to it yet"
+    );
+    assert!(ana.deadline().is_some(), "the session lives on");
 }
 
 #[test]
@@ -403,4 +426,12 @@ fn an_emoji_is_one_character_of_a_text_chunk() {
     mirror.apply(&events);
     assert_eq!(mirror.text(), ana.ben_text());
     assert!(mirror.all_real());
+}
+
+#[test]
+fn a_window_not_attached_is_shown_no_text() {
+    let mut ana = Device::new("text-not-attached", &[DOG]);
+    let (window, _) = ana.attach_shown();
+    ana.detach(window);
+    assert_eq!(ana.shown_text_now(window).0, None);
 }

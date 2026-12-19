@@ -366,8 +366,11 @@ where
             WindowRequest::ShownTextNow { window, answer } => {
                 let (text, output) = self.host.shown_text_now(window, now());
                 self.send(output);
-                // A window that stopped waiting is gone: its detach follows.
-                let _ = answer.send(text);
+                // A window detached already is answered nothing: dropping the answer tells it so. One that stopped
+                // waiting is gone: its detach follows.
+                if let Some(text) = text {
+                    let _ = answer.send(text);
+                }
             }
             WindowRequest::VersionVectorNow { answer } => {
                 // A window that stopped waiting is gone: its detach follows.

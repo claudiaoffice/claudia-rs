@@ -146,8 +146,8 @@ where
     }
 
     /// The text `window` is shown, from now on what it holds: its live session ends first, so that no provisional id
-    /// is in it (D3120). What ending the session made comes with it.
-    pub fn shown_text_now(&mut self, window: WindowId, now: HostNow) -> (ShownText, HostOutput) {
+    /// is in it (D3120); `None` for a window not attached. What ending the session made comes with it.
+    pub fn shown_text_now(&mut self, window: WindowId, now: HostNow) -> (Option<ShownText>, HostOutput) {
         let (sessions, mut parts) = self.parts();
         let mut output = sessions.end_for(&mut parts, window, now);
         self.refresh(&mut output, None);

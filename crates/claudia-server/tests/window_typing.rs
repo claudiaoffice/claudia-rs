@@ -120,3 +120,36 @@ async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
         Err(EditRefusal::DocumentClosing)
     );
 }
+
+#[tokio::test]
+async fn the_text_shown_now_ends_the_windows_session_and_names_real_ids_only() {
+    let scratch = Scratch::new("window-typing-shown-text");
+    let (documents, i) = documents(&scratch);
+    let mut window = documents.attach_window(LETTER).await.unwrap();
+    let edit = TextEdit {
+        after: Some(i),
+        remove: None,
+        text: "!".to_owned(),
+    };
+    window.replace_text(RequestToken("1".to_owned()), edit).await.unwrap();
+    let shown = window.shown_text().await.unwrap();
+    let texts: Vec<_> = shown.paragraphs[0]
+        .chunks
+        .iter()
+        .map(|chunk| chunk.text.as_str())
+        .collect();
+    assert_eq!(texts.concat(), "Hi!");
+    assert!(
+        shown.paragraphs[0]
+            .chunks
+            .iter()
+            .all(|chunk| matches!(chunk.first, WindowCharId::Real(_)))
+    );
+    assert!(matches!(window.next_event().await, Some(WindowEvent::Text { .. })));
+    assert!(matches!(
+        window.next_event().await,
+        Some(WindowEvent::Named { session: 1, .. })
+    ));
+    documents.stop().await;
+    assert_eq!(window.shown_text().await, None, "the document host has ended");
+}

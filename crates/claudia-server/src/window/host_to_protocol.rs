@@ -51,10 +51,11 @@ pub(crate) fn window_char_id(id: &CharId) -> Result<WindowCharId, BadCharId> {
     }
     let counter = u64::from(*counter);
     if let Some(session) = series.strip_prefix('~') {
-        let session = digits(session, 10)?;
-        if session == 0 {
+        // One spelling: no leading zero, and sessions count from 1.
+        if session.starts_with('0') {
             return Err(BadCharId);
         }
+        let session = digits(session, 10)?;
         return Ok(WindowCharId::Provisional(ProvisionalId {
             session,
             local: counter,
