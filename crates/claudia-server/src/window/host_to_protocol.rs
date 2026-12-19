@@ -19,6 +19,7 @@ use crate::host::{
     EditDone, EditRefusal, Holder, ProvisionalId, ProvisionalName, RequestToken, ShownChunk, ShownText,
     ShownTextOperation, TextEdit, WindowCharId,
 };
+use crate::program::DotText;
 
 /// The style every paragraph is sent with, until paragraph styles are typed (M4): composes' text has none yet.
 pub(crate) const PARAGRAPH_STYLE: &str = "body";
@@ -175,10 +176,11 @@ pub(crate) fn protocol_error(refusal: &EditRefusal) -> ProtocolError {
     }
 }
 
-/// A dot as protocol 4's step or branch id (D3130): its opening in 16 lowercase hexadecimal digits, `:`, its counter.
+/// A dot as protocol 4's step or branch id (D3130): as D3110 writes a dot, its opening in 16 lowercase hexadecimal
+/// digits, `-`, its counter in lowercase hexadecimal.
 #[must_use]
 pub(crate) fn dot_id(dot: Dot) -> String {
-    format!("{}:{}", series(dot.opening), dot.counter)
+    DotText(dot).to_string()
 }
 
 /// `WindowEvent::Waiting` as protocol 4's `waiting`: neither its region nor its holder is known here yet (D3130).

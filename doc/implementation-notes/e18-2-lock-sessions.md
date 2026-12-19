@@ -133,6 +133,9 @@ are taken (D3076, D3077, D3102).
   The shared test store can now fail lock entries and saved sessions too. With them, an edit of the typing window that
   is not found, and a lost session with nothing left in it. The Windows gate had found `claudia-server` at 97.7% of
   lines, under its floor of 98.0%, though Linux passed: these paths had no test on either.
+- `claudia-server/tests/failing_stores.rs`, 508 lines on main and over the limit of 500, became the folder
+  `tests/failing_stores/`, its tests grouped by what fails (opening, closing, windows, steps, panics, creating) and
+  moved unchanged.
 
 ## Found while building
 
