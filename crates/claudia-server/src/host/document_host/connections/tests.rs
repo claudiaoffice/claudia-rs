@@ -1,0 +1,269 @@
+use claudia_core::replication::{AuthorId, Key, OpeningId, Primitive, Primitives, Replica, Step};
+use claudia_core::storage::MemoryStore;
+
+use super::*;
+use crate::program::DocumentFolder;
+
+/// A folder of its own for one test, deleted when the test ends.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(test: &str) -> Self {
+        let path = std::env::temp_dir()
+            .join("claudia-server-tests")
+            .join(format!("{}-connections-{test}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        Self(path)
+    }
+
+    fn host(&self) -> DocumentHost<MemoryStore> {
+        DocumentHost::open(DocumentFolder::open(&self.0).unwrap(), |_| Ok(MemoryStore::default())).unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn typing(text: &str) -> Primitives {
+    Primitives(vec![Primitive::Insert {
+        sequence: Key::of_document("text"),
+        after: None,
+        text: text.to_owned(),
+    }])
+}
+
+/// Steps another device made: the creating step, then one step for each of `texts`, in the order made.
+fn steps_of_a_peer(texts: &[&str]) -> Vec<Step<Primitives>> {
+    let mut peer = Replica::new(OpeningId::from_random(77));
+    let author = AuthorId(7);
+    let mut steps = vec![
+        peer.create(author, 0, Primitives::default(), &AllowAll)
+            .unwrap()
+            .clone(),
+    ];
+    for text in texts {
+        steps.push(peer.make(author, 0, typing(text), &AllowAll).unwrap().clone());
+    }
+    steps
+}
+
+fn sealed(steps: &[Step<Primitives>]) -> Vec<SealedStep> {
+    steps.iter().map(SealedStep::seal).collect()
+}
+
+/// A host that took in `steps`, from no connection.
+fn host_with(scratch: &Scratch, steps: &[SealedStep]) -> DocumentHost<MemoryStore> {
+    let mut host = scratch.host();
+    for step in steps {
+        host.receive(None, step).unwrap();
+    }
+    host
+}
+
+fn ids(steps: &[SealedStep]) -> Vec<Dot> {
+    steps.iter().map(|step| step.id).collect()
+}
+
+fn have_of(steps: &[SealedStep]) -> Have {
+    let mut replica = Replica::new(OpeningId::from_random(1));
+    for step in steps {
+        replica.receive(step.unseal().unwrap(), &AllowAll).unwrap();
+    }
+    Have {
+        steps: replica.history().version_vector().clone(),
+        locks: VersionVector::default(),
+    }
+}
+
+#[test]
+fn a_connection_attached_is_told_what_is_here() {
+    let scratch = Scratch::new("attach");
+    let steps = sealed(&steps_of_a_peer(&["a"]));
+    let mut host = host_with(&scratch, &steps);
+    let (first, have) = host.attach_connection();
+    assert_eq!(have, have_of(&steps));
+    assert_eq!(have, host.have());
+    let (second, _) = host.attach_connection();
+    assert_ne!(first, second);
+}
+
+#[test]
+fn catch_up_sends_what_the_other_lacks_in_the_order_stored_and_subscribes_with_the_last_part() {
+    let scratch = Scratch::new("catch-up");
+    let steps = sealed(&steps_of_a_peer(&["a", "b", "c"]));
+    let mut host = host_with(&scratch, &steps);
+    let (connection, _) = host.attach_connection();
+    let theirs = have_of(&steps[..2]);
+    let part = host.catch_up(connection, &theirs, 0).unwrap();
+    assert_eq!(part, CatchUpPart::LastSteps(steps[2..].to_vec()));
+    let more = sealed(&steps_of_a_peer(&["a", "b", "c", "d"]));
+    let events = host.receive(None, &more[4]).unwrap();
+    assert_eq!(
+        events.connections,
+        [(connection, PeerEvent::Steps(vec![more[4].clone()]))]
+    );
+}
+
+#[test]
+fn catch_up_of_one_that_lacks_nothing_is_an_empty_last_part() {
+    let scratch = Scratch::new("nothing");
+    let steps = sealed(&steps_of_a_peer(&["a"]));
+    let mut host = host_with(&scratch, &steps);
+    let (connection, _) = host.attach_connection();
+    assert_eq!(
+        host.catch_up(connection, &have_of(&steps), 0),
+        Ok(CatchUpPart::LastSteps(Vec::new()))
+    );
+}
+
+#[test]
+fn catch_up_goes_in_parts_of_at_most_200_steps_and_a_connection_is_not_subscribed_before_the_last() {
+    let scratch = Scratch::new("parts");
+    let texts = vec!["a"; 250];
+    let steps = sealed(&steps_of_a_peer(&texts));
+    let mut host = host_with(&scratch, &steps[..250]);
+    let (connection, _) = host.attach_connection();
+    let theirs = Have::default();
+    let Ok(CatchUpPart::Steps(first)) = host.catch_up(connection, &theirs, 0) else {
+        panic!("a first part, with more after it");
+    };
+    assert_eq!(ids(&first), ids(&steps[..PART_STEPS]));
+    assert_eq!(host.receive(None, &steps[250]).unwrap().connections, []);
+    let last = host.catch_up(connection, &theirs, PART_STEPS).unwrap();
+    assert_eq!(last, CatchUpPart::LastSteps(steps[PART_STEPS..].to_vec()));
+}
+
+#[test]
+fn a_part_holds_at_most_64_kib_unless_one_step_alone_is_larger() {
+    let scratch = Scratch::new("bytes");
+    let quarter = "q".repeat(PART_BYTES / 4);
+    let larger = "l".repeat(PART_BYTES + 1);
+    let steps = sealed(&steps_of_a_peer(&[&quarter, &quarter, &quarter, &larger, &quarter]));
+    let mut host = host_with(&scratch, &steps);
+    let (connection, _) = host.attach_connection();
+    let theirs = have_of(&steps[..1]);
+    // Three quarters and the bytes around them fit; a fourth step would not.
+    assert_eq!(
+        host.catch_up(connection, &theirs, 0),
+        Ok(CatchUpPart::Steps(steps[1..4].to_vec()))
+    );
+    assert_eq!(
+        host.catch_up(connection, &theirs, 3),
+        Ok(CatchUpPart::Steps(steps[4..5].to_vec()))
+    );
+    assert_eq!(
+        host.catch_up(connection, &theirs, 4),
+        Ok(CatchUpPart::LastSteps(steps[5..].to_vec()))
+    );
+}
+
+/// Must not break: E18.9. The key risk of syncing steps: a step a device received must reach every other device it
+/// is connected to, stored first (D3050), and never go back to the one it came from.
+#[test]
+fn must_not_break_a_step_received_is_passed_on_to_every_other_connection_subscribed() {
+    let scratch = Scratch::new("pass-on");
+    let steps = sealed(&steps_of_a_peer(&["a"]));
+    let mut host = host_with(&scratch, &steps[..1]);
+    let mut subscribed = || {
+        let (connection, _) = host.attach_connection();
+        host.catch_up(connection, &host.have(), 0).unwrap();
+        connection
+    };
+    let (came_from, ben, cleo) = (subscribed(), subscribed(), subscribed());
+    let (catching_up, _) = host.attach_connection();
+    let events = host.receive(Some(came_from), &steps[1]).unwrap();
+    let passed = PeerEvent::Steps(vec![steps[1].clone()]);
+    assert_eq!(events.connections, [(ben, passed.clone()), (cleo, passed)]);
+    assert!(host.replica.store().step(steps[1].id).unwrap().is_some());
+    assert!(!events.connections.iter().any(|&(key, _)| key == catching_up));
+}
+
+#[test]
+fn a_step_that_waited_for_the_one_it_follows_is_passed_on_with_it_as_stored() {
+    let scratch = Scratch::new("waited");
+    let steps = sealed(&steps_of_a_peer(&["a", "b"]));
+    let mut host = host_with(&scratch, &steps[..1]);
+    let (connection, _) = host.attach_connection();
+    host.catch_up(connection, &host.have(), 0).unwrap();
+    assert_eq!(host.receive(None, &steps[2]).unwrap(), HostEvents::default());
+    let events = host.receive(None, &steps[1]).unwrap();
+    assert_eq!(
+        events.connections,
+        [(connection, PeerEvent::Steps(steps[1..].to_vec()))]
+    );
+}
+
+#[test]
+fn a_step_here_already_is_passed_on_to_no_one() {
+    let scratch = Scratch::new("twice");
+    let steps = sealed(&steps_of_a_peer(&[]));
+    let mut host = host_with(&scratch, &steps);
+    let (connection, _) = host.attach_connection();
+    host.catch_up(connection, &Have::default(), 0).unwrap();
+    assert_eq!(host.receive(None, &steps[0]), Ok(HostEvents::default()));
+}
+
+#[test]
+fn bytes_that_are_no_step_are_refused_as_malformed() {
+    let scratch = Scratch::new("malformed");
+    let mut host = scratch.host();
+    let mut damaged = sealed(&steps_of_a_peer(&[])).remove(0);
+    damaged.bytes.push(0);
+    assert_eq!(host.receive(None, &damaged), Err(StepRefusal::Malformed));
+}
+
+#[test]
+fn a_step_with_more_parents_than_the_limit_is_refused() {
+    let scratch = Scratch::new("parents");
+    let mut host = scratch.host();
+    let mut step = steps_of_a_peer(&["a"]).remove(1);
+    let parent = step.parents[0];
+    step.parents = vec![parent; PARENTS_LIMIT + 1];
+    assert_eq!(host.receive(None, &SealedStep::seal(&step)), Err(StepRefusal::Limit));
+    step.parents = vec![parent; PARENTS_LIMIT];
+    assert_eq!(host.receive(None, &SealedStep::seal(&step)), Ok(HostEvents::default()));
+}
+
+#[test]
+fn the_first_haves_are_kept_and_a_later_have_does_not_replace_them() {
+    let scratch = Scratch::new("first-haves");
+    let steps = sealed(&steps_of_a_peer(&["a"]));
+    let mut host = host_with(&scratch, &steps[..1]);
+    let (connection, ours) = host.attach_connection();
+    assert_eq!(host.first_haves(connection), None);
+    let theirs = have_of(&steps);
+    host.keep_first_have(connection, theirs.clone());
+    host.keep_first_have(connection, Have::default());
+    assert_eq!(host.first_haves(connection), Some(FirstHaves { ours, theirs }));
+}
+
+#[test]
+fn whether_the_other_said_caught_up_is_kept_until_the_connection_detaches() {
+    let scratch = Scratch::new("caught-up");
+    let mut host = scratch.host();
+    let (connection, _) = host.attach_connection();
+    let (other, _) = host.attach_connection();
+    assert!(!host.has_caught_up_received(connection));
+    host.caught_up_received(connection);
+    assert!(host.has_caught_up_received(connection));
+    assert!(!host.has_caught_up_received(other));
+    host.detach_connection(connection);
+    assert!(!host.has_caught_up_received(connection));
+    assert_eq!(host.first_haves(connection), None);
+}
+
+#[test]
+fn a_connection_detached_is_sent_nothing_more() {
+    let scratch = Scratch::new("detached");
+    let steps = sealed(&steps_of_a_peer(&[]));
+    let mut host = scratch.host();
+    let (connection, _) = host.attach_connection();
+    host.catch_up(connection, &Have::default(), 0).unwrap();
+    host.detach_connection(connection);
+    host.keep_first_have(connection, Have::default());
+    host.caught_up_received(connection);
+    assert_eq!(host.receive(None, &steps[0]).unwrap().connections, []);
+}

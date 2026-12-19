@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, Dot, LockKind, ReceiveError, Replica};
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::replication::{AllowAll, Dot, LockKind, Replica};
+use claudia_core::storage::Store;
 
 use super::{Attached, MainFingerprint, WindowEvent, WindowId};
 use crate::Error;
@@ -21,6 +21,8 @@ pub struct DocumentHost<S> {
     next_window: u64,
     /// A write to the store failed in this opening, so it does not close cleanly (D3074, Taiga #1088).
     write_failed: bool,
+    /// The connections to other devices attached (Taiga #1059).
+    connections: connections::Connections,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -58,6 +60,7 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
+            connections: connections::Connections::default(),
         })
     }
 
@@ -76,31 +79,6 @@ where
     /// Detaches `window`: it is sent nothing more. A window not attached is passed over.
     pub fn detach(&mut self, window: WindowId) {
         self.windows.remove(&window);
-    }
-
-    /// Takes in a sealed step from another device, unsealed here, as a connection never unseals (D3160), and says
-    /// what goes to which window: the steps the kernel delivered, and so stored, only (D3050). A step that cannot be
-    /// unsealed is refused, and nothing goes out. When the store fails part way, the steps delivered before still go
-    /// out, the opening no longer closes cleanly, and the document closes (D3093).
-    pub fn receive(&mut self, sealed: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
-        let Ok(step) = sealed.unseal() else {
-            // Untrusted input (coding standards §6): said without its bytes. Closing the connection is #1059's.
-            tracing::warn!("a step from another device could not be unsealed and is refused");
-            return Vec::new();
-        };
-        let delivered = match self.replica.receive(step, &AllowAll) {
-            Ok(delivered) => delivered,
-            Err(ReceiveError { delivered, .. }) => {
-                // Neither the error nor the document is logged: the error names the document's file (§6).
-                tracing::warn!("a step from another device could not be stored; the document closes");
-                self.write_failed = true;
-                delivered
-            }
-        };
-        if delivered.is_empty() {
-            return Vec::new();
-        }
-        self.to_every_window(&WindowEvent::StepsDeliveredInterim { steps: delivered })
     }
 
     /// Main's fingerprint (D3100), for the debug route.
@@ -159,5 +137,6 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
     }
 }
 
+mod connections;
 #[cfg(test)]
 mod tests;

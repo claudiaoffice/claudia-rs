@@ -5,13 +5,19 @@
 //!
 //! The task is thin: the core, `DocumentHost`, decides, the task reads the channels and sends what it is told to.
 
+mod connections;
 mod document_host;
 mod main_fingerprint;
 
 use claudia_core::replication::{Dot, VersionVector};
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::Store;
 use tokio::sync::{mpsc, oneshot, watch};
 
+pub use connections::{
+    CONNECTION_EVENTS, CatchUpPart, ConnectionKey, FirstHaves, Have, HostEvents, PART_BYTES, PART_STEPS, PeerEvent,
+    StepRefusal,
+};
+pub(crate) use connections::{ConnectionChannels, ConnectionRequest};
 pub use document_host::DocumentHost;
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
@@ -74,13 +80,6 @@ pub(crate) enum WindowRequest {
         /// Where the fingerprint goes.
         answer: oneshot::Sender<MainFingerprint>,
     },
-}
-
-/// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
-#[derive(Debug)]
-pub(crate) enum ConnectionRequest {
-    /// Take in a step from the other device, sealed as it came: the document host unseals it (D3160).
-    Receive(SealedStep),
 }
 
 /// A window attached to a document host: its events come here, and dropping it detaches it.
@@ -185,6 +184,7 @@ where
     let mut task = HostTask {
         host,
         windows: std::collections::BTreeMap::new(),
+        connections: ConnectionChannels::default(),
     };
     loop {
         tokio::select! {
@@ -192,6 +192,8 @@ where
             // Fails when the program's documents are gone, which stops the document host as well.
             _ = requests.stopping.wait_for(|stopping| *stopping) => break,
             Some(request) = requests.windows.recv() => task.serve_window(request),
+            // A frame of steps is taken in one by one, windows served between (D3162).
+            () = std::future::ready(()), if task.connections.has_incoming() => task.take_one_step(),
             Some(request) = requests.connections.recv() => task.serve_connection(request),
         }
         if task.host.store_failed() {
@@ -209,10 +211,11 @@ where
     end
 }
 
-/// A running document host: its core, and each attached window's channel of events.
+/// A running document host: its core, each attached window's channel of events, and the connections' (Taiga #1059).
 struct HostTask<S> {
     host: DocumentHost<S>,
     windows: std::collections::BTreeMap<WindowId, mpsc::Sender<WindowEvent>>,
+    connections: ConnectionChannels,
 }
 
 impl<S: Store> HostTask<S>
@@ -236,12 +239,13 @@ where
     }
 
     fn serve_connection(&mut self, request: ConnectionRequest) {
-        match request {
-            ConnectionRequest::Receive(step) => {
-                let events = self.host.receive(&step);
-                self.send(events);
-            }
-        }
+        let events = self.connections.serve(&mut self.host, request);
+        self.send(events);
+    }
+
+    fn take_one_step(&mut self) {
+        let events = self.connections.take_one_step(&mut self.host);
+        self.send(events);
     }
 
     /// Sends each event to its window without waiting; a window whose channel is full has fallen behind, and one

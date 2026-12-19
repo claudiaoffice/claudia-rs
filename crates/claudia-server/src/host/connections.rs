@@ -1,0 +1,257 @@
+//! What connections to other devices ask of a document host, and what it sends them (Taiga #1059, D3162): the shapes
+//! of the design skeleton's §3.4, and the thin task's side of them, which keeps each connection's channel of events
+//! and takes the steps of a frame in one by one, so that windows are served between them (D3162).
+
+use std::collections::{BTreeMap, VecDeque};
+
+use claudia_core::replication::VersionVector;
+use claudia_core::storage::{SealedStep, Store};
+use tokio::sync::{mpsc, oneshot};
+
+use super::{DocumentHost, WindowEvent, WindowId};
+
+/// How many events a connection's channel holds. A connection that lets more wait has fallen behind: it is dropped,
+/// and its dialler connects again and catches up (D3081).
+pub const CONNECTION_EVENTS: usize = 64;
+
+/// A connection's key in its document host, given when it attaches and never given twice there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ConnectionKey(pub(super) u64);
+
+/// What an end has stored and delivered (D3050, D3162): its step version vector and its lock version vector.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Have {
+    /// The steps.
+    pub steps: VersionVector,
+    /// The lock entries: empty in this build, which takes in no lock entry from other devices (Taiga #1060).
+    pub locks: VersionVector,
+}
+
+/// The two first haves of a connection, what each end held when they met: what the meeting decision is taken on
+/// (the design skeleton's Q3, Taiga #1063).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstHaves {
+    /// This end's, sent when the connection attached.
+    pub ours: Have,
+    /// The other end's first.
+    pub theirs: Have,
+}
+
+/// A part of catch-up (D3162): at most [`PART_BYTES`] or [`PART_STEPS`], or one larger step alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatchUpPart {
+    /// Steps the other lacks, with more after them: the next part is asked for with the other's next have.
+    Steps(Vec<SealedStep>),
+    /// The last steps the other lacks, maybe none: the connection is subscribed to live steps with them, in the same
+    /// request, so that nothing is missed or sent twice; caught up follows.
+    LastSteps(Vec<SealedStep>),
+}
+
+/// The most bytes of sealed steps in one part of catch-up, unless one step alone is larger (D3162).
+pub const PART_BYTES: usize = 64 * 1024;
+
+/// The most steps in one part of catch-up (D3162).
+pub const PART_STEPS: usize = 200;
+
+/// Why a document host refuses a step from another device: the connection closes with the reason of the same name
+/// (D3163).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepRefusal {
+    /// Its bytes are not a step of a format this build reads.
+    Malformed,
+    /// It has more parents than the limit (D3163).
+    Limit,
+}
+
+/// What a document host sends a connection, on the connection's bounded channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PeerEvent {
+    /// Steps delivered here, and so stored (D3050), in the order delivered, sealed as stored: made here or received
+    /// from any other connection (P2P design, decision 7).
+    Steps(Vec<SealedStep>),
+}
+
+/// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
+#[derive(Debug)]
+pub(crate) enum ConnectionRequest {
+    /// Take in a step that came from no connection, sealed: standing in for the steps windows make, until Taiga
+    /// #1044, so that the tests can make steps on a device. It is passed on to every connection subscribed.
+    Receive(SealedStep),
+    /// Attach a connection: answered with its key and this end's have, its first, and not yet subscribed.
+    Attach {
+        /// The connection's channel of events.
+        events: mpsc::Sender<PeerEvent>,
+        /// Where the answer goes.
+        answer: oneshot::Sender<(ConnectionKey, Have)>,
+    },
+    /// The other end's first have, kept for the meeting decision (Taiga #1063).
+    FirstHave {
+        /// The connection.
+        connection: ConnectionKey,
+        /// The other's first have.
+        theirs: Have,
+    },
+    /// The next part of catch-up for `theirs`, after the first `sent` steps of what it lacks, sent before.
+    CatchUp {
+        /// The connection.
+        connection: ConnectionKey,
+        /// What the other has.
+        theirs: Have,
+        /// How many of the steps it lacks were sent since that have.
+        sent: usize,
+        /// Where the part goes; dropped when the store cannot be read.
+        answer: oneshot::Sender<CatchUpPart>,
+    },
+    /// Take in steps from the other end, one by one, windows served between them; answered with this end's have
+    /// once all are taken in, or why one was refused, the rest then passed over.
+    Steps {
+        /// The connection.
+        connection: ConnectionKey,
+        /// The steps, sealed as they came.
+        steps: Vec<SealedStep>,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<Have, StepRefusal>>,
+    },
+    /// The other end said caught up (D3162).
+    CaughtUpReceived(ConnectionKey),
+    /// The connection closed: it is sent nothing more.
+    Closed(ConnectionKey),
+}
+
+/// A frame of steps from a connection that a document host is taking in.
+#[derive(Debug)]
+struct IncomingSteps {
+    connection: ConnectionKey,
+    steps: VecDeque<SealedStep>,
+    answer: oneshot::Sender<Result<Have, StepRefusal>>,
+}
+
+/// The thin task's side of the connections: each one's channel of events, and the frames of steps being taken in.
+#[derive(Debug, Default)]
+pub(crate) struct ConnectionChannels {
+    events: BTreeMap<ConnectionKey, mpsc::Sender<PeerEvent>>,
+    incoming: VecDeque<IncomingSteps>,
+}
+
+impl ConnectionChannels {
+    /// Whether a step of a frame waits to be taken in.
+    pub(crate) fn has_incoming(&self) -> bool {
+        !self.incoming.is_empty()
+    }
+
+    /// Serves `request`, and says what goes to which window.
+    pub(crate) fn serve<S: Store>(
+        &mut self,
+        host: &mut DocumentHost<S>,
+        request: ConnectionRequest,
+    ) -> Vec<(WindowId, WindowEvent)>
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        match request {
+            ConnectionRequest::Receive(step) => {
+                // Refused only with a warning: no connection brought it.
+                let events = host.receive(None, &step).unwrap_or_default();
+                return self.send(host, events);
+            }
+            ConnectionRequest::Attach { events, answer } => {
+                let (connection, have) = host.attach_connection();
+                self.events.insert(connection, events);
+                if answer.send((connection, have)).is_err() {
+                    self.detach(host, connection);
+                }
+            }
+            ConnectionRequest::FirstHave { connection, theirs } => host.keep_first_have(connection, theirs),
+            ConnectionRequest::CatchUp {
+                connection,
+                theirs,
+                sent,
+                answer,
+            } => {
+                // The store could not be read: the dropped answer closes the connection.
+                if let Ok(part) = host.catch_up(connection, &theirs, sent) {
+                    let _ = answer.send(part);
+                }
+            }
+            ConnectionRequest::Steps {
+                connection,
+                steps,
+                answer,
+            } => self.incoming.push_back(IncomingSteps {
+                connection,
+                steps: steps.into(),
+                answer,
+            }),
+            ConnectionRequest::CaughtUpReceived(connection) => host.caught_up_received(connection),
+            ConnectionRequest::Closed(connection) => self.detach(host, connection),
+        }
+        Vec::new()
+    }
+
+    /// Takes in the next step of the first frame waiting, and says what goes to which window; answers the frame once
+    /// it is all taken in, or once a step of it is refused.
+    pub(crate) fn take_one_step<S: Store>(&mut self, host: &mut DocumentHost<S>) -> Vec<(WindowId, WindowEvent)>
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        let Some(frame) = self.incoming.front_mut() else {
+            return Vec::new();
+        };
+        let connection = frame.connection;
+        let taken = frame
+            .steps
+            .pop_front()
+            .map(|step| host.receive(Some(connection), &step));
+        let refused = matches!(taken, Some(Err(_)));
+        if (refused || frame.steps.is_empty())
+            && let Some(frame) = self.incoming.pop_front()
+        {
+            let answer = match taken {
+                Some(Err(refusal)) => Err(refusal),
+                _ => Ok(host.have()),
+            };
+            // A connection that stopped waiting has closed: it sends `Closed`.
+            let _ = frame.answer.send(answer);
+        }
+        match taken {
+            Some(Ok(events)) => self.send(host, events),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Sends each connection its events without waiting: a connection whose channel is full has fallen behind, and
+    /// one whose channel is closed is gone; either is dropped (D3081). Returns the windows' events.
+    fn send<S: Store>(&mut self, host: &mut DocumentHost<S>, events: HostEvents) -> Vec<(WindowId, WindowEvent)>
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        for (connection, event) in events.connections {
+            let sent = self
+                .events
+                .get(&connection)
+                .is_some_and(|channel| channel.try_send(event).is_ok());
+            if !sent {
+                self.detach(host, connection);
+            }
+        }
+        events.windows
+    }
+
+    /// Drops `connection`'s channel, which closes it, and forgets it in the document host.
+    fn detach<S: Store>(&mut self, host: &mut DocumentHost<S>, connection: ConnectionKey)
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        self.events.remove(&connection);
+        host.detach_connection(connection);
+    }
+}
+
+/// What a document host sends, after a step was taken in: to windows and to connections.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct HostEvents {
+    /// Each window's events.
+    pub windows: Vec<(WindowId, WindowEvent)>,
+    /// Each connection's events.
+    pub connections: Vec<(ConnectionKey, PeerEvent)>,
+}
