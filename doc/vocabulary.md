@@ -400,9 +400,8 @@ The time a document host's core is told with each request (`HostNow`): the wall 
 takes it; the core reads no clock (D3081, D3102).
 
 **Host output**
-What one request to a document host gave (`HostOutput`): each window's events and each connection's events, in order
-(D3094); until every command routes it itself, also the steps and lock entries this device made, in the order made
-(D3102).
+What one command to a document host gave (`HostOutput`): each window's events and each connection's events, in order
+(D3094); until Taiga #1060, also a record of the steps and lock entries this device made, in the order made (D3102).
 
 **Clean close**
 The end of an opening in which no write to the store failed and every claim it made has a release; only a clean close

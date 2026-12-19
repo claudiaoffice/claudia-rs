@@ -33,10 +33,18 @@ the follow-ups inside, the core is tested in one call per command through `HostO
 `Vec<HostOutput>`. *Rejected:* each command returning its own output type (the callers would still merge them);
 the thin task running the follow-ups (it would need to know the order, and its tests would need channels).
 
-*Built so far* (Taiga #1053, with the merge of pull requests 55 and 57): `HostEvents` is gone; `receive(from, sealed,
-now) -> Result<HostOutput, StepRefusal>` delivers, settles, refreshes and passes the step on in one call, and the thin
-task no longer settles after it. `receive` takes the time, as settling may end a session, whose result is stamped. Until
-the Taiga task that brings every other command to this shape, `HostOutput` also keeps `made`, which the thin task
-routes: it is the only way out lock entries have until Taiga #1060.
+*Built* (Taiga #1053, with the merge of pull requests 55 and 57, then Taiga #1144): every command of the core,
+`attach`, `detach`, `replace_text`, `shown_text_now`, `look`, `undo`, `tick`, `receive`, `receive_lock`,
+`device_apart` and `close`, ends with the one private finishing step, and the thin task neither settles nor routes
+what was made; a window that fell behind comes back in as `detach`. Two notes on the shape:
+- *The time.* Every command takes `now`, `attach` included, as settling may end a session, whose result is stamped.
+- *`made` stays, as a record, until Taiga #1060.* `HostOutput` still has `made`, what this device made in the order
+  made, which nobody routes: the core sends its steps to the connections itself. Lock entries have no other way out of
+  the core until #1060 sends them to the connections, and the lock sessions' tests read the claims and releases from
+  it. #1060 removes `made` and moves those tests to the connections' events. Keeping it for good, as a log beside the
+  events, was weighed and set aside: it is the second shape this decision ends. (Fable agreed, 2026-12-19.)
+- *Not in the shape.* The connections' bookkeeping (`attach_connection`, `keep_first_have`, `catch_up`,
+  `caught_up_received`, `detach_connection`) and `select` make no step and end no session, and answer as before;
+  `detach_connection` still returns the haves it asks anew for, the one list of events outside `HostOutput`.
 
 Agreed with the owner on 2026-12-19 (code-architecture talk).

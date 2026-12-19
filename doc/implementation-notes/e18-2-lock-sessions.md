@@ -49,7 +49,7 @@ owner agrees their text.
   lost; when the device goes apart; at `close`, so that the opening closes cleanly.
 - **A lost claim** (D3062). Checked after every request that may have made the claim lose: a lock entry received
   (`receive_lock`, for #1060), steps received (the task calls `settle` after each connection's request, as steps may
-  deliver lock entries that waited for them), an edit that began a session, and a session hand-over, since a claim can be
+  deliver lock entries that waited for them; since #1144 every command settles in its finishing step, D3094), an edit that began a session, and a session hand-over, since a claim can be
   born lost. The window then gets `named`, and `waiting { step }` if the result is pending.
 - **Apart** (D3120, D3077). `device_apart` computes H, main's heads plus the last dot of each of this author's steps
   pending on main, and calls `TextTyping::go_apart(From(H))`: an unfinished ending is finished first; the live session
@@ -63,6 +63,7 @@ owner agrees their text.
   request made, what detaching a window that fell behind made (`HostTask::deliver` gathers it), and what closing made
   (`HostClosed`). Since #1059, its steps go to every connection subscribed, sealed as stored
   (`DocumentHost::made_to_connections`), and closing's in `HostClosed::connections`; #1060's lock entries go there too.
+  Since #1144 the core routes them itself, in each command's finishing step (D3094, `e18-2-host-output.md`).
 - **A failed store** (D3093). An edit is not taken in once a write failed; a take-over whose ending fails answers
   `DocumentClosing` at once, and nothing more is made. A window the document host detached is answered
   `DocumentClosing` too, and begins no session.
