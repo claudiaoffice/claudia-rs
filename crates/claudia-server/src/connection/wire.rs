@@ -385,4 +385,6 @@ fn from_body<T: DeserializeOwned>(body: &[u8]) -> Result<T, WireError> {
 }
 
 #[cfg(test)]
+mod random_bytes;
+#[cfg(test)]
 mod tests;
