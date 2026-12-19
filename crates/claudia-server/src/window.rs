@@ -87,8 +87,10 @@ impl Windows {
         };
         let close = self.attached(&mut socket, &mut window, &mut stopping).await;
         drop(window);
-        if let Some(close) = close {
-            closing(&mut socket, close).await;
+        match close {
+            Some(close) => closing(&mut socket, close).await,
+            // The window closed: reading on sends the reply to its close, and ends once that is done.
+            None => while let Some(Ok(_)) = socket.recv().await {},
         }
     }
 

@@ -144,3 +144,15 @@ async fn windows_are_closed_with_1001_when_the_program_stops_and_one_opening_the
     assert_eq!(welcomed.closed().await.0, 1001);
     assert_eq!(waiting.closed().await.0, 1001);
 }
+
+#[tokio::test]
+async fn a_window_that_closes_is_answered_with_the_close_and_detached() {
+    let scratch = Scratch::new("window-closes");
+    seed(scratch.path());
+    let (address, _stop) = serve(scratch.path()).await;
+    let (mut first, _) = Client::welcomed(&address, LETTER).await;
+    first.close().await;
+    assert!(matches!(first.next().await, window_client::Came::Closed(1000 | 1005, _)));
+    let (_second, second) = Client::welcomed(&address, LETTER).await;
+    assert_eq!(second["people"], json!([]), "the first window is detached");
+}

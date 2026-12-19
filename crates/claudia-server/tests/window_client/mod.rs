@@ -130,6 +130,11 @@ impl Client {
         (client, answer["result"].clone())
     }
 
+    /// Closes the `WebSocket` with 1000, as a window that goes.
+    pub(crate) async fn close(&mut self) {
+        self.socket.close(None).await.unwrap();
+    }
+
     /// What comes next: a frame, or the close.
     pub(crate) async fn next(&mut self) -> Came {
         loop {

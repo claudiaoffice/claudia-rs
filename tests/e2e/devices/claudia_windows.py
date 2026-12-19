@@ -1,14 +1,16 @@
 """Browser windows on ``claudia`` devices (Taiga #1049): a Chromium page that loads the web build a device serves, and
 keeps what the page said and asked, for a test to read and for a failure to show.
 
-Typing into a document waits for the web client's session on protocol 4 (Taiga #1048) and its text view (#1055):
-those tasks add the ways to open a document and type here, beside ``load``.
+Typing into a document through the web client waits for its session on protocol 4 (Taiga #1048) and its text view
+(#1055): those tasks add the ways to open a document and type here, beside ``load``. Until then ``talk`` speaks
+protocol 4 to a device's window socket from the page itself (Taiga #1042).
 """
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from typing import Any
 
 from playwright.sync_api import Browser, Page, Playwright, Request, Response
 
@@ -18,6 +20,31 @@ from claudia_devices import HarnessDevice
 CHROMIUM = "CLAUDIA_CHROMIUM"
 #: How long a page may take to load, in milliseconds.
 LOAD_MILLISECONDS = 30_000
+#: How long a device may take to answer a window's request, in milliseconds.
+ANSWER_MILLISECONDS = 10_000
+
+#: Opens a window's WebSocket in the page, sends each frame and waits for the answer with its id, then closes:
+#: every frame that came, in order, then the close code. It runs in the browser, so the socket is a real browser's.
+TALK = """
+async ([url, requests, waitMs]) => {
+  const socket = new WebSocket(url)
+  const came = []
+  let wake = () => {}
+  socket.onmessage = (message) => { came.push(JSON.parse(message.data)); wake() }
+  const closed = new Promise((done) => { socket.onclose = (event) => { done(event.code); wake() } })
+  await new Promise((open, fail) => { socket.onopen = open; socket.onerror = () => fail(new Error('no socket')) })
+  for (const request of requests) {
+    socket.send(JSON.stringify(request))
+    const deadline = Date.now() + waitMs
+    while (!came.some((frame) => frame.id === request.id && 'ok' in frame)) {
+      if (Date.now() > deadline || socket.readyState === WebSocket.CLOSED) throw new Error(`no answer to ${request.id}`)
+      await new Promise((woken) => { wake = woken; setTimeout(woken, 50) })
+    }
+  }
+  socket.close(1000)
+  return { frames: came, code: await closed }
+}
+"""
 #: The console errors the web client logs today only because the program does not serve yet what the page asks for,
 #: each matched as part of the message; a window's other errors fail its test (coding standards §2). Each goes when
 #: the task that serves it lands. `/api/docs` and `/api/admin/status` are answered with the page for now and log
@@ -59,6 +86,15 @@ class HarnessWindow:
         answer = self.page.goto(f"{self.device.url}{path}", timeout=LOAD_MILLISECONDS, wait_until="load")
         assert answer is not None, f"{self.device.name} gave no answer for {path}"
         return answer.status
+
+    def talk(self, document: str, requests: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+        """Opens the window socket of ``document`` on the device from the page, sends ``requests`` one at a time, each
+        once the one before is answered, then closes it: every frame the device sent, and the close code. The page
+        must be on the device's origin, as the web client is: Chromium keeps other pages from reaching 127.0.0.1."""
+        assert self.page.url.startswith(self.device.url), f"load a page of {self.device.name} first"
+        url = self.device.url.replace("http://", "ws://", 1) + f"/api/docs/{document}/ws"
+        talked = self.page.evaluate(TALK, [url, requests, ANSWER_MILLISECONDS])
+        return talked["frames"], talked["code"]
 
     def unexpected_console_errors(self) -> list[str]:
         """The errors the page logged to its console, but for those expected today (``EXPECTED_TODAY``)."""
