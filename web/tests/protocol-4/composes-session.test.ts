@@ -12,14 +12,17 @@ const QUICK = { text: { from: ['b7', 1] as [string, number], to: ['b7', 5] as [s
 /** A device whose sockets the test drives, and the window's opening on it. */
 function device(features: WindowFeature[] = []) {
   const sockets: ScriptedSocket[] = []
+  const urls: string[] = []
   const time = new ManualTime()
   const opening: DeviceOpening = {
-    url: 'ws://device/api/docs/d/ws',
+    doc: 'typed',
+    url: (doc) => `ws://device/api/docs/${doc}/ws`,
     user: 'Ana',
     password: '',
     create: true,
     locale: 'en',
-    socket: () => {
+    socket: (url) => {
+      urls.push(url)
       const socket = new ScriptedSocket()
       sockets.push(socket)
       return socket
@@ -31,7 +34,7 @@ function device(features: WindowFeature[] = []) {
     sockets.at(-1)!.answer(1, welcome)
     return opened
   }
-  return { sockets, time, opening, open }
+  return { sockets, urls, time, opening, open }
 }
 
 describe('a composes window on a claudia device', () => {
@@ -82,6 +85,7 @@ describe('a composes window on a claudia device', () => {
     d.sockets[1]!.answer(1, WELCOME)
     await flush()
     expect(d.sockets[1]!.sent[0]!.params).not.toHaveProperty('create')
+    expect(d.urls).toEqual(['ws://device/api/docs/typed/ws', `ws://device/api/docs/${WELCOME.doc}/ws`]) // the one created
     expect(session.state).toMatchObject({ status: 'open', people: [], created: true })
     expect(session.need()).toBeDefined()
   })

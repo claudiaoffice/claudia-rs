@@ -11,7 +11,10 @@ import { WindowClosed, WindowSocket } from './window-socket'
 
 /** What the person typed to open or create a document. */
 export interface DeviceOpening {
-  url: string
+  /** The document's id as typed; a hello that creates ignores it, and the welcome's `doc` names the new one. */
+  doc: string
+  /** The window socket's address for a document id. */
+  url: (doc: string) => string
   user: string
   password: string
   create?: boolean
@@ -29,7 +32,7 @@ export async function openOnDevice(
   opening: DeviceOpening,
   options: ReconnectingOptions & { features?: WindowFeature[] } = {},
 ): Promise<ComposesSession4 | null> {
-  const first = socketOf(opening, opening.create === true)
+  const first = socketOf(opening, opening.doc, opening.create === true)
   let welcome
   try {
     welcome = await first.connect()
@@ -42,16 +45,17 @@ export async function openOnDevice(
     first.close()
     throw new ProtocolError('unsupported_app', t('This window shows only texts from a claudia device.'))
   }
-  const session = new ComposesSession4(() => socketOf(opening, false), options) // connecting again makes nothing
+  // Connecting again goes to the document the welcome named, which a hello that created made, and makes nothing.
+  const session = new ComposesSession4(() => socketOf(opening, welcome.doc, false), options)
   await session.open({ socket: first, welcome })
   return session
 }
 
-function socketOf(opening: DeviceOpening, create: boolean): WindowSocket {
+function socketOf(opening: DeviceOpening, doc: string, create: boolean): WindowSocket {
   const hello: Hello = { protocol: 4, user: opening.user, password: opening.password }
   if (create) hello.create = true
   if (opening.locale !== undefined) hello.locale = opening.locale
-  return new WindowSocket({ url: opening.url, hello, socket: opening.socket })
+  return new WindowSocket({ url: opening.url(doc), hello, socket: opening.socket })
 }
 
 function speaksProtocol3(error: unknown): boolean {

@@ -523,7 +523,8 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
     // stays on protocol 3: a device's window has no File menu, and nothing there would show a device's window.
     if (how !== 'recover' && !from && !props.modal) {
       const onDevice = await openOnDevice({
-        url: socketUrl(doc.value.trim(), { protocol: location.protocol, host: server.value }),
+        doc: doc.value.trim(),
+        url: (id) => socketUrl(id, { protocol: location.protocol, host: server.value }),
         user: user.value.trim(),
         password: password.value,
         create: how === 'create',
