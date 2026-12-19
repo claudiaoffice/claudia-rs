@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import { reactive } from 'vue'
+import { emptyPeople, locksOf, People, type PeopleState } from '~/lib/protocol-4/people'
+import { WindowSocket } from '~/lib/protocol-4/window-socket'
+import type { Region, Welcome } from '~/lib/protocol-4.generated'
+import { HELLO, WELCOME, ScriptedSocket } from './scripted-device'
+import { flush } from './manual-time'
+
+const BEN = { id: 7, user: 'Ben', color: '#3cb44b' }
+const QUICK: Region = { text: { from: ['b7', 1], to: ['b7', 5] } }
+const BROWN: Region = { text: { from: ['a3', 11], to: ['a3', 15] } }
+
+async function welcomed(welcome: Welcome = WELCOME) {
+  const socket = new ScriptedSocket()
+  const window = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO, socket: () => socket })
+  const answer = window.connect()
+  socket.open()
+  socket.answer(1, welcome)
+  const state: PeopleState = reactive(emptyPeople())
+  const people = new People(state)
+  people.welcome(await answer, window)
+  return { socket, window, state, people }
+}
+
+describe('who is on the document, from protocol 4', () => {
+  it('[must not break: E18.2] shows who the welcome says is here, and the words they lock', async () => {
+    const { state } = await welcomed({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }] })
+    expect(state.people).toEqual([BEN])
+    expect(locksOf(state)).toEqual([{ user: 'Ben', char_ranges: [QUICK.text] }])
+  })
+
+  it('adds a window that joins once, and forgets one that leaves with where it was', async () => {
+    const { socket, state } = await welcomed()
+    socket.push('joined', BEN)
+    socket.push('joined', BEN)
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
+    expect(state.people).toEqual([BEN])
+    socket.push('left', { id: 7, user: 'Ben' })
+    expect(state.people).toEqual([])
+    expect(state.places).toEqual({})
+  })
+
+  it('keeps where someone is while another of their windows stays', async () => {
+    const { socket, state } = await welcomed({ ...WELCOME, people: [BEN, { ...BEN, id: 8 }] })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [BROWN], locked: false } })
+    socket.push('left', { id: 7, user: 'Ben' })
+    expect(state.places).toEqual({ Ben: { regions: [BROWN], locked: false } })
+  })
+
+  it('follows presence: a caret moved, words locked, then nothing shown', async () => {
+    const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [BROWN], locked: false } })
+    expect(locksOf(state)).toEqual([])
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
+    expect(locksOf(state)).toEqual([{ user: 'Ben', char_ranges: [QUICK.text] }])
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [], locked: false } })
+    expect(state.places).toEqual({})
+  })
+
+  it('keeps the preview of locked words until the lock goes', async () => {
+    const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'preview', data: { char_range: QUICK.text, text: 'quickx' } })
+    expect(state.previews).toEqual({ Ben: { char_range: QUICK.text, text: 'quickx' } })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: false } })
+    expect(state.previews).toEqual({})
+  })
+
+  it('counts only text in a lock, and no lock that holds no text', async () => {
+    const { state } = await welcomed({ ...WELCOME, presence: [{ user: 'Ben', regions: [{ style: 's1' }], locked: true }] })
+    expect(locksOf(state)).toEqual([])
+  })
+
+  it('ignores the ephemeral events that are not about where people are', async () => {
+    const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'typing', data: { on: true } })
+    expect(state.places).toEqual({})
+  })
+
+  it('replaces everything with what a new welcome says', async () => {
+    const first = await welcomed({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }] })
+    const again = new ScriptedSocket()
+    const window = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO, socket: () => again })
+    const answer = window.connect()
+    again.open()
+    again.answer(1, WELCOME)
+    first.people.welcome(await answer, window)
+    expect(first.state).toEqual(emptyPeople())
+  })
+
+  it('tells the device where this window is', async () => {
+    const { socket, people } = await welcomed()
+    const shown = people.show([BROWN])
+    expect(socket.last('presence')).toEqual({ id: 2, method: 'presence', params: { regions: [BROWN] } })
+    socket.answer(2, {})
+    await flush()
+    await shown
+  })
+})

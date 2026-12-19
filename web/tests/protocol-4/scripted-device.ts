@@ -17,7 +17,7 @@ export const WELCOME: Welcome = {
   id: 1,
   color: '#e6194b',
   locale: 'en',
-  people: [{ id: 1, user: 'Ana', color: '#e6194b' }],
+  people: [],
   presence: [],
   checkpoints: [],
   limits: { max_text: 32767 },
