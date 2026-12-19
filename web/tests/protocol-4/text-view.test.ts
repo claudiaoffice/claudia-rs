@@ -12,7 +12,7 @@ const A = 'a000000000000001'
 const B = 'b000000000000002'
 const a = (n: number): CharId => [A, n]
 const b = (n: number): CharId => [B, n]
-const HI: TextParagraph[] = [{ id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'Hi ', author: 'Ana' }] }]
+const HI: TextParagraph[] = [{ id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'Hi ', author: 'Ana', via: null }] }]
 const WRITTEN = { version: 'v2', waiting: false }
 
 type State = TextViewState & PeopleState & DeviceLinkState
@@ -57,7 +57,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(drawn(state)).toEqual(['Hi he'])
     expect(sentEdits(socket).map((f) => f.params)).toEqual([{ after: a(4), text: 'h' }])
     const first = sentEdits(socket)[0]!
-    socket.push('text', { cause: first.id, operations: [{ op: 'insert', after: a(4), chunk: { series: '~1', start: 1, text: 'h', author: 'Ana' } }] })
+    socket.push('text', { cause: first.id, operations: [{ op: 'insert', after: a(4), chunk: { series: '~1', start: 1, text: 'h', author: 'Ana', via: null } }] })
     expect(drawn(state)).toEqual(['Hi he']) // its event waits for its answer: nothing doubled
     expect(sentEdits(socket)).toHaveLength(1) // and the edit stays on its way until its answer
     socket.answer(first.id, { ...WRITTEN, cursor: ['~1', 1] })
@@ -71,7 +71,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     view.type('h')
     view.type('e')
     const first = sentEdits(socket)[0]!
-    socket.push('text', { cause: first.id, operations: [{ op: 'insert', after: a(4), chunk: { series: '~1', start: 1, text: 'h', author: 'Ana' } }] })
+    socket.push('text', { cause: first.id, operations: [{ op: 'insert', after: a(4), chunk: { series: '~1', start: 1, text: 'h', author: 'Ana', via: null } }] })
     socket.push('named', { series: '~1', ids: [{ from: 1, to: a(5), count: 1 }] })
     socket.answer(first.id, { ...WRITTEN, cursor: ['~1', 1] })
     await flush()
@@ -81,7 +81,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
 
   it('keeps the caret by its character when someone else types above it', async () => {
     const { socket, state } = await opened()
-    socket.push('text', { operations: [{ op: 'insert', after: a(2), chunk: { series: B, start: 1, text: 'ey', author: 'Ben' } }] })
+    socket.push('text', { operations: [{ op: 'insert', after: a(2), chunk: { series: B, start: 1, text: 'ey', author: 'Ben', via: null } }] })
     expect(drawn(state)).toEqual(['Heyi '])
     expect(state.caretAt).toBe(6)
   })

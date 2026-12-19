@@ -6,7 +6,7 @@ import { applyOperations, charactersOf, paragraphsOf } from '~/lib/protocol-4/wi
 
 const A = 'a000000000000001'
 const a = (n: number): CharId => [A, n]
-const HELLO: TextParagraph[] = [{ id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'Hello', author: 'Ana' }] }]
+const HELLO: TextParagraph[] = [{ id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'Hello', author: 'Ana', via: null }] }]
 const before = charactersOf(paragraphsOf(HELLO))
 /** "Hello" with "ll" (A4, A5) deleted by someone else. */
 const after = charactersOf(applyOperations(paragraphsOf(HELLO), [{ op: 'delete', char_ranges: [{ from: a(4), to: a(5) }] }]))
@@ -30,7 +30,7 @@ describe('places after someone else’s change', () => {
 })
 
 describe('the characters an answered edit put in (matched by its answer, D3120)', () => {
-  const typed = charactersOf(applyOperations(paragraphsOf(HELLO), [{ op: 'insert', after: a(6), chunk: { series: '~1', start: 1, text: ' you', author: 'Ana' } }]))
+  const typed = charactersOf(applyOperations(paragraphsOf(HELLO), [{ op: 'insert', after: a(6), chunk: { series: '~1', start: 1, text: ' you', author: 'Ana', via: null } }]))
 
   it('walks back from the answer’s cursor, one character for each it typed', () => {
     expect(answeredIds(typed, ['~1', 4], ' you')).toEqual([

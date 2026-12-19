@@ -2,7 +2,7 @@
 // ids, as `paragraphs` gives them, kept up to date by protocol 4's `text` operations and renamed by `named`. It holds no
 // tombstones and no edit not answered yet: `drawn-text.ts` puts those on top. Every function here is pure: it gives a
 // new text and leaves the one it was given as it was.
-import type { CharId, NamedEvent, StyleId, TextChunk, TextEvent, TextParagraph, User } from '../protocol-4.generated'
+import type { CharId, NamedEvent, StyleId, TextChunk, TextEvent, TextParagraph } from '../protocol-4.generated'
 import { scalarsOf } from './text-units'
 
 /** The paragraph break, the character that begins a paragraph (D3045); `text` never holds it, a paragraph does. */
@@ -11,14 +11,19 @@ export const PARAGRAPH_BREAK = ' '
 /** A paragraph as the window holds it: the parts of protocol 4's `TextParagraph` the cut shows. */
 export type WindowParagraph = Pick<TextParagraph, 'id' | 'style' | 'chunks'>
 
+/** What a text chunk says of its characters besides their ids and text: who wrote them, for whom, in which language. */
+export type ChunkMarks = Omit<TextChunk, 'series' | 'start' | 'text'>
+
 /** One visible character of the window text, a paragraph break included: its id, the character (one Unicode scalar
- *  value), who wrote it, and for a break, its paragraph's style. */
+ *  value), its chunk's marks, and for a break, its paragraph's style. */
 export interface WindowCharacter {
   id: CharId
   ch: string
-  author: User | null
+  marks: ChunkMarks
   style?: StyleId
 }
+
+const NO_MARKS: ChunkMarks = { author: null, via: null }
 
 /** The window text and what the device sends no longer fit together: an operation names a character the window does
  *  not hold, or would leave characters before the first paragraph break. The window then asks for the text again. */
@@ -38,7 +43,7 @@ export function paragraphsOf(paragraphs: readonly TextParagraph[]): WindowParagr
 export function charactersOf(text: readonly WindowParagraph[]): WindowCharacter[] {
   const characters: WindowCharacter[] = []
   for (const paragraph of text) {
-    characters.push({ id: paragraph.id, ch: PARAGRAPH_BREAK, author: null, style: paragraph.style })
+    characters.push({ id: paragraph.id, ch: PARAGRAPH_BREAK, marks: NO_MARKS, style: paragraph.style })
     for (const chunk of paragraph.chunks) characters.push(...charactersOfChunk(chunk))
   }
   return characters
@@ -71,7 +76,8 @@ export function renamedId(id: CharId, named: NamedEvent): CharId {
 }
 
 function charactersOfChunk(chunk: TextChunk): WindowCharacter[] {
-  return scalarsOf(chunk.text).map((ch, k) => ({ id: [chunk.series, chunk.start + k], ch, author: chunk.author }))
+  const { series, start, text, ...marks } = chunk
+  return scalarsOf(text).map((ch, k) => ({ id: [series, start + k], ch, marks }))
 }
 
 function applied(characters: WindowCharacter[], operation: TextEvent): WindowCharacter[] {
@@ -80,7 +86,7 @@ function applied(characters: WindowCharacter[], operation: TextEvent): WindowCha
       if (operation.after === null) throw new OutOfStep('characters at the head of the text, before its first break')
       return inserted(characters, operation.after, charactersOfChunk(operation.chunk))
     case 'paragraph':
-      return inserted(characters, operation.after, [{ id: operation.paragraph, ch: PARAGRAPH_BREAK, author: null, style: operation.style }])
+      return inserted(characters, operation.after, [{ id: operation.paragraph, ch: PARAGRAPH_BREAK, marks: NO_MARKS, style: operation.style }])
     case 'delete':
       return operation.char_ranges.reduce(deleted, characters)
     case 'move':
@@ -139,9 +145,13 @@ function textOf(characters: readonly WindowCharacter[]): WindowParagraph[] {
 
 function joined(chunks: TextChunk[], c: WindowCharacter) {
   const last = chunks.at(-1)
-  if (last && last.series === c.id[0] && last.author === c.author && last.start + scalarsOf(last.text).length === c.id[1]) {
+  if (last && last.series === c.id[0] && sameMarks(last, c.marks) && last.start + scalarsOf(last.text).length === c.id[1]) {
     last.text += c.ch
     return
   }
-  chunks.push({ series: c.id[0], start: c.id[1], text: c.ch, author: c.author })
+  chunks.push({ series: c.id[0], start: c.id[1], text: c.ch, ...c.marks })
+}
+
+function sameMarks(chunk: TextChunk, marks: ChunkMarks): boolean {
+  return chunk.author === marks.author && chunk.via === marks.via && (chunk.language ?? null) === (marks.language ?? null)
 }

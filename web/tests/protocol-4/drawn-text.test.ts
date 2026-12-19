@@ -4,7 +4,7 @@ import { anchorIndex, drawnCharacters, drawnParagraphs, Unplaceable, type Unansw
 import { charactersOf, paragraphsOf } from '~/lib/protocol-4/window-text'
 
 const A = 'a000000000000001'
-const HI: TextParagraph[] = [{ id: [A, 1], style: 'body', chunks: [{ series: A, start: 2, text: 'Hi ', author: 'Ana' }] }]
+const HI: TextParagraph[] = [{ id: [A, 1], style: 'body', chunks: [{ series: A, start: 2, text: 'Hi ', author: 'Ana', via: null }] }]
 const held = charactersOf(paragraphsOf(HI))
 const a = (n: number): CharId => [A, n]
 

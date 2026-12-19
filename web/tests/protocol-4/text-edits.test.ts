@@ -10,8 +10,8 @@ const a = (n: number): CharId => [A, n]
 const b = (n: number): CharId => [B, n]
 /** "¶Hello" (A1, A2–A6) and "¶world" (B1, B2–B6). */
 const TWO: TextParagraph[] = [
-  { id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'Hello', author: 'Ana' }] },
-  { id: b(1), style: 'body', chunks: [{ series: B, start: 2, text: 'world', author: 'Ana' }] },
+  { id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'Hello', author: 'Ana', via: null }] },
+  { id: b(1), style: 'body', chunks: [{ series: B, start: 2, text: 'world', author: 'Ana', via: null }] },
 ]
 const drawn: DrawnCharacter[] = drawnCharacters(charactersOf(paragraphsOf(TWO)), [])
 const at = (caret: WindowAnchor, mark: WindowAnchor = caret) => ({ caret, mark })
@@ -50,7 +50,7 @@ describe('what a key does, as an edit not answered yet (D3120, D3121)', () => {
   })
 
   it('removes a whole grapheme, never half an emoji', () => {
-    const emoji = drawnCharacters(charactersOf(paragraphsOf([{ id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'x\u{1F44D}\u{1F3FD}', author: null }] }])), [])
+    const emoji = drawnCharacters(charactersOf(paragraphsOf([{ id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'x\u{1F44D}\u{1F3FD}', author: null, via: null }] }])), [])
     expect(backspace(emoji, at(a(4)), 1)?.edit.remove).toEqual({ from: a(3), to: a(4) })
   })
 })

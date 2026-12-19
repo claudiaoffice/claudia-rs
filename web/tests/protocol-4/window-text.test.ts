@@ -6,7 +6,7 @@ const A = 'a000000000000001'
 const B = 'b000000000000002'
 
 function chunk(series: string, start: number, text: string, author: string | null = 'Ana'): TextChunk {
-  return { series, start, text, author }
+  return { series, start, text, author, via: null }
 }
 
 function paragraph(id: CharId, ...chunks: TextChunk[]): TextParagraph {
