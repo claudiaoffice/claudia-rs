@@ -159,7 +159,7 @@ Ctrl-Z   what came after the pause         loab cd w
 Ctrl-Z   a word                             loab w
 ```
 
-A unit is kept as the changes that take the locked text back, not as a copy of it (D3079), so a paste of many words
+A unit is kept as the slot splices that take the locked text back, not as a copy of it (D3079), so a paste of many words
 costs its length once, not once per word, in memory and in every `save_session`.
 
 When the session has nothing left to undo, Ctrl-Z ends it and goes on in the history, where the whole earlier session

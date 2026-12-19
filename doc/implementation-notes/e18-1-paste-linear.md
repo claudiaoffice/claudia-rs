@@ -11,34 +11,34 @@ build. Two costs grew with the square of a paste's length:
 | Item | What it is |
 | --- | --- |
 | `Session::type_text` | Looks up the cursor's slot once, and puts the characters of each undo unit in at once |
-| `Change`, `Unit` (`session/changes.rs`) | An undo or redo unit as the changes that take the locked text back (D3079) |
-| `LockedText::apply`, `take_back` | Makes a change and returns the one that takes it back; makes a unit's changes last to first |
-| `Session::change` | Every edit of the locked text, recorded in the unit of its keystroke |
-| `changes::kept_only` | Rebuilds the units when kept characters are left out (Taiga #1115) |
+| `SlotSplice`, `SessionUnit`, `LockedText` (`session/locked_text.rs`) | An undo or redo unit as the slot splices that take the locked text back (D3079) |
+| `LockedText::apply`, `take_back` | Makes a splice and returns the one that takes it back; makes a unit's splices last to first |
+| `Session::splice` | Each keystroke's splice of the locked text, recorded in the unit of its keystroke |
+| `locked_text::kept_only` | Rebuilds the units when kept characters are left out (Taiga #1115) |
 | `Session::begins_unit`, `took` | The two halves of `keystroke`, so that `type_text` puts a unit's characters in before the next unit begins |
 | `Slot::deleted`, `Slot::kept_by` | What is left of a slot once deleted; whether `keep_only` keeps it |
-| `SESSION_FORMAT` 3 | The saved session holds the units as changes; format 2 is refused as older |
+| `SESSION_FORMAT` 3 | The saved session holds the units as slot splices; format 2 is refused as older |
 
 ## How it works
 
 - **One lookup per paste** (`session.rs`). `slot_index(cursor)` is the index of the visible slot right after the
   cursor, or the end; tombstones before it stay before the new characters. After a new character goes in at index i,
   the cursor's slot is at i + 1, so the index is kept as the characters go in.
-- **A unit's characters go in at once.** The characters typed are gathered and put in as one change when an undo unit
+- **A unit's characters go in at once.** The characters typed are gathered and put in as one splice when an undo unit
   begins (after a word, a change of kind or a pause, as `keystroke` decides) and at the end.
-- **Units are changes** (`session/changes.rs`, D3079). A change names a run of slots `at..at + len`, the slots that take
-  its place and the cursor. Making it returns the change that takes it back. A keystroke that begins a unit pushes an
-  empty unit; each edit (`type_text`, `backspace`, `delete_forward`, `delete_range`) is one change, made by
-  `Session::change`, which pushes what takes it back onto the unit. Undo makes the unit's changes last to first and
-  pushes what takes those back onto redo; redo is the same the other way. Moving the cursor is no change, as before: an
-  undo brings back the cursor of the unit's first change, the one it had when the unit began.
-- **Deleting a range is one change**, not one removal per new character, which moved the tail each time.
+- **Units are slot splices** (`session/locked_text.rs`, D3079). A slot splice names a run of slots `at..at + len`, the
+  slots that take its place and the cursor. Making it returns the splice that takes it back. A keystroke that begins a
+  unit pushes an empty unit; `type_text`, `backspace`, `delete_forward` and `delete_range` each make one splice, through
+  `Session::splice`, which pushes what takes it back onto the unit. Undo makes the unit's splices last to first and
+  pushes what takes those back onto redo; redo is the same the other way. Moving the cursor makes no splice, as it made
+  no copy before: an undo brings back the cursor of the unit's first splice, the one it had when the unit began.
+- **Deleting a range is one splice**, not one removal per new character, which moved the tail each time.
 - **Leaving kept characters out** (`keep_only`, Taiga #1115). Every state an undo or redo brings back holds the same
   kept characters, removed or not, since no keystroke adds or takes away one. So `keep_only` first asks whether `here`
   refuses any kept character of the locked text; if not, which is every ending but the rare one with a hidden
   character, nothing changes. Otherwise each stack is rebuilt: the states are brought back one after the other on a
-  scratch copy, each is filtered with `LockedText::keep_only` as before, and the unit becomes the one change between
-  two filtered states (their common start and end left out). A unit left with nothing to change keeps its cursor and
+  scratch copy, each is filtered with `LockedText::keep_only` as before, and the unit becomes the one splice between
+  two filtered states (their common start and end left out). A unit left with nothing to splice keeps its cursor and
   stays, so Ctrl-Z ends the session no earlier than before.
 - **The saved session** (`storage/sealed.rs`): `SESSION_FORMAT` is 3. A session of format 2 is refused on recovery as
   `UnsealError::OlderFormat` and stays in the store, as one of format 1 is. Nothing calls `Replica::recover` yet, so
@@ -50,7 +50,7 @@ build. Two costs grew with the square of a paste's length:
 | --- | --- | --- |
 | Paste without spaces | 8.9 s | 3.6 ms |
 | Paste of words (`"word "` × 6,553) | 1.7–3.9 s (two runs) | 6.9 ms |
-| Slots the session holds after the paste of words | 107,423,337 (2.58 GB) | 32,769 (about 1.3 MB with its 6,554 changes) |
+| Slots the session holds after the paste of words | 107,423,337 (2.58 GB) | 32,769 (about 1.3 MB with its 6,554 splices) |
 | Saved session after the paste of words (`postcard`) | 563,255,602 bytes | 232,524 bytes |
 | Encoding it for `save_session` | 21.9 s | 7.8 ms |
 | Cloning the session (composes does so per command) | 2.5 s | 2.0 ms |
@@ -71,13 +71,13 @@ and the cheapest to reverse. Fable confirmed the index rule, tombstones and a cu
 traps: the unit rule must be `keystroke`'s own (a pause of 0 makes every character a unit), an empty paste must leave
 redo and the last keystroke alone. Fable found the quadratic `delete_range`, and that A alone left the copies.
 
-For the copies, Fable recommended units of reversible changes, and rebuilding them for `keep_only` by bringing back each
-state rather than shifting indices, with the risk that a unit left with nothing to change must stay. Not taken: merging
-adjacent changes of a unit (each edit stays one change; a paste of a word is one already), to keep the code small.
+For the copies, Fable recommended units of reversible splices, and rebuilding them for `keep_only` by bringing back each
+state rather than shifting indices, with the risk that a unit left with nothing to splice must stay. Not taken: merging
+adjacent splices of a unit (each keystroke stays one splice; a paste of a word is one already), to keep the code small.
 
 ## Decisions
 
-- D3079 (undecided): undo and redo units as changes; saved session format 3; format 2 refused, not migrated. The
+- D3079 (undecided): undo and redo units as slot splices; saved session format 3; format 2 refused, not migrated. The
   coordinator chose "drop format 2" on 2026-12-19; the owner confirms. It would supersede D3126 in part.
 
 ## Assumptions
@@ -90,12 +90,12 @@ adjacent changes of a unit (each edit stays one change; a paste of a word is one
 - `a_paste_visits_each_slot_a_few_times_not_once_per_character` (`session/tests.rs`): a cost guard that counts work,
   not time (core.md, "Cost"). Before the fix it counted 536,920,062 slots and took 23 s.
 - `a_paste_of_words_undoes_and_redoes_a_word_at_a_time` (`session/tests.rs`).
-- `must_not_break_undo_kept_as_changes_brings_back_what_a_copy_did` (`session/model_tests.rs`, proptest): a model that
+- `must_not_break_undo_kept_as_splices_brings_back_what_a_copy_did` (`session/model_tests.rs`, proptest): a model that
   keeps a copy per unit, as sessions did, run beside a session over random typing (spaces and pauses included),
   Backspace, Delete, range deletes, cursor moves, undo, redo and `keep_only`; after each, the locked texts and the stack
   sizes agree, and at the end every state on either stack comes back. 20,000 cases passed once; two planted bugs (units
-  rebuilt in the wrong order, a change's cursor lost) failed at once.
-- `a_unit_left_with_nothing_to_change_still_brings_back_its_cursor` (`session/model_tests.rs`).
+  rebuilt in the wrong order, a splice's cursor lost) failed at once.
+- `a_unit_left_with_nothing_to_splice_still_brings_back_its_cursor` (`session/model_tests.rs`).
 - `a_saved_session_of_an_older_format_is_named_as_older_and_kept` (`tests/recovery.rs`) now covers formats 1 and 2.
 - The existing session tests of the kernel and composes pass unchanged.
 

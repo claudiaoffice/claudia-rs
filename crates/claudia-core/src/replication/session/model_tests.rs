@@ -1,4 +1,4 @@
-//! Undo and redo kept as changes (D3079) behave as the copies they replace (Taiga #1140): a model that keeps a copy of
+//! Undo and redo kept as slot splices (D3079) behave as the copies they replace (Taiga #1140): a model that keeps a copy of
 //! the locked text for each unit, as sessions did before, and a session run side by side over random keystrokes, undos,
 //! redos and characters left out.
 
@@ -226,10 +226,10 @@ fn act(session: &mut Session, model: &mut Model, action: &Action, time: u64) -> 
 }
 
 proptest! {
-    /// Must not break: E18.1. The key risk of keeping undo units as changes (D3079): an undo or redo brings back
+    /// Must not break: E18.1. The key risk of keeping undo units as slot splices (D3079): an undo or redo brings back
     /// another locked text or cursor than the copy it replaced did, losing typing at the end of a session.
     #[test]
-    fn must_not_break_undo_kept_as_changes_brings_back_what_a_copy_did(
+    fn must_not_break_undo_kept_as_splices_brings_back_what_a_copy_did(
         actions in prop::collection::vec(action(), 1..40),
     ) {
         let (mut session, mut model) = both();
@@ -261,10 +261,10 @@ proptest! {
     }
 }
 
-/// A unit `keep_only` left with nothing to change stays, and brings back its cursor (Fable's trap): here a unit that only
+/// A unit `keep_only` left with nothing to splice stays, and brings back its cursor (Fable's trap): here a unit that only
 /// deleted a kept character later left out.
 #[test]
-fn a_unit_left_with_nothing_to_change_still_brings_back_its_cursor() {
+fn a_unit_left_with_nothing_to_splice_still_brings_back_its_cursor() {
     let (mut session, _) = both();
     session.move_to(8);
     assert!(session.backspace(1), "\"h\" is deleted");
