@@ -32,9 +32,18 @@ EOF
   exit 2
 }
 
-# Runs the shell command $2 in the VM $1, passing on this script's standard input and output.
+# Files removed when the script ends: Vagrant's SSH settings, and the copy of a document on its way to B.
+ssh_config=$(mktemp)
+copied=$(mktemp)
+trap 'rm -f "$ssh_config" "$copied"' EXIT
+
+# Runs the shell command $2 in the VM $1, passing on this script's standard input and output. Plain ssh with Vagrant's
+# settings, read once: `vagrant ssh` takes seconds each time, which would cut one VM long before the other.
 in_vm() {
-  vagrant ssh "$1" -c "$2"
+  if [[ ! -s $ssh_config ]]; then
+    vagrant ssh-config a b >"$ssh_config"
+  fi
+  ssh -F "$ssh_config" -o LogLevel=error "$1" "$2"
 }
 
 cut() {
@@ -79,7 +88,7 @@ document_to_copy() {
 # Copies only the document's file (D3086) into a folder of the same id in B's data folder. Both claudias are stopped
 # meanwhile: A so that the copy has no half-written line, B so that it opens the document when it starts (D3091).
 copy_doc() {
-  local id file copied
+  local id file
   id=$(document_to_copy "${1:-}")
   if [[ ! $id =~ ^[0-9a-f]{16}-[0-9a-f]+$ ]]; then
     echo "not a document's id: $id" >&2
@@ -95,8 +104,6 @@ copy_doc() {
     echo "B has document $id already; it is left as it is" >&2
     exit 1
   fi
-  copied=$(mktemp)
-  trap 'rm -f "$copied"' EXIT
   in_vm b "sudo systemctl stop claudia.service"
   in_vm a "sudo systemctl stop claudia.service"
   in_vm a "cat $file" >"$copied"

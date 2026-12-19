@@ -1,0 +1,118 @@
+# Two Linux VMs with claudia
+
+Two VirtualBox VMs, A and B, each with a window: the Xfce desktop, logged in by itself, and Firefox open on that VM's
+own claudia. The two claudias are two devices, connected over a private network that `cut` and `mend` break and
+restore (Taiga #1133). This is where sync between two computers is tried by hand, and where #1106's check runs: this
+README is its setup note.
+
+| VM | Address on the private network | claudia listens for devices at | and dials   |
+| -- | ------------------------------ | ------------------------------ | ----------- |
+| A  | 192.168.56.11                  | 192.168.56.11:8766             | B's address |
+| B  | 192.168.56.12                  | 192.168.56.12:8766             | A's address |
+
+In each VM, claudia serves its page at `http://127.0.0.1:8765`, reachable from inside that VM only, and keeps its
+documents in `/home/vagrant/claudia-data`.
+
+## What to install
+
+- **VirtualBox** 7.x, from Ubuntu's archive or virtualbox.org, with its kernel modules loaded.
+- **Vagrant** 2.4 or later. Ubuntu 26.04's archive has no `vagrant`: it comes from HashiCorp's apt repository, as
+  their install page says. Vagrant is BSL-licensed; it is a tool on the developer's machine, not a dependency of
+  claudia, so D3004's licence rules don't apply to it.
+- About 4 CPU cores, 6 GB of memory and 15 GB of disk for each VM, and an internet connection: each VM downloads its
+  packages, the Rust toolchain and the web build's packages.
+
+Nothing else on the host: each VM installs its own Rust, Node 22, desktop and browsers.
+
+## The verbs
+
+From the top of the checkout:
+
+```bash
+tests/vm/vms.sh up
+```
+
+| Verb            | What it does                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `up`            | Makes both VMs, or starts them, builds claudia and the web build in each, and starts claudia; each window opens on claudia's page |
+| `rebuild`       | Builds both again from the checkout as it is now, and restarts claudia in both                                     |
+| `copy-doc [ID]` | Copies a document from A to B and restarts claudia in B (and briefly in A); the id can be left out when A has one   |
+| `cut`           | Drops all traffic between the two VMs; each window stays connected to its own claudia                              |
+| `mend`          | Lets the traffic through again                                                                                     |
+| `logs a`, `logs b` | Follows claudia's log in A or in B; Ctrl-C ends it                                                              |
+| `down`          | Shuts both VMs down; `up` starts them again                                                                        |
+| `destroy`       | Deletes both VMs and their disks                                                                                   |
+
+**The first `up`** takes a while, about half an hour: it downloads the Ubuntu box, installs the desktop, Firefox,
+Google Chrome, Rust and Node in each VM, and builds twice. Each VM's window shows a text console until its build is
+done; then the desktop logs in by itself and Firefox opens on claudia. A later `up` starts the VMs, copies the checkout
+again and builds only what changed.
+
+**Another Ubuntu release:** the VMs run Ubuntu 26.04 (`bento/ubuntu-26.04`). `UBUNTU=24.04 tests/vm/vms.sh up` (or
+`22.04`) makes them with an earlier release; it applies to VMs made from then on, so `destroy` first.
+
+**Firefox's terms**: at its first start Firefox shows its Terms of Use over claudia's page; *Continue* accepts them
+and leaves the page. The script does not accept them for you.
+
+**Chrome** is installed beside Firefox: Applications menu, Internet, Google Chrome, then open `http://127.0.0.1:8765`.
+The window opens on `http://127.0.0.1:8765/?app=composes`: `app` picks the app the start page creates documents
+in. Until the web UI speaks to claudia (#1042), the start page shows computes' words whatever it says.
+
+**Signing in by hand** (a locked screen, a terminal on the console): the user is `vagrant`, password `vagrant`, as
+in every Vagrant box. The VMs are reachable only from this machine.
+
+## How it works
+
+- Vagrant (`Vagrantfile`) makes the two VMs from a Bento box, with a window each (`vb.gui`), a second adapter on
+  VirtualBox's host-only network 192.168.56.0/24, and the checkout shared read only at `/claudia-checkout`.
+- `provision/system.sh` runs once, when a VM is made: Xfce with LightDM logging `vagrant` in, Firefox from Mozilla's
+  apt repository (Ubuntu's is a snap), Google Chrome from Google's deb, Node 22 from NodeSource, rustup, and the
+  systemd service `claudia`.
+- `provision/build.sh` runs at every `up` and at `rebuild`: it copies the checkout into `/home/vagrant/claudia-src`,
+  leaving out build outputs and installed packages, builds `claudia` (debug, the pinned toolchain) and the web build
+  there, and restarts the service. Nothing is built in the shared checkout, so the host's `target/` and
+  `web/.output` and the other VM's are never touched.
+- The service runs `claudia --data /home/vagrant/claudia-data --web …/web/.output/public --listen <own>:8766
+  --device <other>:8766`, stops it with SIGINT so that every document closes cleanly, and appends its log to
+  `/var/log/claudia/claudia.log`. claudia warns at start that others who reach its address can read and change the
+  documents (D3160): here only the two VMs and this machine reach it.
+- `cut` and `mend` run `provision/network.sh` in each VM: an nftables table of its own that drops every packet from
+  and to the other VM, and its removal. The windows reach claudia on 127.0.0.1, and `vagrant ssh` comes in on the
+  first adapter, so neither is cut.
+
+## Trying sync
+
+claudia connects devices per document: it dials the other device for each document in its data folder, and the
+other side answers for the documents it has (D3161). With no document, nothing connects. No test document is put in
+(the owner, 2026-12-19, A14).
+
+1. `tests/vm/vms.sh up`, and wait for both windows to show claudia's page.
+2. Create a document in A's window. *Not possible yet: the windows' connection to claudia, #1042, is not built, so a
+   window cannot create a document or type. `copy-doc` becomes useful then.*
+3. `tests/vm/vms.sh copy-doc` copies its file to B, which opens it when it starts. Until a second device can get its
+   first replica from another (#1062), this is how B gets the document; `copy-doc` goes when #1062 lands.
+4. The two claudias connect for that document. Type in one window and see it in the other.
+5. `tests/vm/vms.sh cut`: within about 3 seconds both logs say the connection ended for want of traffic
+   (`a connection to another device has ended ended=Closed(Quiet)` in the dialling one, `a connection another device
+   opened has ended ended=Closed(Quiet)` in the other), and both windows keep working on their own replicas.
+6. `tests/vm/vms.sh mend`: within about a second the devices connect again and catch up.
+
+**Seeing the connections.** claudia logs when a connection ends, but not yet when one is made. Both devices dial
+each other for each document, and the second connection of the two is closed (D3161), so each meeting leaves a pair
+of lines: `ended=Closed(Twice)` in one log and `ended=ClosedByOther(Twice)` in the other. The connection kept is
+seen as an `ESTAB` line between 192.168.56.11 and 192.168.56.12:8766 (or the other way round) in either VM:
+
+```bash
+cd tests/vm && vagrant ssh a -c "ss -tn '( sport = :8766 or dport = :8766 )'"
+```
+
+## When something goes wrong
+
+- **`VBoxManage: error: The object functionality is limited … E_ACCESSDENIED`** during `up` or `destroy`, on a
+  `showvminfo` of a VM that is not A or B: VirtualBox lists a VM whose files are gone or unreadable as
+  `<inaccessible>` (`VBoxManage list vms` shows it), and Vagrant stops at it. Bring its files back, or, if it is gone
+  for good, remove it from VirtualBox's list (VirtualBox Manager, Remove, or `VBoxManage unregistervm <uuid>`).
+- **A window stays on a text console**: the build is still running, or failed; `up` printed why. A VM's first boot
+  also waits about two minutes for its second network adapter (`systemd-networkd-wait-online`) before Vagrant reaches
+  it.
+- **The page does not load**: `tests/vm/vms.sh logs a` shows whether claudia started, and why it stopped.

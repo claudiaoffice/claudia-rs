@@ -17,6 +17,8 @@ export DEBIAN_FRONTEND=noninteractive
 # The browser's port, local to the VM, and the port other devices connect to: claudia's defaults.
 readonly browser_port=8765
 readonly device_port=8766
+# claudia's page in the window; `app` picks the app the start page creates and lists documents of, composes first.
+readonly page="http://127.0.0.1:$browser_port/?app=composes"
 
 add_package_sources() {
   apt-get update
@@ -77,7 +79,7 @@ for _ in \$(seq 120); do
   curl -fs -o /dev/null http://127.0.0.1:$browser_port/ && break
   sleep 1
 done
-exec firefox http://127.0.0.1:$browser_port/
+exec firefox "$page"
 EOF
   chmod 0755 /usr/local/bin/open-claudia
 
