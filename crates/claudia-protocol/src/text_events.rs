@@ -8,7 +8,7 @@ use crate::nullable::Nullable;
 
 use crate::composes::{PageSetup, Proposal};
 use crate::ids::StyleId;
-use crate::text::{CharId, ParagraphId, Span, TextChunk};
+use crate::text::{CharId, CharRange, ParagraphId, TextChunk};
 
 /// A change of the text, by anyone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -33,7 +33,7 @@ pub enum TextEvent {
     /// Characters gone; a paragraph break among them joins two paragraphs.
     Delete {
         /// What is gone.
-        spans: Vec<Span>,
+        char_ranges: Vec<CharRange>,
     },
     /// Paragraphs moved, from one to another.
     Move {
@@ -69,7 +69,7 @@ pub enum TextEvent {
 #[serde(deny_unknown_fields)]
 pub struct LanguageMark {
     /// The words.
-    pub span: Span,
+    pub char_range: CharRange,
     /// Their language; none: the paragraph's.
     #[schemars(with = "Nullable<String>")]
     pub language: Option<String>,
@@ -153,6 +153,29 @@ mod tests {
             serde_json::to_value(&event).unwrap(),
             json!({"op": "move", "first": ["a", 0], "last": ["b", 0], "before": null})
         );
+    }
+
+    #[test]
+    fn a_delete_names_what_is_gone_in_char_ranges_not_spans() {
+        let range = json!({"from": ["a", 0], "to": ["a", 3]});
+        let event = TextEvent::Delete {
+            char_ranges: vec![CharRange {
+                from: CharId("a".to_owned(), 0),
+                to: CharId("a".to_owned(), 3),
+            }],
+        };
+        let wire = json!({"op": "delete", "char_ranges": [range]});
+        assert_eq!(serde_json::to_value(&event).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<TextEvent>(wire).unwrap(), event);
+        assert!(serde_json::from_value::<TextEvent>(json!({"op": "delete", "spans": [range]})).is_err());
+    }
+
+    #[test]
+    fn a_language_mark_names_its_words_in_char_range_not_span() {
+        let range = json!({"from": ["a", 0], "to": ["a", 3]});
+        let mark: LanguageMark = serde_json::from_value(json!({"char_range": range, "language": "de"})).unwrap();
+        assert_eq!(mark.char_range.to, CharId("a".to_owned(), 3));
+        assert!(serde_json::from_value::<LanguageMark>(json!({"span": range, "language": "de"})).is_err());
     }
 
     #[test]

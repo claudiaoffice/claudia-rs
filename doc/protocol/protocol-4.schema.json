@@ -442,11 +442,11 @@
             }
           ]
         },
-        "span": {
+        "char_range": {
           "description": "The words it is about.",
           "allOf": [
             {
-              "$ref": "#/definitions/Span"
+              "$ref": "#/definitions/CharRange"
             }
           ]
         },
@@ -486,7 +486,7 @@
       "required": [
         "id",
         "author",
-        "span",
+        "char_range",
         "original",
         "replacement",
         "reason",
@@ -498,7 +498,7 @@
       "description": "A proposal of a change, or a remark.",
       "type": "string"
     },
-    "Span": {
+    "CharRange": {
       "description": "The characters from one to another, both ends inclusive (D3008).",
       "type": "object",
       "properties": {
@@ -1031,7 +1031,7 @@
           "type": "object",
           "properties": {
             "text": {
-              "$ref": "#/definitions/Span"
+              "$ref": "#/definitions/CharRange"
             }
           },
           "required": [
@@ -1767,7 +1767,7 @@
       ]
     },
     "ReplaceText": {
-      "description": "`replace_text`: remove a span (its paragraph breaks too: paragraphs join), then put text after a character.",
+      "description": "`replace_text`: remove a range of characters (its paragraph breaks too: paragraphs join), then put text after a character.",
       "type": "object",
       "properties": {
         "after": {
@@ -1782,7 +1782,7 @@
           "description": "What to remove first.",
           "anyOf": [
             {
-              "$ref": "#/definitions/Span"
+              "$ref": "#/definitions/CharRange"
             },
             {
               "type": "null"
@@ -2100,11 +2100,11 @@
       "description": "`set_words_language`: the language of words, a mark from character to character (P2P design, decision 17).",
       "type": "object",
       "properties": {
-        "spans": {
+        "char_ranges": {
           "description": "The words.",
           "type": "array",
           "items": {
-            "$ref": "#/definitions/Span"
+            "$ref": "#/definitions/CharRange"
           }
         },
         "language": {
@@ -2121,7 +2121,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "spans",
+        "char_ranges",
         "language"
       ]
     },
@@ -2129,11 +2129,11 @@
       "description": "`propose`: a change of words, or a remark on them; the ai's only.",
       "type": "object",
       "properties": {
-        "span": {
+        "char_range": {
           "description": "The words.",
           "allOf": [
             {
-              "$ref": "#/definitions/Span"
+              "$ref": "#/definitions/CharRange"
             }
           ]
         },
@@ -2151,7 +2151,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "span",
+        "char_range",
         "reason"
       ]
     },
@@ -3045,11 +3045,11 @@
       "description": "What somebody types in words they hold, before it is a step.",
       "type": "object",
       "properties": {
-        "span": {
+        "char_range": {
           "description": "The words held.",
           "allOf": [
             {
-              "$ref": "#/definitions/Span"
+              "$ref": "#/definitions/CharRange"
             }
           ]
         },
@@ -3060,7 +3060,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "span",
+        "char_range",
         "text"
       ]
     },
@@ -3211,18 +3211,18 @@
               "type": "string",
               "const": "delete"
             },
-            "spans": {
+            "char_ranges": {
               "description": "What is gone.",
               "type": "array",
               "items": {
-                "$ref": "#/definitions/Span"
+                "$ref": "#/definitions/CharRange"
               }
             }
           },
           "additionalProperties": false,
           "required": [
             "op",
-            "spans"
+            "char_ranges"
           ]
         },
         {
@@ -3350,11 +3350,11 @@
       "description": "Words with a language of their own (P2P design, decision 17).",
       "type": "object",
       "properties": {
-        "span": {
+        "char_range": {
           "description": "The words.",
           "allOf": [
             {
-              "$ref": "#/definitions/Span"
+              "$ref": "#/definitions/CharRange"
             }
           ]
         },
@@ -3372,7 +3372,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "span",
+        "char_range",
         "language"
       ]
     },

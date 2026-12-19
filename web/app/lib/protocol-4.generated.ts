@@ -51,7 +51,7 @@ export type ConnectionId = number
  */
 export type Region =
   | {
-      text: Span
+      text: CharRange
     }
   | {
       block: Block
@@ -355,7 +355,7 @@ export type TextEvent =
       /**
        * What is gone.
        */
-      spans: Span[]
+      char_ranges: CharRange[]
     }
   | {
       op: 'move'
@@ -560,9 +560,9 @@ export interface Presence {
  * The characters from one to another, both ends inclusive (D3008).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "Span".
+ * via the `definition` "CharRange".
  */
-export interface Span {
+export interface CharRange {
   /**
    * The first character.
    */
@@ -1074,7 +1074,7 @@ export interface Proposal {
   /**
    * The words it is about.
    */
-  span: Span
+  char_range: CharRange
   /**
    * The words as they were.
    */
@@ -1549,7 +1549,7 @@ export interface Paragraphs {
   paragraphs: TextParagraph[]
 }
 /**
- * `replace_text`: remove a span (its paragraph breaks too: paragraphs join), then put text after a character.
+ * `replace_text`: remove a range of characters (its paragraph breaks too: paragraphs join), then put text after a character.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ReplaceText".
@@ -1562,7 +1562,7 @@ export interface ReplaceText {
   /**
    * What to remove first.
    */
-  remove?: Span | null
+  remove?: CharRange | null
   /**
    * What to put in; a line break makes a paragraph.
    */
@@ -1758,7 +1758,7 @@ export interface SetWordsLanguage {
   /**
    * The words.
    */
-  spans: Span[]
+  char_ranges: CharRange[]
   /**
    * Their language; none: the paragraph's.
    */
@@ -1774,7 +1774,7 @@ export interface Propose {
   /**
    * The words.
    */
-  span: Span
+  char_range: CharRange
   /**
    * Why.
    */
@@ -2178,7 +2178,7 @@ export interface PreviewData {
   /**
    * The words held.
    */
-  span: Span
+  char_range: CharRange
   /**
    * What they read now.
    */
@@ -2234,7 +2234,7 @@ export interface LanguageMark {
   /**
    * The words.
    */
-  span: Span
+  char_range: CharRange
   /**
    * Their language; none: the paragraph's.
    */

@@ -12,7 +12,7 @@ use crate::region::Region;
 use crate::session::Branch;
 #[cfg(doc)]
 use crate::session::UndoState;
-use crate::text::Span;
+use crate::text::CharRange;
 
 /// What its author can undo and redo now ([`UndoState`] and the author); only to that author.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -160,7 +160,7 @@ pub struct TypingData {
 #[serde(deny_unknown_fields)]
 pub struct PreviewData {
     /// The words held.
-    pub span: Span,
+    pub char_range: CharRange,
     /// What they read now.
     pub text: String,
 }
@@ -210,6 +210,14 @@ mod tests {
         let deleted: EphemeralEvent =
             serde_json::from_value(json!({"sender": "ann", "kind": "document_deleted", "data": {}})).unwrap();
         assert_eq!(deleted.what, Ephemeral::DocumentDeleted(crate::empty::Empty {}));
+    }
+
+    #[test]
+    fn a_preview_names_the_words_held_in_char_range_not_span() {
+        let range = json!({"from": ["a", 0], "to": ["a", 3]});
+        let preview: PreviewData = serde_json::from_value(json!({"char_range": range, "text": "Thus"})).unwrap();
+        assert_eq!(preview.char_range.from, crate::text::CharId("a".to_owned(), 0));
+        assert!(serde_json::from_value::<PreviewData>(json!({"span": range, "text": "Thus"})).is_err());
     }
 
     #[test]
