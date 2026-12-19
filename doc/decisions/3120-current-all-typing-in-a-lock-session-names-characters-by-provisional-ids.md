@@ -287,4 +287,5 @@ Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: a ses
 protocol 4's runs became text chunks, so the event is `named { series, ids }` (D3135).
 
 Amended 2026-12-19 with the owner's agreement (Taiga #1124), wording only: protocol 4's `Span` became `CharRange`, so
-the delete event says `char_ranges` and the preview `char_range` (D3136).
+the delete event says `char_ranges` and the preview `char_range`, and the lock region is what the claim holds, not its
+span (D3136).

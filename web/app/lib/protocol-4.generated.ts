@@ -1549,7 +1549,8 @@ export interface Paragraphs {
   paragraphs: TextParagraph[]
 }
 /**
- * `replace_text`: remove a range of characters (its paragraph breaks too: paragraphs join), then put text after a character.
+ * `replace_text`: remove a character range (its paragraph breaks too: paragraphs join), then put text after a
+ * character.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ReplaceText".
