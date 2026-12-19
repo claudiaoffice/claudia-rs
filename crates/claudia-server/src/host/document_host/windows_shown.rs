@@ -17,8 +17,8 @@ pub(super) struct WindowsShown {
     held: BTreeMap<WindowId, Vec<ShownChar>>,
 }
 
-/// What a window should show: its characters in order, and the id of the paragraph that holds characters standing
-/// before every visible break, if any do (D3073).
+/// What a window should show: its characters in order, and, for a text with no visible break, the id of the paragraph
+/// that holds them (D3073).
 struct ShouldShow {
     characters: Vec<ShownChar>,
     first_paragraph: Option<Dot>,
@@ -30,19 +30,23 @@ where
 {
     /// The text a window just attached is shown, which it holds from now on.
     pub(super) fn shown_to_new(&mut self, window: WindowId) -> ShownText {
-        let should = self.should_show(window);
-        self.shown.held.insert(window, should.characters.clone());
-        shown_text(&should)
-    }
-
-    /// The text `window` holds now.
-    pub(super) fn shown_to(&mut self, window: WindowId) -> ShownText {
-        let first_paragraph = self.should_show(window).first_paragraph;
-        let characters = self.shown.held.get(&window).cloned().unwrap_or_default();
+        let base = self.base();
+        let characters = self.should_show(&base.characters, window);
+        self.shown.held.insert(window, characters.clone());
         shown_text(&ShouldShow {
             characters,
-            first_paragraph,
+            first_paragraph: base.first_paragraph,
         })
+    }
+
+    /// The text `window` holds now; `None` when it is not attached.
+    pub(super) fn shown_to(&mut self, window: WindowId) -> Option<ShownText> {
+        let characters = self.shown.held.get(&window)?.clone();
+        let first_paragraph = self.base().first_paragraph;
+        Some(shown_text(&ShouldShow {
+            characters,
+            first_paragraph,
+        }))
     }
 
     /// Forgets what `window` holds: it has left.
@@ -52,19 +56,22 @@ where
 
     /// Adds to `output` each window's text event: what takes the text it holds to what it should show now, after the
     /// renames `output` tells it (D3120: `named` is a rename, never a delete and an insert). `cause` is the window's
-    /// request that made the change, echoed to that window only (D3011).
+    /// request that made the change, echoed to that window only (D3011): everything the request changed in that
+    /// window's text, the end of another window's session it took the lock over from included.
     pub(super) fn refresh(&mut self, output: &mut HostOutput, mut cause: Option<(WindowId, RequestToken)>) {
         for (window, event) in &output.windows {
             if let (WindowEvent::Named { session, names }, Some(held)) = (event, self.shown.held.get_mut(window)) {
                 rename(held, *session, names);
             }
         }
+        if self.shown.held.is_empty() {
+            return;
+        }
+        let base = self.base().characters;
         let windows: Vec<WindowId> = self.shown.held.keys().copied().collect();
         for window in windows {
-            let should = self.should_show(window).characters;
-            let Some(held) = self.shown.held.get_mut(&window) else {
-                continue;
-            };
+            let should = self.should_show(&base, window);
+            let held = self.shown.held.entry(window).or_default();
             let operations = compare(held, &should);
             *held = should;
             if operations.is_empty() {
@@ -75,10 +82,9 @@ where
         }
     }
 
-    /// What `window` should show now: the text of the author's branch as the author reads it, their own steps behind
-    /// someone's claim shown (D3075); for the window of the live session, its locked text in place of its stretch,
-    /// right after the character before it (Taiga #1117).
-    fn should_show(&mut self, window: WindowId) -> ShouldShow {
+    /// What every window of the author should show but the live session's: the text of the author's branch as the
+    /// author reads it, their own steps behind someone's claim shown (D3075). One read for every window.
+    fn base(&mut self) -> ShouldShow {
         let author = self.folder.author();
         let branch = self.sessions.branch().clone();
         let view = self.replica.author_branch_view(&branch, author);
@@ -88,7 +94,7 @@ where
                 first_paragraph: None,
             };
         };
-        let mut characters: Vec<ShownChar> = text
+        let characters: Vec<ShownChar> = text
             .elements()
             .filter(claudia_core::replication::SequenceElement::is_visible)
             .map(|element| ShownChar {
@@ -96,29 +102,39 @@ where
                 character: *element.value,
             })
             .collect();
-        let first_paragraph = paragraphs(text).first().map(|paragraph| paragraph.id);
-        if let Some(live) = self.sessions.live_text().filter(|live| live.window == window) {
-            let stretch: BTreeSet<Dot> = live.stretch.into_iter().collect();
-            characters.retain(|shown| !matches!(shown.id, WindowCharId::Real(dot) if stretch.contains(&dot)));
-            let at = match live.before_stretch {
-                None => Some(0),
-                Some(before) => characters
-                    .iter()
-                    .position(|shown| shown.id == WindowCharId::Real(before))
-                    .map(|index| index + 1),
-            };
-            if let Some(at) = at {
-                let locked = live
-                    .locked_text
-                    .into_iter()
-                    .map(|(id, character)| ShownChar { id, character });
-                characters.splice(at..at, locked);
-            }
-        }
+        // Only a text with no visible break needs composes' rule for its paragraph's id (D3073).
+        let first_paragraph = if characters.iter().any(|shown| shown.character == PARAGRAPH_BREAK) {
+            None
+        } else {
+            paragraphs(text).first().map(|paragraph| paragraph.id)
+        };
         ShouldShow {
             characters,
             first_paragraph,
         }
+    }
+
+    /// What `window` should show now, from `base`: for the window of the live session, its locked text in place of its
+    /// stretch, right after the character before it (Taiga #1117); for any other, `base` itself.
+    fn should_show(&self, base: &[ShownChar], window: WindowId) -> Vec<ShownChar> {
+        let mut characters = base.to_vec();
+        if let Some(live) = self.sessions.live_text().filter(|live| live.window == window) {
+            let stretch: BTreeSet<Dot> = live.stretch.into_iter().collect();
+            characters.retain(|shown| !matches!(shown.id, WindowCharId::Real(dot) if stretch.contains(&dot)));
+            // The character before the stretch is one the session reads in this text, so it stands in it.
+            let at = live.before_stretch.map_or(0, |before| {
+                characters
+                    .iter()
+                    .position(|shown| shown.id == WindowCharId::Real(before))
+                    .map_or(characters.len(), |index| index + 1)
+            });
+            let locked = live
+                .locked_text
+                .into_iter()
+                .map(|(id, character)| ShownChar { id, character });
+            characters.splice(at..at, locked);
+        }
+        characters
     }
 }
 

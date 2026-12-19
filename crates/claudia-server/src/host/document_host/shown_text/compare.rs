@@ -34,11 +34,10 @@ pub(in crate::host) fn compare(held: &[ShownChar], should: &[ShownChar]) -> Vec<
             after = Some(shown.id);
             continue;
         }
-        if shown.character == PARAGRAPH_BREAK {
-            let WindowCharId::Real(paragraph) = shown.id else {
-                // A break is a step of its own, never typed in a session (D3121): no provisional break exists.
-                continue;
-            };
+        // A break is a step of its own, never typed in a session (D3121): every break has a real id.
+        if shown.character == PARAGRAPH_BREAK
+            && let WindowCharId::Real(paragraph) = shown.id
+        {
             operations.push(ShownTextOperation::ParagraphBreak { after, paragraph });
         } else if let Some(ShownTextOperation::Insert { chunk, .. }) = operations.last_mut()
             && after.is_some_and(|last| follows(last, shown.id))
@@ -59,23 +58,40 @@ pub(in crate::host) fn compare(held: &[ShownChar], should: &[ShownChar]) -> Vec<
     operations
 }
 
-/// The characters `held` and `should` share at the same place among the others, each with its index in `should`. Of
-/// two shared characters in another order, the later one in `held` is taken out and put back.
+/// The characters `held` and `should` share at the same place among the others, each with its index in `should`: the
+/// most shared characters that stand in the same order in both, a longest increasing run of their places in `held`.
+/// The others shared are taken out and put back. O(n log n).
 fn kept(held: &[ShownChar], should: &[ShownChar]) -> HashMap<WindowCharId, usize> {
     let in_held: HashMap<WindowCharId, usize> = held
         .iter()
         .enumerate()
         .map(|(index, shown)| (shown.id, index))
         .collect();
-    let mut kept = HashMap::new();
-    let mut last_held = None;
-    for (index, shown) in should.iter().enumerate() {
-        if let Some(&at) = in_held.get(&shown.id)
-            && last_held.is_none_or(|last| at > last)
-        {
-            kept.insert(shown.id, index);
-            last_held = Some(at);
+    // (index in `should`, place in `held`) of every shared character, in `should`'s order.
+    let shared: Vec<(usize, usize)> = should
+        .iter()
+        .enumerate()
+        .filter_map(|(index, shown)| in_held.get(&shown.id).map(|&at| (index, at)))
+        .collect();
+    // ends[k]: the entry of `shared` that ends the best run of length k + 1 found so far; before[i]: the entry before
+    // entry i in its run.
+    let mut ends: Vec<usize> = Vec::new();
+    let mut before: Vec<Option<usize>> = vec![None; shared.len()];
+    for (entry, &(_, at)) in shared.iter().enumerate() {
+        let length = ends.partition_point(|&end| shared[end].1 < at);
+        before[entry] = length.checked_sub(1).map(|previous| ends[previous]);
+        if length == ends.len() {
+            ends.push(entry);
+        } else {
+            ends[length] = entry;
         }
+    }
+    let mut kept = HashMap::new();
+    let mut entry = ends.last().copied();
+    while let Some(at) = entry {
+        let index = shared[at].0;
+        kept.insert(should[index].id, index);
+        entry = before[at];
     }
     kept
 }

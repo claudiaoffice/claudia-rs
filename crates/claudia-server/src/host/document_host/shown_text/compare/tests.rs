@@ -152,6 +152,35 @@ fn a_character_that_moved_is_taken_out_and_put_back_where_it_stands() {
     assert_eq!(apply(&held, &compare(&held, &should)), should);
 }
 
+#[test]
+fn of_characters_in_another_order_the_most_that_keep_their_order_stay() {
+    let held = joined(&[chars(A, 1, "¶"), chars(B, 1, "x"), chars(A, 2, "abc")]);
+    let should = joined(&[chars(A, 1, "¶"), chars(A, 2, "abc"), chars(B, 1, "x")]);
+    let operations = compare(&held, &should);
+    assert_eq!(
+        operations[0],
+        ShownTextOperation::Delete {
+            char_ranges: vec![(real(B, 1), real(B, 1))],
+        },
+        "x is put back, not abc"
+    );
+    assert_eq!(apply(&held, &operations), should);
+}
+
+#[test]
+fn provisional_ids_join_a_chunk_only_in_one_session_with_following_numbers() {
+    let held = chars(A, 1, "¶");
+    let should = joined(&[chars(A, 1, "¶"), typed(1, 1, "a"), typed(2, 2, "b"), typed(2, 4, "c")]);
+    let chunks: Vec<String> = compare(&held, &should)
+        .into_iter()
+        .map(|operation| match operation {
+            ShownTextOperation::Insert { chunk, .. } => chunk.text,
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(chunks, ["a", "b", "c"]);
+}
+
 /// `operations` applied to `held` as a window applies them.
 fn apply(held: &[ShownChar], operations: &[ShownTextOperation]) -> Vec<ShownChar> {
     let mut text = held.to_vec();
