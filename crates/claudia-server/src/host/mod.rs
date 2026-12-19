@@ -6,12 +6,16 @@
 //! The task is thin: the core, `DocumentHost`, decides, the task reads the channels and sends what it is told to.
 
 mod document_host;
+mod main_fingerprint;
 
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::{SealedStep, Store};
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use document_host::DocumentHost;
+pub use main_fingerprint::{
+    KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
+};
 
 use crate::Error;
 
@@ -48,7 +52,8 @@ pub struct Attached {
     pub version_vector: VersionVector,
 }
 
-/// What a window asks of its document host, on the windows' channel, which is served first (D3081).
+/// What a window asks of its document host, on the windows' channel, which is served first (D3081); and the debug
+/// route's one read, which changes nothing (Taiga #1049).
 #[derive(Debug)]
 pub(crate) enum WindowRequest {
     /// Attach a window, which is answered with what is there and then sent its events on `events`: snapshot and
@@ -61,6 +66,14 @@ pub(crate) enum WindowRequest {
     },
     /// Detach the window: it is sent nothing more, and the others go on (D3091).
     Detach(WindowId),
+    /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
+    /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
+    /// the document host not yet taken in does not show. A document host that could not open its document never gets
+    /// one, as `documents` refuses that document (D3093).
+    DebugFingerprint {
+        /// Where the fingerprint goes.
+        answer: oneshot::Sender<MainFingerprint>,
+    },
 }
 
 /// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
@@ -215,6 +228,10 @@ where
                 let _ = answer.send(Ok(attached));
             }
             WindowRequest::Detach(window) => self.detach(window),
+            WindowRequest::DebugFingerprint { answer } => {
+                // The debug route stopped waiting: nothing to do.
+                let _ = answer.send(self.host.main_fingerprint());
+            }
         }
     }
 

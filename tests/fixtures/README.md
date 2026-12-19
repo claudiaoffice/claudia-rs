@@ -21,5 +21,14 @@ its writers at that commit (`tests/golden/record.py`, D3018).
 | `fonts/made/*.ttf` (9 fonts)             | made by `claudia_fonts.testing.make_font`                           | `tests/conformance/suite/fonts.py`        |
 | `help/<app>/searching-and-replacing.md`  | `packages/claudia-<app>/src/claudia_<app>/help/`                    | `web/tests/search-panel-wording.test.ts`   |
 
+`documents/<id>/document.jsonl` are documents as the `claudia` program keeps them (D3087), made by
+`crates/claudia-server/tests/seed_documents.rs`, which fails when one is not what the build writes
+(`CLAUDIA_WRITE_SEEDS=1` writes them anew). The device harness of `tests/e2e/devices/` seeds its devices' data folders
+with them (Taiga #1049).
+
+| File                                     | What its main shows                                                 | Read by                                    |
+| ---------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------ |
+| `documents/greeting/document.jsonl`      | the text "Hello world" (a comma typed and deleted), the title "Greeting" | `tests/e2e/devices/test_devices.py`   |
+
 The help texts are here only until help itself moves to the Rust crates (M8). The Selawik fonts are under the SIL Open
 Font License 1.1 (`fonts/selawik/OFL.txt`).
