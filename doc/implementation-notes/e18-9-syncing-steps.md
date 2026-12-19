@@ -184,6 +184,10 @@ had missed 13, each since caught by a test, made impossible by the code, or excl
 - Size 3, from this work, fixed: on Windows CI a test's scripted other end sent nothing while it read 200 live steps,
   which the device stored more slowly than 3 s, so the device closed the connection "quiet", as D3164 says; the
   scripted end now pings while it waits, as a real one does.
+- Size 2, from this work, fixed: the document host served request after request without yielding, so a burst of more
+  than 64 steps delivered in a row filled a subscribed connection's channel before its task ran, and the connection
+  was dropped as fallen behind (D3081), to reconnect and catch up; found when Windows CI made a test type from a task
+  of its own. The document host now yields after each request or step it serves.
 
 ## What could not be run
 

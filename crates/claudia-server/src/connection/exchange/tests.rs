@@ -295,6 +295,8 @@ async fn steps_that_come_are_taken_in_and_answered_with_a_have_until_the_other_s
     assert_eq!(other.message().await, Message::CaughtUp);
 }
 
+/// Also: a burst of 202 steps typed while the connection reads does not drop it as fallen behind (D3081), as the
+/// document host lets the connection's task drain its channel between steps.
 #[tokio::test]
 async fn after_caught_up_a_step_delivered_goes_out_live_and_a_have_asks_anew_for_all_at_once() {
     let scratch = Scratch::new("live");

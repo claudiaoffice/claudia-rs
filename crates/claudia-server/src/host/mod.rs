@@ -219,6 +219,9 @@ where
         if task.host.store_failed() {
             break;
         }
+        // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
+        // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
+        tokio::task::yield_now().await;
     }
     let end = if task.host.store_failed() {
         HostEnd::StoreFailed
