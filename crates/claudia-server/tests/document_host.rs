@@ -231,7 +231,10 @@ async fn a_document_that_cannot_be_opened_is_said_to_the_window() {
     let documents = documents(&scratch);
     let refused = documents.attach_window("../elsewhere").await;
     assert!(matches!(refused, Err(Error::NotADocumentId)), "{refused:?}");
-    assert!(matches!(documents.run_id("../elsewhere"), Err(Error::NotADocumentId)));
+    assert!(matches!(
+        documents.program_run_id("../elsewhere"),
+        Err(Error::NotADocumentId)
+    ));
 }
 
 #[tokio::test]
@@ -241,16 +244,16 @@ async fn a_document_without_a_document_host_has_no_connection() {
 }
 
 #[tokio::test]
-async fn a_documents_run_id_stays_the_same_in_a_run_also_across_its_document_hosts() {
-    let scratch = Scratch::new("run");
+async fn a_documents_program_run_id_stays_the_same_in_a_run_also_across_its_document_hosts() {
+    let scratch = Scratch::new("program-run");
     let documents = documents(&scratch);
-    let run = documents.run_id("letter").unwrap();
+    let program_run = documents.program_run_id("letter").unwrap();
     drop(documents.attach_window("letter").await.unwrap());
     let window = documents.attach_window("letter").await.unwrap();
-    assert_eq!(documents.run_id("letter").unwrap(), run);
-    let memo = documents.run_id("memo").unwrap();
-    assert_ne!(memo, run);
-    assert_ne!(memo.to_bytes(), run.to_bytes());
+    assert_eq!(documents.program_run_id("letter").unwrap(), program_run);
+    let memo = documents.program_run_id("memo").unwrap();
+    assert_ne!(memo, program_run);
+    assert_ne!(memo.to_bytes(), program_run.to_bytes());
     drop(window);
 }
 

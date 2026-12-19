@@ -1,6 +1,6 @@
 //! From a document to its document host (D3081): every document of the data folder has one from the program's start
 //! to its stop (D3091), started again when a window attaches after a panic, and never two for one store. Each
-//! document's run id is drawn here too (D3161).
+//! document's program run id is drawn here too (D3161).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -19,9 +19,9 @@ use crate::program::{DataFolder, DocumentFolder, random};
 /// The random number drawn for a document once per run of the program, and kept nowhere: a connection's hello carries
 /// it (D3161).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RunId(u64);
+pub struct ProgramRunId(u64);
 
-impl RunId {
+impl ProgramRunId {
     /// Its 8 bytes, the most significant first, for the hello.
     #[must_use]
     pub fn to_bytes(self) -> [u8; 8] {
@@ -46,8 +46,8 @@ pub struct Documents<S = JsonLinesStore> {
 /// What this program keeps of one document while it runs.
 #[derive(Debug, Default)]
 struct KnownDocument {
-    /// Its run id, once drawn: never drawn again in this run, also when its document host starts again.
-    run: Option<RunId>,
+    /// Its program run id, once drawn: never drawn again in this run, also when its document host starts again.
+    program_run: Option<ProgramRunId>,
     /// Its document host, the last one started.
     host: Option<StartedHost>,
 }
@@ -211,22 +211,22 @@ where
         })
     }
 
-    /// The run id of the document `id` (D3161): drawn the first time it is asked for in this run, the same
+    /// The program run id of the document `id` (D3161): drawn the first time it is asked for in this run, the same
     /// afterwards.
     ///
     /// # Errors
     ///
     /// [`Error::NotADocumentId`] when `id` is not a document's id; when the system gives no random numbers.
-    pub fn run_id(&self, id: &str) -> Result<RunId, Error> {
+    pub fn program_run_id(&self, id: &str) -> Result<ProgramRunId, Error> {
         DataFolder::check_document_id(id)?;
         let mut documents = self.documents();
         let document = documents.entry(id.to_owned()).or_default();
-        if let Some(run) = document.run {
-            return Ok(run);
+        if let Some(program_run) = document.program_run {
+            return Ok(program_run);
         }
-        let run = RunId(random::draw()?);
-        document.run = Some(run);
-        Ok(run)
+        let program_run = ProgramRunId(random::draw()?);
+        document.program_run = Some(program_run);
+        Ok(program_run)
     }
 
     /// The windows' channel of the document host of `id`, started if none is running and the document is in the data

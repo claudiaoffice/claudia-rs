@@ -20,8 +20,8 @@ until the program restarts, built here as D3093. Q4: a window's text events come
 
 | Item | Where | What it is |
 | --- | --- | --- |
-| `Documents` | `documents` | Every document's document host: `open_all` at start, `stop` at the stop (D3091), `attach_window`, `connection`, the run ids (D3161); `with_stores` for stores other than the file's |
-| `RunId` | `documents` | Drawn per run and document on first asking, kept in memory, the same across document hosts (D3161) |
+| `Documents` | `documents` | Every document's document host: `open_all` at start, `stop` at the stop (D3091), `attach_window`, `connection`, the program run ids (D3161); `with_stores` for stores other than the file's |
+| `ProgramRunId` | `documents` | Drawn per run and document on first asking, kept in memory, the same across document hosts (D3161) |
 | `ConnectionSender` | `documents` | The document host's end of a connection's channel: `receive(sealed step)`, `closed()` (for #1059) |
 | `DocumentHost`, `Attached` | `host` | The synchronous core: opening sequence, windows attached, receive, fan-out, clean close; public, so that tests and #1044 drive it without a runtime |
 | `serve` | `host` | The thin `tokio` task: the stop first, then windows, then connections; sends without waiting |
@@ -75,8 +75,8 @@ until the program restarts, built here as D3093. Q4: a window's text events come
   reason goes to each window as text, in `Error::Document`, as the first error cannot be copied.
 - A new kind of request (such as #1049's fingerprint) that reaches a document host that has ended is dropped with its
   channel: its caller in `documents` waits for the end and then gets the document's refusal, as `attach_window` does.
-- `documents` keeps an entry per document opened or asked for in a run (its run id and its document host), checked to
-  be a document's id first; entries are never removed while the program runs.
+- `documents` keeps an entry per document opened or asked for in a run (its program run id and its document host),
+  checked to be a document's id first; entries are never removed while the program runs.
 - Opening a document (reading its file, maybe compacting it, replaying its steps) runs on a thread for blocking work
   (`spawn_blocking`), so that a large document holds up no other (coding standards §14); the writes stay inline in
   the document host's task, as D3081 says.
@@ -125,7 +125,7 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
   drops only it, the document host stays open without windows, every document host closes cleanly at the stop (must
   not break), no document opens once the program stops, the documents of the data folder are open from the start
   with what was stored, an empty data folder,
-  a slow window detached, documents apart, a refused id, run ids.
+  a slow window detached, documents apart, a refused id, program run ids.
 - `tests/program.rs`: the program opens its documents, opens every document at its start and closes each cleanly at
   its stop, and says when the folder of the documents cannot be read.
 
