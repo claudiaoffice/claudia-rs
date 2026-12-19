@@ -24,7 +24,7 @@ fn after_heads(heads: usize) -> Replica {
     clippy::unwrap_used,
     reason = "a helper of the tests, where a step not taken in is the failure wanted"
 )]
-fn receive_heads(replica: &mut Replica, heads: usize) {
+pub(crate) fn receive_heads(replica: &mut Replica, heads: usize) {
     let creating = document::creating_step().id;
     for number in 0..heads {
         let opening = OpeningId::from_random(0x1_0000 + u64::try_from(number).unwrap());

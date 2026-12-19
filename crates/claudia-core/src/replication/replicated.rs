@@ -10,6 +10,7 @@
 mod branches;
 #[cfg(test)]
 mod tests;
+mod waiting;
 
 use std::collections::BTreeSet;
 
@@ -374,18 +375,6 @@ impl Replicated {
         self.receive_lock(None, store)
             .map_err(|(_, error)| (steps.clone(), error))?;
         Ok(steps)
-    }
-
-    /// Drops the steps named by `ids` that wait in the causal buffer, as [`History::drop_waiting`] does. Waiting steps
-    /// are in no view, so no view changes.
-    pub(crate) fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
-        self.history.drop_waiting(ids)
-    }
-
-    /// Drops the lock entries named by `ids` that wait for what they follow. Waiting entries hold nothing back, so no
-    /// view changes.
-    pub(crate) fn drop_waiting_locks(&mut self, ids: &[Dot]) -> usize {
-        self.locks.drop_waiting(ids)
     }
 
     /// The lock entry this opening makes next of `kind` on `branch`, after its heads; not delivered yet, so that it can

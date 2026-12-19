@@ -86,21 +86,55 @@ fn a_full_buffer_share_drops_only_that_connections_steps_and_asks_it_anew() {
     assert_eq!(host.have(), have_of(&steps));
 }
 
-#[test]
-fn a_buffer_share_of_16_mib_is_full() {
-    let scratch = Scratch::new("full-bytes");
-    // Steps of 3.5 MiB: the fifth waiting fills a buffer share of 16 MiB.
-    let large = "x".repeat(BUFFER_SHARE_BYTES / 32 * 7);
-    let steps = sealed(&steps_of_a_peer(&[large.as_str(); 6]));
-    let (mut host, connections) = subscribed(&scratch, &steps, 1);
-    for step in &steps[2..6] {
-        assert_eq!(host.receive(Some(connections[0]), step).unwrap(), HostEvents::default());
+/// A peer's steps: the creating step, a step "a" the tests hold back, then five large steps whose sealed bytes come to
+/// `waiting` exactly, the last sized to make it so.
+fn steps_of_sealed_bytes(waiting: usize) -> Vec<SealedStep> {
+    let mut other = Replica::new(OpeningId::from_random(77));
+    let author = AuthorId(7);
+    let mut steps = vec![SealedStep::seal(
+        other.create(author, 0, Primitives::default(), &AllowAll).unwrap(),
+    )];
+    steps.push(SealedStep::seal(other.make(author, 0, typing("a"), &AllowAll).unwrap()));
+    let large = "x".repeat(BUFFER_SHARE_BYTES / 5);
+    for _ in 0..4 {
+        steps.push(SealedStep::seal(
+            other.make(author, 0, typing(&large), &AllowAll).unwrap(),
+        ));
     }
+    let so_far: usize = steps[2..].iter().map(|step| step.bytes.len()).sum();
+    let mut length = waiting - so_far - 64;
+    loop {
+        let last = SealedStep::seal(
+            other
+                .clone()
+                .make(author, 0, typing(&"x".repeat(length)), &AllowAll)
+                .unwrap(),
+        );
+        let total = so_far + last.bytes.len();
+        if total == waiting {
+            steps.push(last);
+            return steps;
+        }
+        length = length + waiting - total;
+    }
+}
 
-    let events = host.receive(Some(connections[0]), &steps[6]).unwrap();
+#[test]
+fn a_buffer_share_is_full_at_exactly_16_mib_of_sealed_bytes() {
+    for (waiting, full) in [(BUFFER_SHARE_BYTES - 1, false), (BUFFER_SHARE_BYTES, true)] {
+        let scratch = Scratch::new(&format!("bytes-{waiting}"));
+        let steps = steps_of_sealed_bytes(waiting);
+        let (mut host, connections) = subscribed(&scratch, &steps, 1);
+        for step in &steps[2..6] {
+            assert_eq!(host.receive(Some(connections[0]), step).unwrap(), HostEvents::default());
+        }
 
-    assert_eq!(asked_anew(&events), connections);
-    assert_eq!(host.replica.history().buffered(), 0);
+        let events = host.receive(Some(connections[0]), &steps[6]).unwrap();
+
+        let asked: &[ConnectionKey] = if full { &connections } else { &[] };
+        assert_eq!(asked_anew(&events), asked, "{waiting} bytes waiting");
+        assert_eq!(host.replica.history().buffered(), if full { 0 } else { 5 });
+    }
 }
 
 #[test]

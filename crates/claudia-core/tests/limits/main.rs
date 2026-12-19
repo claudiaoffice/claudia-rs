@@ -5,6 +5,7 @@
 #[path = "../document/mod.rs"]
 mod document;
 
+mod every_maker;
 mod making;
 mod waiting;
 
