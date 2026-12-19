@@ -1,20 +1,20 @@
 //! The welcome (Taiga #1046): what a window is told as it attaches, at the document host's level; the window turns it
 //! into protocol 4 (Taiga #1042, #1053).
 
-use claudia_composes::{Paragraph, paragraphs};
+use claudia_composes::paragraphs;
 use claudia_core::replication::{AuthorId, Branch, Dot, DotRange, OpeningId};
 use claudia_core::storage::Store;
 
-use super::{DocumentHost, WindowId, creating};
+use super::{DocumentHost, ShownText, WindowId, creating};
 
 /// What a window is told as it attaches: the text, who is on the document and the locks on it, and whether the
 /// device is connected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Welcome {
-    /// Main's text as the device's author reads it, their own steps behind someone's claim shown where the release
-    /// will put them (D3075), in paragraphs of text chunks (D3124). Until the text each window is shown comes (Taiga
-    /// #1053, the design skeleton's Q4).
-    pub paragraphs: Vec<Paragraph>,
+    /// The text the window is shown from now on (the design skeleton's Q4): main's text as the device's author reads
+    /// it, their own steps behind someone's claim shown where the release will put them (D3075), in paragraphs of text
+    /// chunks (D3124). A window just attached types in no lock session, so it holds no provisional id.
+    pub text: ShownText,
     /// Who is on the document now: the device's author, with every window attached, this one included. The authors
     /// of other devices come with their presence (Taiga #1061).
     pub present: Vec<PresentAuthor>,
@@ -56,11 +56,13 @@ where
     pub(super) fn welcome(&mut self) -> Welcome {
         let author = self.folder.author();
         let key = creating::text();
-        let paragraphs = self
-            .replica
-            .author_branch_view(&Branch::Main, author)
-            .text(&key)
-            .map_or_default(paragraphs);
+        let text = ShownText::of(
+            &self
+                .replica
+                .author_branch_view(&Branch::Main, author)
+                .text(&key)
+                .map_or_default(paragraphs),
+        );
         let present = vec![PresentAuthor {
             author,
             opening: self.folder.opening(),
@@ -77,7 +79,7 @@ where
             })
             .collect();
         Welcome {
-            paragraphs,
+            text,
             present,
             locks,
             connected: false,

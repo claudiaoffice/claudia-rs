@@ -7,18 +7,21 @@
 
 mod document_host;
 mod main_fingerprint;
+mod window_event;
 
-use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::replication::VersionVector;
 use claudia_core::storage::{SealedStep, Store};
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use document_host::{
     DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow, HostOutput, MadeHere, PresentAuthor,
-    ProvisionalId, ProvisionalName, TextEdit, TextLock, Welcome, WindowCharId,
+    ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText, ShownTextOperation, TextEdit, TextLock,
+    Welcome, WindowCharId,
 };
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };
+pub use window_event::{RequestToken, WindowEvent};
 
 use crate::Error;
 use crate::program::DocumentId;
@@ -33,33 +36,6 @@ pub(crate) const CONNECTION_REQUESTS: usize = 64;
 /// A window's id in its document host, given when it attaches and never given twice there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(u64);
-
-/// What a document host sends an attached window. Attaching is answered, and a window the document host detaches
-/// sees its channel close, so neither is an event; the window's text events come with Taiga #1053, from the text each
-/// window is shown (the owner, 2026-12-18, the design skeleton's Q4).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WindowEvent {
-    /// Interim, until #1053 replaces it, and no text event: steps were delivered, and so stored (D3050), in this
-    /// order. Nothing is to be built on it.
-    StepsDeliveredInterim {
-        /// The ids of the steps.
-        steps: Vec<Dot>,
-    },
-    /// To the window the session belonged to only: its lock session `session` ended, and each provisional id of it
-    /// that survived became the dot named (D3120, protocol 4's `named`). Nothing drawn changes.
-    Named {
-        /// k of `~k`.
-        session: u64,
-        /// What the session's local numbers became.
-        names: Vec<ProvisionalName>,
-    },
-    /// To the window that typed it: the result of its session is pending behind another device's claim that won
-    /// (D3012, D3120, protocol 4's `waiting`).
-    Waiting {
-        /// The result's id.
-        step: Dot,
-    },
-}
 
 /// The answer to a window that attaches: its id and what is there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +66,8 @@ pub(crate) enum WindowRequest {
     ReplaceText {
         /// The window that edits.
         window: WindowId,
+        /// The window's request, echoed as the cause of the text event it makes (D3011).
+        token: RequestToken,
         /// The edit.
         edit: TextEdit,
         /// Where the answer goes.
@@ -102,6 +80,14 @@ pub(crate) enum WindowRequest {
         window: WindowId,
         /// The character its caret is after.
         at: Option<WindowCharId>,
+    },
+    /// The text `window` is shown, from now on what it holds (protocol 4's `paragraphs` and `snapshot`): the window's
+    /// live session ends first, so that the text names no provisional id (D3120).
+    ShownTextNow {
+        /// The window.
+        window: WindowId,
+        /// Where the text goes.
+        answer: oneshot::Sender<ShownText>,
     },
     /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
     /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
@@ -162,16 +148,17 @@ impl AttachedWindow {
         self.events.recv().await
     }
 
-    /// Makes `edit` (protocol 4's `replace_text`), and returns the answer once the document host has saved it; its
-    /// events come first.
+    /// Makes `edit` (protocol 4's `replace_text`) for the window's request `token`, and returns the answer once the
+    /// document host has saved it; its events come first, the text event with `token` as its cause.
     ///
     /// # Errors
     ///
     /// Why the edit was refused; [`EditRefusal::DocumentClosing`] when the document host has ended.
-    pub async fn replace_text(&self, edit: TextEdit) -> Result<EditDone, EditRefusal> {
+    pub async fn replace_text(&self, token: RequestToken, edit: TextEdit) -> Result<EditDone, EditRefusal> {
         let (answer, answered) = oneshot::channel();
         let request = WindowRequest::ReplaceText {
             window: self.window,
+            token,
             edit,
             answer,
         };
@@ -179,6 +166,18 @@ impl AttachedWindow {
             return Err(EditRefusal::DocumentClosing);
         }
         answered.await.unwrap_or(Err(EditRefusal::DocumentClosing))
+    }
+
+    /// The text the window is shown now, its live session ended first (protocol 4's `paragraphs`); `None` when the
+    /// document host has ended.
+    pub async fn shown_text(&self) -> Option<ShownText> {
+        let (answer, answered) = oneshot::channel();
+        let request = WindowRequest::ShownTextNow {
+            window: self.window,
+            answer,
+        };
+        self.requests.send(request).ok()?;
+        answered.await.ok()
     }
 
     /// Tells the document host that the window's caret is right after `at`, or at the head of the text (protocol 4's
@@ -320,8 +319,13 @@ where
                 let _ = answer.send(Ok(attached));
             }
             WindowRequest::Detach(window) => self.detach(window),
-            WindowRequest::ReplaceText { window, edit, answer } => {
-                let (done, output) = self.host.replace_text(window, edit, now());
+            WindowRequest::ReplaceText {
+                window,
+                token,
+                edit,
+                answer,
+            } => {
+                let (done, output) = self.host.replace_text(window, token, edit, now());
                 // Events before the answer (D3005): `named` reaches the window before the caret it renames.
                 self.send(output);
                 // A window that stopped waiting is gone: its detach follows.
@@ -330,6 +334,12 @@ where
             WindowRequest::Look { window, at } => {
                 let output = self.host.look(window, at, now());
                 self.send(output);
+            }
+            WindowRequest::ShownTextNow { window, answer } => {
+                let (text, output) = self.host.shown_text_now(window, now());
+                self.send(output);
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(text);
             }
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.

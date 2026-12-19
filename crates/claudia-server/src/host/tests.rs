@@ -47,7 +47,9 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
         remove: None,
         text: "!".to_owned(),
     };
-    let (done, _) = task.host.replace_text(window, edit, HostNow { wall_seconds: 1 });
+    let (done, _) = task
+        .host
+        .replace_text(window, RequestToken("1".to_owned()), edit, HostNow { wall_seconds: 1 });
     assert!(done.is_ok(), "{done:?}");
     let event = WindowEvent::StepsDeliveredInterim { steps: Vec::new() };
     let made = task.deliver(HostOutput {

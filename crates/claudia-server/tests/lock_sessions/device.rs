@@ -16,11 +16,17 @@ use claudia_core::storage::SealedStep;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::host::{
-    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, TextEdit, WindowCharId, WindowEvent, WindowId,
+    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, RequestToken, TextEdit, WindowCharId,
+    WindowEvent, WindowId,
 };
 use claudia_server::program::{DocumentFolder, Settings};
 
 use crate::common::Scratch;
+
+/// The token of a window's request, where the test does not look at it.
+pub(crate) fn token() -> RequestToken {
+    RequestToken("1".to_owned())
+}
 
 /// Ben's opening.
 pub(crate) const BEN: OpeningId = OpeningId::from_random(0xbe11);
@@ -83,7 +89,7 @@ impl Device {
     /// `edit` of `window` now; what the device made goes to Ben.
     pub(crate) fn edit(&mut self, window: WindowId, edit: TextEdit) -> (Result<EditDone, EditRefusal>, Vec<Event>) {
         let now = self.time();
-        let (done, output) = self.host().replace_text(window, edit, now);
+        let (done, output) = self.host().replace_text(window, token(), edit, now);
         (done, self.take(output))
     }
 
