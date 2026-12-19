@@ -1,5 +1,5 @@
 //! Ids (D3007): opaque strings the core makes, compared only for equality. A character's id is the exception: it is
-//! a pair, [`CharId`](crate::text::CharId), so that a client can count within a run (D3013).
+//! a pair, [`CharId`](crate::text::CharId), so that a client can count within an id series (D3013).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

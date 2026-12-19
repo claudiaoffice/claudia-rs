@@ -34,14 +34,14 @@ mod tests {
     use super::*;
 
     #[derive(Serialize, Deserialize, JsonSchema)]
-    struct Run {
+    struct Authored {
         #[schemars(with = "Nullable<String>")]
         author: Option<String>,
     }
 
     #[test]
     fn a_nullable_field_is_required_and_may_be_null() {
-        let schema = schemars::schema_for!(Run).to_value();
+        let schema = schemars::schema_for!(Authored).to_value();
         assert_eq!(schema["required"], json!(["author"]));
         assert_eq!(
             schema["properties"]["author"],
@@ -52,7 +52,7 @@ mod tests {
     #[test]
     fn a_nullable_field_is_sent_as_null() {
         assert_eq!(
-            serde_json::to_value(Run { author: None }).unwrap(),
+            serde_json::to_value(Authored { author: None }).unwrap(),
             json!({"author": null})
         );
     }
