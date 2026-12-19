@@ -12,7 +12,7 @@ use claudia_core::storage::SealedStep;
 use claudia_server::host::{DocumentHost, EditRefusal, HostNow, MadeHere, TextEdit, WindowCharId, WindowId};
 use claudia_server::program::{DocumentFolder, Settings};
 
-use super::device::text_key;
+use super::device::{text_key, token};
 use crate::common::Scratch;
 use crate::failing_store::{FailingStore, Then};
 
@@ -82,7 +82,7 @@ fn typing(after: Option<WindowCharId>, text: &str) -> TextEdit {
 
 /// Whether the document host refuses another letter of `window` with the document closing.
 fn closing(host: &mut DocumentHost<FailingStore>, window: WindowId) -> bool {
-    let (refused, _) = host.replace_text(window, typing(None, "x"), at(50));
+    let (refused, _) = host.replace_text(window, token(), typing(None, "x"), at(50));
     refused == Err(EditRefusal::DocumentClosing)
 }
 
@@ -99,7 +99,7 @@ fn a_close_whose_session_result_cannot_be_written_says_the_store_failed() {
     let opening = listed();
     let window = host.attach().window;
     assert!(
-        host.replace_text(window, typing(Some(character(text, 8)), "!"), at(0))
+        host.replace_text(window, token(), typing(Some(character(text, 8)), "!"), at(0))
             .0
             .is_ok(),
         "the session is saved, not appended"
@@ -116,11 +116,11 @@ fn a_take_over_whose_ending_cannot_be_written_closes_the_document_at_once() {
     let (mut host, _, text) = ana(&scratch, FailingStore::after(2, Then::Fail));
     let (first, second) = (host.attach().window, host.attach().window);
     assert!(
-        host.replace_text(first, typing(Some(character(text, 8)), "!"), at(0))
+        host.replace_text(first, token(), typing(Some(character(text, 8)), "!"), at(0))
             .0
             .is_ok()
     );
-    let (refused, output) = host.replace_text(second, typing(None, "?"), at(0));
+    let (refused, output) = host.replace_text(second, token(), typing(None, "?"), at(0));
     assert_eq!(refused, Err(EditRefusal::DocumentClosing));
     assert!(host.store_failed());
     let claimed = output
@@ -139,12 +139,16 @@ fn a_session_hand_over_whose_new_claim_cannot_be_written_hands_out_the_result_an
     let (mut host, _, text) = ana(&scratch, failing(|store| store.locks_from = Some(1)));
     let window = host.attach().window;
     let caret = host
-        .replace_text(window, typing(Some(character(text, 8)), "s"), at(0))
+        .replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
         .0
         .unwrap()
         .caret;
-    let caret = host.replace_text(window, typing(caret, "!"), at(1)).0.unwrap().caret;
-    assert!(host.replace_text(window, typing(caret, "!"), at(2)).0.is_ok());
+    let caret = host
+        .replace_text(window, token(), typing(caret, "!"), at(1))
+        .0
+        .unwrap()
+        .caret;
+    assert!(host.replace_text(window, token(), typing(caret, "!"), at(2)).0.is_ok());
     assert_eq!(
         host.deadline(),
         Some(at(3)),
@@ -169,7 +173,7 @@ fn a_ctrl_z_whose_session_cannot_be_saved_closes_the_document() {
     let (mut host, _, text) = ana(&scratch, failing(|store| store.saves_from = Some(SAVES)));
     let window = host.attach().window;
     assert!(
-        host.replace_text(window, typing(Some(character(text, 8)), "s"), at(0))
+        host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
             .0
             .is_ok()
     );
@@ -187,7 +191,7 @@ fn a_lost_claim_whose_ending_cannot_be_written_closes_the_document() {
     let window = host.attach().window;
     // A first session and its release, so that Ana's next claim comes after Carl's, which then wins (D3062).
     assert!(
-        host.replace_text(window, typing(Some(character(text, 8)), "s"), at(0))
+        host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
             .0
             .is_ok()
     );
@@ -203,7 +207,7 @@ fn a_lost_claim_whose_ending_cannot_be_written_closes_the_document() {
     };
     let carls = carl.claim(AuthorId(7), 3, &Branch::Main, vec![brown]).unwrap().clone();
     assert!(
-        host.replace_text(window, typing(Some(character(text, 4)), " red"), at(3))
+        host.replace_text(window, token(), typing(Some(character(text, 4)), " red"), at(3))
             .0
             .is_ok()
     );
@@ -219,7 +223,7 @@ fn going_apart_with_a_session_whose_ending_cannot_be_written_closes_the_document
     let (mut host, _, text) = ana(&scratch, FailingStore::after(2, Then::Fail));
     let window = host.attach().window;
     assert!(
-        host.replace_text(window, typing(Some(character(text, 8)), "s"), at(0))
+        host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
             .0
             .is_ok()
     );

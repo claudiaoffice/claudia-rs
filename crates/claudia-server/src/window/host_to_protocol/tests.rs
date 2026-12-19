@@ -1,0 +1,240 @@
+use claudia_core::replication::{Dot, OpeningId};
+use claudia_protocol::command_event::RequestId;
+use claudia_protocol::errors::ErrorCode;
+use claudia_protocol::text::{CharId, CharRange, ParagraphId};
+use claudia_protocol::text_events::TextEvent;
+use claudia_protocol::text_methods::ReplaceText;
+
+use super::*;
+use crate::host::{Holder, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph};
+
+const OPENING: OpeningId = OpeningId::from_random(0x3f9a_0c1d_2e4b_5a69);
+
+fn dot(counter: u64) -> Dot {
+    Dot {
+        opening: OPENING,
+        counter,
+    }
+}
+
+fn real(counter: u64) -> WindowCharId {
+    WindowCharId::Real(dot(counter))
+}
+
+fn provisional(session: u64, local: u64) -> WindowCharId {
+    WindowCharId::Provisional(ProvisionalId { session, local })
+}
+
+fn wire(series: &str, counter: u32) -> CharId {
+    CharId(series.to_owned(), counter)
+}
+
+#[test]
+fn a_real_id_names_its_opening_in_16_lowercase_hexadecimal_digits_and_its_counter() {
+    assert_eq!(char_id(real(17)), wire("3f9a0c1d2e4b5a69", 17));
+    let small = WindowCharId::Real(Dot {
+        opening: OpeningId::from_random(0xab),
+        counter: 1,
+    });
+    assert_eq!(char_id(small), wire("00000000000000ab", 1));
+}
+
+#[test]
+fn a_provisional_id_names_its_session_as_the_id_series_tilde_k() {
+    assert_eq!(char_id(provisional(2, 5)), wire("~2", 5));
+}
+
+#[test]
+fn an_id_read_from_a_window_is_the_one_written() {
+    for id in [
+        real(1),
+        real(u64::from(u32::MAX)),
+        provisional(1, 1),
+        provisional(12, 300),
+    ] {
+        assert_eq!(window_char_id(&char_id(id)), Ok(id));
+    }
+}
+
+#[test]
+fn an_id_of_another_spelling_is_refused() {
+    for series in [
+        "3F9A0C1D2E4B5A69",
+        "3f9a0c1d2e4b5a6",
+        "3f9a0c1d2e4b5a690",
+        "~",
+        "~x",
+        "~-1",
+        "",
+        "+f9a0c1d2e4b5a69",
+    ] {
+        assert_eq!(window_char_id(&wire(series, 1)), Err(BadCharId), "{series}");
+    }
+    assert_eq!(window_char_id(&wire("~0", 1)), Err(BadCharId), "sessions count from 1");
+    assert_eq!(
+        window_char_id(&wire("~1", 0)),
+        Err(BadCharId),
+        "characters count from 1"
+    );
+}
+
+#[test]
+fn replace_text_becomes_the_hosts_edit_with_its_ends_and_the_head_of_the_text() {
+    let request = ReplaceText {
+        after: None,
+        remove: Some(CharRange {
+            from: wire("3f9a0c1d2e4b5a69", 8),
+            to: wire("~2", 2),
+        }),
+        text: "x".to_owned(),
+    };
+    assert_eq!(
+        text_edit(request),
+        Ok(TextEdit {
+            after: None,
+            remove: Some((real(8), provisional(2, 2))),
+            text: "x".to_owned(),
+        })
+    );
+    let bad = ReplaceText {
+        after: Some(wire("r1", 1)),
+        remove: None,
+        text: String::new(),
+    };
+    assert_eq!(text_edit(bad), Err(BadCharId));
+}
+
+#[test]
+fn a_request_id_survives_as_a_token_a_number_and_a_string_kept_apart() {
+    let number = request_token(&RequestId::Number(7));
+    let text = request_token(&RequestId::Text("7".to_owned()));
+    assert_ne!(number, text);
+    assert_eq!(request_id(&number), Some(RequestId::Number(7)));
+    assert_eq!(request_id(&text), Some(RequestId::Text("7".to_owned())));
+    assert_eq!(request_id(&RequestToken("{".to_owned())), None);
+}
+
+#[test]
+fn a_text_event_carries_its_cause_once_and_its_operations_in_order() {
+    let operations = vec![
+        ShownTextOperation::Delete {
+            char_ranges: vec![(real(8), provisional(2, 2))],
+        },
+        ShownTextOperation::Insert {
+            after: Some(real(7)),
+            chunk: ShownChunk {
+                first: provisional(2, 3),
+                text: "x".to_owned(),
+            },
+        },
+        ShownTextOperation::ParagraphBreak {
+            after: None,
+            paragraph: dot(40),
+        },
+    ];
+    let batch = text_event_batch(Some(&request_token(&RequestId::Number(3))), &operations);
+    assert_eq!(batch.cause, Some(RequestId::Number(3)));
+    assert_eq!(
+        batch.operations,
+        [
+            TextEvent::Delete {
+                char_ranges: vec![CharRange {
+                    from: wire("3f9a0c1d2e4b5a69", 8),
+                    to: wire("~2", 2),
+                }],
+            },
+            TextEvent::Insert {
+                after: Some(wire("3f9a0c1d2e4b5a69", 7)),
+                chunk: claudia_protocol::text::TextChunk {
+                    series: "~2".to_owned(),
+                    start: 3,
+                    text: "x".to_owned(),
+                    author: None,
+                    via: None,
+                    language: None,
+                },
+            },
+            TextEvent::Paragraph {
+                after: None,
+                paragraph: ParagraphId(wire("3f9a0c1d2e4b5a69", 40)),
+                style: StyleId(PARAGRAPH_STYLE.to_owned()),
+            },
+        ]
+    );
+    assert_eq!(text_event_batch(None, &[]).cause, None);
+}
+
+#[test]
+fn named_says_the_sessions_id_series_and_each_run_as_a_real_id() {
+    let names = [
+        ProvisionalName {
+            from: 1,
+            to: dot(5),
+            count: 5,
+        },
+        ProvisionalName {
+            from: 8,
+            to: dot(12),
+            count: 2,
+        },
+    ];
+    let event = named_event(3, &names);
+    assert_eq!(event.series.0, "~3");
+    assert_eq!(event.ids.len(), 2);
+    assert_eq!(event.ids[1].from, 8);
+    assert_eq!(event.ids[1].to, wire("3f9a0c1d2e4b5a69", 12));
+    assert_eq!(event.ids[1].count, 2);
+}
+
+#[test]
+fn the_text_a_window_is_shown_becomes_paragraphs_of_text_chunks() {
+    let text = ShownText {
+        paragraphs: vec![ShownParagraph {
+            id: dot(1),
+            chunks: vec![
+                ShownChunk {
+                    first: real(2),
+                    text: "Hi ".to_owned(),
+                },
+                ShownChunk {
+                    first: provisional(1, 1),
+                    text: "you".to_owned(),
+                },
+            ],
+        }],
+    };
+    let [paragraph] = paragraphs(&text).try_into().unwrap();
+    assert_eq!(paragraph.id, ParagraphId(wire("3f9a0c1d2e4b5a69", 1)));
+    assert_eq!(paragraph.style, StyleId(PARAGRAPH_STYLE.to_owned()));
+    assert_eq!(paragraph.chunks[0].series, "3f9a0c1d2e4b5a69");
+    assert_eq!(paragraph.chunks[1].series, "~1");
+    assert_eq!(paragraph.chunks[1].start, 1);
+    assert_eq!(paragraph.chunks[1].text, "you");
+}
+
+#[test]
+fn each_refusal_has_its_code_and_a_person_is_named_only_when_known() {
+    assert_eq!(protocol_error(&EditRefusal::NotFound).code, ErrorCode::NotFound);
+    assert_eq!(protocol_error(&EditRefusal::DocumentClosing).code, ErrorCode::NotSaved);
+    let other_window = protocol_error(&EditRefusal::Locked {
+        holder: Holder::OtherWindow,
+    });
+    assert_eq!(other_window.code, ErrorCode::Locked);
+    assert_eq!(other_window.held_by, None);
+    let person = protocol_error(&EditRefusal::Locked {
+        holder: Holder::Person { opening: OPENING },
+    });
+    assert_eq!(person.code, ErrorCode::Locked);
+    assert_ne!(person.message, other_window.message);
+}
+
+#[test]
+fn the_cursor_is_the_carets_id_or_null_at_the_head() {
+    assert_eq!(
+        cursor(&EditDone {
+            caret: Some(provisional(1, 4))
+        }),
+        Some(wire("~1", 4))
+    );
+    assert_eq!(cursor(&EditDone { caret: None }), None);
+}

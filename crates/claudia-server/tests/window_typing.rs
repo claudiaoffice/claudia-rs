@@ -11,7 +11,7 @@ mod common;
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::documents::Documents;
-use claudia_server::host::{EditRefusal, ProvisionalId, TextEdit, WindowCharId, WindowEvent};
+use claudia_server::host::{EditRefusal, ProvisionalId, RequestToken, TextEdit, WindowCharId, WindowEvent};
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
 
@@ -71,7 +71,11 @@ async fn a_window_types_and_its_session_ends_when_it_closes() {
         remove: None,
         text: "!".to_owned(),
     };
-    let caret = window.replace_text(edit).await.unwrap().caret;
+    let caret = window
+        .replace_text(RequestToken("1".to_owned()), edit)
+        .await
+        .unwrap()
+        .caret;
     assert_eq!(
         caret,
         Some(WindowCharId::Provisional(ProvisionalId { session: 1, local: 1 }))
@@ -92,7 +96,7 @@ async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
         remove: None,
         text: "!".to_owned(),
     };
-    window.replace_text(edit).await.unwrap();
+    window.replace_text(RequestToken("1".to_owned()), edit).await.unwrap();
     assert_eq!(text(&documents).await, "Hi", "the session is live");
     window.look(None);
     // Served after the look, on the same channel; the idle time, an hour here, cannot have ended the session.
@@ -111,5 +115,8 @@ async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
         remove: None,
         text: "?".to_owned(),
     };
-    assert_eq!(window.replace_text(edit).await, Err(EditRefusal::DocumentClosing));
+    assert_eq!(
+        window.replace_text(RequestToken("1".to_owned()), edit).await,
+        Err(EditRefusal::DocumentClosing)
+    );
 }

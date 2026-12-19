@@ -15,13 +15,17 @@
     },
     "events": {
       "$ref": "#/definitions/Events"
+    },
+    "error": {
+      "$ref": "#/definitions/ProtocolError"
     }
   },
   "required": [
     "hello",
     "welcome",
     "methods",
-    "events"
+    "events",
+    "error"
   ],
   "additionalProperties": false,
   "definitions": {
@@ -1767,14 +1771,17 @@
       ]
     },
     "ReplaceText": {
-      "description": "`replace_text`: remove a character range (and its paragraph breaks), then put text after a character.",
+      "description": "`replace_text`: remove a character range (and its paragraph breaks), then put text after a character, or at the\nhead of the text (D3122). Its characters may be provisional ids of the window's lock session (D3120): one the core\ncannot resolve is refused with `not_found`.",
       "type": "object",
       "properties": {
         "after": {
-          "description": "The text goes right after this character.",
-          "allOf": [
+          "description": "The text goes right after this character; none: at the head of the text, before its first character (D3122).\nThe start of a paragraph is after its paragraph break, never null.",
+          "anyOf": [
             {
               "$ref": "#/definitions/CharId"
+            },
+            {
+              "type": "null"
             }
           ]
         },
@@ -1817,10 +1824,13 @@
           "type": "boolean"
         },
         "cursor": {
-          "description": "The last character put in, or the one it went after.",
-          "allOf": [
+          "description": "The last character put in, or the one it went after; none when nothing was put in at the head of the text\n(D3122). Provisional while the window's lock session lives (D3120).",
+          "anyOf": [
             {
               "$ref": "#/definitions/CharId"
+            },
+            {
+              "type": "null"
             }
           ]
         }
@@ -2811,7 +2821,7 @@
       ]
     },
     "OfflineBranchEvent": {
-      "description": "Work done offline is offered for merging (D3012).",
+      "description": "Work done offline is offered for merging (D3012); or, after both devices wrote while apart, the other's branch, its\nlabel their name (the design skeleton's Q7).",
       "type": "object",
       "properties": {
         "branch": {
@@ -3042,11 +3052,22 @@
       ]
     },
     "PreviewData": {
-      "description": "What somebody types in words they hold, before it is a step.",
+      "description": "What somebody types in words they hold, before it is a step (D3120): `text` stands in place of the characters of\n`char_range`, right after `after`.",
       "type": "object",
       "properties": {
+        "after": {
+          "description": "The character right before the words held; none: they begin the text. A character range cannot be empty, so\nthis places a preview whose words were all deleted (D3120).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "char_range": {
-          "description": "The words held.",
+          "description": "The words held, by real ids only (D3120).",
           "allOf": [
             {
               "$ref": "#/definitions/CharRange"
@@ -3056,12 +3077,20 @@
         "text": {
           "description": "What they read now.",
           "type": "string"
+        },
+        "caret": {
+          "description": "How many characters of `text` come before the caret of the person typing, counted in Unicode scalar values\n(D3123), not in UTF-16 code units: a client converts.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "additionalProperties": false,
       "required": [
+        "after",
         "char_range",
-        "text"
+        "text",
+        "caret"
       ]
     },
     "PersonData": {
@@ -3127,11 +3156,39 @@
         "role"
       ]
     },
+    "TextEventBatch": {
+      "description": "The `text` event (D3127): one change of the text, by anyone, as the operations that make it, in order. Its\noperations are applied together: a replacement's delete and insert never show apart. It carries no version: the\nversion a client has reached changes with the next `command` event or answer.",
+      "type": "object",
+      "properties": {
+        "cause": {
+          "description": "The request of this connection that caused it (D3011); left out for anyone else's change, and for one no\nrequest caused, such as a session's release.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RequestId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operations": {
+          "description": "The operations, in the order they apply.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TextEvent"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operations"
+      ]
+    },
     "TextEvent": {
-      "description": "A change of the text, by anyone.",
+      "description": "One operation of a change of the text.",
       "oneOf": [
         {
-          "description": "New characters right after a visible one.",
+          "description": "New characters right after a visible one, or at the head of the text (D3122).",
           "type": "object",
           "properties": {
             "op": {
@@ -3139,10 +3196,13 @@
               "const": "insert"
             },
             "after": {
-              "description": "The character they follow.",
-              "allOf": [
+              "description": "The character they follow; none: the head of the text.",
+              "anyOf": [
                 {
                   "$ref": "#/definitions/CharId"
+                },
+                {
+                  "type": "null"
                 }
               ]
             },
@@ -3171,10 +3231,13 @@
               "const": "paragraph"
             },
             "after": {
-              "description": "The character it follows.",
-              "allOf": [
+              "description": "The character it follows; none: the head of the text, before the first paragraph break (D3122, D3073).",
+              "anyOf": [
                 {
                   "$ref": "#/definitions/CharId"
+                },
+                {
+                  "type": "null"
                 }
               ]
             },
@@ -3425,6 +3488,117 @@
         "language"
       ]
     },
+    "NamedEvent": {
+      "description": "To the typing window only: a lock session ended, and each provisional id of it that survived became a real id\n(D3120). The window renames them wherever it holds them; nothing it draws changes.",
+      "type": "object",
+      "properties": {
+        "series": {
+          "description": "The session's id series, `~k`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProvisionalSeries"
+            }
+          ]
+        },
+        "ids": {
+          "description": "What its characters became, a run of consecutive counters each.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProvisionalName"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "series",
+        "ids"
+      ]
+    },
+    "ProvisionalSeries": {
+      "description": "A lock session's id series, `~k` (D3120): the series of a provisional id, which only the typing window holds,\nand which `named` renames once. A type of its own, so that a client keeps provisional ids apart.",
+      "type": "string"
+    },
+    "ProvisionalName": {
+      "description": "One entry of `named` (D3120): the `count` characters `[series, from]` to `[series, from + count - 1]` became `to`\nand the `count - 1` characters counted on from it in its id series.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The counter of the first provisional id.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "to": {
+          "description": "The real id it became.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            }
+          ]
+        },
+        "count": {
+          "description": "How many consecutive counters became consecutive ones.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "count"
+      ]
+    },
+    "ConnectedEvent": {
+      "description": "The device's connection to other devices on this document changed (D3164, D3129): both fields together, so that a\nwindow never sees `apart` and `connected` both true.",
+      "type": "object",
+      "properties": {
+        "connected": {
+          "description": "One of the document's connections has caught up (D3164): the connection indicator.",
+          "type": "boolean"
+        },
+        "apart": {
+          "description": "The device counts itself apart: no connection caught up for a second, on a document that met another device\nbefore (the design skeleton's Q1). Never with `connected`. The \"Not connected to other devices\" bar shows\nwhile it is true, and not on a device that never met another (D3129).",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "connected",
+        "apart"
+      ]
+    },
+    "OtherWaitedEvent": {
+      "description": "A note for the window of the person whose claim won a race (the design skeleton's §2.5): another person's step\nwaited behind their words, and was let through at their release.",
+      "type": "object",
+      "properties": {
+        "step": {
+          "description": "The step that waited.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepId"
+            }
+          ]
+        },
+        "user": {
+          "description": "Who made it; none when their name is not known here: \"another device\".",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "user"
+      ]
+    },
     "Hello": {
       "description": "The client's first frame; credentials change with the cryptography (M9).",
       "type": "object",
@@ -3590,6 +3764,14 @@
         "created": {
           "description": "Whether this hello made the document: show the recovery key.",
           "type": "boolean"
+        },
+        "connected": {
+          "description": "Whether one of the document's connections has caught up now (D3164); the `connected` event says when it\nchanges.",
+          "type": "boolean"
+        },
+        "apart": {
+          "description": "Whether the device counts itself apart now, which shows the \"Not connected\" bar (D3129); never with\n`connected`.",
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
@@ -3609,7 +3791,9 @@
         "presence",
         "checkpoints",
         "limits",
-        "created"
+        "created",
+        "connected",
+        "apart"
       ]
     },
     "Presence": {
@@ -3657,6 +3841,148 @@
       "additionalProperties": false,
       "required": [
         "max_text"
+      ]
+    },
+    "ProtocolError": {
+      "description": "The error of an answer that failed. It may carry more than its code and message: a client reads what it knows and\npasses over the rest (D3005).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "Why.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ErrorCode"
+            }
+          ]
+        },
+        "message": {
+          "description": "What happened, for people.",
+          "type": "string"
+        },
+        "held_by": {
+          "description": "With `locked`: who holds the part; left out when it is the person's own other window (D3120).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retry_after": {
+          "description": "With `too_many_tries`: the whole seconds to wait.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "ErrorCode": {
+      "description": "Why a request failed: what a client acts on, apart from the message, which is for people.",
+      "oneOf": [
+        {
+          "description": "A malformed message, an unknown or missing parameter, a wrong type, or a limit passed.",
+          "type": "string",
+          "const": "bad_request"
+        },
+        {
+          "description": "No such method in protocol 4.",
+          "type": "string",
+          "const": "unknown_method"
+        },
+        {
+          "description": "A method of protocol 4 that this build of the core does not serve yet (D3128).",
+          "type": "string",
+          "const": "not_in_this_build"
+        },
+        {
+          "description": "Understood but refused; nothing changed.",
+          "type": "string",
+          "const": "command_error"
+        },
+        {
+          "description": "The person may not do this.",
+          "type": "string",
+          "const": "forbidden"
+        },
+        {
+          "description": "Missing or wrong credentials.",
+          "type": "string",
+          "const": "unauthorized"
+        },
+        {
+          "description": "No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).",
+          "type": "string",
+          "const": "not_found"
+        },
+        {
+          "description": "A limit of the core was reached.",
+          "type": "string",
+          "const": "unavailable"
+        },
+        {
+          "description": "The document is stored but nobody who holds its keys has opened it yet.",
+          "type": "string",
+          "const": "sealed"
+        },
+        {
+          "description": "Somebody else holds that part of the document now; nothing changed (D3012, D3120).",
+          "type": "string",
+          "const": "locked"
+        },
+        {
+          "description": "It would overwrite a colleague's later work; nothing changed.",
+          "type": "string",
+          "const": "conflict"
+        },
+        {
+          "description": "A login came too soon after failed ones: `retry_after` says how long to wait.",
+          "type": "string",
+          "const": "too_many_tries"
+        },
+        {
+          "description": "More of this than is allowed in a minute; nothing was done.",
+          "type": "string",
+          "const": "too_many"
+        },
+        {
+          "description": "An error of the core: the request may or may not have been applied.",
+          "type": "string",
+          "const": "internal"
+        },
+        {
+          "description": "The core cannot take this now; nothing was done.",
+          "type": "string",
+          "const": "busy"
+        },
+        {
+          "description": "The hello named a version of the protocol the core does not speak (D3006).",
+          "type": "string",
+          "const": "unsupported_protocol"
+        },
+        {
+          "description": "The document could not be saved: this edit did not happen, and the document closes (D3093).",
+          "type": "string",
+          "const": "not_saved"
+        },
+        {
+          "description": "The document's host ended as the person came in; connect again.",
+          "type": "string",
+          "const": "restarted"
+        },
+        {
+          "description": "The document is held closed until somebody opens it again.",
+          "type": "string",
+          "const": "held"
+        }
       ]
     },
     "Methods": {
@@ -4569,7 +4895,7 @@
           "$ref": "#/definitions/EphemeralEvent"
         },
         "text": {
-          "$ref": "#/definitions/TextEvent"
+          "$ref": "#/definitions/TextEventBatch"
         },
         "proposals": {
           "$ref": "#/definitions/ProposalsEvent"
@@ -4579,6 +4905,15 @@
         },
         "language": {
           "$ref": "#/definitions/LanguageEvent"
+        },
+        "named": {
+          "$ref": "#/definitions/NamedEvent"
+        },
+        "connected": {
+          "$ref": "#/definitions/ConnectedEvent"
+        },
+        "other_waited": {
+          "$ref": "#/definitions/OtherWaitedEvent"
         }
       },
       "required": [
@@ -4597,7 +4932,10 @@
         "text",
         "proposals",
         "page",
-        "language"
+        "language",
+        "named",
+        "connected",
+        "other_waited"
       ],
       "additionalProperties": false
     }

@@ -7,17 +7,19 @@ use std::collections::BTreeSet;
 use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, ReceiveError, Replica};
 use claudia_core::storage::{SealedStep, Store};
 
-use super::{Attached, MainFingerprint, WindowEvent, WindowId};
+use super::{Attached, MainFingerprint, RequestToken, WindowEvent, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
 mod sessions;
+mod shown_text;
 
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
 };
 use sessions::{HostParts, Sessions};
+pub use shown_text::{ShownChunk, ShownParagraph, ShownText, ShownTextOperation};
 
 /// What closing a document host gave.
 #[derive(Debug, PartialEq, Eq)]
@@ -115,15 +117,27 @@ where
         sessions.detach(&mut parts, window, now)
     }
 
-    /// Makes `window`'s edit through the device's lock sessions (D3120): answered once saved, the events first.
+    /// Makes `window`'s edit through the device's lock sessions (D3120): answered once saved, the events first, the
+    /// window's text event with `token` as its cause (D3011).
     pub fn replace_text(
         &mut self,
         window: WindowId,
+        token: RequestToken,
         edit: TextEdit,
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
+        // The cause of the window's text event, with the text each window is shown (Taiga #1053, next commit).
+        drop(token);
         let (sessions, mut parts) = self.parts();
         sessions.replace_text(&mut parts, window, edit, now)
+    }
+
+    /// The text `window` is shown, from now on what it holds: its live session ends first, so that no provisional id
+    /// is in it (D3120). What ending the session made comes with it.
+    pub fn shown_text_now(&mut self, window: WindowId, now: HostNow) -> (ShownText, HostOutput) {
+        let (sessions, mut parts) = self.parts();
+        let output = sessions.end_for(&mut parts, window, now);
+        (self.welcome().text, output)
     }
 
     /// `window`'s caret is right after `at`, or at the head of the text (protocol 4's `look`).

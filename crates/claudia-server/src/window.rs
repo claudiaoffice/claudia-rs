@@ -7,6 +7,7 @@ mod close;
 mod dispatch;
 mod frames;
 mod handshake;
+pub(crate) mod host_to_protocol;
 mod welcome;
 
 use std::sync::Arc;

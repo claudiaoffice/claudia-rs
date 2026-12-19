@@ -52,6 +52,8 @@ pub(super) fn welcome(window: &AttachedWindow, author_name: &str, locale: Option
         checkpoints: Vec::new(),
         limits: Limits { max_text: MAX_TEXT },
         created,
+        connected: host.connected,
+        apart: host.apart,
     }
 }
 

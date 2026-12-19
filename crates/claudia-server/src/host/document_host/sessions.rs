@@ -209,6 +209,21 @@ impl Sessions {
         output
     }
 
+    /// Ends the live session if it is `window`'s, so that what the window is shown names no provisional id (D3120).
+    pub(super) fn end_for<S: Store>(
+        &mut self,
+        parts: &mut HostParts<'_, S>,
+        window: WindowId,
+        now: HostNow,
+    ) -> HostOutput {
+        let mut output = HostOutput::default();
+        if self.typing_window == Some(window) {
+            // A failure closes the document (D3093).
+            let _ended_or_failed = self.end(parts, &mut output, now);
+        }
+        output
+    }
+
     /// `window` has left: its session, if live, ends at once (D3120), and its ended sessions' names are forgotten.
     pub(super) fn detach<S: Store>(
         &mut self,
