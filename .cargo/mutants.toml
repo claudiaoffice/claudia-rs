@@ -44,9 +44,11 @@ exclude_re = [
     # as coding standards §2 keeps the wall clock out of tests. See doc/implementation-notes/e18-2-create-open.md.
     "replace wall_seconds -> u64 with (0|1)",
     # The finishing step passes over comparing each window's text after a `look`, a tick, an attach or a close that
-    # made nothing (D3094): comparing anyway finds what each window holds already, and sends nothing, only slower.
-    # Nothing counts in-memory work yet. See doc/implementation-notes/e18-2-host-output.md.
-    "replace match guard !output.made.is_empty\\(\\) with true in DocumentHost<S>::finish",
+    # made nothing and told no window `named` (D3094): the text then changed in no window, so comparing anyway finds
+    # what each window holds already, and sends nothing, only slower. Nothing counts in-memory work yet. See
+    # doc/implementation-notes/e18-2-host-output.md.
+    "replace renames_or_made -> bool with true",
+    "replace match guard renames_or_made\\(&output\\) with true in DocumentHost<S>::finish",
     # A window dropped without its detach is detached all the same at the next event sent to it, whose channel is
     # closed: nothing tells the two apart yet.
     # The detach keeps the document host's windows exact for presence (Taiga #1047), whose tests will see it. See
