@@ -166,3 +166,23 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
     drop(kept_open);
     let _ = std::fs::remove_dir_all(&path);
 }
+
+/// The task's timer wakes at a deadline, and a second later at most, so that a clock set back holds no session up for
+/// longer; at once for a deadline passed, and never without one.
+#[tokio::test(start_paused = true)]
+async fn the_timer_wakes_at_a_deadline_a_second_later_at_most_and_never_without_one() {
+    let started = tokio::time::Instant::now();
+    let in_an_hour = HostNow {
+        wall_seconds: now().wall_seconds + 3600,
+    };
+    wake_at(Some(in_an_hour)).await;
+    assert_eq!(started.elapsed(), std::time::Duration::from_secs(1));
+    wake_at(Some(HostNow { wall_seconds: 0 })).await;
+    assert_eq!(
+        started.elapsed(),
+        std::time::Duration::from_secs(1),
+        "a deadline passed wakes at once"
+    );
+    let never = tokio::time::timeout(std::time::Duration::from_secs(3600), wake_at(None)).await;
+    assert!(never.is_err(), "no deadline, no waking");
+}
