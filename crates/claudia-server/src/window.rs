@@ -220,13 +220,24 @@ async fn send(socket: &mut WebSocket, frame: String) -> Result<(), dispatch::Gon
     }
 }
 
-/// Closes `socket` with `close`, within [`CLOSE_WAIT`]; a window gone, or that reads nothing, is not told.
+/// Closes `socket` with `close`, and reads on until the window answers the close, within [`CLOSE_WAIT`]: a socket
+/// dropped before its close is answered may be reset (Windows does), and the window then sees 1006, not `close`. A
+/// window gone, or that reads nothing, is not told.
 async fn closing(socket: &mut WebSocket, close: Close) {
     let frame = CloseFrame {
         code: close.code(),
         reason: close.reason().into(),
     };
-    let _ = tokio::time::timeout(CLOSE_WAIT, socket.send(Message::Close(Some(frame)))).await;
+    let closed = async {
+        if socket.send(Message::Close(Some(frame))).await.is_ok() {
+            while let Some(Ok(message)) = socket.recv().await {
+                if matches!(message, Message::Close(_)) {
+                    break;
+                }
+            }
+        }
+    };
+    let _ = tokio::time::timeout(CLOSE_WAIT, closed).await;
 }
 
 #[cfg(test)]

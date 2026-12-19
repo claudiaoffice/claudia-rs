@@ -67,7 +67,7 @@ impl Drop for Scratch {
 }
 
 /// Windows served on a free port until `stop` is set: the address, the documents, the stop, and the server, which
-/// ends once every window has closed (`axum`'s graceful shutdown).
+/// ends at the stop, with its connections, but not the windows' tasks: `axum` does not wait for an upgraded socket.
 struct Served<S> {
     address: String,
     documents: Arc<Documents<S>>,
@@ -322,23 +322,42 @@ async fn paragraphs_asked_of_a_document_host_that_ends_meanwhile_are_refused() {
     assert_eq!(code, 4512);
 }
 
+/// The window pings every 50 ms for up to 2 s, ten times the wait, reading as it goes, and stops at the close, so that
+/// it writes nothing after it: the close comes while it pings, as pings put off no deadline.
 #[tokio::test]
 async fn a_window_that_says_no_hello_in_time_is_closed_with_4408_whatever_it_pings() {
     let scratch = Scratch::new("window-late");
     let documents = Documents::with_stores(scratch.data(), |_| Ok(FailingStore::default()));
     let served = serve(documents, false, |windows| {
-        windows.with_hello_wait(Duration::from_millis(300))
+        windows.with_hello_wait(Duration::from_millis(200))
     });
     let mut window = open(&served.address, "new", false).await;
-    // Pinging for twice as long as the wait, the window is closed all the same, at the wait.
-    for _ in 0..12 {
-        if window.send(Message::Ping(Vec::new().into())).await.is_err() {
+    let mut closed = None;
+    for _ in 0..40 {
+        window
+            .send(Message::Ping(Vec::new().into()))
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+        let pause = tokio::time::sleep(Duration::from_millis(50));
+        tokio::pin!(pause);
+        loop {
+            tokio::select! {
+                () = &mut pause => break,
+                message = window.next() => match message {
+                    Some(Ok(Message::Close(frame))) => {
+                        closed = Some(frame.map_or(1005, |frame| u16::from(frame.code)));
+                        break;
+                    }
+                    Some(Ok(_)) => {}
+                    other => panic!("the socket ended before its close: {other:?}"),
+                },
+            }
+        }
+        if closed.is_some() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let (_, code) = until_closed(&mut window).await;
-    assert_eq!(code, 4408);
+    assert_eq!(closed, Some(4408), "closed at the wait while the window pinged");
 }
 
 #[tokio::test]
@@ -360,8 +379,10 @@ async fn a_window_that_reads_nothing_falls_behind_and_is_closed_with_1011() {
     assert_eq!(code, 1011);
 }
 
+/// A window that reads nothing does not keep its task alive after the stop: the task gives up its send within its wait,
+/// and its close within its own. Each window's task holds the documents: once it ends, only the test does.
 #[tokio::test]
-async fn the_server_stops_also_with_a_window_that_reads_nothing() {
+async fn a_window_that_reads_nothing_ends_its_task_after_the_stop() {
     let scratch = Scratch::new("window-stops-unread");
     let served = letter(&scratch, true).await;
     let mut slow = open(&served.address, LETTER, true).await;
@@ -372,10 +393,19 @@ async fn the_server_stops_also_with_a_window_that_reads_nothing() {
     for step in steps_of_a_peer(40, 1024).into_iter().skip(1) {
         assert!(connection.receive(step).await);
     }
+    drop(connection);
+    // The document host sends the window its events, and its task blocks on a socket nobody reads.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     served.stop.send_replace(true);
-    // The window's task gives up sending within its wait, and closing within its own: the server ends.
-    let ended = tokio::time::timeout(Duration::from_secs(10), served.server).await;
-    assert!(ended.is_ok(), "the server ended while the window read nothing");
+    let _ = served.server.await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while Arc::strong_count(&served.documents) > 1 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the window's task ended after the stop"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     drop(slow);
 }
 

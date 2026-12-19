@@ -28,7 +28,8 @@ cut's methods, the document host's events as protocol 4's, and the close codes. 
 
 - **The route.** `web::router` gives every upgrade of `/api/docs/{id}/ws` to `Windows::open`, which serves it in a task
   of its own, with frames of 16 MiB at most. `Program::serve` turns its shutdown into a `watch` that every window
-  task watches: `axum`'s graceful shutdown waits for every open `WebSocket`, so each closes itself with 1001.
+  task watches, and each closes itself with 1001: `axum`'s graceful shutdown does not wait for a `WebSocket` once it
+  is upgraded (found while testing; #1043's note said it did).
 - **The hello** must come within 5 s. A `protocol` other than 4, or none, is refused before the rest is read, as
   protocol 3 did (D2162), so that the web can tell a protocol 3 server. `create: true` makes a document
   (`Documents::create`), otherwise the window attaches to the URL's id (`Documents::attach_window`). The welcome comes
@@ -113,8 +114,9 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
   (`failing_stores/panics.rs`).
 - `window/tests.rs`, windows served there over a real socket: a failed store (4513), a panic (4512), a document host
   that ends as a hello opens it (4512 as a refusal), `paragraphs` as the document host ends, no hello in time whatever
-  the window pings (4408, a wait of 0.3 s), a window that reads nothing falling behind (1011, small socket buffers), a
-  server that stops with such a window, and another window's events waiting once an edit is answered.
+  the window pings (4408, a wait of 0.2 s, the window reading as it pings and writing nothing after the close), a
+  window that reads nothing falling behind (1011, small socket buffers), such a window's task ending after the stop,
+  and another window's events waiting once an edit is answered.
 - Unit tests: `frames`, `handshake` (versions, refusals for each way a document is not opened), `welcome` (version,
   colours).
 - `tests/e2e/devices/test_window_socket.py`: a Chromium page on a real device creates a document, types, looks, pings,
@@ -129,8 +131,11 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
 - **Two tests on one scratch folder in #1053's branch** (size 1), told to #1053, fixed there.
 - **Chromium refuses a page that is not on 127.0.0.1 a socket to it** (Local Network Access): the harness loads a page
   of the device first.
-- **A window that reads nothing held up the program's stop** (size 2), as a send to it waited for good; found by the
-  coordinator's review. Every send and the close now have a wait.
+- **A window that reads nothing kept its task alive for good** (size 2), as a send to it waited for ever; found by the
+  coordinator's review. Every send and the close now have a wait. It did not hold up the program's stop:
+  `axum`'s graceful shutdown does not wait for an upgraded `WebSocket`, against what #1043's note says.
+- **A close not answered before the socket was dropped showed as 1006 on Windows** (size 1): the window task now
+  reads on until the window answers its close, within the close's wait; found by CI on Windows.
 - **1011 against 4512 or 4513 was told by a 100 ms timer** (size 2), which a loaded machine could get wrong; found by
   the same review. The document host now tells the window why.
 - **Typing 32 767 characters takes 9.6 s in a debug build** (not this task's): the kernel's `Session::type_text` finds

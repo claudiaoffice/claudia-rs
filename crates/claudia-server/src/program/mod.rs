@@ -129,7 +129,8 @@ impl Program {
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
         let debug = self.debug.then(|| Arc::clone(&self.documents));
-        // Set once `shutdown` completes: the windows close then, as the graceful shutdown waits for every WebSocket.
+        // Set once `shutdown` completes: every window then closes itself with 1001, as the graceful shutdown does not
+        // wait for a WebSocket once it is upgraded.
         let (stopping, stopped) = watch::channel(false);
         let windows = Windows::new(Arc::clone(&self.documents), &self.author_name, stopped);
         let router = crate::web::router(self.web.as_deref(), windows, debug);

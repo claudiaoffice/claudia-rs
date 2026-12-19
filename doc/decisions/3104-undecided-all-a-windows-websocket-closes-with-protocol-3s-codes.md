@@ -28,8 +28,10 @@ is one (D3005: the codes 4400–4513 keep their meaning):
 
 A document host tells a window why it lets it go, before its channel of events closes: it fell behind, a write
 failed, or the program stops; a panic tells nothing, which the window takes for a document host that ended. A
-program that stops closes every window itself, as `axum`'s graceful shutdown waits for every open `WebSocket`; a
-frame sent to a window has 5 s and the close 1 s, so that a window that reads nothing does not hold up the stop.
+program that stops closes every window itself, as `axum`'s graceful shutdown does not wait for a `WebSocket` once it
+is upgraded; a frame sent to a window has 5 s and the close 1 s, so that a window that reads nothing does not keep its
+task alive. Closing, the window task reads on until the window answers the close, as a socket dropped before that may
+be reset (Windows does), and the window then sees 1006.
 
 **Notes.** *Why 1011 for a window that fell behind, not 1013:* protocol 3 gave 1013 to a window that may not come back
 ("the document is full, or the connection was too slow"), and the web keeps it final, for protocol 3 too; reconnecting
