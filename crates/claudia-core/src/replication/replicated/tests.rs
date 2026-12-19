@@ -441,3 +441,44 @@ fn a_release_made_here_changes_the_views_kept_up_here() {
     let reopened = Replica::open(ANA, ana.store().clone(), &AllowAll).expect("her store opens");
     assert_eq!(seen(ana.main()), seen(reopened.main()));
 }
+
+/// Whether `author` has a hidden step on main that their view shows, as `replicated` has it.
+fn shows_hidden_of(replicated: &Replicated, author: AuthorId) -> bool {
+    let steps = Steps {
+        history: &replicated.history,
+        index: replicated.branches.index(),
+        locks: &replicated.locks,
+    };
+    built(replicated, &Branch::Main).shows_hidden_of(author, &Branch::Main, &steps)
+}
+
+/// An author's view is made apart from the kept one only while that author has a hidden step it shows (D3075). Tested
+/// here and not through `Replica::author_branch_view`: a view made with nothing to lift is the branch, so where this
+/// says no wrongly, the read shows the same text and only costs more.
+#[test]
+fn an_authors_view_is_made_apart_only_while_they_have_a_hidden_step() {
+    let (typed, _) = hello_and_her_claim();
+    let mut ana = replica(ANA);
+    let mut ben = replica(BEN);
+    let Ok(_) = ana.receive(typed.clone(), &AllowAll);
+    let Ok(_) = ben.receive(typed.clone(), &AllowAll);
+    let hers = ana
+        .claim(HER, 0, &Branch::Main, vec![DotRange::of(typed.id)])
+        .expect("nothing holds it")
+        .clone();
+    let inside = typing(&mut ben, &Branch::Main, 0);
+    let his = ben.make(HIM, 0, inside, &AllowAll).expect("he knows no claim").clone();
+    let mut cem = replicated(CEM);
+    let mut store = Recording::default();
+    cem.receive(typed, &AllowAll, &mut store).expect("stored");
+    cem.receive_lock(Some(hers.clone()), &mut store).expect("stored");
+    cem.receive(his, &AllowAll, &mut store).expect("stored");
+    assert!(shows_hidden_of(&cem, HIM), "his step is hidden behind her claim");
+    assert!(
+        !shows_hidden_of(&cem, HER),
+        "a step hidden on main is not hers to see when he made it"
+    );
+    let released = ana.release(HER, 0, hers.id).expect("she holds it").clone();
+    cem.receive_lock(Some(released), &mut store).expect("stored");
+    assert!(!shows_hidden_of(&cem, HIM), "once she lets go nothing of his waits");
+}

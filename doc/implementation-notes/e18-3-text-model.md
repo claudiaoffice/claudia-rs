@@ -21,8 +21,8 @@ visible break, they form one paragraph named by the first deleted break, as `Seq
 paragraph is empty when nothing is visible. A text that never held a break has no paragraphs. A visible character joins
 the text chunk before it when its dot is that text chunk's next one. A break always ends a text chunk, so the
 characters at the start of the text and those after the first break are two text chunks even when their counters follow
-each other. A tombstone ends no text chunk. Protocol 4 sends a `TextChunk` as a `TextRun`, and a `Paragraph` as a
-`TextParagraph`.
+each other. A tombstone ends no text chunk. Protocol 4 sends a `TextChunk` under the same name (D3135), and a
+`Paragraph` as a `TextParagraph`.
 
 **Why the kernel read.** `Sequence::elements` was private. With the kernel's other public reads (`id_at` per visible
 character), the model sees only visible characters. That is enough for everything but one case of D3073: a text that

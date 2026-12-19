@@ -89,7 +89,7 @@ Taken into the cut's tasks instead of done separately:
 | Task  | What                                                                  |
 | ----- | --------------------------------------------------------------------- |
 | #1048 | The session layer on protocol 4 for the cut                            |
-| #1055 | The text view: visible text as runs with ids                           |
+| #1055 | The text view: visible text as text chunks with ids                    |
 | #1056 | Others' cursors, locked areas, previews and pending marks: the own-window half before #1057, the between-devices half after #1061 |
 | #1057 | Scenarios on one device: typing, Enter, Backspace, locks between two windows |
 

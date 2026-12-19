@@ -1,4 +1,4 @@
-//! The state of composes beyond its runs (protocol 4, part 3e): proposals, the page, and what a command answers.
+//! The state of composes beyond its text chunks (protocol 4, part 3e): proposals, the page, and what a command answers.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

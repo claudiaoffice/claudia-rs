@@ -30,7 +30,7 @@ the text's paragraphs in order:
   the counter k more. A text chunk may hold the characters of several steps of one opening, since an opening's counters
   go on from step to step. A text chunk ends where the next visible character's dot does not follow its last one, and
   at a paragraph break. A tombstone between two characters ends none, since nobody reading the text sees it. Protocol 4
-  sends a text chunk as a `TextRun` and a `Paragraph` as a `TextParagraph` (D3013).
+  sends a text chunk as a `TextChunk` and a `Paragraph` as a `TextParagraph` (D3013, D3135).
 
 The model reads the history's characters only. Provisional ids and the characters of a live lock session live in the
 document host and the typing window, not here (D3120, "What it changes").
@@ -64,3 +64,6 @@ paragraph `paragraph_of` names. The paragraphs must be the visible breaks, and a
 vocabulary's word rather than add one, as long as the difference ("one opening", not "one step") was said explicitly;
 the owner's names later made that two words. It
 recommended a public kernel read of the whole sequence for the empty text and the cost, which this task added.
+
+Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: protocol 4 sends a text chunk as a
+`TextChunk`, no longer a `TextRun` (D3135).

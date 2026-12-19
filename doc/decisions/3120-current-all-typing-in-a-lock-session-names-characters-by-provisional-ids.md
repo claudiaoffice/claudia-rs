@@ -11,16 +11,16 @@ superseded-by: []
 
 # D3120 · Characters typed in a lock session get provisional ids from the core, renamed once at the release
 
-While a lock session (D3028) is live, the core names every character typed in it by a **provisional id**: a `CharId`
-of a run of the session's own, `["~k", n]`, where `k` counts the sessions of the opening and `n` the characters typed
-in the session, in the order typed. Protocol 4's text methods keep their shapes. The typing window sends
-`replace_text { after, remove?, text }` naming real or provisional ids. The answer's `cursor` may be provisional, and the
-window's text events carry provisional runs. Nobody else ever sees a provisional id. Other windows and peers see the
-claim and the preview while the session lives, and the result's text events after it.
+While a lock session (D3028) is live, the core names every character typed in it by a **provisional id**: a `CharId` in
+an id series of the session's own, `["~k", n]`, where `k` counts the sessions of the opening and `n` the characters
+typed in the session, in the order typed. Protocol 4's text methods keep their shapes. The typing window sends
+`replace_text { after, remove?, text }` naming real or provisional ids. The answer's `cursor` may be provisional, and
+the window's text events carry provisional text chunks. Nobody else ever sees a provisional id. Other windows and peers
+see the claim and the preview while the session lives, and the result's text events after it.
 
-When the session ends, the typing window gets one new event, `named { run, ids }`: which real id each provisional id
-that survived became. The window renames them wherever it holds them (its runs, caret, selection), and nothing it draws
-changes. The core resolves a provisional id at the door of every method:
+When the session ends, the typing window gets one new event, `named { series, ids }`: which real id each provisional id
+that survived became. The window renames them wherever it holds them (its text chunks, caret, selection), and nothing it
+draws changes. The core resolves a provisional id at the door of every method:
 
 - one of the live session is a place in its locked text;
 - one of a session that ended is the real id it became, kept until the window names an id of a later session;
@@ -95,18 +95,18 @@ with the counter 8, on the wire `["<A>", 8]`):
 ```
 Ana types "hello"
   → replace_text { after: A4, text: "h" }          session ~1 begins: claims "Hi " and the break A1 (D3068)
-  ← insert { after: A4, run: { run: "~1", start: 1, text: "h" } } · answer cursor ~1:1
+  ← insert { after: A4, chunk: { series: "~1", start: 1, text: "h" } } · answer cursor ~1:1
   → replace_text { after: ~1:1, text: "ello" }     typed while "h" was on its way: one request
   ← insert ~1:2–~1:5 "ello" · answer cursor ~1:5
 she pauses; idle release: one step A5, insert "hello" after A4 (A5–A9), then the release
-  ← named { run: "~1", ids: [{ from: 1, to: A5, count: 5 }] }   the caret is after A9 now; the text is as it was
-  other windows and peers: insert { after: A4, run: A5 "hello" }
+  ← named { series: "~1", ids: [{ from: 1, to: A5, count: 5 }] }   the caret is after A9 now; the text is as it was
+  other windows and peers: insert { after: A4, chunk: A5 "hello" }
 she types " world": session ~2 claims "Hi hello" and A1; " world" is ~2:1–~2:6
 she selects "lo w" (A8, A9, ~2:1, ~2:2) and presses Backspace
   → replace_text { after: A7, remove: { from: A8, to: ~2:2 }, text: "" }
   ← delete { spans: [{ from: A8, to: ~2:2 }] } · answer cursor A7
 idle release: one step A10, insert "orld" after A9 (A10–A13), delete A8–A9; ~2:1 and ~2:2 never get ids
-  ← named { run: "~2", ids: [{ from: 3, to: A10, count: 4 }] }
+  ← named { series: "~2", ids: [{ from: 3, to: A10, count: 4 }] }
 text "¶Hi helorld"
 ```
 
@@ -143,8 +143,8 @@ after and nothing to answer with.
 *Why A.*
 
 - The client keeps one kind of place, the `CharId`.
-- D3013's counting holds per run. Each insert event carries the characters of one request, with consecutive counters.
-  Typing inside them splits a provisional run, as a peer's insert splits a real one.
+- D3013's counting holds per id series. Each insert event carries the characters of one request, with consecutive
+  counters. Typing inside them splits a provisional text chunk, as a peer's insert splits a real one.
 - Protocol 4's method shapes and M3 answer 2 stay.
 - Nothing outside the typing window changes: not the step format, the history, the lock stream or the wire between
   devices.
@@ -165,7 +165,7 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
   does.
 - The document host keeps the names of the last ended session per window: one entry per chunk.
 - `paragraphs` or `snapshot`, asked by the typing window during a session, ends the session first in the cut. Later it
-  may show the session's provisional runs instead.
+  may show the session's provisional text chunks instead.
 - Before the typing window's `look` and presence regions leave the device, they are mapped to kept ids.
 - One edit is on its way at a time. On one device the round trip is short, and what is typed meanwhile is drawn at
   once.
@@ -176,7 +176,7 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
 
 - **Protocol 4** (§3e–§3g, for #1053, #1054):
   - a paragraph on provisional ids;
-  - the event `named { run: string; ids: { from: number; to: CharId; count: number }[] }`, to the typing window only;
+  - the event `named { series: string; ids: { from: number; to: CharId; count: number }[] }`, to the typing window only;
   - `not_found` for a provisional id the core cannot resolve;
   - `PreviewData` gains `after: CharId | null`, the character before the stretch, since an inclusive `span` cannot be
     empty, and `caret: number`, how many characters of `text` come before the claimant's caret;
@@ -199,8 +199,8 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
   - for a device apart: a call that sets a live session's branch to `From(heads)` and saves it, before it is ended;
     and `begin_session` told to claim nothing, refused on main.
 - **The text model and its edits** (`claudia-composes`, for #1051, #1052):
-  - the model reads runs from the history's characters only; provisional runs live in the document host and the typing
-    window;
+  - the model reads text chunks from the history's characters only; provisional text chunks live in the document host
+    and the typing window;
   - the edits pick the stretch of a session, its words around the caret in one paragraph (D3121);
   - they also lower a `replace_text` that leaves the live session into the end of the session and a new claim.
 - **The web** (`text-session.ts`, `paragraphs.ts`; for #1048, #1055):
@@ -239,9 +239,9 @@ time, Q12 in a lost lock. D3121 answers Q9. The rule for a device apart is the o
 2026-12-18 (Q5), after the offline rule of Taiga #1099.
 
 *Second opinion (Fable).* Fable was given the sources and the five options, not this answer. It first picked B, as
-cheapest to reverse: no change to the kernel or the saved session, additive in the protocol. It objected to A's runs,
-the kernel change, ids leaking into other methods, and the names' lifetime. On the answers above it changed to A, since
-counted in the web client A is cheaper to reverse, on three conditions, all taken here:
+cheapest to reverse: no change to the kernel or the saved session, additive in the protocol. It objected to A's id
+series, the kernel change, ids leaking into other methods, and the names' lifetime. On the answers above it changed to
+A, since counted in the web client A is cheaper to reverse, on three conditions, all taken here:
 
 - the client never predicts an id: a release or a longest-time hand-over can fall between two keystrokes;
 - an unknown provisional id is refused with a typed error;
@@ -282,3 +282,6 @@ the owner's request.
 Proposed amendment, 2026-12-18 (Taiga #1115), not yet agreed by the owner: the lost-lock paragraph gains that the result
 names only characters its branch holds, so what was typed after a character hidden behind the winner's claim goes after
 the kept character before it, and after the release stands before that character ("worldyx", not "worldxy").
+
+Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: a session's run became its id series, and
+protocol 4's runs became text chunks, so the event is `named { series, ids }` (D3135).

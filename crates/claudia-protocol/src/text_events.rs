@@ -1,5 +1,5 @@
 //! The events of composes' text (protocol 4, part 3g): id operations the core has placed (D3011). A client applies
-//! them to the runs it holds and moves nothing else, since every anchor stays valid.
+//! them to the text chunks it holds and moves nothing else, since every anchor stays valid.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use crate::nullable::Nullable;
 
 use crate::composes::{PageSetup, Proposal};
 use crate::ids::StyleId;
-use crate::text::{CharId, ParagraphId, Span, TextRun};
+use crate::text::{CharId, ParagraphId, Span, TextChunk};
 
 /// A change of the text, by anyone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -19,18 +19,18 @@ pub enum TextEvent {
         /// The character they follow.
         after: CharId,
         /// The characters.
-        run: TextRun,
+        chunk: TextChunk,
     },
-    /// A paragraph marker: a paragraph begins.
+    /// A paragraph break: a paragraph begins.
     Paragraph {
         /// The character it follows.
         after: CharId,
-        /// The marker.
+        /// The paragraph break.
         paragraph: ParagraphId,
         /// The new paragraph's style.
         style: StyleId,
     },
-    /// Characters gone; a marker among them joins two paragraphs.
+    /// Characters gone; a paragraph break among them joins two paragraphs.
     Delete {
         /// What is gone.
         spans: Vec<Span>,
@@ -119,6 +119,27 @@ mod tests {
                 style: StyleId("body".to_owned()),
             }
         );
+    }
+
+    #[test]
+    fn an_insert_carries_its_characters_as_a_text_chunk_in_chunk() {
+        let event = TextEvent::Insert {
+            after: CharId("r1".to_owned(), 4),
+            chunk: TextChunk {
+                series: "r2".to_owned(),
+                start: 0,
+                text: "Hi".to_owned(),
+                author: None,
+                via: None,
+                language: None,
+            },
+        };
+        let wire = json!({
+            "op": "insert", "after": ["r1", 4],
+            "chunk": {"series": "r2", "start": 0, "text": "Hi", "author": null, "via": null}
+        });
+        assert_eq!(serde_json::to_value(&event).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<TextEvent>(wire).unwrap(), event);
     }
 
     #[test]

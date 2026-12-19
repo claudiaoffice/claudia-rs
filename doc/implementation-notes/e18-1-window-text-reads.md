@@ -72,10 +72,11 @@ change at the release.
 
 ## Mutants
 
-`cargo mutants` on the changed lines leaves two alive, both in `BranchView::shows_hidden_of`: returning `true`, or
-`||` for `&&`. Each makes `Branches::author_view` build a view where it would have borrowed the kept one, and a view
-built with nothing to lift is the branch: the same texts, no hidden steps. They change only the cost, which no test
-of the public read can see.
+`BranchView::shows_hidden_of` decides whether `Branches::author_view` builds a view for the author or borrows the
+kept one. A view built with nothing to lift is the branch: the same texts, no hidden steps. So when it says yes
+wrongly, only the cost changes, and no test of the public read can see it. Its two mutants (returning `true`, and `||`
+for `&&`) are killed by a test in the crate's `replicated` tests that asks it directly: yes for the author of a
+hidden step, no for another author, no once the claim is released.
 
 ## The handbook
 

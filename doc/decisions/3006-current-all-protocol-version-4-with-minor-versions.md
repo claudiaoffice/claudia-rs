@@ -19,3 +19,7 @@ raise the minor version (4.1, 4.2); anything else is a new major version, with a
 
 **Notes.** The web and the core are released together for now, but the desktop shells and later third-party clients are
 not; the minor version lets them say what they can use without a new major version for every addition. The owner agreed to minor versions from the start (2026-12-15), rather than once a client is released apart from the core. Rule R2 of `doc/protocol/protocol-4.md`; agreed with the owner, 2026-12-15.
+
+Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: the rule applies from protocol 4's first
+release. Before it, the coding standards' §4 applies: a breaking change keeps the version, and is recorded in the
+decision log and the changelog (as D3135 is).
