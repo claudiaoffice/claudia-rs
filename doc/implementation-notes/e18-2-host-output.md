@@ -112,6 +112,12 @@ One round, on six questions, 2026-12-19:
   Whether D3094's "every command" covers the connections' bookkeeping is a question for the owner.
 - **A test for a hand-over born lost** in `look` or `undo`, as above.
 
+## Mutants excluded
+
+- `replace match guard !output.made.is_empty() with true in DocumentHost<S>::finish`: comparing every window's text
+  after a command that made nothing finds what each window holds already and sends nothing, only slower. Nothing
+  counts in-memory work yet (`.cargo/mutants.toml`).
+
 ## What could not be run
 
 Everything named in the definition of done was run (see the final report).
