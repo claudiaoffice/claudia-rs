@@ -138,6 +138,7 @@ describe('reconnecting a window to its device', () => {
     d.sockets[1]!.refuse(1, 'not_found', 'There is no such document.')
     await flush()
     expect(d.state).toEqual({ status: 'closed', error: 'There is no such document.' })
+    expect(d.sockets[1]!.closedWith).toBe(1000) // the refused socket is not left open
   })
 
   it('stops when a socket on the way back is closed for good', async () => {

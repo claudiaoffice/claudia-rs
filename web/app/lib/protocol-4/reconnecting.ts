@@ -91,13 +91,16 @@ export class Reconnecting {
     void this.sleep(this.attemptMs).then(() => {
       if (!answered) socket.close()
     })
+    let welcome
     try {
-      const welcome = await socket.connect()
-      answered = true
-      await this.adopt(socket, welcome)
+      welcome = await socket.connect()
+    } catch (error) {
+      socket.close() // a hello refused by an answer leaves the socket open
+      throw error
     } finally {
       answered = true
     }
+    await this.adopt(socket, welcome)
   }
 
   private async adopt(socket: WindowSocket, welcome: Welcome) {

@@ -62,6 +62,7 @@ describe('a composes window on a claudia device', () => {
     d.sockets[0]!.open()
     d.sockets[0]!.refuse(1, 'not_found', 'There is no such document.')
     await expect(opening).rejects.toMatchObject({ code: 'not_found' })
+    expect(d.sockets[0]!.closedWith).toBe(1000)
   })
 
   it('refuses a device document of another app, and closes its socket', async () => {

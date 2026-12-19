@@ -519,8 +519,9 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
   let session: AnySession | null = null
   try {
     // A claudia device speaks protocol 4 at the same address (Taiga #1048); a protocol 3 server refuses that hello
-    // first. A recovery key and an upload are protocol 3's alone.
-    if (how !== 'recover' && !from) {
+    // first. A recovery key and an upload are protocol 3's alone. The dialog inside a protocol 3 document (modal)
+    // stays on protocol 3: a device's window has no File menu, and nothing there would show a device's window.
+    if (how !== 'recover' && !from && !props.modal) {
       const onDevice = await openOnDevice({
         url: socketUrl(doc.value.trim(), { protocol: location.protocol, host: server.value }),
         user: user.value.trim(),

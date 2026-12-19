@@ -37,14 +37,14 @@ describe('who is on the document, from protocol 4', () => {
     expect(state.people).toEqual([BEN])
     socket.push('left', { id: 7, user: 'Ben' })
     expect(state.people).toEqual([])
-    expect(state.places).toEqual({})
+    expect(state.presence).toEqual({})
   })
 
   it('keeps where someone is while another of their windows stays', async () => {
     const { socket, state } = await welcomed({ ...WELCOME, people: [BEN, { ...BEN, id: 8 }] })
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [BROWN], locked: false } })
     socket.push('left', { id: 7, user: 'Ben' })
-    expect(state.places).toEqual({ Ben: { regions: [BROWN], locked: false } })
+    expect(state.presence).toEqual({ Ben: { regions: [BROWN], locked: false } })
   })
 
   it('follows presence: a caret moved, words locked, then nothing shown', async () => {
@@ -54,7 +54,7 @@ describe('who is on the document, from protocol 4', () => {
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
     expect(locksOf(state)).toEqual([{ user: 'Ben', char_ranges: [QUICK.text] }])
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [], locked: false } })
-    expect(state.places).toEqual({})
+    expect(state.presence).toEqual({})
   })
 
   it('keeps the preview of locked words until the lock goes', async () => {
@@ -74,7 +74,7 @@ describe('who is on the document, from protocol 4', () => {
   it('ignores the ephemeral events that are not about where people are', async () => {
     const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
     socket.push('ephemeral', { sender: 'Ben', kind: 'typing', data: { on: true } })
-    expect(state.places).toEqual({})
+    expect(state.presence).toEqual({})
   })
 
   it('replaces everything with what a new welcome says', async () => {

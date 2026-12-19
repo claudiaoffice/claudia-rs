@@ -31,7 +31,7 @@ undecided until the owner agrees their text.
   tries again after 0.25 s, 0.5 s, then every second, each attempt given up after 1 s without a welcome. `need()`
   refuses requests while the window is not open. The waits start again after each welcome.
 - **Each welcome** is given with its socket to every feature, which replaces what it knew and listens on the new
-  socket. People, places and previews are replaced; `connected` and `apart` are taken; the also-wrote notes stay,
+  socket. People, presence and previews are replaced; `connected` and `apart` are taken; the also-wrote notes stay,
   as the device tells of a branch once.
 - **Locks** are presence with `locked: true` and text regions (#1053's answer: the cut's path), read only through
   `locksOf`, so a later shape changes one function. A preview is kept while its person's presence is locked.
@@ -63,7 +63,7 @@ undecided until the owner agrees their text.
   text and listen to `text`, `named`, `waiting`, `released` and `other_waited` on the socket. Send with
   `session.need().request(...)`, which refuses while the window is not open. Put the view into
   `DeviceComposesWindow.vue`.
-- **#1056 (marks):** draw from `state.places`, `state.previews` and `locksOf(state)`.
+- **#1056 (marks):** draw from `state.presence`, `state.previews` and `locksOf(state)`.
 - **#1047:** the `user` of the device's own other window's lock session in presence.
 
 ## Tests

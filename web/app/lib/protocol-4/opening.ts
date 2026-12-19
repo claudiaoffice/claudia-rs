@@ -34,6 +34,7 @@ export async function openOnDevice(
   try {
     welcome = await first.connect()
   } catch (error) {
+    first.close() // a hello refused by an answer leaves the socket open
     if (speaksProtocol3(error)) return null
     throw error
   }

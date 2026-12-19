@@ -4,7 +4,7 @@ import type { CharRange, ConnectionId, Person, PreviewData, Region, User, Welcom
 import type { WindowSocket } from './window-socket'
 
 /** Where a person is, and whether they lock it (protocol 4's `presence`). */
-export interface Place {
+export interface PersonPresence {
   regions: Region[]
   locked: boolean
 }
@@ -14,7 +14,7 @@ export interface PeopleState {
   /** The other windows on the document, this device's and others'. */
   people: Person[]
   /** Where each person is, by name; nobody who shows nothing. */
-  places: Record<User, Place>
+  presence: Record<User, PersonPresence>
   /** What each person who locks words types there, by name, until it becomes a step. */
   previews: Record<User, PreviewData>
 }
@@ -26,14 +26,14 @@ export interface Lock {
 }
 
 export function emptyPeople(): PeopleState {
-  return { people: [], places: {}, previews: {} }
+  return { people: [], presence: {}, previews: {} }
 }
 
 /** Every lock on the text: the one place the window reads them from, whatever the device sends them as. */
 export function locksOf(state: PeopleState): Lock[] {
-  return Object.entries(state.places)
-    .filter(([, place]) => place.locked)
-    .map(([user, place]) => ({ user, char_ranges: place.regions.flatMap((region) => ('text' in region ? [region.text] : [])) }))
+  return Object.entries(state.presence)
+    .filter(([, presence]) => presence.locked)
+    .map(([user, presence]) => ({ user, char_ranges: presence.regions.flatMap((region) => ('text' in region ? [region.text] : [])) }))
     .filter((lock) => lock.char_ranges.length > 0)
 }
 
@@ -47,13 +47,13 @@ export class People {
     const s = this.state
     this.socket = socket
     s.people = welcome.people.map((person) => ({ ...person }))
-    s.places = {}
+    s.presence = {}
     s.previews = {}
-    for (const place of welcome.presence) this.place(place.user, place)
+    for (const entry of welcome.presence) this.presenceOf(entry.user, entry)
     socket.on('joined', (person) => this.joined(person))
     socket.on('left', ({ id, user }) => this.left(id, user))
     socket.on('ephemeral', (event) => {
-      if (event.kind === 'presence') this.place(event.sender, event.data)
+      if (event.kind === 'presence') this.presenceOf(event.sender, event.data)
       else if (event.kind === 'preview') this.preview(event.sender, event.data)
     })
   }
@@ -71,19 +71,19 @@ export class People {
     const s = this.state
     s.people = s.people.filter((p) => p.id !== id)
     if (s.people.some((p) => p.user === user)) return // another of their windows is still here
-    delete s.places[user]
+    delete s.presence[user]
     delete s.previews[user]
   }
 
-  private place(user: User, place: Place) {
+  private presenceOf(user: User, entry: PersonPresence) {
     const s = this.state
-    if (place.regions.length === 0) {
-      delete s.places[user]
+    if (entry.regions.length === 0) {
+      delete s.presence[user]
       delete s.previews[user]
       return
     }
-    s.places[user] = { regions: [...place.regions], locked: place.locked }
-    if (!place.locked) delete s.previews[user] // a preview lives only while its words are locked
+    s.presence[user] = { regions: [...entry.regions], locked: entry.locked }
+    if (!entry.locked) delete s.previews[user] // a preview lives only while its words are locked
   }
 
   private preview(user: User, preview: PreviewData) {
