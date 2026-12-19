@@ -5,7 +5,7 @@ import { charactersOf, paragraphsOf } from '~/lib/protocol-4/window-text'
 
 const A = 'a000000000000001'
 const HI: TextParagraph[] = [{ id: [A, 1], style: 'body', chunks: [{ series: A, start: 2, text: 'Hi ', author: 'Ana', via: null }] }]
-const held = charactersOf(paragraphsOf(HI))
+const windowCharacters = charactersOf(paragraphsOf(HI))
 const a = (n: number): CharId => [A, n]
 
 function edit(seq: number, change: Partial<UnansweredEdit>): UnansweredEdit {
@@ -13,14 +13,14 @@ function edit(seq: number, change: Partial<UnansweredEdit>): UnansweredEdit {
 }
 
 function shown(edits: UnansweredEdit[]): string {
-  return drawnCharacters(held, edits)
+  return drawnCharacters(windowCharacters, edits)
     .map((c) => c.ch)
     .join('')
 }
 
 describe('what the window draws: its text with every edit not answered yet on top (D3120)', () => {
   it('draws typed characters at once, without ids', () => {
-    const drawn = drawnCharacters(held, [edit(1, { text: 'ok' })])
+    const drawn = drawnCharacters(windowCharacters, [edit(1, { text: 'ok' })])
     expect(drawn.map((c) => c.ch).join('')).toBe(' Hi ok')
     expect(drawn[4]?.id).toEqual({ edit: 1, k: 0 })
   })
@@ -34,18 +34,18 @@ describe('what the window draws: its text with every edit not answered yet on to
   })
 
   it('draws a new paragraph break as a new paragraph, and a removed one as joined paragraphs', () => {
-    const split = drawnParagraphs(drawnCharacters(held, [edit(1, { after: a(2), text: ' ' })]))
+    const split = drawnParagraphs(drawnCharacters(windowCharacters, [edit(1, { after: a(2), text: ' ' })]))
     expect(split.map((p) => p.characters.map((c) => c.ch).join(''))).toEqual(['H', 'i '])
     expect(split[1]?.id).toEqual({ edit: 1, k: 0 })
   })
 
   it('cannot place an edit whose place the window no longer holds', () => {
-    expect(() => drawnCharacters(held, [edit(1, { after: a(9), text: 'x' })])).toThrow(Unplaceable)
-    expect(() => drawnCharacters(held, [edit(1, { after: { edit: 7, k: 0 }, text: 'x' })])).toThrow(Unplaceable)
+    expect(() => drawnCharacters(windowCharacters, [edit(1, { after: a(9), text: 'x' })])).toThrow(Unplaceable)
+    expect(() => drawnCharacters(windowCharacters, [edit(1, { after: { edit: 7, k: 0 }, text: 'x' })])).toThrow(Unplaceable)
   })
 
   it('finds where an anchor stands: after its character, or before the first at the head', () => {
-    const drawn = drawnCharacters(held, [edit(1, { text: 'ok' })])
+    const drawn = drawnCharacters(windowCharacters, [edit(1, { text: 'ok' })])
     expect(anchorIndex(drawn, null)).toBe(0)
     expect(anchorIndex(drawn, a(4))).toBe(4)
     expect(anchorIndex(drawn, { edit: 1, k: 1 })).toBe(6)

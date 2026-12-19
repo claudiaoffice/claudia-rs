@@ -35,5 +35,6 @@ describe('the words of a composes window on a device', () => {
     expect(textNoteWords({ kind: 'held', user: '' }, '')).toBe('Someone without a name is typing here')
     expect(textNoteWords({ kind: 'reloaded' }, 'Ana')).toContain('loaded again')
     expect(textNoteWords({ kind: 'stuck' }, 'Ana')).toContain('Reload the page')
+    expect(textNoteWords({ kind: 'dropped' }, 'Ana')).toContain('may be missing')
   })
 })

@@ -101,7 +101,7 @@ describe('renaming a lock session’s provisional ids (named, D3120)', () => {
     expect(text[0]?.chunks).toEqual([chunk(A, 2, 'Hi hello')])
   })
 
-  it('renames a chunk whose characters became ids of several runs of counters', () => {
+  it('renames a chunk whose characters are named by several entries of named', () => {
     const typed = applyOperations(paragraphsOf(HI), [{ op: 'insert', after: [A, 4], chunk: chunk('~2', 3, 'orld') }])
     const text = renamed(typed, {
       series: '~2',

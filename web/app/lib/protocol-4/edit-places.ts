@@ -38,14 +38,14 @@ export function removeAfterChange(
 /** The ids of the characters an answered edit put in, matched by its answer (D3120): its cursor is the last of them, so
  *  they are the `text`'s length of characters ending there. Null when they are not there, or are not what it typed:
  *  the window is then out of step. */
-export function answeredIds(held: readonly WindowCharacter[], cursor: CharId | null, text: string): CharId[] | null {
+export function answeredIds(windowCharacters: readonly WindowCharacter[], cursor: CharId | null, text: string): CharId[] | null {
   const typed = scalarsOf(text)
   if (typed.length === 0) return []
   if (cursor === null) return null
-  const last = indexOfId(held, cursor)
+  const last = indexOfId(windowCharacters, cursor)
   const first = last - typed.length + 1
   if (last < 0 || first < 0) return null
-  const found = held.slice(first, last + 1)
+  const found = windowCharacters.slice(first, last + 1)
   return found.every((c, k) => c.ch === typed[k]) ? found.map((c) => c.id) : null
 }
 

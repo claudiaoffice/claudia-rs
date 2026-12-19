@@ -28,18 +28,6 @@ export function scalarsBeforeUnit(text: string, units: number): number {
   return count
 }
 
-/** How many code units the first `scalars` scalar values take; a count past the end gives the whole text's. */
-export function unitsBeforeScalar(text: string, scalars: number): number {
-  let units = 0
-  let count = 0
-  for (const scalar of text) {
-    if (count === scalars) break
-    units += scalar.length
-    count++
-  }
-  return units
-}
-
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
 /** The scalar offset of every grapheme boundary of the text, from 0 to its end. */

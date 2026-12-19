@@ -53,13 +53,12 @@ function clicked(event: MouseEvent): number | null {
   if (point && piece && point.node.nodeType === Node.TEXT_NODE) {
     return Number(piece.dataset.at) + scalarsBeforeUnit(point.node.textContent ?? '', point.offset)
   }
-  const paragraph = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-end]')
+  const paragraph = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-end]') : null
   return paragraph ? Number(paragraph.dataset.end) : null
 }
 
 function pointAt(x: number, y: number): { node: Node; offset: number } | null {
-  const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
-  const position = doc.caretPositionFromPoint?.(x, y)
+  const position = document.caretPositionFromPoint?.(x, y)
   if (position) return { node: position.offsetNode, offset: position.offset }
   const range = document.caretRangeFromPoint?.(x, y)
   return range ? { node: range.startContainer, offset: range.startOffset } : null
@@ -94,7 +93,7 @@ function pieceClass(piece: Piece) {
       @mousedown="mousedown"
     >
       <p v-for="paragraph in paragraphs" :key="paragraph.key" :data-end="paragraph.end" data-testid="device-paragraph">
-        <template v-for="piece in paragraph.pieces" :key="piece.at">
+        <template v-for="piece in paragraph.pieces" :key="piece.key">
           <span v-if="piece.caret" class="caret" aria-hidden="true" data-testid="device-caret" />
           <span v-else :class="pieceClass(piece)" :data-at="piece.at">{{ piece.text }}</span>
         </template>

@@ -1,6 +1,6 @@
 // The text view of a composes window on its device (Taiga #1055, design skeleton §3.1, D3120): the window text, the
 // queue of edits not answered yet drawn on top of it at once, one `replace_text` on its way at a time, the caret and the
-// selection held on ids. Events that come while an edit is on its way wait and are applied with its answer, so an edit
+// selection kept on ids. Events that come while an edit is on its way wait and are applied with its answer, so an edit
 // leaves the queue by its answer, never by an event (D3132). A feature module of the session (D3117).
 import type { CharId, NamedEvent, ReplaceText, TextEventBatch, User, Welcome, Written } from '../protocol-4.generated'
 import { anchorIndex, drawnCharacters, drawnParagraphs, isUnanswered, sameDrawnId, Unplaceable, type DrawnCharacter, type DrawnParagraph, type UnansweredEdit, type WindowAnchor } from './drawn-text'
@@ -15,8 +15,8 @@ import { scalarsOf } from './text-units'
 
 /** What the window says next to its caret about the text: an edit refused where someone holds the words (`user`;
  *  null for this device's own other window, which the device names by no one, D3120), the text loaded again after it
- *  went out of step, or a text that could not be loaded. */
-export type TextNote = { kind: 'held'; user: User | null } | { kind: 'reloaded' } | { kind: 'stuck' }
+ *  went out of step, edits dropped as the socket went before they were answered, or a text that could not be loaded. */
+export type TextNote = { kind: 'held'; user: User | null } | { kind: 'reloaded' } | { kind: 'dropped' } | { kind: 'stuck' }
 
 /** The part of a window's state the text view keeps: what it draws. */
 export interface TextViewState {
@@ -37,7 +37,7 @@ export function emptyTextView(): TextViewState {
 }
 
 /** An event that came while an edit was on its way, kept to be applied with its answer. */
-type HeldEvent = { text: TextEventBatch } | { named: NamedEvent }
+type WaitingEvent = { text: TextEventBatch } | { named: NamedEvent }
 
 /** How often in a row the text is loaded again for being out of step before the window gives up. */
 const RELOADS = 3
@@ -46,12 +46,12 @@ const LOADS = 3
 
 /** The text view: keys in, `replace_text` and `look` out, protocol 4's `text` and `named` in, and what to draw. */
 export class TextView {
-  private held: WindowParagraph[] = []
-  private heldChars: WindowCharacter[] = []
+  private windowText: WindowParagraph[] = []
+  private windowCharacters: WindowCharacter[] = []
   private drawn: DrawnCharacter[] = []
   private queue: UnansweredEdit[] = []
   private sent: UnansweredEdit | null = null
-  private heldEvents: HeldEvent[] = []
+  private waitingEvents: WaitingEvent[] = []
   private lookAfter = new Set<number>()
   private caret: WindowAnchor = null
   private mark: WindowAnchor = null
@@ -72,7 +72,7 @@ export class TextView {
   welcome(welcome: Welcome, socket: WindowSocket): void {
     this.socket = socket
     this.maxText = welcome.limits.max_text
-    this.dropUnanswered()
+    if (this.keepUnsent(this.sent)) this.state.note = { kind: 'dropped' }
     this.state.textReady = false
     socket.on('text', (batch) => this.onText(batch))
     socket.on('named', (named) => this.onNamed(named))
@@ -110,13 +110,17 @@ export class TextView {
   /** The caret at `at` drawn characters from the start; never before the first paragraph break. */
   placeCaret(at: number, extend: boolean): void {
     if (!this.state.textReady) return
-    const clamped = Math.max(Math.min(at, this.drawn.length), Math.min(1, this.drawn.length))
-    this.caret = this.drawn[clamped - 1]?.id ?? null
+    this.caret = this.drawn[this.typeable(at) - 1]?.id ?? null
     if (!extend) this.mark = this.caret
     this.state.note = null
     this.lookWanted = true
     this.redraw()
     this.pump()
+  }
+
+  /** `at`, kept within the drawn text and never before its first paragraph break, where nothing can be typed. */
+  private typeable(at: number): number {
+    return Math.max(Math.min(at, this.drawn.length), Math.min(1, this.drawn.length))
   }
 
   private canType(): boolean {
@@ -170,11 +174,18 @@ export class TextView {
       }
       if (socket !== this.socket) return
       // A text event that came meanwhile may be on top of the answer or under it; only a new answer tells (D3132).
-      if (!this.textWhileLoading || tries >= LOADS) break
+      if (!this.textWhileLoading) break
+      if (tries >= LOADS) {
+        this.loading = false
+        this.becomeOutOfStep() // never an answer that may be older than what it dropped: try again later, and say so
+        this.state.note = { kind: 'reloaded' }
+        this.pump()
+        return
+      }
     }
     this.loading = false
-    this.held = paragraphsOf(answer.paragraphs)
-    this.heldChars = charactersOf(this.held)
+    this.windowText = paragraphsOf(answer.paragraphs)
+    this.windowCharacters = charactersOf(this.windowText)
     this.outOfStep = false
     this.findPlaces()
     this.state.textReady = true
@@ -186,9 +197,10 @@ export class TextView {
    *  were drawn, else at the end of the text. */
   private findPlaces() {
     const fallback = (anchor: WindowAnchor, at: number): WindowAnchor => {
-      if (anchor !== null && !isUnanswered(anchor) && indexOfId(this.heldChars, anchor) >= 0) return anchor
-      const index = this.state.textReady || at > 0 ? Math.min(at, this.heldChars.length) : this.heldChars.length
-      return this.heldChars[index - 1]?.id ?? null
+      if (anchor !== null && isUnanswered(anchor) && this.queue.some((edit) => edit.seq === anchor.edit)) return anchor
+      if (anchor !== null && !isUnanswered(anchor) && indexOfId(this.windowCharacters, anchor) >= 0) return anchor
+      const index = this.state.textReady || at > 0 ? Math.min(at, this.windowCharacters.length) : this.windowCharacters.length
+      return this.windowCharacters[index - 1]?.id ?? null
     }
     this.caret = fallback(this.caret, this.state.caretAt)
     this.mark = fallback(this.mark, this.state.markAt)
@@ -196,7 +208,7 @@ export class TextView {
 
   private onText(batch: TextEventBatch) {
     if (this.loading) this.textWhileLoading = true
-    else if (this.sent) this.heldEvents.push({ text: batch })
+    else if (this.sent) this.waitingEvents.push({ text: batch })
     else {
       this.applyText(batch)
       this.redraw()
@@ -206,7 +218,7 @@ export class TextView {
 
   private onNamed(named: NamedEvent) {
     if (this.loading) this.renameSelection(named) // the answer has real ids only (D3120): keep the caret by its name
-    else if (this.sent) this.heldEvents.push({ named })
+    else if (this.sent) this.waitingEvents.push({ named })
     else {
       this.applyNamed(named)
       this.redraw()
@@ -217,12 +229,12 @@ export class TextView {
   private applyText(batch: TextEventBatch) {
     let next
     try {
-      next = applyOperations(this.held, batch.operations)
+      next = applyOperations(this.windowText, batch.operations)
     } catch (error) {
       if (error instanceof OutOfStep) return this.becomeOutOfStep()
       throw error
     }
-    const before = this.heldChars
+    const before = this.windowCharacters
     const after = charactersOf(next)
     const place = (anchor: WindowAnchor) => placeAfterChange(before, after, anchor)
     this.caret = place(this.caret)
@@ -233,19 +245,19 @@ export class TextView {
       if (edit.remove && !remove && edit.text === '') return []
       return [{ ...edit, after: place(edit.after), remove }]
     })
-    this.held = next
-    this.heldChars = after
+    this.windowText = next
+    this.windowCharacters = after
     this.reloads = 0
   }
 
   private applyNamed(named: NamedEvent) {
     try {
-      this.held = renamed(this.held, named)
+      this.windowText = renamed(this.windowText, named)
     } catch (error) {
       if (error instanceof OutOfStep) return this.becomeOutOfStep()
       throw error
     }
-    this.heldChars = charactersOf(this.held)
+    this.windowCharacters = charactersOf(this.windowText)
     this.renameSelection(named)
     this.queue = this.queue.map((edit) => editWithPlaces(edit, (anchor) => renamedAnchor(anchor, named)))
   }
@@ -278,6 +290,7 @@ export class TextView {
    *  moved, so that the others see it where it is (Q8). */
   private pump() {
     if (this.sent || !this.socket || this.loading) return
+    if (!this.outOfStep && !this.state.textReady) return
     if (this.outOfStep) return this.reload()
     const edit = this.queue[0]
     if (edit) void this.send(edit, this.socket)
@@ -306,11 +319,11 @@ export class TextView {
   }
 
   private answered(edit: UnansweredEdit, written: Written) {
-    const cursor = this.applyHeldEvents(written.cursor)
+    const cursor = this.applyWaitingEvents(written.cursor)
     this.sent = null
     this.queue = this.queue.filter((queued) => queued.seq !== edit.seq)
     if (!this.outOfStep) {
-      const ids = answeredIds(this.heldChars, cursor, edit.text)
+      const ids = answeredIds(this.windowCharacters, cursor, edit.text)
       if (ids) this.placesNamed(edit.seq, ids)
       else this.becomeOutOfStep()
     }
@@ -320,17 +333,19 @@ export class TextView {
   }
 
   private refused(edit: UnansweredEdit, error: unknown) {
-    this.applyHeldEvents(null)
+    const removed = this.removedIds(edit) // before the waiting events, which may delete some of them
+    this.applyWaitingEvents(null)
     this.sent = null
     const code = error instanceof Refused ? error.code : 'internal'
     if (code === 'closed') {
-      this.dropUnanswered() // whether the device took it is not known: the next welcome's text shows
+      // Whether the device took it is not known: the next welcome's text shows. What was not sent yet stays.
+      if (this.keepUnsent(edit)) this.state.note = { kind: 'dropped' }
       this.state.textReady = false
       this.redraw()
       return
     }
     if (code === 'locked' && error instanceof Refused) {
-      this.takeBack(edit) // D3120: the race, when the lock reached the window after the keystroke was drawn
+      this.takeBack(edit, removed) // D3120: the race, when the lock reached the window after the keystroke was drawn
       this.state.note = { kind: 'held', user: error.heldBy }
     } else this.becomeOutOfStep() // `not_found` and the rest: the window's ids are wrong, so it asks for the text
     this.redraw()
@@ -339,16 +354,16 @@ export class TextView {
 
   /** The events that waited for the answer, applied in order; `cursor` comes back renamed by any `named` among them,
    *  as the device works out the answer before it is sent. */
-  private applyHeldEvents(cursor: CharId | null): CharId | null {
+  private applyWaitingEvents(cursor: CharId | null): CharId | null {
     let renamed = cursor
-    for (const event of this.heldEvents) {
+    for (const event of this.waitingEvents) {
       if ('text' in event) this.applyText(event.text)
       else {
         this.applyNamed(event.named)
         if (renamed) renamed = renamedChar(renamed, event.named)
       }
     }
-    this.heldEvents = []
+    this.waitingEvents = []
     return renamed
   }
 
@@ -361,14 +376,9 @@ export class TextView {
 
   /** `edit` taken back after a refusal, with the edits queued behind it at that place: those that name its characters
    *  or a dropped one's, that go where it went, or into what it removed (D3120). */
-  private takeBack(edit: UnansweredEdit) {
+  private takeBack(edit: UnansweredEdit, removed = this.removedIds(edit)) {
     const dropped = new Set([edit.seq])
-    const removed = this.removedIndices(edit)
-    const inRemoved = (anchor: WindowAnchor) => {
-      if (anchor === null || isUnanswered(anchor) || !removed) return false
-      const at = indexOfId(this.heldChars, anchor)
-      return at >= removed[0] && at <= removed[1]
-    }
+    const inRemoved = (anchor: WindowAnchor) => anchor !== null && !isUnanswered(anchor) && removed.has(idKey(anchor))
     const behind = (anchor: WindowAnchor) => namesEditOf(anchor, dropped) || inRemoved(anchor)
     this.queue = this.queue.filter((queued) => {
       if (queued.seq === edit.seq) return false
@@ -381,16 +391,39 @@ export class TextView {
     if (behind(this.mark)) this.mark = this.caret
   }
 
-  private removedIndices(edit: UnansweredEdit): [number, number] | null {
+  /** The characters of the window text that `edit` removes, by id; none when it removes nothing, or names a character
+   *  the window text does not have. */
+  private removedIds(edit: UnansweredEdit): Set<string> {
     const remove = edit.remove
-    if (!remove || isUnanswered(remove.from) || isUnanswered(remove.to)) return null
-    return [indexOfId(this.heldChars, remove.from), indexOfId(this.heldChars, remove.to)]
+    if (!remove || isUnanswered(remove.from) || isUnanswered(remove.to)) return new Set()
+    const from = indexOfId(this.windowCharacters, remove.from)
+    const to = indexOfId(this.windowCharacters, remove.to)
+    if (from < 0 || to < from) return new Set()
+    return new Set(this.windowCharacters.slice(from, to + 1).map((c) => idKey(c.id)))
+  }
+
+  /** After a lost socket: the edit that was on its way is dropped, as whether the device took it is not known, and so
+   *  is every edit that names one of its characters or a provisional id, which the new window cannot name (D3120). The
+   *  others stay, to be sent once the text is loaded again. True when anything was dropped. */
+  private keepUnsent(lost: UnansweredEdit | null): boolean {
+    const dropped = new Set(lost ? [lost.seq] : [])
+    const before = this.queue.length
+    this.queue = this.queue.filter((edit) => {
+      const places = [edit.after, edit.remove?.from ?? null, edit.remove?.to ?? null]
+      const keeps = !dropped.has(edit.seq) && places.every((place) => place === null || (!isUnanswered(place) && !place[0].startsWith('~')))
+      if (!keeps) dropped.add(edit.seq)
+      return keeps
+    })
+    this.sent = null
+    this.waitingEvents = []
+    this.lookAfter.clear()
+    return this.queue.length < before
   }
 
   private dropUnanswered() {
     this.queue = []
     this.sent = null
-    this.heldEvents = []
+    this.waitingEvents = []
     this.lookAfter.clear()
   }
 
@@ -398,7 +431,7 @@ export class TextView {
   private redraw() {
     for (;;) {
       try {
-        this.drawn = drawnCharacters(this.heldChars, this.queue)
+        this.drawn = drawnCharacters(this.windowCharacters, this.queue)
         break
       } catch (error) {
         const lost = error instanceof Unplaceable ? this.queue.find((edit) => edit.seq === error.seq) : undefined
@@ -416,7 +449,7 @@ export class TextView {
   private drawnAt(anchor: WindowAnchor, last: number, moved: (anchor: WindowAnchor) => void): number {
     const at = anchorIndex(this.drawn, anchor)
     if (at >= 0 && (at > 0 || this.drawn.length === 0)) return at
-    const kept = Math.max(Math.min(last, this.drawn.length), Math.min(1, this.drawn.length))
+    const kept = this.typeable(last)
     moved(this.drawn[kept - 1]?.id ?? null)
     return kept
   }
@@ -451,18 +484,19 @@ export class TextView {
 function wireEdit(edit: UnansweredEdit): ReplaceText | null {
   const { after, remove } = edit
   if (after !== null && isUnanswered(after)) return null
-  if (remove && (isUnanswered(remove.from) || isUnanswered(remove.to))) return null
-  const params: ReplaceText = { after, text: edit.text }
-  if (remove && !isUnanswered(remove.from) && !isUnanswered(remove.to)) params.remove = { from: remove.from, to: remove.to }
-  return params
+  if (!remove) return { after, text: edit.text }
+  const { from, to } = remove
+  if (isUnanswered(from) || isUnanswered(to)) return null
+  return { after, remove: { from, to }, text: edit.text }
 }
 
 /** `id` renamed by `named`, or itself when `named` does not name it. */
 function renamedChar(id: CharId, named: NamedEvent): CharId {
   try {
     return renamedId(id, named)
-  } catch {
-    return id // not a character this window holds: the place falls back to where it was drawn
+  } catch (error) {
+    if (error instanceof OutOfStep) return id // a provisional id `named` does not name: it falls back to where it was drawn
+    throw error
   }
 }
 
@@ -476,4 +510,8 @@ function pieces(text: string, max: number): string[] {
   const cut: string[] = []
   for (let at = 0; at < scalars.length; at += max) cut.push(scalars.slice(at, at + max).join(''))
   return cut
+}
+
+function idKey(id: CharId): string {
+  return `${id[0]}:${id[1]}`
 }

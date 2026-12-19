@@ -57,9 +57,9 @@ export function sameDrawnId(a: WindowAnchor, b: WindowAnchor): boolean {
   return sameId(a, b)
 }
 
-/** The drawn text: `held` with `edits` applied in order. An edit whose place is not there is `Unplaceable`. */
-export function drawnCharacters(held: readonly WindowCharacter[], edits: readonly UnansweredEdit[]): DrawnCharacter[] {
-  let drawn: DrawnCharacter[] = held.map((c) => ({ id: c.id, ch: c.ch }))
+/** The drawn text: `windowCharacters` with `edits` applied in order. An edit whose place is not there is `Unplaceable`. */
+export function drawnCharacters(windowCharacters: readonly WindowCharacter[], edits: readonly UnansweredEdit[]): DrawnCharacter[] {
+  let drawn: DrawnCharacter[] = windowCharacters.map((c) => ({ id: c.id, ch: c.ch }))
   for (const edit of edits) drawn = withEdit(drawn, edit)
   return drawn
 }

@@ -1,4 +1,4 @@
-// The pieces each drawn paragraph of a composes window is made of (Taiga #1055): runs of text selected or not, and the
+// The pieces each drawn paragraph of a composes window is made of (Taiga #1055): stretches of text drawn alike, selected or not, and the
 // caret, each with where it starts in drawn characters, so that a click can be turned back into a place. Kept apart
 // from the component so it is tested.
 import { isUnanswered, type DrawnId, type DrawnParagraph } from './drawn-text'

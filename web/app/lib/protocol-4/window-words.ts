@@ -13,7 +13,7 @@ export function notConnectedBar(): string {
 
 /** The bar while the window has lost its own device and connects again by itself (skeleton §2.7). */
 export function lostDeviceBar(): string {
-  return t('The connection to your device was lost. Connecting again… typing waits until then.')
+  return t('The connection to your device was lost. Connecting again… you can type again once it is back.')
 }
 
 /** The note that someone else also wrote while the devices were apart (Q7). The scenarios say "his" or "her"; a name
@@ -54,6 +54,8 @@ export function textNoteWords(note: TextNote, me: string): string {
         : t('{name} is typing here', { name: personName(note.user) })
     case 'reloaded':
       return t('Your device and this window disagreed about the text, so it was loaded again: what you typed last may be missing.')
+    case 'dropped':
+      return t('The connection to your device was lost before it took what you typed last, so that may be missing.')
     case 'stuck':
       return t('The text could not be loaded. Reload the page.')
   }

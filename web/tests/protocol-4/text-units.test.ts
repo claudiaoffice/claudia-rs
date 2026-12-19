@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { graphemeAfter, graphemeBefore, scalarCount, scalarsOf, scalarsBeforeUnit, unitsBeforeScalar } from '~/lib/protocol-4/text-units'
+import { graphemeAfter, graphemeBefore, scalarCount, scalarsOf, scalarsBeforeUnit } from '~/lib/protocol-4/text-units'
 
 // "a😀b": the emoji is one Unicode scalar value but two UTF-16 code units.
 const EMOJI = 'a\u{1F600}b'
@@ -23,14 +23,8 @@ describe('UTF-16 code units and Unicode scalar values (D3123)', () => {
     expect(scalarsBeforeUnit(EMOJI, 2)).toBe(1)
   })
 
-  it('turns scalar values back into code units', () => {
-    expect(unitsBeforeScalar(EMOJI, 0)).toBe(0)
-    expect(unitsBeforeScalar(EMOJI, 2)).toBe(3)
-    expect(unitsBeforeScalar(EMOJI, 3)).toBe(4)
-  })
 
-  it('stops at the end of the text for a count past it', () => {
-    expect(unitsBeforeScalar(EMOJI, 9)).toBe(4)
+  it('stops at the end of the text for an offset past it', () => {
     expect(scalarsBeforeUnit(EMOJI, 9)).toBe(3)
   })
 })

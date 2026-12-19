@@ -187,6 +187,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     socket.drop(1006)
     await flush()
     expect(drawn(state)).toEqual(['Hi '])
+    expect(state.note).toEqual({ kind: 'dropped' })
     view.type('y')
     expect(drawn(state)).toEqual(['Hi '])
   })
@@ -300,5 +301,62 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     socket.refuse(socket.last('paragraphs')!.id, 'restarted', 'the document closed')
     await flush()
     expect(state.note).toEqual({ kind: 'stuck' })
+  })
+
+  it('keeps typing queued elsewhere when `locked` refuses an edit whose removal someone else partly deleted', async () => {
+    const hello: TextParagraph[] = [{ id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'Hello world', author: 'Ana', via: null }] }]
+    const { socket, state, view } = await opened(hello)
+    view.placeCaret(7, false)
+    view.placeCaret(12, true)
+    view.type('X')
+    const x = sentEdits(socket)[0]!
+    expect(x.params).toEqual({ after: a(7), remove: { from: a(8), to: a(12) }, text: 'X' })
+    view.placeCaret(3, false)
+    view.type('Z')
+    socket.push('text', { operations: [{ op: 'delete', char_ranges: [{ from: a(8), to: a(8) }] }] })
+    socket.refuse(x.id, 'locked', 'held')
+    await flush()
+    expect(drawn(state)).toEqual(['HeZllo orld'])
+    expect(sentEdits(socket)[1]?.params).toEqual({ after: a(3), text: 'Z' })
+  })
+
+  it('does not take a text that may be older than an event it dropped, after asking three times', async () => {
+    const socket = new ScriptedSocket()
+    const window = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO, socket: () => socket })
+    const welcome = window.connect()
+    socket.open()
+    socket.answer(1, WELCOME)
+    const state: State = reactive({ ...emptyTextView(), ...emptyPeople(), status: 'open', error: '' })
+    new TextView(state).welcome(await welcome, window)
+    for (let i = 0; i < 3; i++) {
+      socket.push('text', { operations: [{ op: 'delete', char_ranges: [{ from: a(2), to: a(2) }] }] })
+      socket.answer(socket.last('paragraphs')!.id, { version: 'v1', styles: {}, lists: [], schemes: [], paragraphs: HI })
+      await flush()
+    }
+    expect(state.textReady).toBe(false)
+    expect(state.note).toEqual({ kind: 'reloaded' })
+  })
+
+  it('keeps typing not sent yet across a lost socket, and says what was dropped', async () => {
+    const { socket, state, view } = await opened()
+    view.type('x')
+    view.placeCaret(2, false)
+    view.type('y')
+    state.status = 'reconnecting'
+    socket.drop(1006)
+    await flush()
+    expect(state.note).toEqual({ kind: 'dropped' })
+    const again = new ScriptedSocket()
+    const window = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO, socket: () => again })
+    const welcome = window.connect()
+    again.open()
+    again.answer(1, WELCOME)
+    view.welcome(await welcome, window)
+    state.status = 'open'
+    again.answer(again.last('paragraphs')!.id, { version: 'v1', styles: {}, lists: [], schemes: [], paragraphs: HI })
+    await flush()
+    expect(drawn(state)).toEqual(['Hyi '])
+    expect(again.last('replace_text')?.params).toEqual({ after: a(2), text: 'y' })
+    expect(state.caretAt).toBe(3)
   })
 })

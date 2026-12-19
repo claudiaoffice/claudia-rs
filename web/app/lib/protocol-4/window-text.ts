@@ -127,7 +127,7 @@ function paragraphEnd(characters: readonly WindowCharacter[], at: number): numbe
 
 function found(characters: readonly WindowCharacter[], id: CharId): number {
   const at = indexOfId(characters, id)
-  if (at < 0) throw new OutOfStep(`not held: ${id[0]}:${id[1]}`)
+  if (at < 0) throw new OutOfStep(`not in the window text: ${id[0]}:${id[1]}`)
   return at
 }
 
