@@ -124,6 +124,34 @@ fn a_claim_delivered_by_a_step_that_came_after_it_ends_the_session_it_beats() {
     );
 }
 
+/// A session whose claim lost after Ctrl-Z undid all it typed ends with no result: nothing waits.
+#[test]
+fn a_lost_session_with_nothing_left_in_it_ends_and_nothing_waits() {
+    let mut ana = Device::new("lost-undone", &[DOG]);
+    let window = ana.attach();
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "s");
+    ana.tick(110);
+    let carls = carl_claims_brown(&ana);
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    ana.undo(window);
+    assert!(ana.deadline().is_some(), "the session is live, with nothing in it");
+    let events = ana.receive_lock(carls);
+    let told = told(&events, window);
+    assert!(
+        !told.iter().any(|event| matches!(event, WindowEvent::Waiting { .. })),
+        "{told:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::Made(MadeHere::Step(_)))),
+        "no result: {events:?}"
+    );
+    assert_eq!(ana.deadline(), None, "the session ended");
+}
+
 /// Carl claims "brown" after a claim and a release of his own, so his stamp is larger than Ana's first claim: it
 /// loses, and her session goes on.
 #[test]

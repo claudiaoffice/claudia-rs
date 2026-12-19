@@ -246,6 +246,28 @@ fn an_edit_of_the_other_window_that_is_not_found_takes_nothing_over() {
     assert_eq!(ana.deadline(), Some(102));
 }
 
+/// An edit of the window that types, after a character not here, is not made, and its session goes on.
+#[test]
+fn an_edit_of_the_window_that_types_that_is_not_found_is_refused_and_its_session_goes_on() {
+    let (mut ana, first, _) = red_typed("not-found-own", &[DOG]);
+    let WindowCharId::Real(dog) = ana.after("dog") else {
+        panic!("a real id");
+    };
+    let missing = WindowCharId::Real(claudia_core::replication::Dot {
+        counter: dog.counter + 100,
+        ..dog
+    });
+    let edit = TextEdit {
+        after: Some(missing),
+        remove: None,
+        text: "x".to_owned(),
+    };
+    let (refused, events) = ana.edit(first, edit);
+    assert_eq!(refused, Err(EditRefusal::NotFound));
+    assert_eq!(told(&events, first), [], "nothing ends");
+    assert_eq!(ana.deadline(), Some(102), "the session goes on");
+}
+
 /// Backspace at the start of the session stretch deletes the character before it, which the session holds but may not
 /// delete: the session ends, and a new one begins around the caret (D3028, typing past the edge).
 #[test]

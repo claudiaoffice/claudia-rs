@@ -127,6 +127,12 @@ are taken (D3076, D3077, D3102).
   second; typing past the stretch's edge; going apart twice; the offline heads (`sessions/tests.rs`); a window that
   fell behind handing out what ending its session made (`host/tests.rs`); closing handing out the result and the
   release; a take-over whose ending cannot be written.
+- `claudia-server/tests/lock_sessions/failing.rs`, since main was merged in: a write failing in each way a session
+  writes, as the document host takes it: a close, a take-over, a session hand-over whose new claim fails (its result
+  handed out all the same), a Ctrl-Z whose save fails, a lost claim, going apart, and a lock entry from another device.
+  The shared test store can now fail lock entries and saved sessions too. With them, an edit of the typing window that
+  is not found, and a lost session with nothing left in it. The Windows gate had found `claudia-server` at 97.7% of
+  lines, under its floor of 98.0%, though Linux passed: these paths had no test on either.
 
 ## Found while building
 

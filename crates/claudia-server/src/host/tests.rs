@@ -59,6 +59,9 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
         matches!(made.as_slice(), [MadeHere::Step(_), MadeHere::Lock(release)] if matches!(release.kind, LockKind::Release { .. })),
         "{made:?}"
     );
+    // The window, closed, asks to be detached once more: nothing is made.
+    task.serve_window(WindowRequest::Detach(window));
+    assert!(task.windows.is_empty());
     drop(kept_open);
     let _ = std::fs::remove_dir_all(&path);
 }

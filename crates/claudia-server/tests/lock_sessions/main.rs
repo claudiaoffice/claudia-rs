@@ -3,8 +3,12 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../failing_store/mod.rs"]
+#[expect(dead_code, reason = "the store panics in other tests, and never here")]
+mod failing_store;
 
 mod device;
+mod failing;
 mod lost_and_apart;
 mod saving;
 mod timers;
