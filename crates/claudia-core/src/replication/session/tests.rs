@@ -132,7 +132,7 @@ fn a_paste_visits_each_slot_a_few_times_not_once_per_character() {
 }
 
 /// A paste of words typed at once undoes a word at a time, as typed one by one, each undo bringing back the cursor too,
-/// and redoes them again: the characters of a unit go in before the next unit's snapshot (Taiga #1140).
+/// and redoes them again: each unit holds the characters typed in it (Taiga #1140).
 #[test]
 fn a_paste_of_words_undoes_and_redoes_a_word_at_a_time() {
     let mut ana = Replica::new(ANA);

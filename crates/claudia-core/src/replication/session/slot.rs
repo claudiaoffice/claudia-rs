@@ -47,6 +47,14 @@ impl Slot {
         }
     }
 
+    /// Whether `here` keeps it: a new character always, a kept one, removed or not, when `here` accepts its id.
+    pub(super) fn kept_by(&self, here: &impl Fn(Dot) -> bool) -> bool {
+        match *self {
+            Self::Kept { id, .. } => here(id),
+            Self::New { .. } => true,
+        }
+    }
+
     /// What is left of it once deleted: a kept character marked removed, nothing of a new one.
     pub(super) fn deleted(self) -> Option<Self> {
         match self {

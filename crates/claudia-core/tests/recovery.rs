@@ -106,19 +106,24 @@ fn a_saved_session_that_cannot_be_unsealed_is_named_and_kept() {
 }
 
 /// D3126: a saved session has a format of its own, so one an older version saved, before its new characters had local
-/// numbers, is told apart from a newer one and from bytes that are no session.
+/// numbers (format 1) or before its undo units were changes (format 2, D3079), is told apart from a newer one and from
+/// bytes that are no session.
 #[test]
 fn a_saved_session_of_an_older_format_is_named_as_older_and_kept() {
-    let mut store = MemoryStore::default();
-    let Ok(()) = store.save_session(&[1, 0]);
-    let mut ana = Replica::open(ANA, store, &AllowAll).unwrap();
-    let error = ana.recover(&[], 0, &AllowAll).unwrap_err();
-    assert_eq!(error, RecoverError::Unseal(UnsealError::OlderFormat { found: 1 }));
-    assert_eq!(
-        error.to_string(),
-        format!("the saved session is in format 1, older than format {SESSION_FORMAT} that this version reads")
-    );
-    assert_eq!(ana.store().session(), Ok(Some(vec![1, 0])));
+    for found in [1, 2] {
+        let mut store = MemoryStore::default();
+        let Ok(()) = store.save_session(&[found, 0]);
+        let mut ana = Replica::open(ANA, store, &AllowAll).unwrap();
+        let error = ana.recover(&[], 0, &AllowAll).unwrap_err();
+        assert_eq!(error, RecoverError::Unseal(UnsealError::OlderFormat { found }));
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "the saved session is in format {found}, older than format {SESSION_FORMAT} that this version reads"
+            )
+        );
+        assert_eq!(ana.store().session(), Ok(Some(vec![found, 0])));
+    }
     assert_eq!(
         UnsealError::OlderFormat { found: 1 }.to_string(),
         "the bytes are in format 1, which this version no longer reads"
