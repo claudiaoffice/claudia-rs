@@ -111,12 +111,14 @@ until then (D3125 finishes an ending first); refusing such typing before the ses
 
 ## Mutation testing
 
-`cargo mutants --in-diff` against `e18-9-syncing-steps`, as CI runs it (with `-j 4`): 124 mutants, 71 caught, 49
-unviable, 2 timed out, 2 missed at first. The two missed were in the lock stream's dropping: the count was tested only
-with nothing left waiting, and `is_lock_waiting` only where it is true; `only_the_lock_entries_named_are_dropped` now
-catches both (16 of 16 caught in `locks.rs` and `locking.rs` on a second run). The two that time out make
-`DocumentHost::receive` or `ask_anew` send nothing, so the exchange test waits for a have that never comes: the tests
-notice them, and CI counts a timeout without a survivor as passed. No exclusion was added.
+`cargo mutants --in-diff` against `e18-9-syncing-steps`, as CI runs it (with `-j 4`). First run: 124 mutants, 2 missed
+in the lock stream's dropping (the count tested only with nothing left waiting, `is_lock_waiting` only where true);
+`only_the_lock_entries_named_are_dropped` catches both. After the review's fixes: 129 mutants, 2 missed, both caught
+since by a test of their own: `BUFFER_SHARE_BYTES` written as `16 * 1024 + 1024` (every test counted from the
+constant; `a_buffer_share_holds_1000_steps_or_16_mib` pins D3163's numbers), and `to_connections` returning nothing,
+which no test called once `receive` used `to_connections_brought`. 12 time out: they make the host send nothing or
+never fill a share, so an exchange test waits for a have that never comes. The tests notice them, and CI counts a
+timeout without a survivor as passed. No exclusion was added.
 
 ## Bugs found
 
