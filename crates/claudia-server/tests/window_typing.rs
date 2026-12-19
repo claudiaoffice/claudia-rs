@@ -12,12 +12,15 @@ use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BR
 use claudia_document_file::JsonLinesStore;
 use claudia_server::documents::Documents;
 use claudia_server::host::{EditRefusal, ProvisionalId, TextEdit, WindowCharId, WindowEvent};
-use claudia_server::program::DataFolder;
+use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
+
+/// The document "letter": named by its creating step, the first of opening 9 (D3110).
+const LETTER: &str = "0000000000000009-1";
 
 /// The documents of a data folder holding "letter", which reads "Hi", and the id of its "i"; sessions idle for an hour.
 fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
-    let folder = scratch.path().join("documents").join("letter");
+    let folder = scratch.path().join("documents").join(LETTER);
     let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
     let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
     let insert = |after, text: &str| {
@@ -31,6 +34,7 @@ fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
         .create(AuthorId(9), 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
         .unwrap()
         .id;
+    assert_eq!(DocumentId::of_creating_step(created).to_string(), LETTER);
     let hi = replica
         .make(AuthorId(9), 0, insert(Some(created), "Hi"), &AllowAll)
         .unwrap()
@@ -53,7 +57,7 @@ fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
 }
 
 async fn text(documents: &Documents) -> String {
-    let fingerprint = documents.debug_fingerprint("letter").await.unwrap();
+    let fingerprint = documents.debug_fingerprint(LETTER).await.unwrap();
     fingerprint.texts[0].text.replace(PARAGRAPH_BREAK, "")
 }
 
@@ -61,7 +65,7 @@ async fn text(documents: &Documents) -> String {
 async fn a_window_types_and_its_session_ends_when_it_closes() {
     let scratch = Scratch::new("window-typing-closes");
     let (documents, i) = documents(&scratch);
-    let window = documents.attach_window("letter").await.unwrap();
+    let window = documents.attach_window(LETTER).await.unwrap();
     let edit = TextEdit {
         after: Some(i),
         remove: None,
@@ -82,7 +86,7 @@ async fn a_window_types_and_its_session_ends_when_it_closes() {
 async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
     let scratch = Scratch::new("window-typing-look");
     let (documents, i) = documents(&scratch);
-    let mut window = documents.attach_window("letter").await.unwrap();
+    let mut window = documents.attach_window(LETTER).await.unwrap();
     let edit = TextEdit {
         after: Some(i),
         remove: None,

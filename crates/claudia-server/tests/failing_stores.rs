@@ -22,6 +22,13 @@ const NOW: HostNow = HostNow { wall_seconds: 0 };
 use claudia_server::program::{DataFolder, DocumentFolder};
 use failing_store::{FailingStore, Then, kept};
 
+/// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
+const LETTER: &str = "000000000000004d-1";
+/// The document "memo", which is empty: named by an id no creating step here makes (D3110).
+const MEMO: &str = "00000000000000e0-1";
+/// The document "slow", which is empty (D3110).
+const SLOW: &str = "0000000000000510-1";
+
 /// A folder of its own for one test, deleted when the test ends.
 struct Scratch(std::path::PathBuf);
 
@@ -280,11 +287,11 @@ fn a_list_that_cannot_be_written_at_a_clean_close_keeps_the_opening_on_it() {
     assert_eq!(scratch.listed(), [opening]);
 }
 
-/// A data folder of the test's own, which holds the documents "letter" and "memo".
+/// A data folder of the test's own, which holds the documents LETTER and MEMO.
 fn data_with_documents(scratch: &Scratch) -> DataFolder {
     let data = scratch.0.join("data");
-    empty_document::make(&data, "letter");
-    empty_document::make(&data, "memo");
+    empty_document::make(&data, LETTER);
+    empty_document::make(&data, MEMO);
     DataFolder::lock(data).unwrap()
 }
 
@@ -301,10 +308,10 @@ fn panicking(scratch: &Scratch) -> Documents<FailingStore> {
 async fn must_not_break_a_panic_stays_in_its_document() {
     let scratch = Scratch::new("panic");
     let documents = panicking(&scratch);
-    let mut letter = documents.attach_window("letter").await.unwrap();
-    let mut memo = documents.attach_window("memo").await.unwrap();
+    let mut letter = documents.attach_window(LETTER).await.unwrap();
+    let mut memo = documents.attach_window(MEMO).await.unwrap();
     let steps = steps_of_a_peer(&["a"]);
-    let letter_connection = documents.connection("letter").unwrap();
+    let letter_connection = documents.connection(LETTER).unwrap();
     for step in &steps {
         letter_connection.receive(step.clone()).await;
     }
@@ -316,7 +323,7 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     );
     assert_eq!(letter.next_event().await, None);
 
-    documents.connection("memo").unwrap().receive(steps[0].clone()).await;
+    documents.connection(MEMO).unwrap().receive(steps[0].clone()).await;
     assert_eq!(
         memo.next_event().await,
         Some(WindowEvent::StepsDeliveredInterim {
@@ -324,8 +331,8 @@ async fn must_not_break_a_panic_stays_in_its_document() {
         })
     );
 
-    let mut again = documents.attach_window("letter").await.unwrap();
-    documents.connection("letter").unwrap().receive(steps[0].clone()).await;
+    let mut again = documents.attach_window(LETTER).await.unwrap();
+    documents.connection(LETTER).unwrap().receive(steps[0].clone()).await;
     assert_eq!(
         again.next_event().await,
         Some(WindowEvent::StepsDeliveredInterim {
@@ -341,15 +348,15 @@ static TRIED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_program_restarts() {
     let scratch = Scratch::new("no-store");
     let data = scratch.0.join("data");
-    std::fs::create_dir_all(data.join("documents").join("letter")).unwrap();
-    std::fs::write(data.join("documents").join("letter").join("document.jsonl"), "").unwrap();
+    std::fs::create_dir_all(data.join("documents").join(LETTER)).unwrap();
+    std::fs::write(data.join("documents").join(LETTER).join("document.jsonl"), "").unwrap();
     let documents: Documents<FailingStore> = Documents::with_stores(DataFolder::lock(&data).unwrap(), |_| {
         TRIED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err(Error::Document("the disk is gone".into()))
     });
     documents.open_all().unwrap();
-    let (ana, ben) = tokio::join!(documents.attach_window("letter"), documents.attach_window("letter"));
-    let later = documents.attach_window("letter").await;
+    let (ana, ben) = tokio::join!(documents.attach_window(LETTER), documents.attach_window(LETTER));
+    let later = documents.attach_window(LETTER).await;
     for refused in [ana, ben, later] {
         let Err(Error::Document(reason)) = refused else {
             panic!("not refused: {refused:?}");
@@ -357,7 +364,7 @@ async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_
         assert!(reason.to_string().contains("the disk is gone"), "{reason}");
     }
     // Refused, the document has no document host a request of any other kind could reach.
-    assert!(documents.connection("letter").is_none());
+    assert!(documents.connection(LETTER).is_none());
     assert_eq!(TRIED.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
@@ -370,10 +377,10 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
     let documents: Documents<FailingStore> = Documents::with_stores(data_with_documents(&scratch), |_| {
         Ok(FailingStore::after(1, Then::Fail))
     });
-    let mut window = documents.attach_window("letter").await.unwrap();
-    let mut memo = documents.attach_window("memo").await.unwrap();
+    let mut window = documents.attach_window(LETTER).await.unwrap();
+    let mut memo = documents.attach_window(MEMO).await.unwrap();
     let steps = steps_of_a_peer(&["a"]);
-    let connection = documents.connection("letter").unwrap();
+    let connection = documents.connection(LETTER).unwrap();
     for step in &steps {
         connection.receive(step.clone()).await;
     }
@@ -387,15 +394,15 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
     assert_eq!(window.next_event().await, None);
     connection.closed().await;
     // Closed, its channel gives no connection, whether or not the watcher has marked the document yet.
-    assert!(documents.connection("letter").is_none());
-    let refused = documents.attach_window("letter").await;
+    assert!(documents.connection(LETTER).is_none());
+    let refused = documents.attach_window(LETTER).await;
     assert!(matches!(refused, Err(Error::StoreFailed)), "{refused:?}");
-    assert!(documents.connection("letter").is_none());
+    assert!(documents.connection(LETTER).is_none());
     // The opening did not close cleanly: it stays on the list, for recovery at the restart.
-    let listed = documents.data().open_document("letter").unwrap();
+    let listed = documents.data().open_document(LETTER).unwrap();
     assert_eq!(listed.not_closed_cleanly().len(), 1);
 
-    documents.connection("memo").unwrap().receive(steps[0].clone()).await;
+    documents.connection(MEMO).unwrap().receive(steps[0].clone()).await;
     assert_eq!(
         memo.next_event().await,
         Some(WindowEvent::StepsDeliveredInterim {
@@ -410,11 +417,11 @@ async fn a_document_host_that_panics_as_it_opens_is_said_to_the_window_and_not_s
     let documents: Documents<FailingStore> = Documents::with_stores(data_with_documents(&scratch), |_| {
         panic!("the store panics as it opens, as the test wants")
     });
-    let refused = documents.attach_window("letter").await;
+    let refused = documents.attach_window(LETTER).await;
     assert!(matches!(refused, Err(Error::DocumentHostEnded)), "{refused:?}");
 }
 
-/// Where the store of the document "slow" waits as it opens, until the test has been served by another document.
+/// Where the store of the document SLOW waits as it opens, until the test has been served by another document.
 static SLOW_OPENING: std::sync::Barrier = std::sync::Barrier::new(2);
 
 /// Must not break: E18.2. Opening reads a document's whole file: on a runtime thread, a large document would hold up
@@ -423,23 +430,23 @@ static SLOW_OPENING: std::sync::Barrier = std::sync::Barrier::new(2);
 async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
     let scratch = Scratch::new("slow-opening");
     let data = data_with_documents(&scratch);
-    empty_document::make(&scratch.0.join("data"), "slow");
+    empty_document::make(&scratch.0.join("data"), SLOW);
     let documents: Documents<FailingStore> = Documents::with_stores(data, |folder| {
         let document = folder
             .file()
             .parent()
             .and_then(std::path::Path::file_name)
             .map(ToOwned::to_owned);
-        if document.as_deref() == Some(std::ffi::OsStr::new("slow")) {
+        if document.as_deref() == Some(std::ffi::OsStr::new(SLOW)) {
             SLOW_OPENING.wait();
         }
         Ok(FailingStore::default())
     });
-    let slow = documents.attach_window("slow");
+    let slow = documents.attach_window(SLOW);
     let letter = async {
-        let mut window = documents.attach_window("letter").await.unwrap();
+        let mut window = documents.attach_window(LETTER).await.unwrap();
         let step = steps_of_a_peer(&[]).remove(0);
-        documents.connection("letter").unwrap().receive(step.clone()).await;
+        documents.connection(LETTER).unwrap().receive(step.clone()).await;
         assert_eq!(
             window.next_event().await,
             Some(WindowEvent::StepsDeliveredInterim { steps: vec![step.id] })
@@ -476,4 +483,81 @@ fn a_take_over_whose_ending_cannot_be_written_closes_the_document_at_once() {
         Err(claudia_server::host::EditRefusal::DocumentClosing),
         "nothing more is taken in"
     );
+}
+
+/// A document host that panics as it creates its document is not started again: the folder holds the store's first
+/// line but no creating step, which an open would serve as a document (D3112, Taiga #1046).
+#[tokio::test]
+async fn a_document_host_that_panics_as_it_creates_is_not_started_again() {
+    let scratch = Scratch::new("create-panics");
+    let data = DataFolder::lock(scratch.0.join("data")).unwrap();
+    let documents = Documents::with_stores(data, |folder| {
+        // The file the program's store would make first, so that the document seems to be there.
+        drop(claudia_document_file::JsonLinesStore::open(folder.file(), folder.session()).unwrap());
+        Ok(FailingStore::after(0, Then::Panic))
+    });
+    let created = documents.create().await;
+    assert!(matches!(created, Err(Error::DocumentHostEnded)), "{created:?}");
+    documents.stop().await;
+}
+
+/// After a document host panicked as it created its document, the folder it left is refused, also to a window that
+/// asks for it by its id in the same run (D3112, Taiga #1046).
+#[tokio::test]
+async fn a_document_left_by_a_panic_as_it_was_created_is_refused() {
+    let scratch = Scratch::new("create-panics-then-attach");
+    let data = DataFolder::lock(scratch.0.join("data")).unwrap();
+    let documents = Documents::with_stores(data, |folder| {
+        drop(claudia_document_file::JsonLinesStore::open(folder.file(), folder.session()).unwrap());
+        Ok(FailingStore::after(0, Then::Panic))
+    });
+    assert!(documents.create().await.is_err());
+    let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
+    let refused = documents.attach_window(&id).await.unwrap_err();
+    assert!(refused.to_string().contains("was not finished"), "{refused}");
+    documents.stop().await;
+}
+
+/// A document whose creating step could not be stored leaves no folder (D3112).
+#[tokio::test]
+async fn a_document_whose_creating_step_is_not_stored_leaves_no_folder() {
+    let scratch = Scratch::new("create-step-fails");
+    let data = DataFolder::lock(scratch.0.join("data")).unwrap();
+    let documents = Documents::with_stores(data, |folder| {
+        drop(claudia_document_file::JsonLinesStore::open(folder.file(), folder.session()).unwrap());
+        Ok(FailingStore::after(0, Then::Fail))
+    });
+    let refused = documents.create().await.unwrap_err();
+    assert!(matches!(refused, Error::Document(_)), "{refused}");
+    let left: Vec<_> = std::fs::read_dir(scratch.0.join("data").join("documents"))
+        .unwrap()
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    documents.stop().await;
+}
+
+/// A document whose create failed and whose folder could not be removed is refused at the next start (D3112).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_document_whose_failed_create_could_not_be_removed_is_refused_at_the_next_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("create-not-removed");
+    let data = DataFolder::lock(scratch.0.join("data")).unwrap();
+    let documents = Documents::with_stores(data, |folder| {
+        drop(claudia_document_file::JsonLinesStore::open(folder.file(), folder.session()).unwrap());
+        // A folder whose entries cannot be removed, so that the removal after the failure fails.
+        let made = folder.file().parent().unwrap().to_owned();
+        std::fs::set_permissions(made, std::fs::Permissions::from_mode(0o555)).unwrap();
+        Ok(FailingStore::after(0, Then::Fail))
+    });
+    assert!(documents.create().await.is_err());
+    documents.stop().await;
+    let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
+    drop(documents);
+    let folder = scratch.0.join("data").join("documents").join(&id);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let documents = Documents::new(DataFolder::lock(scratch.0.join("data")).unwrap());
+    let refused = documents.attach_window(&id).await.unwrap_err();
+    assert!(refused.to_string().contains("was not finished"), "{refused}");
+    documents.stop().await;
 }

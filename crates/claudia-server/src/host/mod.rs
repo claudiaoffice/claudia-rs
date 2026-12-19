@@ -13,14 +13,15 @@ use claudia_core::storage::{SealedStep, Store};
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use document_host::{
-    DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow, HostOutput, MadeHere, ProvisionalId,
-    ProvisionalName, TextEdit, WindowCharId,
+    DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow, HostOutput, MadeHere, PresentAuthor,
+    ProvisionalId, ProvisionalName, TextEdit, TextLock, Welcome, WindowCharId,
 };
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };
 
 use crate::Error;
+use crate::program::DocumentId;
 
 /// How many events a window's channel holds. A window that lets more wait has fallen behind and is detached (D3081,
 /// D3092).
@@ -67,6 +68,8 @@ pub struct Attached {
     pub window: WindowId,
     /// What the replica had when the window attached: every event sent to the window comes after it.
     pub version_vector: VersionVector,
+    /// What the window is told of the document as it attaches (Taiga #1046).
+    pub welcome: Welcome,
 }
 
 /// What a window asks of its document host, on the windows' channel, which is served first (D3081); and the debug
@@ -121,7 +124,9 @@ pub(crate) enum ConnectionRequest {
 #[derive(Debug)]
 pub struct AttachedWindow {
     window: WindowId,
+    document: DocumentId,
     version_vector: VersionVector,
+    welcome: Welcome,
     events: mpsc::Receiver<WindowEvent>,
     requests: mpsc::UnboundedSender<WindowRequest>,
 }
@@ -133,10 +138,22 @@ impl AttachedWindow {
         self.window
     }
 
+    /// The id of the document the window is attached to (D3110).
+    #[must_use]
+    pub fn document(&self) -> DocumentId {
+        self.document
+    }
+
     /// What the replica had when the window attached: every event that comes after it is sent to the window.
     #[must_use]
     pub fn version_vector(&self) -> &VersionVector {
         &self.version_vector
+    }
+
+    /// What the window was told of the document as it attached (Taiga #1046).
+    #[must_use]
+    pub fn welcome(&self) -> &Welcome {
+        &self.welcome
     }
 
     /// The next event, once it comes; `None` when the document host has detached the window, as it fell behind, or
@@ -192,15 +209,18 @@ pub(crate) struct HostRequests {
     pub(crate) stopping: watch::Receiver<bool>,
 }
 
-/// The window's side of an attachment, made when its answer comes.
+/// The window's side of an attachment to the document `document`, made when its answer comes.
 pub(crate) fn attached_window(
     attached: Attached,
+    document: DocumentId,
     events: mpsc::Receiver<WindowEvent>,
     requests: mpsc::UnboundedSender<WindowRequest>,
 ) -> AttachedWindow {
     AttachedWindow {
         window: attached.window,
+        document,
         version_vector: attached.version_vector,
+        welcome: attached.welcome,
         events,
         requests,
     }

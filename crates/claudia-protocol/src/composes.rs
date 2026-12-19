@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use crate::ids::{ProposalId, StyleId, User, Version};
 use crate::later::TypedLater;
 use crate::nullable::Nullable;
-use crate::text::{ParagraphId, Span, TextParagraph};
+use crate::text::{CharRange, ParagraphId, TextParagraph};
 
 /// What a command answers, unless it says more (D3010, D3012).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -44,7 +44,7 @@ pub struct Proposal {
     /// Who proposes it.
     pub author: User,
     /// The words it is about.
-    pub span: Span,
+    pub char_range: CharRange,
     /// The words as they were.
     pub original: String,
     /// What they would become; none: a remark.
@@ -164,11 +164,17 @@ mod tests {
 
     #[test]
     fn a_remark_proposes_no_replacement() {
-        let proposal: Proposal = serde_json::from_value(json!({
-            "id": "p1", "author": "ai", "span": {"from": ["a", 0], "to": ["a", 3]}, "original": "Thsi",
+        let mut wire = json!({
+            "id": "p1", "author": "ai", "char_range": {"from": ["a", 0], "to": ["a", 3]}, "original": "Thsi",
             "replacement": null, "reason": "a typo?", "state": "open", "outdated": false
-        }))
-        .unwrap();
+        });
+        let proposal: Proposal = serde_json::from_value(wire.clone()).unwrap();
         assert_eq!(proposal.replacement, None);
+        let range = wire["char_range"].take();
+        wire["span"] = range;
+        assert!(
+            serde_json::from_value::<Proposal>(wire).is_err(),
+            "the words are in char_range, not span"
+        );
     }
 }

@@ -11,10 +11,14 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
-    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, HostEnd, HostRequests, MainFingerprint,
+    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, HostEnd, HostRequests, MainFingerprint,
     WINDOW_EVENTS, WindowRequest,
 };
-use crate::program::{DataFolder, DocumentFolder, random};
+use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
+
+mod creating;
+
+use creating::HostOpening;
 
 /// The random number drawn for a document once per run of the program, and kept nowhere: a connection's hello carries
 /// it (D3161).
@@ -41,6 +45,8 @@ pub struct Documents<S = JsonLinesStore> {
     known: Mutex<HashMap<String, KnownDocument>>,
     /// Set when the program stops: every document host closes (D3091).
     stopping: watch::Sender<bool>,
+    /// Where new documents' ids come from, and when they are created (Taiga #1046).
+    creating: creating::Sources,
 }
 
 /// What this program keeps of one document while it runs.
@@ -122,6 +128,7 @@ where
             open_store,
             known: Mutex::new(HashMap::new()),
             stopping: watch::Sender::new(false),
+            creating: creating::Sources::default(),
         }
     }
 
@@ -175,8 +182,14 @@ where
     /// failed in this run (D3093); [`Error::DocumentHostEnded`] when the document host ended before it answered, and
     /// a new one did too, as when it panics as it opens; [`Error::Stopping`] once the program stops.
     pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
-        DataFolder::check_document_id(id)?;
-        let mut started_again = false;
+        self.attach(id, true).await
+    }
+
+    /// Attaches a window to the document `id` as [`attach_window`](Self::attach_window) does; a document host that
+    /// ended before it answered is started again only if `may_start_again`.
+    async fn attach(&self, id: &str, may_start_again: bool) -> Result<AttachedWindow, Error> {
+        let document: DocumentId = id.parse()?;
+        let mut started_again = !may_start_again;
         loop {
             let (windows, ended) = self.windows_channel(id)?;
             let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
@@ -184,13 +197,17 @@ where
             if windows.send(WindowRequest::Attach { events, answer }).is_ok()
                 && let Ok(attached) = answered.await
             {
-                return Ok(host::attached_window(attached?, receiver, windows));
+                return Ok(host::attached_window(attached?, document, receiver, windows));
             }
             // The document host ended before it answered: once it has, say why the document is refused, or start a
             // new one, once only, so that a document host that panics as it opens is not started again and again.
             let state = wait_for_the_end(ended).await;
             if let Some(refusal) = state.refusal() {
                 return Err(refusal);
+            }
+            // Ended by the stop, which serves no request it has not yet begun.
+            if *self.stopping.borrow() {
+                return Err(Error::Stopping);
             }
             if started_again {
                 return Err(Error::DocumentHostEnded);
@@ -265,21 +282,25 @@ where
         if !self.data.has_document(id) {
             return Err(Error::NoSuchDocument);
         }
-        let host = self.start(id);
+        let host = self.start(id, HostOpening::Existing);
         let channel = (host.windows.clone(), host.state.clone());
         documents.entry(id.to_owned()).or_default().host = Some(host);
         Ok(channel)
     }
 
-    /// Starts a document host for `id`, and a watcher that says when it has ended.
-    fn start(&self, id: &str) -> StartedHost {
+    /// Starts a document host for `id`, which opens it as `opening` says, and a watcher that says when it has ended.
+    fn start(&self, id: &str, opening: HostOpening) -> StartedHost {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
         let (state, watched) = watch::channel(HostState::Running);
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
         let id = id.to_owned();
-        let open = move || Ok(DocumentHost::open(data.open_document(&id)?, open_store)?.with_settings(data.settings()));
+        let open = move || {
+            opening
+                .open(&data, &id, open_store)
+                .map(|host| host.with_settings(data.settings()))
+        };
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,

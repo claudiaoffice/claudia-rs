@@ -76,10 +76,10 @@ belonged to (protocol 4's `named`), and `WindowEvent::Waiting { step }` (protoco
 
 ## Assumptions
 
-- The text typed in is `Key::of_document("text")` (`document_host.rs`, `TEXT`), as the existing tests use it, until
-  #1046 fixes the text's key with the creating step.
+- The text typed in is the one the creating step holds, `creating::text()` from #1046 (D3111), since main was merged
+  in; before, it was a constant of the same key of this task's own.
 - `claudia-server` depends on `claudia-composes` now, as the skeleton's §1 puts `TextTyping` in the document host.
-- The settings reach the host through `DocumentHost::with_settings`, called by `documents` right after opening, so
+- The settings reach the host through `DocumentHost::with_settings`, called by `documents` right after opening (or creating, #1046), so
   that `open`'s signature stays as #1043 made it; `open` alone uses the default settings.
 - The deadline is on the wall clock in whole seconds, as the kernel's times are; the task wakes after a second at most,
   so a clock set back holds up a session's end by a second, not by the step back. A monotonic clock for the marks and

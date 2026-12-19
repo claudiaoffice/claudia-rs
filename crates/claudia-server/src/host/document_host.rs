@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, Dot, Key, LockEntry, LockKind, ReceiveError, Replica};
+use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, ReceiveError, Replica};
 use claudia_core::storage::{SealedStep, Store};
 
 use super::{Attached, MainFingerprint, WindowEvent, WindowId};
@@ -18,10 +18,6 @@ pub use sessions::{
     WindowCharId,
 };
 use sessions::{HostParts, Sessions};
-
-/// The text of a document that the device's windows type in. The text's key is #1046's to fix with the creating step;
-/// until then it is this one.
-const TEXT: &str = "text";
 
 /// What closing a document host gave.
 #[derive(Debug, PartialEq, Eq)]
@@ -64,9 +60,11 @@ where
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
     ) -> Result<Self, Error> {
         folder.add_this_opening()?;
-        let replica = open_store(&folder).and_then(|store| {
-            Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
-        });
+        let replica = open_store(&folder)
+            .and_then(|store| {
+                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
+            })
+            .and_then(|replica| creating::named_by_its_folder(&folder, replica));
         let replica = match replica {
             Ok(replica) => replica,
             Err(error) => {
@@ -105,6 +103,7 @@ where
         Attached {
             window,
             version_vector: self.replica.history().version_vector().clone(),
+            welcome: self.welcome(),
         }
     }
 
@@ -247,7 +246,7 @@ where
 /// The lock sessions of the author of `folder` in the document's text, of the radius `settings` give.
 fn sessions(folder: &DocumentFolder, settings: &Settings) -> Sessions {
     let radius = usize::try_from(settings.radius()).unwrap_or(usize::MAX);
-    Sessions::new(folder.author(), Key::of_document(TEXT), radius)
+    Sessions::new(folder.author(), creating::text(), radius)
 }
 
 /// Whether the opening of `replica` closes cleanly (D3074, Taiga #1088): no write to its store failed, and every claim
@@ -280,5 +279,9 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
     }
 }
 
+mod creating;
 #[cfg(test)]
 mod tests;
+mod welcome;
+
+pub use welcome::{PresentAuthor, TextLock, Welcome};

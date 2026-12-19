@@ -104,7 +104,7 @@ she pauses; idle release: one step A5, insert "hello" after A4 (A5–A9), then t
 she types " world": session ~2 claims "Hi hello" and A1; " world" is ~2:1–~2:6
 she selects "lo w" (A8, A9, ~2:1, ~2:2) and presses Backspace
   → replace_text { after: A7, remove: { from: A8, to: ~2:2 }, text: "" }
-  ← delete { spans: [{ from: A8, to: ~2:2 }] } · answer cursor A7
+  ← delete { char_ranges: [{ from: A8, to: ~2:2 }] } · answer cursor A7
 idle release: one step A10, insert "orld" after A9 (A10–A13), delete A8–A9; ~2:1 and ~2:2 never get ids
   ← named { series: "~2", ids: [{ from: 3, to: A10, count: 4 }] }
 text "¶Hi helorld"
@@ -178,8 +178,8 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
   - a paragraph on provisional ids;
   - the event `named { series: string; ids: { from: number; to: CharId; count: number }[] }`, to the typing window only;
   - `not_found` for a provisional id the core cannot resolve;
-  - `PreviewData` gains `after: CharId | null`, the character before the stretch, since an inclusive `span` cannot be
-    empty, and `caret: number`, how many characters of `text` come before the claimant's caret;
+  - `PreviewData` gains `after: CharId | null`, the character before the stretch, since an inclusive `char_range` cannot
+    be empty, and `caret: number`, how many characters of `text` come before the claimant's caret;
   - `replace_text`'s `after` may be null (D3122).
 
   The ephemeral kind `typing` gets no use from this; #1054 types or drops it.
@@ -194,7 +194,7 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
   - a hand-over at the longest time that claims the new session before it releases the old one (`end_session` today
     releases at once);
   - a way for the host to learn that the live session's claim lost (on receiving a lock entry), to end it at once;
-  - the stretch's ids, for the preview's span;
+  - the stretch's ids, for the preview's character range;
   - what a session undo or redo changed, since the window needs events for it;
   - for a device apart: a call that sets a live session's branch to `From(heads)` and saves it, before it is ended;
     and `begin_session` told to claim nothing, refused on main.
@@ -229,8 +229,8 @@ Counted in the kernel and the protocol alone, B is cheaper (Fable's first count,
   - a short break makes the open session's words a branch if someone else wrote meanwhile.
 
 *Paragraph breaks* (Enter, Backspace at a paragraph's start, Delete at its end): D3121 and D3122. *Presence and
-previews.* Others never see a provisional id. The core sends the preview after each keystroke: `span` over the
-stretch's kept ids, `after`, `text` (`Session::preview`) and `caret`. The lock region is the claim's span. The store
+previews.* Others never see a provisional id. The core sends the preview after each keystroke: `char_range` over the
+stretch's kept ids, `after`, `text` (`Session::preview`) and `caret`. The lock region is what the claim holds. The store
 keeps one saved session (D3067), which fits one lock per device.
 
 *The owner's scenarios* (the grilling of 2026-12-17, `doc/specs/p2p-cut/`). The rules above answer its questions: Q8
@@ -285,6 +285,10 @@ the kept character before it, and after the release stands before that character
 
 Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: a session's run became its id series, and
 protocol 4's runs became text chunks, so the event is `named { series, ids }` (D3135).
+
+Amended 2026-12-19 with the owner's agreement (Taiga #1124), wording only: protocol 4's `Span` became `CharRange`, so
+the delete event says `char_ranges` and the preview `char_range`, and the lock region is what the claim holds, not its
+span (D3136).
 
 Proposed amendment, 2026-12-19 (Taiga #1044), not yet agreed by the owner: in the Apart section and in "What it
 changes", "`begin_session` told to claim nothing" becomes a call of its own, `begin_unclaimed_session`, which the kernel

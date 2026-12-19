@@ -65,7 +65,7 @@ that is already there. Playwright's own Chromium comes with `playwright install 
 `--debug`:
 
 ```json
-{"document": "greeting",
+{"document": "0000000000000a7a-1",
  "main": {"version": 1, "heads": [{"opening": 2682, "counter": 13}], "pending": [], "crossings": [],
           "texts": [{"key": {"property": "text", "thing": null}, "text": "Hello world"}],
           "id_lists": [], "registers": [{"key": {"property": "title", "thing": null}, "value": {"Text": "Greeting"}}]},
@@ -87,7 +87,7 @@ A test takes the fixtures it needs and starts its devices:
 def test_a_step_reaches_every_device(devices, windows):
     ana, ben, cleo = devices.start(3, web=web_build(), seeds=GREETING)
     ...
-    same_main(device.fingerprint("greeting") for device in (ana, ben, cleo))
+    same_main(device.fingerprint(GREETING_ID) for device in (ana, ben, cleo))
 ```
 
 What each task of the cut adds here:

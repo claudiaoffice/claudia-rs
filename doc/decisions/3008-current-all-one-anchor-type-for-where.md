@@ -15,11 +15,11 @@ The 30 methods that take positions (`offset`, `start`/`end`, `row`/`col`, `row0`
 the 15 whose description implies one (both listed in `doc/transition/4-rust-port-methods.md`) take an anchor instead:
 
 ```
-Anchor = { text:  { after: CharId } }                              // right after a character
-       | { cell:  { sheet: SheetId, row: RowId, column: ColumnId } }
-       | { slide: { slide: SlideId, x: Length, y: Length } }       // a place on a slide
-Span   = { from: CharId, to: CharId }                              // a stretch of text, both ends inclusive
-Cells  = { sheet: SheetId, rows: [RowId, RowId], columns: [ColumnId, ColumnId] }   // a block of cells
+Anchor    = { text:  { after: CharId } }                           // right after a character
+          | { cell:  { sheet: SheetId, row: RowId, column: ColumnId } }
+          | { slide: { slide: SlideId, x: Length, y: Length } }    // a place on a slide
+CharRange = { from: CharId, to: CharId }                           // a stretch of text, both ends inclusive
+Cells     = { sheet: SheetId, rows: [RowId, RowId], columns: [ColumnId, ColumnId] }   // a block of cells
 ```
 
 A paragraph marker is a character too (P2P design, decision 9), so the start of a paragraph is right after its marker,
@@ -30,3 +30,6 @@ is a number.
 
 **Notes.** One type for "where" is what lets one method serve every app (D3009), and it is what the web keeps anyway once
 the screen's offsets stay local (transition plan, "Changes for id-based commands"). Numbers in reads only, never in commands: agreed with the owner (2026-12-15). Rule R4 of `doc/protocol/protocol-4.md`; agreed with the owner, 2026-12-15.
+
+Amended 2026-12-19 with the owner's agreement (Taiga #1124), wording only: protocol 4's `Span` became `CharRange`, a
+character range, since the glossary avoids "span" (D3136).

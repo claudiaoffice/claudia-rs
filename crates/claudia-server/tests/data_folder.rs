@@ -31,10 +31,14 @@ fn a_new_data_folder_is_made_with_its_settings() {
 fn a_document_has_a_folder_of_its_own() {
     let scratch = Scratch::new("data-document");
     let data = DataFolder::lock(scratch.path()).unwrap();
-    let folder = data.open_document("abc").unwrap();
+    let folder = data.open_document("00000000000000ab-1").unwrap();
     assert_eq!(
         folder.file(),
-        scratch.path().join("documents").join("abc").join("document.jsonl")
+        scratch
+            .path()
+            .join("documents")
+            .join("00000000000000ab-1")
+            .join("document.jsonl")
     );
 }
 
@@ -42,11 +46,21 @@ fn a_document_has_a_folder_of_its_own() {
 fn a_document_id_that_could_name_another_folder_is_refused() {
     let scratch = Scratch::new("data-bad-id");
     let data = DataFolder::lock(scratch.path()).unwrap();
-    for id in ["", "..", "a/b", "a\\b", "ä", "a.b", "a b"] {
+    for id in [
+        "",
+        "..",
+        "a/b",
+        "a\\b",
+        "ä",
+        "a.b",
+        "a b",
+        "letter",
+        "00000000000000AB-1",
+    ] {
         let error = data.open_document(id).unwrap_err();
         assert!(matches!(error, Error::NotADocumentId), "{id:?}: {error}");
     }
-    data.open_document("Az09-_").unwrap();
+    data.open_document("00000000000000ab-1").unwrap();
 }
 
 #[test]
