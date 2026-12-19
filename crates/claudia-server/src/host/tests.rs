@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Key, LockKind, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+    AllowAll, AuthorId, Dot, Key, LockKind, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 
 use claudia_core::replication::Step;
-use claudia_core::storage::MemoryStore;
+use claudia_core::storage::{MemoryStore, SealedStep};
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::*;
@@ -56,7 +56,12 @@ where
         remove: None,
         text: "!".to_owned(),
     };
-    let (done, output) = host.replace_text(window, edit, HostNow { wall_seconds: seconds });
+    let (done, output) = host.replace_text(
+        window,
+        RequestToken("1".to_owned()),
+        edit,
+        HostNow { wall_seconds: seconds },
+    );
     assert!(done.is_ok(), "{done:?}");
     output
 }
@@ -152,10 +157,13 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
     let window = task.host.attach().window;
     task.windows.insert(window, events);
     type_after(&mut task.host, window, hi, 1);
-    let event = WindowEvent::StepsDeliveredInterim { steps: Vec::new() };
+    let event = WindowEvent::Connected {
+        connected: false,
+        apart: false,
+    };
     let made = task.deliver(HostOutput {
         windows: vec![(window, event.clone()), (window, event)],
-        made: Vec::new(),
+        ..HostOutput::default()
     });
     assert!(task.windows.is_empty(), "the window fell behind, and is detached");
     assert!(
@@ -187,4 +195,66 @@ async fn the_timer_wakes_at_a_deadline_a_second_later_at_most_and_never_without_
     );
     let never = tokio::time::timeout(std::time::Duration::from_secs(3600), wake_at(None)).await;
     assert!(never.is_err(), "no deadline, no waking");
+}
+
+/// Taiga #1053 over #1059's path: a step another device's connection brings in a frame of steps reaches every
+/// window as a text event, placed after a character the window holds, with no cause.
+#[test]
+fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
+    let path = std::env::temp_dir()
+        .join("claudia-server-unit")
+        .join(format!("{}-connection-text", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    let mut replica = Replica::new(OpeningId::from_random(3));
+    let created = replica
+        .create(AuthorId(3), 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
+        .expect("an empty replica creates")
+        .clone();
+    let mut peer = Replica::new(OpeningId::from_random(9));
+    peer.receive(created.clone(), &AllowAll).expect("the creating step");
+    let store = replica.store().clone();
+    let host = DocumentHost::open(DocumentFolder::open(&path).expect("the folder opens"), |_| Ok(store))
+        .expect("the document opens");
+    let mut task = HostTask {
+        host,
+        windows: BTreeMap::new(),
+        connections: ConnectionChannels::default(),
+    };
+    let (events, mut window_events) = mpsc::channel(8);
+    let window = task.host.attach().window;
+    task.windows.insert(window, events);
+    let (connection_events, _connection) = mpsc::channel(4);
+    let (answer, mut answered) = oneshot::channel();
+    task.serve_connection(ConnectionRequest::Attach {
+        events: connection_events,
+        answer,
+    });
+    let (connection, _) = answered.try_recv().expect("attached at once");
+    let step = peer
+        .make(AuthorId(9), 0, insert(Some(created.id), "Ho"), &AllowAll)
+        .expect("nothing holds it")
+        .clone();
+    let (answer, mut have) = oneshot::channel();
+    task.serve_connection(ConnectionRequest::Steps {
+        connection,
+        steps: vec![SealedStep::seal(&step)],
+        answer,
+    });
+    task.take_one_step();
+    assert!(matches!(have.try_recv(), Ok(Ok(_))), "the frame is taken in");
+    let event = window_events.try_recv().expect("a text event");
+    assert_eq!(
+        event,
+        WindowEvent::Text {
+            cause: None,
+            operations: vec![ShownTextOperation::Insert {
+                after: Some(WindowCharId::Real(created.id)),
+                chunk: ShownChunk {
+                    first: WindowCharId::Real(step.id),
+                    text: "Ho".to_owned(),
+                },
+            }],
+        }
+    );
+    let _ = std::fs::remove_dir_all(&path);
 }

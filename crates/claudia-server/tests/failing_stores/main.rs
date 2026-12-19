@@ -8,9 +8,9 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
-use claudia_server::host::{DocumentHost, HostNow, WindowEvent, WindowId};
+use claudia_server::host::{DocumentHost, HostNow, ShownTextOperation, WindowEvent, WindowId};
 use claudia_server::program::{DataFolder, DocumentFolder};
 use failing_store::FailingStore;
 
@@ -71,24 +71,46 @@ fn typing(text: &str) -> Primitives {
     }])
 }
 
-/// Steps another device made, sealed as they come over a connection: the creating step, then one step for each of `texts`.
+/// Steps another device made, sealed as they come over a connection: the creating step, which puts in a paragraph
+/// break and "c", then one step for each of `texts`, at the head of the text, so in its first paragraph (D3073).
 fn steps_of_a_peer(texts: &[&str]) -> Vec<SealedStep> {
     let mut peer = Replica::new(OpeningId::from_random(77));
     let author = AuthorId(7);
-    let mut steps = vec![
-        peer.create(author, 0, Primitives::default(), &AllowAll)
-            .unwrap()
-            .clone(),
-    ];
+    let first = format!("{PARAGRAPH_BREAK}c");
+    let mut steps = vec![peer.create(author, 0, typing(&first), &AllowAll).unwrap().clone()];
     for text in texts {
         steps.push(peer.make(author, 0, typing(text), &AllowAll).unwrap().clone());
     }
     steps.iter().map(SealedStep::seal).collect()
 }
 
+/// Whether `event` is a text event of another device's change that puts in the characters of `text`, in any order,
+/// and deletes nothing; paragraph breaks are not counted.
+fn shows(event: Option<&WindowEvent>, text: &str) -> bool {
+    let Some(WindowEvent::Text {
+        cause: None,
+        operations,
+    }) = event
+    else {
+        return false;
+    };
+    let mut put_in: Vec<char> = Vec::new();
+    for operation in operations {
+        match operation {
+            ShownTextOperation::Insert { chunk, .. } => put_in.extend(chunk.text.chars()),
+            ShownTextOperation::ParagraphBreak { .. } => {}
+            ShownTextOperation::Delete { .. } => return false,
+        }
+    }
+    let mut wanted: Vec<char> = text.chars().collect();
+    put_in.sort_unstable();
+    wanted.sort_unstable();
+    put_in == wanted
+}
+
 /// What goes to which window when `step` comes from another device; nothing when it is refused.
 fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
-    host.receive(None, step).unwrap_or_default().windows
+    host.receive(None, step, NOW).unwrap_or_default().windows
 }
 
 fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {

@@ -13,12 +13,14 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+};
 use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::connection::{Connections, KeptCounts};
 use claudia_server::documents::Documents;
-use claudia_server::host::{MainFingerprint, WindowEvent};
+use claudia_server::host::{MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
 use claudia_server::program::DataFolder;
 use tokio::net::TcpListener;
 
@@ -30,14 +32,16 @@ pub(crate) const DOCUMENT: &str = "0000000000000001-1";
 /// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
 const AGREE_WITHIN: Duration = Duration::from_secs(20);
 
-/// The creating step of the document, made by an author no device has.
+/// The creating step of the document, made by an author no device has: the first paragraph break of its text (D3111),
+/// so that the steps typed at its head show in a window, in the first paragraph (D3073).
 pub(crate) fn creating_step() -> SealedStep {
     let mut replica = Replica::new(OpeningId::from_random(1));
-    SealedStep::seal(
-        replica
-            .create(AuthorId(1), 0, Primitives::default(), &AllowAll)
-            .unwrap(),
-    )
+    let first_break = Primitives(vec![Primitive::Insert {
+        sequence: Key::of_document("text"),
+        after: None,
+        text: PARAGRAPH_BREAK.to_string(),
+    }]);
+    SealedStep::seal(replica.create(AuthorId(1), 0, first_break, &AllowAll).unwrap())
 }
 
 /// The name of the test that runs, for a folder of its own: tests of one process (`cargo test`) run side by side, each
@@ -158,17 +162,19 @@ impl Device {
                 let mut window = self.documents.attach_window(DOCUMENT).await.unwrap();
                 lacking.retain(|&id| !window.version_vector().contains(id));
                 while !lacking.is_empty() {
-                    let Some(WindowEvent::StepsDeliveredInterim { steps }) = window.next_event().await else {
+                    let Some(WindowEvent::Text { operations, .. }) = window.next_event().await else {
                         break;
                     };
-                    lacking.retain(|id| !steps.contains(id));
+                    // A step's id is the dot of the first character it puts in.
+                    let shown = shown_ids(&operations);
+                    lacking.retain(|id| !shown.contains(id));
                 }
             }
         };
         tokio::time::timeout(AGREE_WITHIN, waiting).await.unwrap();
     }
 
-    /// Main's fingerprint of the document.
+    /// Main's fingerprint of the document (D3100).
     pub(crate) async fn main(&self) -> MainFingerprint {
         self.documents.debug_fingerprint(DOCUMENT).await.unwrap()
     }
@@ -178,4 +184,24 @@ impl Device {
         self.disconnect();
         self.documents.stop().await;
     }
+}
+
+/// The real ids of every character `operations` put in, paragraph breaks included.
+fn shown_ids(operations: &[ShownTextOperation]) -> Vec<Dot> {
+    let mut shown = Vec::new();
+    for operation in operations {
+        match operation {
+            ShownTextOperation::Insert { chunk, .. } => {
+                if let WindowCharId::Real(first) = chunk.first {
+                    shown.extend((0..chunk.text.chars().count()).map(|k| Dot {
+                        counter: first.counter + u64::try_from(k).unwrap_or(u64::MAX),
+                        ..first
+                    }));
+                }
+            }
+            ShownTextOperation::ParagraphBreak { paragraph, .. } => shown.push(*paragraph),
+            ShownTextOperation::Delete { .. } => {}
+        }
+    }
+    shown
 }

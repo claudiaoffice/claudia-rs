@@ -17,6 +17,7 @@ use super::super::{WindowEvent, WindowId};
 mod host_types;
 mod provisional_id_door;
 
+pub(super) use host_types::LiveText;
 pub use host_types::{EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, TextEdit};
 use provisional_id_door::ProvisionalIdDoor;
 pub use provisional_id_door::{ProvisionalId, ProvisionalName, WindowCharId};
@@ -30,14 +31,8 @@ pub(super) struct HostParts<'a, S> {
 }
 
 impl<S: Store> HostParts<'_, S> {
-    /// `step`, made here, for the other devices and as delivered to every window.
-    fn made_step(&self, output: &mut HostOutput, step: Step<Primitives>) {
-        for &window in self.windows {
-            let steps = vec![step.id];
-            output
-                .windows
-                .push((window, WindowEvent::StepsDeliveredInterim { steps }));
-        }
+    /// `step`, made here, for the other devices; the windows see it in the text they are shown.
+    fn made_step(output: &mut HostOutput, step: Step<Primitives>) {
         output.made.push(MadeHere::Step(step));
     }
 
@@ -77,6 +72,28 @@ impl Sessions {
             door: ProvisionalIdDoor::default(),
             typing_window: None,
         }
+    }
+
+    /// The branch the device's author types on (D3057).
+    pub(super) fn branch(&self) -> &Branch {
+        self.typing.branch()
+    }
+
+    /// The text `typing` names its live session, if any: the window it belongs to, the character before its stretch,
+    /// the kept characters of the stretch, visible or not, and its locked text in order, each character as the window
+    /// names it (D3075, D3120).
+    pub(super) fn live_text(&self) -> Option<LiveText> {
+        let window = self.typing_window?;
+        let live = self.typing.live()?;
+        Some(LiveText {
+            window,
+            before_stretch: live.before_stretch(),
+            stretch: live.stretch_ids(),
+            locked_text: live
+                .locked_text()
+                .map(|(character, value)| (self.door.name(character), value))
+                .collect(),
+        })
     }
 
     /// Makes `edit` of `window` at `now`: its characters resolved at the provisional id door (D3120, D3103), refused with `locked` where it
@@ -204,6 +221,21 @@ impl Sessions {
         });
         if !inside {
             // A failure closes the document (D3093): nothing more to do here.
+            let _ended_or_failed = self.end(parts, &mut output, now);
+        }
+        output
+    }
+
+    /// Ends the live session if it is `window`'s, so that what the window is shown names no provisional id (D3120).
+    pub(super) fn end_for<S: Store>(
+        &mut self,
+        parts: &mut HostParts<'_, S>,
+        window: WindowId,
+        now: HostNow,
+    ) -> HostOutput {
+        let mut output = HostOutput::default();
+        if self.typing_window == Some(window) {
+            // A failure closes the document (D3093).
             let _ended_or_failed = self.end(parts, &mut output, now);
         }
         output
@@ -405,7 +437,7 @@ impl Sessions {
             return;
         };
         if let Some(step) = step {
-            parts.made_step(output, step);
+            HostParts::<S>::made_step(output, step);
         }
         if let Some(window) = self.typing_window.take() {
             let (session, names) = self.door.ended(window, names);
@@ -425,7 +457,7 @@ impl Sessions {
         self.ended(parts, output, outcome.ended);
         HostParts::<S>::made_locks(output, outcome.locks);
         if let Some(step) = outcome.step {
-            parts.made_step(output, step);
+            HostParts::<S>::made_step(output, step);
         }
         if outcome.began {
             self.door.began();
@@ -442,7 +474,7 @@ impl Sessions {
         error: TypingError<S::Error>,
     ) -> EditRefusal {
         if let Some(step) = error.made {
-            parts.made_step(output, step);
+            HostParts::<S>::made_step(output, step);
         }
         self.ended(parts, output, error.ended);
         HostParts::<S>::made_locks(output, error.locks);

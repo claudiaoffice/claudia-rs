@@ -8,17 +8,21 @@ use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
 use claudia_core::storage::Store;
 
 use super::connections::{ConnectionEvent, ConnectionKey};
-use super::{Attached, MainFingerprint, WindowEvent, WindowId};
+use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
 mod sessions;
+mod shown_text;
+mod windows_shown;
 
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
 };
 use sessions::{HostParts, Sessions};
+pub use shown_text::{ShownChunk, ShownParagraph, ShownText, ShownTextOperation};
+use windows_shown::WindowsShown;
 
 /// What closing a document host gave.
 #[derive(Debug, PartialEq, Eq)]
@@ -44,6 +48,8 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The device's lock sessions in the document's text (Taiga #1044).
     sessions: Sessions,
+    /// The text each window holds (the design skeleton's Q4).
+    shown: WindowsShown,
     /// The connections to other devices attached (Taiga #1059).
     connections: connections::AttachedConnections,
     /// Which connection brought each step that waits in the causal buffer (D3163).
@@ -88,6 +94,7 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
+            shown: WindowsShown::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
         };
@@ -112,7 +119,7 @@ where
         Attached {
             window,
             version_vector: self.replica.history().version_vector().clone(),
-            welcome: self.welcome(),
+            welcome: self.welcome(window),
         }
     }
 
@@ -120,37 +127,59 @@ where
     /// over.
     pub fn detach(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         self.windows.remove(&window);
+        self.forget_shown(window);
         let (sessions, mut parts) = self.parts();
-        sessions.detach(&mut parts, window, now)
+        let mut output = sessions.detach(&mut parts, window, now);
+        self.refresh(&mut output, None);
+        output
     }
 
-    /// Makes `window`'s edit through the device's lock sessions (D3120): answered once saved, the events first.
+    /// Makes `window`'s edit through the device's lock sessions (D3120): answered once saved, the events first, the
+    /// window's text event with `token` as its cause (D3011).
     pub fn replace_text(
         &mut self,
         window: WindowId,
+        token: RequestToken,
         edit: TextEdit,
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
         let (sessions, mut parts) = self.parts();
-        sessions.replace_text(&mut parts, window, edit, now)
+        let (done, mut output) = sessions.replace_text(&mut parts, window, edit, now);
+        self.refresh(&mut output, Some((window, token)));
+        (done, output)
+    }
+
+    /// The text `window` is shown, from now on what it holds: its live session ends first, so that no provisional id
+    /// is in it (D3120); `None` for a window not attached. What ending the session made comes with it.
+    pub fn shown_text_now(&mut self, window: WindowId, now: HostNow) -> (Option<ShownText>, HostOutput) {
+        let (sessions, mut parts) = self.parts();
+        let mut output = sessions.end_for(&mut parts, window, now);
+        self.refresh(&mut output, None);
+        (self.shown_to(window), output)
     }
 
     /// `window`'s caret is right after `at`, or at the head of the text (protocol 4's `look`).
     pub fn look(&mut self, window: WindowId, at: Option<WindowCharId>, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        sessions.look(&mut parts, window, at, now)
+        let mut output = sessions.look(&mut parts, window, at, now);
+        self.refresh_if_made(&mut output);
+        output
     }
 
     /// Ctrl-Z in `window`, inside its live session.
     pub fn undo(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        sessions.undo(&mut parts, window, now)
+        let mut output = sessions.undo(&mut parts, window, now);
+        self.refresh(&mut output, None);
+        output
     }
 
     /// The time is `now`: what is due by then is done, such as a session that is idle.
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        sessions.tick(&mut parts, now)
+        let mut output = sessions.tick(&mut parts, now);
+        self.refresh_if_made(&mut output);
+        output
     }
 
     /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time.
@@ -175,13 +204,24 @@ where
         let mut output = HostOutput::default();
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.refresh(&mut output, None);
         output
     }
 
     /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
     pub fn device_apart(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        sessions.device_apart(&mut parts, now)
+        let mut output = sessions.device_apart(&mut parts, now);
+        self.refresh(&mut output, None);
+        output
+    }
+
+    /// The windows' text events after a request that changes the text only by what this device makes, such as a `look`
+    /// or the time: none when it made nothing, the comparison passed over.
+    fn refresh_if_made(&mut self, output: &mut HostOutput) {
+        if !output.made.is_empty() {
+            self.refresh(output, None);
+        }
     }
 
     /// The sessions, and the parts of the document host they act on.
@@ -221,11 +261,6 @@ where
             output,
             connections,
         }
-    }
-
-    /// `event` for every window attached, in the order they attached.
-    fn to_every_window(&self, event: &WindowEvent) -> Vec<(WindowId, WindowEvent)> {
-        self.windows.iter().map(|&window| (window, event.clone())).collect()
     }
 }
 

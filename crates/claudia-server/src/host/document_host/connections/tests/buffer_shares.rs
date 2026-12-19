@@ -22,7 +22,7 @@ fn subscribed(
 }
 
 /// The haves sent in `events`, by connection.
-fn asked_anew(events: &HostEvents) -> Vec<ConnectionKey> {
+fn asked_anew(events: &HostOutput) -> Vec<ConnectionKey> {
     events
         .connections
         .iter()
@@ -38,9 +38,9 @@ fn a_step_released_from_the_buffer_goes_to_every_connection_but_the_one_that_bro
     let steps = sealed(&steps_of_a_peer(&["a", "b"]));
     let (mut host, connections) = subscribed(&scratch, &steps, 3);
     let [ana, ben, cem] = <[_; 3]>::try_from(connections).unwrap();
-    assert_eq!(host.receive(Some(ana), &steps[2]).unwrap(), HostEvents::default());
+    assert_eq!(host.receive(Some(ana), &steps[2], NOW).unwrap(), HostOutput::default());
 
-    let events = host.receive(Some(ben), &steps[1]).unwrap();
+    let events = host.receive(Some(ben), &steps[1], NOW).unwrap();
 
     assert_eq!(
         events.connections,
@@ -60,14 +60,14 @@ fn a_full_buffer_share_drops_only_that_connections_steps_and_asks_it_anew() {
     let other = sealed(&steps_of_another_peer(&steps[0], 2));
     let (mut host, connections) = subscribed(&scratch, &steps, 2);
     let [ana, ben] = <[_; 2]>::try_from(connections).unwrap();
-    host.receive(Some(ben), &other[2]).unwrap();
+    host.receive(Some(ben), &other[2], NOW).unwrap();
     // Steps 2 to 1001 wait for step 1, which does not come.
     for step in &steps[2..=BUFFER_SHARE_STEPS] {
-        assert_eq!(host.receive(Some(ana), step).unwrap(), HostEvents::default());
+        assert_eq!(host.receive(Some(ana), step, NOW).unwrap(), HostOutput::default());
     }
     assert_eq!(host.buffer_shares.share_of(ana).0, BUFFER_SHARE_STEPS - 1);
 
-    let events = host.receive(Some(ana), &steps[BUFFER_SHARE_STEPS + 1]).unwrap();
+    let events = host.receive(Some(ana), &steps[BUFFER_SHARE_STEPS + 1], NOW).unwrap();
 
     assert_eq!(asked_anew(&events), [ana]);
     assert_eq!(
@@ -81,7 +81,7 @@ fn a_full_buffer_share_drops_only_that_connections_steps_and_asks_it_anew() {
     assert_eq!(host.buffer_shares.share_of(ana), (0, 0));
     // Catch-up offers them again, in the order stored, each after what it follows.
     for step in &steps[1..] {
-        host.receive(Some(ana), step).unwrap();
+        host.receive(Some(ana), step, NOW).unwrap();
     }
     assert_eq!(host.have(), have_of(&steps));
 }
@@ -126,10 +126,13 @@ fn a_buffer_share_is_full_at_exactly_16_mib_of_sealed_bytes() {
         let steps = steps_of_sealed_bytes(waiting);
         let (mut host, connections) = subscribed(&scratch, &steps, 1);
         for step in &steps[2..6] {
-            assert_eq!(host.receive(Some(connections[0]), step).unwrap(), HostEvents::default());
+            assert_eq!(
+                host.receive(Some(connections[0]), step, NOW).unwrap(),
+                HostOutput::default()
+            );
         }
 
-        let events = host.receive(Some(connections[0]), &steps[6]).unwrap();
+        let events = host.receive(Some(connections[0]), &steps[6], NOW).unwrap();
 
         let asked: &[ConnectionKey] = if full { &connections } else { &[] };
         assert_eq!(asked_anew(&events), asked, "{waiting} bytes waiting");
@@ -143,15 +146,15 @@ fn a_connection_that_closes_drops_what_it_brought_that_waits_and_asks_anew_those
     let steps = sealed(&steps_of_a_peer(&["a", "b"]));
     let (mut host, connections) = subscribed(&scratch, &steps, 3);
     let [ana, ben, cem] = <[_; 3]>::try_from(connections).unwrap();
-    host.receive(Some(ana), &steps[2]).unwrap();
-    assert_eq!(host.receive(Some(ben), &steps[2]).unwrap(), HostEvents::default());
+    host.receive(Some(ana), &steps[2], NOW).unwrap();
+    assert_eq!(host.receive(Some(ben), &steps[2], NOW).unwrap(), HostOutput::default());
 
     let asked = host.detach_connection(ana);
 
     assert_eq!(asked, [(ben, ConnectionEvent::AskAnew(have_of(&steps[..1])))]);
     assert!(!host.replica.is_waiting(steps[2].id));
     assert_eq!(host.detach_connection(cem), [], "nothing of it waited");
-    let events = host.receive(Some(ben), &steps[1]).unwrap();
+    let events = host.receive(Some(ben), &steps[1], NOW).unwrap();
     assert_eq!(events.connections, [], "the step dropped is not released");
 }
 
@@ -160,7 +163,7 @@ fn a_step_from_no_connection_that_waits_counts_in_no_buffer_share() {
     let scratch = Scratch::new("no-connection");
     let steps = sealed(&steps_of_a_peer(&["a", "b"]));
     let (mut host, connections) = subscribed(&scratch, &steps, 1);
-    host.receive(None, &steps[2]).unwrap();
+    host.receive(None, &steps[2], NOW).unwrap();
     assert_eq!(host.detach_connection(connections[0]), []);
     assert!(host.replica.is_waiting(steps[2].id));
 }
@@ -171,10 +174,10 @@ fn a_step_released_from_the_buffer_goes_to_none_of_the_connections_that_brought_
     let steps = sealed(&steps_of_a_peer(&["a", "b"]));
     let (mut host, connections) = subscribed(&scratch, &steps, 3);
     let [ana, ben, cem] = <[_; 3]>::try_from(connections).unwrap();
-    host.receive(Some(ana), &steps[2]).unwrap();
-    host.receive(Some(ben), &steps[2]).unwrap();
+    host.receive(Some(ana), &steps[2], NOW).unwrap();
+    host.receive(Some(ben), &steps[2], NOW).unwrap();
 
-    let events = host.receive(Some(cem), &steps[1]).unwrap();
+    let events = host.receive(Some(cem), &steps[1], NOW).unwrap();
 
     assert_eq!(
         events.connections,
@@ -193,7 +196,7 @@ fn a_step_from_a_connection_detached_counts_in_no_buffer_share() {
     let (mut host, connections) = subscribed(&scratch, &steps, 1);
     host.detach_connection(connections[0]);
 
-    host.receive(Some(connections[0]), &steps[2]).unwrap();
+    host.receive(Some(connections[0]), &steps[2], NOW).unwrap();
 
     assert_eq!(host.buffer_shares.share_of(connections[0]), (0, 0));
     assert_eq!(host.buffer_shares.bringers(steps[2].id), []);

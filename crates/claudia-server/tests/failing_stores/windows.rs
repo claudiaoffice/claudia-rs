@@ -1,9 +1,7 @@
 //! Windows attaching to and detaching from a document host, and what goes to which.
 
-use claudia_server::host::WindowEvent;
-
 use super::failing_store::FailingStore;
-use super::{NOW, Scratch, opened, received, steps_of_a_peer};
+use super::{NOW, Scratch, opened, received, shows, steps_of_a_peer};
 
 #[test]
 fn an_attached_window_is_told_what_is_there() {
@@ -24,8 +22,9 @@ fn what_is_delivered_goes_to_every_window_attached() {
     let ben = host.attach().window;
     let step = steps_of_a_peer(&[]).remove(0);
     let events = received(&mut host, &step.clone());
-    let delivered = WindowEvent::StepsDeliveredInterim { steps: vec![step.id] };
-    assert_eq!(events, [(ana, delivered.clone()), (ben, delivered)]);
+    let windows: Vec<_> = events.iter().map(|(window, _)| *window).collect();
+    assert_eq!(windows, [ana, ben]);
+    assert!(events.iter().all(|(_, event)| shows(Some(event), "c")), "{events:?}");
 }
 
 #[test]
@@ -38,14 +37,9 @@ fn a_detached_window_is_sent_nothing_more() {
     host.detach(ana, NOW);
     let steps = steps_of_a_peer(&["hello"]);
     let events = received(&mut host, &steps[0].clone());
-    assert_eq!(
-        events,
-        [(
-            ben,
-            WindowEvent::StepsDeliveredInterim {
-                steps: vec![steps[0].id]
-            }
-        )]
+    assert!(
+        matches!(events.as_slice(), [(window, event)] if *window == ben && shows(Some(event), "c")),
+        "{events:?}"
     );
     host.detach(ben, NOW);
     host.detach(ben, NOW);

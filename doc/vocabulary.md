@@ -112,6 +112,18 @@ its id series, the counter of its first character and its text (D3135).
 _not_: run (glossary), a stretch of a paragraph written by one author: one opening has one author, but an author's
 run may span several openings.
 
+**Text event batch**
+Protocol 4's `text` event (`TextEventBatch`): one change of the text, its operations in the order they apply, and the
+request that caused it, once (D3127).
+
+**Provisional series**
+A lock session's id series, `~k` (`ProvisionalSeries`): the series of the provisional ids only the typing window holds,
+which `named` renames once (D3120).
+
+**Error code**, **protocol error**
+Why a request of protocol 4 failed (`ErrorCode`), and the error an answer that failed carries (`ProtocolError`): its
+code, a message for people, and what else the code needs, such as who holds the words (D3128).
+
 **Tombstone**
 A deleted character or id that the sequence keeps, so that later inserts after it still find their place and an undo
 can revive it.
@@ -359,13 +371,37 @@ elsewhere takes the lock over: the typing window's session ends, and the other w
 Where the document host resolves every character a window names, before anything else (`ProvisionalIdDoor`): a real
 id, or a provisional id of the live session or of an ended one of the same window (D3120, D3103).
 
+**Shown text**
+The text one window holds, as the document host keeps it for that window (`ShownText`, the design skeleton's Q4): its
+paragraphs in order, each break before its characters, named as the window names them, real or provisional ids. After
+each request the host compares it with what the window should show; the differences are the window's text event.
+_not_: the text model's paragraphs (`claudia-composes`), which hold real ids only.
+
+**Shown chunk**
+Consecutive characters of one id series in a shown text (`ShownChunk`): its first character's id, real or provisional,
+and its characters. Protocol 4 sends one as a `TextChunk`.
+_not_: text chunk, the text model's, whose characters always have real ids, dots of one opening.
+
+**Shown text operation**
+One operation of a window's text event (`ShownTextOperation`): characters put in after a character the window holds, a
+paragraph break put in, or ranges of characters deleted (D3011, D3127).
+
+**Live text**
+What the live session's window should show of it (`LiveText`): the character before the stretch, the stretch's kept
+characters, and its locked text in order, each character as the window names it (D3075, D3120).
+
+**Request token**
+How the document host names a window's request (`RequestToken`): protocol 4's request id as its JSON text, so that `7`
+and `"7"` stay apart; echoed as the cause of the text event the request made (D3011).
+
 **Host time**
 The time a document host's core is told with each request (`HostNow`): the wall clock in whole seconds, as the kernel
 takes it; the core reads no clock (D3081, D3102).
 
 **Host output**
-What one request to a document host gave (`HostOutput`): each window's events, in order, and the steps and lock
-entries this device made, in the order made, for the connections (D3102).
+What one request to a document host gave (`HostOutput`): each window's events and each connection's events, in order
+(D3094); until every command routes it itself, also the steps and lock entries this device made, in the order made
+(D3102).
 
 **Clean close**
 The end of an opening in which no write to the store failed and every claim it made has a release; only a clean close

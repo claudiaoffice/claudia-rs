@@ -4,10 +4,9 @@
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::WindowEvent;
 
 use super::failing_store::{FailingStore, Then};
-use super::{LETTER, MEMO, Scratch, data_with_documents, opened, received, steps_of_a_peer};
+use super::{LETTER, MEMO, Scratch, data_with_documents, opened, received, shows, steps_of_a_peer};
 
 #[test]
 fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
@@ -19,14 +18,9 @@ fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
     assert_eq!(received(&mut host, &steps[2].clone()), []);
     assert_eq!(received(&mut host, &steps[1].clone()), []);
     let events = received(&mut host, &steps[0].clone());
-    assert_eq!(
-        events,
-        [(
-            window,
-            WindowEvent::StepsDeliveredInterim {
-                steps: vec![steps[0].id, steps[1].id]
-            }
-        )]
+    assert!(
+        matches!(events.as_slice(), [(to, event)] if *to == window && shows(Some(event), "ca")),
+        "{events:?}"
     );
 }
 
@@ -89,12 +83,7 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
         connection.receive(step.clone()).await;
     }
     // What was stored before the failure still goes out (D3050); then the document closes.
-    assert_eq!(
-        window.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(window.next_event().await.as_ref(), "c"));
     assert_eq!(window.next_event().await, None);
     connection.closed().await;
     // Closed, its channel gives no connection, whether or not the watcher has marked the document yet.
@@ -107,10 +96,5 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
     assert_eq!(listed.not_closed_cleanly().len(), 1);
 
     documents.connection(MEMO).unwrap().receive(steps[0].clone()).await;
-    assert_eq!(
-        memo.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(memo.next_event().await.as_ref(), "c"));
 }

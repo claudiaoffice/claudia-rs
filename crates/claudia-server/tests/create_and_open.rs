@@ -19,7 +19,7 @@ use claudia_core::storage::MemoryStore;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{PresentAuthor, TextLock};
+use claudia_server::host::{PresentAuthor, ShownText, TextLock};
 use claudia_server::program::{DataFolder, DocumentFolder, DocumentId};
 use common::Scratch;
 
@@ -32,11 +32,11 @@ fn documents(scratch: &Scratch) -> Documents {
 }
 
 /// The paragraphs of a new document: its first paragraph break, named by the creating step, and nothing after it.
-fn new_document(window: &claudia_server::host::AttachedWindow) -> Vec<Paragraph> {
-    vec![Paragraph {
+fn new_document(window: &claudia_server::host::AttachedWindow) -> ShownText {
+    ShownText::of(&[Paragraph {
         id: window.document().creating_step(),
         chunks: Vec::new(),
-    }]
+    }])
 }
 
 #[tokio::test]
@@ -46,7 +46,7 @@ async fn a_document_created_is_named_by_its_creating_step_and_holds_its_first_pa
     let window = documents.create().await.unwrap();
     let id = window.document();
     assert_eq!(id.creating_step().counter, 1);
-    assert_eq!(window.welcome().paragraphs, new_document(&window));
+    assert_eq!(window.welcome().text, new_document(&window));
     let folder = scratch.path().join("documents").join(id.to_string());
     assert!(folder.join("document.jsonl").is_file());
     assert_eq!(documents.data().document_ids().unwrap(), [id.to_string()]);
@@ -99,11 +99,11 @@ async fn must_not_break_a_document_created_opens_again_after_a_restart_with_its_
         text: "hello".into(),
     };
     assert_eq!(
-        window.welcome().paragraphs,
-        [Paragraph {
+        window.welcome().text,
+        ShownText::of(&[Paragraph {
             id: id.creating_step(),
             chunks: vec![hello],
-        }]
+        }])
     );
     documents.stop().await;
 }
@@ -116,7 +116,7 @@ async fn a_window_on_a_document_already_open_is_told_its_text_and_every_window_o
     let id = first.document();
     let second = documents.attach_window(&id.to_string()).await.unwrap();
     assert_eq!(second.document(), id);
-    assert_eq!(second.welcome().paragraphs, new_document(&second));
+    assert_eq!(second.welcome().text, new_document(&second));
     let folder = DocumentFolder::open(scratch.path().join("documents").join(id.to_string())).unwrap();
     let present = PresentAuthor {
         author: folder.author(),
@@ -238,7 +238,7 @@ async fn an_empty_document_that_no_create_left_opens() {
     std::fs::rename(documents_folder.join(id.to_string()), documents_folder.join(other)).unwrap();
     let documents = documents(&scratch);
     let window = documents.attach_window(other).await.unwrap();
-    assert_eq!(window.welcome().paragraphs, []);
+    assert_eq!(window.welcome().text, ShownText::default());
     documents.stop().await;
 }
 
@@ -279,6 +279,6 @@ async fn a_create_overtaken_by_the_stop_is_told_the_program_stops() {
     drop(documents);
     let documents = self::documents(&scratch);
     let window = documents.attach_window(&id).await.unwrap();
-    assert_eq!(window.welcome().paragraphs, new_document(&window));
+    assert_eq!(window.welcome().text, new_document(&window));
     documents.stop().await;
 }

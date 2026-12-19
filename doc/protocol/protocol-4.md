@@ -434,7 +434,7 @@ type LogEntry = {
 type Branch = {
   id: BranchId; kind: 'main' | 'offline' | 'restore' | 'removal'; label: string
   active: boolean                    // the line this window works on
-  forked_from: StepId | null; head: StepId | null
+  forked_from: StepId | null; head: StepId | null   // null: none, or not known here (the other's branch, Q7)
 }
 type ChatMessage = {
   number: number; author: User; to: User | 'all'; text: string; time: string; at: StepId | null
@@ -459,6 +459,25 @@ type Welcome = {
   people: Person[]; presence: Presence[]; checkpoints: Checkpoint[]
   limits: { max_text: number }
   created: boolean                                       // this hello made the document: show the recovery key
+  connected: boolean                                     // a connection of the document caught up (D3164); the first P2P cut
+  apart: boolean                                         // the device counts itself apart: the "Not connected" bar (D3129)
+}
+```
+
+An answer that failed carries an error (D3005): the codes of protocol 3 stay, but `stale` (D3012), and
+`not_in_this_build` is new (D3128), for a method of the table above that this build of the core does not serve yet.
+The error is open: a client reads the fields it knows and passes over the rest.
+
+```ts
+type ErrorCode =
+  | 'bad_request' | 'unknown_method' | 'not_in_this_build' | 'command_error' | 'forbidden' | 'unauthorized'
+  | 'not_found'                      // also a character not here, such as a provisional id the core cannot resolve (D3120)
+  | 'unavailable' | 'sealed' | 'locked' | 'conflict' | 'too_many_tries' | 'too_many' | 'internal' | 'busy'
+  | 'unsupported_protocol' | 'not_saved' | 'restarted' | 'held'
+type ProtocolError = {
+  code: ErrorCode; message: string
+  held_by?: User                     // with locked: who holds it; left out for the person's own other window (D3120)
+  retry_after?: number               // with too_many_tries: whole seconds
 }
 ```
 
@@ -503,9 +522,14 @@ type JoinedEvent = Person
 type LeftEvent = { id: ConnectionId; user: User }
 type SwitchedEvent = { user: User; from: BranchId; to: BranchId }   // to every window; the one that switched snapshots again
 type RebuiltEvent = {}                                       // the state was rebuilt (a redaction): snapshot again
-type WaitingEvent = { step: StepId; region: Region; held_by: User }   // own step held back by a lock (D3012)
+type WaitingEvent = { step: StepId; region: Region | null; held_by: User | null }   // own step held back by a lock
+                                                             // (D3012); null: not known here yet (D3130)
 type ReleasedEvent = { step: StepId }                        // it was let through, after the release
-type OfflineBranchEvent = { branch: Branch }                 // work done offline is offered for merging (D3012)
+type OfflineBranchEvent = { branch: Branch }                 // work done offline is offered for merging (D3012); after
+                                                             // both wrote apart: the other's branch, their name as its label (Q7)
+type ConnectedEvent = { connected: boolean; apart: boolean } // the indicator (D3164) and the bar (D3129), never both true
+type OtherWaitedEvent = { step: StepId; user: User | null }  // the winner of a lock race: the other's step waited
+                                                             // behind their words; null: "another device"
 type EphemeralEvent =                                        // not stored
   | { kind: 'presence'; sender: User; data: { regions: Region[]; locked: boolean } }
   | { kind: 'typing' | 'preview'; sender: User; data: object }   // typed with M3, where they carry text
@@ -535,6 +559,7 @@ the restore consensus; `redacted` comes with M9, `thing_renamed` with M4, `stale
 type CharId = [series: string, counter: number]
 type TextChunk = {                   // consecutive visible characters of one opening, with consecutive counters
   series: string; start: number       // the first character is [series, start], the next [series, start + 1], ...
+                                      // counted in Unicode scalar values (D3123): an emoji is one character
   text: string                        // a paragraph break is not in it: it begins a TextParagraph
   author: User | null; via: User | null; language?: string | null   // via: whom the ai wrote it for
 }
@@ -565,8 +590,8 @@ type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Propo
 | ------ | ---------- | ------ | ----------------------- |
 | `paragraphs` | — | `{ version; styles; lists; schemes; paragraphs: TextParagraph[] }` | text chunks carry ids; styles, lists, schemes as in 3, typed with M4 |
 | `proposals` | — | `Proposal[]`, the open ones | a proposal covers a `char_range` |
-| `replace_text` | `{ after: CharId; remove?: CharRange; text: string }` | `Done & { cursor: CharId }` | remove the characters of `remove` (its paragraph breaks too: paragraphs join), then put `text` after `after`; a line break makes a paragraph; `cursor` is the last character put in, or `after` |
-| `replace_words` | `{ paragraph: ParagraphId; find: string; text: string; occurrence?: number }` | `Done & { cursor: CharId }` | `occurrence` counts appearances, it is no position |
+| `replace_text` | `{ after: CharId \| null; remove?: CharRange; text: string }` | `Done & { cursor: CharId \| null }` | remove the characters of `remove` (its paragraph breaks too: paragraphs join), then put `text` after `after`, or at the head of the text for null (D3122); a line break makes a paragraph; `cursor` is the last character put in, or `after`; ids may be provisional (D3120), and one the core cannot resolve is `not_found` |
+| `replace_words` | `{ paragraph: ParagraphId; find: string; text: string; occurrence?: number }` | `Done & { cursor: CharId \| null }` | `occurrence` counts appearances, it is no position; its `cursor` is never null |
 | `add_paragraph_after` | `{ paragraph: ParagraphId }` | `Done & { paragraph: ParagraphId }` | no offset in the answer |
 | `add_paragraphs` | `{ after: ParagraphId \| null; text: string; style?: StyleId }` | `Done & { paragraphs: ParagraphId[] }` | |
 | `move_section` | `{ heading: ParagraphId; before: ParagraphId \| null }` | `Done` | takes the block lock first (P2P design, decision 23) |
@@ -590,12 +615,18 @@ type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Propo
 ### 3g · The events of M3
 
 Text events are id operations the core has placed (D3011): the client applies them to the text chunks it holds and moves
-nothing else, since every anchor stays valid.
+nothing else, since every anchor stays valid; a provisional id (D3120) is renamed once, by `named`. One `text` event is
+one change, by anyone, as its operations in order; the client applies them together, so that a replacement's delete
+and insert never show apart (D3127). A change a request of this connection caused carries its `id` as `cause`, once.
+A text event carries no version: the client's version changes with the next `command` event or answer, and none comes
+while a lock session lives.
 
 ```ts
+type TextEventBatch = { cause?: number | string; operations: TextEvent[] }   // the data of the event `text` (D3127)
 type TextEvent =
-  | { op: 'insert'; after: CharId; chunk: TextChunk }      // new characters right after a visible one
-  | { op: 'paragraph'; after: CharId; paragraph: ParagraphId; style: StyleId }   // a paragraph break: a paragraph begins
+  | { op: 'insert'; after: CharId | null; chunk: TextChunk }   // new characters right after a visible one; null: at the head
+  | { op: 'paragraph'; after: CharId | null; paragraph: ParagraphId; style: StyleId }   // a paragraph break: a paragraph
+                                                           // begins; null: at the head, before the first (D3122, D3073)
   | { op: 'delete'; char_ranges: CharRange[] }             // gone; a paragraph break among them joins two paragraphs
   | { op: 'move'; first: ParagraphId; last: ParagraphId; before: ParagraphId | null }
   | { op: 'style'; paragraph: ParagraphId; style: StyleId }
@@ -603,8 +634,18 @@ type TextEvent =
 type ProposalsEvent = { items: Proposal[] }                // new or changed; replace what is held under their ids
 type PageEvent = { setup: PageSetup }
 type LanguageEvent = { language: string }                  // the document's language
-// Ephemeral, while somebody holds words (P2P design, decision 26): the preview of what she types
-type PreviewData = { char_range: CharRange; text: string }  // EphemeralEvent kind 'preview'
+// Ephemeral, while somebody holds words (P2P design, decision 26): the preview of what she types (D3120)
+type PreviewData = {                                       // EphemeralEvent kind 'preview'
+  after: CharId | null                                     // the character before the words held; null: the head
+  char_range: CharRange                                    // the words held, real ids only
+  text: string                                             // what they read now, in place of char_range
+  caret: number                                            // characters of text before her caret, in Unicode scalar values
+}                                                          // (D3123), not UTF-16 code units: the web converts
+// To the typing window only, when its lock session ends: what its provisional ids became (D3120). Ids of the series
+// in no entry were typed and deleted again. It comes before the answer or the text event of the change that ended
+// the session (D3125)
+type NamedEvent = { series: ProvisionalSeries; ids: { from: number; to: CharId; count: number }[] }
+type ProvisionalSeries = string                            // ~k, a lock session's id series: a type of its own
 ```
 
 `split` and `join` of protocol 3 are gone: a paragraph begins with its paragraph break, so they are an insert and a

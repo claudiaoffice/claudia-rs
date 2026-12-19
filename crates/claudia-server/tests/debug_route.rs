@@ -28,7 +28,7 @@ const LETTER: &str = "000000000000004d-1";
 async fn seed(data: &Path, id: &str, text: &str) {
     empty_document::make(data, id);
     let documents = Documents::new(DataFolder::lock(data).unwrap());
-    let mut window = documents.attach_window(id).await.unwrap();
+    let window = documents.attach_window(id).await.unwrap();
     let mut peer = Replica::new(OpeningId::from_random(77));
     let typing = Primitives(vec![Primitive::Insert {
         sequence: Key::of_document("text"),
@@ -37,7 +37,12 @@ async fn seed(data: &Path, id: &str, text: &str) {
     }]);
     let step = SealedStep::seal(peer.create(AuthorId(7), 0, typing, &AllowAll).unwrap());
     assert!(documents.connection(id).unwrap().receive(step).await);
-    window.next_event().await.unwrap();
+    // A text with no paragraph break shows nothing to a window (D3073), so no event says the step is in: the
+    // fingerprint does, once the document host has taken it in.
+    while documents.debug_fingerprint(id).await.unwrap().heads.is_empty() {
+        tokio::task::yield_now().await;
+    }
+    drop(window);
     documents.stop().await;
 }
 

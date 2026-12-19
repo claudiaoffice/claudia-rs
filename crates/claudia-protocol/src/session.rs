@@ -144,7 +144,7 @@ pub struct Branch {
     pub label: String,
     /// Whether this window works on it.
     pub active: bool,
-    /// The step it forked from; none: the main line.
+    /// The step it forked from; none: the main line, or not known here (the other's branch after both wrote apart).
     #[schemars(with = "Nullable<StepId>")]
     pub forked_from: Option<StepId>,
     /// Its last step; none: it has none.

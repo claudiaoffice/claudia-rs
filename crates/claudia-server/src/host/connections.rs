@@ -8,7 +8,7 @@ use claudia_core::replication::VersionVector;
 use claudia_core::storage::{SealedStep, Store};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{DocumentHost, WindowEvent, WindowId};
+use super::{DocumentHost, HostOutput, now};
 
 /// How many events a connection's channel holds. A connection that lets more wait has fallen behind: it is dropped,
 /// and its dialler connects again and catches up (D3081).
@@ -151,20 +151,17 @@ impl ConnectionChannels {
         !self.incoming.is_empty()
     }
 
-    /// Serves `request`, and says what goes to which window.
-    pub(crate) fn serve<S: Store>(
-        &mut self,
-        host: &mut DocumentHost<S>,
-        request: ConnectionRequest,
-    ) -> Vec<(WindowId, WindowEvent)>
+    /// Serves `request`, sends each connection its events, and returns the rest of what the document host gave: the
+    /// windows' events and what this device made (D3094).
+    pub(crate) fn serve<S: Store>(&mut self, host: &mut DocumentHost<S>, request: ConnectionRequest) -> HostOutput
     where
         S::Error: Send + Sync + 'static,
     {
         match request {
             ConnectionRequest::Receive(step) => {
                 // Refused only with a warning: no connection brought it.
-                let events = host.receive(None, &step).unwrap_or_default();
-                return self.send(host, events);
+                let output = host.receive(None, &step, now()).unwrap_or_default();
+                return self.send(host, output);
             }
             ConnectionRequest::Attach { events, answer } => {
                 self.drop_closed(host);
@@ -199,12 +196,12 @@ impl ConnectionChannels {
             ConnectionRequest::CaughtUpReceived(connection) => host.caught_up_received(connection),
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
-        Vec::new()
+        HostOutput::default()
     }
 
-    /// Takes in the next step of the first frame waiting, and says what goes to which window; answers the frame once
-    /// it is all taken in, or once a step of it is refused.
-    pub(crate) fn take_one_step<S: Store>(&mut self, host: &mut DocumentHost<S>) -> Vec<(WindowId, WindowEvent)>
+    /// Takes in the next step of the first frame waiting, sends each connection its events, and returns the rest of
+    /// what the document host gave (D3094); answers the frame once it is all taken in, or once a step of it is refused.
+    pub(crate) fn take_one_step<S: Store>(&mut self, host: &mut DocumentHost<S>) -> HostOutput
     where
         S::Error: Send + Sync + 'static,
     {
@@ -212,10 +209,7 @@ impl ConnectionChannels {
         self.take_a_step_of_the_first_frame(host).unwrap_or_default()
     }
 
-    fn take_a_step_of_the_first_frame<S: Store>(
-        &mut self,
-        host: &mut DocumentHost<S>,
-    ) -> Option<Vec<(WindowId, WindowEvent)>>
+    fn take_a_step_of_the_first_frame<S: Store>(&mut self, host: &mut DocumentHost<S>) -> Option<HostOutput>
     where
         S::Error: Send + Sync + 'static,
     {
@@ -224,7 +218,7 @@ impl ConnectionChannels {
         let taken = frame
             .steps
             .pop_front()
-            .map(|step| host.receive(Some(connection), &step));
+            .map(|step| host.receive(Some(connection), &step, now()));
         let refused = matches!(taken, Some(Err(_)));
         if (refused || frame.steps.is_empty())
             && let Some(frame) = self.incoming.pop_front()
@@ -237,23 +231,20 @@ impl ConnectionChannels {
             let _ = frame.answer.send(answer);
         }
         Some(match taken {
-            Some(Ok(events)) => self.send(host, events),
-            _ => Vec::new(),
+            Some(Ok(output)) => self.send(host, output),
+            _ => HostOutput::default(),
         })
     }
 
-    /// Sends each connection its events of `events`, and returns the windows' (see
-    /// [`ConnectionChannels::send_to_connections`]).
-    pub(crate) fn send<S: Store>(
-        &mut self,
-        host: &mut DocumentHost<S>,
-        events: HostEvents,
-    ) -> Vec<(WindowId, WindowEvent)>
+    /// Sends each connection its events of `output` (see [`ConnectionChannels::send_to_connections`]), and returns the
+    /// rest, for the windows and what this device made.
+    pub(crate) fn send<S: Store>(&mut self, host: &mut DocumentHost<S>, mut output: HostOutput) -> HostOutput
     where
         S::Error: Send + Sync + 'static,
     {
-        self.send_to_connections(host, events.connections);
-        events.windows
+        let connections = std::mem::take(&mut output.connections);
+        self.send_to_connections(host, connections);
+        output
     }
 
     /// Sends each connection its events without waiting: a connection whose channel is full has fallen behind, and
@@ -324,15 +315,6 @@ impl ConnectionChannels {
             }
         }
     }
-}
-
-/// What a document host sends, after a step was taken in: to windows and to connections.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct HostEvents {
-    /// Each window's events.
-    pub windows: Vec<(WindowId, WindowEvent)>,
-    /// Each connection's events.
-    pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
 }
 
 #[cfg(test)]

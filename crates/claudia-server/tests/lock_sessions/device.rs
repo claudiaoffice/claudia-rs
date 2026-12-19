@@ -16,11 +16,17 @@ use claudia_core::storage::SealedStep;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::host::{
-    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, TextEdit, WindowCharId, WindowEvent, WindowId,
+    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, RequestToken, ShownText, TextEdit,
+    WindowCharId, WindowEvent, WindowId,
 };
 use claudia_server::program::{DocumentFolder, Settings};
 
 use crate::common::Scratch;
+
+/// The token of a window's request, where the test does not look at it.
+pub(crate) fn token() -> RequestToken {
+    RequestToken("1".to_owned())
+}
 
 /// Ben's opening.
 pub(crate) const BEN: OpeningId = OpeningId::from_random(0xbe11);
@@ -80,11 +86,34 @@ impl Device {
         self.host().attach().window
     }
 
+    /// A window attached now, and the text it is shown.
+    pub(crate) fn attach_shown(&mut self) -> (WindowId, ShownText) {
+        let attached = self.host().attach();
+        (attached.window, attached.welcome.text)
+    }
+
     /// `edit` of `window` now; what the device made goes to Ben.
     pub(crate) fn edit(&mut self, window: WindowId, edit: TextEdit) -> (Result<EditDone, EditRefusal>, Vec<Event>) {
+        self.edit_for(window, token(), edit)
+    }
+
+    /// `edit` of `window` now, for its request `token`.
+    pub(crate) fn edit_for(
+        &mut self,
+        window: WindowId,
+        token: RequestToken,
+        edit: TextEdit,
+    ) -> (Result<EditDone, EditRefusal>, Vec<Event>) {
         let now = self.time();
-        let (done, output) = self.host().replace_text(window, edit, now);
+        let (done, output) = self.host().replace_text(window, token, edit, now);
         (done, self.take(output))
+    }
+
+    /// The text `window` is shown now, its live session ended first; what ending it made, as events.
+    pub(crate) fn shown_text_now(&mut self, window: WindowId) -> (Option<ShownText>, Vec<Event>) {
+        let now = self.time();
+        let (text, output) = self.host().shown_text_now(window, now);
+        (text, self.take(output))
     }
 
     /// `text` typed by `window` after `after`; panics if refused.
@@ -141,17 +170,14 @@ impl Device {
         self.take(output)
     }
 
-    /// Ana's device takes in `step` from another device, then sees whether its live session's claim lost, as the
-    /// document host's task does after every connection's request.
+    /// Ana's device takes in `step` from another device, which also settles whether its live session's claim lost
+    /// (D3094, D3102).
     pub(crate) fn receive_step(&mut self, step: &Step<Primitives>) -> Vec<Event> {
         let now = self.time();
-        let windows = self
+        let output = self
             .host()
-            .receive(None, &SealedStep::seal(step))
-            .unwrap_or_default()
-            .windows;
-        let mut output = self.host().settle(now);
-        output.windows.splice(0..0, windows);
+            .receive(None, &SealedStep::seal(step), now)
+            .unwrap_or_default();
         self.take(output)
     }
 
@@ -253,7 +279,7 @@ pub(crate) enum Event {
     Made(MadeHere),
 }
 
-/// The events for `window` among `events`, but the interim ones.
+/// The events for `window` among `events`, but its text events, which the tests of the text events look at.
 pub(crate) fn told(events: &[Event], window: WindowId) -> Vec<WindowEvent> {
     events
         .iter()
@@ -261,7 +287,7 @@ pub(crate) fn told(events: &[Event], window: WindowId) -> Vec<WindowEvent> {
             Event::Window(to, event) if *to == window => Some(event.clone()),
             _ => None,
         })
-        .filter(|event| !matches!(event, WindowEvent::StepsDeliveredInterim { .. }))
+        .filter(|event| !matches!(event, WindowEvent::Text { .. }))
         .collect()
 }
 

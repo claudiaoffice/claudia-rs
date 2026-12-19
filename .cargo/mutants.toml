@@ -2,6 +2,9 @@
 # its reason.
 
 exclude_re = [
+    # A character stands once in what a window holds, so no two shared characters have one place there: `<` and `<=`
+    # in the search for the longest run in the same order (`compare.rs`, Taiga #1053) never differ.
+    "replace < with <= in kept",
     # The name of a schema that is always inlined (`inline_schema` is true): schemars never makes it a definition's
     # name, so another name changes no schema. Goes away if either type stops being inlined.
     "<impl JsonSchema for ProtocolVersion>::schema_name",

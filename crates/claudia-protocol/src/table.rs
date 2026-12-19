@@ -9,13 +9,14 @@ use crate::composes::{Done, PageSetup, Proposal};
 use crate::empty::Empty;
 use crate::session::{Branch, ChatMessage, Checkpoint, LogEntry, Person, UndoState};
 use crate::session_events::{
-    EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, ReleasedEvent, SwitchedEvent, WaitingEvent,
+    ConnectedEvent, EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, OtherWaitedEvent, ReleasedEvent,
+    SwitchedEvent, WaitingEvent,
 };
 use crate::session_methods::{
     Chat, ChatLimit, Discarded, Locale, LogLimit, PeekBranch, PeekRevision, Regions, Revision, RosterEntry,
     SaveCheckpoint, Saved, Snapshot, Undone, Where,
 };
-use crate::text_events::{LanguageEvent, PageEvent, ProposalsEvent, TextEvent};
+use crate::text_events::{LanguageEvent, NamedEvent, PageEvent, ProposalsEvent, TextEventBatch};
 use crate::text_methods::{
     AddParagraphs, Look, MoveSection, OneParagraph, OneProposal, Outline, ParagraphAdded, Paragraphs, ParagraphsAdded,
     ParagraphsRead, Propose, ProposeWords, Proposed, ReadParagraphs, ReplaceText, ReplaceWords, Sections, SetPage,
@@ -142,10 +143,14 @@ protocol_table! {
         offline_branch: OfflineBranchEvent;
         ephemeral: EphemeralEvent;
         // M3 (part 3g)
-        text: TextEvent;
+        text: TextEventBatch;
         proposals: ProposalsEvent;
         page: PageEvent;
         language: LanguageEvent;
+        // The first P2P cut (Taiga #1053): lock sessions and devices
+        named: NamedEvent;
+        connected: ConnectedEvent;
+        other_waited: OtherWaitedEvent;
     }
 }
 
@@ -225,8 +230,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_has_the_16_events_of_m2_and_m3_each_once() {
-        assert_eq!(EVENTS.len(), 16);
+    fn the_table_has_the_16_events_of_m2_and_m3_and_the_3_of_the_p2p_cut_each_once() {
+        assert_eq!(EVENTS.len(), 19);
         assert_eq!(EVENTS.iter().collect::<HashSet<_>>().len(), EVENTS.len());
         for dropped in ["branch", "split", "join", "restore_proposed", "stale"] {
             assert!(!EVENTS.contains(&dropped), "{dropped} is not an event of protocol 4");

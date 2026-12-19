@@ -5,6 +5,10 @@ use super::*;
 use crate::program::DocumentFolder;
 
 mod buffer_shares;
+mod one_output;
+
+/// The time the tests take steps in at.
+const NOW: HostNow = HostNow { wall_seconds: 0 };
 
 /// A folder of its own for one test, deleted when the test ends.
 struct Scratch(std::path::PathBuf);
@@ -74,7 +78,7 @@ fn sealed(steps: &[Step<Primitives>]) -> Vec<SealedStep> {
 fn host_with(scratch: &Scratch, steps: &[SealedStep]) -> DocumentHost<MemoryStore> {
     let mut host = scratch.host();
     for step in steps {
-        host.receive(None, step).unwrap();
+        host.receive(None, step, NOW).unwrap();
     }
     host
 }
@@ -116,7 +120,7 @@ fn catch_up_sends_what_the_other_lacks_in_the_order_stored_and_subscribes_with_t
     let part = host.catch_up(connection, &theirs, 0).unwrap();
     assert_eq!(part, CatchUpPart::LastSteps(steps[2..].to_vec()));
     let more = sealed(&steps_of_a_peer(&["a", "b", "c", "d"]));
-    let events = host.receive(None, &more[4]).unwrap();
+    let events = host.receive(None, &more[4], NOW).unwrap();
     assert_eq!(
         events.connections,
         [(connection, ConnectionEvent::Steps(vec![more[4].clone()]))]
@@ -147,7 +151,7 @@ fn catch_up_goes_in_parts_of_at_most_200_steps_and_a_connection_is_not_subscribe
         panic!("a first part, with more after it");
     };
     assert_eq!(ids(&first), ids(&steps[..PART_STEPS]));
-    assert_eq!(host.receive(None, &steps[250]).unwrap().connections, []);
+    assert_eq!(host.receive(None, &steps[250], NOW).unwrap().connections, []);
     let last = host.catch_up(connection, &theirs, PART_STEPS).unwrap();
     assert_eq!(last, CatchUpPart::LastSteps(steps[PART_STEPS..].to_vec()));
 }
@@ -190,7 +194,7 @@ fn must_not_break_a_step_received_is_passed_on_to_every_other_connection_subscri
     };
     let (came_from, ben, cleo) = (subscribed(), subscribed(), subscribed());
     let (catching_up, _) = host.attach_connection();
-    let events = host.receive(Some(came_from), &steps[1]).unwrap();
+    let events = host.receive(Some(came_from), &steps[1], NOW).unwrap();
     let passed = ConnectionEvent::Steps(vec![steps[1].clone()]);
     assert_eq!(events.connections, [(ben, passed.clone()), (cleo, passed)]);
     assert!(host.replica.store().step(steps[1].id).unwrap().is_some());
@@ -204,8 +208,8 @@ fn a_step_that_waited_for_the_one_it_follows_is_passed_on_with_it_as_stored() {
     let mut host = host_with(&scratch, &steps[..1]);
     let (connection, _) = host.attach_connection();
     host.catch_up(connection, &host.have(), 0).unwrap();
-    assert_eq!(host.receive(None, &steps[2]).unwrap(), HostEvents::default());
-    let events = host.receive(None, &steps[1]).unwrap();
+    assert_eq!(host.receive(None, &steps[2], NOW).unwrap(), HostOutput::default());
+    let events = host.receive(None, &steps[1], NOW).unwrap();
     assert_eq!(
         events.connections,
         [(connection, ConnectionEvent::Steps(steps[1..].to_vec()))]
@@ -219,7 +223,7 @@ fn a_step_here_already_is_passed_on_to_no_one() {
     let mut host = host_with(&scratch, &steps);
     let (connection, _) = host.attach_connection();
     host.catch_up(connection, &Have::default(), 0).unwrap();
-    assert_eq!(host.receive(None, &steps[0]), Ok(HostEvents::default()));
+    assert_eq!(host.receive(None, &steps[0], NOW), Ok(HostOutput::default()));
 }
 
 #[test]
@@ -228,7 +232,7 @@ fn bytes_that_are_no_step_are_refused_as_malformed() {
     let mut host = scratch.host();
     let mut damaged = sealed(&steps_of_a_peer(&[])).remove(0);
     damaged.bytes.push(0);
-    assert_eq!(host.receive(None, &damaged), Err(StepRefusal::Malformed));
+    assert_eq!(host.receive(None, &damaged, NOW), Err(StepRefusal::Malformed));
 }
 
 #[test]
@@ -238,9 +242,15 @@ fn a_step_with_more_parents_than_the_limit_is_refused() {
     let mut step = steps_of_a_peer(&["a"]).remove(1);
     let parent = step.parents[0];
     step.parents = vec![parent; PARENTS_LIMIT + 1];
-    assert_eq!(host.receive(None, &SealedStep::seal(&step)), Err(StepRefusal::Limit));
+    assert_eq!(
+        host.receive(None, &SealedStep::seal(&step), NOW),
+        Err(StepRefusal::Limit)
+    );
     step.parents = vec![parent; PARENTS_LIMIT];
-    assert_eq!(host.receive(None, &SealedStep::seal(&step)), Ok(HostEvents::default()));
+    assert_eq!(
+        host.receive(None, &SealedStep::seal(&step), NOW),
+        Ok(HostOutput::default())
+    );
 }
 
 #[test]
@@ -285,5 +295,5 @@ fn a_connection_detached_is_sent_nothing_more() {
         host.catch_up(connection, &Have::default(), 0),
         Ok(CatchUpPart::LastSteps(Vec::new()))
     );
-    assert_eq!(host.receive(None, &steps[0]).unwrap().connections, []);
+    assert_eq!(host.receive(None, &steps[0], NOW).unwrap().connections, []);
 }

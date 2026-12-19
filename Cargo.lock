@@ -216,6 +216,7 @@ dependencies = [
  "claudia-composes",
  "claudia-core",
  "claudia-document-file",
+ "claudia-protocol",
  "getrandom",
  "postcard",
  "proptest",

@@ -1,10 +1,9 @@
 //! A panic in a document host stays in its document.
 
 use claudia_server::documents::Documents;
-use claudia_server::host::WindowEvent;
 
 use super::failing_store::{FailingStore, Then};
-use super::{LETTER, MEMO, Scratch, data_with_documents, steps_of_a_peer};
+use super::{LETTER, MEMO, Scratch, data_with_documents, shows, steps_of_a_peer};
 
 /// Documents whose stores, in memory and new at every opening, panic at their second append.
 fn panicking(scratch: &Scratch) -> Documents<FailingStore> {
@@ -26,28 +25,13 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     for step in &steps {
         letter_connection.receive(step.clone()).await;
     }
-    assert_eq!(
-        letter.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(letter.next_event().await.as_ref(), "c"));
     assert_eq!(letter.next_event().await, None);
 
     documents.connection(MEMO).unwrap().receive(steps[0].clone()).await;
-    assert_eq!(
-        memo.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(memo.next_event().await.as_ref(), "c"));
 
     let mut again = documents.attach_window(LETTER).await.unwrap();
     documents.connection(LETTER).unwrap().receive(steps[0].clone()).await;
-    assert_eq!(
-        again.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(again.next_event().await.as_ref(), "c"));
 }

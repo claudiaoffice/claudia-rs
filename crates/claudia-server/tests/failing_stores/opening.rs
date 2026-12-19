@@ -4,11 +4,11 @@
 use claudia_core::storage::{MemoryStore, Store};
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{DocumentHost, WindowEvent};
+use claudia_server::host::DocumentHost;
 use claudia_server::program::DataFolder;
 
 use super::failing_store::{FailingStore, kept};
-use super::{LETTER, SLOW, Scratch, data_with_documents, empty_document, steps_of_a_peer};
+use super::{LETTER, SLOW, Scratch, data_with_documents, empty_document, shows, steps_of_a_peer};
 
 #[test]
 fn the_opening_is_on_the_list_before_the_store_is_opened() {
@@ -108,10 +108,7 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
         let mut window = documents.attach_window(LETTER).await.unwrap();
         let step = steps_of_a_peer(&[]).remove(0);
         documents.connection(LETTER).unwrap().receive(step.clone()).await;
-        assert_eq!(
-            window.next_event().await,
-            Some(WindowEvent::StepsDeliveredInterim { steps: vec![step.id] })
-        );
+        assert!(shows(window.next_event().await.as_ref(), "c"));
         SLOW_OPENING.wait();
     };
     let (slow, ()) = tokio::join!(slow, letter);
