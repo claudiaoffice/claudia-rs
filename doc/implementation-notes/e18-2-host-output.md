@@ -47,8 +47,10 @@ granularity named under "Found while building".
 
 ## Decisions
 
-- **D3094** (current): unchanged in meaning. Its notes now say what is built, why `made` stays until #1060, that
-  every command takes `now`, and which calls are outside the shape (the connections' bookkeeping, `select`).
+- **D3094** (current): unchanged in meaning. Its notes now say what is built, why `made` stays until #1060, and that
+  every command takes `now`. The connections' bookkeeping (`attach_connection`, `keep_first_have`, `catch_up`,
+  `caught_up_received`, `detach_connection`) and `select` make no step and end no session, and answer as before; whether
+  D3094's "every command" covers them is left to the coordinator, not written into the decision.
 - No new decision.
 
 ## Second opinions (Fable)

@@ -43,8 +43,5 @@ what was made; a window that fell behind comes back in as `detach`. Two notes on
   the core until #1060 sends them to the connections, and the lock sessions' tests read the claims and releases from
   it. #1060 removes `made` and moves those tests to the connections' events. Keeping it for good, as a log beside the
   events, was weighed and set aside: it is the second shape this decision ends. (Fable agreed, 2026-12-19.)
-- *Not in the shape.* The connections' bookkeeping (`attach_connection`, `keep_first_have`, `catch_up`,
-  `caught_up_received`, `detach_connection`) and `select` make no step and end no session, and answer as before;
-  `detach_connection` still returns the haves it asks anew for, the one list of events outside `HostOutput`.
 
 Agreed with the owner on 2026-12-19 (code-architecture talk).
