@@ -265,12 +265,12 @@ where
             break;
         }
     }
-    let end = if task.host.store_failed() {
+    // Closing ends the live session, which writes: a failure then closes the document as any other (D3093).
+    let end = if task.host.close(now()) {
         HostEnd::StoreFailed
     } else {
         HostEnd::Closed
     };
-    task.host.close(now());
     // Closed after the core, so that a connection that sees its channel closed knows the store is closed.
     drop(requests);
     end

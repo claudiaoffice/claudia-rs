@@ -119,7 +119,7 @@ fn a_clean_close_takes_the_opening_off_the_list() {
     for step in steps_of_a_peer(&["hello"]) {
         host.receive(&step);
     }
-    host.close(NOW);
+    assert!(!host.close(NOW), "no write failed");
     assert_eq!(scratch.listed(), []);
 }
 
@@ -131,7 +131,31 @@ fn a_close_after_failed_writes_leaves_the_opening_on_the_list() {
     for step in steps_of_a_peer(&["hello", "world"]) {
         host.receive(&step);
     }
-    host.close(NOW);
+    assert!(host.close(NOW), "a write failed");
+    assert_eq!(scratch.listed(), [opening]);
+}
+
+/// Closing ends the live session, whose result is a write: when it fails, the document closes as after any failed
+/// write (D3093), and the opening stays on the list.
+#[test]
+fn a_close_whose_session_result_cannot_be_written_says_the_store_failed() {
+    let scratch = Scratch::new("failed-close-session");
+    let mut host = opened(&scratch, FailingStore::after(2, Then::Fail));
+    let opening = scratch.listed()[0];
+    for step in steps_of_a_peer(&["hello"]) {
+        host.receive(&step);
+    }
+    let window = host.attach().window;
+    let edit = claudia_server::host::TextEdit {
+        after: None,
+        remove: None,
+        text: "!".to_owned(),
+    };
+    assert!(
+        host.replace_text(window, edit, NOW).0.is_ok(),
+        "the session is saved, not appended"
+    );
+    assert!(host.close(NOW), "the result could not be appended");
     assert_eq!(scratch.listed(), [opening]);
 }
 

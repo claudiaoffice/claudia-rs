@@ -213,14 +213,16 @@ where
         self.write_failed
     }
 
-    /// Closes the replica and its store, the live session ended first. A clean close takes this opening off the list of openings not closed
-    /// cleanly; any other leaves it there, for crash recovery (Taiga #1045).
-    pub fn close(mut self, now: HostNow) {
+    /// Closes the replica and its store, the live session ended first. A clean close takes this opening off the list
+    /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns whether a
+    /// write to the store failed in this opening, ending the session included (D3093).
+    pub fn close(mut self, now: HostNow) -> bool {
         let (sessions, mut parts) = self.parts();
         sessions.close(&mut parts, now);
         if closes_cleanly(&self.replica, self.write_failed) {
             take_off_the_list(&mut self.folder);
         }
+        self.write_failed
     }
 
     /// `event` for every window attached, in the order they attached.

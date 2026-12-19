@@ -168,6 +168,11 @@ impl Sessions {
         edit: TextEdit,
         now: HostNow,
     ) -> Result<EditDone, EditRefusal> {
+        // A window the document host detached, as one that fell behind, may still send: it types nothing, and begins
+        // no session that would outlive it.
+        if !parts.windows.contains(&window) {
+            return Err(EditRefusal::DocumentClosing);
+        }
         let typing = self.typing_window == Some(window);
         let mut resolve = |id| self.door.resolve(window, id, typing).ok_or(EditRefusal::NotFound);
         let after = edit.after.map(&mut resolve).transpose()?;
@@ -183,6 +188,10 @@ impl Sessions {
             text: edit.text,
         };
         if !typing && self.typing.live().is_some() {
+            // An edit that names a character not here is not made, and takes no lock over.
+            if !self.in_text(parts.replica, &command) {
+                return Err(EditRefusal::NotFound);
+            }
             if self.typing.touches_live_session(parts.replica, &command) {
                 return Err(EditRefusal::Locked {
                     holder: Holder::OtherWindow,
@@ -195,10 +204,25 @@ impl Sessions {
             .replace_text(parts.replica, &command, now.wall_seconds, &AllowAll)
         {
             Ok(outcome) => Ok(EditDone {
-                caret: self.typed(parts, output, window, outcome),
+                caret: self.typed(parts, output, Some(window), outcome),
             }),
             Err(error) => Err(self.failed(parts, output, *error)),
         }
+    }
+
+    /// Whether the text holds every character `command` names by its dot, on the typing's branch.
+    fn in_text<S: Store>(&self, replica: &mut Replica<S>, command: &ReplaceTextCommand) -> bool {
+        let branch = self.typing.branch().clone();
+        let text = replica.branch(&branch).content().text(&self.text);
+        let removed = command.delete.into_iter().flat_map(|(first, last)| [first, last]);
+        command
+            .after
+            .into_iter()
+            .chain(removed)
+            .all(|character| match character {
+                SessionChar::Dot(dot) => text.is_some_and(|text| text.contains(dot)),
+                SessionChar::Local(_) => true,
+            })
     }
 
     /// The caret of `window` is now right after `at` (protocol 4's `look`): out of the live session it types in, the
@@ -291,9 +315,8 @@ impl Sessions {
                 .hand_session_over(parts.replica, now.wall_seconds, &AllowAll)
             {
                 Ok(outcome) => {
-                    if let Some(window) = self.typing_window {
-                        self.typed(parts, &mut output, window, outcome);
-                    }
+                    let window = self.typing_window;
+                    self.typed(parts, &mut output, window, outcome);
                 }
                 Err(error) => {
                     self.failed(parts, &mut output, *error);
@@ -416,7 +439,7 @@ impl Sessions {
         &mut self,
         parts: &HostParts<'_, S>,
         output: &mut HostOutput,
-        window: WindowId,
+        window: Option<WindowId>,
         outcome: TypingOutcome,
     ) -> Option<WindowCharId> {
         self.ended(parts, output, outcome.ended);
@@ -427,7 +450,7 @@ impl Sessions {
         if outcome.began {
             self.door.began();
         }
-        self.typing_window = self.typing.live().map(|_| window);
+        self.typing_window = self.typing.live().and(window);
         outcome.caret.map(|caret| self.door.name(caret))
     }
 

@@ -206,3 +206,42 @@ fn ctrl_z_with_nothing_left_to_undo_in_the_session_ends_it() {
     assert_eq!(ana.ben_text(), DOG);
     assert_eq!(ana.deadline(), None);
 }
+
+/// A window the document host detached, as one that fell behind, may still send: its edits are refused, and it begins
+/// no session that would outlive it.
+#[test]
+fn a_detached_window_neither_edits_nor_holds_a_session() {
+    let mut ana = Device::new("detached-edits", &[DOG]);
+    let (first, _) = (ana.attach(), ana.attach());
+    ana.detach(first);
+    let brown = ana.after("brown");
+    let edit = TextEdit {
+        after: Some(brown),
+        remove: None,
+        text: " red".to_owned(),
+    };
+    assert_eq!(ana.edit(first, edit).0, Err(EditRefusal::DocumentClosing));
+    assert_eq!(ana.deadline(), None);
+}
+
+/// An edit of the other window that is not made, as it names a character not here, takes no lock over.
+#[test]
+fn an_edit_of_the_other_window_that_is_not_found_takes_nothing_over() {
+    let (mut ana, first, second) = red_typed("not-found-keeps", &[DOG]);
+    let WindowCharId::Real(dog) = ana.after("dog") else {
+        panic!("a real id");
+    };
+    let missing = WindowCharId::Real(claudia_core::replication::Dot {
+        counter: dog.counter + 100,
+        ..dog
+    });
+    let edit = TextEdit {
+        after: Some(missing),
+        remove: None,
+        text: "x".to_owned(),
+    };
+    let (refused, events) = ana.edit(second, edit);
+    assert_eq!(refused, Err(EditRefusal::NotFound));
+    assert_eq!(told(&events, first), [], "the first window's session goes on");
+    assert_eq!(ana.deadline(), Some(102));
+}
