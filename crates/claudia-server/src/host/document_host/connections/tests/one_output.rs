@@ -40,12 +40,17 @@ fn edit(host: &mut DocumentHost<MemoryStore>, window: WindowId, after: Dot, text
     output
 }
 
-/// Must not break: E18.2. The key risk of D3094: a step from another device that the core takes in leaves a follow-up
-/// for no caller: the windows are shown it, a live session whose claim it made lose ends, and the other connections
-/// are passed it, all in the one output of the one call.
-#[test]
-fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
-    let scratch = Scratch::new("one-output");
+/// Ana's device typing " red" after "brown" in a second session, with connections from Ana and Ben subscribed, and
+/// Carl's claim on "brown" waiting there for Carl's step, which it follows; and that step. Carl saw none of Ana's lock
+/// entries, so his claim has the smaller stamp (D3062).
+fn waiting_for_carls_step(
+    scratch: &Scratch,
+) -> (
+    DocumentHost<MemoryStore>,
+    WindowId,
+    [ConnectionKey; 2],
+    Step<Primitives>,
+) {
     let mut peer = Replica::new(OpeningId::from_random(77));
     let created = peer
         .create(
@@ -56,14 +61,14 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
         )
         .unwrap()
         .clone();
-    let mut host = host_with(&scratch, &sealed(&[created.clone()]));
+    let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
     let window = host.attach().window;
     let mut subscribed = || {
         let (connection, _) = host.attach_connection();
         host.catch_up(connection, &host.have(), 0).unwrap();
         connection
     };
-    let (ana, ben) = (subscribed(), subscribed());
+    let connections = [subscribed(), subscribed()];
     // A first session and its release, so that Ana's next claim has a greater stamp than Carl's.
     edit(&mut host, window, nth(created.id, 43), "s", 100);
     let released = host.tick(HostNow { wall_seconds: 110 });
@@ -83,7 +88,6 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
         first: created.id.counter + 11,
         last: created.id.counter + 15,
     };
-    // Made without his having seen Ana's lock entries, so with a smaller stamp than her next claim (D3062).
     let carls_claim = carl
         .claim(AuthorId(3), 110, &Branch::Main, vec![brown])
         .unwrap()
@@ -91,7 +95,16 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
     edit(&mut host, window, nth(created.id, 15), " red", 110);
     let waiting = host.receive_lock(carls_claim, HostNow { wall_seconds: 110 });
     assert_eq!(waiting.windows, [], "Carl's claim waits for his step");
+    (host, window, connections, carls_step)
+}
 
+/// Must not break: E18.2. The key risk of D3094: a step from another device that the core takes in leaves a follow-up
+/// for no caller: the windows are shown it, a live session whose claim it made lose ends, and the other connections
+/// are passed it, all in the one output of the one call.
+#[test]
+fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
+    let scratch = Scratch::new("one-output");
+    let (mut host, window, [ana, ben], carls_step) = waiting_for_carls_step(&scratch);
     let sealed_step = SealedStep::seal(&carls_step);
     let output = host
         .receive(Some(ana), &sealed_step, HostNow { wall_seconds: 111 })
