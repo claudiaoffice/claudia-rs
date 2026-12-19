@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use claudia_core::replication::{AuthorId, OpeningId};
 use serde::{Deserialize, Serialize};
 
-use super::{random, versioned};
+use super::{DocumentId, durable, random, versioned};
 use crate::Error;
+use crate::error::io_error;
 
 /// The file of the author id, in a document's folder.
 const AUTHOR: &str = "author.toml";
@@ -26,6 +27,8 @@ const OPENINGS: &str = "openings.toml";
 #[derive(Debug)]
 pub struct DocumentFolder {
     folder: PathBuf,
+    /// The document's id, which names the folder, when it was opened by its id (D3110).
+    id: Option<DocumentId>,
     author: AuthorId,
     opening: OpeningId,
     /// The openings not closed cleanly, as the file lists them.
@@ -57,10 +60,72 @@ impl DocumentFolder {
         };
         Ok(Self {
             folder,
+            id: None,
             author,
             opening,
             list,
         })
+    }
+
+    /// Makes the folder of the new document `id` at `folder`, which must not exist, for the opening that creates the
+    /// document: the one of its creating step, whose dot is the id (D3055, D3110). Draws the author id and keeps it
+    /// before the store is first made (D3086); the list of openings not closed cleanly is empty.
+    ///
+    /// # Errors
+    ///
+    /// When the folder exists already, so that no document is ever created in another's folder; when it or the
+    /// author file cannot be made, or the system gives no random numbers.
+    pub(crate) fn create(folder: PathBuf, id: DocumentId) -> Result<Self, Error> {
+        Self::create_drawing(folder, id, &mut random::draw)
+    }
+
+    /// Makes the folder as [`create`](Self::create) does, with the random numbers `draw` gives.
+    fn create_drawing(
+        folder: PathBuf,
+        id: DocumentId,
+        draw: &mut impl FnMut() -> Result<u64, Error>,
+    ) -> Result<Self, Error> {
+        let documents = folder.parent().unwrap_or(&folder);
+        durable::make_folder(documents)?;
+        // Not `make_folder`: making a folder that exists fails, which no other way of making it does.
+        std::fs::create_dir(&folder).map_err(io_error(&folder))?;
+        let made = durable::sync_folder(documents)
+            .map_err(io_error(documents))
+            .and_then(|()| author(&folder.join(AUTHOR), draw));
+        let author = match made {
+            Ok(author) => author,
+            Err(error) => {
+                // Made by this call, so removed by it: no folder is left without a document (D3112).
+                if std::fs::remove_dir_all(&folder).is_err() {
+                    // Not the folder, which names the document (coding standards §6).
+                    tracing::warn!("the folder of a document that could not be created could not be removed");
+                }
+                return Err(error);
+            }
+        };
+        Ok(Self {
+            folder,
+            id: Some(id),
+            author,
+            opening: id.creating_step().opening,
+            list: Vec::new(),
+        })
+    }
+
+    /// The folder as the folder of the document `id`, which it is named after.
+    pub(crate) fn of_document(mut self, id: DocumentId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    /// The id of the document whose folder this is, when it was opened by its id.
+    pub(crate) fn id(&self) -> Option<DocumentId> {
+        self.id
+    }
+
+    /// The folder itself.
+    pub(crate) fn path(&self) -> &Path {
+        &self.folder
     }
 
     /// The author id of this device's author in this document, the same at every opening.
@@ -213,5 +278,21 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(crashed.opening(), OpeningId::from_random(5));
         assert_eq!(next.opening(), OpeningId::from_random(9));
+    }
+
+    #[test]
+    fn a_folder_whose_author_cannot_be_drawn_is_not_left_made() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-create-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let id = DocumentId::of_creating_step(claudia_core::replication::Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        let mut draw = || Err(Error::NoRandomness(getrandom::Error::UNSUPPORTED));
+        let refused = DocumentFolder::create_drawing(folder.join("document"), id, &mut draw);
+        let left = folder.join("document").exists();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(matches!(refused, Err(Error::NoRandomness(_))));
+        assert!(!left);
     }
 }

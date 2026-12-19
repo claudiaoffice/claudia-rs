@@ -4,7 +4,6 @@
 pub mod wire;
 
 mod dialling;
-mod document_id;
 mod exchange;
 mod kept;
 mod link;

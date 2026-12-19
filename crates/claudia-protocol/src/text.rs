@@ -23,7 +23,7 @@ pub struct ParagraphId(pub CharId);
 /// The characters from one to another, both ends inclusive (D3008).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Span {
+pub struct CharRange {
     /// The first character.
     pub from: CharId,
     /// The last character.
@@ -110,10 +110,11 @@ mod tests {
     }
 
     #[test]
-    fn a_span_names_its_first_and_last_character() {
-        let span: Span = serde_json::from_value(json!({"from": ["a", 0], "to": ["b", 2]})).unwrap();
-        assert_eq!(span.to, CharId("b".to_owned(), 2));
-        assert!(serde_json::from_value::<Span>(json!({"from": ["a", 0], "to": ["b", 2], "end": 4})).is_err());
+    fn a_char_range_names_its_first_and_last_character() {
+        let range: CharRange = serde_json::from_value(json!({"from": ["a", 0], "to": ["b", 2]})).unwrap();
+        assert_eq!(range.from, CharId("a".to_owned(), 0));
+        assert_eq!(range.to, CharId("b".to_owned(), 2));
+        assert!(serde_json::from_value::<CharRange>(json!({"from": ["a", 0], "to": ["b", 2], "end": 4})).is_err());
     }
 
     #[test]

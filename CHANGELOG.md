@@ -32,6 +32,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
   both format 1 (D3082, D3074, D3086). A file of a newer format is refused and left as it is.
 - It serves on 127.0.0.1, port 8765 by default: the web build at `/`, and `/api/docs/{id}/ws`, which for now refuses
   the upgrade with HTTP 501 (no close code; protocol 4 is unchanged) until the windows' handshake comes (#1042).
+- A document's folder is named by its id (D3110, #1046): the dot of its creating step, as 16 lowercase hexadecimal
+  digits of the opening, `-`, and the counter in lowercase hexadecimal, as `3f9a0c1d2e4b5a69-1`. Every other string is
+  refused as an id, and a folder named otherwise is passed over. A new document's creating step holds the first
+  paragraph break of the text `text` (D3111). A document whose file holds another creating step than its folder's
+  name says is refused, as is one whose create did not finish: a file with no step whose folder lists the id's opening as
+  not closed cleanly (D3112).
 - With `--debug` it also serves `GET /debug/documents/{id}/fingerprint`, each open document's fingerprint in JSON for
   the end-to-end tests (version 1 of main's part, D3100, D3101); without it, nothing under `/debug` is served.
 
@@ -79,6 +85,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Protocol 4
 
+- A range of characters is a `CharRange`, not a `Span`, since the glossary avoids "span" (D3136, #1124). Six JSON field
+  names change: `span` is `char_range` in `Proposal`, `propose`, a `languages` event's mark and `PreviewData`, and
+  `spans` is `char_ranges` in `set_words_language` and the `delete` event. Protocol 4 stays 4.0, since nobody speaks it
+  yet.
 - "Run" keeps only the glossary's reading (D3135, #1113): `TextRun` is `TextChunk`, and three JSON field names change:
   `TextParagraph.runs` is `chunks`, the insert event's `run` is `chunk`, and a chunk's `run` is `series`, a
   character id's id series (`CharId = [series, counter]`). Protocol 4 stays 4.0, since nobody speaks it yet.

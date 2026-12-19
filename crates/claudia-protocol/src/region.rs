@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{ColumnId, ObjectId, RowId, SheetId, SlideId, StyleId, TableId};
-use crate::text::{ParagraphId, Span};
+use crate::text::{CharRange, ParagraphId};
 
 /// A block of cells: the rows and the columns from one to another, both inclusive.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -47,7 +47,7 @@ pub struct TablePart {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Region {
     /// Characters; a lock widens them to n words on each side (D11).
-    Text(Span),
+    Text(CharRange),
     /// Whole paragraphs, before a move.
     Block(Block),
     /// Objects.
@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn a_region_is_an_object_with_one_key_that_says_what_it_is() {
-        let text = Region::Text(Span {
+        let text = Region::Text(CharRange {
             from: CharId("a".to_owned(), 0),
             to: CharId("a".to_owned(), 4),
         });

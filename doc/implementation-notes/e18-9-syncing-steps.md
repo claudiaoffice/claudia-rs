@@ -12,7 +12,6 @@ agrees.
 
 | Item | Where | What it is |
 | --- | --- | --- |
-| `document_id`, `creating_step` | `connection::document_id` | From the creating step's dot a hello names to the document id `documents` keys documents by (`<opening>-<counter>`, the owner's form of 2026-12-19, Taiga #1046), and back: the one place #1046's `DocumentId` replaces |
 | `wire` | `connection::wire` | The bytes (D3160, D3165): `PREAMBLE`, `encode`, `FrameReader` (bytes in as they come, frames out), `Message`, `Received`, `Hello`, `Kind`, `ClosingReason`, the limits |
 | `Incoming`, `write_queued` | `connection::link` | The two halves of a connection's bytes: frames read, quiet after 3 s without a byte; queued bytes written, a ping after 1 s without sending, quiet when writing makes no progress for 3 s (D3164) |
 | `run`, `Side` | `connection::exchange` | One connection: preamble and hellos within 5 s, then the have message, catch-up one part per have message, caught up, live steps |
@@ -84,12 +83,9 @@ agrees.
   with it. #1044 passes the steps its sessions make on: `DocumentHost::to_connections(&sealed, None)` gives each
   connection's event, and the thin task sends them with `ConnectionChannels::send` (in `host/connections.rs`), as it
   does for steps from connections.
-- **The hello names the creating step's dot** (D3161). `documents` still keys documents by a string; the id is made
-  from the dot by `connection::document_id`, in the form the owner decided on 2026-12-19 (Taiga #1046), so that
-  switching to #1046's `DocumentId` is a change in one place, for whichever branch merges second. A document whose
-  folder is not named so (as the seed documents `greeting` and `empty`, and the tests of #1043) gets no dialler and
-  cannot be reached; the harness seeds `greeting` under `0000000000000a7a-1`, its creating step's dot. The fixtures
-  need dot-form names once #1046 is in; #1046 may rename them.
+- **The hello names the creating step's dot** (D3161). `documents` keys documents by the string of #1046's
+  `DocumentId`, made from the dot (`DocumentId::of_creating_step`), and a dialler's document is the dot its folder's
+  name parses to; a folder named otherwise gets no dialler and cannot be reached.
 - **The lock version vector of a have message is empty** in this build: the kernel's is private, and lock entries travel
   with #1060. It reads as lacking every lock entry, harmless while none travels.
 - **Catch-up pages through all that is lacking**: `Store::missing_from` gives every step the other lacks, and each part
@@ -131,7 +127,6 @@ agrees.
   unknown kinds, frames that come byte by byte and frames that are malformed; `random_bytes`, its property tests.
 - `connection::kept`: the rule of D3161 both ways; a connection that loses is refused, one that wins tells the one it
   replaces; other documents and program runs side by side; a dialler's wait for a kept connection to end.
-- `connection::document_id`: the owner's form both ways; every other string refused.
 - `connection::link`, on streams in memory with tokio's paused clock: a ping after 1 s and not before; quiet after 3 s
   without a byte; a frame that comes a byte every 2.999 s keeps its connection; bytes that waited are not quiet; a read
   cancelled in a `select!` keeps what came and its deadline; writing without progress is quiet.
@@ -186,6 +181,14 @@ had missed 13, each since caught by a test, made impossible by the code, or excl
   `cargo test` failed where nextest passed; found by the coordinator's review.
 - Size 3, from this work, fixed: the tests' wait for a device to have steps used one window, which a catch-up of 250
   steps leaves behind and detaches (D3081, as it should); the wait attaches again.
+
+- Size 3, from this work, fixed: on Windows CI a test's scripted other end sent nothing while it read 200 live steps,
+  which the device stored more slowly than 3 s, so the device closed the connection "quiet", as D3164 says; the
+  scripted end now pings while it waits, as a real one does.
+- Size 2, from this work, fixed: the document host served request after request without yielding, so a burst of more
+  than 64 steps delivered in a row filled a subscribed connection's channel before its task ran, and the connection
+  was dropped as fallen behind (D3081), to reconnect and catch up; found when Windows CI made a test type from a task
+  of its own. The document host now yields after each request or step it serves.
 
 ## What could not be run
 

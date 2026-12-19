@@ -14,6 +14,7 @@ fn dialling(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) 
     let scripted = Scripted {
         incoming: Incoming::new(reader),
         writer,
+        last_write: tokio::time::Instant::now(),
     };
     (scripted, ended)
 }

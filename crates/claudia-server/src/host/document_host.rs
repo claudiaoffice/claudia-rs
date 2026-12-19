@@ -44,9 +44,11 @@ where
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
     ) -> Result<Self, Error> {
         folder.add_this_opening()?;
-        let replica = open_store(&folder).and_then(|store| {
-            Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
-        });
+        let replica = open_store(&folder)
+            .and_then(|store| {
+                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
+            })
+            .and_then(|replica| creating::named_by_its_folder(&folder, replica));
         let replica = match replica {
             Ok(replica) => replica,
             Err(error) => {
@@ -76,6 +78,7 @@ where
         Attached {
             window,
             version_vector: self.replica.history().version_vector().clone(),
+            welcome: self.welcome(),
         }
     }
 
@@ -142,7 +145,10 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
 
 mod buffer_shares;
 mod connections;
-
-pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
+mod creating;
 #[cfg(test)]
 mod tests;
+mod welcome;
+
+pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
+pub use welcome::{PresentAuthor, TextLock, Welcome};

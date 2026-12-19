@@ -112,15 +112,26 @@ fn ids(steps: &[SealedStep]) -> Vec<Dot> {
 struct Scripted {
     incoming: Incoming<ReadHalf<DuplexStream>>,
     writer: WriteHalf<DuplexStream>,
+    /// When it last wrote a message: it pings a second after, as a real end does (D3164).
+    last_write: tokio::time::Instant,
 }
 
 impl Scripted {
     async fn write(&mut self, message: &Message) {
         self.writer.write_all(&encode(message)).await.unwrap();
+        self.last_write = tokio::time::Instant::now();
     }
 
+    /// Reads the next frame, pinging a second after it last wrote, as a real end does whatever it reads (D3164):
+    /// otherwise the end under test closes the connection "quiet" while this end only reads, as on a slow disk.
     async fn read(&mut self) -> Received {
-        self.incoming.next().await.unwrap()
+        loop {
+            let ping_at = self.last_write + crate::connection::PING_AFTER;
+            tokio::select! {
+                received = self.incoming.next() => return received.unwrap(),
+                () = tokio::time::sleep_until(ping_at) => self.write(&Message::Ping).await,
+            }
+        }
     }
 
     /// Reads the next message other than a ping.
@@ -187,6 +198,7 @@ fn listening_kept(
     let scripted = Scripted {
         incoming: Incoming::new(reader),
         writer,
+        last_write: tokio::time::Instant::now(),
     };
     (scripted, ended)
 }
@@ -289,6 +301,8 @@ async fn steps_that_come_are_taken_in_and_answered_with_a_have_until_the_other_s
     assert_eq!(other.message().await, Message::CaughtUp);
 }
 
+/// Also: a burst of 202 steps typed while the connection reads does not drop it as fallen behind (D3081), as the
+/// document host lets the connection's task drain its channel between steps.
 #[tokio::test]
 async fn after_caught_up_a_step_delivered_goes_out_live_and_a_have_asks_anew_for_all_at_once() {
     let scratch = Scratch::new("live");
@@ -301,23 +315,28 @@ async fn after_caught_up_a_step_delivered_goes_out_live_and_a_have_asks_anew_for
     assert_eq!(other.message().await, Message::CaughtUp);
     assert!(typing.receive(steps[1].clone()).await);
     assert_eq!(other.message().await, Message::Steps(vec![steps[1].clone()]));
-    for step in &steps[2..] {
-        typing.receive(step.clone()).await;
-    }
+    // Typed from a task of its own, so that the other end reads, and pings, while the device stores them, which on a
+    // slow disk takes longer than a connection may stay quiet (D3164).
+    let typed = steps[2..].to_vec();
+    tokio::spawn(async move {
+        for step in typed {
+            typing.receive(step).await;
+        }
+    });
     let mut live = Vec::new();
     while live.len() < steps.len() - 2 {
-        let Message::Steps(frame) = other.message().await else {
-            panic!("steps");
-        };
-        live.extend(frame);
+        match other.message().await {
+            Message::Steps(frame) => live.extend(frame),
+            other => panic!("steps, not {other:?}"),
+        }
     }
     other.write(&Message::Have(have_of(&steps[..1]))).await;
     let mut asked_anew = Vec::new();
     while asked_anew.len() < steps.len() - 1 {
-        let Message::Steps(frame) = other.message().await else {
-            panic!("every part, with no have between");
-        };
-        asked_anew.extend(frame);
+        match other.message().await {
+            Message::Steps(frame) => asked_anew.extend(frame),
+            other => panic!("every part, with no have message between, not {other:?}"),
+        }
     }
     assert_eq!(ids(&asked_anew), ids(&steps[1..]));
 }
