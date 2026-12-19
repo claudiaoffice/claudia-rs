@@ -242,8 +242,9 @@ paragraph, so that it never holds a paragraph break (D3121). The session holds t
 _not_: styled words (glossary), a stretch of a paragraph that takes one word style.
 
 **Caret**
-Where the typing window types: right after a character, or at the start of the text, a text anchor (D3123). The
-kernel's `Session` also counts it as the visible characters of its session stretch before it.
+Where a window types: right after a character, or at the start of the text. On the device it is a text anchor
+(D3123), and the kernel's `Session` also counts it as the visible characters of its session stretch before it. In the
+window it is a window anchor, which may name an unanswered character and moves off a character others deleted (D3131).
 _not_: presence (glossary), where each user is, shown to the others.
 
 **Local number**
@@ -424,6 +425,47 @@ _not_: connection, which is between two devices.
 **Feature module**
 One part of the web's protocol 4 session, with one job and its own part of the window's state, told every welcome
 with its window socket (`WindowFeature`): people, other devices, and later the text view (D3117).
+
+**Text view**
+The feature module of a composes window that holds its text and types in it (`TextView`, Taiga #1055): the window
+text, the queue of edits not answered yet, the caret and the selection, `replace_text` and `look` out, `text` and
+`named` in (D3120, D3132).
+
+**Window text**
+The text a composes window holds, as protocol 4 gives it: paragraphs of text chunks with character ids, real or
+provisional, kept by `text` and renamed by `named` (`WindowParagraph`, `WindowCharacter`). It holds no tombstones and
+no edit not answered yet.
+_not_: shown text, the document host's copy of what the window holds.
+
+**Unanswered edit**
+An edit the window has drawn but the device has not answered yet (`UnansweredEdit`): protocol 4's `replace_text`, its
+places possibly unanswered characters of the edits before it. The window keeps them in order, one on its way at a time
+(D3120).
+
+**Unanswered character**
+A character an unanswered edit typed, named by its edit and its place in that edit's text until the answer gives it an
+id (`UnansweredCharacter`): never an id the window guessed (D3120).
+_not_: provisional id, which the core gives.
+
+**Window anchor**
+A place in a composes window's drawn text: right after a character, by its id or as an unanswered character, or the
+head of the text (`WindowAnchor`). The caret, the selection's other end and an unanswered edit's places are window
+anchors.
+_not_: text anchor, the text model's, which names real characters only and stays at a tombstone (D3123, D3131).
+
+**Piece**, **paragraph pieces**
+What the composes window draws one paragraph from (`Piece`, `ParagraphPieces`): stretches of its characters drawn alike,
+selected or not, and the caret, each with the number of drawn characters before it, so that a click is turned back into
+a place.
+_not_: text chunk, consecutive ids of one id series; nor run (glossary).
+
+**Drawn text**
+What a composes window draws: the window text with every unanswered edit applied on top, in order (`DrawnCharacter`,
+`DrawnParagraph`, D3120).
+
+**Out of step**
+A window text and the device's events no longer fit together: an operation names a character the window does not
+hold, or an answer is not what its edit typed (`OutOfStep`). The window then asks for the text again (D3132).
 
 **Also-wrote note**
 What a window shows when someone else also wrote while the devices were apart, so that both works stay branches: from

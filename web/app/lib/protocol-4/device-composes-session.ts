@@ -7,10 +7,11 @@ import { languageNow, onLanguageChange } from '../i18n'
 import { emptyOtherDevices, OtherDevices, type OtherDevicesState } from './other-devices'
 import { emptyPeople, People, type PeopleState } from './people'
 import { DeviceLink, type DeviceLinkOptions, type DeviceLinkState } from './device-link'
+import { emptyTextView, TextView, type TextViewState } from './text-view'
 import { WindowClosed, type WindowSocket } from './window-socket'
 
-/** A part of the window that keeps what it needs from each welcome and listens on each new socket. #1055's text view
- *  is one too, given to the session beside the modules here. */
+/** A part of the window that keeps what it needs from each welcome and listens on each new socket: people, other
+ *  devices and the text view are, and the session may be given more. */
 export interface WindowFeature {
   welcome(welcome: Welcome, socket: WindowSocket): void
 }
@@ -24,7 +25,7 @@ export interface Me {
 }
 
 /** Everything a composes window on a device shows of its session: the parts of each module, and who it is. */
-export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState {
+export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState {
   app: 'composes'
   doc: string
   me: Me | null
@@ -46,6 +47,7 @@ function initialState(): ComposesWindowState {
     created: false,
     ...emptyPeople(),
     ...emptyOtherDevices(),
+    ...emptyTextView(),
   }
 }
 
@@ -53,6 +55,8 @@ function initialState(): ComposesWindowState {
  *  features it is given) over one reactive state, which the window draws from (D3117). */
 export class DeviceComposesSession {
   readonly state: ComposesWindowState = reactive(initialState())
+  /** The text the window shows and types in (Taiga #1055). */
+  readonly text: TextView
   private link: DeviceLink
   private people: People
   private features: WindowFeature[]
@@ -60,7 +64,8 @@ export class DeviceComposesSession {
 
   constructor(makeSocket: () => WindowSocket, options: DeviceLinkOptions & { features?: WindowFeature[] } = {}) {
     this.people = new People(this.state)
-    this.features = [this.people, new OtherDevices(this.state), ...(options.features ?? [])]
+    this.text = new TextView(this.state)
+    this.features = [this.people, new OtherDevices(this.state), this.text, ...(options.features ?? [])]
     this.link = new DeviceLink(this.state, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
   }
 

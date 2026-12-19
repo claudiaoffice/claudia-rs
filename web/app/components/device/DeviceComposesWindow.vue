@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A composes window on a `claudia` device, on protocol 4 (Taiga #1048): how it stands with its device and the device
-// with the others, the notes, and who is here with their locks. The text view (#1055) and the drawing of carets, locks
-// and previews (#1056) come into it later. No mock exists for the bar or the notes yet (design/README.md): they take
+// with the others, the notes, the text (#1055), and who is here with their locks. The drawing of carets, locks and
+// previews (#1056) comes into it later. No mock exists for the bar or the notes yet (design/README.md): they take
 // the plainest existing styles, the document frame's banner and the people's colour dots, until the owner decides.
 import { computed, nextTick, ref, watch } from 'vue'
 import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
@@ -9,6 +9,7 @@ import { showsNotConnected } from '~/lib/protocol-4/other-devices'
 import { locksOf } from '~/lib/protocol-4/people'
 import { alsoWroteNote, indicatorWords, lostDeviceBar, myName, notConnectedBar, personName } from '~/lib/protocol-4/window-words'
 import { useI18n } from '~/lib/i18n'
+import DeviceTextView from './DeviceTextView.vue'
 
 const { t } = useI18n()
 const props = defineProps<{ session: DeviceComposesSession }>()
@@ -47,6 +48,7 @@ const indicatorTone = computed(() => (state.status === 'open' && !state.apart ? 
     <ul class="notes" :class="{ empty: !state.alsoWrote.length }" role="status">
       <li v-for="note in state.alsoWrote" :key="note.branch" data-testid="also-wrote">{{ alsoWroteNote(note) }}</li>
     </ul>
+    <DeviceTextView :session="session" />
     <section class="people" :aria-label="t('Who is here')">
       <h2>{{ t('Who is here') }}</h2>
       <ul>
