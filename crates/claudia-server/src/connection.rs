@@ -2,3 +2,7 @@
 //! document and device address, and one task per connection that catches up and then passes steps on live.
 
 pub mod wire;
+
+mod link;
+
+pub use link::{Ended, PING_AFTER, QUIET_AFTER};
