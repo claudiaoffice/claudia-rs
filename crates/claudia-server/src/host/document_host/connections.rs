@@ -11,7 +11,7 @@ use claudia_core::storage::{SealedStep, Store};
 use super::DocumentHost;
 use crate::host::WindowEvent;
 use crate::host::connections::{
-    CatchUpPart, ConnectionKey, FirstHaves, Have, HostEvents, PART_BYTES, PART_STEPS, PeerEvent, StepRefusal,
+    CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, HostEvents, PART_BYTES, PART_STEPS, StepRefusal,
 };
 
 /// The most parents of one step from another device (D3163).
@@ -177,12 +177,16 @@ where
     /// `steps` for every connection subscribed but `from`, in the order they attached. Steps a window makes are
     /// passed on through it too (Taiga #1044).
     #[must_use]
-    pub fn to_connections(&self, steps: &[SealedStep], from: Option<ConnectionKey>) -> Vec<(ConnectionKey, PeerEvent)> {
+    pub fn to_connections(
+        &self,
+        steps: &[SealedStep],
+        from: Option<ConnectionKey>,
+    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         self.connections
             .attached
             .iter()
             .filter(|&(&key, attached)| attached.subscribed && Some(key) != from)
-            .map(|(&key, _)| (key, PeerEvent::Steps(steps.to_vec())))
+            .map(|(&key, _)| (key, ConnectionEvent::Steps(steps.to_vec())))
             .collect()
     }
 

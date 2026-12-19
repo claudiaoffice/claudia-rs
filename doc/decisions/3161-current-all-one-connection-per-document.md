@@ -65,3 +65,8 @@ tasks' text, and the owner agreed to it.
 
 Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: the run id became the program run id,
 `ProgramRunId` (D3135).
+
+Proposed amendment, 2026-12-19 (Taiga #1059), not yet agreed by the owner: the hello names the document by its id in
+the data folder (`<data>/documents/<id>/`), the form Taiga #1046 makes from the creating step's dot, not by the dot
+itself; and the listener sends its hello only after it read the dialler's, as it learns the document from it
+(D3165).

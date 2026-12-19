@@ -14,7 +14,7 @@ use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
 use super::wire::{ClosingReason, Hello, MAJOR, Message, PREAMBLE, Received, encode};
 use crate::Error;
 use crate::documents::{ConnectionSender, Documents};
-use crate::host::{CatchUpPart, ConnectionKey, Have, PART_BYTES, PART_STEPS, PeerEvent, StepRefusal};
+use crate::host::{CatchUpPart, ConnectionEvent, ConnectionKey, Have, PART_BYTES, PART_STEPS, StepRefusal};
 
 /// The preamble and the hello must come within this long of the connection opening (D3163).
 pub const HELLO_WITHIN: Duration = Duration::from_secs(5);
@@ -164,7 +164,7 @@ async fn send(queue: &mpsc::Sender<Vec<u8>>, bytes: Vec<u8>) -> Result<(), Ended
 struct Exchange<R> {
     host: ConnectionSender,
     connection: ConnectionKey,
-    events: mpsc::Receiver<PeerEvent>,
+    events: mpsc::Receiver<ConnectionEvent>,
     incoming: Incoming<R>,
     queue: mpsc::Sender<Vec<u8>>,
     /// Whether the other end's first have came.
@@ -295,9 +295,9 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     }
 
     /// Sends the other end what the document host sent.
-    async fn pass_on(&mut self, event: Option<PeerEvent>) -> Result<(), Ended> {
+    async fn pass_on(&mut self, event: Option<ConnectionEvent>) -> Result<(), Ended> {
         match event {
-            Some(PeerEvent::Steps(steps)) => self.send_steps(steps).await,
+            Some(ConnectionEvent::Steps(steps)) => self.send_steps(steps).await,
             None => Err(self.host_gone()),
         }
     }

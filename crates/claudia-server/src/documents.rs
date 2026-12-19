@@ -11,8 +11,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
-    self, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionKey, ConnectionRequest,
-    DocumentHost, Have, HostEnd, HostRequests, MainFingerprint, PeerEvent, StepRefusal, WINDOW_EVENTS, WindowRequest,
+    self, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent, ConnectionKey,
+    ConnectionRequest, DocumentHost, Have, HostEnd, HostRequests, MainFingerprint, StepRefusal, WINDOW_EVENTS,
+    WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, random};
 
@@ -354,7 +355,7 @@ impl ConnectionSender {
 
     /// Attaches a connection: its key, this end's first have and its channel of events; `None` when the document
     /// host has ended.
-    pub(crate) async fn attach(&self) -> Option<(ConnectionKey, Have, mpsc::Receiver<PeerEvent>)> {
+    pub(crate) async fn attach(&self) -> Option<(ConnectionKey, Have, mpsc::Receiver<ConnectionEvent>)> {
         let (events, receiver) = mpsc::channel(CONNECTION_EVENTS);
         let (answer, answered) = oneshot::channel();
         self.send(ConnectionRequest::Attach { events, answer }).await?;

@@ -65,7 +65,7 @@ pub enum StepRefusal {
 
 /// What a document host sends a connection, on the connection's bounded channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PeerEvent {
+pub enum ConnectionEvent {
     /// Steps delivered here, and so stored (D3050), in the order delivered, sealed as stored: made here or received
     /// from any other connection (P2P design, decision 7).
     Steps(Vec<SealedStep>),
@@ -80,7 +80,7 @@ pub(crate) enum ConnectionRequest {
     /// Attach a connection: answered with its key and this end's have, its first, and not yet subscribed.
     Attach {
         /// The connection's channel of events.
-        events: mpsc::Sender<PeerEvent>,
+        events: mpsc::Sender<ConnectionEvent>,
         /// Where the answer goes.
         answer: oneshot::Sender<(ConnectionKey, Have)>,
     },
@@ -129,7 +129,7 @@ struct IncomingSteps {
 /// The thin task's side of the connections: each one's channel of events, and the frames of steps being taken in.
 #[derive(Debug, Default)]
 pub(crate) struct ConnectionChannels {
-    events: BTreeMap<ConnectionKey, mpsc::Sender<PeerEvent>>,
+    events: BTreeMap<ConnectionKey, mpsc::Sender<ConnectionEvent>>,
     incoming: VecDeque<IncomingSteps>,
 }
 
@@ -253,5 +253,5 @@ pub struct HostEvents {
     /// Each window's events.
     pub windows: Vec<(WindowId, WindowEvent)>,
     /// Each connection's events.
-    pub connections: Vec<(ConnectionKey, PeerEvent)>,
+    pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
 }

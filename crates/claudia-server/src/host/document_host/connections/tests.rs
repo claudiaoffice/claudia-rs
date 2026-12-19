@@ -103,7 +103,7 @@ fn catch_up_sends_what_the_other_lacks_in_the_order_stored_and_subscribes_with_t
     let events = host.receive(None, &more[4]).unwrap();
     assert_eq!(
         events.connections,
-        [(connection, PeerEvent::Steps(vec![more[4].clone()]))]
+        [(connection, ConnectionEvent::Steps(vec![more[4].clone()]))]
     );
 }
 
@@ -175,7 +175,7 @@ fn must_not_break_a_step_received_is_passed_on_to_every_other_connection_subscri
     let (came_from, ben, cleo) = (subscribed(), subscribed(), subscribed());
     let (catching_up, _) = host.attach_connection();
     let events = host.receive(Some(came_from), &steps[1]).unwrap();
-    let passed = PeerEvent::Steps(vec![steps[1].clone()]);
+    let passed = ConnectionEvent::Steps(vec![steps[1].clone()]);
     assert_eq!(events.connections, [(ben, passed.clone()), (cleo, passed)]);
     assert!(host.replica.store().step(steps[1].id).unwrap().is_some());
     assert!(!events.connections.iter().any(|&(key, _)| key == catching_up));
@@ -192,7 +192,7 @@ fn a_step_that_waited_for_the_one_it_follows_is_passed_on_with_it_as_stored() {
     let events = host.receive(None, &steps[1]).unwrap();
     assert_eq!(
         events.connections,
-        [(connection, PeerEvent::Steps(steps[1..].to_vec()))]
+        [(connection, ConnectionEvent::Steps(steps[1..].to_vec()))]
     );
 }
 
