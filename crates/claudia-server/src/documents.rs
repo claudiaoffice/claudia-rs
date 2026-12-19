@@ -11,8 +11,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
-    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, DocumentHost, HostEnd, HostRequests, MainFingerprint,
-    WINDOW_EVENTS, WindowRequest,
+    self, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionKey, ConnectionRequest,
+    DocumentHost, Have, HostEnd, HostRequests, MainFingerprint, PeerEvent, StepRefusal, WINDOW_EVENTS, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, random};
 
@@ -211,6 +211,19 @@ where
         })
     }
 
+    /// The channel of the document host serving the document `id` for a connection that another device opened
+    /// (D3161), starting the document host if none is running, as after a panic.
+    ///
+    /// # Errors
+    ///
+    /// As [`attach_window`](Self::attach_window), but for [`Error::DocumentHostEnded`], said when the document host
+    /// ended as it was asked for.
+    pub fn connect(&self, id: &str) -> Result<ConnectionSender, Error> {
+        DataFolder::check_document_id(id)?;
+        self.windows_channel(id)?;
+        self.connection(id).ok_or(Error::DocumentHostEnded)
+    }
+
     /// Main's fingerprint of the document `id` (D3100), for the debug route only, which only a program started with
     /// `--debug` serves (D3101): `None` when no document host of it runs, as for an id that names no document of the
     /// data folder, or when its document could not be opened. It starts no document host, so that it makes no folder.
@@ -332,5 +345,71 @@ impl ConnectionSender {
     /// Completes once the document host has ended, its store closed.
     pub async fn closed(&self) {
         self.requests.closed().await;
+    }
+
+    /// Whether the document host has ended.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.requests.is_closed()
+    }
+
+    /// Attaches a connection: its key, this end's first have and its channel of events; `None` when the document
+    /// host has ended.
+    pub(crate) async fn attach(&self) -> Option<(ConnectionKey, Have, mpsc::Receiver<PeerEvent>)> {
+        let (events, receiver) = mpsc::channel(CONNECTION_EVENTS);
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::Attach { events, answer }).await?;
+        let (connection, have) = answered.await.ok()?;
+        Some((connection, have, receiver))
+    }
+
+    /// Hands the document host the other end's first have (Taiga #1063); `None` when the document host has ended.
+    pub(crate) async fn keep_first_have(&self, connection: ConnectionKey, theirs: Have) -> Option<()> {
+        self.send(ConnectionRequest::FirstHave { connection, theirs }).await
+    }
+
+    /// The next part of catch-up for `theirs`, after the first `sent` steps it lacks; `None` when the document host
+    /// has ended or cannot read its store.
+    pub(crate) async fn catch_up(&self, connection: ConnectionKey, theirs: Have, sent: usize) -> Option<CatchUpPart> {
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::CatchUp {
+            connection,
+            theirs,
+            sent,
+            answer,
+        })
+        .await?;
+        answered.await.ok()
+    }
+
+    /// Takes in `steps` from the other end, sealed as they came: this end's have once they are taken in, or why one
+    /// was refused; `None` when the document host has ended.
+    pub(crate) async fn take_steps(
+        &self,
+        connection: ConnectionKey,
+        steps: Vec<SealedStep>,
+    ) -> Option<Result<Have, StepRefusal>> {
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::Steps {
+            connection,
+            steps,
+            answer,
+        })
+        .await?;
+        answered.await.ok()
+    }
+
+    /// Tells the document host that the other end said caught up; `None` when it has ended.
+    pub(crate) async fn caught_up_received(&self, connection: ConnectionKey) -> Option<()> {
+        self.send(ConnectionRequest::CaughtUpReceived(connection)).await
+    }
+
+    /// Tells the document host, without waiting, that the connection closed. When its channel is full, the document
+    /// host drops the connection at the next step it would send it, as its channel of events is closed.
+    pub(crate) fn closed_now(&self, connection: ConnectionKey) {
+        let _ = self.requests.try_send(ConnectionRequest::Closed(connection));
+    }
+
+    async fn send(&self, request: ConnectionRequest) -> Option<()> {
+        self.requests.send(request).await.ok()
     }
 }

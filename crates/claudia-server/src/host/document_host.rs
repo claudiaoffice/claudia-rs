@@ -22,7 +22,7 @@ pub struct DocumentHost<S> {
     /// A write to the store failed in this opening, so it does not close cleanly (D3074, Taiga #1088).
     write_failed: bool,
     /// The connections to other devices attached (Taiga #1059).
-    connections: connections::Connections,
+    connections: connections::AttachedConnections,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -60,7 +60,7 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
-            connections: connections::Connections::default(),
+            connections: connections::AttachedConnections::default(),
         })
     }
 

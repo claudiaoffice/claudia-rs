@@ -19,7 +19,7 @@ const PARENTS_LIMIT: usize = 1024;
 
 /// The connections attached to a document host.
 #[derive(Debug, Default)]
-pub(super) struct Connections {
+pub(super) struct AttachedConnections {
     /// The key the next connection attached gets: keys are never given twice in one document host.
     next: u64,
     attached: BTreeMap<ConnectionKey, Attached>,
