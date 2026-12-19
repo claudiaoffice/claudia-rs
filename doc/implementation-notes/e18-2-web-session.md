@@ -33,7 +33,8 @@ the owner agrees their text.
   event of a newer device is dropped. The one cast of a frame's data to its event's type is in `dispatch`.
 - **DeviceLink** (D3116). A close the window did not ask for, other than a final code, sets `reconnecting` and
   tries again after 0.25 s, 0.5 s, then every second, each attempt abandoned after 1 s without a welcome: its hello is refused at once, whether the device ever finishes
-  closing or not, and nothing it sends later counts. `needOpenSocket()`
+  closing or not, and nothing it sends later counts. The second starts when the socket opens; a socket not open after
+  5 s is abandoned too. `needOpenSocket()`
   refuses requests while the window is not open. The waits start again after each welcome.
 - **Each welcome** is given with its socket to every feature, which replaces what it knew and listens on the new
   socket. People, presence and previews are replaced; `connected` and `apart` are taken; the also-wrote notes stay,
@@ -111,6 +112,10 @@ built-in browser (Chromium), its pane hidden, so that both windows ran as backgr
   back within 5 s of the restart.
 
 ## What could not be run
+
+- The protocol 3 journeys (`web/e2e/*.cjs` against the Python server) no longer open a document through the Open
+  dialog: it opens and creates on a protocol 4 device only (the owner, 2026-12-19), and the Python server refuses that
+  hello with 4426. They go with protocol 3's removal. CI does not run them.
 
 Verified only against the scripted device, with the task that brings the real events:
 
