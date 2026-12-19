@@ -1,0 +1,382 @@
+//! One connection, from its first byte to its end (D3161, D3162): the preamble and the hellos, within
+//! [`HELLO_WITHIN`]; then each end's have, catch-up in parts, one per have, caught up, and live steps. It hands the
+//! document host the other end's first have (Taiga #1063) and the other's caught up, and decides nothing about being
+//! connected. It never unseals (D3160).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use claudia_core::replication::Dot;
+use claudia_core::storage::{STEP_FORMAT, SealedStep, Store};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+use super::kept::{Keeping, KeptConnections};
+use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
+use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAMBLE, Received, encode};
+use crate::Error;
+use crate::documents::{ConnectionSender, Documents};
+use crate::host::{CatchUpPart, ConnectionEvent, ConnectionKey, Have, PART_BYTES, PART_STEPS, StepRefusal};
+use crate::program::DocumentId;
+
+/// The preamble and the hello must come within this long of the connection opening (D3163).
+pub const HELLO_WITHIN: Duration = Duration::from_secs(5);
+
+/// How many items wait to be written before the connection waits to queue more.
+const WRITES_WAITING: usize = 16;
+
+/// Which end of the connection this is.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Side {
+    /// The end that dialled, for the document it names.
+    Dialler {
+        /// The document: the dot of its creating step (D3161).
+        document: Dot,
+    },
+    /// The end whose listener the other dialled: the other's hello names the document (D3161).
+    Listener,
+}
+
+/// Runs the connection whose bytes come from `reader` and go to `writer`, until it ends, and says how. Steps go to
+/// and come from the document host `documents` serves. Of two connections to the same program run for one document,
+/// `kept` keeps one (D3161).
+pub(super) async fn run<R, W, S>(
+    reader: R,
+    writer: W,
+    documents: &Documents<S>,
+    side: Side,
+    kept: &Arc<KeptConnections>,
+) -> Ended
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+    S: Store + Send + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    let (queue, queued) = mpsc::channel(WRITES_WAITING);
+    let writing = write_queued(writer, queued);
+    tokio::pin!(writing);
+    let exchange = exchange(Incoming::new(reader), queue, documents, side, kept);
+    let ended = tokio::select! {
+        ended = exchange => ended,
+        written = &mut writing => return written.err().unwrap_or(Ended::Broken),
+    };
+    // The queue closed with the exchange: what it holds, the closing included, is written, unless writing stalls.
+    let _ = timeout(QUIET_AFTER, writing).await;
+    ended
+}
+
+/// The hellos, then the exchange of steps; queues the closing when this end closes.
+async fn exchange<R, S>(
+    mut incoming: Incoming<R>,
+    queue: mpsc::Sender<Vec<u8>>,
+    documents: &Documents<S>,
+    side: Side,
+    kept: &Arc<KeptConnections>,
+) -> Ended
+where
+    R: AsyncRead + Unpin,
+    S: Store + Send + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    let met = match timeout(HELLO_WITHIN, hellos(&mut incoming, &queue, documents, side)).await {
+        Ok(met) => met,
+        Err(_) => Err(Ended::Closed(ClosingReason::Limit)),
+    };
+    let dialled_here = matches!(side, Side::Dialler { .. });
+    let ended = match met {
+        Ok(met) => match kept.keep(met.document, met.ours, met.theirs, dialled_here) {
+            None => Ended::Closed(ClosingReason::Twice),
+            Some(keeping) => match Exchange::attach(met.host, incoming, queue.clone()).await {
+                Ok(exchange) => exchange.run(keeping).await,
+                Err(ended) => ended,
+            },
+        },
+        Err(ended) => ended,
+    };
+    // Not to an end of another major version, which may not read this version's frames (D3160).
+    if let Ended::Closed(reason) = ended
+        && reason != ClosingReason::Version
+    {
+        let _ = queue.send(encode(&Message::Closing(reason))).await;
+    }
+    ended
+}
+
+/// Sends this end's preamble and hello and reads the other's (D3160, D3161): the document host of the document the
+/// hellos name.
+async fn hellos<R, S>(
+    incoming: &mut Incoming<R>,
+    queue: &mpsc::Sender<Vec<u8>>,
+    documents: &Documents<S>,
+    side: Side,
+) -> Result<Met, Ended>
+where
+    R: AsyncRead + Unpin,
+    S: Store + Send + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    send(queue, PREAMBLE.to_vec()).await?;
+    if let Side::Dialler { document } = side {
+        send(queue, encode(&Message::Hello(hello(documents, document)?))).await?;
+    }
+    if incoming.preamble().await?.major != MAJOR {
+        return Err(Ended::Closed(ClosingReason::Version));
+    }
+    let theirs = loop {
+        match incoming.next_within(HELLO_FRAME_LIMIT).await? {
+            Received::Message(Message::Hello(hello)) => break hello,
+            // The listener's writer pings while it waits for the dialler's hello (D3164, D3165).
+            Received::Message(Message::Ping) => {}
+            Received::Message(Message::Closing(reason)) => return Err(Ended::ClosedByOther(reason)),
+            _ => return Err(Ended::Closed(ClosingReason::Malformed)),
+        }
+    };
+    let document = match side {
+        Side::Dialler { document } if theirs.document != document => {
+            return Err(Ended::Closed(ClosingReason::Malformed));
+        }
+        Side::Dialler { document } => document,
+        Side::Listener => theirs.document,
+    };
+    let host = documents
+        .connect(&DocumentId::of_creating_step(document).to_string())
+        .map_err(|error| {
+            Ended::Closed(match error {
+                Error::Stopping => ClosingReason::Stopping,
+                _ => ClosingReason::NotHere,
+            })
+        })?;
+    let ours = hello(documents, document)?;
+    if let Side::Listener = side {
+        send(queue, encode(&Message::Hello(ours.clone()))).await?;
+    }
+    if theirs.program_run == ours.program_run {
+        return Err(Ended::Closed(ClosingReason::ReachedItself));
+    }
+    // Every step here is of the one format this build writes (D3052).
+    if !theirs.step_formats.contains(&STEP_FORMAT) {
+        return Err(Ended::Closed(ClosingReason::StepFormat));
+    }
+    Ok(Met {
+        host,
+        document,
+        ours: ours.program_run,
+        theirs: theirs.program_run,
+    })
+}
+
+/// What the hellos settled.
+struct Met {
+    /// The document host of the document.
+    host: ConnectionSender,
+    /// The document: its creating step's dot.
+    document: Dot,
+    /// This end's program run id, as 8 bytes.
+    ours: [u8; 8],
+    /// The other end's program run id, as 8 bytes.
+    theirs: [u8; 8],
+}
+
+/// This end's hello for the document whose creating step is `document`.
+fn hello<S: Store + Send + 'static>(documents: &Documents<S>, document: Dot) -> Result<Hello, Ended>
+where
+    S::Error: Send + Sync + 'static,
+{
+    let id = DocumentId::of_creating_step(document).to_string();
+    // Fails only when the system gives no random numbers.
+    let program_run = documents
+        .program_run_id(&id)
+        .map_err(|_| Ended::Closed(ClosingReason::NotHere))?;
+    Ok(Hello {
+        document,
+        program_run: program_run.to_bytes(),
+        step_formats: vec![STEP_FORMAT],
+    })
+}
+
+/// Queues `bytes` to be written.
+async fn send(queue: &mpsc::Sender<Vec<u8>>, bytes: Vec<u8>) -> Result<(), Ended> {
+    queue.send(bytes).await.map_err(|_| Ended::Broken)
+}
+
+/// A connection after the hellos, attached to its document host.
+struct Exchange<R> {
+    host: ConnectionSender,
+    connection: ConnectionKey,
+    events: mpsc::Receiver<ConnectionEvent>,
+    incoming: Incoming<R>,
+    queue: mpsc::Sender<Vec<u8>>,
+    /// Whether this end sent caught up: from then on it is subscribed to live steps.
+    sent_caught_up: bool,
+    /// Whether the other end sent caught up: from then on, this end sends no have after its steps.
+    caught_up_received: bool,
+}
+
+impl<R> Drop for Exchange<R> {
+    fn drop(&mut self) {
+        self.host.closed_now(self.connection);
+    }
+}
+
+impl<R: AsyncRead + Unpin> Exchange<R> {
+    /// Attaches the connection to `host` and sends this end's first have (D3162).
+    async fn attach(
+        host: ConnectionSender,
+        incoming: Incoming<R>,
+        queue: mpsc::Sender<Vec<u8>>,
+    ) -> Result<Self, Ended> {
+        let Some((connection, have, events)) = host.attach().await else {
+            return Err(Ended::Closed(ClosingReason::Stopping));
+        };
+        send(&queue, encode(&Message::Have(have))).await?;
+        Ok(Self {
+            host,
+            connection,
+            events,
+            incoming,
+            queue,
+            sent_caught_up: false,
+            caught_up_received: false,
+        })
+    }
+
+    /// Takes in what comes and passes on what the document host sends, until the connection ends, or another
+    /// connection to the same program run is kept in its place (D3161).
+    async fn run(mut self, mut keeping: Keeping) -> Ended {
+        loop {
+            let went = tokio::select! {
+                () = keeping.replaced() => Err(Ended::Closed(ClosingReason::Twice)),
+                received = self.incoming.next() => match received {
+                    Ok(received) => self.take(received).await,
+                    Err(ended) => Err(ended),
+                },
+                event = self.events.recv() => self.pass_on(event).await,
+            };
+            if let Err(ended) = went {
+                return ended;
+            }
+        }
+    }
+
+    /// Takes in what came from the other end.
+    async fn take(&mut self, received: Received) -> Result<(), Ended> {
+        match received {
+            Received::Message(Message::Have(theirs)) => self.catch_up(theirs).await,
+            Received::Message(Message::Steps(steps)) => self.take_steps(steps).await,
+            Received::Message(Message::CaughtUp) => {
+                self.caught_up_received = true;
+                let told = self.host.caught_up_received(self.connection).await;
+                told.ok_or_else(|| self.host_gone())
+            }
+            Received::Message(Message::Ping) => Ok(()),
+            Received::Message(Message::Closing(reason)) => Err(Ended::ClosedByOther(reason)),
+            Received::Message(Message::Hello(_)) => Err(Ended::Closed(ClosingReason::Malformed)),
+            Received::NotBuilt(kind) => {
+                // Locks and acknowledgements are Taiga #1060's, presence and previews #1061's.
+                tracing::debug!(?kind, "a kind this build does not take in yet was passed over");
+                Ok(())
+            }
+            Received::Unknown(kind) => {
+                // Not above debug: a peer could fill the log with them.
+                tracing::debug!(kind, "a frame of a kind this version does not know was passed over");
+                Ok(())
+            }
+        }
+    }
+
+    /// Sends what `theirs` lacks (D3162): before this end said caught up, one part, the next with the other's next
+    /// have; after it, when the other asks anew, every part at once, as the other sends no more haves. Every have goes
+    /// to the document host as a first have, which keeps only the first (Taiga #1063).
+    async fn catch_up(&mut self, theirs: Have) -> Result<(), Ended> {
+        let first = self.host.keep_first_have(self.connection, theirs.clone()).await;
+        first.ok_or_else(|| self.host_gone())?;
+        let mut sent = 0;
+        loop {
+            let part = self.host.catch_up(self.connection, theirs.clone(), sent).await;
+            match part.ok_or_else(|| self.host_gone())? {
+                CatchUpPart::Steps(steps) => {
+                    sent += steps.len();
+                    self.send_steps(steps).await?;
+                    if !self.sent_caught_up {
+                        return Ok(());
+                    }
+                }
+                CatchUpPart::LastSteps(steps) => {
+                    self.send_steps(steps).await?;
+                    if !self.sent_caught_up {
+                        self.sent_caught_up = true;
+                        send(&self.queue, encode(&Message::CaughtUp)).await?;
+                    }
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// Hands the document host the steps that came; before the other said caught up, sends this end's have once
+    /// they are taken in, which asks for the next part (D3162).
+    async fn take_steps(&mut self, steps: Vec<SealedStep>) -> Result<(), Ended> {
+        let taken = self.host.take_steps(self.connection, steps).await;
+        let have = taken.ok_or_else(|| self.host_gone())?.map_err(|refusal| {
+            Ended::Closed(match refusal {
+                StepRefusal::Malformed => ClosingReason::Malformed,
+                StepRefusal::Limit => ClosingReason::Limit,
+            })
+        })?;
+        if self.caught_up_received {
+            return Ok(());
+        }
+        send(&self.queue, encode(&Message::Have(have))).await
+    }
+
+    /// Sends the other end what the document host sent.
+    async fn pass_on(&mut self, event: Option<ConnectionEvent>) -> Result<(), Ended> {
+        match event {
+            Some(ConnectionEvent::Steps(steps)) => self.send_steps(steps).await,
+            None => Err(self.host_gone()),
+        }
+    }
+
+    /// Sends `steps` in frames of a catch-up part's size at most, or one larger step alone.
+    async fn send_steps(&mut self, steps: Vec<SealedStep>) -> Result<(), Ended> {
+        for frame in frames_of(steps) {
+            send(&self.queue, encode(&Message::Steps(frame))).await?;
+        }
+        Ok(())
+    }
+
+    /// How the connection ends when the document host no longer answers it: the program stops, or the document host
+    /// dropped it.
+    fn host_gone(&self) -> Ended {
+        if self.host.is_closed() {
+            Ended::Closed(ClosingReason::Stopping)
+        } else {
+            Ended::Dropped
+        }
+    }
+}
+
+/// `steps` in groups of at most [`PART_BYTES`] or [`PART_STEPS`], or one larger step alone, in their order.
+fn frames_of(steps: Vec<SealedStep>) -> Vec<Vec<SealedStep>> {
+    let mut frames: Vec<Vec<SealedStep>> = Vec::new();
+    let mut bytes = 0;
+    for step in steps {
+        let size = step.bytes.len();
+        match frames.last_mut() {
+            Some(frame) if frame.len() < PART_STEPS && bytes + size <= PART_BYTES => {
+                bytes += size;
+                frame.push(step);
+            }
+            _ => {
+                bytes = size;
+                frames.push(vec![step]);
+            }
+        }
+    }
+    frames
+}
+
+#[cfg(test)]
+mod tests;

@@ -4,9 +4,10 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, ReceiveError, Replica};
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
+use claudia_core::storage::Store;
 
+use super::connections::{ConnectionEvent, ConnectionKey};
 use super::{Attached, MainFingerprint, WindowEvent, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
@@ -27,6 +28,8 @@ pub struct HostClosed {
     pub store_failed: bool,
     /// What ending the live session made.
     pub output: HostOutput,
+    /// The steps it made, for each connection subscribed (Taiga #1059).
+    pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
 }
 
 /// The core of one document host: the replica of one open document, its store in it, and the windows attached.
@@ -41,6 +44,8 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The device's lock sessions in the document's text (Taiga #1044).
     sessions: Sessions,
+    /// The connections to other devices attached (Taiga #1059).
+    connections: connections::AttachedConnections,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -81,6 +86,7 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
+            connections: connections::AttachedConnections::default(),
         };
         host.replica.set_lock_times(Settings::default().lock_times());
         Ok(host)
@@ -185,31 +191,6 @@ where
         (&mut self.sessions, parts)
     }
 
-    /// Takes in a sealed step from another device, unsealed here, as a connection never unseals (D3160), and says
-    /// what goes to which window: the steps the kernel delivered, and so stored, only (D3050). A step that cannot be
-    /// unsealed is refused, and nothing goes out. When the store fails part way, the steps delivered before still go
-    /// out, the opening no longer closes cleanly, and the document closes (D3093).
-    pub fn receive(&mut self, sealed: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
-        let Ok(step) = sealed.unseal() else {
-            // Untrusted input (coding standards §6): said without its bytes. Closing the connection is #1059's.
-            tracing::warn!("a step from another device could not be unsealed and is refused");
-            return Vec::new();
-        };
-        let delivered = match self.replica.receive(step, &AllowAll) {
-            Ok(delivered) => delivered,
-            Err(ReceiveError { delivered, .. }) => {
-                // Neither the error nor the document is logged: the error names the document's file (§6).
-                tracing::warn!("a step from another device could not be stored; the document closes");
-                self.write_failed = true;
-                delivered
-            }
-        };
-        if delivered.is_empty() {
-            return Vec::new();
-        }
-        self.to_every_window(&WindowEvent::StepsDeliveredInterim { steps: delivered })
-    }
-
     /// Main's fingerprint (D3100), for the debug route.
     #[must_use]
     pub fn main_fingerprint(&self) -> MainFingerprint {
@@ -231,9 +212,11 @@ where
         if closes_cleanly(&self.replica, self.write_failed) {
             take_off_the_list(&mut self.folder);
         }
+        let connections = self.made_to_connections(&output.made);
         HostClosed {
             store_failed: self.write_failed,
             output,
+            connections,
         }
     }
 
@@ -279,6 +262,7 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
     }
 }
 
+mod connections;
 mod creating;
 #[cfg(test)]
 mod tests;

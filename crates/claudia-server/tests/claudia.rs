@@ -13,7 +13,7 @@ fn claudia(data: &std::path::Path, port: &str) -> Command {
     command
         .arg("--data")
         .arg(data)
-        .args(["--port", port])
+        .args(["--port", port, "--listen", "127.0.0.1:0"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -56,6 +56,12 @@ fn claudia_says_where_it_listens_and_a_second_one_on_its_data_folder_is_refused(
     assert!(
         listening.contains("listening") && listening.contains("127.0.0.1:"),
         "{listening}"
+    );
+    // The browser's first, then the other devices' (D3160).
+    let for_devices = lines.next().unwrap().unwrap();
+    assert!(
+        for_devices.contains("listening for devices") && for_devices.contains("127.0.0.1:"),
+        "{for_devices}"
     );
 
     let second = claudia(scratch.path(), "0").output().unwrap();

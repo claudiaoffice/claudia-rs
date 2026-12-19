@@ -10,7 +10,7 @@
 
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
-use claudia_server::host::{DocumentHost, HostNow};
+use claudia_server::host::{DocumentHost, HostNow, WindowEvent, WindowId};
 use claudia_server::program::{DataFolder, DocumentFolder};
 use failing_store::FailingStore;
 
@@ -84,6 +84,11 @@ fn steps_of_a_peer(texts: &[&str]) -> Vec<SealedStep> {
         steps.push(peer.make(author, 0, typing(text), &AllowAll).unwrap().clone());
     }
     steps.iter().map(SealedStep::seal).collect()
+}
+
+/// What goes to which window when `step` comes from another device; nothing when it is refused.
+fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
+    host.receive(None, step).unwrap_or_default().windows
 }
 
 fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {

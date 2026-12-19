@@ -4,6 +4,10 @@ use claudia_core::replication::{
     AllowAll, AuthorId, Key, LockKind, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 
+use claudia_core::replication::Step;
+use claudia_core::storage::MemoryStore;
+use tokio::sync::mpsc::error::TryRecvError;
+
 use super::*;
 use crate::program::DocumentFolder;
 
@@ -15,13 +19,12 @@ fn insert(after: Option<Dot>, text: &str) -> Primitives {
     }])
 }
 
-/// A window falls behind while its session is live: it is detached, its session ends, and the result and the release
-/// that made come out with what is to go to the connections, not only to the windows.
-#[test]
-fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_handed_out() {
+/// A document host's task on a document that reads "Hi", in a folder of its own for `test`, and the step that typed
+/// it.
+fn on_hi(test: &str) -> (std::path::PathBuf, HostTask<MemoryStore>, Dot) {
     let path = std::env::temp_dir()
         .join("claudia-server-unit")
-        .join(format!("{}-fell-behind", std::process::id()));
+        .join(format!("{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     let mut replica = Replica::new(OpeningId::from_random(3));
     let created = replica
@@ -35,20 +38,118 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
     let store = replica.store().clone();
     let host = DocumentHost::open(DocumentFolder::open(&path).expect("the folder opens"), |_| Ok(store))
         .expect("the document opens");
-    let mut task = HostTask {
+    let task = HostTask {
         host,
         windows: BTreeMap::new(),
+        connections: ConnectionChannels::default(),
     };
-    let (events, kept_open) = mpsc::channel(1);
-    let window = task.host.attach().window;
-    task.windows.insert(window, events);
+    (path, task, hi)
+}
+
+/// `window` types "!" after `hi` at the time `seconds`, which begins its live session.
+fn type_after<S: Store>(host: &mut DocumentHost<S>, window: WindowId, hi: Dot, seconds: u64) -> HostOutput
+where
+    S::Error: Send + Sync + 'static,
+{
     let edit = TextEdit {
         after: Some(WindowCharId::Real(hi)),
         remove: None,
         text: "!".to_owned(),
     };
-    let (done, _) = task.host.replace_text(window, edit, HostNow { wall_seconds: 1 });
+    let (done, output) = host.replace_text(window, edit, HostNow { wall_seconds: seconds });
     assert!(done.is_ok(), "{done:?}");
+    output
+}
+
+/// A connection attached through `task`'s channels and subscribed to live steps, as after its catch-up.
+fn subscribed<S: Store>(task: &mut HostTask<S>) -> mpsc::Receiver<ConnectionEvent>
+where
+    S::Error: Send + Sync + 'static,
+{
+    let (events, receiver) = mpsc::channel(4);
+    let (answer, mut answered) = oneshot::channel();
+    task.serve_connection(ConnectionRequest::Attach { events, answer });
+    let (connection, theirs) = answered.try_recv().expect("attached at once");
+    let (answer, mut part) = oneshot::channel();
+    task.serve_connection(ConnectionRequest::CatchUp {
+        connection,
+        theirs,
+        sent: 0,
+        answer,
+    });
+    assert!(
+        matches!(part.try_recv(), Ok(CatchUpPart::LastSteps(_))),
+        "it lacks nothing"
+    );
+    receiver
+}
+
+/// The one step `event` carries, unsealed.
+fn the_step_of(event: ConnectionEvent) -> Step<Primitives> {
+    let ConnectionEvent::Steps(steps) = event;
+    let [sealed] = steps.as_slice() else {
+        panic!("one step, not {steps:?}");
+    };
+    sealed.unseal().expect("sealed as stored")
+}
+
+/// Taiga #1059: the result of a lock session, made here, goes to every connection subscribed, sealed as stored, and
+/// the claim and release it made do not (Taiga #1060 sends those).
+#[test]
+fn a_lock_sessions_result_reaches_a_connection() {
+    let (path, mut task, hi) = on_hi("result-reaches");
+    let mut connection = subscribed(&mut task);
+    let (events, _kept_open) = mpsc::channel(8);
+    let window = task.host.attach().window;
+    task.windows.insert(window, events);
+    let typed = type_after(&mut task.host, window, hi, 1);
+    task.send(typed);
+    assert_eq!(
+        connection.try_recv(),
+        Err(TryRecvError::Empty),
+        "nothing is made while the session is live"
+    );
+    task.serve_window(WindowRequest::Detach(window));
+    let result = the_step_of(connection.try_recv().expect("the session's result"));
+    assert!(
+        matches!(result.payload.0.as_slice(), [Primitive::Insert { after: Some(after), text, .. }] if *after == hi && text == "!"),
+        "the \"!\" typed after \"Hi\": {result:?}"
+    );
+    assert_eq!(
+        connection.try_recv(),
+        Err(TryRecvError::Empty),
+        "no lock entry goes out"
+    );
+    let _ = std::fs::remove_dir_all(&path);
+}
+
+/// Taiga #1059: closing the document host ends the live session, and its result goes to the connections as well.
+#[test]
+fn what_closing_makes_reaches_a_connection() {
+    let (path, mut task, hi) = on_hi("closing-reaches");
+    let mut connection = subscribed(&mut task);
+    let window = task.host.attach().window;
+    type_after(&mut task.host, window, hi, 1);
+    let HostTask { host, connections, .. } = task;
+    let closed = host.close(HostNow { wall_seconds: 2 });
+    connections.send_last(closed.connections);
+    let result = the_step_of(connection.try_recv().expect("the session's result"));
+    assert!(
+        matches!(result.payload.0.as_slice(), [Primitive::Insert { after: Some(after), text, .. }] if *after == hi && text == "!"),
+        "the \"!\" typed after \"Hi\": {result:?}"
+    );
+    let _ = std::fs::remove_dir_all(&path);
+}
+
+/// A window falls behind while its session is live: it is detached, its session ends, and the result and the release
+/// that made come out with what is to go to the connections, not only to the windows.
+#[test]
+fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_handed_out() {
+    let (path, mut task, hi) = on_hi("fell-behind");
+    let (events, kept_open) = mpsc::channel(1);
+    let window = task.host.attach().window;
+    task.windows.insert(window, events);
+    type_after(&mut task.host, window, hi, 1);
     let event = WindowEvent::StepsDeliveredInterim { steps: Vec::new() };
     let made = task.deliver(HostOutput {
         windows: vec![(window, event.clone()), (window, event)],
