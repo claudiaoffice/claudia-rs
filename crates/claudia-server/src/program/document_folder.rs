@@ -76,18 +76,30 @@ impl DocumentFolder {
     /// When the folder exists already, so that no document is ever created in another's folder; when it or the
     /// author file cannot be made, or the system gives no random numbers.
     pub(crate) fn create(folder: PathBuf, id: DocumentId) -> Result<Self, Error> {
+        Self::create_drawing(folder, id, &mut random::draw)
+    }
+
+    /// Makes the folder as [`create`](Self::create) does, with the random numbers `draw` gives.
+    fn create_drawing(
+        folder: PathBuf,
+        id: DocumentId,
+        draw: &mut impl FnMut() -> Result<u64, Error>,
+    ) -> Result<Self, Error> {
         let documents = folder.parent().unwrap_or(&folder);
         durable::make_folder(documents)?;
         // Not `make_folder`: making a folder that exists fails, which no other way of making it does.
         std::fs::create_dir(&folder).map_err(io_error(&folder))?;
         let made = durable::sync_folder(documents)
             .map_err(io_error(documents))
-            .and_then(|()| author(&folder.join(AUTHOR), &mut random::draw));
+            .and_then(|()| author(&folder.join(AUTHOR), draw));
         let author = match made {
             Ok(author) => author,
             Err(error) => {
                 // Made by this call, so removed by it: no folder is left without a document (D3112).
-                let _ = std::fs::remove_dir_all(&folder);
+                if std::fs::remove_dir_all(&folder).is_err() {
+                    // Not the folder, which names the document (coding standards §6).
+                    tracing::warn!("the folder of a document that could not be created could not be removed");
+                }
                 return Err(error);
             }
         };
@@ -266,5 +278,21 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(crashed.opening(), OpeningId::from_random(5));
         assert_eq!(next.opening(), OpeningId::from_random(9));
+    }
+
+    #[test]
+    fn a_folder_whose_author_cannot_be_drawn_is_not_left_made() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-create-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let id = DocumentId::of_creating_step(claudia_core::replication::Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        let mut draw = || Err(Error::NoRandomness(getrandom::Error::UNSUPPORTED));
+        let refused = DocumentFolder::create_drawing(folder.join("document"), id, &mut draw);
+        let left = folder.join("document").exists();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(matches!(refused, Err(Error::NoRandomness(_))));
+        assert!(!left);
     }
 }

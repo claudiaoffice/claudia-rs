@@ -9,6 +9,8 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use claudia_composes::{Paragraph, TextChunk};
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Replica,
@@ -21,8 +23,12 @@ use claudia_server::host::{PresentAuthor, TextLock};
 use claudia_server::program::{DataFolder, DocumentFolder, DocumentId};
 use common::Scratch;
 
+/// When the tests' documents are created, in whole seconds since 1970.
+const CREATED: u64 = 1_234_567;
+
+/// The documents of the test's data folder, created at `CREATED`.
 fn documents(scratch: &Scratch) -> Documents {
-    Documents::new(DataFolder::lock(scratch.path()).unwrap())
+    Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_clock(|| CREATED)
 }
 
 /// The paragraphs of a new document: its first paragraph break, named by the creating step, and nothing after it.
@@ -56,8 +62,7 @@ fn typed_while_stopped(scratch: &Scratch, id: DocumentId, text: &str) -> Opening
     let mut replica = Replica::open(opening, store, &AllowAll).unwrap();
     let creating = &replica.history().steps()[0];
     assert_eq!(creating.id, id.creating_step());
-    // Made by the clock: after 2023, whatever the machine's date.
-    assert!(creating.time > 1_700_000_000);
+    assert_eq!(creating.time, CREATED);
     let typing = Primitives(vec![Primitive::Insert {
         sequence: Key::of_document("text"),
         after: Some(id.creating_step()),
@@ -168,6 +173,7 @@ async fn a_document_whose_folder_names_another_document_is_refused() {
     // Refused before anything was written in its name: its opening is off the list again.
     let folder = DocumentFolder::open(documents_folder.join(other)).unwrap();
     assert_eq!(folder.not_closed_cleanly(), []);
+    documents.stop().await;
 }
 
 #[tokio::test]
@@ -233,5 +239,42 @@ async fn an_empty_document_that_no_create_left_opens() {
     let documents = documents(&scratch);
     let window = documents.attach_window(other).await.unwrap();
     assert_eq!(window.welcome().paragraphs, []);
+    documents.stop().await;
+}
+
+/// A new document never takes the id of one that is open: a drawing that meets one is drawn again (D3074, D3112).
+#[tokio::test]
+async fn a_new_document_never_takes_the_id_of_one_open() {
+    /// Draws the opening 0x51 twice, then 0x52.
+    fn draws() -> Result<u64, Error> {
+        static DRAWN: AtomicU64 = AtomicU64::new(0);
+        Ok(if DRAWN.fetch_add(1, Ordering::Relaxed) < 2 {
+            0x51
+        } else {
+            0x52
+        })
+    }
+    let scratch = Scratch::new("create-drawn-twice");
+    let documents = documents(&scratch).with_draws(draws);
+    let first = documents.create().await.unwrap();
+    let second = documents.create().await.unwrap();
+    assert_eq!(first.document().creating_step().opening, OpeningId::from_random(0x51));
+    assert_eq!(second.document().creating_step().opening, OpeningId::from_random(0x52));
+    documents.stop().await;
+}
+
+/// A create that the program's stop overtakes is told that the program stops, and its document, whole, opens at the
+/// next start.
+#[tokio::test]
+async fn a_create_overtaken_by_the_stop_is_told_the_program_stops() {
+    let scratch = Scratch::new("create-overtaken");
+    let documents = documents(&scratch);
+    let (created, ()) = tokio::join!(documents.create(), documents.stop());
+    assert!(matches!(created, Err(Error::Stopping)), "{created:?}");
+    let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
+    drop(documents);
+    let documents = self::documents(&scratch);
+    let window = documents.attach_window(&id).await.unwrap();
+    assert_eq!(window.welcome().paragraphs, new_document(&window));
     documents.stop().await;
 }

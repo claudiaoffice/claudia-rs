@@ -6,10 +6,28 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::Store;
 
-use super::{Documents, OpenStore};
+use super::{Documents, HostState, OpenStore};
 use crate::Error;
 use crate::host::{AttachedWindow, DocumentHost};
 use crate::program::{DataFolder, DocumentId, random};
+
+/// Where new documents' ids come from, and when they are created: the system's, unless a test sets its own.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Sources {
+    /// The time now, in whole seconds since 1970.
+    clock: fn() -> u64,
+    /// A random number, for the opening that makes a document's creating step.
+    draw: fn() -> Result<u64, Error>,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            clock: wall_seconds,
+            draw: random::draw,
+        }
+    }
+}
 
 /// How a document host opens its document.
 #[derive(Debug, Clone, Copy)]
@@ -88,24 +106,44 @@ where
         self.attach(&id.to_string(), false).await
     }
 
+    /// These documents, created at the time `clock` tells, in whole seconds since 1970, as for tests: the system's
+    /// clock otherwise.
+    #[must_use]
+    pub fn with_clock(mut self, clock: fn() -> u64) -> Self {
+        self.creating.clock = clock;
+        self
+    }
+
+    /// These documents, the openings that create them drawn by `draw`, as for tests: the system's random numbers
+    /// otherwise.
+    #[must_use]
+    pub fn with_draws(mut self, draw: fn() -> Result<u64, Error>) -> Self {
+        self.creating.draw = draw;
+        self
+    }
+
     /// Draws a new document's id and starts the document host that creates it. Its opening is drawn here, as the
-    /// creating step's dot, which names the folder, is that opening's first (D3110). Two drawings of one id would need
-    /// 64 random bits to meet: the second document host would find the folder made and fail (D3074).
+    /// creating step's dot, which names the folder, is that opening's first (D3110). An id whose document host has not
+    /// ended is drawn again (D3074); one that meets a folder on the disk only makes its document host fail at the
+    /// folder, which it never touches.
     fn start_creating(&self) -> Result<DocumentId, Error> {
-        let opening = OpeningId::from_random(random::draw()?);
-        let id = DocumentId::of_creating_step(Dot { opening, counter: 1 });
         let mut documents = self.documents();
         // Under the lock, so that `stop` waits for this document host too.
         if *self.stopping.borrow() {
             return Err(Error::Stopping);
         }
-        let host = self.start(
-            &id.to_string(),
-            HostOpening::Create {
-                id,
-                time: wall_seconds(),
-            },
-        );
+        let id = loop {
+            let opening = OpeningId::from_random((self.creating.draw)()?);
+            let id = DocumentId::of_creating_step(Dot { opening, counter: 1 });
+            let started = documents
+                .get(&id.to_string())
+                .and_then(|document| document.host.as_ref());
+            if started.is_none_or(|host| host.state() == HostState::Ended) {
+                break id;
+            }
+        };
+        let time = (self.creating.clock)();
+        let host = self.start(&id.to_string(), HostOpening::Create { id, time });
         documents.entry(id.to_string()).or_default().host = Some(host);
         Ok(id)
     }

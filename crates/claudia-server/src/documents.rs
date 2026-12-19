@@ -45,6 +45,8 @@ pub struct Documents<S = JsonLinesStore> {
     known: Mutex<HashMap<String, KnownDocument>>,
     /// Set when the program stops: every document host closes (D3091).
     stopping: watch::Sender<bool>,
+    /// Where new documents' ids come from, and when they are created (Taiga #1046).
+    creating: creating::Sources,
 }
 
 /// What this program keeps of one document while it runs.
@@ -126,6 +128,7 @@ where
             open_store,
             known: Mutex::new(HashMap::new()),
             stopping: watch::Sender::new(false),
+            creating: creating::Sources::default(),
         }
     }
 
@@ -201,6 +204,10 @@ where
             let state = wait_for_the_end(ended).await;
             if let Some(refusal) = state.refusal() {
                 return Err(refusal);
+            }
+            // Ended by the stop, which serves no request it has not yet begun.
+            if *self.stopping.borrow() {
+                return Err(Error::Stopping);
             }
             if started_again {
                 return Err(Error::DocumentHostEnded);
