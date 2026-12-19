@@ -18,7 +18,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
   digits of the opening, `-`, and the counter in lowercase hexadecimal, as `3f9a0c1d2e4b5a69-1`. Every other string is
   refused as an id, and a folder named otherwise is passed over. A new document's creating step holds the first
   paragraph break of the text `text` (D3111). A document whose file holds another creating step than its folder's
-  name says is refused (D3112).
+  name says is refused, as is one whose create did not finish: a file with no step whose folder lists the id's opening as
+  not closed cleanly (D3112).
 - With `--debug` it also serves `GET /debug/documents/{id}/fingerprint`, each open document's fingerprint in JSON for
   the end-to-end tests (version 1 of main's part, D3100, D3101); without it, nothing under `/debug` is served.
 

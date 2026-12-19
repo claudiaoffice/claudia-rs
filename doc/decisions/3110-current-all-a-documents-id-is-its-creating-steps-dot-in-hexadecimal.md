@@ -22,18 +22,14 @@ hexadecimal without leading zeros, as `3f9a0c1d2e4b5a69-1`.
   writer.
 - **The counter is hexadecimal too.** For a document created as #1046 creates it, it is always `1`; `-10` would be
   sixteen.
-- **A human edge may lowercase.** The window's URL, where a person may type or paste an id, may lowercase it before it
-  becomes an id, and send the window to the canonical URL; that is the window's (Taiga #1042, #1048). Nothing else
-  turns another string into an id.
-- **The dot reads back.** The id holds the whole dot, so a connection's hello (D3161) may carry the dot in its binary
-  form and the program writes it out again.
 
-**Notes.** The options weighed: (A) 32 hexadecimal digits of fixed length, mostly zeros and hard to read out; (B) this
+**Notes.** Supersedes D3086 in part: D3086 left `<id>`'s form to Taiga #1046; it is this one. What a window's URL
+does with an id typed in capitals is D3114's, undecided. The options weighed: (A) 32 hexadecimal digits of fixed length, mostly zeros and hard to read out; (B) this
 one; (C) base32 with a dash, 15 characters, but no longer the form that `author.toml`, `openings.toml` and the logs
 write ids in, so an opening could not be searched for across them; (D) base64url, shortest, but case-sensitive, so
 two ids could share one folder where case is ignored. A form with the opening alone when the counter is 1 was
 rejected: two shapes for one length saved. Second opinion (Fable): B, for the same reasons; it added stating the
-counter's radix, refusing a counter of 0 and more than 16 digits, and lowercasing only at the URL.
+counter's radix and refusing a counter of 0 and more than 16 digits.
 
 The id names the creator's opening id, which a peer learns from the hello anyway (D3161); as opening ids are drawn for
 each document and opening (D3074), it ties the creator to nothing else. A one-digit typo is another valid id: the
