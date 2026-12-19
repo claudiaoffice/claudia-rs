@@ -12,10 +12,11 @@ against one shape. It is a note, not a decision. Each choice is marked:
 - *follows from* …: no decision says it in so many words, but it follows from the ones named;
 - *open*: a question for the owner, listed with options and a recommendation under "Open questions".
 
-Type sketches are Rust, names and fields only, no bodies. Where #1043 has built a type, the sketch takes its name
-(`DocumentHost`, `WindowRequest`, `ConnectionRequest`, `WindowEvent`, `WindowId`). Their names are proposals for the
-task that builds them; they follow the owner's rule of composite words (2026-12-18): `StepChunk`, `TextChunk`,
-`TextAnchor`, never one word with two readings. What crosses into protocol 4 is named in protocol 4's words.
+Type sketches are Rust, names and fields only, no bodies. Where a type is built on main, the sketch takes its name
+(`DocumentHost`, `WindowRequest`, `ConnectionRequest`, `WindowEvent`, `WindowId`, `Attached`, `Documents`,
+`ProgramRunId`, pull request 46). The other names are proposals for the task that builds them; they follow the
+owner's rule of composite words (2026-12-18): `StepChunk`, `TextChunk`, `TextAnchor`, never one word with two readings.
+What crosses into protocol 4 is named in protocol 4's words.
 
 The worked examples use the scenarios' text (`doc/specs/p2p-cut/`): "The quick brown fox jumps over the lazy dog" and
 "Far away", Ana on device A, Ben on device B, 3 words of radius, idle 2 s, longest 10 s.
@@ -44,7 +45,7 @@ The worked examples use the scenarios' text (`doc/specs/p2p-cut/`): "The quick b
                              │   ShownText per window      (host)            │
                              │ thin tokio task: channels, deadline           │
                              └───────────────────────────────────────────────┘
-                 documents: DocumentId → HostSlot, run id per document, diallers, panic watch
+                 documents: document → its host, program run id per document, diallers, panic watch
                  DocumentFolder: document.jsonl, session, author.toml, openings.toml, replica id, place.toml
 ```
 
@@ -57,9 +58,11 @@ What is on main or in review, and what this note builds on:
 | A document as one JSON Lines file, the saved session beside it | `claudia-document-file` | main, pull request 38 (D3087, D3088) |
 | Typing by provisional ids, breaks as steps of their own, `after: null` | D3120–D3122 | current |
 | The wire between devices | D3160–D3164 | current, nothing built |
-| Text model: `paragraphs`, `TextChunk`, `TextAnchor` | `claudia-composes`, pull request 40 | in review (D3123, D3124 undecided) |
-| Editing: `TextTyping`, `ReplaceTextCommand`, `SessionChar` | `claudia-composes`, branch `e18-3-editing-text` | being built (D3125, D3126 undecided) |
-| The document host | `claudia-server::host`, `documents`, branch `e18-2-document-host` | being built (#1043; D3090–D3092 undecided) |
+| Text model: `paragraphs`, `TextChunk`, `TextAnchor` | `claudia-composes`, pull request 40 | main (D3123, D3124) |
+| Editing: `TextTyping`, `ReplaceTextCommand`, `SessionChar` | `claudia-composes`, pull request 42 | main (D3125, D3126 undecided) |
+| The document host: attach, detach, steps from connections, every document open from start to stop, a failed store | `claudia-server::host`, `documents`, pull request 46 | main (#1043; D3090–D3093 undecided); sessions, text events and time still to build |
+| The two kernel reads for a window's text: `Replica::author_branch_view`, `Session::locked_text` | `claudia-core`, pull request 45 | main (#1117; D3075 undecided) |
+| The device harness on Linux, Windows and macOS, main's fingerprint, the debug route | `tests/e2e/devices`, pull request 47 | main (#1049; D3100, D3101 undecided) |
 
 ## 2. The flows
 
@@ -286,14 +289,15 @@ D3045). The welcome says `created: true`. The document's id in the URL is the cr
 file names and URLs (D3086: letters, digits, `-`, `_`; its form is #1046's).
 
 **Open:** documents finds or starts the document host (never two for one store, D3081); the host recovers (§2.7),
-then answers the window's join with the welcome: the paragraphs, people, held words and whether it is connected.
+then answers the window's attach with the welcome (`Attached`): the paragraphs, people, held words and whether it is
+connected.
 
 **First replica** (#1062; a window's hello for an id not here starts it: Q6, the owner, 2026-12-18):
 
 ```text
  Ben's device has no folder for document D; Ana's device has D and is given as a device address
  1 documents opens a document host for D on no store yet (OpenFor::FirstReplica)
- 2 the dialler dials Ana's address: hello{document D, run id, step formats}; Ana's listener routes by D (D3161)
+ 2 the dialler dials Ana's address: hello{document D, program_run, step formats}; Ana's listener routes by D (D3161)
  3 have{empty, empty} → Ana's H sends presence, then catch-up in parts of ≤ 64 KiB or 200 steps, creating step first
    (store order, D3162), then lock entries with the floor in one message (#1029), acknowledgements, caught up
  4 Ben's H: makes the folder and the file when the creating step arrives; receives step by step; have after each part
@@ -305,8 +309,8 @@ then answers the window's join with the welcome: the paragraphs, people, held wo
 ### 3.1 Window ↔ document host
 
 *Decided:* one task per window, reaching the document host only through channels; events out on one bounded channel
-per window, filled without waiting, a window that falls behind is closed; join answers with what is there and
-subscribes in one command (D3081). `host` does not use `claudia-protocol`; `window` turns the host's events into
+per window, filled without waiting, a window that falls behind is closed; attaching answers with what is there
+and subscribes in one command (D3081). `host` does not use `claudia-protocol`; `window` turns the host's events into
 protocol 4 (D3080). Windows are served before connections (D3081).
 
 ```rust
@@ -325,8 +329,9 @@ pub struct ProvisionalId { session: u64, local: u64 }
 pub struct RequestToken(String);
 
 pub enum WindowRequest {
-    Join { window: WindowId, events: mpsc::Sender<WindowEvent>, answer: oneshot::Sender<Result<WindowWelcome, JoinRefusal>> },
-    Leave { window: WindowId },                       // closed or reloaded: ends its session at once (D3120)
+    Attach { events: mpsc::Sender<WindowEvent>, answer: oneshot::Sender<Result<Attached, Error>> },   // built (#1043)
+    Detach(WindowId),                                 // built; closed or reloaded: also ends its session (D3120)
+    DebugFingerprint { answer: oneshot::Sender<MainFingerprint> },   // built (#1049): the debug route's read (D3101)
     ReplaceText { window: WindowId, token: RequestToken, edit: TextEdit, answer: oneshot::Sender<Result<EditDone, EditRefusal>> },
     Look { window: WindowId, at: WindowCharId },      // the caret; leaving the held words ends the session (D3028)
     Presence { window: WindowId, selection: Option<(WindowCharId, WindowCharId)> },   // protocol 4's `presence`
@@ -342,8 +347,9 @@ pub enum EditRefusal { NotFound, Locked { holder: Holder }, TooLarge, DocumentCl
 /// Who holds words: another device's author, or this device's other window.
 pub enum Holder { Person { opening: OpeningId, name: Option<String> }, OtherWindow }
 
-pub struct WindowWelcome {
-    document: DocumentId, window: WindowId, author_name: String, colour: String,
+pub struct Attached {
+    window: WindowId, version_vector: VersionVector,                                  // built (#1043)
+    author_name: String, colour: String,                                              // to build: #1042, #1044, #1053
     place: AuthorPlace, text: ShownText, people: Vec<PersonPlaces>, held: Vec<HeldWords>, connected: bool,
 }
 
@@ -372,7 +378,7 @@ window, a peer's step, a pending step released, a lost lock, a merge, a branch s
 ```rust
 pub struct ShownText { paragraphs: Vec<ShownParagraph> }
 pub struct ShownParagraph { id: Dot, chunks: Vec<ShownChunk> }      // composes' Paragraph, provisional ids allowed
-pub struct ShownChunk { first: WindowCharId, text: String }        // consecutive ids; sent as a TextRun
+pub struct ShownChunk { first: WindowCharId, text: String }        // consecutive ids; sent as a TextChunk
 pub enum ShownTextOperation {                                      // protocol 4's TextEvent (§3g)
     Insert { after: Option<WindowCharId>, chunk: ShownChunk },
     ParagraphBreak { after: Option<WindowCharId>, paragraph: Dot },
@@ -383,7 +389,8 @@ pub enum ShownTextOperation {                                      // protocol 4
 *Who owns what:* the window's caret and its queue of edits not answered yet are the browser's (D3120); the host keeps
 the caret it was last told, for presence. The names of the last ended session per window, `ShownText` per window,
 which window types in the live session and the session counter k are the host's (D3120). The paragraphs as the history
-has them are `claudia-composes`' (D3124); provisional runs are never the text model's (D3124 (b)), so `ShownText` lives
+has them are `claudia-composes`' (D3124); text chunks of provisional ids, a lock session's id series `~k`, are never
+the text model's (D3124 (b)), so `ShownText` lives
 in `host`.
 
 ### 3.2 Document host ↔ kernel and `claudia-composes`
@@ -426,12 +433,12 @@ Calls the host makes, and what they still need:
 | `TextTyping` hands back every lock entry it made (claim, release) and that a session began | §2.1 step 5 (#1088: send only what is handed out) | built, #1052 (`TypingOutcome::locks`, `began`; `TypingEnding`) |
 | `TextTyping` moves to another branch: apart, the offline branch started, back to main, a kept branch | §2.6 | to build, #1044 with #1063 |
 | Whether an edit touches the live session's held words: removed characters, `after` when text goes in | §2.1 step 4 | to build, #1044 (composes) |
-| The live session's text in order, kept characters by dot, new ones by local number | `ShownText` of the typing window (Q4) | to build, kernel: Taiga #1117 |
+| `Session::locked_text`: the live session's text in order, kept characters by dot, new ones by local number | `ShownText` of the typing window (Q4) | main, #1117 (D3075) |
 | `Replica::receive`, `receive_lock`, `claims`, `branch`, `merge`, `recover`, `set_lock_times`, `lock_entries` | peers, marks, meeting, recovery | main |
 | A hand-over at the longest time: result, new claim, then the old release (D3120) | §2.1 | to build, #1044 |
 | Learn on `receive_lock` that the live claim lost (D3062) | §2.5 | to build, #1044 |
 | Set a live session's branch to `From(H)` and save it; `begin_session` that claims nothing, refused on main | §2.6 | to build, #1044 |
-| The text of a branch with its own author's pending steps shown | §3.1, Q4 (agreed) | to build, kernel: Taiga #1117 |
+| `Replica::author_branch_view(branch, author)`: a branch's text with its own author's pending steps shown | §3.1, Q4 (agreed) | main, #1117 (D3075) |
 | `missing_from` in parts; a lock entry's sealed bytes by id; entries and the floor taken in as one; dropping waiting items by id; limits where made | §3.4 | to build, #1059 (#1028, #1029) |
 | Session undo and redo through `TextTyping`, saved as typing is | not in the cut's window | later |
 
@@ -532,21 +539,26 @@ pub struct PreviewBody {              // format 1; D3120's PreviewData
 ### 3.6 Documents ↔ document host
 
 *Decided:* `documents` maps a document to its document host, starts one on demand, never two for one store (D3081);
-draws the run id per run and document and keeps it in memory, the same across a host started again after a panic
-(D3161); a panic stays in its document: windows closed, connections dropped, the next open starts afresh (D3081). The
-listener routes a connection by its hello's document, opening its host if the document is here, else "not here" (D3161).
+draws the program run id per run of the program and document and keeps it in memory, the same across a host started
+again after a panic (D3161); a panic stays in its document: windows closed, connections dropped, the next open starts
+afresh (D3081). The listener routes a connection by its hello's document, opening its host if the document is here,
+else "not here" (D3161).
 
 ```rust
-pub struct Documents { /* DocumentId → HostSlot; run ids; diallers */ }
-pub enum HostSlot { Open(HostHandle), Failed }          // Failed: the store failed, until the program restarts
-pub struct HostHandle {
-    windows: mpsc::Sender<WindowRequest>,
-    peer_steps: mpsc::Sender<ConnectionRequest>,
-    peer_presence: mpsc::Sender<PresenceRequest>,
+pub struct Documents { /* document → its program run id and the host started last; diallers to build (#1059) */ }
+pub struct ProgramRunId(u64);                           // built; the hello's `program_run` (D3161)
+enum HostState { Running, Ended, OpenFailed(Arc<str>), StoreFailed }  // built; the last two refuse until a restart
+struct StartedHost {                                    // built: the ends of the host's channels the others use
+    windows: mpsc::UnboundedSender<WindowRequest>,      // D3092
+    connections: mpsc::Sender<ConnectionRequest>,       // bounded, 64 (D3092)
+    // to build, #1061: presence: mpsc::Sender<PresenceRequest>, served before steps (D3162)
 }
 impl Documents {
-    fn open(&self, document: DocumentId, why: OpenFor) -> Result<HostHandle, OpenRefusal>;
-    fn run_id(&self, document: DocumentId) -> RunId;
+    pub fn open_all(&self) -> Result<(), Error>;                                   // built: at the start (D3091)
+    pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error>;  // built
+    pub fn connection(&self, id: &str) -> Option<ConnectionSender>;               // built
+    pub fn program_run_id(&self, id: &str) -> Result<ProgramRunId, Error>;        // built
+    fn open(&self, id: &str, why: OpenFor) -> Result<(), Error>;   // to build: create (#1046), first replica (#1062)
 }
 pub enum OpenFor { ProgramStart, Window, Create, Connection, FirstReplica }
 ```
@@ -555,24 +567,24 @@ pub enum OpenFor { ProgramStart, Window, Create, Connection, FirstReplica }
 dialling, holding and dialling again one connection for that document (D3164). Every document in the data folder is
 opened at the program's start and stays open until the program stops (Q2, the owner, 2026-12-18).
 
-### 3.7 Where the document host as built differs (branch `e18-2-document-host`, read 2026-12-18)
+### 3.7 The document host as merged (pull request 46, read 2026-12-19)
 
-#1043 proposes D3090–D3092. Against this skeleton:
+#1043 proposes D3090–D3093. What the skeleton had found against its branch (2026-12-18) is settled on main:
 
-- **D3091, a host ends with its last window,** against the owner's answer to Q2 (every document open from the program's
-  start until it stops). D3091 and #1043's ending change with it.
+- **D3091:** every document host is open from the program's start until it stops (`Documents::open_all`), as the owner
+  answered Q2. A window that attaches after a panic starts the host again.
 - **D3090, the opening listed as the host starts, before the store opens:** stricter than "before its first write"
   (§2.7 step 6), and agreed with Fable there. The skeleton follows D3090.
 - **D3092, windows on one unbounded channel, connections on one bounded (64):** fits §3.1 and §3.4. Presence on a
   channel of its own, served before steps (D3162), comes with #1059 and #1061.
-- **`ConnectionRequest::Receive(Step<Primitives>)`** hands the host an unsealed step. D3160 has `connection` never
-  unseal, and the document host unseal and check; the request should carry a `SealedStep` (§3.4). Cheapest to change
-  now, before #1059 builds on it.
-- **After a failed write the host goes on taking steps** (deferred in #1043's note); §3.3 says the document closes until
-  the program restarts, as a store that failed a flush refuses every later write (D3087). Q10, answered by the owner
-  (2026-12-18): the document closes.
-- **`WindowEvent::Delivered { steps }`** stands in until #1053; the skeleton's text events come from `ShownText` (Q4).
-- **No time in the core yet;** D3081's command-and-time shape is kept for #1044 (`DocumentHost` takes `HostNow`, §3.2).
+- **`ConnectionRequest::Receive(SealedStep)`:** the document host unseals and checks (D3160).
+- **D3093, a failed store closes its document until the program restarts,** as the owner answered Q10; a document that
+  cannot be opened is refused until the restart as well.
+- **Windows attach and detach** (`WindowRequest::Attach`, `Detach`); the sketches above use those names.
+
+Still to come, as the skeleton plans: `WindowEvent::StepsDeliveredInterim` stands in until #1053 brings the text events
+from `ShownText` (Q4); there is no time in the core yet, and D3081's command-and-time shape is kept for #1044
+(`DocumentHost` takes `HostNow`, §3.2).
 
 ## 4. The remaining tasks
 
@@ -589,11 +601,11 @@ events and close codes. Takes `WindowRequest`/`WindowEvent` from #1043 and the n
 typing (D3120). Must not add methods beyond the cut without the owner. Also turns on `axum`'s `ws` feature with its
 `deny.toml` skips (#1041's note).
 
-**#1049 · Test harness.** Starts real `claudia` programs, each with its data folder, web port, peer listener and
-`--device` addresses, reads the port from the log line, scripts browsers, kills and restarts, compares fingerprints over
-the debug route. The fingerprint is a digest of main's visible content and heads, and, per device, the branch its
-author is on (§3.3), since after "both wrote" two devices legitimately differ in what they show. Takes the debug route
-from #1041. Must not decide the fingerprint's content alone where it has to show branches.
+**#1049 · Test harness.** Built on main (pull request 47; D3100, D3101 proposed): starts real `claudia` programs, each
+with its data folder and web port, reads the port from the log line, scripts browsers, kills and restarts, and compares
+main's fingerprint over the debug route, which only `--debug` serves. It runs on Linux, Windows and macOS, in CI too.
+Still to come with the peer tasks: each device's peer listener and `--device` addresses, and the fingerprint's
+author's place (§3.3, D3100), since after "both wrote" two devices legitimately differ in what they show.
 
 **#1059 · Syncing steps.** Builds `connection` (preamble, frames, hello, have, catch-up, live, pings, diallers, the
 limits) and the host's side of `ConnectionRequest` and `PeerEvent`, headless first (architecture note, "Tests"). Takes
@@ -610,16 +622,16 @@ starts it (Q6, the owner, 2026-12-18).
 ### Step 2
 
 **#1043 · The document host.** Builds `DocumentHost` and its thin task, `documents`, the channels of §3.1, §3.4 and §3.6,
-the panic watch, store failure, `ShownText` per window and its comparison (Q4), joining, leaving, fan-out, and
-opening every document at the program's start, kept open until it stops (Q2, answered; its description says so
-since 2026-12-18). Takes `paragraphs` and `TextChunk` from #1051, `JsonLinesStore` and `DocumentFolder` from main.
-It is the seam every other task plugs into, so it lands the types of §3 as code, each command answered or refused, so
-that later tasks fill in handlers rather than change shapes. Must not decide the protocol 4 shapes (#1053) or the peer
+the panic watch, store failure, `ShownText` per window and its comparison (Q4), attaching, detaching, fan-out, and
+opening every document at the program's start, kept open until it stops (Q2, answered). Merged in pull request 46,
+all but `ShownText` and its comparison, which come with #1053 (§3.7). Takes `paragraphs` and `TextChunk` from #1051,
+`JsonLinesStore` and `DocumentFolder` from main. It is the seam every other task plugs into, so it lands the types of
+§3 as code, each command answered or refused, so that later tasks fill in handlers rather than change shapes. Must not decide the protocol 4 shapes (#1053) or the peer
 bodies (#1061).
 
 **#1044 · Lock sessions in the host.** Builds the session rules of D3120 in `DocumentHost`: the idle deadline, the
 hand-over at the longest time (claim before release), the take-over by another window, refusal of another window by
-what an edit touches (§2.1 step 4), ending at `Leave`, the lost lock (`named`, `waiting`), going apart (the D3120 order,
+what an edit touches (§2.1 step 4), ending at `Detach`, the lost lock (`named`, `waiting`), going apart (the D3120 order,
 with #1063's place), and the kernel and composes calls of §3.2. Takes `TextTyping` from #1052. Its description still
 says "release, then a new claim" and "one typing window": D3120 replaced both (Taiga comments of 2026-12-17 and 12-18);
 propose the new text to the owner. Must not decide how pending words show (Q4).
@@ -648,9 +660,11 @@ Takes #1113's names first, `ShownText` from #1043. No caret flag for Enter at a 
 ephemeral kind `typing` (D3120). Takes #1044. The wire counts the preview's `caret` in scalar values (D3123); the web
 converts (#1056). Its "between devices is M9" is out of date (#1061).
 
-**#1113 · The four readings of "run".** Names the technical readings before #1053 builds on `TextRun` and the CharId's
-first part, and before #1055 holds them. This note uses `ProvisionalId`, `WindowCharId` and `RunId` as placeholders that
-#1113 may rename. Must not rename the glossary's run without the owner.
+**#1113 · The four readings of "run".** The names are decided (the owner, 2026-12-19): "run" keeps only the glossary's
+reading; what protocol 4 sends for consecutive characters is a `TextChunk` (a paragraph's `chunks`, the insert event's
+`chunk`); a character id's first part is its id series (`series`; a provisional id's series is a lock session's `~k`);
+the hello's random number is the program run id (`ProgramRunId`, field `program_run`). #1053 builds protocol 4's schema
+with these names, and #1055 holds them. `ProvisionalId` and `WindowCharId` stay this note's names for the host's types.
 
 ### Step 3
 
@@ -906,10 +920,10 @@ Once the seams of §3 are agreed, the work splits along them.
 | The author's place in `place.toml` beside the store; amends D3086 (the owner, 2026-12-18) | Q5, D3120, D3057 | #1063 |
 | A vanished device's held words and previews go when the device is apart; amends D3162 and D3164 | #1099's scenarios | #1061 |
 | An opening is listed as its host starts, before the store opens (D3090, proposed); D3086's wording follows | #1088's note | #1043 |
-| Every document host is open from the program's start until it stops (the owner, 2026-12-18) | Q2 | #1043 |
-| A failed store closes its document until the program restarts (the owner, 2026-12-18) | D3087, Q10 | #1043 |
+| Every document host is open from the program's start until it stops (the owner, 2026-12-18; D3091, proposed) | Q2 | #1043 |
+| A failed store closes its document until the program restarts (the owner, 2026-12-18; D3093, proposed) | D3087, Q10 | #1043 |
 | The window's text events come from comparing what it holds with what it should show (the owner, 2026-12-18) | Q4 | #1053 (host side with #1043) |
-| A kernel read of a branch with its author's pending steps shown, and of the live session's text | Q4 | #1117, from E18.1's block |
+| A kernel read of a branch with its author's pending steps shown, and of the live session's text (D3075, proposed) | Q4 | #1117 |
 | Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the notes (minor version) | D3120, D3164, Q7, Q8 | #1053, #1048 |
 | The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
 | A window's hello for an unknown id starts a first replica (the owner, 2026-12-18) | Q6 | #1062 |
