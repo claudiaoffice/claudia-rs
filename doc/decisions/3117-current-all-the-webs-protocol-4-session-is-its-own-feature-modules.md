@@ -1,7 +1,7 @@
 ---
 id: D3117
 title: "The web's protocol 4 session is its own feature modules; protocol 3 and base-session.ts are obsolete"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 Server shell: the web's session layer on protocol 4 (#1048)"
@@ -33,3 +33,5 @@ about fifteen jobs, the transition plan's "The web layer"). *Rejected:* (b) spli
 protocol 3 beside it: work on code that goes; (c) sharing protocol 3's `Link` framing and close codes: ties the new
 layer to what is removed. Second opinion (Fable): agreed with changes, folded in: the event dispatch is the socket's,
 the close codes are the device link's, and the locks are read in one place (`locksOf`). Taiga #1048.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).

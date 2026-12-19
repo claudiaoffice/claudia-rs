@@ -1,7 +1,7 @@
 ---
 id: D3078
 title: "The kernel drops waiting steps and lock entries by id, and never makes a step or lock entry over a limit"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.1 Limits on what other devices send, for the first P2P cut (Taiga #1028)"
@@ -40,3 +40,5 @@ What a person sees in the cut: the window's edit is refused with an error. Taiga
 own that says why. A lock session whose result is over a limit cannot end
 and blocks typing in its document until then: refusing such typing before the session takes it is the domain's,
 Taiga #1137.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).
