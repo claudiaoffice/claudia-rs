@@ -121,8 +121,10 @@ the same in every state; the property test checks it against the copies. Not tak
 
 `cargo mutants --in-diff` against `origin/main`, as CI runs it. The first full run: 76 mutants, 71 caught, 4
 unviable, 1 missed: `count > 0` to `>= 0`, which recorded an empty splice into the unit before; undo brings back the
-same, but the saved session differs. `a_new_unit_leaves_the_units_before_it_as_they_were` catches it now. The run after
-the review's fixes is in the task's report.
+same, but the saved session differs. `a_new_unit_leaves_the_units_before_it_as_they_were` catches it now. After the
+review's fixes: 114 mutants, 109 caught, 4 unviable, 1 missed, an equivalent one: `<` to `<=` where `keep_only` counted
+the removed characters before a place, a place no two characters share. It now counts those before it in `kept`,
+which stands in the order of the text; `locked_text.rs` again: 41 mutants, 39 caught, 2 unviable.
 
 ## Bugs found
 

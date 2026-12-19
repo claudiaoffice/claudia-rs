@@ -70,7 +70,7 @@ impl LockedText {
 }
 
 /// Where a kept character stands in a state of the locked text, and whether it is removed there. Every state holds the
-/// same kept characters, since a keystroke never adds or takes away one.
+/// same kept characters, in the same order, since a keystroke never adds, takes away or moves one.
 struct KeptPlace {
     id: Dot,
     at: usize,
@@ -130,11 +130,14 @@ impl SlotSplice {
             }
         }
         // A visible character left out before the cursor's slot no longer counts: one whose visible index, its place
-        // less the removed characters before it, is below the cursor.
-        let removed_before = |at: usize| kept.iter().filter(|place| place.removed && place.at < at).count();
+        // less the removed characters before it, is below the cursor. `kept` stands in the order of the text.
         let before_cursor = kept
             .iter()
-            .filter(|place| place.left_out && !place.removed && place.at - removed_before(place.at) < self.cursor)
+            .enumerate()
+            .filter(|&(index, place)| {
+                let removed_before = kept[..index].iter().filter(|other| other.removed).count();
+                place.left_out && !place.removed && place.at - removed_before < self.cursor
+            })
             .count();
         self.at -= before;
         self.len -= within;
