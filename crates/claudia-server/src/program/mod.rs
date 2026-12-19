@@ -156,13 +156,32 @@ fn interrupted() -> std::io::Result<Stop> {
     }))
 }
 
-/// Completes at the first Ctrl-C, whose handler is in place when this returns.
+/// Completes at the first Ctrl-C or Ctrl-Break, whose handlers are in place when this returns. Ctrl-Break is the one
+/// stop that one program can send another on Windows, started in a process group of its own, as the device harness
+/// of the end-to-end tests does (`tests/e2e/devices`).
 #[cfg(windows)]
 fn interrupted() -> std::io::Result<Stop> {
-    let mut signal = tokio::signal::windows::ctrl_c()?;
-    Ok(Box::pin(async move {
-        signal.recv().await;
-    }))
+    let mut ctrl_c = tokio::signal::windows::ctrl_c()?;
+    let mut ctrl_break = tokio::signal::windows::ctrl_break()?;
+    Ok(either_stop(
+        Box::pin(async move {
+            ctrl_c.recv().await;
+        }),
+        Box::pin(async move {
+            ctrl_break.recv().await;
+        }),
+    ))
+}
+
+/// Completes when `one` or `other` does, whichever comes first.
+#[cfg(any(windows, test))]
+fn either_stop(one: Stop, other: Stop) -> Stop {
+    Box::pin(async move {
+        tokio::select! {
+            () = one => {}
+            () = other => {}
+        }
+    })
 }
 
 #[cfg(test)]
@@ -193,6 +212,22 @@ mod tests {
     fn a_ctrl_c_handler_can_be_put_in_place() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async { assert!(interrupted().is_ok()) });
+    }
+
+    /// Whether `stop` completes at its first poll.
+    fn completes_at_once(mut stop: Stop) -> bool {
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        stop.as_mut().poll(&mut context).is_ready()
+    }
+
+    /// A stop of two, as on Windows (Ctrl-C and Ctrl-Break), completes at whichever comes first, and not before.
+    #[test]
+    fn a_stop_of_two_completes_at_either_of_them() {
+        let pending = || Box::pin(std::future::pending::<()>()) as Stop;
+        let ready = || Box::pin(std::future::ready(())) as Stop;
+        assert!(completes_at_once(either_stop(ready(), pending())));
+        assert!(completes_at_once(either_stop(pending(), ready())));
+        assert!(!completes_at_once(either_stop(pending(), pending())));
     }
 
     #[test]
