@@ -37,7 +37,7 @@ field inside a structured type takes its context from the type, so a field `seri
 the vocabulary does. "End id" was rejected for the program run id, since one id covers several connections. The layout
 library's "glyph run" and "right-to-left run" stay as they are: they are typography's composite words.
 
-The current decisions that used the old words are amended for wording only: D3007, D3011, D3013, D3083, D3120, D3161,
-D3162. D3124, which reached main after the owner's answer, has the same amendment proposed. Protocol 4's `Span`, which
-uses a word the glossary avoids, is a task of its own. Second opinion (Fable): recommended these names, and found which
-renames reach the wire. The owner agreed to the names and the version on 2026-12-19 (Taiga #1113).
+The current decisions that used the old words are amended for wording only: D3007, D3011, D3013, D3083, D3120, D3124,
+D3161, D3162. Protocol 4's `Span`, which uses a word the glossary avoids, is a task of its own. Second opinion (Fable):
+recommended these names, and found which renames reach the wire. The owner agreed to the names and the version on
+2026-12-19 (Taiga #1113).
