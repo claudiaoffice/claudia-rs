@@ -10,6 +10,7 @@ use crate::common::HER;
 
 /// Ana's replica of "¶hello world¶second line", with a session live on "world" (ANA 8–12) and the space before it
 /// (ANA 7), "!" typed after the "d".
+#[expect(clippy::expect_used, reason = "a test helper: nothing holds the words")]
 fn session_on_world() -> (Replica, TextTyping) {
     let (mut ana, _) = two_paragraphs();
     let mut typing = typing();

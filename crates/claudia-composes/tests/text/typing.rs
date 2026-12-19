@@ -1,16 +1,19 @@
 //! Typing in a text through lock sessions (D3120, D3121): characters typed and deleted inside a session, edits of a
 //! paragraph break as steps of their own, and two devices editing at once.
 
+mod apart;
 mod at_once;
 mod breaks;
 mod convergence;
 mod failing;
 mod failing_store;
+mod hand_over;
 mod lock_entries;
 mod lost;
 mod model;
 mod sessions;
 mod touching;
+mod undo;
 
 use claudia_composes::{ReplaceTextCommand, TextTyping, TypingError, TypingOutcome};
 use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, PARAGRAPH_BREAK, Replica, SessionChar};
