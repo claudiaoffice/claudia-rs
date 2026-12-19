@@ -153,7 +153,7 @@ where
     pub fn look(&mut self, window: WindowId, at: Option<WindowCharId>, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         let mut output = sessions.look(&mut parts, window, at, now);
-        self.refresh(&mut output, None);
+        self.refresh_if_made(&mut output);
         output
     }
 
@@ -169,7 +169,7 @@ where
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         let mut output = sessions.tick(&mut parts, now);
-        self.refresh(&mut output, None);
+        self.refresh_if_made(&mut output);
         output
     }
 
@@ -205,6 +205,14 @@ where
         let mut output = sessions.device_apart(&mut parts, now);
         self.refresh(&mut output, None);
         output
+    }
+
+    /// The windows' text events after a request that changes the text only by what this device makes, such as a `look`
+    /// or the time: none when it made nothing, the comparison passed over.
+    fn refresh_if_made(&mut self, output: &mut HostOutput) {
+        if !output.made.is_empty() {
+            self.refresh(output, None);
+        }
     }
 
     /// The sessions, and the parts of the document host they act on.

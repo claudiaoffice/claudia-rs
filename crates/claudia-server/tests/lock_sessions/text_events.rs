@@ -530,3 +530,37 @@ fn a_text_with_no_break_left_shows_its_characters_in_the_first_breaks_paragraph(
     }
     assert_eq!(told.text(), "The¶ quick brown fox jumps over the lazy dog");
 }
+
+/// A `look` or a tick that ends the session shows its result to the other windows; one inside the session, or with
+/// nothing due, sends nothing.
+#[test]
+fn a_look_or_tick_that_ends_the_session_shows_the_result_and_one_that_does_not_sends_nothing() {
+    let mut ana = Device::new("text-look-tick", &[DOG]);
+    let (typing_window, shown) = ana.attach_shown();
+    let (watching, _) = ana.attach_shown();
+    let mut watched = WindowMirror::new(watching, &shown);
+    let brown = ana.after("brown");
+    assert!(
+        ana.edit_for(typing_window, token("1"), typing(Some(brown), " red"))
+            .0
+            .is_ok()
+    );
+    assert_eq!(
+        ana.look(typing_window, Some(provisional(1, 2))),
+        [],
+        "inside the session"
+    );
+    assert_eq!(ana.tick(101), [], "nothing due yet");
+    let events = ana.look(typing_window, Some(ana.after("dog")));
+    watched.apply(&events);
+    assert_eq!(watched.text(), "The quick brown red fox jumps over the lazy dog");
+    let fox = ana.after("fox");
+    assert!(
+        ana.edit_for(typing_window, token("2"), typing(Some(fox), "es"))
+            .0
+            .is_ok()
+    );
+    let events = ana.tick(ana.now + 3);
+    watched.apply(&events);
+    assert_eq!(watched.text(), "The quick brown red foxes jumps over the lazy dog");
+}
