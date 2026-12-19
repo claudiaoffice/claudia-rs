@@ -27,7 +27,7 @@ shapes:
   in either order. It is one keystroke, so one undo unit or part of a series of deletes within the pause, as Backspace
   is. The cursor goes where the range was. It returns false, deleting nothing, when an end is not in the locked text.
 - **`contains`**, **`caret`** (the character the cursor is after), **`before_stretch`** and **`stretch_ids`** (the kept
-  characters' dots, deleted ones included, for the preview's span).
+  characters' dots, deleted ones included, for the preview's character range).
 - **`type_text`** returns the first character's local number, `None` when nothing was typed.
 - **`Replica::end_session`** returns `Option<EndedSession>`: the step made, if any, and `names`, each new character's
   local number with the dot it became, in the order they stand. The k-th takes the step's counter plus k, as
@@ -53,3 +53,6 @@ development (CHANGELOG). D3120 named this cost.
 the live claim lost, what a session undo or redo changed for events, and the call for a device apart.
 
 *Tests.* `crates/claudia-core/tests/locks/session_names.rs` and `session_chars.rs`.
+
+Amended 2026-12-19 (Taiga #1124), wording only: protocol 4's `Span` became `CharRange`, so the preview's span became its
+character range (D3136).

@@ -117,6 +117,12 @@ command's `after` hold on to, so that it stays between the same characters while
 text, or what a reference to a heading points at, is not a text anchor.
 _not_: protocol 4's `Anchor` (D3008), which is a place in a text, a cell or a slide.
 
+**Character range**
+The characters of a text from one to another, both ends included, named by their character ids: what protocol 4 says
+for a selection, a delete, words with a language, a proposal and a preview (`CharRange { from, to }`, D3008, D3136).
+Protocol 4's fields that hold one are `char_range` and `char_ranges`.
+_not_: the kernel's `DotRange`, consecutive dots of one opening; nor a named range (glossary), a block of cells.
+
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
 replaces; of those that stand, the one with the greatest stamp gives the value (D3048).

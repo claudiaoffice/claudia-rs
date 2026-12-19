@@ -51,9 +51,9 @@ be bad UX.
 the start of the text: protocol 4's `look`, `replace_text` and the caret of D3120. A `Before` side would have no user,
 and it would still need its own rules (before a tombstone, before a break) and tests. Adding a variant later costs
 nothing that exists, while taking one away breaks its users, so after-only is the cheaper choice to reverse. Selections
-are spans of characters (D3008 `Span`), so they need no right-sticking end. The right-sticking end a presence mark or a
-comment range might want is deferred work (Taiga #1110). Staying at the tombstone is the only rule that needs no writes
-and reads the same on every replica.
+are character ranges (D3008 `CharRange`), so they need no right-sticking end. The right-sticking end a presence mark or
+a comment range might want is deferred work (Taiga #1110). Staying at the tombstone is the only rule that needs no
+writes and reads the same on every replica.
 
 *Rejected.* `Before(dot)` beside `After(dot)`, with an `End`. Re-anchoring to the nearest visible character when a
 character is deleted, which would change what holders keep, differently on replicas that saw the delete at different
@@ -76,3 +76,6 @@ text, cell and slide (D3008); `TextAnchor::Start`, not `Head`.
 staying at the tombstone and on offsets in characters with breaks counted. It warned that text anchor to offset to text
 anchor is not the identity, and that a text anchor may arrive before its character. It asked that the property cover a
 revived character and order preservation. Each is in the tests.
+
+Amended 2026-12-19 with the owner's agreement (Taiga #1124), wording only: protocol 4's `Span` became `CharRange`
+(D3136).
