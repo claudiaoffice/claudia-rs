@@ -34,11 +34,10 @@ pub(in crate::host) fn compare(held: &[ShownChar], should: &[ShownChar]) -> Vec<
             after = Some(shown.id);
             continue;
         }
-        if shown.character == PARAGRAPH_BREAK {
-            let WindowCharId::Real(paragraph) = shown.id else {
-                // A break is a step of its own, never typed in a session (D3121): no provisional break exists.
-                continue;
-            };
+        // A break is a step of its own, never typed in a session (D3121): every break has a real id.
+        if shown.character == PARAGRAPH_BREAK
+            && let WindowCharId::Real(paragraph) = shown.id
+        {
             operations.push(ShownTextOperation::ParagraphBreak { after, paragraph });
         } else if let Some(ShownTextOperation::Insert { chunk, .. }) = operations.last_mut()
             && after.is_some_and(|last| follows(last, shown.id))

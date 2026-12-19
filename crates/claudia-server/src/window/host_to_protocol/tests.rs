@@ -96,6 +96,19 @@ fn replace_text_becomes_the_hosts_edit_with_its_ends_and_the_head_of_the_text() 
             text: "x".to_owned(),
         })
     );
+    let typing = ReplaceText {
+        after: Some(wire("~1", 3)),
+        remove: None,
+        text: "y".to_owned(),
+    };
+    assert_eq!(
+        text_edit(typing),
+        Ok(TextEdit {
+            after: Some(provisional(1, 3)),
+            remove: None,
+            text: "y".to_owned(),
+        })
+    );
     let bad = ReplaceText {
         after: Some(wire("r1", 1)),
         remove: None,

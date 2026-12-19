@@ -62,9 +62,7 @@ where
         let windows: Vec<WindowId> = self.shown.held.keys().copied().collect();
         for window in windows {
             let should = self.should_show(window).characters;
-            let Some(held) = self.shown.held.get_mut(&window) else {
-                continue;
-            };
+            let held = self.shown.held.entry(window).or_default();
             let operations = compare(held, &should);
             *held = should;
             if operations.is_empty() {
@@ -100,20 +98,18 @@ where
         if let Some(live) = self.sessions.live_text().filter(|live| live.window == window) {
             let stretch: BTreeSet<Dot> = live.stretch.into_iter().collect();
             characters.retain(|shown| !matches!(shown.id, WindowCharId::Real(dot) if stretch.contains(&dot)));
-            let at = match live.before_stretch {
-                None => Some(0),
-                Some(before) => characters
+            // The character before the stretch is one the session reads in this text, so it stands in it.
+            let at = live.before_stretch.map_or(0, |before| {
+                characters
                     .iter()
                     .position(|shown| shown.id == WindowCharId::Real(before))
-                    .map(|index| index + 1),
-            };
-            if let Some(at) = at {
-                let locked = live
-                    .locked_text
-                    .into_iter()
-                    .map(|(id, character)| ShownChar { id, character });
-                characters.splice(at..at, locked);
-            }
+                    .map_or(characters.len(), |index| index + 1)
+            });
+            let locked = live
+                .locked_text
+                .into_iter()
+                .map(|(id, character)| ShownChar { id, character });
+            characters.splice(at..at, locked);
         }
         ShouldShow {
             characters,

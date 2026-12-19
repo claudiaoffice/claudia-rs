@@ -369,6 +369,27 @@ fn the_text_shown_now_ends_the_session_and_names_only_real_ids() {
 }
 
 #[test]
+fn the_text_shown_now_to_another_window_leaves_the_live_session_as_it_is() {
+    let mut ana = Device::new("text-shown-now-other", &[DOG]);
+    let (typing_window, _) = ana.attach_shown();
+    let (watching, _) = ana.attach_shown();
+    let brown = ana.after("brown");
+    assert!(
+        ana.edit_for(typing_window, token("1"), typing(Some(brown), " red"))
+            .0
+            .is_ok()
+    );
+    let (text, events) = ana.shown_text_now(watching);
+    assert_eq!(events, []);
+    assert_eq!(
+        WindowMirror::new(watching, &text).text(),
+        DOG,
+        "the session's words are not shown to it yet"
+    );
+    assert!(ana.deadline().is_some(), "the session lives on");
+}
+
+#[test]
 fn a_typing_window_that_leaves_shows_its_words_to_the_others() {
     let mut ana = Device::new("text-leaves", &[DOG]);
     let (typing_window, shown) = ana.attach_shown();
