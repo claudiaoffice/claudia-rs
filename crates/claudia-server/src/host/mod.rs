@@ -12,7 +12,10 @@ use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::{SealedStep, Store};
 use tokio::sync::{mpsc, oneshot, watch};
 
-pub use document_host::DocumentHost;
+pub use document_host::{
+    DocumentHost, EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName,
+    TextEdit, WindowCharId,
+};
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };
@@ -41,6 +44,20 @@ pub enum WindowEvent {
         /// The ids of the steps.
         steps: Vec<Dot>,
     },
+    /// To the window the session belonged to only: its lock session `session` ended, and each provisional id of it
+    /// that survived became the dot named (D3120, protocol 4's `named`). Nothing drawn changes.
+    Named {
+        /// k of `~k`.
+        session: u64,
+        /// What the session's local numbers became.
+        names: Vec<ProvisionalName>,
+    },
+    /// To the window that typed it: the result of its session is pending behind another device's claim that won
+    /// (D3012, D3120, protocol 4's `waiting`).
+    Waiting {
+        /// The result's id.
+        step: Dot,
+    },
 }
 
 /// The answer to a window that attaches: its id and what is there.
@@ -64,8 +81,25 @@ pub(crate) enum WindowRequest {
         /// Where the answer goes: what is there, or why the document cannot be opened.
         answer: oneshot::Sender<Result<Attached, Error>>,
     },
-    /// Detach the window: it is sent nothing more, and the others go on (D3091).
+    /// Detach the window: it is sent nothing more, its live session ends, and the others go on (D3091, D3120).
     Detach(WindowId),
+    /// Make the window's edit (protocol 4's `replace_text`, D3120): answered once saved, after its events.
+    ReplaceText {
+        /// The window that edits.
+        window: WindowId,
+        /// The edit.
+        edit: TextEdit,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<EditDone, EditRefusal>>,
+    },
+    /// The window's caret is right after `at`, or at the head of the text (protocol 4's `look`): out of the live
+    /// session it types in, the session ends (D3028).
+    Look {
+        /// The window.
+        window: WindowId,
+        /// The character its caret is after.
+        at: Option<WindowCharId>,
+    },
     /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
     /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
     /// the document host not yet taken in does not show. A document host that could not open its document never gets
@@ -109,6 +143,34 @@ impl AttachedWindow {
     /// has ended, a panic included. The window is then closed.
     pub async fn next_event(&mut self) -> Option<WindowEvent> {
         self.events.recv().await
+    }
+
+    /// Makes `edit` (protocol 4's `replace_text`), and returns the answer once the document host has saved it; its
+    /// events come first.
+    ///
+    /// # Errors
+    ///
+    /// Why the edit was refused; [`EditRefusal::DocumentClosing`] when the document host has ended.
+    pub async fn replace_text(&self, edit: TextEdit) -> Result<EditDone, EditRefusal> {
+        let (answer, answered) = oneshot::channel();
+        let request = WindowRequest::ReplaceText {
+            window: self.window,
+            edit,
+            answer,
+        };
+        if self.requests.send(request).is_err() {
+            return Err(EditRefusal::DocumentClosing);
+        }
+        answered.await.unwrap_or(Err(EditRefusal::DocumentClosing))
+    }
+
+    /// Tells the document host that the window's caret is right after `at`, or at the head of the text (protocol 4's
+    /// `look`). Nothing is answered; a document host that has ended is told nothing.
+    pub fn look(&self, at: Option<WindowCharId>) {
+        let _ = self.requests.send(WindowRequest::Look {
+            window: self.window,
+            at,
+        });
     }
 }
 
@@ -187,12 +249,17 @@ where
         windows: std::collections::BTreeMap::new(),
     };
     loop {
+        let deadline = task.host.deadline();
         tokio::select! {
             biased;
             // Fails when the program's documents are gone, which stops the document host as well.
             _ = requests.stopping.wait_for(|stopping| *stopping) => break,
             Some(request) = requests.windows.recv() => task.serve_window(request),
             Some(request) = requests.connections.recv() => task.serve_connection(request),
+            () = wake_at(deadline) => {
+                let output = task.host.tick(now());
+                task.send(output);
+            }
         }
         if task.host.store_failed() {
             break;
@@ -203,7 +270,7 @@ where
     } else {
         HostEnd::Closed
     };
-    task.host.close();
+    task.host.close(now());
     // Closed after the core, so that a connection that sees its channel closed knows the store is closed.
     drop(requests);
     end
@@ -228,6 +295,17 @@ where
                 let _ = answer.send(Ok(attached));
             }
             WindowRequest::Detach(window) => self.detach(window),
+            WindowRequest::ReplaceText { window, edit, answer } => {
+                let (done, output) = self.host.replace_text(window, edit, now());
+                // Events before the answer (D3005): `named` reaches the window before the caret it renames.
+                self.send(output);
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(done);
+            }
+            WindowRequest::Look { window, at } => {
+                let output = self.host.look(window, at, now());
+                self.send(output);
+            }
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());
@@ -236,31 +314,76 @@ where
     }
 
     fn serve_connection(&mut self, request: ConnectionRequest) {
+        // What came may have made the live session's claim lose (D3062).
+        let settled = self.host.settle(now());
+        self.send(settled);
         match request {
             ConnectionRequest::Receive(step) => {
-                let events = self.host.receive(&step);
-                self.send(events);
+                let windows = self.host.receive(&step);
+                self.send(HostOutput {
+                    windows,
+                    made: Vec::new(),
+                });
             }
         }
     }
 
     /// Sends each event to its window without waiting; a window whose channel is full has fallen behind, and one
-    /// whose channel is closed is gone: either is detached (D3081).
-    fn send(&mut self, events: Vec<(WindowId, WindowEvent)>) {
-        for (window, event) in events {
-            let sent = self
-                .windows
-                .get(&window)
-                .is_some_and(|channel| channel.try_send(event).is_ok());
-            if !sent {
-                self.detach(window);
+    /// whose channel is closed is gone: either is detached (D3081). What the device made goes to no connection yet
+    /// (Taiga #1059, #1060).
+    fn send(&mut self, output: HostOutput) {
+        let mut events = output.windows;
+        while !events.is_empty() {
+            let mut gone = Vec::new();
+            for (window, event) in events {
+                let sent = self
+                    .windows
+                    .get(&window)
+                    .is_some_and(|channel| channel.try_send(event).is_ok());
+                if !sent {
+                    gone.push(window);
+                }
             }
+            // Detaching ends a live session, whose events go out in turn.
+            events = gone
+                .into_iter()
+                .flat_map(|window| self.detach_window(window).windows)
+                .collect();
         }
     }
 
-    /// Detaches `window`; dropping its channel closes it, once the window has read what is in it.
+    /// Detaches `window`, and sends what that made.
     fn detach(&mut self, window: WindowId) {
-        self.windows.remove(&window);
-        self.host.detach(window);
+        let output = self.detach_window(window);
+        self.send(output);
     }
+
+    /// Detaches `window`; dropping its channel closes it, once the window has read what is in it. A window detached
+    /// already makes nothing.
+    fn detach_window(&mut self, window: WindowId) -> HostOutput {
+        if self.windows.remove(&window).is_none() {
+            return HostOutput::default();
+        }
+        self.host.detach(window, now())
+    }
+}
+
+/// The time now, for the document host's core, which reads no clock (D3081).
+fn now() -> HostNow {
+    let since_epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    HostNow {
+        wall_seconds: since_epoch.as_secs(),
+    }
+}
+
+/// Waits until `deadline`, or a second at most, so that a clock set back holds up no session for longer; for ever
+/// without one.
+async fn wake_at(deadline: Option<HostNow>) {
+    let Some(deadline) = deadline else {
+        return std::future::pending().await;
+    };
+    let seconds = deadline.wall_seconds.saturating_sub(now().wall_seconds).min(1);
+    tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
 }

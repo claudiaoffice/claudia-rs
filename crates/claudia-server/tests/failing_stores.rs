@@ -15,7 +15,10 @@ mod failing_store;
 
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{DocumentHost, WindowEvent};
+use claudia_server::host::{DocumentHost, HostNow, WindowEvent};
+
+/// The time the document host is told: none of these tests waits for one.
+const NOW: HostNow = HostNow { wall_seconds: 0 };
 use claudia_server::program::{DataFolder, DocumentFolder};
 use failing_store::{FailingStore, Then, kept};
 
@@ -116,7 +119,7 @@ fn a_clean_close_takes_the_opening_off_the_list() {
     for step in steps_of_a_peer(&["hello"]) {
         host.receive(&step);
     }
-    host.close();
+    host.close(NOW);
     assert_eq!(scratch.listed(), []);
 }
 
@@ -128,7 +131,7 @@ fn a_close_after_failed_writes_leaves_the_opening_on_the_list() {
     for step in steps_of_a_peer(&["hello", "world"]) {
         host.receive(&step);
     }
-    host.close();
+    host.close(NOW);
     assert_eq!(scratch.listed(), [opening]);
 }
 
@@ -162,7 +165,7 @@ fn a_detached_window_is_sent_nothing_more() {
     let ana = host.attach().window;
     let ben = host.attach().window;
     assert_ne!(ana, ben);
-    host.detach(ana);
+    host.detach(ana, NOW);
     let steps = steps_of_a_peer(&["hello"]);
     let events = host.receive(&steps[0].clone());
     assert_eq!(
@@ -174,8 +177,8 @@ fn a_detached_window_is_sent_nothing_more() {
             }
         )]
     );
-    host.detach(ben);
-    host.detach(ben);
+    host.detach(ben, NOW);
+    host.detach(ben, NOW);
     assert_eq!(host.receive(&steps[1].clone()), []);
 }
 
@@ -249,7 +252,7 @@ fn a_list_that_cannot_be_written_at_a_clean_close_keeps_the_opening_on_it() {
     let opening = scratch.listed()[0];
     // A folder where the list's temporary file goes: no file can be made there, on any system.
     std::fs::create_dir(scratch.0.join("openings.toml.tmp")).unwrap();
-    host.close();
+    host.close(NOW);
     assert_eq!(scratch.listed(), [opening]);
 }
 

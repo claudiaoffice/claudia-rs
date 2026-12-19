@@ -279,7 +279,7 @@ where
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
         let id = id.to_owned();
-        let open = move || DocumentHost::open(data.open_document(&id)?, open_store);
+        let open = move || Ok(DocumentHost::open(data.open_document(&id)?, open_store)?.with_settings(data.settings()));
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
