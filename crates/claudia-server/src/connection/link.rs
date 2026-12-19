@@ -17,8 +17,8 @@ pub const PING_AFTER: Duration = Duration::from_secs(1);
 /// An end closes a connection on which no byte came, or whose writing made no progress, for this long (D3164).
 pub const QUIET_AFTER: Duration = Duration::from_secs(3);
 
-/// How many bytes one read takes at most.
-const READ_BYTES: usize = 64 * 1024;
+/// How many bytes one read takes at most, 64 KiB: any size reads every frame, a larger one in fewer reads.
+const READ_BYTES: usize = 0x1_0000;
 
 /// How a connection ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

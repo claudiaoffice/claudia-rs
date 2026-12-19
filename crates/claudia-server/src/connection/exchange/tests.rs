@@ -262,6 +262,16 @@ async fn a_listener_whose_program_stops_closes_stopping() {
 }
 
 #[tokio::test]
+async fn a_connections_way_to_its_document_host_says_when_the_document_host_has_ended() {
+    let scratch = Scratch::new("host-ended");
+    let documents = scratch.documents(&[]);
+    let host = documents.connect(LETTER).unwrap();
+    assert!(!host.is_closed());
+    documents.stop().await;
+    assert!(host.is_closed());
+}
+
+#[tokio::test]
 async fn a_connection_whose_program_stops_closes_stopping() {
     let scratch = Scratch::new("stops-later");
     let documents = std::sync::Arc::new(scratch.documents(&[]));

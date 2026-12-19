@@ -173,8 +173,6 @@ struct Exchange<R> {
     events: mpsc::Receiver<ConnectionEvent>,
     incoming: Incoming<R>,
     queue: mpsc::Sender<Vec<u8>>,
-    /// Whether the other end's first have came.
-    had_first_have: bool,
     /// Whether this end sent caught up: from then on it is subscribed to live steps.
     sent_caught_up: bool,
     /// Whether the other end sent caught up: from then on, this end sends no have after its steps.
@@ -204,7 +202,6 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             events,
             incoming,
             queue,
-            had_first_have: false,
             sent_caught_up: false,
             caught_up_received: false,
         })
@@ -255,13 +252,11 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     }
 
     /// Sends what `theirs` lacks (D3162): before this end said caught up, one part, the next with the other's next
-    /// have; after it, when the other asks anew, every part at once, as the other sends no more haves.
+    /// have; after it, when the other asks anew, every part at once, as the other sends no more haves. Every have goes
+    /// to the document host as a first have, which keeps only the first (Taiga #1063).
     async fn catch_up(&mut self, theirs: Have) -> Result<(), Ended> {
-        if !self.had_first_have {
-            self.had_first_have = true;
-            let first = self.host.keep_first_have(self.connection, theirs.clone()).await;
-            first.ok_or_else(|| self.host_gone())?;
-        }
+        let first = self.host.keep_first_have(self.connection, theirs.clone()).await;
+        first.ok_or_else(|| self.host_gone())?;
         let mut sent = 0;
         loop {
             let part = self.host.catch_up(self.connection, theirs.clone(), sent).await;

@@ -40,6 +40,14 @@ fn the_preamble_is_claudia_a_zero_byte_and_this_builds_version() {
     assert_eq!((MAJOR, MINOR), (0, 1));
 }
 
+/// D3163's numbers, and D3165's for the hello.
+#[test]
+fn the_limits_are_the_decisions() {
+    assert_eq!(FRAME_LIMIT, 5_242_880);
+    assert_eq!(SEALED_LIMIT, 4_194_304);
+    assert_eq!(HELLO_FRAME_LIMIT, 4_096);
+}
+
 #[test]
 fn a_frame_over_a_lower_limit_is_refused_from_its_length() {
     let mut reader = FrameReader::default();

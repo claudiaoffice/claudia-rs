@@ -138,7 +138,18 @@ owner agrees.
 
 ## Mutation testing
 
-`cargo mutants --in-diff` against `origin/main`, as CI runs it: see the final report of #1059 for the result.
+`cargo mutants --in-diff` against `origin/main`, as CI runs it: 232 mutants, 161 caught, 48 unviable, 10 timed out
+(a hang is the tests noticing, as CI counts it) and 13 missed. Each missed one got a test, or code that does not make
+it, or an exclusion with its reason in `.cargo/mutants.toml`; those 13 and every mutant of `Exchange::catch_up`, which
+changed, then ran again: 20 caught, none missed.
+
+- *Tested:* `ConnectionSender::is_closed`; the limits pinned to D3163's numbers; `ConnectionChannels::detach` (a
+  connection that falls behind, or closes, is dropped and its channel closed).
+- *Code that makes no mutant:* the connection no longer keeps whether a first have came, as the document host keeps
+  only the first; the read size is a literal, as any size reads every frame.
+- *Excluded, with reasons:* `closed_now` and `Exchange`'s `Drop` (the document host drops a connection whose channel
+  closed at the next step it would send it); handing the first have and caught up to the document host, which nothing
+  reads until #1063; the random part of the dialler's waits.
 
 ## Not built here
 

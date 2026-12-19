@@ -261,3 +261,6 @@ pub struct HostEvents {
     /// Each connection's events.
     pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
 }
+
+#[cfg(test)]
+mod tests;
