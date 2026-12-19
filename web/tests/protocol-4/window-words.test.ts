@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest'
+import { alsoWroteNote, indicatorWords, lostDeviceBar, myName, notConnectedBar, personName } from '~/lib/protocol-4/window-words'
+
+describe('the words of a composes window on a device', () => {
+  it('says the scenarios\' sentences for the bar and the note', () => {
+    expect(notConnectedBar()).toBe('Not connected to other devices: what you write is kept and shared when they are back')
+    expect(alsoWroteNote({ branch: 'b7-12', name: 'Ben' })).toBe(
+      'Ben also wrote while you were apart, merging their work from their branch into yours becomes possible later',
+    )
+    expect(lostDeviceBar()).toContain('your device was lost')
+  })
+
+  it('never shows a person as an empty line, as a device whose author has no name sends none', () => {
+    expect(personName('Ben')).toBe('Ben')
+    expect(personName('')).toBe('Someone without a name')
+    expect(myName('Ana')).toBe('Ana (you)')
+    expect(myName('')).toBe('You')
+  })
+
+  it('has the indicator say first how the window stands with its device, then the device with the others', () => {
+    const told = (connected: boolean, apart = false) => ({ connected, apart, alsoWrote: [] })
+    expect(indicatorWords('connecting', told(true))).toBe('Connecting to your device…')
+    expect(indicatorWords('reconnecting', told(true))).toBe('Connecting to your device again…')
+    expect(indicatorWords('closed', told(true))).toBe('Not connected to your device')
+    expect(indicatorWords('open', told(true))).toBe('Connected to other devices')
+    expect(indicatorWords('open', told(false, true))).toBe('Not connected to other devices')
+    expect(indicatorWords('open', told(false))).toBe('Connected to your device')
+  })
+})

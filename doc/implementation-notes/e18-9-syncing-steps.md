@@ -104,7 +104,9 @@ agrees.
 - Steps of format 1 only: "step format" closes an end whose hello does not list 1, whatever the store holds.
 - The listener routes by the document an untrusted hello names: a dot, turned into a document id of one form only. It
   takes any number of connections: a cap on them, and limits per peer, wait for peers that are known (M9, D3163); until
-  the hello a frame is at most 4 KiB. Logs name no document and no address of a document, only how a connection ended.
+  the hello a frame is at most 4 KiB. Logs name no document's file or title: a kept connection's line names the
+  document by its id and the other end by its address and program run id (asked for the VM tests, #1133), and how a
+  connection ended.
 - New dependency: `postcard` 1 in `claudia-server`, the version `claudia-core` already locks (no new crate in
   `Cargo.lock`), as D3160 decided the frames are postcard. `tokio` gains `io-util` and `time`, and `test-util` for the
   tests' paused clock; `proptest` for the decoder's property tests, the version the kernel locks.
