@@ -34,6 +34,14 @@ pub(crate) const CONNECTION_REQUESTS: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(u64);
 
+impl WindowId {
+    /// Its number, counted from 1 in its document host.
+    #[must_use]
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 /// What a document host sends an attached window. Attaching is answered, and a window the document host detaches
 /// sees its channel close, so neither is an event; the window's text events come with Taiga #1053, from the text each
 /// window is shown (the owner, 2026-12-18, the design skeleton's Q4).

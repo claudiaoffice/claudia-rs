@@ -97,6 +97,19 @@ impl HostState {
     }
 }
 
+/// Why a document host let an attached window go: what its window is told as it closes (Taiga #1042).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowGone {
+    /// The document host runs on: the window fell behind its events (D3081, D3092).
+    FellBehind,
+    /// The document host ended, as after a panic: a window that attaches again starts a new one (D3081).
+    HostEnded,
+    /// The document is refused until the program restarts: its store failed (D3093).
+    Refused,
+    /// The program stops.
+    Stopping,
+}
+
 /// Completes once the document host `state` watches has ended, with how it ended.
 async fn wait_for_the_end(mut state: watch::Receiver<HostState>) -> HostState {
     match state.wait_for(|state| *state != HostState::Running).await {
@@ -213,6 +226,32 @@ where
                 return Err(Error::DocumentHostEnded);
             }
             started_again = true;
+        }
+    }
+
+    /// Why the document host of `id` let go of a window attached to it, which has seen its channel of events close: as
+    /// the program stops; when the document host has ended, how it ended; else, as it runs on, because the window fell
+    /// behind.
+    pub async fn why_window_gone(&self, id: &str) -> WindowGone {
+        let ended = {
+            let documents = self.documents();
+            if *self.stopping.borrow() {
+                return WindowGone::Stopping;
+            }
+            let Some(host) = documents.get(id).and_then(|document| document.host.as_ref()) else {
+                return WindowGone::HostEnded;
+            };
+            // Its channel of windows' requests closes as the document host ends, a panic included, before its
+            // watcher says how it ended.
+            if !host.windows.is_closed() {
+                return WindowGone::FellBehind;
+            }
+            host.state.clone()
+        };
+        match wait_for_the_end(ended).await {
+            HostState::StoreFailed | HostState::OpenFailed(_) => WindowGone::Refused,
+            HostState::Running | HostState::Ended if *self.stopping.borrow() => WindowGone::Stopping,
+            HostState::Running | HostState::Ended => WindowGone::HostEnded,
         }
     }
 

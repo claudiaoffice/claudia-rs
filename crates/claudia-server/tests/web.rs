@@ -78,18 +78,15 @@ async fn without_a_web_build_nothing_is_served_at_the_root() {
 }
 
 #[tokio::test]
-async fn a_documents_websocket_is_refused_as_not_in_this_build() {
+async fn a_documents_websocket_route_asked_for_without_an_upgrade_is_refused_not_answered_with_the_page() {
     let scratch = Scratch::new("web-socket");
-    let (address, _stop) = serve(&scratch, None).await;
-    let (status, body) = request(
-        &address,
-        "/api/docs/abc/ws",
-        "Upgrade: websocket\r\nConnection: Upgrade, close\r\nSec-WebSocket-Version: 13\r\n\
-         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n",
-    )
-    .await;
-    assert_eq!(status, "HTTP/1.1 501 Not Implemented");
-    assert_eq!(body, "not in this build");
+    let web = scratch.path().join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), "<p>claudia</p>").unwrap();
+    let (address, _stop) = serve(&scratch, Some(&web)).await;
+    let (status, body) = request(&address, "/api/docs/abc/ws", "Connection: close\r\n").await;
+    assert!(status.starts_with("HTTP/1.1 4"), "{status}");
+    assert!(!body.contains("claudia"), "{body}");
 }
 
 #[tokio::test]

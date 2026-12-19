@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 
 pub use command_line::CommandLine;
 pub use data_folder::DataFolder;
@@ -25,6 +26,7 @@ pub use settings::Settings;
 
 use crate::Error;
 use crate::documents::Documents;
+use crate::window::Windows;
 
 /// A started program: its data folder locked, its settings read.
 #[derive(Debug)]
@@ -92,7 +94,14 @@ impl Program {
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
         let debug = self.debug.then(|| Arc::clone(&self.documents));
-        let router = crate::web::router(self.web.as_deref(), debug);
+        // Set once `shutdown` completes: the windows close then, as the graceful shutdown waits for every WebSocket.
+        let (stopping, stopped) = watch::channel(false);
+        let windows = Windows::new(Arc::clone(&self.documents), &self.author_name, stopped);
+        let router = crate::web::router(self.web.as_deref(), windows, debug);
+        let shutdown = async move {
+            shutdown.await;
+            stopping.send_replace(true);
+        };
         let served = match self.documents.open_all() {
             Ok(()) => axum::serve(listener, router)
                 .with_graceful_shutdown(shutdown)

@@ -1,5 +1,6 @@
 //! The web server (D3080): the web build at `/`, and the one `WebSocket` route for documents,
-//! `/api/docs/{id}/ws`, the one of the Python server's two routes the transition plan keeps. With `--debug`, the
+//! `/api/docs/{id}/ws`, the one of the Python server's two routes the transition plan keeps, whose windows `window`
+//! serves (Taiga #1042). With `--debug`, the
 //! debug route of the end-to-end tests too (Taiga #1049).
 
 mod debug_route;
@@ -9,20 +10,26 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::Request;
+use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::{Path as AxumPath, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::documents::Documents;
+use crate::window::Windows;
 
-/// The routes: the documents' `WebSocket`s, the debug route when `debug` gives the documents to read, and the web
+/// The routes: the documents' `WebSocket`s, each window served by `windows`, the debug route when `debug` gives the documents to read, and the web
 /// build in `web`, if given, for every other path. Without `debug`, nothing under `/debug` is served, so that no
 /// path of it is taken for the web client's page.
-pub(crate) fn router(web: Option<&Path>, debug: Option<Arc<Documents>>) -> Router {
+pub(crate) fn router(web: Option<&Path>, windows: Windows, debug: Option<Arc<Documents>>) -> Router {
+    let socket = move |upgrade: WebSocketUpgrade, AxumPath(id): AxumPath<String>| {
+        let windows = windows.clone();
+        async move { windows.open(upgrade, id) }
+    };
     let router = Router::new()
-        .route("/api/docs/{id}/ws", get(document_socket))
+        .route("/api/docs/{id}/ws", get(socket))
         .merge(debug_route::router(debug));
     match web {
         Some(folder) => {
@@ -46,10 +53,4 @@ async fn client_page(mut page: ServeFile, request: Request) -> Response {
         Ok(response) => response.map(Body::new),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
-}
-
-/// A window's `WebSocket` on a document, refused before the upgrade as this build has no windows yet: plain HTTP,
-/// so that no close code is added to protocol 4 (D3005). Taiga #1042 puts the `hello` handshake here.
-async fn document_socket() -> (StatusCode, &'static str) {
-    (StatusCode::NOT_IMPLEMENTED, "not in this build")
 }
