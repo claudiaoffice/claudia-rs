@@ -1,6 +1,7 @@
 # Line coverage floors per crate, in percent, checked by `cargo xtask gate` (coding standards §2, §9).
 # A floor may only go up. A new crate starts no lower than the lowest floor here.
 [floors]
+claudia-composes = 98.0
 claudia-core = 98.0
 claudia-document-file = 98.0
 claudia-golden = 99.0

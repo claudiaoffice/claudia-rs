@@ -74,8 +74,19 @@ Turning a command into merge primitives. The app does it; the kernel never reads
 An ordered list of characters (a text) or of ids (rows, columns), each named by its dot, that several people can
 insert into and delete from at once.
 
-**Chunk**
-Characters of one step with consecutive dots, kept together in a sequence while they are all deleted or none is.
+**Sequence element**
+One character or id of a sequence, with its dot and whether it is visible or a tombstone, as `Sequence::elements`
+reads them in order (D3124).
+
+**Step chunk**
+Elements of a sequence, characters or ids, that one step inserted with consecutive dots, kept together while they are
+all deleted or none is (`StepChunk`). An insert starts as one step chunk, which is split when typed into or partly
+deleted.
+_not_: run (glossary), a stretch of a paragraph written by one author.
+
+**Text chunk**
+In the text model (`claudia-composes`), the visible characters of a paragraph that stand together with consecutive dots
+of one opening, which may come from several steps of it (`TextChunk`, D3124). Protocol 4 sends one as a `TextRun`.
 _not_: run (glossary), a stretch of a paragraph written by one author.
 
 **Tombstone**
@@ -85,6 +96,13 @@ can revive it.
 **Paragraph break**
 The character U+2029 at the start of a paragraph in a text's sequence; its dot is the paragraph's id (D3045).
 _not_: marker (glossary), the bullet or number of a list item.
+
+**Text anchor**
+A place in a text between two characters that a view holds: the start of the text, or right after a character,
+visible or deleted (`TextAnchor`, D3123). What the caret, a selection's ends, presence, a lock's ends and a typing
+command's `after` hold on to, so that it stays between the same characters while others type. What holds an object in
+text, or what a reference to a heading points at, is not a text anchor.
+_not_: protocol 4's `Anchor` (D3008), which is a place in a text, a cell or a slide.
 
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it

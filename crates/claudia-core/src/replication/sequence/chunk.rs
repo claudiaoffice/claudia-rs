@@ -1,27 +1,28 @@
-//! Chunks: characters of one step that stand together in a sequence.
+//! Step chunks: the items of one step, characters or ids, that stand together in a sequence.
 
 use std::collections::BTreeMap;
 
 use crate::replication::{Dot, OpeningId};
 
-/// Characters inserted by one step with consecutive dots, standing next to each other in the sequence, all with the
-/// same deletes. A step's insert starts as one chunk and is split when typed into or partly deleted. Every character of
-/// a chunk has the step's Lamport timestamp (D3043).
+/// The items one step inserted with consecutive dots, characters or ids, standing next to each other in the sequence,
+/// all with the same deletes. A step's insert starts as one step chunk and is split when typed into or partly deleted.
+/// Every item of a step chunk has the step's Lamport timestamp (D3043).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Chunk<T> {
+pub(super) struct StepChunk<T> {
     /// The dot of the first character; the n-th character has the counter after it n times.
     pub(super) first: Dot,
-    /// The Lamport timestamp of the step that inserted the chunk.
+    /// The Lamport timestamp of the step that inserted the step chunk.
     pub(super) lamport: u64,
-    /// The characters (or ids, which are only their dots), one element each, so that the chunk can be cut anywhere.
+    /// The characters (or ids, which are only their dots), one element each, so that the step chunk can be cut
+    /// anywhere.
     pub(super) items: Vec<T>,
-    /// The deletes of its characters: while one of them is not undone, the chunk is a tombstone, kept so that what is
-    /// keyed to it keeps its place.
+    /// The deletes of its characters: while one of them is not undone, the step chunk is a tombstone, kept so that what
+    /// is keyed to it keeps its place.
     pub(super) deletes: Deletes,
 }
 
-impl<T> Chunk<T> {
-    /// How many characters the chunk has, tombstones counted.
+impl<T> StepChunk<T> {
+    /// How many characters the step chunk has, tombstones counted.
     pub(super) fn len(&self) -> usize {
         self.items.len()
     }
@@ -44,13 +45,13 @@ impl<T> Chunk<T> {
         }
     }
 
-    /// Where the chunk stands among chunks inserted at one place: the greater key goes first (D3033).
+    /// Where the step chunk stands among step chunks inserted at one place: the greater key goes first (D3033).
     pub(super) fn key(&self) -> (u64, OpeningId) {
         (self.lamport, self.first.opening)
     }
 
-    /// Whether `next` simply continues this chunk, so that the two can be one: the same step, the next dots, the same
-    /// state.
+    /// Whether `next` simply continues this step chunk, so that the two can be one: the same step, the next dots, the
+    /// same state.
     pub(super) fn is_continued_by(&self, next: &Self) -> bool {
         self.first.opening == next.first.opening
             && self.last_counter().checked_add(1) == Some(next.first.counter)
@@ -58,7 +59,7 @@ impl<T> Chunk<T> {
             && self.deletes == next.deletes
     }
 
-    /// Cuts the chunk at `offset`: it keeps the characters before it, and the rest is returned.
+    /// Cuts the step chunk at `offset`: it keeps the characters before it, and the rest is returned.
     pub(super) fn split_off(&mut self, offset: usize) -> Self {
         Self {
             first: self.dot_at(offset),
@@ -101,7 +102,7 @@ pub(super) fn as_counter(characters: usize) -> u64 {
     u64::try_from(characters).unwrap_or(u64::MAX)
 }
 
-/// A number of counters, smaller than a chunk's length, as a number of characters.
+/// A number of counters, smaller than a step chunk's length, as a number of characters.
 pub(super) fn as_offset(counters: u64) -> usize {
     usize::try_from(counters).unwrap_or(usize::MAX)
 }
