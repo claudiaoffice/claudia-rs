@@ -137,9 +137,9 @@ fn refusal(method: &str) -> ProtocolError {
     }
 }
 
-/// Sends the text frame `frame`.
-pub(super) async fn send(socket: &mut WebSocket, frame: String) -> Result<(), Gone> {
-    socket.send(Message::Text(frame.into())).await.map_err(|_| Gone)
+/// Sends the text frame `frame`, within the time a window has to read it.
+async fn send(socket: &mut WebSocket, frame: String) -> Result<(), Gone> {
+    super::send(socket, frame).await
 }
 
 #[cfg(test)]

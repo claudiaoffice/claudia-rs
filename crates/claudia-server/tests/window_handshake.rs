@@ -9,6 +9,7 @@
 )]
 
 mod common;
+#[expect(dead_code, reason = "the handshake tests send no ping after a hello")]
 mod window_client;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -106,27 +107,6 @@ async fn a_hello_that_creates_is_welcomed_to_a_new_document_whatever_the_url_nam
     assert_ne!(doc, LETTER);
     let (_again, opened) = Client::welcomed(&address, &doc).await;
     assert_eq!(opened["created"], json!(false));
-}
-
-#[tokio::test]
-async fn a_window_that_says_no_hello_in_time_is_closed_with_4408_whatever_it_pings() {
-    let scratch = Scratch::new("window-late");
-    seed(scratch.path());
-    let (address, _stop) = serve(scratch.path()).await;
-    let opened = std::time::Instant::now();
-    let mut window = Client::open(&address, LETTER).await;
-    for _ in 0..2 {
-        window.ping().await;
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-    }
-    window.ping().await;
-    let (code, _) = window.closed().await;
-    assert_eq!(code, 4408);
-    assert!(
-        opened.elapsed() < std::time::Duration::from_secs(7),
-        "{:?}",
-        opened.elapsed()
-    );
 }
 
 #[tokio::test]

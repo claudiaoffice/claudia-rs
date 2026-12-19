@@ -26,9 +26,10 @@ is one (D3005: the codes 4400–4513 keep their meaning):
 | The program stops | none, also at a hello in flight | 1001 | connects again |
 | The window closed | — | the window's code, answered | — |
 
-Why a window whose channel of events closed was let go is asked of `documents` (`why_window_gone`): the program stops;
-the document host ended, and how; or it runs on, so the window fell behind. A program that stops closes every window
-itself, as `axum`'s graceful shutdown waits for every open `WebSocket`.
+A document host tells a window why it lets it go, before its channel of events closes: it fell behind, a write
+failed, or the program stops; a panic tells nothing, which the window takes for a document host that ended. A
+program that stops closes every window itself, as `axum`'s graceful shutdown waits for every open `WebSocket`; a
+frame sent to a window has 5 s and the close 1 s, so that a window that reads nothing does not hold up the stop.
 
 **Notes.** *Why 1011 for a window that fell behind, not 1013:* protocol 3 gave 1013 to a window that may not come back
 ("the document is full, or the connection was too slow"), and the web keeps it final, for protocol 3 too; reconnecting

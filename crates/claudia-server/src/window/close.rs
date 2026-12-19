@@ -1,7 +1,7 @@
 //! Why a window's `WebSocket` closes, and the close code that says so (D3005: the codes 4400–4513 keep their meaning
 //! from protocol 3; the web's `closeMessage` reads them).
 
-use crate::documents::WindowGone;
+use crate::host::WindowGone;
 
 /// Why the window closes its `WebSocket`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

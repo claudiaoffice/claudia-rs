@@ -46,7 +46,7 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The device's lock sessions in the document's text (Taiga #1044).
     sessions: Sessions,
-    /// Each window's selection, as it last told it (protocol 4's `presence`, Taiga #1042).
+    /// Each window's selection, as it last told it (Taiga #1042), for what the others are shown (#1047, #1061).
     selections: BTreeMap<WindowId, (WindowCharId, WindowCharId)>,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,

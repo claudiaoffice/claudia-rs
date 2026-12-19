@@ -30,6 +30,13 @@ use handshake::HelloRefused;
 /// How long a window may take to send its hello.
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 
+/// How long sending one frame to a window may take: a window that reads nothing for that long is taken for gone, so
+/// that it holds up neither its task nor the program's stop.
+const SEND_WAIT: Duration = Duration::from_secs(5);
+
+/// How long closing a window's `WebSocket` may take, its close sent and the window's answer read.
+const CLOSE_WAIT: Duration = Duration::from_secs(1);
+
 /// The largest frame a window may send, as protocol 3 allowed (its `limits`).
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 
@@ -39,6 +46,8 @@ pub(crate) struct Windows<S = JsonLinesStore> {
     documents: Arc<Documents<S>>,
     author_name: Arc<str>,
     stopping: watch::Receiver<bool>,
+    /// How long a window may take to send its hello.
+    hello_wait: Duration,
 }
 
 impl<S: Store + Send + 'static> Windows<S>
@@ -52,7 +61,15 @@ where
             documents,
             author_name: author_name.into(),
             stopping,
+            hello_wait: HELLO_WAIT,
         }
+    }
+
+    /// These windows, given `wait` to send their hello, as for tests.
+    #[cfg(test)]
+    fn with_hello_wait(mut self, wait: Duration) -> Self {
+        self.hello_wait = wait;
+        self
     }
 
     /// Takes the `WebSocket` of a window on the document `id`, and serves it in a task of its own.
@@ -85,7 +102,7 @@ where
                 return;
             }
             Err(NotOpened::Refused(HelloRefused { id, refused, close })) => {
-                let _ = socket.send(text(frames::refusal(id.as_ref(), &refused))).await;
+                let _ = send(&mut socket, frames::refusal(id.as_ref(), &refused)).await;
                 closing(&mut socket, close).await;
                 return;
             }
@@ -97,7 +114,10 @@ where
         match close {
             Some(close) => closing(&mut socket, close).await,
             // The window closed: reading on sends the reply to its close, and ends once that is done.
-            None => while let Some(Ok(_)) = socket.recv().await {},
+            None => {
+                let _ =
+                    tokio::time::timeout(CLOSE_WAIT, async { while let Some(Ok(_)) = socket.recv().await {} }).await;
+            }
         }
     }
 
@@ -115,7 +135,7 @@ where
                 () = stopped(stopping) => return Some(Close::GoingAway),
                 event = window.next_event() => match event {
                     Some(event) => dispatch::event(socket, event).await,
-                    None => return Some(self.gone(window).await),
+                    None => return Some(Close::of(window.why_gone().await)),
                 },
                 message = socket.recv() => dispatch::message(socket, window, message).await,
             };
@@ -136,7 +156,7 @@ where
             })
         };
         // One deadline for the hello, so that pings do not put it off.
-        let deadline = tokio::time::Instant::now() + HELLO_WAIT;
+        let deadline = tokio::time::Instant::now() + self.hello_wait;
         let frame = loop {
             match tokio::time::timeout_at(deadline, socket.recv()).await {
                 Err(_) => return Err(refused(Close::HelloLate, Close::HelloLate.reason())),
@@ -159,13 +179,8 @@ where
         let window = attached.map_err(|error| NotOpened::Refused(handshake::not_opened(request.clone(), &error)))?;
         let welcome = welcome::welcome(&window, &self.author_name, locale, created);
         // A window gone before its welcome is detached as this returns.
-        let _ = socket.send(text(frames::answer(&request, &welcome))).await;
+        let _ = send(socket, frames::answer(&request, &welcome)).await;
         Ok(window)
-    }
-
-    /// Why the document host let `window` go, as the close that says so.
-    async fn gone(&self, window: &AttachedWindow) -> Close {
-        Close::of(self.documents.why_window_gone(&window.document().to_string()).await)
     }
 }
 
@@ -175,6 +190,7 @@ impl<S> Clone for Windows<S> {
             documents: Arc::clone(&self.documents),
             author_name: Arc::clone(&self.author_name),
             stopping: self.stopping.clone(),
+            hello_wait: self.hello_wait,
         }
     }
 }
@@ -196,18 +212,21 @@ async fn stopped(stopping: &mut watch::Receiver<bool>) {
     let _ = stopping.wait_for(|stopping| *stopping).await;
 }
 
-/// A text frame of `frame`.
-fn text(frame: String) -> Message {
-    Message::Text(frame.into())
+/// Sends the text frame `frame` to the window, within [`SEND_WAIT`]; `Err` when the window is gone or reads nothing.
+async fn send(socket: &mut WebSocket, frame: String) -> Result<(), dispatch::Gone> {
+    match tokio::time::timeout(SEND_WAIT, socket.send(Message::Text(frame.into()))).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) | Err(_) => Err(dispatch::Gone),
+    }
 }
 
-/// Closes `socket` with `close`; a window already gone is not told.
+/// Closes `socket` with `close`, within [`CLOSE_WAIT`]; a window gone, or that reads nothing, is not told.
 async fn closing(socket: &mut WebSocket, close: Close) {
     let frame = CloseFrame {
         code: close.code(),
         reason: close.reason().into(),
     };
-    let _ = socket.send(Message::Close(Some(frame))).await;
+    let _ = tokio::time::timeout(CLOSE_WAIT, socket.send(Message::Close(Some(frame)))).await;
 }
 
 #[cfg(test)]

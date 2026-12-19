@@ -61,3 +61,18 @@ pub enum WindowEvent {
         author_name: Option<String>,
     },
 }
+
+/// Why a document host let an attached window go, told to the window as its channel of events closes, so that the
+/// window can say so (Taiga #1042, D3104).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowGone {
+    /// The window fell behind its events, and the document host runs on (D3081, D3092).
+    FellBehind,
+    /// The document host ended without saying why, as after a panic: a window that attaches again starts a new one
+    /// (D3081).
+    HostEnded,
+    /// A write to the store failed: the document is refused until the program restarts (D3093).
+    Refused,
+    /// The program stops.
+    Stopping,
+}

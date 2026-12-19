@@ -14,10 +14,10 @@ cut's methods, the document host's events as protocol 4's, and the close codes. 
 | `welcome` | `window/welcome.rs` | Protocol 4's welcome from the document host's, the version's spelling (D3105) |
 | `dispatch` | `window/dispatch.rs` | Each request to its method, refusals, the events while a request waits (D3106) |
 | `methods` | `window/methods.rs` | `ping`, `replace_text`, `look`, `presence`, `paragraphs`, `snapshot` |
-| `Documents::why_window_gone`, `WindowGone` | `documents.rs` | Why a document host let a window go: stop, its end, or a fall behind |
+| `WindowGone`, `WindowChannels`, `AttachedWindow::why_gone` | `host` (`window_event.rs`, `attached_window.rs`) | Why a document host let a window go, told on a channel of the window's own before its events end |
 | `WindowId::number` | `host` | The window's number, protocol 4's connection id |
 | `AttachedWindow::version_vector_now`, `select`, `event_now` | `host/attached_window.rs` | The version now, the selection, an event without waiting |
-| `WindowRequest::VersionVectorNow`, `Presence`; `DocumentHost::select`, `selection`, `version_vector` | `host`, `document_host/selections.rs` | The document host's side: it keeps each window's selection for presence (#1047, #1061) |
+| `WindowRequest::VersionVectorNow`, `Select`; `DocumentHost::select`, `selection`, `version_vector` | `host`, `document_host/selections.rs` | The document host's side: it keeps each window's selection, for what the others are shown (#1047, #1061) |
 | `AttachedWindow::replace_text`, `shown_text` send at once | `host` | The answer a future that borrows nothing, so that the window reads its events while it waits |
 | `axum`'s `ws` feature, `deny.toml`'s three skips | `Cargo.toml`, `deny.toml` | tungstenite 0.29 on rand 0.9, as #1041's note foresaw |
 | `HarnessWindow.talk`, `test_window_socket.py` | `tests/e2e/devices` | A Chromium page speaks protocol 4 to a real device |
@@ -40,10 +40,13 @@ cut's methods, the document host's events as protocol 4's, and the close codes. 
   `replace_text`, `paragraphs`, `snapshot` and `ping` read the version now after their answer.
 - **Events.** Each `WindowEvent` goes out through `host_to_protocol`: `text`, `named`, `waiting`, `connected`,
   `other_waited`, `offline_branch`. Only `text` and `named` are sent by the document host in this build.
-- **The close.** A window's channel of events closes when its document host lets it go; `why_window_gone` tells why:
-  the program stops (1001); the document host's channel of requests is closed, so it ended, and its watcher says how
-  (4513 if refused until restart, else 4512); else it runs on, and the window fell behind (1011). A window that closes
-  itself is read on until its close is answered.
+- **The close.** A document host tells a window why it lets it go before its channel of events closes, on a
+  `oneshot` of the window's own (`WindowGone`): it fell behind (1011), a write failed (4513), or the program stops
+  (1001). A panic tells nothing, which the window takes for a document host that ended (4512). A window that closes
+  itself is read on, for a second at most, until its close is answered.
+- **Waits.** Every frame sent to a window has 5 s (`SEND_WAIT`), the close 1 s (`CLOSE_WAIT`): a window that reads
+  nothing is taken for gone, so that it holds up neither its task nor the program's stop. The hello has 5 s, a field
+  of `Windows` that the tests shorten.
 
 ## Decisions
 
@@ -52,6 +55,17 @@ cut's methods, the document host's events as protocol 4's, and the close codes. 
   and the rest of the welcome for the cut, the version's spelling with it.
 - D3106: one request at a time, events before each answer, `look` behind a version read; `not_in_this_build`,
   `unknown_method`, and a malformed frame answered with the `WebSocket` left open.
+
+## New dependencies (coding standards §7)
+
+Both are test-only (`dev-dependencies`), already in the tree through `axum`'s `ws` feature, maintained by their
+projects (snapview, rust-lang) with releases this year, and pass `cargo deny`; MIT, or MIT or Apache-2.0, which fit
+GPL-3.0.
+
+| Crate | Licence | Why | The alternative |
+| --- | --- | --- | --- |
+| `tokio-tungstenite` 0.29 | MIT | A WebSocket client for the tests, the one `axum` serves with; `connect` only | A client by hand over a `TcpStream`: the handshake, masking and frames |
+| `futures-util` 0.3 | MIT or Apache-2.0 | `SinkExt` and `StreamExt` for that client; `sink` only | The traits' methods called by hand with `poll_fn` |
 
 ## Second opinions (Fable)
 
@@ -66,8 +80,9 @@ every second for ever, accepted for the cut.
 In the shared file `intercom` (not in git), each side's "agreed" line written:
 
 - with #1053: `ErrorCode`/`ProtocolError` in `claudia-protocol`, the envelope private here; `ShownTextNow` #1053's,
-  `Presence` this task's; the mapping in `window/host_to_protocol.rs`, `pub(crate)`, ids as 16 lowercase hexadecimal
-  digits of the opening or `~k`, step and branch ids in D3110's form (D3130); `Version` this task's.
+  `Select` (the window's selection) this task's; the mapping in `window/host_to_protocol.rs`, `pub(crate)`, ids as
+  16 lowercase hexadecimal digits of the opening or `~k`, step and branch ids in D3110's form (D3130); `Version` this
+  task's.
 - with #1048: the hello and its refusals, the close codes of D3104, `presence` served and `set_locale` not in this
   build, the welcome's `doc` after a create (the web reconnects to it), and how to start a device. #1048 checked the
   handshake end to end from the web.
@@ -85,7 +100,7 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
 ## Tests
 
 - `tests/window_handshake.rs`: the welcome; another or no protocol (4426, before the password); a first frame that is
-  no hello (4400); no such document (4404) and no document id (4400); a hello that creates; no hello in time (4408);
+  no hello, or binary (4400); no such document (4404) and no document id (4400); a hello that creates;
   the author's other windows in `people`; a stop closing a welcomed window and one still to say hello (1001); a window
   that closes answered and detached.
 - `tests/window_methods.rs`: not in this build, unknown, hello twice; a malformed frame answered and the socket open;
@@ -93,9 +108,13 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
   (spelling, an id not here, a provisional id not known, too long, a missing field); `look` inside the held words, and
   out of them with `named` before its answer; `presence`; `paragraphs` ending the session first; `snapshot`.
 - `tests/window_selection.rs`: the document host keeps a selection, forgets it at a detach.
-- `why_window_gone`, in the tests where each case happens: a window that fell behind and a document with no document
-  host (`tests/document_host.rs`), the stop (same), a failed store (`failing_stores/steps.rs`), a panic
+- `AttachedWindow::why_gone`, in the tests where each case happens: a window that fell behind and the stop
+  (`tests/document_host.rs`, and told so in `host/tests.rs`), a failed store (`failing_stores/steps.rs`), a panic
   (`failing_stores/panics.rs`).
+- `window/tests.rs`, windows served there over a real socket: a failed store (4513), a panic (4512), a document host
+  that ends as a hello opens it (4512 as a refusal), `paragraphs` as the document host ends, no hello in time whatever
+  the window pings (4408, a wait of 0.3 s), a window that reads nothing falling behind (1011, small socket buffers), a
+  server that stops with such a window, and another window's events waiting once an edit is answered.
 - Unit tests: `frames`, `handshake` (versions, refusals for each way a document is not opened), `welcome` (version,
   colours).
 - `tests/e2e/devices/test_window_socket.py`: a Chromium page on a real device creates a document, types, looks, pings,
@@ -110,11 +129,18 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
 - **Two tests on one scratch folder in #1053's branch** (size 1), told to #1053, fixed there.
 - **Chromium refuses a page that is not on 127.0.0.1 a socket to it** (Local Network Access): the harness loads a page
   of the device first.
+- **A window that reads nothing held up the program's stop** (size 2), as a send to it waited for good; found by the
+  coordinator's review. Every send and the close now have a wait.
+- **1011 against 4512 or 4513 was told by a 100 ms timer** (size 2), which a loaded machine could get wrong; found by
+  the same review. The document host now tells the window why.
+- **Typing 32 767 characters takes 9.6 s in a debug build** (not this task's): the kernel's `Session::type_text` finds
+  the cursor's slot by a scan per character, so a long insert is quadratic. Told to #1053 and the coordinator; this
+  task's test of the limit no longer types it.
+- **Taking in another device's steps slows as the text grows** (not this task's): about 140 ms a step at 150 KB, in the
+  document host's comparison of each window's text. Told to #1053.
 
 ## Left open / not done here (draft Taiga tasks in the final report)
 
-- `WindowEvent::Closing` with a reason, so that `why_window_gone` need not read the document host's state (skeleton
-  §3.1).
 - The welcome's `presence`, and `joined`/`left` when another window of the document comes or goes: the document host
   has no event for them yet (#1047, #1061); `held_by` with them.
 - `set_locale` and the other M2 methods, once the owner adds them to the cut.
@@ -123,17 +149,16 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
 
 ## Mutants excluded
 
-- `AttachedWindow::select` with nothing: the selection is kept for presence, which nothing reads until #1047.
-- `AttachedWindow::event_now` with `None`: the events waiting once an answer has come are read at once in case they
-  came between the window's last look and the answer, a race no test brings about at will.
+- `AttachedWindow::select` with nothing: the selection is kept for what others are shown, which nothing reads until
+  #1047. The selection holds `WindowCharId`s, which may be provisional and are not renamed at `named`: #1047 maps them
+  to kept ids before they leave the window.
 
 ## What could not be run
 
-- The web does not speak to it yet (#1048, #1055): the harness's page speaks protocol 4 by hand.
+- The web does not type through it yet (#1048 checked the hello, the welcome and create; #1055 types): the harness's
+  page speaks protocol 4 by hand.
 - No document host sends `waiting`, `connected`, `other_waited` or `offline_branch` yet (#1059, #1060, #1063): their
-  mapping is #1053's and tested there, the window's sending of them is not tested end to end.
-- A panic or a failed store while a window is open is tested at the `documents` level (`why_window_gone`'s states),
-  not over a socket: the program's stores cannot be made to fail from outside.
+  frames are tested as frames, not sent end to end.
 
 ## Interface change
 

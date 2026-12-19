@@ -56,10 +56,6 @@ exclude_re = [
     # which nothing reads yet: not telling it changes nothing a test can see. Goes away with Taiga #1047, whose
     # presence reads it. See doc/implementation-notes/e18-2-window.md.
     "replace AttachedWindow::select with \\(\\)",
-    # The events waiting once a request's answer has come are read at once (`event_now`), in case they came between
-    # the window's last look at its events and the answer: a race between two threads that no test brings about at
-    # will; the tests see the events before the answer either way. See doc/implementation-notes/e18-2-window.md.
-    "replace AttachedWindow::event_now -> Option<WindowEvent> with None",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

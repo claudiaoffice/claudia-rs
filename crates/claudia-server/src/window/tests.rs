@@ -1,6 +1,6 @@
-//! Windows on documents whose stores fail or panic, over a real `WebSocket` (Taiga #1042): the window is told why it
-//! closes (D3104). The program's own stores cannot be made to fail from outside, so these windows are served here,
-//! on documents of the tests' failing store.
+//! Windows over a real `WebSocket`, served here rather than by the program (Taiga #1042), where a test needs what the
+//! program does not let it set: a store that fails or panics, a short hello wait, small socket buffers, another
+//! device's steps. Each window is told why it closes (D3104).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,15 +9,20 @@ use axum::Router;
 use axum::extract::Path;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::routing::get;
+use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::storage::{SealedStep, Store};
+use claudia_document_file::JsonLinesStore;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::Windows;
 use crate::documents::Documents;
+use crate::host::{RequestToken, TextEdit, WindowCharId, WindowEvent};
 use crate::program::DataFolder;
 
 #[path = "../../tests/failing_store/mod.rs"]
@@ -28,8 +33,14 @@ use failing_store::{FailingStore, Then};
 /// How long a test waits for a frame.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// The document "letter", named by the creating step another device makes in these tests, its opening 77 (D3110).
+const LETTER: &str = "000000000000004d-1";
+
+/// A socket buffer small enough that a window that reads nothing fills it at once.
+const SMALL_BUFFER: u32 = 4096;
+
 /// A socket of a window.
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type Socket = WebSocketStream<TcpStream>;
 
 /// A folder of its own for one test, deleted when the test ends.
 struct Scratch(std::path::PathBuf);
@@ -42,6 +53,11 @@ impl Scratch {
         let _ = std::fs::remove_dir_all(&path);
         Self(path)
     }
+
+    /// The data folder, locked.
+    fn data(&self) -> DataFolder {
+        DataFolder::lock(&self.0).unwrap_or_else(|error| panic!("{error}"))
+    }
 }
 
 impl Drop for Scratch {
@@ -50,13 +66,27 @@ impl Drop for Scratch {
     }
 }
 
-/// Serves the windows of `documents` on a free port: its address, and the documents.
-async fn serve(documents: Documents<FailingStore>) -> (String, Arc<Documents<FailingStore>>) {
+/// Windows served on a free port until `stop` is set: the address, the documents, the stop, and the server, which
+/// ends once every window has closed (`axum`'s graceful shutdown).
+struct Served<S> {
+    address: String,
+    documents: Arc<Documents<S>>,
+    stop: watch::Sender<bool>,
+    server: JoinHandle<()>,
+}
+
+/// Serves the windows of `documents`, made by `windows` from them, with small socket buffers if `small`.
+fn serve<S: Store + Send + 'static>(
+    documents: Documents<S>,
+    small: bool,
+    windows: impl FnOnce(Windows<S>) -> Windows<S>,
+) -> Served<S>
+where
+    S::Error: Send + Sync + 'static,
+{
     let documents = Arc::new(documents);
-    let (stopping, stopped) = watch::channel(false);
-    // Kept for as long as the test runs: a sender gone is a stop.
-    std::mem::forget(stopping);
-    let windows = Windows::new(Arc::clone(&documents), "Ana", stopped);
+    let (stop, stopped) = watch::channel(false);
+    let windows = windows(Windows::new(Arc::clone(&documents), "Ana", stopped.clone()));
     let router = Router::new().route(
         "/api/docs/{id}/ws",
         get(move |upgrade: WebSocketUpgrade, Path(id): Path<String>| {
@@ -64,26 +94,63 @@ async fn serve(documents: Documents<FailingStore>) -> (String, Arc<Documents<Fai
             async move { windows.open(upgrade, id) }
         }),
     );
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap_or_else(|error| panic!("{error}"));
+    let socket = TcpSocket::new_v4().unwrap_or_else(|error| panic!("{error}"));
+    if small {
+        // The sockets accepted take the listener's buffer sizes.
+        socket
+            .set_send_buffer_size(SMALL_BUFFER)
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let any_port = "127.0.0.1:0".parse().unwrap_or_else(|error| panic!("{error}"));
+    socket.bind(any_port).unwrap_or_else(|error| panic!("{error}"));
+    let listener = socket.listen(16).unwrap_or_else(|error| panic!("{error}"));
     let address = listener.local_addr().map_or_default(|address| address.to_string());
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    (address, documents)
+    let mut stopping = stopped;
+    let server = tokio::spawn(async move {
+        let shutdown = async move {
+            let _ = stopping.wait_for(|stopping| *stopping).await;
+        };
+        let _ = axum::serve(listener, router).with_graceful_shutdown(shutdown).await;
+    });
+    Served {
+        address,
+        documents,
+        stop,
+        server,
+    }
 }
 
-/// Opens the socket of document `id` and says `hello` with `more` in it.
-async fn hello(address: &str, id: &str, more: Value) -> Socket {
+/// Opens the socket of document `id` at `address`, with a small buffer if `small`.
+async fn open(address: &str, id: &str, small: bool) -> Socket {
+    let socket = TcpSocket::new_v4().unwrap_or_else(|error| panic!("{error}"));
+    if small {
+        socket
+            .set_recv_buffer_size(SMALL_BUFFER)
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let server = address.parse().unwrap_or_else(|error| panic!("{error}"));
+    let stream = socket.connect(server).await.unwrap_or_else(|error| panic!("{error}"));
     let url = format!("ws://{address}/api/docs/{id}/ws");
-    let (mut socket, _) = tokio_tungstenite::connect_async(url)
+    let (socket, _) = tokio_tungstenite::client_async(url, stream)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
+    socket
+}
+
+/// Opens the socket of document `id` and says hello with `more` in it.
+async fn hello(address: &str, id: &str, more: Value) -> Socket {
+    let mut socket = open(address, id, false).await;
+    say_hello(&mut socket, more).await;
+    socket
+}
+
+/// Says protocol 4's hello on `socket`, with `more` in it.
+async fn say_hello(socket: &mut Socket, more: Value) {
     let mut params = json!({"protocol": 4, "user": "Ana", "password": ""});
     if let (Some(params), Some(more)) = (params.as_object_mut(), more.as_object()) {
         params.extend(more.clone());
     }
-    send(&mut socket, json!({"id": 1, "method": "hello", "params": params})).await;
-    socket
+    send(socket, json!({"id": 1, "method": "hello", "params": params})).await;
 }
 
 async fn send(socket: &mut Socket, frame: Value) {
@@ -99,7 +166,7 @@ async fn until_closed(socket: &mut Socket) -> (Vec<Value>, u16) {
     loop {
         let message = tokio::time::timeout(PATIENCE, socket.next())
             .await
-            .unwrap_or_else(|_| panic!("closed in time, after {frames:?}"));
+            .unwrap_or_else(|_| panic!("closed in time, after {} frames", frames.len()));
         match message {
             Some(Ok(Message::Text(text))) => frames.push(serde_json::from_str(&text).unwrap_or_default()),
             Some(Ok(Message::Close(frame))) => return (frames, frame.map_or(1005, |frame| frame.code.into())),
@@ -129,17 +196,51 @@ async fn created(socket: &mut Socket) -> (String, Value) {
     (doc, paragraphs["result"]["paragraphs"][0]["id"].clone())
 }
 
+/// Another device's steps on "letter": its creating step, then `more` steps, each putting `size` letters at the head.
+fn steps_of_a_peer(more: usize, size: usize) -> Vec<SealedStep> {
+    let mut peer = Replica::new(OpeningId::from_random(77));
+    let typing = |text: String| {
+        Primitives(vec![Primitive::Insert {
+            sequence: Key::of_document("text"),
+            after: None,
+            text,
+        }])
+    };
+    let created = peer.create(AuthorId(7), 0, typing("\u{2029}".to_owned()), &AllowAll);
+    let mut steps = vec![created.unwrap_or_else(|error| panic!("{error:?}")).clone()];
+    for _ in 0..more {
+        let step = peer.make(AuthorId(7), 0, typing("x".repeat(size)), &AllowAll);
+        steps.push(step.unwrap_or_else(|error| panic!("{error:?}")).clone());
+    }
+    steps.iter().map(SealedStep::seal).collect()
+}
+
+/// Windows on "letter", kept in the data folder of `scratch`, its creating step taken in from another device, as
+/// the steps of `steps_of_a_peer` after it can be.
+async fn letter(scratch: &Scratch, small: bool) -> Served<JsonLinesStore> {
+    // An empty document's file, as the program finds one (D3086, D3087).
+    let folder = scratch.0.join("documents").join(LETTER);
+    let file = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session"));
+    drop(file.unwrap_or_else(|error| panic!("{error}")));
+    let served = serve(Documents::new(scratch.data()), small, |windows| windows);
+    // Attaching starts the document host.
+    drop(served.documents.attach_window(LETTER).await);
+    let connection = served.documents.connection(LETTER);
+    let connection = connection.unwrap_or_else(|| panic!("a document host runs"));
+    assert!(connection.receive(steps_of_a_peer(0, 0).remove(0)).await);
+    served
+}
+
 #[tokio::test]
 async fn a_window_whose_store_fails_is_refused_its_edit_and_closed_with_4513() {
     let scratch = Scratch::new("window-store-fails");
-    let data = DataFolder::lock(&scratch.0).unwrap_or_else(|error| panic!("{error}"));
-    let documents = Documents::with_stores(data, |_| {
+    let documents = Documents::with_stores(scratch.data(), |_| {
         let mut store = FailingStore::default();
         store.saves_from = Some(0);
         Ok(store)
     });
-    let (address, _documents) = serve(documents).await;
-    let mut window = hello(&address, "new", json!({"create": true})).await;
+    let served = serve(documents, false, |windows| windows);
+    let mut window = hello(&served.address, "new", json!({"create": true})).await;
     let (_, paragraph) = created(&mut window).await;
     send(
         &mut window,
@@ -159,13 +260,12 @@ async fn a_window_whose_store_fails_is_refused_its_edit_and_closed_with_4513() {
 #[tokio::test]
 async fn a_window_whose_document_host_panics_is_closed_with_4512() {
     let scratch = Scratch::new("window-host-panics");
-    let data = DataFolder::lock(&scratch.0).unwrap_or_else(|error| panic!("{error}"));
     // The creating step is the first append, the result of the first session the second.
-    let documents = Documents::with_stores(data, |_| Ok(FailingStore::after(1, Then::Panic)));
-    let (address, _documents) = serve(documents).await;
-    let mut typing = hello(&address, "new", json!({"create": true})).await;
+    let documents = Documents::with_stores(scratch.data(), |_| Ok(FailingStore::after(1, Then::Panic)));
+    let served = serve(documents, false, |windows| windows);
+    let mut typing = hello(&served.address, "new", json!({"create": true})).await;
     let (doc, paragraph) = created(&mut typing).await;
-    let mut watching = hello(&address, &doc, json!({})).await;
+    let mut watching = hello(&served.address, &doc, json!({})).await;
     frame(&mut watching).await;
     send(
         &mut typing,
@@ -181,13 +281,28 @@ async fn a_window_whose_document_host_panics_is_closed_with_4512() {
 }
 
 #[tokio::test]
+async fn a_hello_whose_document_host_ends_as_it_opens_is_refused_with_4512() {
+    let scratch = Scratch::new("window-host-ends-at-hello");
+    let documents: Documents<FailingStore> = Documents::with_stores(scratch.data(), |_| {
+        panic!("the store panics as it opens, as the test wants")
+    });
+    let served = serve(documents, false, |windows| windows);
+    let mut window = hello(&served.address, "new", json!({"create": true})).await;
+    let (frames, code) = until_closed(&mut window).await;
+    assert_eq!(
+        frames.first().map(|answer| answer["error"]["code"].clone()),
+        Some(json!("restarted"))
+    );
+    assert_eq!(code, 4512);
+}
+
+#[tokio::test]
 async fn paragraphs_asked_of_a_document_host_that_ends_meanwhile_are_refused() {
     let scratch = Scratch::new("window-paragraphs-closing");
-    let data = DataFolder::lock(&scratch.0).unwrap_or_else(|error| panic!("{error}"));
     // `paragraphs` ends the live session first, whose result is the second append: the document host panics.
-    let documents = Documents::with_stores(data, |_| Ok(FailingStore::after(1, Then::Panic)));
-    let (address, _documents) = serve(documents).await;
-    let mut window = hello(&address, "new", json!({"create": true})).await;
+    let documents = Documents::with_stores(scratch.data(), |_| Ok(FailingStore::after(1, Then::Panic)));
+    let served = serve(documents, false, |windows| windows);
+    let mut window = hello(&served.address, "new", json!({"create": true})).await;
     let (_, paragraph) = created(&mut window).await;
     send(
         &mut window,
@@ -205,4 +320,87 @@ async fn paragraphs_asked_of_a_document_host_that_ends_meanwhile_are_refused() {
         "{frames:?}"
     );
     assert_eq!(code, 4512);
+}
+
+#[tokio::test]
+async fn a_window_that_says_no_hello_in_time_is_closed_with_4408_whatever_it_pings() {
+    let scratch = Scratch::new("window-late");
+    let documents = Documents::with_stores(scratch.data(), |_| Ok(FailingStore::default()));
+    let served = serve(documents, false, |windows| {
+        windows.with_hello_wait(Duration::from_millis(300))
+    });
+    let mut window = open(&served.address, "new", false).await;
+    // Pinging for twice as long as the wait, the window is closed all the same, at the wait.
+    for _ in 0..12 {
+        if window.send(Message::Ping(Vec::new().into())).await.is_err() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (_, code) = until_closed(&mut window).await;
+    assert_eq!(code, 4408);
+}
+
+#[tokio::test]
+async fn a_window_that_reads_nothing_falls_behind_and_is_closed_with_1011() {
+    let scratch = Scratch::new("window-falls-behind");
+    let served = letter(&scratch, true).await;
+    let mut slow = open(&served.address, LETTER, true).await;
+    say_hello(&mut slow, json!({})).await;
+    frame(&mut slow).await;
+    // The window reads nothing while another device's steps come: its socket fills, then its channel of events.
+    let connection = served.documents.connection(LETTER);
+    let connection = connection.unwrap_or_else(|| panic!("a document host runs"));
+    for step in steps_of_a_peer(400, 8).into_iter().skip(1) {
+        assert!(connection.receive(step).await);
+    }
+    // Then it reads: what reached its socket, then the close.
+    let (frames, code) = until_closed(&mut slow).await;
+    assert!(frames.len() < 400, "{} frames", frames.len());
+    assert_eq!(code, 1011);
+}
+
+#[tokio::test]
+async fn the_server_stops_also_with_a_window_that_reads_nothing() {
+    let scratch = Scratch::new("window-stops-unread");
+    let served = letter(&scratch, true).await;
+    let mut slow = open(&served.address, LETTER, true).await;
+    say_hello(&mut slow, json!({})).await;
+    frame(&mut slow).await;
+    let connection = served.documents.connection(LETTER);
+    let connection = connection.unwrap_or_else(|| panic!("a document host runs"));
+    for step in steps_of_a_peer(40, 1024).into_iter().skip(1) {
+        assert!(connection.receive(step).await);
+    }
+    served.stop.send_replace(true);
+    // The window's task gives up sending within its wait, and closing within its own: the server ends.
+    let ended = tokio::time::timeout(Duration::from_secs(10), served.server).await;
+    assert!(ended.is_ok(), "the server ended while the window read nothing");
+    drop(slow);
+}
+
+#[tokio::test]
+async fn the_events_another_windows_edit_made_are_waiting_once_the_edit_is_answered() {
+    let scratch = Scratch::new("window-event-now");
+    let documents = Documents::with_stores(scratch.data(), |_| Ok(FailingStore::default()));
+    let typing = documents.create().await.unwrap_or_else(|error| panic!("{error}"));
+    let id = typing.document().to_string();
+    let mut other = documents
+        .attach_window(&id)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let text = typing.shown_text().await.unwrap_or_else(|| panic!("the text"));
+    let first = text.paragraphs.first().map(|paragraph| paragraph.id);
+    // Enter: a step of its own (D3121), which the other window is shown as soon as it is made.
+    let edit = TextEdit {
+        after: first.map(WindowCharId::Real),
+        remove: None,
+        text: "\u{2029}".to_owned(),
+    };
+    let done = typing.replace_text(RequestToken("1".to_owned()), edit).await;
+    assert!(done.is_ok(), "{done:?}");
+    assert!(
+        matches!(other.event_now(), Some(WindowEvent::Text { cause: None, .. })),
+        "the other window's text event is there by the answer"
+    );
 }

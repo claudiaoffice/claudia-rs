@@ -11,8 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
-    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, HostEnd, HostRequests, MainFingerprint,
-    WINDOW_EVENTS, WindowRequest,
+    self, AttachedWindow, CONNECTION_REQUESTS, ConnectionRequest, HostEnd, HostRequests, MainFingerprint, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -96,23 +95,6 @@ impl HostState {
         }
     }
 }
-
-/// Why a document host let an attached window go: what its window is told as it closes (Taiga #1042).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowGone {
-    /// The document host runs on: the window fell behind its events (D3081, D3092).
-    FellBehind,
-    /// The document host ended, as after a panic: a window that attaches again starts a new one (D3081).
-    HostEnded,
-    /// The document is refused until the program restarts: its store failed (D3093).
-    Refused,
-    /// The program stops.
-    Stopping,
-}
-
-/// How long a window that saw its channel of events close waits to see its document host end, before it takes
-/// itself for one that fell behind.
-const ENDING: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Completes once the document host `state` watches has ended, with how it ended.
 async fn wait_for_the_end(mut state: watch::Receiver<HostState>) -> HostState {
@@ -209,12 +191,12 @@ where
         let mut started_again = !may_start_again;
         loop {
             let (windows, ended) = self.windows_channel(id)?;
-            let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
+            let (channels, ends) = host::window_channels();
             let (answer, answered) = oneshot::channel();
-            if windows.send(WindowRequest::Attach { events, answer }).is_ok()
+            if windows.send(WindowRequest::Attach { channels, answer }).is_ok()
                 && let Ok(attached) = answered.await
             {
-                return Ok(host::attached_window(attached?, document, receiver, windows));
+                return Ok(host::attached_window(attached?, document, ends, windows));
             }
             // The document host ended before it answered: once it has, say why the document is refused, or start a
             // new one, once only, so that a document host that panics as it opens is not started again and again.
@@ -230,33 +212,6 @@ where
                 return Err(Error::DocumentHostEnded);
             }
             started_again = true;
-        }
-    }
-
-    /// Why the document host of `id` let go of a window attached to it, which has seen its channel of events close: as
-    /// the program stops; when the document host has ended, how it ended; else, as it runs on, because the window fell
-    /// behind.
-    pub async fn why_window_gone(&self, id: &str) -> WindowGone {
-        let ended = {
-            let documents = self.documents();
-            if *self.stopping.borrow() {
-                return WindowGone::Stopping;
-            }
-            let Some(host) = documents.get(id).and_then(|document| document.host.as_ref()) else {
-                return WindowGone::HostEnded;
-            };
-            (host.windows.clone(), host.state.clone())
-        };
-        let (windows, ended) = ended;
-        // Its channel of windows' requests closes as the document host ends, a panic included, before its watcher
-        // says how it ended; but just after the windows' channels of events close, so a window that saw its own
-        // close is given a moment to see the document host's too.
-        if tokio::time::timeout(ENDING, windows.closed()).await.is_err() {
-            return WindowGone::FellBehind;
-        }
-        match wait_for_the_end(ended).await {
-            HostState::StoreFailed | HostState::OpenFailed(_) => WindowGone::Refused,
-            HostState::Running | HostState::Ended => WindowGone::HostEnded,
         }
     }
 

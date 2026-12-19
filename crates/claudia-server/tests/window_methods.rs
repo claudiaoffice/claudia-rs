@@ -257,11 +257,13 @@ async fn the_limits_themselves_are_taken_and_a_frame_of_megabytes_is_read() {
     let sixteen: Vec<_> = (0..16).map(|_| text.clone()).collect();
     window.request(2, "presence", json!({"regions": sixteen})).await;
     assert_eq!(window.frame().await["result"], json!({}));
+    // As many characters as one request may put in pass the check: after a character not here, the document host
+    // refuses them for that, quickly, rather than typing them.
+    let nowhere = json!(["00000000000000aa", 4]);
     window
-        .request(3, "replace_text", json!({"after": i, "text": "x".repeat(32_767)}))
+        .request(3, "replace_text", json!({"after": nowhere, "text": "x".repeat(32_767)}))
         .await;
-    assert_eq!(window.frame().await["event"], json!("text"));
-    assert_eq!(window.frame().await["result"]["cursor"], json!(["~1", 32_767]));
+    assert_eq!(window.frame().await["error"]["code"], json!("not_found"));
     // Two megabytes in one frame, within protocol 3's 16 MiB: read, and refused for what it says.
     let padding = "y".repeat(2 * 1024 * 1024);
     window.request(4, "undo", json!({"padding": padding})).await;

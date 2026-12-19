@@ -22,7 +22,9 @@ pub use document_host::{
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };
-pub use window_event::{RequestToken, WindowEvent};
+pub use window_event::{RequestToken, WindowEvent, WindowGone};
+
+pub(crate) use attached_window::{WindowChannels, WindowEnds, window_channels};
 
 use crate::Error;
 use crate::program::DocumentId;
@@ -64,8 +66,8 @@ pub(crate) enum WindowRequest {
     /// Attach a window, which is answered with what is there and then sent its events on `events`: snapshot and
     /// subscribe in one request (D3081).
     Attach {
-        /// The window's channel of events.
-        events: mpsc::Sender<WindowEvent>,
+        /// The window's channel of events, and where it is told why it was let go.
+        channels: WindowChannels,
         /// Where the answer goes: what is there, or why the document cannot be opened.
         answer: oneshot::Sender<Result<Attached, Error>>,
     },
@@ -103,9 +105,9 @@ pub(crate) enum WindowRequest {
         /// Where the version vector goes.
         answer: oneshot::Sender<VersionVector>,
     },
-    /// The window's selection, from one character to another, or none (protocol 4's `presence`): kept for the
-    /// presence its author's other windows and peers are shown (Taiga #1047, #1061).
-    Presence {
+    /// The window's selection, from one character to another, or none, as protocol 4's `presence` tells it: kept for
+    /// what its author's other windows and peers are shown (Taiga #1047, #1061).
+    Select {
         /// The window.
         window: WindowId,
         /// The two ends of the selection, as the window named them.
@@ -136,6 +138,7 @@ pub struct AttachedWindow {
     version_vector: VersionVector,
     welcome: Welcome,
     events: mpsc::Receiver<WindowEvent>,
+    gone: oneshot::Receiver<WindowGone>,
     requests: mpsc::UnboundedSender<WindowRequest>,
 }
 
@@ -240,7 +243,7 @@ pub(crate) struct HostRequests {
 pub(crate) fn attached_window(
     attached: Attached,
     document: DocumentId,
-    events: mpsc::Receiver<WindowEvent>,
+    (events, gone): WindowEnds,
     requests: mpsc::UnboundedSender<WindowRequest>,
 ) -> AttachedWindow {
     AttachedWindow {
@@ -249,6 +252,7 @@ pub(crate) fn attached_window(
         version_vector: attached.version_vector,
         welcome: attached.welcome,
         events,
+        gone,
         requests,
     }
 }
@@ -317,7 +321,16 @@ where
     let HostTask { host, windows } = task;
     let closed = host.close(now());
     made_here(closed.output.made);
-    drop(windows);
+    // Each window is told why before its channel of events closes; after a panic, unwinding tells none of them, which
+    // they take for a document host that ended (Taiga #1042).
+    let why = if closed.store_failed {
+        WindowGone::Refused
+    } else {
+        WindowGone::Stopping
+    };
+    for channels in windows.into_values() {
+        channels.let_go(why);
+    }
     let end = if closed.store_failed {
         HostEnd::StoreFailed
     } else {
@@ -331,7 +344,7 @@ where
 /// A running document host: its core, and each attached window's channel of events.
 struct HostTask<S> {
     host: DocumentHost<S>,
-    windows: std::collections::BTreeMap<WindowId, mpsc::Sender<WindowEvent>>,
+    windows: std::collections::BTreeMap<WindowId, WindowChannels>,
 }
 
 impl<S: Store> HostTask<S>
@@ -340,9 +353,9 @@ where
 {
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
-            WindowRequest::Attach { events, answer } => {
+            WindowRequest::Attach { channels, answer } => {
                 let attached = self.host.attach();
-                self.windows.insert(attached.window, events);
+                self.windows.insert(attached.window, channels);
                 // A window that stopped waiting has dropped its channel of events: the first event detaches it.
                 let _ = answer.send(Ok(attached));
             }
@@ -376,7 +389,7 @@ where
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.version_vector().clone());
             }
-            WindowRequest::Presence { window, selection } => self.host.select(window, selection),
+            WindowRequest::Select { window, selection } => self.host.select(window, selection),
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());
@@ -410,18 +423,15 @@ where
         while !events.is_empty() {
             let mut gone = Vec::new();
             for (window, event) in events {
-                let sent = self
-                    .windows
-                    .get(&window)
-                    .is_some_and(|channel| channel.try_send(event).is_ok());
-                if !sent {
+                let sent = self.windows.get(&window).map(|channels| channels.send(event));
+                if let Some(Err(())) = sent {
                     gone.push(window);
                 }
             }
             // Detaching ends a live session, whose events go out in turn.
             events = Vec::new();
             for window in gone {
-                let detached = self.detach_window(window);
+                let detached = self.detach_window(window, Some(WindowGone::FellBehind));
                 events.extend(detached.windows);
                 made.extend(detached.made);
             }
@@ -431,15 +441,18 @@ where
 
     /// Detaches `window`, and sends what that made.
     fn detach(&mut self, window: WindowId) {
-        let output = self.detach_window(window);
+        let output = self.detach_window(window, None);
         self.send(output);
     }
 
     /// Detaches `window`; dropping its channel closes it, once the window has read what is in it. A window detached
     /// already makes nothing.
-    fn detach_window(&mut self, window: WindowId) -> HostOutput {
-        if self.windows.remove(&window).is_none() {
+    fn detach_window(&mut self, window: WindowId, why: Option<WindowGone>) -> HostOutput {
+        let Some(channels) = self.windows.remove(&window) else {
             return HostOutput::default();
+        };
+        if let Some(why) = why {
+            channels.let_go(why);
         }
         self.host.detach(window, now())
     }

@@ -1,10 +1,40 @@
 //! What a window asks of its document host beside its edits and its text (Taiga #1042): the version now, its
-//! selection, and its events without waiting.
+//! selection, its events without waiting and why it was let go; and the channels a window is attached with.
 
 use claudia_core::replication::VersionVector;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
-use super::{AttachedWindow, WindowCharId, WindowEvent, WindowRequest};
+use super::{AttachedWindow, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone, WindowRequest};
+
+/// The document host's ends of a window's channels: its events, and why it was let go.
+#[derive(Debug)]
+pub(crate) struct WindowChannels {
+    events: mpsc::Sender<WindowEvent>,
+    gone: oneshot::Sender<WindowGone>,
+}
+
+/// The window's ends of the same channels.
+pub(crate) type WindowEnds = (mpsc::Receiver<WindowEvent>, oneshot::Receiver<WindowGone>);
+
+/// A window's channels: its events, bounded (D3092), and why it was let go.
+pub(crate) fn window_channels() -> (WindowChannels, WindowEnds) {
+    let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
+    let (gone, why) = oneshot::channel();
+    (WindowChannels { events, gone }, (receiver, why))
+}
+
+impl WindowChannels {
+    /// Sends `event` without waiting; `Err` when the window's channel is full, as it fell behind, or closed, as the
+    /// window is gone: either way the document host lets it go (D3081).
+    pub(super) fn send(&self, event: WindowEvent) -> Result<(), ()> {
+        self.events.try_send(event).map_err(drop)
+    }
+
+    /// Tells the window why it is let go, before its channel of events closes; a window gone is told nothing.
+    pub(super) fn let_go(self, why: WindowGone) {
+        let _ = self.gone.send(why);
+    }
+}
 
 impl AttachedWindow {
     /// What the replica has now; `None` when the document host has ended. Sent at once, the answer borrowing nothing.
@@ -14,13 +44,19 @@ impl AttachedWindow {
         async move { answered.await.ok() }
     }
 
-    /// Tells the document host the window's selection, from one character to another, or none (protocol 4's
-    /// `presence`). Nothing is answered; a document host that has ended is told nothing.
+    /// Tells the document host the window's selection, from one character to another, or none. Nothing is answered;
+    /// a document host that has ended is told nothing.
     pub fn select(&self, selection: Option<(WindowCharId, WindowCharId)>) {
-        let _ = self.requests.send(WindowRequest::Presence {
+        let _ = self.requests.send(WindowRequest::Select {
             window: self.window,
             selection,
         });
+    }
+
+    /// Why the document host let the window go, once its events have ended: what it was told, or that the document
+    /// host ended without saying, as after a panic.
+    pub async fn why_gone(&mut self) -> WindowGone {
+        (&mut self.gone).await.unwrap_or(WindowGone::HostEnded)
     }
 
     /// The next event if one is waiting, without waiting for one: the events an answer came after are all waiting by

@@ -39,9 +39,9 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
         host,
         windows: BTreeMap::new(),
     };
-    let (events, kept_open) = mpsc::channel(1);
+    let (channels, (kept_open, mut why)) = window_channels();
     let window = task.host.attach().window;
-    task.windows.insert(window, events);
+    task.windows.insert(window, channels);
     let edit = TextEdit {
         after: Some(WindowCharId::Real(hi)),
         remove: None,
@@ -56,10 +56,11 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
         apart: false,
     };
     let made = task.deliver(HostOutput {
-        windows: vec![(window, event.clone()), (window, event)],
+        windows: vec![(window, event); WINDOW_EVENTS + 1],
         made: Vec::new(),
     });
     assert!(task.windows.is_empty(), "the window fell behind, and is detached");
+    assert_eq!(why.try_recv(), Ok(WindowGone::FellBehind), "and told so");
     assert!(
         matches!(made.as_slice(), [MadeHere::Step(_), MadeHere::Lock(release)] if matches!(release.kind, LockKind::Release { .. })),
         "{made:?}"
