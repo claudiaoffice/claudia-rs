@@ -1,10 +1,10 @@
 // Keeping a composes window's places right (Taiga #1055): the caret, the selection's other end and the places of edits
 // not answered yet, as the text changes under them. Someone else deletes a character a place is after (D3131); an
 // edit is answered and its characters get ids (D3120). Every function here is pure.
-import type { CharId } from '../protocol-4.generated'
+import type { CharId, NamedEvent, ReplaceText } from '../protocol-4.generated'
 import { isUnanswered, type DrawnId, type UnansweredEdit, type WindowAnchor } from './drawn-text'
 import { scalarsOf } from './text-units'
-import { indexOfId, type WindowCharacter } from './window-text'
+import { indexOfId, OutOfStep, renamedId, type WindowCharacter } from './window-text'
 
 /** Where a place goes when one change turned the window text `before` into `after`: a character that went is replaced
  *  by the nearest one before it that stays, or the head. The window holds no tombstones, so it cannot stay after the
@@ -64,4 +64,29 @@ export function editWithPlaces(edit: UnansweredEdit, place: (anchor: WindowAncho
 /** Whether `anchor` names a character of one of the edits `seqs`. */
 export function namesEditOf(anchor: WindowAnchor, seqs: ReadonlySet<number>): boolean {
   return anchor !== null && isUnanswered(anchor) && seqs.has(anchor.edit)
+}
+
+/** `edit` as protocol 4's `replace_text`; null when it names a character with no id. */
+export function wireEdit(edit: UnansweredEdit): ReplaceText | null {
+  const { after, remove } = edit
+  if (after !== null && isUnanswered(after)) return null
+  if (!remove) return { after, text: edit.text }
+  const { from, to } = remove
+  if (isUnanswered(from) || isUnanswered(to)) return null
+  return { after, remove: { from, to }, text: edit.text }
+}
+
+/** `id` renamed by `named`, or itself when `named` does not name it. */
+export function renamedChar(id: CharId, named: NamedEvent): CharId {
+  try {
+    return renamedId(id, named)
+  } catch (error) {
+    if (error instanceof OutOfStep) return id // a provisional id `named` does not name: it falls back to where it was drawn
+    throw error
+  }
+}
+
+/** `anchor` renamed by `named`: an unanswered character and the head stay as they are. */
+export function renamedAnchor(anchor: WindowAnchor, named: NamedEvent): WindowAnchor {
+  return anchor === null || isUnanswered(anchor) ? anchor : renamedChar(anchor, named)
 }

@@ -8,11 +8,11 @@ the generated protocol 4 types; protocol 3's `paragraphs.ts` and `text-session.t
 
 | Item                                                                | File                                    | What                                                                                     |
 | ------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `scalarsOf`, `scalarCount`, `scalarsBeforeUnit`, `unitsBeforeScalar`, `graphemeBefore`, `graphemeAfter` | `text-units.ts` | UTF-16 ↔ Unicode scalar values (D3123), caret steps by grapheme |
+| `scalarsOf`, `scalarCount`, `scalarsBeforeUnit`, `graphemeBefore`, `graphemeAfter`, `cutInto` | `text-units.ts` | UTF-16 → Unicode scalar values (D3123), caret steps by grapheme, a long text cut for requests |
 | `WindowParagraph`, `WindowCharacter`, `applyOperations`, `renamed`, `OutOfStep` | `window-text.ts`  | The window text; protocol 4's `text` operations applied together (D3127); `named` (D3120) |
 | `UnansweredEdit`, `UnansweredCharacter`, `WindowAnchor`, `drawnCharacters`, `drawnParagraphs`, `Unplaceable` | `drawn-text.ts` | The drawn text: the window text with the queue on top |
 | `typing`, `enter`, `backspace`, `deleteForward`, `caretStep`, `mergedInto`, `touchesLock` | `text-edits.ts` | What each key does, as an edit (D3121, D3122); joining to the last unsent edit; refusing where held |
-| `placeAfterChange`, `removeAfterChange`, `answeredIds`, `withAnswered`, `editWithPlaces` | `edit-places.ts` | Places kept right after others' deletes (D3131) and after an answer (D3132) |
+| `placeAfterChange`, `removeAfterChange`, `answeredIds`, `withAnswered`, `editWithPlaces`, `renamedAnchor`, `wireEdit` | `edit-places.ts` | Places kept right after others' deletes (D3131), after an answer (D3132) and a rename; an edit as `replace_text` |
 | `TextView`, `TextViewState`, `TextNote`                             | `text-view.ts`                          | The feature module: queue, wire, held events, refusals, reloading (D3117, D3120, D3132)   |
 | `paragraphPieces`                                                   | `text-pieces.ts`                        | The pieces a paragraph is drawn in, with where each starts, for clicks                   |
 | `textNoteWords`                                                     | `window-words.ts`                       | The note next to the caret, in the scenarios' words                                      |

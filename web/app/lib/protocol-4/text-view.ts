@@ -2,16 +2,16 @@
 // queue of edits not answered yet drawn on top of it at once, one `replace_text` on its way at a time, the caret and the
 // selection kept on ids. Events that come while an edit is on its way wait and are applied with its answer, so an edit
 // leaves the queue by its answer, never by an event (D3132). A feature module of the session (D3117).
-import type { CharId, NamedEvent, ReplaceText, TextEventBatch, User, Welcome, Written } from '../protocol-4.generated'
+import type { CharId, NamedEvent, TextEventBatch, User, Welcome, Written } from '../protocol-4.generated'
 import { anchorIndex, drawnCharacters, drawnParagraphs, isUnanswered, sameDrawnId, Unplaceable, type DrawnCharacter, type DrawnParagraph, type UnansweredEdit, type WindowAnchor } from './drawn-text'
-import { answeredIds, editWithPlaces, namesEditOf, placeAfterChange, removeAfterChange, withAnswered } from './edit-places'
+import { answeredIds, editWithPlaces, namesEditOf, placeAfterChange, removeAfterChange, renamedAnchor, renamedChar, wireEdit, withAnswered } from './edit-places'
 import { Refused } from './framing'
 import { locksOf, type PeopleState } from './people'
 import type { DeviceLinkState } from './device-link'
 import { backspace, caretStep, deleteForward, enter, mergedInto, touchesLock, typing, type Made, type Selection } from './text-edits'
-import { applyOperations, charactersOf, indexOfId, OutOfStep, PARAGRAPH_BREAK, paragraphsOf, renamed, renamedId, type WindowCharacter, type WindowParagraph } from './window-text'
+import { applyOperations, charactersOf, indexOfId, OutOfStep, PARAGRAPH_BREAK, paragraphsOf, renamed, type WindowCharacter, type WindowParagraph } from './window-text'
 import type { WindowSocket } from './window-socket'
-import { scalarsOf } from './text-units'
+import { cutInto } from './text-units'
 
 /** What the window says next to its caret about the text: an edit refused where someone holds the words (`user`;
  *  null for this device's own other window, which the device names by no one, D3120), the text loaded again after it
@@ -84,7 +84,7 @@ export class TextView {
     const parts = text.replace(/\r\n?|\n/g, PARAGRAPH_BREAK).split(PARAGRAPH_BREAK)
     for (const [i, part] of parts.entries()) {
       if (i > 0 && !this.make(enter)) return
-      for (const piece of pieces(part, this.maxText)) {
+      for (const piece of cutInto(part, this.maxText)) {
         if (!this.make((drawn, selection, seq) => typing(drawn, selection, seq, piece))) return
       }
     }
@@ -478,38 +478,6 @@ export class TextView {
     if (from === to || !first || !last || isUnanswered(first) || isUnanswered(last)) return null
     return { from: first, to: last }
   }
-}
-
-/** `edit` as protocol 4's `replace_text`; null when it names a character with no id. */
-function wireEdit(edit: UnansweredEdit): ReplaceText | null {
-  const { after, remove } = edit
-  if (after !== null && isUnanswered(after)) return null
-  if (!remove) return { after, text: edit.text }
-  const { from, to } = remove
-  if (isUnanswered(from) || isUnanswered(to)) return null
-  return { after, remove: { from, to }, text: edit.text }
-}
-
-/** `id` renamed by `named`, or itself when `named` does not name it. */
-function renamedChar(id: CharId, named: NamedEvent): CharId {
-  try {
-    return renamedId(id, named)
-  } catch (error) {
-    if (error instanceof OutOfStep) return id // a provisional id `named` does not name: it falls back to where it was drawn
-    throw error
-  }
-}
-
-function renamedAnchor(anchor: WindowAnchor, named: NamedEvent): WindowAnchor {
-  return anchor === null || isUnanswered(anchor) ? anchor : renamedChar(anchor, named)
-}
-
-/** `text` cut into pieces of at most `max` characters, as no request may carry more. */
-function pieces(text: string, max: number): string[] {
-  const scalars = scalarsOf(text)
-  const cut: string[] = []
-  for (let at = 0; at < scalars.length; at += max) cut.push(scalars.slice(at, at + max).join(''))
-  return cut
 }
 
 function idKey(id: CharId): string {

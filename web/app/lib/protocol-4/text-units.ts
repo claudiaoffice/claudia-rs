@@ -51,3 +51,11 @@ export function graphemeAfter(text: string, at: number): number {
   const all = boundaries(text)
   return all.find((boundary) => boundary > at) ?? all.at(-1) ?? 0
 }
+
+/** `text` cut into pieces of at most `max` characters, counted in scalar values. */
+export function cutInto(text: string, max: number): string[] {
+  const scalars = scalarsOf(text)
+  const cut: string[] = []
+  for (let at = 0; at < scalars.length; at += max) cut.push(scalars.slice(at, at + max).join(''))
+  return cut
+}
