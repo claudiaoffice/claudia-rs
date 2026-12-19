@@ -1,0 +1,159 @@
+//! Devices in one process, headless (the architecture note, "Tests"): each a data folder of its own with the document
+//! "letter", its document hosts and its connections to the others over real sockets on 127.0.0.1, with no browser and
+//! no text model. Steps are written by authors of the tests, each a replica of its own that has the document's
+//! creating step: into a device's store before it starts, as written while it was offline, or into its running
+//! document host from no connection, standing in for typing until Taiga #1044.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::storage::{SealedStep, Store};
+use claudia_document_file::JsonLinesStore;
+use claudia_server::connection::Connections;
+use claudia_server::documents::Documents;
+use claudia_server::host::{MainFingerprint, WindowEvent};
+use claudia_server::program::DataFolder;
+use tokio::net::TcpListener;
+
+use crate::common::Scratch;
+
+/// The document every device has.
+pub(crate) const DOCUMENT: &str = "letter";
+
+/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
+const AGREE_WITHIN: Duration = Duration::from_secs(20);
+
+/// The creating step of the document, made by an author no device has.
+pub(crate) fn creating_step() -> SealedStep {
+    let mut replica = Replica::new(OpeningId::from_random(1));
+    SealedStep::seal(
+        replica
+            .create(AuthorId(1), 0, Primitives::default(), &AllowAll)
+            .unwrap(),
+    )
+}
+
+/// Someone who writes on a device: a replica of the document of their own.
+pub(crate) struct Author {
+    replica: Replica,
+    author: AuthorId,
+}
+
+impl Author {
+    /// An author whose steps are named by `opening`.
+    pub(crate) fn new(opening: u64) -> Self {
+        let mut replica = Replica::new(OpeningId::from_random(opening));
+        replica.receive(creating_step().unseal().unwrap(), &AllowAll).unwrap();
+        Self {
+            replica,
+            author: AuthorId(opening),
+        }
+    }
+
+    /// `count` steps that each type `text`, sealed.
+    pub(crate) fn types(&mut self, text: &str, count: usize) -> Vec<SealedStep> {
+        (0..count)
+            .map(|_| {
+                let typing = Primitives(vec![Primitive::Insert {
+                    sequence: Key::of_document("text"),
+                    after: None,
+                    text: text.to_owned(),
+                }]);
+                SealedStep::seal(self.replica.make(self.author, 0, typing, &AllowAll).unwrap())
+            })
+            .collect()
+    }
+}
+
+/// One device: its data folder, its documents and, while it is connected, its connections.
+pub(crate) struct Device {
+    _scratch: Scratch,
+    documents: Arc<Documents>,
+    connections: Option<Connections>,
+}
+
+impl Device {
+    /// A device named `name` whose document holds the creating step and `written`, written while it was offline,
+    /// connected: listening on a free port of 127.0.0.1 and dialling `dials`.
+    pub(crate) async fn start(name: &str, written: &[SealedStep], dials: &[SocketAddr]) -> Self {
+        let scratch = Scratch::new(name);
+        let folder = scratch.path().join("documents").join(DOCUMENT);
+        let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+        for step in std::iter::once(creating_step()).chain(written.iter().cloned()) {
+            store.append(step).unwrap();
+        }
+        drop(store);
+        let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
+        documents.open_all().unwrap();
+        let mut device = Self {
+            _scratch: scratch,
+            documents,
+            connections: None,
+        };
+        device.connect(dials).await;
+        device
+    }
+
+    /// Connects the device again: listening on a free port of 127.0.0.1 and dialling `dials`.
+    pub(crate) async fn connect(&mut self, dials: &[SocketAddr]) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dials: Vec<String> = dials.iter().map(ToString::to_string).collect();
+        self.connections = Some(Connections::start(Arc::clone(&self.documents), listener, &dials).unwrap());
+    }
+
+    /// Closes every connection of the device, as when its network goes; its document stays open.
+    pub(crate) fn disconnect(&mut self) {
+        self.connections = None;
+    }
+
+    /// The address the other devices dial.
+    pub(crate) fn address(&self) -> SocketAddr {
+        self.connections.as_ref().unwrap().address()
+    }
+
+    /// Takes `steps` in, as if typed on this device (standing in for Taiga #1044).
+    pub(crate) async fn types(&self, steps: &[SealedStep]) {
+        let host = self.documents.connect(DOCUMENT).unwrap();
+        for step in steps {
+            assert!(host.receive(step.clone()).await);
+        }
+    }
+
+    /// Completes once the device has delivered, and so stored, every one of `steps`.
+    pub(crate) async fn has(&self, steps: &[SealedStep]) {
+        let waiting = async {
+            let mut lacking: Vec<Dot> = steps.iter().map(|step| step.id).collect();
+            while !lacking.is_empty() {
+                // A window that falls behind a long catch-up is detached (D3081): attached again, it is told what
+                // is there.
+                let mut window = self.documents.attach_window(DOCUMENT).await.unwrap();
+                lacking.retain(|&id| !window.version_vector().contains(id));
+                while !lacking.is_empty() {
+                    let Some(WindowEvent::StepsDeliveredInterim { steps }) = window.next_event().await else {
+                        break;
+                    };
+                    lacking.retain(|id| !steps.contains(id));
+                }
+            }
+        };
+        tokio::time::timeout(AGREE_WITHIN, waiting).await.unwrap();
+    }
+
+    /// Main's fingerprint of the document.
+    pub(crate) async fn main(&self) -> MainFingerprint {
+        self.documents.debug_fingerprint(DOCUMENT).await.unwrap()
+    }
+
+    /// Stops the device's document hosts, each closing its store.
+    pub(crate) async fn stop(mut self) {
+        self.disconnect();
+        self.documents.stop().await;
+    }
+}

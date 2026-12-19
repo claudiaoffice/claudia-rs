@@ -3,8 +3,10 @@
 
 pub mod wire;
 
+mod dialling;
 mod exchange;
 mod link;
 
+pub use dialling::Connections;
 pub use exchange::HELLO_WITHIN;
 pub use link::{Ended, PING_AFTER, QUIET_AFTER};

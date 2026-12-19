@@ -1,0 +1,189 @@
+//! The listener and the diallers (D3161, D3164): the listener takes every connection another device opens and routes
+//! it by the document its hello names; one dialler per document and device address keeps one connection open,
+//! dialling again when it closes: at once, after a random wait of up to a quarter of a second, then every second with
+//! a random quarter either way, each attempt giving up after a second; 30 s after a closing that will not change soon;
+//! never again after reaching itself.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use claudia_core::storage::Store;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinSet;
+use tokio::time::{sleep, timeout};
+
+use super::exchange::{Side, run};
+use super::link::Ended;
+use super::wire::ClosingReason;
+use crate::Error;
+use crate::documents::Documents;
+use crate::program::random;
+
+/// An attempt to dial gives up after this long without an answer (D3164).
+pub(super) const ATTEMPT_WITHIN: Duration = Duration::from_secs(1);
+
+/// A dialler dials again this long after an attempt failed, a random quarter either way (D3164).
+pub(super) const DIAL_AGAIN_AFTER: Duration = Duration::from_secs(1);
+
+/// A dialler dials again within this long after a connection closed, at random (D3164).
+pub(super) const DIAL_AT_ONCE_WITHIN: Duration = Duration::from_millis(250);
+
+/// A dialler waits this long after a closing that will not change soon: "limit", "malformed", "not here", "step
+/// format", or another version (D3164).
+pub(super) const WAIT_AFTER_REFUSAL: Duration = Duration::from_secs(30);
+
+/// The connections of a program's documents to other devices: its listener and its diallers. Dropping it closes
+/// every connection and stops dialling.
+#[derive(Debug)]
+pub struct Connections {
+    address: SocketAddr,
+    tasks: JoinSet<()>,
+}
+
+impl Connections {
+    /// Takes the connections other devices open on `listener`, and dials each of `devices`, addresses as
+    /// `host:port`, for every document of the data folder, as every one is open while the program runs (D3091).
+    ///
+    /// # Errors
+    ///
+    /// When the listener's address cannot be read, or the folder of the documents cannot be read.
+    pub fn start<S>(documents: Arc<Documents<S>>, listener: TcpListener, devices: &[String]) -> Result<Self, Error>
+    where
+        S: Store + Send + Sync + 'static,
+        S::Error: Send + Sync + 'static,
+    {
+        let address = listener.local_addr().map_err(Error::Serve)?;
+        let mut tasks = JoinSet::new();
+        for document in documents.data().document_ids()? {
+            for device in devices {
+                tasks.spawn(dial(Arc::clone(&documents), document.clone(), device.clone()));
+            }
+        }
+        tasks.spawn(listen(documents, listener));
+        Ok(Self { address, tasks })
+    }
+
+    /// The address other devices dial.
+    #[must_use]
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    /// How many tasks run: the listener and the diallers.
+    #[must_use]
+    pub fn tasks(&self) -> usize {
+        self.tasks.len()
+    }
+}
+
+/// Takes every connection that comes on `listener`, each in a task of its own, until it is dropped.
+async fn listen<S>(documents: Arc<Documents<S>>, listener: TcpListener)
+where
+    S: Store + Send + Sync + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    // Dropped with the listener's task, which closes every connection it took.
+    let mut connections = JoinSet::new();
+    loop {
+        while connections.try_join_next().is_some() {}
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(error) => {
+                // As when the program has no file handle left: said, and tried again after a while.
+                tracing::warn!(%error, "a connection from another device could not be taken");
+                sleep(DIAL_AGAIN_AFTER).await;
+                continue;
+            }
+        };
+        let documents = Arc::clone(&documents);
+        connections.spawn(async move {
+            let ended = connect(stream, &documents, Side::Listener).await;
+            tracing::info!(?ended, "a connection another device opened has ended");
+        });
+    }
+}
+
+/// Keeps a connection for `document` to `address` open, dialling again as D3164 says, until it reaches itself or is
+/// dropped.
+async fn dial<S>(documents: Arc<Documents<S>>, document: String, address: String)
+where
+    S: Store + Send + Sync + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    let mut wait = at_once(draw());
+    loop {
+        sleep(wait).await;
+        let attempt = timeout(ATTEMPT_WITHIN, TcpStream::connect(address.as_str())).await;
+        let Ok(Ok(stream)) = attempt else {
+            wait = again(draw());
+            continue;
+        };
+        let ended = connect(stream, &documents, Side::Dialler { document: &document }).await;
+        tracing::info!(?ended, "a connection to another device has ended");
+        match wait_after(ended, draw()) {
+            Some(next) => wait = next,
+            None => return,
+        }
+    }
+}
+
+/// Runs the connection on `stream` until it ends.
+async fn connect<S>(stream: TcpStream, documents: &Documents<S>, side: Side<'_>) -> Ended
+where
+    S: Store + Send + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    // So that a small frame, as a ping, is not held back to go with others (D3160).
+    let _ = stream.set_nodelay(true);
+    let (reader, writer) = stream.into_split();
+    run(reader, writer, documents, side).await
+}
+
+/// 64 random bits for a wait; none when the system gives none, which only makes the waits the same every time.
+fn draw() -> u64 {
+    random::draw().unwrap_or_default()
+}
+
+/// How long a dialler waits before it dials again after a connection `ended`, `random` making the wait random;
+/// `None` when it dials that address no more in this run, as it reached itself (D3161, D3164).
+fn wait_after(ended: Ended, random: u64) -> Option<Duration> {
+    let reason = match ended {
+        Ended::Closed(reason) | Ended::ClosedByOther(reason) => Some(reason),
+        Ended::Broken | Ended::Dropped => None,
+    };
+    match reason {
+        Some(ClosingReason::ReachedItself) => None,
+        Some(
+            ClosingReason::Limit
+            | ClosingReason::Malformed
+            | ClosingReason::NotHere
+            | ClosingReason::StepFormat
+            | ClosingReason::Version,
+        ) => Some(WAIT_AFTER_REFUSAL),
+        _ => Some(at_once(random)),
+    }
+}
+
+/// A wait of up to [`DIAL_AT_ONCE_WITHIN`], made by `random`.
+fn at_once(random: u64) -> Duration {
+    DIAL_AT_ONCE_WITHIN.mul_f64(fraction(random))
+}
+
+/// [`DIAL_AGAIN_AFTER`], a quarter shorter or longer as `random` makes it.
+fn again(random: u64) -> Duration {
+    DIAL_AGAIN_AFTER.mul_f64(0.75 + fraction(random) / 2.0)
+}
+
+/// `random` as a number from 0 to 1.
+fn fraction(random: u64) -> f64 {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a random fraction for a wait: what the last bits lose does not matter"
+    )]
+    let fraction = random as f64 / u64::MAX as f64;
+    fraction
+}
+
+#[cfg(test)]
+mod tests;
