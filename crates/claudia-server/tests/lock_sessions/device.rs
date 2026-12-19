@@ -16,8 +16,8 @@ use claudia_core::storage::SealedStep;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::host::{
-    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, RequestToken, TextEdit, WindowCharId,
-    WindowEvent, WindowId,
+    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, RequestToken, ShownText, TextEdit,
+    WindowCharId, WindowEvent, WindowId,
 };
 use claudia_server::program::{DocumentFolder, Settings};
 
@@ -86,11 +86,34 @@ impl Device {
         self.host().attach().window
     }
 
+    /// A window attached now, and the text it is shown.
+    pub(crate) fn attach_shown(&mut self) -> (WindowId, ShownText) {
+        let attached = self.host().attach();
+        (attached.window, attached.welcome.text)
+    }
+
     /// `edit` of `window` now; what the device made goes to Ben.
     pub(crate) fn edit(&mut self, window: WindowId, edit: TextEdit) -> (Result<EditDone, EditRefusal>, Vec<Event>) {
+        self.edit_for(window, token(), edit)
+    }
+
+    /// `edit` of `window` now, for its request `token`.
+    pub(crate) fn edit_for(
+        &mut self,
+        window: WindowId,
+        token: RequestToken,
+        edit: TextEdit,
+    ) -> (Result<EditDone, EditRefusal>, Vec<Event>) {
         let now = self.time();
-        let (done, output) = self.host().replace_text(window, token(), edit, now);
+        let (done, output) = self.host().replace_text(window, token, edit, now);
         (done, self.take(output))
+    }
+
+    /// The text `window` is shown now, its live session ended first; what ending it made, as events.
+    pub(crate) fn shown_text_now(&mut self, window: WindowId) -> (ShownText, Vec<Event>) {
+        let now = self.time();
+        let (text, output) = self.host().shown_text_now(window, now);
+        (text, self.take(output))
     }
 
     /// `text` typed by `window` after `after`; panics if refused.
