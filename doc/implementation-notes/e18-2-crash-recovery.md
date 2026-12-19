@@ -42,8 +42,10 @@ until the owner agrees its text.
   letter in the same words is made. Also: a clean close recovers nothing. A saved session of an older format stays
   saved, and the document opens.
 - `lock_sessions/recovery_failing.rs`, over a store in memory that every opening opens again. The second opening's
-  release fails, so the document closes. The third opening makes the result once, releases the claim, and takes both
+  release fails, so its close says the store failed and leaves it listed. The third opening makes the result once, releases the claim, and takes both
   openings off the list.
+- `host/tests.rs`: through `serve`, a store whose lock entries fail while recovering ends the document host as
+  `StoreFailed`; a window's request sent before it opened gets no answer, and both openings stay listed.
 - `tests/e2e/devices/test_crash_recovery.py`, on real programs. Ana creates a document and types "Hello world"; Ben
   catches it up. Ana types " red" with her window left open, and is killed and started again. Both devices then
   show "Hello red world", and her next letter after "red" is made, not refused.
@@ -55,16 +57,19 @@ until the owner agrees its text.
 - The time of recovery is read in the blocking thread that opens the document, just before recovering. A created
   document has nothing to recover and uses its creating time.
 - The end-to-end test compares the devices' texts, not all of main (`agree`). Until lock entries travel (#1060), the
-  recovering device keeps its crashed claim and Ben never gets it. So the recovered step is pending on Ana only:
-  released, and made after the release. "The lock released on both devices" is shown on Ana's device, which takes
-  the next letter in those words.
+  devices' lock entries differ: Ana's replica holds her crashed claim and its release, and Ben's holds neither. Both
+  show the same text, but the fingerprint lists main's steps that a claim touched, released or not: on Ana's device
+  it lists the recovered step, which counts as made after the release; on Ben's it lists nothing. The test gives Ana
+  a long idle time and checks that Ben still shows the text without " red" before the kill, so the session is live
+  when she is killed. "The lock released on both devices" goes to #1060; here it is shown on Ana's device, which
+  takes the next letter in those words.
 
 ## Not done here, and who does it
 
-- **A refused saved session is overwritten by the next lock session.** The store keeps one saved session, and
-  beginning a session saves over it. Fable's verdict: refuse to begin sessions while a refused one is saved. That
-  needs a refusal protocol 4 lacks, so it goes to the coordinator (a Taiga task is drafted in the final report).
-  Telling the person about the session is #1102's part.
+- **A refused saved session is overwritten by the next lock session, and blocks the releases** of every crashed
+  opening's claims, as the kernel stops before them (#1187). The store keeps one saved session, and beginning a
+  session saves over it. Fable's verdict: refuse to begin sessions while a refused one is saved, which needs a
+  refusal protocol 4 lacks. Telling the person about the session is #1102's part.
 - **The releases do not reach the other devices** until lock entries travel (#1060). After a failed recovery, the
   releases made before the failure go out with `lock_entries()`, as #1088 says; #1060 builds that.
 - `begin_unclaimed_session` gains no caller here: recovery ends a saved session and begins none.

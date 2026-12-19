@@ -1,4 +1,4 @@
-//! Crash recovery on opening (Taiga #1045, D3074): a document host that opens a document whose last opening crashed in
+//! Crash recovery on opening (D3074, D3095): a document host that opens a document whose last opening crashed in
 //! a lock session makes the saved session's result and releases the crashed opening's claims, before any window is
 //! served, and takes it off the list of openings not closed cleanly.
 

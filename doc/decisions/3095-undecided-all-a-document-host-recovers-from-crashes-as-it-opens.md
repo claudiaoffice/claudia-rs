@@ -39,7 +39,7 @@ against the longest time, so it must run with the program's lock times; `with_se
 output in the host for the thin task to take:* a hidden clock, and a second output beside D3094's one. *Left open:*
 after a refused session, the first lock session begun saves over it, as the store keeps one saved session. Refusing
 to begin sessions until the person decides (Fable's verdict) needs a refusal that protocol 4 does not have, so it is
-the coordinator's and the owner's to choose (a Taiga task). Until lock entries travel (Taiga #1060), recovery's
+the coordinator's and the owner's to choose (Taiga #1187). Until lock entries travel (Taiga #1060), recovery's
 releases reach no other device; its step reaches them by catch-up, as every stored step does. Second opinion (Fable):
 recovery inside `open`, and a store failure closes the document with `Ok(host)` rather than open's error path, which
 would take the opening off the list "as it made nothing" though recovery may have made a step.

@@ -1,9 +1,9 @@
-"""Crash recovery on real ``claudia`` devices (Taiga #1045): a device killed while its window types in a lock session
+"""Crash recovery on real ``claudia`` devices (D3074, D3095): a device killed while its window types in a lock session
 makes the session's result when it starts again, before any window is served, and its claim is released, so that
 the typed text shows on both devices and the next letter in the same words is made.
 
-Lock entries do not travel between devices yet (Taiga #1060), so the other device never saw the claim: "released on
-both" is seen on the killed device, which takes the next letter in the words its crashed opening held."""
+Lock entries do not travel between devices yet, so the other device never saw the claim: the release is seen on the
+killed device, which takes the next letter in the words its crashed opening held."""
 
 from __future__ import annotations
 
@@ -13,8 +13,11 @@ from typing import Any
 
 from claudia_devices import AGREE_SECONDS, DeviceFingerprint, HarnessDevice, HarnessDevices
 from claudia_windows import HarnessWindow
-from test_devices import GREETING, SEEDS
+from test_devices import GREETING, GREETING_ID, SEEDS
 from test_window_socket import PARAGRAPH_BREAK, answer, hello, on_the_device
+
+#: Ana's settings: a lock session ends only when its window closes or the device stops, within the test.
+LONG_IDLE = "format = 1\n[locks]\nidle = 600\nlongest = 600\n"
 
 
 def char_after(paragraphs: list[dict[str, Any]], words: str) -> list[Any]:
@@ -53,8 +56,9 @@ def text_of(fingerprint: DeviceFingerprint) -> str:
 def shown(devices: list[HarnessDevice], document: str) -> str:
     """The document's text, once every one of ``devices`` shows the same, without its paragraph breaks: read again
     until they do, failing after ``AGREE_SECONDS`` with what each shows. Only the text is compared, not all of main
-    (``agree``): until lock entries travel (Taiga #1060), the device that recovered keeps its crashed opening's claim,
-    which the other never got, so its recovered step is pending (released, made after the release) there only."""
+    (``agree``): until lock entries travel between devices, the device that recovered holds its crashed opening's claim
+    and its release, which the other never got. Its fingerprint then lists the recovered step among main's pending
+    steps, made after the release, though both show the same text."""
     deadline = time.monotonic() + AGREE_SECONDS
     while True:
         texts = {text_of(device.fingerprint(document)) for device in devices}
@@ -67,18 +71,25 @@ def shown(devices: list[HarnessDevice], document: str) -> str:
 def test_a_device_killed_in_a_lock_session_shows_what_was_typed_on_both_devices_once_started_again(
     devices: HarnessDevices, windows: Callable[[HarnessDevice], HarnessWindow]
 ) -> None:
-    (ana,) = devices.start(1, seeds=GREETING)
+    (ana,) = devices.make(1)
+    # A long idle time, so that her session is still live when she is killed, however slow the machine.
+    ana.data.mkdir(parents=True, exist_ok=True)
+    (ana.data / "settings.toml").write_text(LONG_IDLE)
+    ana.seed(GREETING_ID, GREETING[GREETING_ID])
+    ana.start()
     window = windows(ana)
     on_the_device(window)
     frames, _ = window.talk("new", [hello(create=True)])
     document = answer(frames, 1)["result"]["doc"]
     assert "result" in type_after(window, document, None, "Hello world")
-    # Ben gets the document from Ana: a document's file with no step in it, under its id (Taiga #1059).
+    # Ben gets the document from Ana: a document's file with no step in it, under its id.
     (ben,) = devices.start(1, seeds={document: SEEDS / "empty"})
     assert shown([ana, ben], document) == "Hello world"
     typed = type_after(window, document, "Hello", " red", keep_open=True)
     assert "result" in typed, typed
-    # Killed with its window open, in the lock session: what was typed is only in the saved session.
+    # Killed with its window open, in the lock session: what was typed is only in the saved session, so Ben has not
+    # got it yet.
+    assert shown([ana, ben], document) == "Hello world", "the session is live"
     ana.kill()
     ana.start()
     assert shown([ana, ben], document) == "Hello red world"

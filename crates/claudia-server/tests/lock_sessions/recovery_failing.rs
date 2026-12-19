@@ -1,4 +1,4 @@
-//! Crash recovery whose store fails (Taiga #1045, D3095): the document closes (D3093), every opening not recovered
+//! Crash recovery whose store fails (D3074, D3095): the document closes (D3093), every opening not recovered
 //! stays on the list, and the next opening goes on from there, so that two crashes in a row, the second while
 //! recovering, are both recovered.
 #![expect(
@@ -100,7 +100,7 @@ fn listed(scratch: &Scratch) -> Vec<OpeningId> {
         .to_vec()
 }
 
-/// Two crashes in a row, the second before recovery finished (Taiga #1045's done-when): Ana's device is killed in a
+/// Two crashes in a row, the second before recovery finished, are both recovered (D3095): Ana's device is killed in a
 /// lock session; the next opening makes the session's result, but its release cannot be written, so the document
 /// closes, not cleanly. The third opening recovers both: the result is not made again, the claim is released, and
 /// both crashed openings come off the list.
@@ -133,8 +133,13 @@ fn two_crashes_in_a_row_the_second_while_recovering_are_both_recovered() {
         HostOutput::default(),
         "nothing is handed out from a recovery that failed"
     );
-    drop(second);
-    assert_eq!(listed(&scratch).len(), 2, "both crashed openings stay listed");
+    let closed = second.close(NOW);
+    assert!(closed.store_failed, "closing says the store failed");
+    assert_eq!(
+        listed(&scratch).len(),
+        2,
+        "the crashed opening and this one stay listed"
+    );
 
     store.fail_locks(false);
     let (third, recovered) = open(&scratch, &store);

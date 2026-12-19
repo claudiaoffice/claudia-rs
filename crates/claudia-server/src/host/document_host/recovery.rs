@@ -1,4 +1,4 @@
-//! Crash recovery on opening (Taiga #1045, D3074, D3095): before any window or connection is attached, the document
+//! Crash recovery on opening (D3074, D3095): before any window or connection is attached, the document
 //! host ends the lock session a crash left saved, and releases the claims of the openings not closed cleanly.
 
 use claudia_core::replication::{AllowAll, OpeningId, RecoverError};
@@ -12,7 +12,7 @@ where
 {
     /// Recovers from crashes at `now`, as the first command of the document host: the kernel ends the saved session as
     /// a step of this opening and releases every claim of the other openings on the list (D3074), and they come off it
-    /// once it did (Taiga #1088). Run before the first lock session can begin, as beginning one saves it over the saved
+    /// once it did: an opening is off the list only once its claims are released (D3074). Run before the first lock session can begin, as beginning one saves it over the saved
     /// session. When recovering fails, the openings stay on the list for the next opening, which goes on from there:
     /// a store that failed closes the document (D3093); a saved session refused (of another format, naming what its
     /// branch lacks, over a limit) stays saved, and the document opens all the same (D3095).

@@ -273,6 +273,7 @@ impl Device {
 
     /// The device is killed: its document host is gone without closing.
     pub(crate) fn kill(&mut self) {
+        // A drop is a kill only while neither `DocumentHost` nor `JsonLinesStore` has a `Drop` that writes.
         drop(self.host.take());
     }
 
