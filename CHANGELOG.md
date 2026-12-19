@@ -58,6 +58,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
   the kernel's `MakeError`, `UndoError`, `EndError` and `RecoverError` gain `Limit(OverLimit)`, and
   `claudia_core::storage` holds the limits `SEALED_LIMIT` and `PARENTS_LIMIT`. `Replica::is_waiting`,
   `drop_waiting`, `is_lock_waiting` and `drop_waiting_locks` drop what waits by id. Steps and files are unchanged.
+- Saved session format 3 (D3079, #1140): the saved lock session keeps each undo and redo unit as the changes that take
+  the locked text back, not as a copy of it, so a session that typed a paste of 32,767 characters of words saves
+  233 KB, not 563 MB. Format 2 is no longer read: recovering such a session fails as an older format, and the session
+  stays. None was stored outside development. Steps, lock entries and the file format are unchanged.
 
 - Saved session format 2 (D3126, #1052): the saved lock session (D3067) has a format of its own, apart from the steps'
   (`SESSION_FORMAT`, its first byte). Format 2 names each character typed in it by a local number and keeps the next
