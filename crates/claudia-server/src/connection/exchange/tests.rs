@@ -111,20 +111,24 @@ fn ids(steps: &[SealedStep]) -> Vec<Dot> {
 struct Scripted {
     incoming: Incoming<ReadHalf<DuplexStream>>,
     writer: WriteHalf<DuplexStream>,
+    /// When it last wrote a message: it pings a second after, as a real end does (D3164).
+    last_write: tokio::time::Instant,
 }
 
 impl Scripted {
     async fn write(&mut self, message: &Message) {
         self.writer.write_all(&encode(message)).await.unwrap();
+        self.last_write = tokio::time::Instant::now();
     }
 
-    /// Reads the next frame, pinging while it waits as a real end does (D3164): otherwise the end under test closes
-    /// the connection "quiet" while it takes a long frame in, as on a slow disk.
+    /// Reads the next frame, pinging a second after it last wrote, as a real end does whatever it reads (D3164):
+    /// otherwise the end under test closes the connection "quiet" while this end only reads, as on a slow disk.
     async fn read(&mut self) -> Received {
         loop {
+            let ping_at = self.last_write + crate::connection::PING_AFTER;
             tokio::select! {
                 received = self.incoming.next() => return received.unwrap(),
-                () = tokio::time::sleep(crate::connection::PING_AFTER) => self.write(&Message::Ping).await,
+                () = tokio::time::sleep_until(ping_at) => self.write(&Message::Ping).await,
             }
         }
     }
@@ -193,6 +197,7 @@ fn listening_kept(
     let scripted = Scripted {
         incoming: Incoming::new(reader),
         writer,
+        last_write: tokio::time::Instant::now(),
     };
     (scripted, ended)
 }
