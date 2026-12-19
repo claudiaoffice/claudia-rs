@@ -9,11 +9,7 @@ use super::{command, kept, typing};
 use crate::common::{ANA, HER, compose, exchange, insert, make};
 
 /// Ana's "¶hello world¶second line" over a store that fails when told to.
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper: a store that works opens and keeps the steps"
-)]
-fn failing() -> Replica<Failing> {
+pub(crate) fn failing() -> Replica<Failing> {
     let (mut ana, mut ben) = compose();
     make(
         &mut ana,
@@ -21,11 +17,20 @@ fn failing() -> Replica<Failing> {
         vec![insert(Some(crate::common::FIRST), "hello world¶second line")],
     );
     exchange(&mut ana, &mut ben);
-    let mut replica = Replica::open(super::REOPENED, Failing::default(), &AllowAll).expect("an empty store opens");
-    for step in ana.history().steps().to_vec() {
-        replica.receive(step, &AllowAll).expect("the store works");
+    on_failing(&ana)
+}
+
+/// A replica of what `replica` has, in the opening `REOPENED`, over a store that fails when told to.
+#[expect(
+    clippy::expect_used,
+    reason = "a test helper: a store that works opens and keeps the steps"
+)]
+pub(crate) fn on_failing(replica: &Replica) -> Replica<Failing> {
+    let mut failing = Replica::open(super::REOPENED, Failing::default(), &AllowAll).expect("an empty store opens");
+    for step in replica.history().steps().to_vec() {
+        failing.receive(step, &AllowAll).expect("the store works");
     }
-    replica
+    failing
 }
 
 /// What `replica` shows, with `¶` written for a paragraph break.
@@ -39,7 +44,7 @@ fn shown(replica: &Replica<Failing>) -> String {
 }
 
 /// What `replica` would show on its own, its live session's preview: the store failing, nothing changes.
-fn preview(typing: &TextTyping) -> Option<String> {
+pub(crate) fn preview(typing: &TextTyping) -> Option<String> {
     typing.live().map(Session::preview)
 }
 

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use claudia_core::replication::{AllowAll, Dot, ReceiveError, VersionVector};
 use claudia_core::storage::{SealedStep, Store};
 
-use super::DocumentHost;
+use super::{DocumentHost, MadeHere};
 use crate::host::WindowEvent;
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, HostEvents, PART_BYTES, PART_STEPS, StepRefusal,
@@ -196,6 +196,24 @@ where
             .collect()
     }
 
+    /// What goes to which connection for what this device made: each step, sealed as the store keeps it (D3160), to
+    /// every connection subscribed, as it was stored before it was delivered (D3050). Its lock entries reach no
+    /// connection until Taiga #1060 sends them. A step the store cannot give is said and left out, as when passing on.
+    pub fn made_to_connections(&self, made: &[MadeHere]) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        let sealed: Vec<SealedStep> = made
+            .iter()
+            .filter_map(|item| match item {
+                MadeHere::Step(step) => Some(step.id),
+                MadeHere::Lock(_) => None,
+            })
+            .filter_map(|id| self.stored(id))
+            .collect();
+        if sealed.is_empty() {
+            return Vec::new();
+        }
+        self.to_connections(&sealed, None)
+    }
+
     /// The steps `delivered`, sealed as the store keeps them (D3160): `received` itself when it alone was delivered,
     /// else each read from the store, as steps that waited in the causal buffer came in other frames. One the store
     /// cannot give is said and left out: the other end catches it up when it next connects.
@@ -203,16 +221,16 @@ where
         if delivered == [received.id] {
             return vec![received.clone()];
         }
-        delivered
-            .iter()
-            .filter_map(|&id| {
-                let stored = self.replica.store().step(id).ok().flatten();
-                if stored.is_none() {
-                    tracing::warn!("a step delivered could not be read from the store to be passed on");
-                }
-                stored
-            })
-            .collect()
+        delivered.iter().filter_map(|&id| self.stored(id)).collect()
+    }
+
+    /// The step `id`, sealed as the store keeps it; said and `None` when the store cannot give it.
+    fn stored(&self, id: Dot) -> Option<SealedStep> {
+        let stored = self.replica.store().step(id).ok().flatten();
+        if stored.is_none() {
+            tracing::warn!("a step could not be read from the store to be passed on");
+        }
+        stored
     }
 }
 

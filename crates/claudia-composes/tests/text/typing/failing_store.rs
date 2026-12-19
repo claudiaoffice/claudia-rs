@@ -23,10 +23,20 @@ pub(crate) struct Failing {
     inner: MemoryStore,
     /// How many more writes work; `None` never fails.
     pub(crate) succeeding: Cell<Option<u32>>,
+    /// How many more writes work before one fails, once; the writes after it work again.
+    pub(crate) one_failure_after: Cell<Option<u32>>,
 }
 
 impl Failing {
     fn write(&mut self, keep: impl FnOnce(&mut MemoryStore)) -> Result<(), Failed> {
+        match self.one_failure_after.get() {
+            Some(0) => {
+                self.one_failure_after.set(None);
+                return Err(Failed);
+            }
+            Some(left) => self.one_failure_after.set(Some(left - 1)),
+            None => {}
+        }
         match self.succeeding.get() {
             Some(0) => return Err(Failed),
             Some(left) => self.succeeding.set(Some(left - 1)),

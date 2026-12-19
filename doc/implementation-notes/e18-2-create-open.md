@@ -91,7 +91,7 @@ it, current, and supersedes D3086 in part; D3111–D3114 are undecided until the
   next start (must not break), while an empty file no create left opens; a new document never takes an open one's
   id; a create the stop overtakes answers `Stopping`; a folder renamed is refused and its opening taken
   off the list; a create that fails leaves no folder; no create once the program stops.
-- `tests/failing_stores.rs`: a document host that panics as it creates is not started again, and the folder it left
+- `tests/failing_stores/creating.rs`: a document host that panics as it creates is not started again, and the folder it left
   is refused in the same run; a creating step that is not stored leaves no folder; on Unix, a failed create whose
   folder could not be removed is refused at the next start.
 - `program/document_folder.rs`: a folder whose author cannot be drawn is not left made.

@@ -3,13 +3,20 @@
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
 
-/// A store in memory whose appends fail, or panic, from a given one on.
+/// A store in memory whose appends fail, or panic, from a given one on; and whose lock entries and saved sessions
+/// fail from a given one on, if a test says so.
 #[derive(Debug, Default)]
 pub(crate) struct FailingStore {
     store: MemoryStore,
     appended: usize,
     /// How many appends succeed, and what the next ones do.
     from: Option<(usize, Then)>,
+    locked: usize,
+    /// How many lock entries are written before the next ones fail; `None`: none fails.
+    pub(crate) locks_from: Option<usize>,
+    saved: usize,
+    /// How many sessions are saved before the next saves fail; `None`: none fails.
+    pub(crate) saves_from: Option<usize>,
 }
 
 /// What the appends of a [`FailingStore`] do once it fails.
@@ -40,6 +47,15 @@ impl FailingStore {
             from: Some((succeed, then)),
             ..Self::default()
         }
+    }
+}
+
+/// Counts one more write in `written`: a failure once more than `from` were written.
+fn count(written: &mut usize, from: Option<usize>) -> Result<(), Failed> {
+    *written += 1;
+    match from {
+        Some(succeed) if *written > succeed => Err(Failed),
+        _ => Ok(()),
     }
 }
 
@@ -79,6 +95,7 @@ impl Store for FailingStore {
         Ok(kept(self.store.blob(address)))
     }
     fn append_lock(&mut self, entry: SealedLock) -> Result<(), Failed> {
+        count(&mut self.locked, self.locks_from)?;
         kept(self.store.append_lock(entry));
         Ok(())
     }
@@ -93,6 +110,7 @@ impl Store for FailingStore {
         Ok(kept(self.store.lock_floor()))
     }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
+        count(&mut self.saved, self.saves_from)?;
         kept(self.store.save_session(sealed));
         Ok(())
     }
