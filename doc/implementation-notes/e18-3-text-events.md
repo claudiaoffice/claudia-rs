@@ -121,6 +121,13 @@ for characters; `RequestToken` as the request id's JSON text; #1048 shows the ba
 - **A commit that did not build its tests** (size 1): a chained check passed on `head`'s exit status; fixed in the next
   commit.
 - **`hex:decimal` for a dot** (size 1): a second string for a dot beside D3110's; found by the coordinator.
+- **From the code review** (sizes 1): a window not attached was shown an empty text, not none; the characters kept
+  were chosen greedily, so one character placed differently could re-send most of the text (now a longest run in
+  the same order); the author's text was read once per window per change (now once per change); a provisional series
+  took leading zeros. Fixed, with tests. Left as found: a counter past 32 bits saturates on the wire (Taiga draft).
+- **From `cargo mutants`** (size 1): a text with no break left, and provisional chunks of two sessions, had no test;
+  both have one now. `<` against `<=` in the longest run is equivalent, as a character stands once in a text, and is
+  excluded in `.cargo/mutants.toml` with that reason.
 
 ## Left open / not done here (draft Taiga tasks in the final report)
 
@@ -128,6 +135,9 @@ for characters; `RequestToken` as the request id's JSON text; #1048 shows the ba
 - The note when the other's branch after both wrote is main: `kind` `main` or `offline` (#1063).
 - Paragraph styles and chunk authors in the text a window is shown.
 - `Presence`'s and `look`'s ids leaving the device mapped to kept ids (#1047, #1054).
+- A character's counter past `u32::MAX` saturates in protocol 4's `CharId` (`host_to_protocol::counter`).
+- `cause` covers everything a request changed in its window, the end of a session it took the lock over from
+  included (`refresh`'s doc); #1055 matches its queue of edits by answer, not by event.
 
 ## What could not be run
 
