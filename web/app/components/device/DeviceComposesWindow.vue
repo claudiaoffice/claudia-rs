@@ -4,14 +4,14 @@
 // and previews (#1056) come into it later. No mock exists for the bar or the notes yet (design/README.md): they take
 // the plainest existing styles, the document frame's banner and the people's colour dots, until the owner decides.
 import { computed } from 'vue'
-import type { ComposesSession4 } from '~/lib/protocol-4/composes-session'
+import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
 import { showsNotConnected } from '~/lib/protocol-4/other-devices'
 import { locksOf } from '~/lib/protocol-4/people'
 import { alsoWroteNote, indicatorWords, lostDeviceBar, myName, notConnectedBar, personName } from '~/lib/protocol-4/window-words'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
-const props = defineProps<{ session: ComposesSession4 }>()
+const props = defineProps<{ session: DeviceComposesSession }>()
 const emit = defineEmits<{ leave: [] }>()
 const state = props.session.state
 

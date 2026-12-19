@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ProtocolError } from '~/lib/protocol'
+import { Refused } from '~/lib/protocol-4/framing'
 import { WindowSocket } from '~/lib/protocol-4/window-socket'
 import { HELLO, WELCOME, ScriptedSocket } from './scripted-device'
 
@@ -24,7 +24,7 @@ describe('the window socket on protocol 4', () => {
     const welcome = window.connect()
     socket.open()
     socket.refuse(1, 'not_found', 'no such document')
-    await expect(welcome).rejects.toEqual(new ProtocolError('not_found', 'no such document'))
+    await expect(welcome).rejects.toEqual(new Refused('not_found', 'no such document'))
   })
 
   it('fails a hello whose window socket closes before the welcome, with the close code', async () => {
@@ -84,6 +84,47 @@ describe('the window socket on protocol 4', () => {
     socket.onmessage?.({ data: JSON.stringify({ event: 'from_a_newer_device', data: {} }) })
     socket.answer(99, {})
     expect(heard).toEqual([])
+  })
+
+  it('gives an attempt up at once, even on a device that never reports the close', async () => {
+    const { socket, window } = opened()
+    socket.silentClose = true
+    const closes: number[] = []
+    window.onClose((code) => closes.push(code))
+    const welcome = window.connect()
+    socket.open()
+    window.abandon()
+    await expect(welcome).rejects.toMatchObject({ code: 'closed', closeCode: null })
+    expect(socket.closedWith).toBe(1000)
+    expect(socket.onmessage).toBeNull()
+    expect(closes).toEqual([])
+    await expect(window.request('ping', {})).rejects.toMatchObject({ code: 'closed' })
+  })
+
+  it('refuses the requests waiting on a socket it gives up, and gives up one never opened', async () => {
+    const { socket, window } = opened()
+    const welcomed = window.connect()
+    socket.open()
+    socket.answer(1, WELCOME)
+    await welcomed
+    const waiting = window.request('ping', {})
+    window.abandon()
+    await expect(waiting).rejects.toMatchObject({ code: 'closed', closeCode: null })
+    const never = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO })
+    expect(() => never.abandon()).not.toThrow()
+  })
+
+  it('takes no frame more once its socket closed: an old socket\'s late events count for nothing', () => {
+    const { socket, window } = opened()
+    const joined: unknown[] = []
+    window.on('joined', (person) => joined.push(person))
+    void window.connect().catch(() => {})
+    socket.open()
+    socket.answer(1, WELCOME)
+    socket.drop(1006)
+    socket.push('joined', { id: 4, user: 'Ben', color: '#3cb44b' })
+    socket.drop(1006) // a second close report is not told again
+    expect(joined).toEqual([])
   })
 
   it('tells its close listeners the code, and whether the window asked for the close', () => {

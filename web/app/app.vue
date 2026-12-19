@@ -8,7 +8,7 @@ import { rememberSetupCode, takeCodeFromAddress } from '~/lib/setup-code'
 import type { SlideSession } from '~/lib/slide-session'
 import type { TextSession } from '~/lib/text-session'
 import type { Session } from '~/lib/session'
-import type { ComposesSession4 } from '~/lib/protocol-4/composes-session'
+import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
 
 // The server settings pages (E3.11) live at `/admin/` on this same bundle: there is no router anywhere in this
 // app, so this is the one branch on the URL path, checked once since the path never changes without a real
@@ -21,7 +21,7 @@ if (linkCode) rememberSetupCode(linkCode, 'link')
 
 const session = shallowRef<AnySession | null>(null)
 /** A composes window on a claudia device, on protocol 4 (Taiga #1048), instead of `session`. */
-const onDevice = shallowRef<ComposesSession4 | null>(null)
+const onDevice = shallowRef<DeviceComposesSession | null>(null)
 /** File ▸ New asks to land on a blank document name, not the one just closed (File ▸ Open / Close document do not). */
 const startFresh = ref(false)
 
@@ -59,5 +59,5 @@ watchEffect(() => {
   <TextWorkspace v-else-if="session && isText(session)" :session="session as TextSession" @leave="leave" />
   <SlideWorkspace v-else-if="session && isSlides(session)" :session="session as SlideSession" @leave="leave" />
   <SheetWorkspace v-else-if="session" :session="session as Session" @leave="leave" />
-  <OpenDialog v-else :start-fresh="startFresh" @opened="(s: AnySession) => (session = s)" @on-device="(s: ComposesSession4) => (onDevice = s)" />
+  <OpenDialog v-else :start-fresh="startFresh" @opened="(s: AnySession) => (session = s)" @on-device="(s: DeviceComposesSession) => (onDevice = s)" />
 </template>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { locksOf } from '~/lib/protocol-4/people'
 import { openOnDevice, type DeviceOpening } from '~/lib/protocol-4/opening'
-import type { ComposesSession4, WindowFeature } from '~/lib/protocol-4/composes-session'
+import type { DeviceComposesSession, WindowFeature } from '~/lib/protocol-4/device-composes-session'
 import type { Welcome } from '~/lib/protocol-4.generated'
 import { WELCOME, ScriptedSocket } from './scripted-device'
 import { ManualTime, flush } from './manual-time'
@@ -28,7 +28,7 @@ function device(features: WindowFeature[] = []) {
       return socket
     },
   }
-  const open = async (welcome: Welcome = WELCOME): Promise<ComposesSession4 | null> => {
+  const open = async (welcome: Welcome = WELCOME): Promise<DeviceComposesSession> => {
     const opened = openOnDevice(opening, { sleep: time.sleep, features })
     sockets.at(-1)!.open()
     sockets.at(-1)!.answer(1, welcome)
@@ -40,23 +40,25 @@ function device(features: WindowFeature[] = []) {
 describe('a composes window on a claudia device', () => {
   it('[must not break: E18.2] connects, takes the welcome, and shows who is here and what they lock', async () => {
     const d = device()
-    const session = (await d.open({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }], created: true }))!
+    const session = await d.open({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }], created: true })
     expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, locale: 'en' } })
     expect(session.state).toMatchObject({ status: 'open', doc: WELCOME.doc, me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
     expect(locksOf(session.state)).toEqual([{ user: 'Ben', char_ranges: [QUICK.text] }])
   })
 
-  it('opens on protocol 3 instead when the server refuses protocol 4', async () => {
+  it('throws a refusal of the protocol, or a close with 4426, as any other: nothing falls back to protocol 3', async () => {
     const closed = device()
     const opening = openOnDevice(closed.opening)
     closed.sockets[0]!.open()
     closed.sockets[0]!.drop(4426)
-    expect(await opening).toBeNull()
+    await expect(opening).rejects.toMatchObject({ code: 'closed', closeCode: 4426 })
     const refused = device()
     const answer = openOnDevice(refused.opening)
     refused.sockets[0]!.open()
-    refused.sockets[0]!.refuse(1, 'unsupported_protocol', 'protocol 3 only')
-    expect(await answer).toBeNull()
+    refused.sockets[0]!.refuse(1, 'unsupported_protocol', 'protocol 4 only')
+    await expect(answer).rejects.toMatchObject({ code: 'unsupported_protocol' })
+    expect(closed.sockets).toHaveLength(1)
+    expect(refused.sockets).toHaveLength(1)
   })
 
   it('throws any other refusal of the hello', async () => {
@@ -70,16 +72,16 @@ describe('a composes window on a claudia device', () => {
 
   it('refuses a device document of another app, and closes its socket', async () => {
     const d = device()
-    await expect(d.open({ ...WELCOME, app: 'computes' })).rejects.toMatchObject({ code: 'unsupported_app' })
+    await expect(d.open({ ...WELCOME, app: 'computes' })).rejects.toMatchObject({ code: 'not_in_this_build' })
     expect(d.sockets[0]!.closedWith).toBe(1000)
   })
 
   it('[must not break: E18.2] connects again by itself, without making the document again, and shows what the device says now', async () => {
     const d = device()
-    const session = (await d.open({ ...WELCOME, people: [BEN], created: true }))!
+    const session = await d.open({ ...WELCOME, people: [BEN], created: true })
     d.sockets[0]!.drop(1006)
     expect(session.state.status).toBe('reconnecting')
-    expect(() => session.need()).toThrow()
+    expect(() => session.needOpenSocket()).toThrow()
     await d.time.pass(250)
     d.sockets[1]!.open()
     d.sockets[1]!.answer(1, WELCOME)
@@ -87,7 +89,9 @@ describe('a composes window on a claudia device', () => {
     expect(d.sockets[1]!.sent[0]!.params).not.toHaveProperty('create')
     expect(d.urls).toEqual(['ws://device/api/docs/typed/ws', `ws://device/api/docs/${WELCOME.doc}/ws`]) // the one created
     expect(session.state).toMatchObject({ status: 'open', people: [], created: true })
-    expect(session.need()).toBeDefined()
+    expect(session.needOpenSocket()).toBeDefined()
+    d.sockets[0]!.push('joined', BEN) // the old socket, after the new welcome
+    expect(session.state.people).toEqual([])
   })
 
   it('gives each welcome and its socket to the features it was given', async () => {
@@ -99,7 +103,7 @@ describe('a composes window on a claudia device', () => {
 
   it('tells the device the App Language when the welcome speaks another', async () => {
     const d = device()
-    const session = (await d.open({ ...WELCOME, locale: 'de' }))!
+    const session = await d.open({ ...WELCOME, locale: 'de' })
     expect(d.sockets[0]!.last('set_locale')).toMatchObject({ params: { locale: 'en' } })
     d.sockets[0]!.refuse(2, 'unknown_method', 'no')
     await flush()
@@ -108,7 +112,7 @@ describe('a composes window on a claudia device', () => {
 
   it('tells the others where the window is, and is closed for good when closed', async () => {
     const d = device()
-    const session = (await d.open())!
+    const session = await d.open()
     const shown = session.show([QUICK])
     expect(d.sockets[0]!.last('presence')).toMatchObject({ params: { regions: [QUICK] } })
     session.close()

@@ -1,36 +1,63 @@
 // The window's link to its own device, kept open (Taiga #1048, design skeleton §2.7): connecting, the welcome, and after
 // a loss connecting again by itself until the device answers, or says no for good.
-import { closeMessage, HELD_CLOSE, ProtocolError } from '../protocol'
+import { translate as t } from '../i18n'
+import { Refused } from './framing'
 import type { Welcome } from '../protocol-4.generated'
 import { WindowClosed, type WindowSocket } from './window-socket'
 
+/** How the window stands with its device: connecting the first time, open, connecting again after a loss, or ended. */
 export type WindowStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
 /** The part of a window's state this module keeps: how its link stands, and why it ended, if it did. */
-export interface WindowLinkState {
+export interface DeviceLinkState {
   status: WindowStatus
   error: string
 }
 
-/** The close codes that will not change by trying again: protocol 3's (D3005 keeps them), so a window ends on the same
- *  codes whichever protocol it speaks. Any other close, a device killed (1006), stopping (1001) or restarting a
- *  document (4512), is followed by connecting again. */
-const FINAL_CLOSES = new Set([4400, 4401, 4403, 4404, 4408, 4426, 1013, HELD_CLOSE])
+/** The close codes that will not change by trying again (D3116; protocol 3's, which D3005 keeps). Any other close, a
+ *  device killed (1006), stopping (1001), a window that fell behind (1011) or a document host started again (4512), is
+ *  followed by connecting again. */
+export const FINAL_CLOSES: ReadonlySet<number> = new Set([4400, 4401, 4403, 4404, 4408, 4426, 1013, 4513])
+
+/** What a close code means for the person, in the window's words. */
+export function closeWords(code: number): string {
+  switch (code) {
+    case 4400:
+      return t('Your device did not understand this window. Reload the page.')
+    case 4401:
+      return t('Your device did not let this window in.')
+    case 4403:
+      return t('This page is not allowed to use that device.')
+    case 4404:
+      return t('There is no such document on your device.')
+    case 4408:
+      return t('Your device did not hear from this window in time.')
+    case 4426:
+      return t('This page is too old or too new for your device. Reload it.')
+    case 1013:
+      return t('Your device closed this window, as it fell too far behind.')
+    case 4513:
+      return t('This document cannot be opened until your device is started again.')
+    default:
+      return t('The connection to your device was lost.')
+  }
+}
 
 /** A refused hello that changes by itself: the window socket closed before the answer, or the document was being
  *  started again. Any other refusal is final. */
 const STILL_COMING = new Set(['closed', 'restarted'])
 
 /** The waits before each attempt to get back: a device that was killed starts again in about a second, and the owner's
- *  scenarios give 5 s (`two-devices.feature`); after the third, every second, for as long as the window is open, as a
- *  device dials a peer (D3164). */
+ *  scenarios give 5 s (`two-devices.feature`); after the third, every second, for as long as the window is open. A
+ *  window costs only its own device one hello a second while that device is down (D3116). */
 const WAITS = [250, 500, 1000]
 
 /** How long an attempt waits for the welcome: a device welcomes a window only after recovering its documents
  *  (skeleton §2.7), and a hello that hangs must not hold the next attempt up. */
 const ATTEMPT_MS = 1000
 
-export interface ReconnectingOptions {
+/** For tests: other waits, another time per attempt, and time moved by hand. */
+export interface DeviceLinkOptions {
   waits?: readonly number[]
   attemptMs?: number
   sleep?: (ms: number) => Promise<void>
@@ -39,7 +66,10 @@ export interface ReconnectingOptions {
 /** Called with every welcome, the first and each after connecting again, before the window counts as open. */
 export type Welcomed = (welcome: Welcome, socket: WindowSocket) => void | Promise<void>
 
-export class Reconnecting {
+/** The window's link to its own device (D3116): the first connect, or a socket already welcomed, and after a loss
+ *  connecting again by itself, until the device welcomes the window or refuses for good. It keeps the window's status
+ *  and why it ended, and hands every welcome on. */
+export class DeviceLink {
   /** The socket the window is open on; `null` while connecting, reconnecting or closed. */
   socket: WindowSocket | null = null
   private closing = false
@@ -49,10 +79,10 @@ export class Reconnecting {
   private sleep: (ms: number) => Promise<void>
 
   constructor(
-    private state: WindowLinkState,
+    private state: DeviceLinkState,
     private makeSocket: () => WindowSocket,
     private welcomed: Welcomed,
-    options: ReconnectingOptions = {},
+    options: DeviceLinkOptions = {},
   ) {
     this.waits = options.waits ?? WAITS
     this.attemptMs = options.attemptMs ?? ATTEMPT_MS
@@ -89,13 +119,13 @@ export class Reconnecting {
     const socket = this.makeSocket()
     let answered = false
     void this.sleep(this.attemptMs).then(() => {
-      if (!answered) socket.close()
+      if (!answered) socket.abandon() // refuses the hello at once, whether the device ever closes or not
     })
     let welcome
     try {
       welcome = await socket.connect()
     } catch (error) {
-      socket.close() // a hello refused by an answer leaves the socket open
+      socket.abandon() // a hello refused by an answer leaves the socket open
       throw error
     } finally {
       answered = true
@@ -123,7 +153,7 @@ export class Reconnecting {
       return
     }
     if (FINAL_CLOSES.has(code)) {
-      this.end(closeMessage(code))
+      this.end(closeWords(code))
       return
     }
     this.state.status = 'reconnecting'
@@ -160,12 +190,12 @@ export class Reconnecting {
 
 function isFinal(error: unknown): boolean {
   if (error instanceof WindowClosed) return error.closeCode !== null && FINAL_CLOSES.has(error.closeCode)
-  return !(error instanceof ProtocolError) || !STILL_COMING.has(error.code)
+  return !(error instanceof Refused) || !STILL_COMING.has(error.code)
 }
 
-/** A refusal in words for the person: a closed socket by its close code, a protocol 3 server by its version's. */
+/** A refusal in words for the person: a closed socket by its close code, any other in the device's words. */
 function messageOf(error: unknown): string {
-  if (error instanceof WindowClosed) return closeMessage(error.closeCode ?? 0)
-  if (error instanceof ProtocolError) return error.code === 'unsupported_protocol' ? closeMessage(4426) : error.message
-  return closeMessage(0)
+  if (error instanceof WindowClosed) return closeWords(error.closeCode ?? 0)
+  if (error instanceof Refused) return error.message
+  return closeWords(0)
 }

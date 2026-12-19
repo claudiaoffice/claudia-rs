@@ -1,6 +1,6 @@
 // A scripted device for the protocol 4 tests (Taiga #1048): a stand-in for the browser's WebSocket that records what
 // the window sends and lets a test answer, refuse, push events and close, frame by frame, as `claudia` would.
-import type { SocketLike } from '~/lib/protocol'
+import type { SocketLike } from '~/lib/protocol-4/framing'
 import type { Events, Hello, Welcome } from '~/lib/protocol-4.generated'
 
 export const HELLO: Hello = { protocol: 4, user: 'Ana', password: '' }
@@ -29,6 +29,8 @@ export const WELCOME: Welcome = {
 export class ScriptedSocket implements SocketLike {
   sent: { id: number; method: string; params: unknown }[] = []
   closedWith: number | undefined
+  /** A device that is stuck: asked to close, it never reports the close. */
+  silentClose = false
   onopen: (() => void) | null = null
   onmessage: ((event: { data: unknown }) => void) | null = null
   onclose: ((event: { code: number }) => void) | null = null
@@ -40,7 +42,7 @@ export class ScriptedSocket implements SocketLike {
   /** The window closes its socket; the browser reports the close at once. */
   close(code?: number) {
     this.closedWith = code
-    this.onclose?.({ code: code ?? 1000 })
+    if (!this.silentClose) this.onclose?.({ code: code ?? 1000 })
   }
 
   open() {

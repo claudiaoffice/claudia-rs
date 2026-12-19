@@ -6,7 +6,7 @@ import type { Region, Role, Welcome } from '../protocol-4.generated'
 import { languageNow, onLanguageChange } from '../i18n'
 import { emptyOtherDevices, OtherDevices, type OtherDevicesState } from './other-devices'
 import { emptyPeople, People, type PeopleState } from './people'
-import { Reconnecting, type ReconnectingOptions, type WindowLinkState } from './reconnecting'
+import { DeviceLink, type DeviceLinkOptions, type DeviceLinkState } from './device-link'
 import { WindowClosed, type WindowSocket } from './window-socket'
 
 /** A part of the window that keeps what it needs from each welcome and listens on each new socket. #1055's text view
@@ -23,7 +23,7 @@ export interface Me {
   color: string
 }
 
-export interface ComposesWindowState extends WindowLinkState, PeopleState, OtherDevicesState {
+export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState {
   app: 'composes'
   doc: string
   me: Me | null
@@ -48,17 +48,17 @@ function initialState(): ComposesWindowState {
   }
 }
 
-export class ComposesSession4 {
+export class DeviceComposesSession {
   readonly state: ComposesWindowState = reactive(initialState())
-  private link: Reconnecting
+  private link: DeviceLink
   private people: People
   private features: WindowFeature[]
   private stopLanguage: (() => void) | null = null
 
-  constructor(makeSocket: () => WindowSocket, options: ReconnectingOptions & { features?: WindowFeature[] } = {}) {
+  constructor(makeSocket: () => WindowSocket, options: DeviceLinkOptions & { features?: WindowFeature[] } = {}) {
     this.people = new People(this.state)
     this.features = [this.people, new OtherDevices(this.state), ...(options.features ?? [])]
-    this.link = new Reconnecting(this.state, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
+    this.link = new DeviceLink(this.state, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
   }
 
   /** Connect, or take a socket the device already welcomed; a refused hello is thrown. */
@@ -85,7 +85,7 @@ export class ComposesSession4 {
 
   /** The socket the window is open on; a request while it is not open is refused, as the device cannot take it
    *  (skeleton §2.7: the window refuses typing until it is back). */
-  need(): WindowSocket {
+  needOpenSocket(): WindowSocket {
     const socket = this.link.socket
     if (!socket || this.state.status !== 'open') throw new WindowClosed(null)
     return socket

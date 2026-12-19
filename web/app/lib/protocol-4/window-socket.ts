@@ -1,15 +1,21 @@
-// The window's WebSocket to its device, speaking protocol 4 (doc/protocol/protocol-4.md, Taiga #1048). The framing is
-// protocol 3's (D3005): `hello` first, one answer per request, events pushed before the answer they belong to. What a
-// method takes and answers, and what an event carries, are the generated types of the schema (D3014, D3015).
-import { ProtocolError, type SocketLike } from '../protocol'
+// The window's WebSocket to its device, speaking protocol 4 (doc/protocol/protocol-4.md, Taiga #1048): `hello` first,
+// then typed requests and events by name, over `framing.ts`. What a method takes and answers, and what an event
+// carries, are the generated types of the schema (D3014, D3015).
+import { Framing, Refused, type SocketLike } from './framing'
 import type { Events, Hello, Methods, Welcome } from '../protocol-4.generated'
 import { translate as t } from '../i18n'
 
+/** A method of protocol 4's table. */
 export type MethodName = keyof Methods
+/** An event of protocol 4. */
 export type EventName = keyof Events
+/** What a method takes. */
 export type Params<M extends MethodName> = Methods[M]['params']
+/** What a method answers. */
 export type Answer<M extends MethodName> = Methods[M]['result']
+/** Listens to one event, with its data typed by the event's name. */
 export type EventListener<E extends EventName> = (data: Events[E]) => void
+/** Told when the window socket closes: the close code, and whether the window asked for the close. */
 export type CloseListener = (code: number, requested: boolean) => void
 
 /** Every event protocol 4 has, so that a name off the wire is known for one. Typed by `Events`: an event the schema
@@ -41,32 +47,29 @@ function isEventName(name: unknown): name is EventName {
   return typeof name === 'string' && Object.hasOwn(EVENT_NAMES, name)
 }
 
-/** The window socket closed, before the answer came: `closeCode` says why (protocol 3's close codes, D3005). */
-export class WindowClosed extends ProtocolError {
+/** The window socket closed, or was abandoned, before the answer came: `closeCode` says why (protocol 3's close
+ *  codes, D3005); `null` for a socket that was never open, or was given up. */
+export class WindowClosed extends Refused {
   constructor(public closeCode: number | null) {
-    super('closed', closeCode === null ? t('not connected') : t('the connection closed ({code})', { code: closeCode }))
+    super('closed', closeCode === null ? t('not connected') : t("the window's socket closed ({code})", { code: closeCode }))
   }
 }
 
-/** What the session needs of a window socket; the tests' scripted device stands in for the browser's WebSocket below
- *  it, so this is the one implementation. */
+/** Where a window socket connects, the hello it says, and, for the tests' scripted device, the socket below it. */
 export interface WindowSocketOptions {
   url: string
   hello: Hello
   socket?: (url: string) => SocketLike
 }
 
-interface Waiting {
-  resolve: (value: unknown) => void
-  reject: (error: ProtocolError) => void
-}
-
 type Listeners = { [E in EventName]?: EventListener<E>[] }
 
+/** The window's WebSocket to its device on protocol 4 (the vocabulary's window socket): the hello, typed requests,
+ *  events by name, close listeners. Once closed or abandoned, it takes no frame more. */
 export class WindowSocket {
   private socket: SocketLike | null = null
-  private nextId = 1
-  private waiting = new Map<number, Waiting>()
+  private framing: Framing | null = null
+  private rejectHello: ((error: Refused) => void) | null = null
   private listeners: Listeners = {}
   private closeListeners: CloseListener[] = []
   private requestedClose = false
@@ -89,77 +92,62 @@ export class WindowSocket {
   connect(): Promise<Welcome> {
     const make = this.options.socket ?? ((url: string) => new WebSocket(url) as unknown as SocketLike)
     const socket = (this.socket = make(this.options.url))
+    const framing = (this.framing = new Framing(
+      (text) => socket.send(text),
+      (name, frame) => {
+        if (isEventName(name) && 'data' in frame) this.dispatch(name, frame.data)
+      },
+    ))
     return new Promise<Welcome>((resolve, reject) => {
-      socket.onopen = () => this.send(1, 'hello', this.options.hello, { resolve: (w) => resolve(w as Welcome), reject })
-      this.nextId = 2
-      socket.onmessage = (event) => this.receive(String(event.data))
-      socket.onclose = (event) => this.lost(event.code, reject)
+      this.rejectHello = reject
+      socket.onopen = () => {
+        framing.request('hello', this.options.hello).then((welcome) => resolve(welcome as Welcome), reject)
+      }
+      socket.onmessage = (event) => {
+        if (!this.closed) framing.receive(String(event.data))
+      }
+      socket.onclose = (event) => this.lost(event.code)
     })
   }
 
   request<M extends MethodName>(method: M, params: Params<M>): Promise<Answer<M>> {
-    if (!this.socket || this.closed) return Promise.reject(new WindowClosed(null))
-    const id = this.nextId++
-    return new Promise<Answer<M>>((resolve, reject) =>
-      this.send(id, method, params, { resolve: (answer) => resolve(answer as Answer<M>), reject }),
-    )
+    if (!this.framing || this.closed) return Promise.reject(new WindowClosed(null))
+    return this.framing.request(method, params) as Promise<Answer<M>>
   }
 
+  /** Close the socket, as the window asks: its close listeners hear `requested`. */
   close(): void {
     this.requestedClose = true
     this.socket?.close(1000)
   }
 
-  private send(id: number, method: string, params: unknown, waiting: Waiting) {
-    this.waiting.set(id, waiting)
-    this.socket?.send(JSON.stringify({ id, method, params }))
+  /** Give the socket up at once, for an attempt that took too long: the hello and every request waiting are refused
+   *  now, nothing it receives or reports later counts, and its close is asked for without waiting for it. A device
+   *  that is stuck may never finish closing. Close listeners are not told. */
+  abandon(): void {
+    const socket = this.socket
+    this.fail(new WindowClosed(null))
+    if (!socket) return
+    socket.onmessage = null
+    socket.onclose = null
+    socket.close(1000)
   }
 
-  private lost(code: number, rejectHello: (error: ProtocolError) => void) {
-    this.closed = true
-    const error = new WindowClosed(code)
-    rejectHello(error) // no effect once the welcome came
-    for (const waiting of this.waiting.values()) waiting.reject(error)
-    this.waiting.clear()
+  private lost(code: number) {
+    if (this.closed) return
+    this.fail(new WindowClosed(code))
     for (const listener of this.closeListeners) listener(code, this.requestedClose)
   }
 
-  private receive(text: string) {
-    const frame = parsed(text)
-    if (!frame) return
-    if ('event' in frame) {
-      if (isEventName(frame.event) && 'data' in frame) this.dispatch(frame.event, frame.data)
-      return
-    }
-    const waiting = typeof frame.id === 'number' ? this.waiting.get(frame.id) : undefined
-    if (!waiting) return
-    this.waiting.delete(frame.id as number)
-    if (frame.ok === true) waiting.resolve(frame.result)
-    else waiting.reject(new ProtocolError(frame.error?.code ?? 'internal', frame.error?.message ?? t('request failed')))
+  private fail(error: WindowClosed) {
+    this.closed = true
+    this.rejectHello?.(error) // no effect once the welcome came
+    this.framing?.failAll(error)
   }
 
   /** The one place a frame's data is taken for its event's type: the device writes it from the same schema's Rust
    *  types (D3014), so it is checked there, not again here. */
   private dispatch<E extends EventName>(name: E, data: unknown) {
     for (const listener of this.listeners[name] ?? []) (listener as EventListener<E>)(data as Events[E])
-  }
-}
-
-/** A frame as it came off the wire, before anything knows its event or its method. */
-interface Frame {
-  id?: unknown
-  ok?: unknown
-  result?: unknown
-  error?: { code?: string; message?: string }
-  event?: unknown
-  data?: unknown
-}
-
-function parsed(text: string): Frame | null {
-  try {
-    const frame: unknown = JSON.parse(text)
-    return typeof frame === 'object' && frame !== null ? frame : null
-  } catch {
-    return null
   }
 }

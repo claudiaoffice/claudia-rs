@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { reactive } from 'vue'
-import { Reconnecting, type WindowLinkState } from '~/lib/protocol-4/reconnecting'
+import { closeWords, DeviceLink, type DeviceLinkState } from '~/lib/protocol-4/device-link'
 import { WindowSocket } from '~/lib/protocol-4/window-socket'
 import type { Welcome } from '~/lib/protocol-4.generated'
-import { closeMessage } from '~/lib/protocol'
 import { HELLO, WELCOME, ScriptedSocket } from './scripted-device'
 import { ManualTime, flush } from './manual-time'
 
@@ -12,8 +11,8 @@ function device() {
   const sockets: ScriptedSocket[] = []
   const welcomes: Welcome[] = []
   const time = new ManualTime()
-  const state: WindowLinkState = reactive({ status: 'connecting', error: '' })
-  const link = new Reconnecting(
+  const state: DeviceLinkState = reactive({ status: 'connecting', error: '' })
+  const link = new DeviceLink(
     state,
     () => {
       const socket = new ScriptedSocket()
@@ -123,7 +122,7 @@ describe('reconnecting a window to its device', () => {
       await d.welcome()
       await opening
       d.sockets[0]!.drop(code)
-      expect(d.state).toEqual({ status: 'closed', error: closeMessage(code) })
+      expect(d.state).toEqual({ status: 'closed', error: closeWords(code) })
     }
   })
 
@@ -150,7 +149,7 @@ describe('reconnecting a window to its device', () => {
     await d.time.pass(250)
     d.sockets[1]!.drop(4404)
     await flush()
-    expect(d.state).toEqual({ status: 'closed', error: closeMessage(4404) })
+    expect(d.state).toEqual({ status: 'closed', error: closeWords(4404) })
   })
 
   it('is closed, and does not come back, when the window closes it', async () => {
@@ -175,5 +174,66 @@ describe('reconnecting a window to its device', () => {
     expect(d.sockets).toHaveLength(1)
     await d.link.settled()
     expect(d.state.status).toBe('closed')
+  })
+
+  it('tries again after a hello refused with restarted or closed, while connecting again', async () => {
+    for (const code of ['restarted', 'closed']) {
+      const d = device()
+      const opening = d.link.open()
+      await d.welcome()
+      await opening
+      d.sockets[0]!.drop(1006)
+      await d.time.pass(250)
+      d.sockets[1]!.open()
+      d.sockets[1]!.refuse(1, code, 'not yet')
+      await flush()
+      expect(d.state.status).toBe('reconnecting')
+      await d.time.pass(500)
+      await d.welcome()
+      expect(d.state.status).toBe('open')
+    }
+  })
+
+  it('ends at a hello refused with held: the document stays closed until the device restarts', async () => {
+    const d = device()
+    const opening = d.link.open()
+    await d.welcome()
+    await opening
+    d.sockets[0]!.drop(1006)
+    await d.time.pass(250)
+    d.sockets[1]!.open()
+    d.sockets[1]!.refuse(1, 'held', 'This document cannot be opened right now.')
+    await flush()
+    expect(d.state).toEqual({ status: 'closed', error: 'This document cannot be opened right now.' })
+  })
+
+  it('connects again after a 1000 it did not ask for, and after 1011 (a window that fell behind)', async () => {
+    for (const code of [1000, 1011, 1001, 4512]) {
+      const d = device()
+      const opening = d.link.open()
+      await d.welcome()
+      await opening
+      d.sockets[0]!.drop(code)
+      expect(d.state.status).toBe('reconnecting')
+      await d.time.pass(250)
+      await d.welcome()
+      expect(d.state.status).toBe('open')
+    }
+  })
+
+  it('moves on from an attempt on a device that is stuck and never reports the close', async () => {
+    const d = device()
+    const opening = d.link.open()
+    await d.welcome()
+    await opening
+    d.sockets[0]!.drop(1006)
+    await d.time.pass(250)
+    d.sockets[1]!.silentClose = true
+    d.sockets[1]!.open()
+    await d.time.pass(1000)
+    expect(d.sockets[1]!.closedWith).toBe(1000)
+    await d.time.pass(500)
+    await d.welcome()
+    expect(d.state.status).toBe('open')
   })
 })

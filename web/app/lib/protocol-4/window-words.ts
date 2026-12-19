@@ -3,7 +3,7 @@
 // mock yet, so the window shows them in the plainest existing style. Kept apart from the component so they are tested.
 import { translate as t } from '../i18n'
 import type { AlsoWrote, OtherDevicesState } from './other-devices'
-import type { WindowStatus } from './reconnecting'
+import type { WindowStatus } from './device-link'
 
 /** The bar while the device is connected to no other device (D3164). */
 export function notConnectedBar(): string {

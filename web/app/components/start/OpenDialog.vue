@@ -21,7 +21,7 @@ import type { AdminStatus } from '~/lib/admin-api'
 import { remember, rememberedText } from '~/lib/storage'
 import Modal from '~/components/ui/Modal.vue'
 import { openOnDevice } from '~/lib/protocol-4/opening'
-import type { ComposesSession4 } from '~/lib/protocol-4/composes-session'
+import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
 
 const { t, locale, choose: chooseLanguage } = useI18n()
 const { dark, toggle: toggleDark } = useTheme()
@@ -37,7 +37,7 @@ const props = defineProps<{
    * the window's app); a second bridge would take the shell's messages away from the document for good. */
   shellBridge?: (ShellBridge & { detach: () => void }) | null
 }>()
-const emit = defineEmits<{ opened: [session: AnySession]; onDevice: [session: ComposesSession4]; close: [] }>()
+const emit = defineEmits<{ opened: [session: AnySession]; onDevice: [session: DeviceComposesSession]; close: [] }>()
 
 // `server` is a bare host (`host` or `host:port`, as `location.host` gives it); it starts from `?server=` (a dev-only
 // escape hatch for pointing this page at a different backend) and otherwise this page's own host. Switching to another
@@ -518,9 +518,9 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
   }
   let session: AnySession | null = null
   try {
-    // A claudia device speaks protocol 4 at the same address (Taiga #1048); a protocol 3 server refuses that hello
-    // first. A recovery key and an upload are protocol 3's alone. The dialog inside a protocol 3 document (modal)
-    // stays on protocol 3: a device's window has no File menu, and nothing there would show a device's window.
+    // A document is opened or created on the window's claudia device, on protocol 4 (Taiga #1048); a refusal is
+    // final and shown below. Protocol 3 stays only for what the device does not do (a recovery key, an upload) and
+    // the dialog inside a protocol 3 document (modal), until protocol 3 is removed.
     if (how !== 'recover' && !from && !props.modal) {
       const onDevice = await openOnDevice({
         doc: doc.value.trim(),
@@ -530,12 +530,10 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
         create: how === 'create',
         locale: currentLocale(),
       })
-      if (onDevice) {
-        remember('claudia.user', user.value.trim())
-        remember('claudia.doc', onDevice.state.doc)
-        emit('onDevice', onDevice)
-        return
-      }
+      remember('claudia.user', user.value.trim())
+      remember('claudia.doc', onDevice.state.doc)
+      emit('onDevice', onDevice)
+      return
     }
     session = await openSession(factory, { host: server.value }, onAnswered)
     recoveryKey.value = ''
