@@ -80,7 +80,7 @@ fn texts(events: &[Event], window: claudia_server::host::WindowId) -> Vec<Window
 /// letters at once, named as its next edit names them, and recognise them by its request.
 #[test]
 fn must_not_break_own_typing_comes_back_with_its_request_as_cause_and_provisional_ids() {
-    let mut ana = Device::new("own-typing", &[DOG]);
+    let mut ana = Device::new("text-own-typing", &[DOG]);
     let (window, shown) = ana.attach_shown();
     let mut mirror = WindowMirror::new(window, &shown);
     let brown = ana.after("brown");
@@ -119,7 +119,7 @@ fn must_not_break_own_typing_comes_back_with_its_request_as_cause_and_provisiona
 
 #[test]
 fn another_window_sees_the_typing_once_the_session_ends_as_real_ids_and_no_cause() {
-    let mut ana = Device::new("other-window", &[DOG]);
+    let mut ana = Device::new("text-other-window", &[DOG]);
     let (first, shown) = ana.attach_shown();
     let (second, _) = ana.attach_shown();
     let mut other = WindowMirror::new(second, &shown);
@@ -151,7 +151,7 @@ fn another_window_sees_the_typing_once_the_session_ends_as_real_ids_and_no_cause
 
 #[test]
 fn another_devices_step_shows_in_every_window_beside_the_live_session() {
-    let mut ana = Device::new("peer-step", &[DOG]);
+    let mut ana = Device::new("text-peer-step", &[DOG]);
     let (typing_window, shown) = ana.attach_shown();
     let (watching, _) = ana.attach_shown();
     let mut typed = WindowMirror::new(typing_window, &shown);
@@ -183,7 +183,7 @@ fn another_devices_step_shows_in_every_window_beside_the_live_session() {
 
 #[test]
 fn another_devices_step_pending_behind_the_claim_shows_at_the_release() {
-    let mut ana = Device::new("released", &[DOG]);
+    let mut ana = Device::new("text-released", &[DOG]);
     let (window, shown) = ana.attach_shown();
     let mut mirror = WindowMirror::new(window, &shown);
     let fox = ana.after("fox");
@@ -218,7 +218,7 @@ fn carl_claims(ana: &Device, holds: Vec<DotRange>) -> LockEntry {
 
 #[test]
 fn a_lost_lock_leaves_the_words_shown_in_every_window_of_the_author() {
-    let mut ana = Device::new("lost", &[DOG]);
+    let mut ana = Device::new("text-lost", &[DOG]);
     let (typing_window, shown) = ana.attach_shown();
     let (watching, _) = ana.attach_shown();
     let mut typed = WindowMirror::new(typing_window, &shown);
@@ -265,7 +265,7 @@ fn a_lost_lock_leaves_the_words_shown_in_every_window_of_the_author() {
 
 #[test]
 fn going_apart_changes_nothing_the_windows_show_but_the_other_window_now_sees_the_result() {
-    let mut ana = Device::new("apart", &[DOG]);
+    let mut ana = Device::new("text-apart", &[DOG]);
     let (typing_window, shown) = ana.attach_shown();
     let (watching, _) = ana.attach_shown();
     let mut typed = WindowMirror::new(typing_window, &shown);
@@ -283,7 +283,7 @@ fn going_apart_changes_nothing_the_windows_show_but_the_other_window_now_sees_th
 /// its id, and the window's own caret stays after it; nothing in the event moves a caret.
 #[test]
 fn enter_at_a_paragraphs_start_is_a_paragraph_break_after_the_character_before() {
-    let mut ana = Device::new("enter", &[DOG, FAR]);
+    let mut ana = Device::new("text-enter", &[DOG, FAR]);
     let (window, shown) = ana.attach_shown();
     let mut mirror = WindowMirror::new(window, &shown);
     let dog = ana.after("dog");
@@ -306,7 +306,7 @@ fn enter_at_a_paragraphs_start_is_a_paragraph_break_after_the_character_before()
 
 #[test]
 fn enter_at_the_head_of_the_text_is_a_paragraph_break_after_none() {
-    let mut ana = Device::new("head", &[DOG]);
+    let mut ana = Device::new("text-head", &[DOG]);
     let (window, shown) = ana.attach_shown();
     let mut mirror = WindowMirror::new(window, &shown);
     let (_, events) = ana.edit_for(window, token("4"), typing(None, "¶"));
@@ -324,7 +324,7 @@ fn enter_at_the_head_of_the_text_is_a_paragraph_break_after_none() {
 
 #[test]
 fn a_replacement_is_one_text_event_that_deletes_then_inserts() {
-    let mut ana = Device::new("replace", &[DOG]);
+    let mut ana = Device::new("text-replace", &[DOG]);
     let (window, shown) = ana.attach_shown();
     let mut mirror = WindowMirror::new(window, &shown);
     let brown = ana.after("brown");
@@ -350,7 +350,7 @@ fn a_replacement_is_one_text_event_that_deletes_then_inserts() {
 
 #[test]
 fn the_text_shown_now_ends_the_session_and_names_only_real_ids() {
-    let mut ana = Device::new("shown-now", &[DOG]);
+    let mut ana = Device::new("text-shown-now", &[DOG]);
     let (window, shown) = ana.attach_shown();
     let mut mirror = WindowMirror::new(window, &shown);
     let brown = ana.after("brown");
@@ -370,7 +370,7 @@ fn the_text_shown_now_ends_the_session_and_names_only_real_ids() {
 
 #[test]
 fn a_typing_window_that_leaves_shows_its_words_to_the_others() {
-    let mut ana = Device::new("leaves", &[DOG]);
+    let mut ana = Device::new("text-leaves", &[DOG]);
     let (typing_window, shown) = ana.attach_shown();
     let (watching, _) = ana.attach_shown();
     let mut watched = WindowMirror::new(watching, &shown);
@@ -390,7 +390,7 @@ fn a_typing_window_that_leaves_shows_its_words_to_the_others() {
 /// browser, which counts it as two UTF-16 code units, converts at the protocol's edge (Taiga #1051's comment).
 #[test]
 fn an_emoji_is_one_character_of_a_text_chunk() {
-    let mut ana = Device::new("emoji", &[DOG]);
+    let mut ana = Device::new("text-emoji", &[DOG]);
     let (window, shown) = ana.attach_shown();
     let mut mirror = WindowMirror::new(window, &shown);
     let dog = ana.after("dog");
