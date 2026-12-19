@@ -26,7 +26,9 @@ carries `TextViewState`. `DeviceComposesWindow.vue` shows `DeviceTextView` above
 - **Loading.** The welcome carries no text, so after every welcome the view asks `paragraphs`. A `text` event that
   comes while it is on its way is dropped, but the view asks again, up to three times, since on #1042's device the
   answer's version is read in a second turn and an event sent in between would be on top of the answer (D3132, Fable's
-  finding). `named` while loading renames only the caret and the selection, so they are found in the answer, which has
+  finding). It never takes an answer that may be older than an event it dropped: after the third, it goes out of step
+  and says so, and loads again (at most three times in a row, then it says to reload the page). A `paragraphs` refused
+  on an open socket says the text could not be loaded. `named` while loading renames only the caret and the selection, so they are found in the answer, which has
   real ids only; a place not found falls back to where it was drawn.
 - **Keys** (`text-edits.ts`). Typing replaces the selection or goes after the caret; Enter puts a break after the caret,
   and at a paragraph's start before the paragraph's break, at the head for the first (`after: null`), keeping the
@@ -43,16 +45,20 @@ carries `TextViewState`. `DeviceComposesWindow.vue` shows `DeviceTextView` above
   among them, is the last character the edit put in; the characters before it are checked against what was typed, and
   the places on the edit's unanswered characters take their ids. `cause` is never read.
 - **Others' changes.** A place on a character someone else deleted moves to the nearest one before it that stays, once
-  per `text` event (D3131). Since places are ids, the caret stays by its character when others type above it, with no
+  per `text` event (D3131, proposed as an amendment of D3123). When someone replaces the character before the caret, the
+  caret then stands before the new character, where D3123 would put it after. Since places are ids, the caret stays by its character when others type above it, with no
   code for it.
 - **Refusals.** An edit that removes a held character, or puts text after one, is refused before it is drawn, and the
   note says who holds it ("You are typing here in another window" when it is this device's author). The locks are
   #1048's `locksOf`; a lock whose ends the window does not draw refuses nothing. A `locked` answer takes the edit back,
   with the edits behind it at that place: those naming its characters, going where it went, or into what it removed
-  (D3120, Fable). `not_found` and any other refusal mean the window's ids are wrong: it asks for the text again and
+  (D3120, Fable). What it removed is read by id before the waiting events are applied, so a character someone else
+  deleted meanwhile does not widen it. A `locked` without `held_by` is this device's own other window. `not_found` and any other refusal mean the window's ids are wrong: it asks for the text again and
   says so; after three reloads in a row it stops and says to reload the page.
-- **A lost socket** drops every edit not answered, since whether the device took it is unknown; typing is refused until
-  the window is open again, and the next welcome loads the text.
+- **A lost socket** drops the edit that was on its way, since whether the device took it is unknown, and every edit that
+  names its characters or a provisional id, which the next window cannot name (D3120). The other edits not sent yet
+  stay and go once the text is loaded again. The note says that what was typed last may be missing; the bar says typing
+  is possible again once the device is back. Typing is refused until then.
 - **Telling where the caret is.** After a caret move by arrow or click, once nothing is on its way, `look { at }`, then
   `presence` with the selection when there is one, or `[]` when there was one.
 
@@ -66,7 +72,9 @@ carries `TextViewState`. `DeviceComposesWindow.vue` shows `DeviceTextView` above
 
 ## Open questions (for the coordinator and the owner)
 
-- **D3131** departs from D3123's wording ("nothing is rewritten") for the window's own places; undecided, for the owner.
+- **D3131** departs from D3123 for the window's own places (it stores the nearest standing character, which D3123 says
+  is never stored); undecided, with a proposed amendment of D3123. D3131's notes give both options (A: move the place;
+  B: keep the gone id with the place) and Fable's verdict for A in the cut.
 - **D3132** is undecided; its last paragraph asks #1042's module to read the text and the version in one turn.
 - **#1047:** does presence's lock range include the character before the session stretch (D3068)? If not, typing right
   after it is drawn and then refused with `locked`, which takes it back (a flicker, not a loss).
@@ -86,6 +94,11 @@ carries `TextViewState`. `DeviceComposesWindow.vue` shows `DeviceTextView` above
 - **#1057** can drive the window by key presses; the browser tool's "type" inserts text without key events and is not
   taken (see BITV).
 
+## Dependencies
+
+- `fast-check` 5.0.1, a dev dependency, for the seeded properties: MIT, maintained, the usual property-testing library
+  for TypeScript; the alternative was a hand-rolled seeded generator.
+
 ## Tests
 
 `web/tests/protocol-4/`, against the scripted device (`scripted-device.ts`):
@@ -104,6 +117,11 @@ carries `TextViewState`. `DeviceComposesWindow.vue` shows `DeviceTextView` above
   the caret by its character when others type above; Backspace on unsent typing; Enter, and Enter at a start with its
   `look`; refused before drawing; `locked` taking back; `not_found` and a mismatched answer reloading; text events while
   loading; a lost socket; selection typed over; `look` and `presence`; giving up after three reloads.
+- `text-view.properties.test.ts`, seeded (1055), against `model-device.ts`, a device text with tombstones: a change is
+  applied whole or not at all; `[must not break: E18.3]` for random keys, clicks, others' inserts and deletes and
+  answers in between, no character id is ever drawn twice and, once every request is answered, the window draws the
+  device's text; typing is drawn at once and every character ends with one id. Checked to fail when the waiting events
+  are not applied.
 - `text-pieces.test.ts`, `window-words.test.ts`.
 
 ## Use before delivery (2026-12-19, against #1042's `e18-2-window` at 7163523b, built in its own worktree)
@@ -125,15 +143,45 @@ browser (Chromium), the Open dialog with `?app=composes`, keys pressed one by on
   and typing went on.
 - No warning in the device's log; the page's console showed only the protocol 3 start page's failed `/api/presence`.
 
+## Use before delivery, again (2026-12-19, after the coordinator's review, #1042's `e18-2-window` at b2ace634)
+
+The same device, this branch's web build, driven by a Playwright script (keys pressed one by one, a mouse click at a
+letter's place) in **Firefox** and in **Chromium**, with the same results in both: the text box has the focus on
+opening; "Hello world" typed, "!" after the idle time; Enter after "Hello"; Enter at that paragraph's start (an empty
+paragraph above, the caret kept); Backspace twice joining them again; Enter at the end, "teh", Backspace twice, "he"
+reading "the"; Delete at a paragraph's end; a selection across a break typed over; a click before the third letter
+and "q" there; the document opened again showing exactly what was drawn. No console errors but the protocol 3 start
+page's `/api/presence`.
+
+The device stopped while a window was open, in Firefox: the bar said "The connection to your device was lost.
+Connecting again… you can type again once it is back."; a key pressed meanwhile was refused; the window came back by
+itself. **Found on the device side, for #1042/#1044:** stopped within the idle time of "abc", the device started again
+with "abc" only in its saved session (`session` in the document folder, the opening listed as not closed cleanly): the
+text came back empty, and the next edit was refused with `locked` and no holder, so the window took it back and said
+"You are typing here in another window", as protocol 4 tells it to. The one-device scenario "What Ana types is in the
+text after her device is stopped and started again" fails there until the device recovers a saved session when it opens
+the document.
+
 ## What could not be run
 
 - Refusing before drawing and `locked` on a real device: the device sends no lock in presence yet (#1047); tested on
   the scripted device only.
 - A session hand-over at the longest time during continuous typing, and a `named` between an event and its answer, on
   the device: tested on the scripted device only (the spike ran the hand-over).
-- Firefox: only Chromium was run.
+- Firefox through the browser tools: their Firefox did not start here; Playwright's Firefox was used instead.
 
 ## Bugs found
 
-- In this work, fixed before commit: renaming made a copy of the edit on its way, so its answer did not take it out of
-  the queue and it was sent again (found by the test of a `named` before the answer).
+Sizes from 1 (huge) to 3 (small). All in this work, all fixed, each with a test that failed first:
+
+- Size 2: renaming made a copy of the edit on its way, so its answer did not take it out of the queue and it was sent
+  again (the test of a `named` before the answer).
+- Size 2: a `locked` refusal dropped unrelated queued typing when someone had deleted the first character the refused
+  edit removed: an id not found counted as "everything up to the end of the range" (the coordinator's review).
+- Size 2: loading took a text that might be older than an event it dropped, after three tries (the review).
+- Size 2: a lost socket dropped typing not sent yet without a word (the review); now kept where it can be, with a note.
+- Size 2: a paste longer than `max_text` was refused and lost (`/code-review`).
+- Size 2: a `paragraphs` refused on an open socket left the view loading for ever (`/code-review`).
+- Size 3: after `locked` from the own other window, the note said "Someone without a name"; two people without names were
+  taken for the same; a paste partly refused put in its later parts; the box was not focused on opening (`/code-review`).
+- Size 3: the caret piece shared its Vue key with the next piece (the review).

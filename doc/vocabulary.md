@@ -242,8 +242,9 @@ paragraph, so that it never holds a paragraph break (D3121). The session holds t
 _not_: styled words (glossary), a stretch of a paragraph that takes one word style.
 
 **Caret**
-Where the typing window types: right after a character, or at the start of the text, a text anchor (D3123). The
-kernel's `Session` also counts it as the visible characters of its session stretch before it.
+Where a window types: right after a character, or at the start of the text. On the device it is a text anchor
+(D3123), and the kernel's `Session` also counts it as the visible characters of its session stretch before it. In the
+window it is a window anchor, which may name an unanswered character and moves off a character others deleted (D3131).
 _not_: presence (glossary), where each user is, shown to the others.
 
 **Local number**
@@ -451,6 +452,12 @@ A place in a composes window's drawn text: right after a character, by its id or
 head of the text (`WindowAnchor`). The caret, the selection's other end and an unanswered edit's places are window
 anchors.
 _not_: text anchor, the text model's, which names real characters only and stays at a tombstone (D3123, D3131).
+
+**Piece**, **paragraph pieces**
+What the composes window draws one paragraph from (`Piece`, `ParagraphPieces`): stretches of its characters drawn alike,
+selected or not, and the caret, each with the number of drawn characters before it, so that a click is turned back into
+a place.
+_not_: text chunk, consecutive ids of one id series; nor run (glossary).
 
 **Drawn text**
 What a composes window draws: the window text with every unanswered edit applied on top, in order (`DrawnCharacter`,
