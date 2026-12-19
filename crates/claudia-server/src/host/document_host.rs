@@ -23,6 +23,8 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The connections to other devices attached (Taiga #1059).
     connections: connections::AttachedConnections,
+    /// Which connection brought each step that waits in the causal buffer (D3163).
+    buffer_shares: buffer_shares::BufferShares,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -61,6 +63,7 @@ where
             next_window: 0,
             write_failed: false,
             connections: connections::AttachedConnections::default(),
+            buffer_shares: buffer_shares::BufferShares::default(),
         })
     }
 
@@ -137,6 +140,9 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
     }
 }
 
+mod buffer_shares;
 mod connections;
+
+pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
 #[cfg(test)]
 mod tests;

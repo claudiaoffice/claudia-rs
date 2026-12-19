@@ -4,6 +4,8 @@ use claudia_core::storage::{MemoryStore, PARENTS_LIMIT};
 use super::*;
 use crate::program::DocumentFolder;
 
+mod buffer_shares;
+
 /// A folder of its own for one test, deleted when the test ends.
 struct Scratch(std::path::PathBuf);
 
@@ -47,6 +49,19 @@ fn steps_of_a_peer(texts: &[&str]) -> Vec<Step<Primitives>> {
     ];
     for text in texts {
         steps.push(other.make(author, 0, typing(text), &AllowAll).unwrap().clone());
+    }
+    steps
+}
+
+/// Steps a third device made after the creating step `creating` of [`steps_of_a_peer`]: `creating` itself, then
+/// `more` steps.
+fn steps_of_another_peer(creating: &SealedStep, more: usize) -> Vec<Step<Primitives>> {
+    let mut other = Replica::new(OpeningId::from_random(78));
+    let creating = creating.unseal().unwrap();
+    other.receive(creating.clone(), &AllowAll).unwrap();
+    let mut steps = vec![creating];
+    for _ in 0..more {
+        steps.push(other.make(AuthorId(8), 0, typing("z"), &AllowAll).unwrap().clone());
     }
     steps
 }

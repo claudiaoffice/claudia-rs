@@ -104,3 +104,45 @@ fn a_connection_that_closed_unsaid_before_caught_up_leaves_no_entry() {
     assert!(channels.events.contains_key(&kept));
     assert!(!channels.events.contains_key(&gone));
 }
+
+/// `steps` from `connection`, queued to be taken in.
+fn steps_from(
+    channels: &mut ConnectionChannels,
+    host: &mut DocumentHost<MemoryStore>,
+    connection: ConnectionKey,
+    steps: Vec<SealedStep>,
+) -> oneshot::Receiver<Result<Have, StepRefusal>> {
+    let (answer, answered) = oneshot::channel();
+    channels.serve(
+        host,
+        ConnectionRequest::Steps {
+            connection,
+            steps,
+            answer,
+        },
+    );
+    answered
+}
+
+/// D3163: what a connection brought that waits is dropped when it closes, with its frames not taken in yet; the
+/// connections that brought one of those steps again are asked anew.
+#[test]
+fn a_connection_that_closes_leaves_nothing_waiting_and_the_others_that_brought_it_are_asked_anew() {
+    let scratch = Scratch::new("closes-waiting");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (ana, _ana_events) = subscribed(&mut channels, &mut host, 4);
+    let (ben, mut ben_events) = subscribed(&mut channels, &mut host, 4);
+    let [_, next] = steps();
+    let _taken = steps_from(&mut channels, &mut host, ana, vec![next.clone()]);
+    channels.take_one_step(&mut host);
+    let _again = steps_from(&mut channels, &mut host, ben, vec![next.clone()]);
+    channels.take_one_step(&mut host);
+    let _queued = steps_from(&mut channels, &mut host, ana, vec![next.clone()]);
+
+    channels.serve(&mut host, ConnectionRequest::Closed(ana));
+
+    assert!(!channels.has_incoming(), "its frames are not taken in");
+    assert_eq!(host.waiting_steps(), 0);
+    assert_eq!(ben_events.try_recv(), Ok(ConnectionEvent::AskAnew(Have::default())));
+}

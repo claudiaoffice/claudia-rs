@@ -15,6 +15,7 @@ use crate::connection::kept::KeptConnections;
 use crate::connection::wire::Kind;
 use crate::program::DataFolder;
 
+mod buffer_share;
 mod dialling_end;
 mod twice;
 mod when_the_document_host_ends;

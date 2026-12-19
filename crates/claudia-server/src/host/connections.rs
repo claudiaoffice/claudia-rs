@@ -77,6 +77,10 @@ pub enum ConnectionEvent {
     /// Steps delivered here, and so stored (D3050), in the order delivered, sealed as stored: made here or received
     /// from any other connection (P2P design, decision 7).
     Steps(Vec<SealedStep>),
+    /// Send this have, as steps the connection brought were dropped from the causal buffer, or steps it brought again
+    /// while another connection's copy waited (D3163): the other end's catch-up offers them again, as only what was
+    /// delivered is in the version vectors.
+    AskAnew(Have),
 }
 
 /// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
@@ -270,13 +274,20 @@ impl ConnectionChannels {
         }
     }
 
-    /// Drops `connection`'s channel, which closes it, and forgets it in the document host.
+    /// Drops `connection`'s channel, which closes it, and its frames not taken in yet, so that no step counts for it
+    /// any more, and forgets it in the document host. The connections asked anew for steps it brought are sent their
+    /// have without waiting; one whose channel is full has fallen behind and is dropped when next sent to.
     fn detach<S: Store>(&mut self, host: &mut DocumentHost<S>, connection: ConnectionKey)
     where
         S::Error: Send + Sync + 'static,
     {
         self.events.remove(&connection);
-        host.detach_connection(connection);
+        self.incoming.retain(|frame| frame.connection != connection);
+        for (other, event) in host.detach_connection(connection) {
+            if let Some(channel) = self.events.get(&other) {
+                let _ = channel.try_send(event);
+            }
+        }
     }
 }
 
