@@ -1,0 +1,234 @@
+//! The document host's words in protocol 4's, and back (Taiga #1053): pure functions the window calls, so that the
+//! document host never uses `claudia-protocol` (D3080).
+//!
+//! A character's id on the wire is `[series, counter]` (D3013, D3135). A real id's series is its opening as 16
+//! lowercase hexadecimal digits, as a document's id and `author.toml` write it (D3110); a provisional id's is its lock
+//! session's `~k`, counted from 1 (D3120).
+
+use claudia_core::replication::{Dot, OpeningId};
+use claudia_protocol::command_event::RequestId;
+use claudia_protocol::errors::{ErrorCode, ProtocolError};
+use claudia_protocol::ids::StyleId;
+use claudia_protocol::text::{CharId, CharRange, ParagraphId, TextChunk, TextParagraph};
+use claudia_protocol::text_events::{NamedEvent, ProvisionalSeries, TextEvent, TextEventBatch};
+use claudia_protocol::text_methods::ReplaceText;
+
+use crate::host::{
+    EditDone, EditRefusal, Holder, ProvisionalId, ProvisionalName, RequestToken, ShownChunk, ShownText,
+    ShownTextOperation, TextEdit, WindowCharId,
+};
+
+/// The style every paragraph is sent with, until paragraph styles are typed (M4): composes' text has none yet.
+pub const PARAGRAPH_STYLE: &str = "body";
+
+/// A character id a window sent that names no character of this spelling: protocol 4's `bad_request`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BadCharId;
+
+/// `id` as protocol 4 names it.
+#[must_use]
+pub fn char_id(id: WindowCharId) -> CharId {
+    match id {
+        WindowCharId::Real(dot) => CharId(series(dot.opening), counter(dot.counter)),
+        WindowCharId::Provisional(ProvisionalId { session, local }) => {
+            CharId(provisional_series(session).0, counter(local))
+        }
+    }
+}
+
+/// The character a window names by `id`.
+///
+/// # Errors
+///
+/// When its series is neither 16 lowercase hexadecimal digits nor `~k` with k from 1, or its counter is 0.
+pub fn window_char_id(id: &CharId) -> Result<WindowCharId, BadCharId> {
+    let CharId(series, counter) = id;
+    if *counter == 0 {
+        return Err(BadCharId);
+    }
+    let counter = u64::from(*counter);
+    if let Some(session) = series.strip_prefix('~') {
+        let session = digits(session, 10)?;
+        if session == 0 {
+            return Err(BadCharId);
+        }
+        return Ok(WindowCharId::Provisional(ProvisionalId {
+            session,
+            local: counter,
+        }));
+    }
+    if series.len() != 16 || series.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        return Err(BadCharId);
+    }
+    let opening = OpeningId::from_random(digits(series, 16)?);
+    Ok(WindowCharId::Real(Dot { opening, counter }))
+}
+
+/// `replace_text`'s parameters as the document host's edit.
+///
+/// # Errors
+///
+/// When a character in it is of no spelling a character has.
+pub fn text_edit(request: ReplaceText) -> Result<TextEdit, BadCharId> {
+    let after = request.after.as_ref().map(window_char_id).transpose()?;
+    let remove = match &request.remove {
+        Some(CharRange { from, to }) => Some((window_char_id(from)?, window_char_id(to)?)),
+        None => None,
+    };
+    Ok(TextEdit {
+        after,
+        remove,
+        text: request.text,
+    })
+}
+
+/// The token by which the document host names a request: its id's JSON text, so that `7` and `"7"` stay apart.
+#[must_use]
+pub fn request_token(id: &RequestId) -> RequestToken {
+    let text = match id {
+        RequestId::Number(number) => number.to_string(),
+        RequestId::Text(text) => serde_json::Value::String(text.clone()).to_string(),
+    };
+    RequestToken(text)
+}
+
+/// The request id a token names; `None` for a token [`request_token`] did not make.
+#[must_use]
+pub fn request_id(token: &RequestToken) -> Option<RequestId> {
+    serde_json::from_str(&token.0).ok()
+}
+
+/// `WindowEvent::Text` as protocol 4's `text` event (D3127).
+#[must_use]
+pub fn text_event_batch(cause: Option<&RequestToken>, operations: &[ShownTextOperation]) -> TextEventBatch {
+    TextEventBatch {
+        cause: cause.and_then(request_id),
+        operations: operations.iter().map(text_event).collect(),
+    }
+}
+
+/// `WindowEvent::Named` as protocol 4's `named` event (D3120).
+#[must_use]
+pub fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent {
+    NamedEvent {
+        series: provisional_series(session),
+        ids: names
+            .iter()
+            .map(|name| claudia_protocol::text_events::ProvisionalName {
+                from: counter(name.from),
+                to: char_id(WindowCharId::Real(name.to)),
+                count: counter(name.count),
+            })
+            .collect(),
+    }
+}
+
+/// The text a window is shown, as protocol 4's paragraphs.
+#[must_use]
+pub fn paragraphs(text: &ShownText) -> Vec<TextParagraph> {
+    text.paragraphs
+        .iter()
+        .map(|paragraph| TextParagraph {
+            id: ParagraphId(char_id(WindowCharId::Real(paragraph.id))),
+            style: StyleId(PARAGRAPH_STYLE.to_owned()),
+            chunks: paragraph.chunks.iter().map(text_chunk).collect(),
+            language: None,
+            name: None,
+            description: None,
+            item: None,
+            label: None,
+            generated: None,
+            entries: None,
+            fields: None,
+            shown: None,
+        })
+        .collect()
+}
+
+/// The answer's `cursor`: the caret after the edit, or null at the head of the text (D3122).
+#[must_use]
+pub fn cursor(done: &EditDone) -> Option<CharId> {
+    done.caret.map(char_id)
+}
+
+/// Why an edit was refused, as protocol 4's error (D3128).
+#[must_use]
+pub fn protocol_error(refusal: &EditRefusal) -> ProtocolError {
+    let (code, message) = match refusal {
+        EditRefusal::NotFound => (ErrorCode::NotFound, "A character of the edit is not here."),
+        EditRefusal::Locked {
+            holder: Holder::OtherWindow,
+        } => (ErrorCode::Locked, "You are typing here in another window."),
+        // Their name comes with their presence (Taiga #1061): until then, `held_by` is left out.
+        EditRefusal::Locked {
+            holder: Holder::Person { .. },
+        } => (ErrorCode::Locked, "Someone else is typing here."),
+        EditRefusal::DocumentClosing => (ErrorCode::NotSaved, "The document could not be saved and closes."),
+    };
+    ProtocolError {
+        code,
+        message: message.to_owned(),
+        held_by: None,
+        retry_after: None,
+    }
+}
+
+fn text_event(operation: &ShownTextOperation) -> TextEvent {
+    match operation {
+        ShownTextOperation::Insert { after, chunk } => TextEvent::Insert {
+            after: after.map(char_id),
+            chunk: text_chunk(chunk),
+        },
+        ShownTextOperation::ParagraphBreak { after, paragraph } => TextEvent::Paragraph {
+            after: after.map(char_id),
+            paragraph: ParagraphId(char_id(WindowCharId::Real(*paragraph))),
+            style: StyleId(PARAGRAPH_STYLE.to_owned()),
+        },
+        ShownTextOperation::Delete { char_ranges } => TextEvent::Delete {
+            char_ranges: char_ranges
+                .iter()
+                .map(|&(from, to)| CharRange {
+                    from: char_id(from),
+                    to: char_id(to),
+                })
+                .collect(),
+        },
+    }
+}
+
+fn text_chunk(chunk: &ShownChunk) -> TextChunk {
+    let CharId(series, start) = char_id(chunk.first);
+    TextChunk {
+        series,
+        start,
+        text: chunk.text.clone(),
+        // Who wrote each chunk is not in the text a window is shown yet.
+        author: None,
+        via: None,
+        language: None,
+    }
+}
+
+fn series(opening: OpeningId) -> String {
+    format!("{:016x}", u64::from_be_bytes(opening.to_bytes()))
+}
+
+fn provisional_series(session: u64) -> ProvisionalSeries {
+    ProvisionalSeries(format!("~{session}"))
+}
+
+/// A counter on the wire, which counts in 32 bits: an opening makes far fewer characters than that.
+fn counter(counter: u64) -> u32 {
+    u32::try_from(counter).unwrap_or(u32::MAX)
+}
+
+/// `text` as a number in `radix`, digits only: no sign, no space, not empty.
+fn digits(text: &str, radix: u32) -> Result<u64, BadCharId> {
+    if text.is_empty() || !text.chars().all(|digit| digit.is_digit(radix)) {
+        return Err(BadCharId);
+    }
+    u64::from_str_radix(text, radix).map_err(|_| BadCharId)
+}
+
+#[cfg(test)]
+mod tests;
