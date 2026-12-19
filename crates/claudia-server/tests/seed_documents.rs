@@ -47,20 +47,29 @@ fn write_greeting(folder: &Path) {
     ana.make(author, 1, edits, &AllowAll).unwrap();
 }
 
+/// `empty`: a document's file with no step in it, as a device has that gets a document's steps from another
+/// (Taiga #1059): seeded under the other's document id.
+fn write_empty(folder: &Path) {
+    drop(JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap());
+}
+
 #[test]
 fn the_seed_documents_are_what_this_build_writes() {
-    let scratch = Scratch::new("seeds");
-    write_greeting(scratch.path());
-    let made = std::fs::read(scratch.path().join("document.jsonl")).unwrap();
-    let committed = seeds().join("greeting").join("document.jsonl");
-    if std::env::var("CLAUDIA_WRITE_SEEDS").is_ok_and(|value| value == "1") {
-        std::fs::create_dir_all(committed.parent().unwrap()).unwrap();
-        std::fs::write(&committed, &made).unwrap();
+    let writers: [(&str, fn(&Path)); 2] = [("greeting", write_greeting), ("empty", write_empty)];
+    for (name, write) in writers {
+        let scratch = Scratch::new(&format!("seeds-{name}"));
+        write(scratch.path());
+        let made = std::fs::read(scratch.path().join("document.jsonl")).unwrap();
+        let committed = seeds().join(name).join("document.jsonl");
+        if std::env::var("CLAUDIA_WRITE_SEEDS").is_ok_and(|value| value == "1") {
+            std::fs::create_dir_all(committed.parent().unwrap()).unwrap();
+            std::fs::write(&committed, &made).unwrap();
+        }
+        let kept = std::fs::read(&committed).unwrap_or_default();
+        assert!(
+            kept == made,
+            "{} is not what this build writes: run this test with CLAUDIA_WRITE_SEEDS=1",
+            committed.display()
+        );
     }
-    let kept = std::fs::read(&committed).unwrap_or_default();
-    assert!(
-        kept == made,
-        "{} is not what this build writes: run this test with CLAUDIA_WRITE_SEEDS=1",
-        committed.display()
-    );
 }
