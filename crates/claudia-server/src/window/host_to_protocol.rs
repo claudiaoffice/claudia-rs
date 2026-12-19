@@ -8,7 +8,9 @@
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_protocol::command_event::RequestId;
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
-use claudia_protocol::ids::StyleId;
+use claudia_protocol::ids::{BranchId, StepId, StyleId, User};
+use claudia_protocol::session::{Branch, BranchKind};
+use claudia_protocol::session_events::{ConnectedEvent, OfflineBranchEvent, OtherWaitedEvent, WaitingEvent};
 use claudia_protocol::text::{CharId, CharRange, ParagraphId, TextChunk, TextParagraph};
 use claudia_protocol::text_events::{NamedEvent, ProvisionalSeries, TextEvent, TextEventBatch};
 use claudia_protocol::text_methods::ReplaceText;
@@ -19,15 +21,15 @@ use crate::host::{
 };
 
 /// The style every paragraph is sent with, until paragraph styles are typed (M4): composes' text has none yet.
-pub const PARAGRAPH_STYLE: &str = "body";
+pub(crate) const PARAGRAPH_STYLE: &str = "body";
 
 /// A character id a window sent that names no character of this spelling: protocol 4's `bad_request`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BadCharId;
+pub(crate) struct BadCharId;
 
 /// `id` as protocol 4 names it.
 #[must_use]
-pub fn char_id(id: WindowCharId) -> CharId {
+pub(crate) fn char_id(id: WindowCharId) -> CharId {
     match id {
         WindowCharId::Real(dot) => CharId(series(dot.opening), counter(dot.counter)),
         WindowCharId::Provisional(ProvisionalId { session, local }) => {
@@ -41,7 +43,7 @@ pub fn char_id(id: WindowCharId) -> CharId {
 /// # Errors
 ///
 /// When its series is neither 16 lowercase hexadecimal digits nor `~k` with k from 1, or its counter is 0.
-pub fn window_char_id(id: &CharId) -> Result<WindowCharId, BadCharId> {
+pub(crate) fn window_char_id(id: &CharId) -> Result<WindowCharId, BadCharId> {
     let CharId(series, counter) = id;
     if *counter == 0 {
         return Err(BadCharId);
@@ -69,7 +71,7 @@ pub fn window_char_id(id: &CharId) -> Result<WindowCharId, BadCharId> {
 /// # Errors
 ///
 /// When a character in it is of no spelling a character has.
-pub fn text_edit(request: ReplaceText) -> Result<TextEdit, BadCharId> {
+pub(crate) fn text_edit(request: ReplaceText) -> Result<TextEdit, BadCharId> {
     let after = request.after.as_ref().map(window_char_id).transpose()?;
     let remove = match &request.remove {
         Some(CharRange { from, to }) => Some((window_char_id(from)?, window_char_id(to)?)),
@@ -84,7 +86,7 @@ pub fn text_edit(request: ReplaceText) -> Result<TextEdit, BadCharId> {
 
 /// The token by which the document host names a request: its id's JSON text, so that `7` and `"7"` stay apart.
 #[must_use]
-pub fn request_token(id: &RequestId) -> RequestToken {
+pub(crate) fn request_token(id: &RequestId) -> RequestToken {
     let text = match id {
         RequestId::Number(number) => number.to_string(),
         RequestId::Text(text) => serde_json::Value::String(text.clone()).to_string(),
@@ -94,13 +96,13 @@ pub fn request_token(id: &RequestId) -> RequestToken {
 
 /// The request id a token names; `None` for a token [`request_token`] did not make.
 #[must_use]
-pub fn request_id(token: &RequestToken) -> Option<RequestId> {
+pub(crate) fn request_id(token: &RequestToken) -> Option<RequestId> {
     serde_json::from_str(&token.0).ok()
 }
 
 /// `WindowEvent::Text` as protocol 4's `text` event (D3127).
 #[must_use]
-pub fn text_event_batch(cause: Option<&RequestToken>, operations: &[ShownTextOperation]) -> TextEventBatch {
+pub(crate) fn text_event_batch(cause: Option<&RequestToken>, operations: &[ShownTextOperation]) -> TextEventBatch {
     TextEventBatch {
         cause: cause.and_then(request_id),
         operations: operations.iter().map(text_event).collect(),
@@ -109,7 +111,7 @@ pub fn text_event_batch(cause: Option<&RequestToken>, operations: &[ShownTextOpe
 
 /// `WindowEvent::Named` as protocol 4's `named` event (D3120).
 #[must_use]
-pub fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent {
+pub(crate) fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent {
     NamedEvent {
         series: provisional_series(session),
         ids: names
@@ -125,7 +127,7 @@ pub fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent {
 
 /// The text a window is shown, as protocol 4's paragraphs.
 #[must_use]
-pub fn paragraphs(text: &ShownText) -> Vec<TextParagraph> {
+pub(crate) fn paragraphs(text: &ShownText) -> Vec<TextParagraph> {
     text.paragraphs
         .iter()
         .map(|paragraph| TextParagraph {
@@ -147,13 +149,13 @@ pub fn paragraphs(text: &ShownText) -> Vec<TextParagraph> {
 
 /// The answer's `cursor`: the caret after the edit, or null at the head of the text (D3122).
 #[must_use]
-pub fn cursor(done: &EditDone) -> Option<CharId> {
+pub(crate) fn cursor(done: &EditDone) -> Option<CharId> {
     done.caret.map(char_id)
 }
 
 /// Why an edit was refused, as protocol 4's error (D3128).
 #[must_use]
-pub fn protocol_error(refusal: &EditRefusal) -> ProtocolError {
+pub(crate) fn protocol_error(refusal: &EditRefusal) -> ProtocolError {
     let (code, message) = match refusal {
         EditRefusal::NotFound => (ErrorCode::NotFound, "A character of the edit is not here."),
         EditRefusal::Locked {
@@ -170,6 +172,56 @@ pub fn protocol_error(refusal: &EditRefusal) -> ProtocolError {
         message: message.to_owned(),
         held_by: None,
         retry_after: None,
+    }
+}
+
+/// A dot as protocol 4's step or branch id (D3130): its opening in 16 lowercase hexadecimal digits, `:`, its counter.
+#[must_use]
+pub(crate) fn dot_id(dot: Dot) -> String {
+    format!("{}:{}", series(dot.opening), dot.counter)
+}
+
+/// `WindowEvent::Waiting` as protocol 4's `waiting`: neither its region nor its holder is known here yet (D3130).
+#[must_use]
+pub(crate) fn waiting_event(step: Dot) -> WaitingEvent {
+    WaitingEvent {
+        step: StepId(dot_id(step)),
+        region: None,
+        held_by: None,
+    }
+}
+
+/// `WindowEvent::Connected` as protocol 4's `connected` (D3164, D3129).
+#[must_use]
+pub(crate) fn connected_event(connected: bool, apart: bool) -> ConnectedEvent {
+    ConnectedEvent { connected, apart }
+}
+
+/// `WindowEvent::OtherWaited` as protocol 4's `other_waited`.
+#[must_use]
+pub(crate) fn other_waited_event(step: Dot, author_name: Option<&str>) -> OtherWaitedEvent {
+    OtherWaitedEvent {
+        step: StepId(dot_id(step)),
+        user: author_name.map(|name| User(name.to_owned())),
+    }
+}
+
+/// What a note names another device's author by whose name is not known here (the design skeleton's Q7).
+pub(crate) const ANOTHER_DEVICE: &str = "another device";
+
+/// `WindowEvent::OtherWroteApart` as protocol 4's `offline_branch` (Q7, D3130): the other's branch, labelled with
+/// their name; where it forked and its last step are not known here.
+#[must_use]
+pub(crate) fn offline_branch_event(branch: Dot, author_name: Option<&str>) -> OfflineBranchEvent {
+    OfflineBranchEvent {
+        branch: Branch {
+            id: BranchId(dot_id(branch)),
+            kind: BranchKind::Offline,
+            label: author_name.unwrap_or(ANOTHER_DEVICE).to_owned(),
+            active: false,
+            forked_from: None,
+            head: None,
+        },
     }
 }
 

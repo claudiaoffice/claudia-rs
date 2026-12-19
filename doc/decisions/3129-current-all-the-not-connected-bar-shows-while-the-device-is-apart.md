@@ -1,7 +1,7 @@
 ---
 id: D3129
 title: "The \"Not connected\" bar shows while the device is apart, which protocol 4 says apart from connected"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.3 composes: text, text methods and events (#1053)"
@@ -29,3 +29,5 @@ D3113's; (c) `apart` alone, dropping what D3164 promises the connection indicato
 up: the bar follows `apart`, which ends at the other's `caught up` on the first connection to catch up (§2.6 of the
 skeleton), so its timing is unchanged. Second opinion (Fable): chose this over (b) and (c), and asked that the event
 carry both fields. Asked by #1048. Taiga #1053.
+
+Agreed with the owner on 2026-12-19 (Taiga #1053).

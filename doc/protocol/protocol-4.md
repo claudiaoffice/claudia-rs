@@ -434,7 +434,7 @@ type LogEntry = {
 type Branch = {
   id: BranchId; kind: 'main' | 'offline' | 'restore' | 'removal'; label: string
   active: boolean                    // the line this window works on
-  forked_from: StepId | null; head: StepId | null
+  forked_from: StepId | null; head: StepId | null   // null: none, or not known here (the other's branch, Q7)
 }
 type ChatMessage = {
   number: number; author: User; to: User | 'all'; text: string; time: string; at: StepId | null
@@ -522,7 +522,8 @@ type JoinedEvent = Person
 type LeftEvent = { id: ConnectionId; user: User }
 type SwitchedEvent = { user: User; from: BranchId; to: BranchId }   // to every window; the one that switched snapshots again
 type RebuiltEvent = {}                                       // the state was rebuilt (a redaction): snapshot again
-type WaitingEvent = { step: StepId; region: Region; held_by: User }   // own step held back by a lock (D3012)
+type WaitingEvent = { step: StepId; region: Region | null; held_by: User | null }   // own step held back by a lock
+                                                             // (D3012); null: not known here yet (D3130)
 type ReleasedEvent = { step: StepId }                        // it was let through, after the release
 type OfflineBranchEvent = { branch: Branch }                 // work done offline is offered for merging (D3012); after
                                                              // both wrote apart: the other's branch, their name as its label (Q7)

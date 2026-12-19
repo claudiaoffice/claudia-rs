@@ -1,7 +1,7 @@
 ---
 id: D3128
 title: "Protocol 4's error codes are typed; not_in_this_build for a method the core does not serve yet"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.3 composes: text, text methods and events (#1053)"
@@ -27,3 +27,5 @@ method is not in protocol 4: a client's bug. The first P2P cut serves only some 
 should tell "not built yet" from a bug (the design skeleton, #1042: "'not in this build' for the rest"). D3012 keeps
 protocol 3's codes, so a new code needs the owner. Second opinion (Fable): typed codes yes, the envelope private in
 `window`, `not_in_this_build` justified as a different fact from `unknown_method`. Asked by #1042. Taiga #1053.
+
+Agreed with the owner on 2026-12-19 (Taiga #1053).

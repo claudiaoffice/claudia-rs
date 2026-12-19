@@ -66,11 +66,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
   event `named { series, ids }` tells the typing window what they became; a provisional id the core cannot resolve is
   `not_found`. `replace_text`'s `after` may be null, for the head of the text, and its answer's `cursor` is then null
   when nothing was put in (D3122); the `insert` and `paragraph` text events' `after` may be null too. `PreviewData`
-  gains `after` and `caret`, counted in Unicode scalar values (D3120, D3123). New events `connected { connected, apart }`
-  (D3164, D3129) and `other_waited { step, user }`, and the welcome's `connected` and `apart`. The `text` event's data is now one change,
-  `{ cause?, operations: TextEvent[] }`, with the request's id as `cause` (D3127, proposed; breaking). Error codes are
-  typed, `ErrorCode` and `ProtocolError`, with the new `not_in_this_build` (D3128, proposed). Protocol 4 stays 4.0,
-  since nobody speaks it yet.
+  gains `after` and `caret`, counted in Unicode scalar values (D3120, D3123). New events
+  `connected { connected, apart }` (D3164, D3129) and `other_waited { step, user }`, and the welcome's `connected`
+  and `apart`. The `text` event's data is now one change, `{ cause?, operations: TextEvent[] }`, with the request's
+  id as `cause` (D3127; breaking). The `waiting` event's `region` and `held_by` may be null, and a step or branch id
+  is its dot as `<16 hex>:<counter>` (D3130, proposed). Error codes are typed, `ErrorCode` and `ProtocolError`, with
+  the new `not_in_this_build` (D3128). Protocol 4 stays 4.0, since nobody speaks it yet.
 - A range of characters is a `CharRange`, not a `Span`, since the glossary avoids "span" (D3136, #1124). Six JSON field
   names change: `span` is `char_range` in `Proposal`, `propose`, a `languages` event's mark and `PreviewData`, and
   `spans` is `char_ranges` in `set_words_language` and the `delete` event. Protocol 4 stays 4.0, since nobody speaks it

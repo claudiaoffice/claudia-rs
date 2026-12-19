@@ -1209,7 +1209,7 @@ export interface Branch {
    */
   active: boolean
   /**
-   * The step it forked from; none: the main line.
+   * The step it forked from; none: the main line, or not known here (the other's branch after both wrote apart).
    */
   forked_from: StepId | null
   /**
@@ -2160,13 +2160,13 @@ export interface WaitingEvent {
    */
   step: StepId
   /**
-   * What is locked.
+   * What is locked; none where the core does not know it yet (D3130).
    */
-  region: Region
+  region: Region | null
   /**
-   * Who holds it.
+   * Who holds it; none when their name is not known here: "another device" (D3130).
    */
-  held_by: User
+  held_by: User | null
 }
 /**
  * A waiting step was let through, after the release.

@@ -7,6 +7,6 @@ mod error;
 pub mod host;
 pub mod program;
 mod web;
-pub mod window;
+mod window;
 
 pub use error::Error;

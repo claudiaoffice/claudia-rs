@@ -59,10 +59,12 @@ pub struct SwitchedEvent {
 pub struct WaitingEvent {
     /// The step.
     pub step: StepId,
-    /// What is locked.
-    pub region: Region,
-    /// Who holds it.
-    pub held_by: User,
+    /// What is locked; none where the core does not know it yet (D3130).
+    #[schemars(with = "Nullable<Region>")]
+    pub region: Option<Region>,
+    /// Who holds it; none when their name is not known here: "another device" (D3130).
+    #[schemars(with = "Nullable<User>")]
+    pub held_by: Option<User>,
 }
 
 /// A waiting step was let through, after the release.
