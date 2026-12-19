@@ -1,7 +1,7 @@
 ---
 id: D3079
 title: "A lock session keeps its undo and redo units as slot splices, and its saved form is format 3"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.1 Typing a large paste into a lock session is quadratic (Taiga #1140)"
@@ -32,10 +32,9 @@ refused as older, as one of format 1 is (D3126): it stays in the store, and reco
 107 million slots, 2.6 GB, and 563 MB in each `save_session`, which composes calls after every command. As slot splices
 it holds 32,769 slots and saves 233 KB (`e18-1-paste-linear.md`). *Rejected.* Sharing the copies (a persistent vector)
 keeps memory down but still writes every copy when saving. Turning a paste into one unit would alter what undo does.
-*No migration*, as with format 2 (D3126): before the first release no saved session exists outside development; the
-coordinator decided it for the cut on 2026-12-19, and it is the owner's to confirm. Reading format 2 as well would be a
-second path to keep and test for no user. *Supersedes D3126 in part*, if agreed: its note on the saved session's format
-stands, with format 3 in place of 2. *Names.* "Change" and "edit" are the glossary's _avoid_ words for a command, and
+*No migration*, as with format 2 (D3126): before the first release no saved session exists outside development.
+Reading format 2 as well would be a second path to keep and test for no user. *Supersedes D3126 in part*: its note on
+the saved session's format stands, with format 3 in place of 2. *Names.* "Change" and "edit" are the glossary's _avoid_ words for a command, and
 "undo unit" alone names a step of the history (vocabulary), hence "slot splice" and, in the code, `SlotSplice` and
 `SessionUnit`. *Fable* recommended units of reversible splices and named the unit left with nothing to splice; its
 rebuild by bringing back each state took 14.9 s after three pastes, so the splices are shifted instead.
@@ -43,3 +42,6 @@ rebuild by bringing back each state took 14.9 s after three pastes, so the splic
 *Tests.* `crates/claudia-core/src/replication/session/model_tests.rs` compares the session with a model that keeps
 copies, over random typing, deletes, moves, undos, redos and characters left out;
 `a_saved_session_of_an_older_format_is_named_as_older_and_kept` in `crates/claudia-core/tests/recovery.rs`.
+
+Agreed with the owner on 2026-12-19 (Taiga #1140): the saved session goes to format 3, and a session of format 2 is
+refused as an older format.

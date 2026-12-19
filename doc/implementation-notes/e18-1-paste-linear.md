@@ -87,8 +87,8 @@ the same in every state; the property test checks it against the copies. Not tak
 
 ## Decisions
 
-- D3079 (undecided): session units as slot splices; saved session format 3; format 2 refused, not migrated. The
-  coordinator chose "drop format 2" on 2026-12-19; the owner confirms. It would supersede D3126 in part.
+- D3079 (current, agreed with the owner on 2026-12-19): session units as slot splices; saved session format 3; format
+  2 refused as older, not migrated. It supersedes D3126 in part.
 
 ## Assumptions
 
