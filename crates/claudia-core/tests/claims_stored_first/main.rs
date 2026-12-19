@@ -27,8 +27,8 @@ struct Failure {
     lands: bool,
 }
 
-/// Ana types, begins a lock session, hands it over at the longest time and begins one while apart; her store fails
-/// as `failure` says. She hands out what she has to Ben after each of them, as her program would.
+/// Ana types, begins a lock session, hands it over at the longest time, goes apart with a session live and begins one
+/// while apart; her store fails as `failure` says. She hands out what she has to Ben after each of them, as her program would.
 fn scenario(ana: &mut Device, ben: &mut Peer, failure: Option<Failure>) {
     if let Some(Failure { failing, lands }) = failure {
         ana.fail(failing, lands);
@@ -39,12 +39,14 @@ fn scenario(ana: &mut Device, ben: &mut Peer, failure: Option<Failure>) {
     ben.take(ana);
     ana.key("!");
     ben.take(ana);
-    let new = ana.hand_over(6..11);
+    ana.hand_session_over(6..11);
     ben.take(ana);
-    // The new session ends: until the kernel has the hand-over D3120 asks for, its claim is the program's to release.
-    if let Some(new) = new {
-        ana.release(new);
-    }
+    ana.key("?");
+    ana.end();
+    ben.take(ana);
+    ana.begin(&Branch::Main, 0..5);
+    ana.key("#");
+    ana.go_apart();
     ben.take(ana);
     ana.begin_apart();
     ben.take(ana);
@@ -106,12 +108,12 @@ fn a_claim_begun_with_a_session_is_handed_out_only_once_it_is_stored() {
 }
 
 #[test]
-fn a_hand_over_claims_the_new_words_before_it_releases_the_old_and_stores_both_first() {
+fn a_session_hand_over_claims_the_new_words_before_it_releases_the_old_and_stores_both_first() {
     let (mut ana, mut ben) = (Device::new(), Peer::new());
     ana.type_text(0, "hello world");
     ana.begin(&Branch::Main, 0..5);
     ana.key("!");
-    let new = ana.hand_over(6..11).expect("the store works");
+    let new = ana.hand_session_over(6..11).expect("the store works");
     ben.take(&ana);
     let kinds: Vec<_> = ana.lock_entries().iter().map(|entry| entry.kind.clone()).collect();
     let old = ana.lock_entries()[0].id;
@@ -121,10 +123,29 @@ fn a_hand_over_claims_the_new_words_before_it_releases_the_old_and_stores_both_f
     );
     assert!(ana.lock_entries().iter().any(|entry| entry.id == new));
     ana.assert_everything_handed_out_is_kept();
-    // A crash before the new session ends: the next opening releases the new claim, which no saved session names.
+    // A crash before the new session ends: its saved session survived the session hand-over (D3067), and the next opening
+    // makes its result and releases its claim.
+    ana.key("?");
     ana.crash_and_recover();
     ben.take(&ana);
     ben.assert_every_claim_released();
+    assert!(ana.text().contains('?'), "what was typed in the new session is kept");
+}
+
+#[test]
+fn a_session_live_when_the_device_goes_apart_is_released_on_main() {
+    let (mut ana, mut ben) = (Device::new(), Peer::new());
+    ana.type_text(0, "hello");
+    ana.begin(&Branch::Main, 0..3);
+    ana.key("!");
+    ana.go_apart();
+    ben.take(&ana);
+    assert_eq!(ana.claims_holding(), 0);
+    ben.assert_every_claim_released();
+    assert!(
+        !ana.text().contains('!'),
+        "the result went onto the offline branch, not main"
+    );
 }
 
 #[test]

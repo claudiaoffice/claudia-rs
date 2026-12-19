@@ -114,7 +114,7 @@ The skeleton (§3.1, §3.6) names some things otherwise; the names here follow t
 ## Tests
 
 - `src/host/document_host/tests.rs`: a clean close, a failed write, claims of this opening and of another.
-- `tests/failing_stores.rs`, over `tests/failing_store/`, a memory store that fails or panics at the n-th append:
+- `tests/failing_stores/`, over `tests/failing_store/`, a memory store that fails or panics at the n-th append:
   the opening is on the list before the store opens; a failed store or replica leaves the list as it was; clean close,
   failed writes, a list that cannot be written; attach answers what is there; fan-out; detach; only stored steps go
   out when a receive fails part way; a step that cannot be unsealed is refused; a panic stays in its document (must not break); a store that cannot be opened is

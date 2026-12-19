@@ -315,7 +315,11 @@ where
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
         let id = id.to_owned();
-        let open = move || opening.open(&data, &id, open_store);
+        let open = move || {
+            opening
+                .open(&data, &id, open_store)
+                .map(|host| host.with_settings(data.settings()))
+        };
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,

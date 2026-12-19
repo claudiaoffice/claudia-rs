@@ -254,6 +254,18 @@ The typing of one device in one replica (`TextTyping`): at most one live lock se
 **Step of its own**
 An edit of a paragraph break, made as one step once the live session ended, never typed into a session (D3121).
 
+**Session hand-over**
+At the longest time: the session's result made while its claim still holds, a new session claiming the words around
+the caret, then the old claim's release, so that others see no gap (D3120, D3076).
+_not_: hand-over (glossary), an owner passing on ownership.
+
+**Unclaimed session**
+A lock session that claims nothing: while the device is apart, on its offline branch, started or not (D3120, D3077).
+
+**Held characters**
+What a live session holds: the character before its session stretch and every character from there to the last of
+it, deleted ones included (D3068). An edit of another window that touches them is refused (D3102).
+
 **Attempt**
 A step about to be made, as its locks are checked where it is made: who makes it, when, on which branch, and what it
 touches. A claim refuses an attempt it holds a part of (P2P design, decision 25).
@@ -338,6 +350,22 @@ What a connection asks of its document host, on the connections' channel, served
 **Window event**
 What a document host sends an attached window, on the window's bounded channel; the window turns it into protocol 4
 (D3081).
+
+**Typing window**
+The window a device's live lock session belongs to: the one that typed last (D3120, D3102). Another window's edit
+elsewhere takes the lock over: the typing window's session ends, and the other window becomes the typing window.
+
+**Provisional id door**
+Where the document host resolves every character a window names, before anything else (`ProvisionalIdDoor`): a real
+id, or a provisional id of the live session or of an ended one of the same window (D3120, D3103).
+
+**Host time**
+The time a document host's core is told with each request (`HostNow`): the wall clock in whole seconds, as the kernel
+takes it; the core reads no clock (D3081, D3102).
+
+**Host output**
+What one request to a document host gave (`HostOutput`): each window's events, in order, and the steps and lock
+entries this device made, in the order made, for the connections (D3102).
 
 **Clean close**
 The end of an opening in which no write to the store failed and every claim it made has a release; only a clean close

@@ -21,7 +21,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
   message or byte changed.
 - The program listens for devices on `127.0.0.1:8766`, or the address `--listen` names, with a warning in its log
   when other machines can reach it, and logs `listening for devices address=…` after the browser's line. Each document
-  dials every `--device` address and dials again when its connection closes (D3164).
+  dials every `--device` address and dials again when its connection closes (D3164). A connection kept after the
+  hellos logs `connected to another device document=… program_run=…`, in the span `device{address=…}` that names the
+  other end's address, as do the connection's other lines.
+- What a device types goes to its connections: a lock session's result, and a step of its own, are sent live, sealed
+  as stored, also when closing the document ends the session (#1059 with #1044). Lock entries do not travel yet
+  (#1060).
 
 ### The claudia program
 

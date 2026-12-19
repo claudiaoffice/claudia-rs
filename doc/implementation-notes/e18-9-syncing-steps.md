@@ -78,11 +78,12 @@ agrees.
 
 ## Assumptions
 
-- **Steps made on a device** come with #1044's lock sessions. Until then, `ConnectionSender::receive`, kept from
-  #1043, takes in a step from no connection, which is passed on to every connection subscribed: the headless tests type
-  with it. #1044 passes the steps its sessions make on: `DocumentHost::to_connections(&sealed, None)` gives each
-  connection's event, and the thin task sends them with `ConnectionChannels::send` (in `host/connections.rs`), as it
-  does for steps from connections.
+- **Steps made on a device** come from #1044's lock sessions. Everything the task's core made leaves in `made_here`
+  (`host/mod.rs`): `DocumentHost::made_to_connections` reads each step made back from the store, sealed as stored, for
+  every connection subscribed, and `ConnectionChannels::send_to_connections` sends them as it does steps passed on.
+  What closing made comes in `HostClosed::connections` and goes out without waiting (`send_last`), as the channels close
+  next. Lock entries made reach no connection (#1060). The headless tests across devices still type with
+  `ConnectionSender::receive`, kept from #1043, a step from no connection: no window types in them yet (#1042, #1053).
 - **The hello names the creating step's dot** (D3161). `documents` keys documents by the string of #1046's
   `DocumentId`, made from the dot (`DocumentId::of_creating_step`), and a dialler's document is the dot its folder's
   name parses to; a folder named otherwise gets no dialler and cannot be reached.
@@ -147,7 +148,8 @@ agrees.
   converge; a scripted end over a real socket gets exactly what it lacks (must not break: E18.9); "not here". They run
   under nextest and under plain `cargo test`.
 - `tests/program.rs`: a program dials its `--device` and answers a device that connects; `tests/claudia.rs`: the
-  devices' log line comes after the browser's.
+  devices' log line comes after the browser's, and two programs on one document each log
+  `connected to another device` with the document and the other end's address, once their connection is kept.
 - The device harness (`tests/e2e/devices/test_syncing_steps.py`), real programs: two and three devices that lack a
   seed document's steps get them; one gets them through another after the first stopped; a device stopped, or killed,
   and started again is connected again. The new seed document `empty` is a document's file with no step.
@@ -195,7 +197,8 @@ had missed 13, each since caught by a test, made impossible by the code, or excl
 - No fuzzer: the repository has none, so the decoder has property tests instead (a draft Taiga task in the final
   report of #1059 asks for one).
 - Devices on two machines (Taiga #1106): every test runs on 127.0.0.1.
-- Typing in a lock session reaching another device: #1044 is not merged; the tests type with steps from no connection.
+- Typing in a lock session reaching another device end to end: the unit tests in `host/tests.rs` show a session's
+  result, and closing's, reaching a connection; the tests across devices type with steps from no connection.
 - The device harness ran on Linux only, and without its browser tests (no web build here); CI runs it on Linux,
   Windows and macOS. Mutation testing ran on Linux only, as CI's does.
 

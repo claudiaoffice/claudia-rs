@@ -242,10 +242,8 @@ impl ConnectionChannels {
         })
     }
 
-    /// Sends each connection its events without waiting: a connection whose channel is full has fallen behind, and
-    /// one whose channel is closed is gone; either is dropped (D3081). Returns the windows' events. Steps a window
-    /// makes reach the connections this way too: `HostEvents { connections: host.to_connections(&sealed, None), .. }`
-    /// (Taiga #1044).
+    /// Sends each connection its events of `events`, and returns the windows' (see
+    /// [`ConnectionChannels::send_to_connections`]).
     pub(crate) fn send<S: Store>(
         &mut self,
         host: &mut DocumentHost<S>,
@@ -254,7 +252,21 @@ impl ConnectionChannels {
     where
         S::Error: Send + Sync + 'static,
     {
-        for (connection, event) in events.connections {
+        self.send_to_connections(host, events.connections);
+        events.windows
+    }
+
+    /// Sends each connection its events without waiting: a connection whose channel is full has fallen behind, and
+    /// one whose channel is closed is gone; either is dropped (D3081). Steps passed on and steps made here go out
+    /// this way.
+    pub(crate) fn send_to_connections<S: Store>(
+        &mut self,
+        host: &mut DocumentHost<S>,
+        events: Vec<(ConnectionKey, ConnectionEvent)>,
+    ) where
+        S::Error: Send + Sync + 'static,
+    {
+        for (connection, event) in events {
             let sent = self
                 .events
                 .get(&connection)
@@ -263,7 +275,16 @@ impl ConnectionChannels {
                 self.detach(host, connection);
             }
         }
-        events.windows
+    }
+
+    /// Sends each connection its last events, what closing the document host made, without waiting: one that fell
+    /// behind or is gone misses them, and catches them up when it next connects.
+    pub(crate) fn send_last(&self, events: Vec<(ConnectionKey, ConnectionEvent)>) {
+        for (connection, event) in events {
+            if let Some(channel) = self.events.get(&connection) {
+                let _ = channel.try_send(event);
+            }
+        }
     }
 
     /// Forgets every connection whose channel of events is closed: one that ended without its `Closed` reaching the
