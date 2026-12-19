@@ -15,6 +15,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
   message's lock version vector is empty until then. Of two connections between the same two programs for a document,
   both keep the same one and the other closes "twice" (D3161). Limits: a frame 5 MiB, a sealed step 4 MiB, 1,024
   parents, the hello within 5 s; a ping after 1 s without sending, closed after 3 s without a byte.
+- Limits on what other devices send (D3163, #1028): a connection whose steps waiting in the causal buffer reach 1,000
+  or 16 MiB, or that closes, has them dropped; it is sent a have message again, also after caught up, and its catch-up
+  offers them again (D3166). A step that waited is passed on to every connection but the one that brought it. No
+  message or byte changed.
 - The program listens for devices on `127.0.0.1:8766`, or the address `--listen` names, with a warning in its log
   when other machines can reach it, and logs `listening for devices address=…` after the browser's line. Each document
   dials every `--device` address and dials again when its connection closes (D3164).
@@ -32,6 +36,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
   the end-to-end tests (version 1 of main's part, D3100, D3101); without it, nothing under `/debug` is served.
 
 ### Steps and the document file
+
+- A step or lock entry of more than 4 MiB sealed or with more than 1,024 parents is never made (D3163, D3078, #1028):
+  the kernel's `MakeError`, `UndoError`, `EndError` and `RecoverError` gain `Limit(OverLimit)`, and
+  `claudia_core::storage` holds the limits `SEALED_LIMIT` and `PARENTS_LIMIT`. `Replica::is_waiting`,
+  `drop_waiting`, `is_lock_waiting` and `drop_waiting_locks` drop what waits by id. Steps and files are unchanged.
 
 - Saved session format 2 (D3126, #1052): the saved lock session (D3067) has a format of its own, apart from the steps'
   (`SESSION_FORMAT`, its first byte). Format 2 names each character typed in it by a local number and keeps the next
