@@ -1,0 +1,78 @@
+//! What the document host's sessions take and give: the time, a window's edit and its answer, and what a request gave.
+
+use claudia_core::replication::{LockEntry, OpeningId, Primitives, Step};
+
+use super::WindowCharId;
+use crate::host::{WindowEvent, WindowId};
+
+/// The time a document host is told with each request (D3081): the wall clock in whole seconds, as the kernel takes
+/// it for steps, lock entries and lock sessions (D3069). Nothing in the document host's core reads a clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HostNow {
+    /// Seconds since the Unix epoch, in UTC.
+    pub wall_seconds: u64,
+}
+
+/// Protocol 4's `replace_text` as a window sends it (D3120, D3122): delete the characters from one end of `remove` to
+/// the other, then put `text` right after `after`, or at the head of the text for `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextEdit {
+    /// The character the text goes after.
+    pub after: Option<WindowCharId>,
+    /// The two ends of the characters deleted, both included, in either order.
+    pub remove: Option<(WindowCharId, WindowCharId)>,
+    /// What is put in.
+    pub text: String,
+}
+
+/// An edit made: the caret after it, protocol 4's `cursor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditDone {
+    /// The last character put in, or the character the edit is right after; `None` at the head of the text.
+    pub caret: Option<WindowCharId>,
+}
+
+/// Why an edit was not made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditRefusal {
+    /// It names a character not here: protocol 4's `not_found`.
+    NotFound,
+    /// Someone else holds a character it touches: protocol 4's `locked`.
+    Locked {
+        /// Who holds it.
+        holder: Holder,
+    },
+    /// The store failed, and the document closes until the program restarts (D3093).
+    DocumentClosing,
+}
+
+/// Who holds the characters an edit touches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Holder {
+    /// The claimant of another opening: another device, or this one before a crash. Their name is #1061's.
+    Person {
+        /// The claimant's opening.
+        opening: OpeningId,
+    },
+    /// This device's live session, which another of its windows types in (D3120).
+    OtherWindow,
+}
+
+/// What a request to the document host gave: each window's events, in order, and what this device made, in the
+/// order made, to be sent to the other devices.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct HostOutput {
+    /// The events, each for its window.
+    pub windows: Vec<(WindowId, WindowEvent)>,
+    /// The steps and lock entries made here, each stored before it was delivered (D3050, #1088).
+    pub made: Vec<MadeHere>,
+}
+
+/// A step or a lock entry this device made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MadeHere {
+    /// A step: a session's result, or a step of its own.
+    Step(Step<Primitives>),
+    /// A claim or a release.
+    Lock(LockEntry),
+}

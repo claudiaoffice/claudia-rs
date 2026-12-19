@@ -93,7 +93,7 @@ impl TextTyping {
     /// Returns it and the caret: the last character put in, or for a delete alone the visible character before the one
     /// named, which may be deleted.
     fn own_step<S: Store>(
-        &self,
+        &mut self,
         replica: &mut Replica<S>,
         resolved: &DotCommand<'_>,
         deleted: &[Dot],
@@ -119,6 +119,7 @@ impl TextTyping {
             .make_on(command.author, time, &self.branch, Primitives(primitives), rights)
             .map_err(TypingFailure::Make)?
             .clone();
+        self.started(Some(&step));
         // The insert takes the step's id and the dots after it (`Primitive::Insert`), its last character the last.
         let put_in = u64::try_from(command.text.chars().count()).unwrap_or(u64::MAX);
         let caret = match put_in.checked_sub(1) {
@@ -149,11 +150,10 @@ impl TextTyping {
         time: u64,
     ) -> Result<Option<SessionChar>, TypingFailure<S::Error>> {
         let held = session_stretch(&reach.characters, reach.hull(), self.radius);
-        let session = replica
-            .begin_session(
-                command.author,
-                time,
-                &self.branch,
+        let session = self
+            .begin(
+                replica,
+                (command.author, time),
                 command.sequence.clone(),
                 held.clone(),
                 reach.caret - held.start,

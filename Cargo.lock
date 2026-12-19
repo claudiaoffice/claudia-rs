@@ -217,6 +217,7 @@ dependencies = [
  "claudia-core",
  "claudia-document-file",
  "getrandom",
+ "proptest",
  "serde",
  "serde_json",
  "tokio",

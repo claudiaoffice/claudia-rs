@@ -15,12 +15,14 @@ enum Event {
     Begin { from: usize, length: usize },
     /// Begins a lock session while apart.
     BeginApart,
+    /// Goes apart, the live session moved onto the offline branch and ended.
+    GoApart,
     /// Types in the live session and saves it.
     Key,
     /// Ends the live session.
     End,
     /// Hands the live session over at the longest time, onto `length` visible characters from `from`.
-    HandOver { from: usize, length: usize },
+    SessionHandOver { from: usize, length: usize },
     /// Claims a visible character.
     Claim { at: usize },
     /// Releases the first claim that holds.
@@ -40,9 +42,10 @@ fn event() -> impl Strategy<Value = Event> {
         3 => (0..8_usize).prop_map(|at| Event::Type { at }),
         2 => (0..8_usize, 0..4_usize).prop_map(|(from, length)| Event::Begin { from, length }),
         1 => Just(Event::BeginApart),
+        1 => Just(Event::GoApart),
         2 => Just(Event::Key),
         2 => Just(Event::End),
-        1 => (0..8_usize, 0..4_usize).prop_map(|(from, length)| Event::HandOver { from, length }),
+        1 => (0..8_usize, 0..4_usize).prop_map(|(from, length)| Event::SessionHandOver { from, length }),
         1 => (0..8_usize).prop_map(|at| Event::Claim { at }),
         1 => Just(Event::Release),
         1 => (0..4_u32, any::<bool>()).prop_map(|(writes, lands)| Event::Fail { writes, lands }),
@@ -60,10 +63,11 @@ fn work(events: &[Event]) -> (Device, Peer) {
             Event::Type { at } => ana.type_text(at, "x"),
             Event::Begin { from, length } => ana.begin(&Branch::Main, from..from + length),
             Event::BeginApart => ana.begin_apart(),
+            Event::GoApart => ana.go_apart(),
             Event::Key => ana.key("y"),
             Event::End => ana.end(),
-            Event::HandOver { from, length } => {
-                ana.hand_over(from..from + length);
+            Event::SessionHandOver { from, length } => {
+                ana.hand_session_over(from..from + length);
             }
             Event::Claim { at } => {
                 ana.claim(at..at + 1);

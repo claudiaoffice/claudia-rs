@@ -2,6 +2,10 @@
 # its reason.
 
 exclude_re = [
+    # The one place where what a device made leaves the document host's task (`host/mod.rs`, D3102) only drops it
+    # until the connections take it: dropping it at once is all it does. Goes away with Taiga #1059, which sends the
+    # steps to the connections there, with a test. See doc/implementation-notes/e18-2-lock-sessions.md.
+    "replace made_here with \\(\\)",
     # The name of a schema that is always inlined (`inline_schema` is true): schemars never makes it a definition's
     # name, so another name changes no schema. Goes away if either type stops being inlined.
     "<impl JsonSchema for ProtocolVersion>::schema_name",
