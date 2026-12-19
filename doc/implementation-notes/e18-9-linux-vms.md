@@ -75,6 +75,8 @@ After `mend`, a new `ESTAB` connection and a new `Twice` pair within about a sec
 
 ## What could not be run
 
+- The line `connected to another device` (#1059, added after the run) was not seen in the VMs; the README names it
+  from the program's code.
 - `SkipTermsOfUse` was added after the run; the VMs were not brought up again to see the dialog gone. The policy's
   name was checked in Firefox 162's own policy code.
 - Typing in a window, and creating a document in one: #1042 is not built.
@@ -85,6 +87,5 @@ After `mend`, a new `ESTAB` connection and a new `Twice` pair within about a sec
 
 ## Not built here
 
-- A log line when a connection is made: claudia logs only its end, so `ss` shows which are open (README).
 - Seeing the windows: the script cannot tell that a window shows claudia's page; the owner looks.
 - The Windows 11 VM (#1134).

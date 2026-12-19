@@ -93,16 +93,21 @@ other side answers for the documents it has (D3161). With no document, nothing c
    window cannot create a document or type. `copy-doc` becomes useful then.*
 3. `tests/vm/vms.sh copy-doc` copies its file to B, which opens it when it starts. Until a second device can get its
    first replica from another (#1062), this is how B gets the document; `copy-doc` goes when #1062 lands.
-4. The two claudias connect for that document. Type in one window and see it in the other.
+4. The two claudias connect for that document: both logs say `connected to another device`. Type in one window and
+   see it in the other.
 5. `tests/vm/vms.sh cut`: within about 3 seconds both logs say the connection ended for want of traffic
    (`a connection to another device has ended ended=Closed(Quiet)` in the dialling one, `a connection another device
    opened has ended ended=Closed(Quiet)` in the other), and both windows keep working on their own replicas.
-6. `tests/vm/vms.sh mend`: within about a second the devices connect again and catch up.
+6. `tests/vm/vms.sh mend`: within about a second both logs say `connected to another device` again, and the devices
+   catch up.
 
-**Seeing the connections.** claudia logs when a connection ends, but not yet when one is made. Both devices dial
-each other for each document, and the second connection of the two is closed (D3161), so each meeting leaves a pair
-of lines: `ended=Closed(Twice)` in one log and `ended=ClosedByOther(Twice)` in the other. The connection kept is
-seen as an `ESTAB` line between 192.168.56.11 and 192.168.56.12:8766 (or the other way round) in either VM:
+**Seeing the connections.** When the two devices meet and keep a connection for a document, both logs say
+`connected to another device`, with the document's id (`document=`) and the other program's run (`program_run=`);
+when it ends, `a connection to another device has ended` or `a connection another device opened has ended`, with
+why (`ended=Closed(Quiet)` after a cut). Both devices dial each other for each document, and the second connection of
+the two is closed (D3161), so each meeting also leaves `ended=Closed(Twice)` in one log and
+`ended=ClosedByOther(Twice)` in the other; that is not a failure. The connection kept is also seen as an `ESTAB` line
+between 192.168.56.11 and 192.168.56.12:8766 (or the other way round) in either VM:
 
 ```bash
 cd tests/vm && vagrant ssh a -c "ss -tn '( sport = :8766 or dport = :8766 )'"
