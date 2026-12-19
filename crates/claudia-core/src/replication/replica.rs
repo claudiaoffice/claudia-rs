@@ -252,9 +252,11 @@ impl<S: Store> Replica<S> {
                 MakeError::Held { claim } => UndoError::Held { claim },
                 MakeError::NotFound { id } => UndoError::NotFound { id },
                 // A branch with no heads, or a replica with no document, has no step applied to reverse.
-                MakeError::NoDocument | MakeError::HasDocument | MakeError::Unstarted | MakeError::NotHeld => {
-                    UndoError::Nothing
-                }
+                MakeError::NoDocument
+                | MakeError::HasDocument
+                | MakeError::Unstarted
+                | MakeError::NotHeld
+                | MakeError::Unclaimed => UndoError::Nothing,
             })?;
         Ok(Undone { step, passed_over })
     }

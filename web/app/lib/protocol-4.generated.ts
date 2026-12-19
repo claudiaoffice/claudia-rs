@@ -318,7 +318,7 @@ export type Ephemeral =
       data: Empty
     }
 /**
- * A change of the text, by anyone.
+ * One operation of a change of the text.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "TextEvent".
@@ -327,9 +327,9 @@ export type TextEvent =
   | {
       op: 'insert'
       /**
-       * The character they follow.
+       * The character they follow; none: the head of the text.
        */
-      after: CharId
+      after: CharId | null
       /**
        * The characters.
        */
@@ -338,9 +338,9 @@ export type TextEvent =
   | {
       op: 'paragraph'
       /**
-       * The character it follows.
+       * The character it follows; none: the head of the text, before the first paragraph break (D3122, D3073).
        */
-      after: CharId
+      after: CharId | null
       /**
        * The paragraph break.
        */
@@ -398,6 +398,40 @@ export type TextEvent =
        */
       marks: LanguageMark[]
     }
+/**
+ * A lock session's id series, `~k` (D3120): the series of a provisional id, which only the typing window holds,
+ * and which `named` renames once. A type of its own, so that a client keeps provisional ids apart.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ProvisionalSeries".
+ */
+export type ProvisionalSeries = string
+/**
+ * Why a request failed: what a client acts on, apart from the message, which is for people.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ErrorCode".
+ */
+export type ErrorCode =
+  | 'bad_request'
+  | 'unknown_method'
+  | 'not_in_this_build'
+  | 'command_error'
+  | 'forbidden'
+  | 'unauthorized'
+  | 'not_found'
+  | 'unavailable'
+  | 'sealed'
+  | 'locked'
+  | 'conflict'
+  | 'too_many_tries'
+  | 'too_many'
+  | 'internal'
+  | 'busy'
+  | 'unsupported_protocol'
+  | 'not_saved'
+  | 'restarted'
+  | 'held'
 
 /**
  * Protocol 4 between the core and its clients (doc/protocol/protocol-4.md).
@@ -407,6 +441,7 @@ export interface Protocol {
   welcome: Welcome
   methods: Methods
   events: Events
+  error: ProtocolError
 }
 /**
  * The client's first frame; credentials change with the cryptography (M9).
@@ -515,6 +550,16 @@ export interface Welcome {
    * Whether this hello made the document: show the recovery key.
    */
   created: boolean
+  /**
+   * Whether one of the document's connections has caught up now (D3164); the `connected` event says when it
+   * changes.
+   */
+  connected: boolean
+  /**
+   * Whether the device counts itself apart now, which shows the "Not connected" bar (D3129); never with
+   * `connected`.
+   */
+  apart: boolean
 }
 /**
  * A window connected to the document.
@@ -1549,16 +1594,19 @@ export interface Paragraphs {
   paragraphs: TextParagraph[]
 }
 /**
- * `replace_text`: remove a character range (and its paragraph breaks), then put text after a character.
+ * `replace_text`: remove a character range (and its paragraph breaks), then put text after a character, or at the
+ * head of the text (D3122). Its characters may be provisional ids of the window's lock session (D3120): one the core
+ * cannot resolve is refused with `not_found`.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ReplaceText".
  */
 export interface ReplaceText {
   /**
-   * The text goes right after this character.
+   * The text goes right after this character; none: at the head of the text, before its first character (D3122).
+   * The start of a paragraph is after its paragraph break, never null.
    */
-  after: CharId
+  after: CharId | null
   /**
    * What to remove first.
    */
@@ -1584,9 +1632,10 @@ export interface Written {
    */
   waiting: boolean
   /**
-   * The last character put in, or the one it went after.
+   * The last character put in, or the one it went after; none when nothing was put in at the head of the text
+   * (D3122). Provisional while the window's lock session lives (D3120).
    */
-  cursor: CharId
+  cursor: CharId | null
 }
 /**
  * `replace_words`: replace an appearance of words in a paragraph.
@@ -2027,10 +2076,13 @@ export interface Events {
   released: ReleasedEvent
   offline_branch: OfflineBranchEvent
   ephemeral: EphemeralEvent
-  text: TextEvent
+  text: TextEventBatch
   proposals: ProposalsEvent
   page: PageEvent
   language: LanguageEvent
+  named: NamedEvent
+  connected: ConnectedEvent
+  other_waited: OtherWaitedEvent
 }
 /**
  * What its author can undo and redo now ([`UndoState`] and the author); only to that author.
@@ -2129,7 +2181,8 @@ export interface ReleasedEvent {
   step: StepId
 }
 /**
- * Work done offline is offered for merging (D3012).
+ * Work done offline is offered for merging (D3012); or, after both devices wrote while apart, the other's branch, its
+ * label their name (the design skeleton's Q7).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "OfflineBranchEvent".
@@ -2169,20 +2222,31 @@ export interface TypingData {
   on: boolean
 }
 /**
- * What somebody types in words they hold, before it is a step.
+ * What somebody types in words they hold, before it is a step (D3120): `text` stands in place of the characters of
+ * `char_range`, right after `after`.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PreviewData".
  */
 export interface PreviewData {
   /**
-   * The words held.
+   * The character right before the words held; none: they begin the text. A character range cannot be empty, so
+   * this places a preview whose words were all deleted (D3120).
+   */
+  after: CharId | null
+  /**
+   * The words held, by real ids only (D3120).
    */
   char_range: CharRange
   /**
    * What they read now.
    */
   text: string
+  /**
+   * How many characters of `text` come before the caret of the person typing, counted in Unicode scalar values
+   * (D3123), not in UTF-16 code units: a client converts.
+   */
+  caret: number
 }
 /**
  * A person.
@@ -2223,6 +2287,25 @@ export interface RoleData {
    * What they may do now.
    */
   role: Role
+}
+/**
+ * The `text` event (D3127): one change of the text, by anyone, as the operations that make it, in order. Its
+ * operations are applied together: a replacement's delete and insert never show apart. It carries no version: the
+ * version a client has reached changes with the next `command` event or answer.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "TextEventBatch".
+ */
+export interface TextEventBatch {
+  /**
+   * The request of this connection that caused it (D3011); left out for anyone else's change, and for one no
+   * request caused, such as a session's release.
+   */
+  cause?: RequestId | null
+  /**
+   * The operations, in the order they apply.
+   */
+  operations: TextEvent[]
 }
 /**
  * Words with a language of their own (P2P design, decision 17).
@@ -2275,4 +2358,103 @@ export interface LanguageEvent {
    * The new language.
    */
   language: string
+}
+/**
+ * To the typing window only: a lock session ended, and each provisional id of it that survived became a real id
+ * (D3120). The window renames them wherever it holds them; nothing it draws changes.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "NamedEvent".
+ */
+export interface NamedEvent {
+  /**
+   * The session's id series, `~k`.
+   */
+  series: ProvisionalSeries
+  /**
+   * What its characters became, a run of consecutive counters each.
+   */
+  ids: ProvisionalName[]
+}
+/**
+ * One entry of `named` (D3120): the `count` characters `[series, from]` to `[series, from + count - 1]` became `to`
+ * and the `count - 1` characters counted on from it in its id series.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ProvisionalName".
+ */
+export interface ProvisionalName {
+  /**
+   * The counter of the first provisional id.
+   */
+  from: number
+  /**
+   * The real id it became.
+   */
+  to: CharId
+  /**
+   * How many consecutive counters became consecutive ones.
+   */
+  count: number
+}
+/**
+ * The device's connection to other devices on this document changed (D3164, D3129): both fields together, so that a
+ * window never sees `apart` and `connected` both true.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ConnectedEvent".
+ */
+export interface ConnectedEvent {
+  /**
+   * One of the document's connections has caught up (D3164): the connection indicator.
+   */
+  connected: boolean
+  /**
+   * The device counts itself apart: no connection caught up for a second, on a document that met another device
+   * before (the design skeleton's Q1). Never with `connected`. The "Not connected to other devices" bar shows
+   * while it is true, and not on a device that never met another (D3129).
+   */
+  apart: boolean
+}
+/**
+ * A note for the window of the person whose claim won a race (the design skeleton's §2.5): another person's step
+ * waited behind their words, and was let through at their release.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OtherWaitedEvent".
+ */
+export interface OtherWaitedEvent {
+  /**
+   * The step that waited.
+   */
+  step: StepId
+  /**
+   * Who made it; none when their name is not known here: "another device".
+   */
+  user: User | null
+}
+/**
+ * The error of an answer that failed. It may carry more than its code and message: a client reads what it knows and
+ * passes over the rest (D3005).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ProtocolError".
+ */
+export interface ProtocolError {
+  /**
+   * Why.
+   */
+  code: ErrorCode
+  /**
+   * What happened, for people.
+   */
+  message: string
+  /**
+   * With `locked`: who holds the part; left out when it is the person's own other window (D3120).
+   */
+  held_by?: User | null
+  /**
+   * With `too_many_tries`: the whole seconds to wait.
+   */
+  retry_after?: number | null
 }
