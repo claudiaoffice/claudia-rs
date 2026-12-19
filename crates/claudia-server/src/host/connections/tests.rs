@@ -184,3 +184,32 @@ fn a_connection_that_stopped_waiting_to_attach_is_forgotten() {
     assert_eq!(host.attached_connections(), 0);
     assert!(channels.events.is_empty());
 }
+
+/// Found in review: a frame in flight from a connection dropped for falling behind must not be taken in, or its
+/// steps would wait in a buffer share of no connection, for good.
+#[test]
+fn a_frame_from_a_connection_dropped_for_falling_behind_is_not_taken_in() {
+    let scratch = Scratch::new("frame-after-drop");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (behind, _events) = subscribed(&mut channels, &mut host, 1);
+    let [creating, next] = steps();
+    let mut other = Replica::new(OpeningId::from_random(77));
+    let author = AuthorId(7);
+    other.create(author, 0, Primitives::default(), &AllowAll).unwrap();
+    for _ in 0..2 {
+        other.make(author, 0, Primitives::default(), &AllowAll).unwrap();
+    }
+    // The other device's fourth step, which waits here for its third.
+    let waiting = SealedStep::seal(other.make(author, 0, Primitives::default(), &AllowAll).unwrap());
+    channels.serve(&mut host, ConnectionRequest::Receive(creating));
+    // Dropped for falling behind: its channel of one is full when the next step is passed on.
+    channels.serve(&mut host, ConnectionRequest::Receive(next));
+    assert!(!channels.events.contains_key(&behind));
+
+    let mut answered = steps_from(&mut channels, &mut host, behind, vec![waiting]);
+
+    assert!(!channels.has_incoming(), "its frame is not taken in");
+    assert!(answered.try_recv().is_err(), "its answer is dropped");
+    assert_eq!(host.waiting_steps(), 0);
+}

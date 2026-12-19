@@ -184,15 +184,18 @@ impl ConnectionChannels {
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.catch_up(connection, &theirs, sent).map(|part| answer.send(part));
             }
+            // A frame from a connection detached already, as one dropped for falling behind (D3081), is not taken in:
+            // its steps would count for no one. Its answer is dropped, which ends the connection.
             ConnectionRequest::Steps {
                 connection,
                 steps,
                 answer,
-            } => self.incoming.push_back(IncomingSteps {
+            } if self.events.contains_key(&connection) => self.incoming.push_back(IncomingSteps {
                 connection,
                 steps: steps.into(),
                 answer,
             }),
+            ConnectionRequest::Steps { .. } => {}
             ConnectionRequest::CaughtUpReceived(connection) => host.caught_up_received(connection),
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }

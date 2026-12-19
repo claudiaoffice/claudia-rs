@@ -212,8 +212,11 @@ where
             })
             .collect();
         self.buffer_shares.delivered(&delivered);
+        // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
-            Some(from) if self.replica.is_waiting(sealed.id) => self.keep_waiting(from, sealed, waited),
+            Some(from) if self.connections.attached.contains_key(&from) && self.replica.is_waiting(sealed.id) => {
+                self.keep_waiting(from, sealed, waited)
+            }
             _ => Vec::new(),
         };
         let steps = self.sealed_as_stored(&delivered, &bringers, sealed);

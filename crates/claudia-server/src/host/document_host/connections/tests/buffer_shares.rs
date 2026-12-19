@@ -151,3 +151,16 @@ fn a_step_released_from_the_buffer_goes_to_none_of_the_connections_that_brought_
         ]
     );
 }
+
+#[test]
+fn a_step_from_a_connection_detached_counts_in_no_buffer_share() {
+    let scratch = Scratch::new("detached-share");
+    let steps = sealed(&steps_of_a_peer(&["a", "b"]));
+    let (mut host, connections) = subscribed(&scratch, &steps, 1);
+    host.detach_connection(connections[0]);
+
+    host.receive(Some(connections[0]), &steps[2]).unwrap();
+
+    assert_eq!(host.buffer_shares.share_of(connections[0]), (0, 0));
+    assert_eq!(host.buffer_shares.bringers(steps[2].id), []);
+}
