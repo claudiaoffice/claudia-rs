@@ -9,7 +9,7 @@ fn an_attached_window_is_told_what_is_there() {
     let mut host = opened(&scratch, FailingStore::default());
     let steps = steps_of_a_peer(&["hello"]);
     received(&mut host, &steps[0].clone());
-    let attached = host.attach();
+    let attached = host.attach(NOW).0;
     assert!(attached.version_vector.contains(steps[0].id));
     assert!(!attached.version_vector.contains(steps[1].id));
 }
@@ -18,8 +18,8 @@ fn an_attached_window_is_told_what_is_there() {
 fn what_is_delivered_goes_to_every_window_attached() {
     let scratch = Scratch::new("fan-out");
     let mut host = opened(&scratch, FailingStore::default());
-    let ana = host.attach().window;
-    let ben = host.attach().window;
+    let ana = host.attach(NOW).0.window;
+    let ben = host.attach(NOW).0.window;
     let step = steps_of_a_peer(&[]).remove(0);
     let events = received(&mut host, &step.clone());
     let windows: Vec<_> = events.iter().map(|(window, _)| *window).collect();
@@ -31,8 +31,8 @@ fn what_is_delivered_goes_to_every_window_attached() {
 fn a_detached_window_is_sent_nothing_more() {
     let scratch = Scratch::new("detached");
     let mut host = opened(&scratch, FailingStore::default());
-    let ana = host.attach().window;
-    let ben = host.attach().window;
+    let ana = host.attach(NOW).0.window;
+    let ben = host.attach(NOW).0.window;
     assert_ne!(ana, ben);
     host.detach(ana, NOW);
     let steps = steps_of_a_peer(&["hello"]);

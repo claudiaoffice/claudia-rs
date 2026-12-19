@@ -83,12 +83,14 @@ impl Device {
     }
 
     pub(crate) fn attach(&mut self) -> WindowId {
-        self.host().attach().window
+        self.attach_shown().0
     }
 
     /// A window attached now, and the text it is shown.
     pub(crate) fn attach_shown(&mut self) -> (WindowId, ShownText) {
-        let attached = self.host().attach();
+        let now = self.time();
+        let (attached, output) = self.host().attach(now);
+        assert_eq!(output, HostOutput::default(), "attaching changes nothing");
         (attached.window, attached.welcome.text)
     }
 

@@ -22,8 +22,8 @@ fn a_selection_is_kept_until_it_is_told_again_or_the_window_detaches() {
     let data = DataFolder::lock(scratch.path()).unwrap();
     let folder = data.open_document("0000000000000003-1").unwrap();
     let mut host = DocumentHost::open(folder, |_| Ok(MemoryStore::default())).unwrap();
-    let window = host.attach().window;
-    let other = host.attach().window;
+    let window = host.attach(HostNow { wall_seconds: 0 }).0.window;
+    let other = host.attach(HostNow { wall_seconds: 0 }).0.window;
     let selection = (character(2), character(4));
     host.select(window, Some(selection));
     assert_eq!(host.selection(window), Some(selection));

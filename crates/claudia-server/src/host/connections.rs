@@ -152,7 +152,7 @@ impl ConnectionChannels {
     }
 
     /// Serves `request`, sends each connection its events, and returns the rest of what the document host gave: the
-    /// windows' events and what this device made (D3094).
+    /// windows' events (D3094).
     pub(crate) fn serve<S: Store>(&mut self, host: &mut DocumentHost<S>, request: ConnectionRequest) -> HostOutput
     where
         S::Error: Send + Sync + 'static,
@@ -237,7 +237,7 @@ impl ConnectionChannels {
     }
 
     /// Sends each connection its events of `output` (see [`ConnectionChannels::send_to_connections`]), and returns the
-    /// rest, for the windows and what this device made.
+    /// rest, for the windows.
     pub(crate) fn send<S: Store>(&mut self, host: &mut DocumentHost<S>, mut output: HostOutput) -> HostOutput
     where
         S::Error: Send + Sync + 'static,
@@ -248,9 +248,8 @@ impl ConnectionChannels {
     }
 
     /// Sends each connection its events without waiting: a connection whose channel is full has fallen behind, and
-    /// one whose channel is closed is gone; either is dropped (D3081). Steps passed on and steps made here go out
-    /// this way.
-    pub(crate) fn send_to_connections<S: Store>(
+    /// one whose channel is closed is gone; either is dropped (D3081).
+    fn send_to_connections<S: Store>(
         &mut self,
         host: &mut DocumentHost<S>,
         events: Vec<(ConnectionKey, ConnectionEvent)>,

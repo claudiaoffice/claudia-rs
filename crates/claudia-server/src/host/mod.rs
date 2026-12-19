@@ -302,7 +302,7 @@ where
         connections,
     } = task;
     let closed = host.close(now());
-    connections.send_last(closed.connections);
+    connections.send_last(closed.output.connections);
     let_windows_go(windows, closed.store_failed);
     let end = if closed.store_failed {
         HostEnd::StoreFailed
@@ -343,8 +343,10 @@ where
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
             WindowRequest::Attach { channels, answer } => {
-                let attached = self.host.attach();
+                let (attached, output) = self.host.attach(now());
                 self.windows.insert(attached.window, channels);
+                // Events before the answer (D3005).
+                self.send(output);
                 // A window that stopped waiting has dropped its channel of events: the first event detaches it.
                 let _ = answer.send(Ok(attached));
             }
@@ -396,46 +398,36 @@ where
         self.send(output);
     }
 
-    /// Sends what `output` holds: each connection its events, each window its events, and what the device made to the
-    /// connections.
-    fn send(&mut self, output: HostOutput) {
-        let output = self.connections.send(&mut self.host, output);
-        let made = self.deliver(output);
-        self.made_here(&made);
-    }
-
-    /// Made here: the one place where what this device made, each item stored before it was delivered (D3050), leaves
-    /// the document host for the connections, in the order made. Its steps go to every connection subscribed, sealed
-    /// as stored (Taiga #1059); its lock entries reach none until Taiga #1060 sends them the same way. Dropping a
-    /// connection that fell behind gives the windows nothing.
-    fn made_here(&mut self, made: &[MadeHere]) {
-        let connections = self.host.made_to_connections(made);
-        self.connections.send_to_connections(&mut self.host, connections);
-    }
-
-    /// Sends each event of `output` to its window without waiting; a window whose channel is full has fallen behind,
-    /// and one whose channel is closed is gone: either is detached (D3081), which may end its live session. Returns
-    /// everything the device made, `output`'s and what those detaches made, in the order made.
-    fn deliver(&mut self, output: HostOutput) -> Vec<MadeHere> {
-        let mut made = output.made;
-        let mut events = output.windows;
-        while !events.is_empty() {
-            let mut gone = Vec::new();
-            for (window, event) in events {
-                let sent = self.windows.get(&window).map(|channels| channels.send(event));
-                if let Some(Err(())) = sent {
-                    gone.push(window);
-                }
+    /// Sends what `output` holds: each connection its events, then each window its events (D3094). A window whose
+    /// channel is full has fallen behind, and one whose channel is closed is gone: either is detached (D3081), an
+    /// ordinary command of the core, which may end its live session; what those detaches give is sent in turn.
+    fn send(&mut self, mut output: HostOutput) {
+        loop {
+            let rest = self.connections.send(&mut self.host, output);
+            let gone = self.deliver(rest.windows);
+            if gone.is_empty() {
+                return;
             }
-            // Detaching ends a live session, whose events go out in turn.
-            events = Vec::new();
+            output = HostOutput::default();
             for window in gone {
                 let detached = self.detach_window(window, Some(WindowGone::FellBehind));
-                events.extend(detached.windows);
-                made.extend(detached.made);
+                output.windows.extend(detached.windows);
+                output.connections.extend(detached.connections);
+                output.made.extend(detached.made);
             }
         }
-        made
+    }
+
+    /// Sends each of `events` to its window without waiting, and returns the windows it could not send to.
+    fn deliver(&self, events: Vec<(WindowId, WindowEvent)>) -> Vec<WindowId> {
+        let mut gone = Vec::new();
+        for (window, event) in events {
+            let sent = self.windows.get(&window).map(|channels| channels.send(event));
+            if let Some(Err(())) = sent {
+                gone.push(window);
+            }
+        }
+        gone
     }
 
     /// Detaches `window`, and sends what that made.

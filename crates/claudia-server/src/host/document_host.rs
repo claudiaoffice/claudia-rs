@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
 use claudia_core::storage::Store;
 
-use super::connections::{ConnectionEvent, ConnectionKey};
 use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
@@ -25,16 +24,27 @@ use sessions::{HostParts, Sessions};
 pub use shown_text::{ShownChunk, ShownParagraph, ShownText, ShownTextOperation};
 use windows_shown::WindowsShown;
 
+/// How a command may have changed the text a window should show, which says whether the finishing step compares it.
+enum ShownTextChange {
+    /// In any way: each window's text is compared. `cause` is the window's request, echoed as the cause of its text
+    /// event (D3011).
+    Any {
+        /// The window that asked, and its request.
+        cause: Option<(WindowId, RequestToken)>,
+    },
+    /// Only by what this device made, such as a `look` or the time: with nothing made, the comparison is passed over.
+    OnlyByWhatIsMade,
+}
+
 /// What closing a document host gave.
 #[derive(Debug, PartialEq, Eq)]
 pub struct HostClosed {
     /// Whether a write to the store failed in this opening: the document then stays closed until the program restarts
     /// (D3093).
     pub store_failed: bool,
-    /// What ending the live session made.
+    /// What ending the live session gave: no window is told, as each is let go, and its result goes to each
+    /// connection subscribed (Taiga #1059).
     pub output: HostOutput,
-    /// The steps it made, for each connection subscribed (Taiga #1059).
-    pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
 }
 
 /// The core of one document host: the replica of one open document, its store in it, and the windows attached.
@@ -114,17 +124,20 @@ where
         self
     }
 
-    /// Attaches a new window: it is sent every event from now on, and is told what is there now, so that it misses
-    /// nothing and is sent nothing twice.
-    pub fn attach(&mut self) -> Attached {
+    /// Attaches a new window at `now`: it is sent every event from now on, and is told what is there now, so that it
+    /// misses nothing and is sent nothing twice. The window's answer comes with the command's output, which goes first
+    /// (D3005).
+    pub fn attach(&mut self, now: HostNow) -> (Attached, HostOutput) {
         let window = WindowId(self.next_window);
         self.next_window += 1;
         self.windows.insert(window);
-        Attached {
+        let attached = Attached {
             window,
             version_vector: self.replica.history().version_vector().clone(),
             welcome: self.welcome(window),
-        }
+        };
+        let output = self.finish(HostOutput::default(), now, ShownTextChange::OnlyByWhatIsMade);
+        (attached, output)
     }
 
     /// Detaches `window`: it is sent nothing more, and its live session ends (D3120). A window not attached is passed
@@ -134,9 +147,8 @@ where
         self.selections.remove(&window);
         self.forget_shown(window);
         let (sessions, mut parts) = self.parts();
-        let mut output = sessions.detach(&mut parts, window, now);
-        self.refresh(&mut output, None);
-        output
+        let output = sessions.detach(&mut parts, window, now);
+        self.finish(output, now, ShownTextChange::Any { cause: None })
     }
 
     /// Makes `window`'s edit through the device's lock sessions (D3120): answered once saved, the events first, the
@@ -149,42 +161,39 @@ where
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
         let (sessions, mut parts) = self.parts();
-        let (done, mut output) = sessions.replace_text(&mut parts, window, edit, now);
-        self.refresh(&mut output, Some((window, token)));
-        (done, output)
+        let (done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        let cause = Some((window, token));
+        (done, self.finish(output, now, ShownTextChange::Any { cause }))
     }
 
     /// The text `window` is shown, from now on what it holds: its live session ends first, so that no provisional id
     /// is in it (D3120); `None` for a window not attached. What ending the session made comes with it.
     pub fn shown_text_now(&mut self, window: WindowId, now: HostNow) -> (Option<ShownText>, HostOutput) {
         let (sessions, mut parts) = self.parts();
-        let mut output = sessions.end_for(&mut parts, window, now);
-        self.refresh(&mut output, None);
+        let output = sessions.end_for(&mut parts, window, now);
+        let output = self.finish(output, now, ShownTextChange::Any { cause: None });
         (self.shown_to(window), output)
     }
 
     /// `window`'s caret is right after `at`, or at the head of the text (protocol 4's `look`).
     pub fn look(&mut self, window: WindowId, at: Option<WindowCharId>, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        let mut output = sessions.look(&mut parts, window, at, now);
-        self.refresh_if_made(&mut output);
-        output
+        let output = sessions.look(&mut parts, window, at, now);
+        self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
     /// Ctrl-Z in `window`, inside its live session.
     pub fn undo(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        let mut output = sessions.undo(&mut parts, window, now);
-        self.refresh(&mut output, None);
-        output
+        let output = sessions.undo(&mut parts, window, now);
+        self.finish(output, now, ShownTextChange::Any { cause: None })
     }
 
     /// The time is `now`: what is due by then is done, such as a session that is idle.
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        let mut output = sessions.tick(&mut parts, now);
-        self.refresh_if_made(&mut output);
-        output
+        let output = sessions.tick(&mut parts, now);
+        self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
     /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time.
@@ -200,33 +209,31 @@ where
             tracing::warn!("a lock entry from another device could not be stored; the document closes");
             self.write_failed = true;
         }
-        self.settle(now)
-    }
-
-    /// Ends the live session if its claim lost (D3062): after anything taken in from another device, as steps may
-    /// deliver the lock entries that waited for them.
-    pub fn settle(&mut self, now: HostNow) -> HostOutput {
-        let mut output = HostOutput::default();
-        let (sessions, mut parts) = self.parts();
-        sessions.settle(&mut parts, &mut output, now);
-        self.refresh(&mut output, None);
-        output
+        self.finish(HostOutput::default(), now, ShownTextChange::Any { cause: None })
     }
 
     /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
     pub fn device_apart(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        let mut output = sessions.device_apart(&mut parts, now);
-        self.refresh(&mut output, None);
-        output
+        let output = sessions.device_apart(&mut parts, now);
+        self.finish(output, now, ShownTextChange::Any { cause: None })
     }
 
-    /// The windows' text events after a request that changes the text only by what this device makes, such as a `look`
-    /// or the time: none when it made nothing, the comparison passed over.
-    fn refresh_if_made(&mut self, output: &mut HostOutput) {
-        if !output.made.is_empty() {
-            self.refresh(output, None);
+    /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took
+    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); refreshes each
+    /// window's shown text (the design skeleton's Q4), after the renames `output` tells; and routes what this device
+    /// made to the connections, after what the command passed on itself. Returns the command's whole output.
+    fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
+        let (sessions, mut parts) = self.parts();
+        sessions.settle(&mut parts, &mut output, now);
+        match change {
+            ShownTextChange::Any { cause } => self.refresh(&mut output, cause),
+            ShownTextChange::OnlyByWhatIsMade if !output.made.is_empty() => self.refresh(&mut output, None),
+            ShownTextChange::OnlyByWhatIsMade => {}
         }
+        let made = self.made_to_connections(&output.made);
+        output.connections.extend(made);
+        output
     }
 
     /// The sessions, and the parts of the document host they act on.
@@ -255,16 +262,17 @@ where
     /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns what ending
     /// the session made, and whether a write to the store failed in this opening, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
+        // Every window is let go: none is told what the ending changes in its text.
+        self.shown = WindowsShown::default();
         let (sessions, mut parts) = self.parts();
         let output = sessions.close(&mut parts, now);
+        let output = self.finish(output, now, ShownTextChange::OnlyByWhatIsMade);
         if closes_cleanly(&self.replica, self.write_failed) {
             take_off_the_list(&mut self.folder);
         }
-        let connections = self.made_to_connections(&output.made);
         HostClosed {
             store_failed: self.write_failed,
             output,
-            connections,
         }
     }
 }
