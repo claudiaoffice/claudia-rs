@@ -93,7 +93,8 @@ EOF
   chown "$user:$user" "$home/.config/autostart/claudia.desktop"
 }
 
-# No first-run pages and no questions, so the window shows claudia's page and nothing over it.
+# No first-run pages and no questions, so the window shows claudia's page and nothing over it. SkipTermsOfUse accepts
+# Firefox's Terms of Use for the VM's user, as the owner asked (2026-12-19), so their dialog does not cover the page.
 configure_firefox() {
   install -d /etc/firefox/policies
   cat >/etc/firefox/policies/policies.json <<EOF
@@ -104,6 +105,7 @@ configure_firefox() {
     "NoDefaultBookmarks": true,
     "OverrideFirstRunPage": "",
     "OverridePostUpdatePage": "",
+    "SkipTermsOfUse": true,
     "UserMessaging": { "SkipOnboarding": true, "ExtensionRecommendations": false, "FeatureRecommendations": false }
   }
 }

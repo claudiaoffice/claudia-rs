@@ -22,8 +22,9 @@ and how to use it, and is #1106's setup note.
   `UBUNTU` names another release when they are made (A16).
 - **A desktop with Firefox on claudia** (A3, A18, A20). LightDM logs the user `vagrant` into Xfce; an autostart entry
   waits until claudia answers on 127.0.0.1:8765 and opens Firefox there. Firefox comes from Mozilla's apt repository,
-  as Ubuntu's is a snap; Chrome from Google's deb, which adds Google's package source; a Firefox policy turns off its
-  first-run page and default-browser question. The display manager starts at the end of the build, so the window does
+  as Ubuntu's is a snap; Chrome from Google's deb, which adds Google's package source; Firefox policies turn off its
+  first-run page and default-browser question, and accept its Terms of Use (`SkipTermsOfUse`, the owner,
+  2026-12-19), whose dialog would cover the page. The display manager starts at the end of the build, so the window does
   not open on a page that cannot load.
 - **Each VM builds for itself** (A5). The checkout is shared read only at `/claudia-checkout`; `build.sh` copies it
   with rsync into `/home/vagrant/claudia-src`, leaving out `target/`, `node_modules/`, the web build's outputs, `.git`
@@ -66,14 +67,16 @@ reading its SSH settings.
   end, `vms.sh mend` and the connection made again.
 
 What was seen: in both VMs the service active, the log's `listening` and `listening for devices` lines at
-192.168.56.1x:8766, and the screen showing Xfce logged in with Firefox on claudia's start page (Firefox's Terms of Use
-dialog over it at the first start). After `copy-doc`, one `ESTAB` connection between the two on port 8766, and the
-pair `Closed(Twice)`/`ClosedByOther(Twice)` in the logs. After `cut`, both logs said `Closed(Quiet)` within a second
-of each other, about 3 s after the cut, while each page still answered on 127.0.0.1. After `mend`, a new `ESTAB`
-connection and a new `Twice` pair within about a second.
+192.168.56.1x:8766, and the screen showing Xfce logged in with Firefox on claudia's start page, Firefox's Terms of Use
+dialog over it at the first start, before `SkipTermsOfUse` was set. After `copy-doc`, one `ESTAB` connection between
+the two on port 8766, and the pair `Closed(Twice)`/`ClosedByOther(Twice)` in the logs. After `cut`, both logs said
+`Closed(Quiet)` within a second of each other, about 3 s after the cut, while each page still answered on 127.0.0.1.
+After `mend`, a new `ESTAB` connection and a new `Twice` pair within about a second.
 
 ## What could not be run
 
+- `SkipTermsOfUse` was added after the run; the VMs were not brought up again to see the dialog gone. The policy's
+  name was checked in Firefox 162's own policy code.
 - Typing in a window, and creating a document in one: #1042 is not built.
 - The earlier releases (`UBUNTU=24.04`, `22.04`) were not brought up; nothing in the scripts depends on the release
   beyond the packages named.

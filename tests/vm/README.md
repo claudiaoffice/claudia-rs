@@ -52,8 +52,9 @@ again and builds only what changed.
 **Another Ubuntu release:** the VMs run Ubuntu 26.04 (`bento/ubuntu-26.04`). `UBUNTU=24.04 tests/vm/vms.sh up` (or
 `22.04`) makes them with an earlier release; it applies to VMs made from then on, so `destroy` first.
 
-**Firefox's terms**: at its first start Firefox shows its Terms of Use over claudia's page; *Continue* accepts them
-and leaves the page. The script does not accept them for you.
+**Firefox's terms**: provisioning sets Firefox's `SkipTermsOfUse` policy (`/etc/firefox/policies/policies.json`),
+which accepts Mozilla's Terms of Use for the VM's user, so their dialog does not cover claudia's page at the first
+start (the owner, 2026-12-19). Firefox's `about:policies` shows it.
 
 **Chrome** is installed beside Firefox: Applications menu, Internet, Google Chrome, then open `http://127.0.0.1:8765`.
 The window opens on `http://127.0.0.1:8765/?app=composes`: `app` picks the app the start page creates documents
