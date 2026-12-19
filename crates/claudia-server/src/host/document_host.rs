@@ -32,8 +32,19 @@ enum ShownTextChange {
         /// The window that asked, and its request.
         cause: Option<(WindowId, RequestToken)>,
     },
-    /// Only by what this device made, such as a `look` or the time: with nothing made, the comparison is passed over.
+    /// Only by what this device made, such as a `look` or the time: with nothing made and no window told `named`, the
+    /// comparison is passed over.
     OnlyByWhatIsMade,
+}
+
+/// Whether `output` holds something made here, or tells a window `named`: an ending whose write failed may rename a
+/// window's characters with nothing made (D3093), and the renames are taken in by the comparison.
+fn renames_or_made(output: &HostOutput) -> bool {
+    !output.made.is_empty()
+        || output
+            .windows
+            .iter()
+            .any(|(_, event)| matches!(event, super::WindowEvent::Named { .. }))
 }
 
 /// What closing a document host gave.
@@ -43,7 +54,7 @@ pub struct HostClosed {
     /// (D3093).
     pub store_failed: bool,
     /// What ending the live session gave: no window is told, as each is let go, and its result goes to each
-    /// connection subscribed (Taiga #1059).
+    /// connection subscribed (D3094).
     pub output: HostOutput,
 }
 
@@ -225,7 +236,7 @@ where
         sessions.settle(&mut parts, &mut output, now);
         match change {
             ShownTextChange::Any { cause } => self.refresh(&mut output, cause),
-            ShownTextChange::OnlyByWhatIsMade if !output.made.is_empty() => self.refresh(&mut output, None),
+            ShownTextChange::OnlyByWhatIsMade if renames_or_made(&output) => self.refresh(&mut output, None),
             ShownTextChange::OnlyByWhatIsMade => {}
         }
         let made = self.made_to_connections(&output.made);

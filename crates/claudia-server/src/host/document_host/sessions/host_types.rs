@@ -59,16 +59,16 @@ pub enum Holder {
 }
 
 /// What a command to the document host gave (D3094): each window's events and each connection's events, in order;
-/// and, until Taiga #1060, a record of what this device made, in the order made.
+/// and, for now, a record of what this device made, in the order made.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct HostOutput {
     /// The events, each for its window.
     pub windows: Vec<(WindowId, WindowEvent)>,
     /// The events, each for its connection.
     pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
-    /// The steps and lock entries made here, each stored before it was delivered (D3050, #1088): a record only, as
-    /// the core routes the steps to the connections itself, and nobody routes it. Kept until Taiga #1060 sends lock
-    /// entries to the connections, as they have no other way out of the core before.
+    /// The steps and lock entries made here, each stored before it was delivered (D3050): a record only, as the core
+    /// routes the steps to the connections itself, and nobody routes it. Kept while lock entries have no other way out
+    /// of the core (D3094).
     pub made: Vec<MadeHere>,
 }
 

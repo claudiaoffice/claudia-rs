@@ -171,9 +171,8 @@ where
     /// (D3094): the steps the kernel delivered, and so stored, only (D3050), as each window's text event, and to every
     /// connection subscribed but the one that brought each. It settles too: a live session whose claim lost to one
     /// these steps delivered ends (D3102), its window told `named` and `waiting`, its result in `made` and to every
-    /// connection subscribed, after the steps passed on. When the store
-    /// fails part way, the steps delivered before still go out, the opening no longer closes cleanly, and the document
-    /// closes (D3093).
+    /// connection subscribed, after the steps passed on. When the store fails part way, the steps delivered before
+    /// still go out, the opening no longer closes cleanly, and the document closes (D3093).
     ///
     /// A step that waits in the causal buffer counts in the buffer share of the connection that brought it first; one
     /// from no connection counts in none. When a connection's buffer share is full, what it brought that waits is

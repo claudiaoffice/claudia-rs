@@ -295,3 +295,110 @@ fn going_apart_twice_changes_nothing_the_second_time() {
         "after the first offline step, on the same branch"
     );
 }
+
+/// Ana's document host, with a window whose live session reaches its longest time at 3 s, its claim beating Carl's
+/// claim on "brown", which came after it with a greater stamp (D3062); and the window and its caret.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of the tests, where a panic is the failure wanted"
+)]
+fn at_the_longest_time_with_carls_claim_beaten(
+    scratch: &crate::common::Scratch,
+) -> (
+    claudia_server::host::DocumentHost<crate::failing_store::FailingStore>,
+    claudia_server::host::WindowId,
+    Option<WindowCharId>,
+) {
+    use super::device::token;
+    use super::failing::{CARL, ana, at, character, typing};
+    use claudia_core::replication::Primitives;
+    use claudia_core::storage::SealedStep;
+
+    let (mut host, mut carl, text) = ana(scratch, crate::failing_store::FailingStore::default());
+    let window = host.attach(at(0)).0.window;
+    let caret = host
+        .replace_text(window, token(), typing(Some(character(text, 4)), "X"), at(0))
+        .0
+        .unwrap()
+        .caret;
+    // Carl's clock runs ahead with steps of his own, so that his claim on "brown" has a greater stamp than Ana's, which
+    // beats it while it lasts (D3062).
+    for _ in 0..4 {
+        let step = carl
+            .make(AuthorId(7), 0, Primitives::default(), &AllowAll)
+            .unwrap()
+            .clone();
+        assert!(host.receive(None, &SealedStep::seal(&step), at(1)).is_ok());
+    }
+    let brown = DotRange {
+        opening: CARL,
+        first: text.counter,
+        last: text.counter + 4,
+    };
+    let carls = carl.claim(AuthorId(7), 1, &Branch::Main, vec![brown]).unwrap().clone();
+    assert_eq!(host.receive_lock(carls, at(1)).windows, [], "Ana's claim beats Carl's");
+    let caret = host
+        .replace_text(window, token(), typing(caret, "Y"), at(1))
+        .0
+        .unwrap()
+        .caret;
+    let caret = host
+        .replace_text(window, token(), typing(caret, "Z"), at(2))
+        .0
+        .unwrap()
+        .caret;
+    assert_eq!(
+        host.deadline(),
+        Some(at(3)),
+        "the longest time comes before the idle time"
+    );
+
+    (host, window, caret)
+}
+
+/// D3094, D3102: a session handed over at the longest time inside a `look` makes a new claim, which is born lost when
+/// another device's claim, which the old one beat, covers what it claims. The new session ends in the output of that
+/// same `look`, its window told `named`, and its claim released; it does not run on until the next tick.
+#[test]
+fn a_claim_handed_over_in_a_look_that_is_born_lost_ends_its_session_in_that_look() {
+    use super::failing::at;
+
+    let scratch = crate::common::Scratch::new("born-lost-in-a-look");
+    let (mut host, window, caret) = at_the_longest_time_with_carls_claim_beaten(&scratch);
+
+    let looked = host.look(window, caret, at(3));
+
+    let named: Vec<u64> = looked
+        .windows
+        .iter()
+        .filter_map(|(to, event)| match event {
+            WindowEvent::Named { session, .. } if *to == window => Some(*session),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [1, 2],
+        "the session handed over, then the one it began, ended: {looked:?}"
+    );
+    let kinds: Vec<&LockKind> = looked
+        .made
+        .iter()
+        .filter_map(|made| match made {
+            MadeHere::Lock(entry) => Some(&entry.kind),
+            MadeHere::Step(_) => None,
+        })
+        .collect();
+    assert!(
+        matches!(
+            kinds.as_slice(),
+            [
+                LockKind::Claim { .. },
+                LockKind::Release { .. },
+                LockKind::Release { .. }
+            ]
+        ),
+        "the new claim, the old one's release, then the new one's: {kinds:?}"
+    );
+    assert_eq!(host.deadline(), None, "no session runs on until the next tick");
+}
