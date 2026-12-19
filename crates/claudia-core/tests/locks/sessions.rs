@@ -19,8 +19,8 @@ fn session(ana: &mut Replica) -> Session {
 }
 
 fn end(ana: &mut Replica, session: &mut Session) -> Option<Step<claudia_core::replication::Primitives>> {
-    let Ok(step) = ana.end_session(session, 10, &AllowAll);
-    step
+    let Ok(ended) = ana.end_session(session, 10, &AllowAll);
+    ended.and_then(|ended| ended.step)
 }
 
 #[test]
@@ -282,8 +282,8 @@ fn a_session_whose_claim_lost_still_leaves_its_result_pending() {
         .expect("he knows no claim");
     receive_lock(&mut ben, &hers);
     his.type_text("X", 1);
-    let Ok(step) = ben.end_session(&mut his, 2, &AllowAll);
-    let step = step.expect("his typing is never lost");
+    let Ok(ended) = ben.end_session(&mut his, 2, &AllowAll);
+    let step = ended.and_then(|ended| ended.step).expect("his typing is never lost");
     assert_eq!(
         ben.main().pending(),
         [(step.id, Pending::Hidden { claim: hers.id })].into()

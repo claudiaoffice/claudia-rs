@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 1819c29c66435b93d4b61efa2372ca4f488061da99fd360782d70f44b5eb8e2c # shrinks to events = [Edit { who: 1, offset: 17916184712836947160, length: 1, text: "" }, Edit { who: 1, offset: 2479693542112285200, length: 2, text: "a" }, AtCaret { who: 0, text: "a" }, Edit { who: 1, offset: 7099235047262210773, length: 0, text: "¶" }, AtCaret { who: 0, text: " " }, AtCaret { who: 0, text: "a" }, Edit { who: 2, offset: 2428783727670133453, length: 0, text: "" }, Sync { from: 1, to: 0, shuffle: 0 }, Edit { who: 0, offset: 3252933712977322972, length: 0, text: "" }, Sync { from: 2, to: 0, shuffle: 0 }, AtCaret { who: 0, text: " " }]

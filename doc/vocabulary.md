@@ -185,6 +185,37 @@ of the session's own run, `["~k", n]`. The core resolves it while the session li
 the dot it became (`named`) and renames it. A character typed and deleted again never gets a dot (D3120).
 _not_: provisional layout (glossary), a layout a slide follows.
 
+**Session stretch**
+The visible characters of one text that a lock session holds: n words on each side of the caret, cut to the caret's
+paragraph, so that it never holds a paragraph break (D3121). The session holds the character before it as well
+(D3068). In the kernel's `Session`, whose own it is, the stretch.
+_not_: styled words (glossary), a stretch of a paragraph that takes one word style.
+
+**Caret**
+Where the typing window types: right after a character, or at the start of the text, a text anchor (D3123). The
+kernel's `Session` also counts it as the visible characters of its session stretch before it.
+_not_: presence (glossary), where each user is, shown to the others.
+
+**Local number**
+The number a lock session gives a character typed in it, in the order typed, never twice in the session. It names the
+character until the session ends, which tells the dot it became (D3120, D3126). The host makes the provisional id
+from it.
+
+**Session character**
+A character as a lock session names it (`SessionChar`): by its dot, or, if typed in the session, by its local number
+(D3126).
+
+**Ended session**
+What ending a lock session made (`EndedSession`): its result, if it changed anything, and the dot each local number
+became (D3126).
+
+**Text typing**
+The typing of one device in one replica (`TextTyping`): at most one live lock session, and the lowering of each
+`replace_text` command into it, into a new session, or into a step of its own (D3125).
+
+**Step of its own**
+An edit of a paragraph break, made as one step once the live session ended, never typed into a session (D3121).
+
 **Attempt**
 A step about to be made, as its locks are checked where it is made: who makes it, when, on which branch, and what it
 touches. A claim refuses an attempt it holds a part of (P2P design, decision 25).
