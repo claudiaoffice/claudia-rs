@@ -101,8 +101,12 @@ built-in browser (Chromium):
 
 ## What could not be run
 
-- Presence and locks from events end to end: at 549ff867 the device answers `presence` with `not_in_this_build` and
-  sends no `joined` or `left`, and no `connected`/`apart` yet (asked of #1042). They are tested against the scripted
-  device only.
-- Two devices (the bar, the note): connections between devices are #1059's and #1063's.
+Verified only against the scripted device, with the task that brings the real events:
+
+- Who is here and their locks from `joined`, `left` and ephemeral `presence`, and the previews: the device's own
+  windows come with #1047, other devices' with #1061. At 549ff867 the host sends no people or held events yet.
+- `connected` and `apart` (the indicator and the "Not connected" bar): #1061 (connected, D3164) and #1063 (when a
+  device is apart, Q1).
+- The also-wrote note from `offline_branch`: #1063 (both wrote, #1099).
+- The final close codes and the `restarted` refusal on a live device: #1042's paths, not provoked by hand.
 - Firefox: only Chromium was run.
