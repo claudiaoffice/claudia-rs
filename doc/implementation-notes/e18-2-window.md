@@ -69,8 +69,8 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
   `Presence` this task's; the mapping in `window/host_to_protocol.rs`, `pub(crate)`, ids as 16 lowercase hexadecimal
   digits of the opening or `~k`, step and branch ids in D3110's form (D3130); `Version` this task's.
 - with #1048: the hello and its refusals, the close codes of D3104, `presence` served and `set_locale` not in this
-  build, the welcome's `doc` after a create, and how to start a device (#1048's "agreed" line was still to come when
-  this note was written).
+  build, the welcome's `doc` after a create (the web reconnects to it), and how to start a device. #1048 checked the
+  handshake end to end from the web.
 
 ## Assumptions
 
@@ -115,7 +115,8 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
 
 - `WindowEvent::Closing` with a reason, so that `why_window_gone` need not read the document host's state (skeleton
   §3.1).
-- The welcome's `presence`: own other windows' and peers' places and locks (#1047, #1061); `held_by` with them.
+- The welcome's `presence`, and `joined`/`left` when another window of the document comes or goes: the document host
+  has no event for them yet (#1047, #1061); `held_by` with them.
 - `set_locale` and the other M2 methods, once the owner adds them to the cut.
 - A window that keeps falling behind reconnects every second (D3104).
 - `look`'s and `presence`'s ids leaving the device as kept ids (#1047, #1054; D3120).
