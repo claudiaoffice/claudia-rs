@@ -37,6 +37,8 @@ pub enum Error {
     NotADocumentId,
     /// The document's file holds another document than the one its folder is named after (D3110).
     OtherDocument,
+    /// The document's create did not finish: its file holds no creating step (D3112).
+    UnfinishedDocument,
     /// No document by that id is in the data folder: creating one is not opening one (Taiga #1046), and a document
     /// another device has comes as a first replica (Taiga #1062).
     NoSuchDocument,
@@ -80,6 +82,7 @@ impl std::fmt::Display for Error {
                 f,
                 "the document's file holds another document than its folder's name says"
             ),
+            Self::UnfinishedDocument => write!(f, "the document's create was not finished: it holds nothing"),
             Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
             Self::Serve(source) => write!(f, "serving failed: {source}"),
             Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
@@ -105,6 +108,7 @@ impl std::error::Error for Error {
             | Self::NotADocumentId
             | Self::NoSuchDocument
             | Self::OtherDocument
+            | Self::UnfinishedDocument
             | Self::StoreFailed
             | Self::DocumentHostEnded
             | Self::Stopping => None,
@@ -162,6 +166,11 @@ mod tests {
             (
                 Error::OtherDocument,
                 "the document's file holds another document than its folder's name says",
+                false,
+            ),
+            (
+                Error::UnfinishedDocument,
+                "the document's create was not finished: it holds nothing",
                 false,
             ),
             (

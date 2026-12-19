@@ -189,3 +189,49 @@ async fn no_document_is_created_once_the_program_stops() {
     assert!(matches!(documents.create().await, Err(Error::Stopping)));
     assert!(!scratch.path().join("documents").exists());
 }
+
+/// A document whose create stopped between the store's first line and the creating step, as a crash leaves it: its
+/// folder named by the creating opening's first dot, that opening on the folder's list of openings not closed
+/// cleanly, and a file with no step in it (D3112).
+fn half_made(scratch: &Scratch) -> DocumentId {
+    let making = scratch.path().join("making");
+    let mut folder = DocumentFolder::open(&making).unwrap();
+    folder.add_this_opening().unwrap();
+    drop(JsonLinesStore::open(folder.file(), folder.session()).unwrap());
+    let id = DocumentId::of_creating_step(Dot {
+        opening: folder.opening(),
+        counter: 1,
+    });
+    let documents_folder = scratch.path().join("documents");
+    std::fs::create_dir_all(&documents_folder).unwrap();
+    std::fs::rename(making, documents_folder.join(id.to_string())).unwrap();
+    id
+}
+
+/// Must not break: E18.2. The key risk of creating in place: a document whose create did not finish must never be
+/// served as a document, which would have no first paragraph break and no creating step to name it (D3112).
+#[tokio::test]
+async fn must_not_break_a_document_whose_create_did_not_finish_is_refused_at_the_next_start() {
+    let scratch = Scratch::new("create-half-made");
+    let id = half_made(&scratch);
+    let documents = documents(&scratch);
+    documents.open_all().unwrap();
+    let refused = documents.attach_window(&id.to_string()).await.unwrap_err();
+    assert!(refused.to_string().contains("was not finished"), "{refused}");
+    documents.stop().await;
+}
+
+/// An empty document's file whose folder lists another opening is no unfinished create: a first replica that
+/// crashed (Taiga #1062) leaves one, and the tests of the document host open such files.
+#[tokio::test]
+async fn an_empty_document_that_no_create_left_opens() {
+    let scratch = Scratch::new("create-empty-not-half-made");
+    let id = half_made(&scratch);
+    let other = "00000000000000e0-1";
+    let documents_folder = scratch.path().join("documents");
+    std::fs::rename(documents_folder.join(id.to_string()), documents_folder.join(other)).unwrap();
+    let documents = documents(&scratch);
+    let window = documents.attach_window(other).await.unwrap();
+    assert_eq!(window.welcome().paragraphs, []);
+    documents.stop().await;
+}
