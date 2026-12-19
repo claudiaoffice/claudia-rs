@@ -269,4 +269,36 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     view.type('x')
     expect(sentEdits(socket)).toHaveLength(0)
   })
+
+  it('says it is the person’s own other window when a `locked` refusal names no one (D3120)', async () => {
+    const { socket, state, view } = await opened()
+    view.type('x')
+    socket.refuse(sentEdits(socket)[0]!.id, 'locked', 'held')
+    await flush()
+    expect(state.note).toEqual({ kind: 'held', user: null })
+  })
+
+  it('cuts a long paste into requests the device takes, and stops a paste at a held place', async () => {
+    const { socket, state, view } = await opened()
+    view.type('x'.repeat(32767 + 5))
+    expect(sentEdits(socket)[0]?.params).toMatchObject({ after: a(4) })
+    expect((sentEdits(socket)[0]?.params as { text: string }).text).toHaveLength(32767)
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [{ text: { from: a(2), to: a(3) } }], locked: true } })
+    view.placeCaret(2, false)
+    view.type('a\nb')
+    expect(drawn(state)[1]).toBeUndefined()
+  })
+
+  it('says the text could not be loaded when the device refuses it on an open socket', async () => {
+    const socket = new ScriptedSocket()
+    const window = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO, socket: () => socket })
+    const welcome = window.connect()
+    socket.open()
+    socket.answer(1, WELCOME)
+    const state: State = reactive({ ...emptyTextView(), ...emptyPeople(), status: 'open', error: '' })
+    new TextView(state).welcome(await welcome, window)
+    socket.refuse(socket.last('paragraphs')!.id, 'restarted', 'the document closed')
+    await flush()
+    expect(state.note).toEqual({ kind: 'stuck' })
+  })
 })

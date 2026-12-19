@@ -11,11 +11,12 @@ import type { DeviceLinkState } from './device-link'
 import { backspace, caretStep, deleteForward, enter, mergedInto, touchesLock, typing, type Made, type Selection } from './text-edits'
 import { applyOperations, charactersOf, indexOfId, OutOfStep, PARAGRAPH_BREAK, paragraphsOf, renamed, renamedId, type WindowCharacter, type WindowParagraph } from './window-text'
 import type { WindowSocket } from './window-socket'
+import { scalarsOf } from './text-units'
 
-/** What the window says next to its caret about the text: an edit refused where someone holds the words (`user`, who
- *  may be this device's author in another window), the text loaded again after it went out of step, or a text that
- *  could not be loaded. */
-export type TextNote = { kind: 'held'; user: User } | { kind: 'reloaded' } | { kind: 'stuck' }
+/** What the window says next to its caret about the text: an edit refused where someone holds the words (`user`;
+ *  null for this device's own other window, which the device names by no one, D3120), the text loaded again after it
+ *  went out of step, or a text that could not be loaded. */
+export type TextNote = { kind: 'held'; user: User | null } | { kind: 'reloaded' } | { kind: 'stuck' }
 
 /** The part of a window's state the text view keeps: what it draws. */
 export interface TextViewState {
@@ -80,13 +81,13 @@ export class TextView {
 
   /** Text typed at the caret or over the selection; a line break in it makes a paragraph. */
   type(text: string): void {
-    text
-      .replace(/\r\n?|\n/g, PARAGRAPH_BREAK)
-      .split(PARAGRAPH_BREAK)
-      .forEach((part, i) => {
-        if (i > 0) this.make(enter)
-        if (part !== '') this.make((drawn, selection, seq) => typing(drawn, selection, seq, part))
-      })
+    const parts = text.replace(/\r\n?|\n/g, PARAGRAPH_BREAK).split(PARAGRAPH_BREAK)
+    for (const [i, part] of parts.entries()) {
+      if (i > 0 && !this.make(enter)) return
+      for (const piece of pieces(part, this.maxText)) {
+        if (!this.make((drawn, selection, seq) => typing(drawn, selection, seq, piece))) return
+      }
+    }
   }
 
   enter(): void {
@@ -122,14 +123,15 @@ export class TextView {
     return this.state.status === 'open' && this.state.textReady && this.drawn.length > 0
   }
 
-  private make(edit: (drawn: DrawnCharacter[], selection: Selection, seq: number) => Made | null) {
-    if (!this.canType()) return
+  /** Makes, draws and queues an edit; false when it was refused or could not be made. */
+  private make(edit: (drawn: DrawnCharacter[], selection: Selection, seq: number) => Made | null): boolean {
+    if (!this.canType()) return false
     const made = edit(this.drawn, { caret: this.caret, mark: this.mark }, this.nextSeq)
-    if (!made) return
+    if (!made) return false
     const holder = locksOf(this.state).find((lock) => touchesLock(this.drawn, made.edit, lock.char_ranges))
     if (holder) {
       this.state.note = { kind: 'held', user: holder.user } // D3120: refused before it is drawn
-      return
+      return false
     }
     this.nextSeq++
     this.state.note = null
@@ -137,6 +139,7 @@ export class TextView {
     this.mark = this.caret
     this.redraw()
     this.pump()
+    return true
   }
 
   private queued(made: Made) {
@@ -159,8 +162,11 @@ export class TextView {
       this.textWhileLoading = false
       try {
         answer = await socket.request('paragraphs', {})
-      } catch {
-        return // the socket went: the next welcome loads the text
+      } catch (error) {
+        if (socket !== this.socket || (error instanceof Refused && error.code === 'closed')) return // the next welcome loads it
+        this.loading = false // refused on an open socket: nothing will load it by itself
+        this.state.note = { kind: 'stuck' }
+        return
       }
       if (socket !== this.socket) return
       // A text event that came meanwhile may be on top of the answer or under it; only a new answer tells (D3132).
@@ -325,7 +331,7 @@ export class TextView {
     }
     if (code === 'locked' && error instanceof Refused) {
       this.takeBack(edit) // D3120: the race, when the lock reached the window after the keystroke was drawn
-      this.state.note = { kind: 'held', user: error.heldBy ?? '' }
+      this.state.note = { kind: 'held', user: error.heldBy }
     } else this.becomeOutOfStep() // `not_found` and the rest: the window's ids are wrong, so it asks for the text
     this.redraw()
     this.pump()
@@ -462,4 +468,12 @@ function renamedChar(id: CharId, named: NamedEvent): CharId {
 
 function renamedAnchor(anchor: WindowAnchor, named: NamedEvent): WindowAnchor {
   return anchor === null || isUnanswered(anchor) ? anchor : renamedChar(anchor, named)
+}
+
+/** `text` cut into pieces of at most `max` characters, as no request may carry more. */
+function pieces(text: string, max: number): string[] {
+  const scalars = scalarsOf(text)
+  const cut: string[] = []
+  for (let at = 0; at < scalars.length; at += max) cut.push(scalars.slice(at, at + max).join(''))
+  return cut
 }

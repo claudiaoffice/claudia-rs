@@ -24,6 +24,7 @@ watch(
   (ready) => {
     if (ready) void nextTick(() => box.value?.focus())
   },
+  { immediate: true },
 )
 
 function keydown(event: KeyboardEvent) {
