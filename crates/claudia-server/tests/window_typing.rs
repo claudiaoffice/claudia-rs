@@ -83,7 +83,10 @@ async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
         text: "!".to_owned(),
     };
     window.replace_text(edit).await.unwrap();
+    assert_eq!(text(&documents).await, "Hi", "the session is live");
     window.look(None);
+    // Served after the look, on the same channel, long before the idle time (5 s by default) could end the session.
+    assert_eq!(text(&documents).await, "Hi!", "the look ended it");
     assert!(matches!(
         window.next_event().await,
         Some(WindowEvent::StepsDeliveredInterim { .. })
@@ -92,7 +95,6 @@ async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
         window.next_event().await,
         Some(WindowEvent::Named { session: 1, .. })
     ));
-    assert_eq!(text(&documents).await, "Hi!");
     documents.stop().await;
     let edit = TextEdit {
         after: Some(i),

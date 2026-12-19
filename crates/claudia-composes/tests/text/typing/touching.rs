@@ -83,3 +83,12 @@ fn nothing_touches_a_session_that_holds_nothing() {
     let first = SessionChar::Dot(crate::common::FIRST);
     assert!(!typing.touches_live_session(&mut ana, &command(HER, Some(first), None, "y")));
 }
+
+/// A removal one end of which is not in the text names nothing that is held; the edit is refused as not found later.
+#[test]
+fn a_removal_with_an_end_not_here_touches_nothing() {
+    let (mut ana, typing) = session_on_world();
+    let missing = SessionChar::Dot(crate::common::dot(crate::common::ANA, 999));
+    assert!(!typing.touches_live_session(&mut ana, &command(HER, Some(kept(4)), Some((kept(5), missing)), "")));
+    assert!(!typing.touches_live_session(&mut ana, &command(HER, Some(kept(4)), Some((missing, kept(5))), "")));
+}

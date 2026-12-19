@@ -194,3 +194,67 @@ fn going_apart_ends_the_session_on_the_offline_branch_and_later_sessions_claim_n
         "both on one offline branch"
     );
 }
+
+/// The result of a lost claim is pending on main, no head of it: going apart, H takes its last dot with main's heads,
+/// and nothing else of Ana's, so that the offline branch shows her words (D3120).
+#[test]
+fn the_offline_branch_starts_from_mains_heads_and_anas_own_pending_steps() {
+    let mut ana = Device::new("apart-pending", &[DOG]);
+    let window = ana.attach();
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "s");
+    ana.tick(110);
+    let dogs = ana.after("dogs");
+    ana.type_after(window, Some(dogs), "t");
+    ana.tick(120);
+    let carls = carl_claims_brown(&ana);
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let events = ana.receive_lock(carls);
+    let Some(WindowEvent::Waiting { step: pending }) = told(&events, window).pop() else {
+        panic!("the result waits: {events:?}");
+    };
+    let red = claudia_core::replication::Dot {
+        counter: pending.counter + 3,
+        ..pending
+    };
+    ana.device_apart();
+    let quick = ana.after("quick");
+    ana.type_after(window, Some(quick), "!");
+    let events = ana.tick(200);
+    let Some(Event::Made(MadeHere::Step(first))) = events
+        .iter()
+        .find(|event| matches!(event, Event::Made(MadeHere::Step(_))))
+    else {
+        panic!("the session's result starts the offline branch");
+    };
+    assert_eq!(
+        first.parents,
+        [red],
+        "after Ana's pending result, which follows main's heads"
+    );
+}
+
+/// Going apart again, Ana's step on the first offline branch is hers but not pending on main: H leaves it out, so the
+/// second offline branch does not hold it.
+#[test]
+fn the_offline_branch_leaves_out_anas_steps_that_are_not_pending_on_main() {
+    let mut ana = Device::new("apart-twice", &[DOG]);
+    let window = ana.attach();
+    let main_heads: Vec<_> = ana.ben.main().heads().iter().copied().collect();
+    ana.device_apart();
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "!");
+    ana.tick(110);
+    ana.device_apart();
+    let quick = ana.after("quick");
+    ana.type_after(window, Some(quick), "?");
+    let events = ana.tick(120);
+    let Some(Event::Made(MadeHere::Step(second))) = events
+        .iter()
+        .find(|event| matches!(event, Event::Made(MadeHere::Step(_))))
+    else {
+        panic!("the session's result starts the second offline branch");
+    };
+    assert_eq!(second.parents, main_heads, "main's heads only");
+}

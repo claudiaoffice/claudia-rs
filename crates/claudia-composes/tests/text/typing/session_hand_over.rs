@@ -94,3 +94,27 @@ fn a_session_hand_over_without_a_live_session_makes_nothing() {
         .expect("nothing to store");
     assert_eq!((handed.ended, handed.began, handed.locks), (None, false, Vec::new()));
 }
+
+/// The caret inside the words held, not at their end: the new session's caret is where the old one's was.
+#[test]
+fn a_session_hand_over_keeps_a_caret_inside_the_words_it_holds() {
+    let (mut ana, _) = on_failing_store();
+    let mut typing = typing();
+    replace(&mut typing, &mut ana, &command(HER, Some(kept(6)), None, "x"), 1).expect("nothing holds it");
+    let handed = typing
+        .hand_session_over(&mut ana, 10, &AllowAll)
+        .expect("the store keeps it");
+    let step = handed.ended.and_then(|ended| ended.step).expect("it changed something");
+    assert_eq!(
+        handed.caret,
+        Some(SessionChar::Dot(step.id)),
+        "after the \"x\", before \" world\""
+    );
+    assert_eq!(
+        typing
+            .live()
+            .map(claudia_core::replication::Session::preview)
+            .as_deref(),
+        Some("hellox world")
+    );
+}
