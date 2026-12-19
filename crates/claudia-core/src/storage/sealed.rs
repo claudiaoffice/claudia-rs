@@ -7,9 +7,13 @@ use serde::de::DeserializeOwned;
 use crate::replication::{Dot, LockEntry, Primitives, Step};
 
 /// The version of the encoding of steps that this kernel writes, the first byte of every sealed step, and of every
-/// lock entry, lock floor and saved session it stores. A newer one is refused, never read as this one (coding
-/// standards §4).
+/// lock entry and lock floor it stores. A newer one is refused, never read as this one (coding standards §4).
 pub const STEP_FORMAT: u8 = 1;
+
+/// The version of the encoding of the saved lock session, its first byte; a format of its own, local to the device, so
+/// that it can change without the steps' (D3126). Format 1 was the steps' format, before a session's new characters
+/// had local numbers; 2 has them. An older one is told apart from a newer one ([`UnsealError::OlderFormat`]).
+pub const SESSION_FORMAT: u8 = 2;
 
 /// A step as storage and peers hold it: its id, in the clear so that it can be found, and its sealed bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,9 +82,19 @@ impl SealedLock {
     }
 }
 
-/// `value` encoded after the format byte.
+/// `value` encoded after the step format's byte.
 pub(crate) fn seal(value: &impl Serialize) -> Vec<u8> {
-    let mut bytes = vec![STEP_FORMAT];
+    seal_in(STEP_FORMAT, value)
+}
+
+/// The value `bytes`, sealed by [`seal`], hold.
+pub(crate) fn unseal<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, UnsealError> {
+    unseal_in(STEP_FORMAT, bytes)
+}
+
+/// `value` encoded after the byte of `format`.
+pub(crate) fn seal_in(format: u8, value: &impl Serialize) -> Vec<u8> {
+    let mut bytes = vec![format];
     #[expect(
         clippy::expect_used,
         reason = "postcard writes these types to a growing vector without failing"
@@ -90,16 +104,19 @@ pub(crate) fn seal(value: &impl Serialize) -> Vec<u8> {
     bytes
 }
 
-/// The value `bytes`, sealed by [`seal`], hold.
-pub(crate) fn unseal<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, UnsealError> {
+/// The value `bytes`, sealed by [`seal_in`] in format `reads`, hold. Format 0 was never one.
+pub(crate) fn unseal_in<T: DeserializeOwned>(reads: u8, bytes: &[u8]) -> Result<T, UnsealError> {
     let Some((&format, encoded)) = bytes.split_first() else {
         return Err(UnsealError::Malformed);
     };
-    if format > STEP_FORMAT {
+    if format > reads {
         return Err(UnsealError::NewerFormat { found: format });
     }
-    if format < STEP_FORMAT {
+    if format == 0 {
         return Err(UnsealError::Malformed);
+    }
+    if format < reads {
+        return Err(UnsealError::OlderFormat { found: format });
     }
     match postcard::take_from_bytes::<T>(encoded) {
         Ok((value, [])) => Ok(value),
@@ -112,6 +129,11 @@ pub(crate) fn unseal<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, UnsealError
 pub enum UnsealError {
     /// They were written in a newer format than this kernel reads.
     NewerFormat {
+        /// The format they name.
+        found: u8,
+    },
+    /// They were written in an older format than this kernel reads, one it no longer reads.
+    OlderFormat {
         /// The format they name.
         found: u8,
     },
@@ -130,6 +152,10 @@ impl std::fmt::Display for UnsealError {
             Self::NewerFormat { found } => write!(
                 formatter,
                 "the step is in format {found}, newer than format {STEP_FORMAT} that this version reads"
+            ),
+            Self::OlderFormat { found } => write!(
+                formatter,
+                "the bytes are in format {found}, which this version no longer reads"
             ),
             Self::Malformed => write!(formatter, "the bytes are not a step"),
             Self::OtherId { found } => write!(formatter, "the bytes hold step {found:?}, not the one named"),

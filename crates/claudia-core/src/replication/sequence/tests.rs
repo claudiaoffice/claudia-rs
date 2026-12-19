@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use proptest::prelude::*;
 
 use super::Sequence;
-use super::tree::MAX_CHUNKS;
+use super::tree::MAX_STEP_CHUNKS;
 use super::tree::check::depth_bound;
 use crate::replication::{Dot, DotRange, OpeningId};
 
@@ -55,10 +55,10 @@ fn hello() -> Sequence<char> {
 }
 
 #[test]
-fn a_leaf_is_split_only_when_more_chunks_than_it_holds_come() {
+fn a_leaf_is_split_only_when_more_step_chunks_than_it_holds_come() {
     let mut sequence = Sequence::<char>::default();
     let mut lamport = 0;
-    while sequence.tree.chunk_count() < MAX_CHUNKS {
+    while sequence.tree.step_chunk_count() < MAX_STEP_CHUNKS {
         lamport += 1;
         insert(&mut sequence, None, dot(ANA, lamport), lamport, "x");
     }
@@ -68,50 +68,50 @@ fn a_leaf_is_split_only_when_more_chunks_than_it_holds_come() {
 }
 
 #[test]
-fn the_characters_of_one_insert_are_one_chunk() {
+fn the_characters_of_one_insert_are_one_step_chunk() {
     let sequence = hello();
     assert_eq!(sequence.text(), "hello");
-    assert_eq!(sequence.tree.chunk_count(), 1);
+    assert_eq!(sequence.tree.step_chunk_count(), 1);
 }
 
 #[test]
-fn two_inserts_of_one_step_one_after_the_other_join_into_one_chunk() {
+fn two_inserts_of_one_step_one_after_the_other_join_into_one_step_chunk() {
     let mut sequence = Sequence::<char>::default();
     insert(&mut sequence, None, dot(ANA, 1), 1, "he");
     insert(&mut sequence, Some(dot(ANA, 2)), dot(ANA, 3), 1, "llo");
     assert_eq!(sequence.text(), "hello");
-    assert_eq!(sequence.tree.chunk_count(), 1);
+    assert_eq!(sequence.tree.step_chunk_count(), 1);
 }
 
 #[test]
-fn keystrokes_of_separate_steps_stay_separate_chunks() {
+fn keystrokes_of_separate_steps_stay_separate_step_chunks() {
     let mut sequence = Sequence::<char>::default();
     insert(&mut sequence, None, dot(ANA, 1), 1, "h");
     insert(&mut sequence, Some(dot(ANA, 1)), dot(ANA, 2), 2, "i");
     assert_eq!(sequence.text(), "hi");
-    assert_eq!(sequence.tree.chunk_count(), 2);
+    assert_eq!(sequence.tree.step_chunk_count(), 2);
 }
 
 #[test]
-fn typing_into_the_middle_of_a_chunk_splits_it_in_three() {
+fn typing_into_the_middle_of_a_step_chunk_splits_it_in_three() {
     let mut sequence = hello();
     insert(&mut sequence, Some(dot(ANA, 2)), dot(BEN, 1), 2, "X");
     assert_eq!(sequence.text(), "heXllo");
-    assert_eq!(sequence.tree.chunk_count(), 3);
+    assert_eq!(sequence.tree.step_chunk_count(), 3);
 }
 
 #[test]
-fn deleting_a_word_letter_by_letter_leaves_one_tombstone_chunk() {
+fn deleting_a_word_letter_by_letter_leaves_one_tombstone_step_chunk() {
     let mut sequence = hello();
     for counter in [2, 4, 3] {
         delete(&mut sequence, ANA, counter, counter);
     }
     assert_eq!(sequence.text(), "ho");
-    assert_eq!(sequence.tree.chunk_count(), 3);
+    assert_eq!(sequence.tree.step_chunk_count(), 3);
 }
 
 #[test]
-fn a_range_deletes_across_chunks_and_passes_over_dots_not_here() {
+fn a_range_deletes_across_step_chunks_and_passes_over_dots_not_here() {
     let mut sequence = hello();
     insert(&mut sequence, Some(dot(ANA, 2)), dot(BEN, 1), 2, "XY");
     insert(&mut sequence, Some(dot(ANA, 4)), dot(ANA, 9), 3, "Z");
@@ -221,12 +221,12 @@ fn positions_and_dots_answer_each_other() {
 }
 
 #[test]
-fn sequences_cut_into_different_chunks_are_equal_when_their_characters_are() {
+fn sequences_cut_into_different_step_chunks_are_equal_when_their_characters_are() {
     let mut joined = Sequence::<char>::default();
     insert(&mut joined, None, dot(ANA, 1), 1, "ab");
     let mut cut = joined.clone();
-    cut.tree.split_chunk((0, 0), 1);
-    assert_eq!(cut.tree.chunk_count(), 2);
+    cut.tree.split_step_chunk((0, 0), 1);
+    assert_eq!(cut.tree.step_chunk_count(), 2);
     assert_eq!(joined, cut);
     delete(&mut cut, ANA, 1, 1);
     assert_ne!(joined, cut);
@@ -417,7 +417,7 @@ fn assert_agrees(sequence: &Sequence<char>, reference: &Reference, number: usize
     sequence.tree.check();
     let elements: Vec<(Dot, char, bool)> = sequence
         .elements()
-        .map(|(dot, &item, deletes)| (dot, item, deletes.hide()))
+        .map(|element| (element.dot, *element.value, !element.is_visible()))
         .collect();
     let expected: Vec<(Dot, char, bool)> = reference
         .items
@@ -445,7 +445,7 @@ fn index(drawn: u64) -> usize {
     usize::try_from(drawn).unwrap()
 }
 
-/// The spike's long chunk: 3,000 random edits of three devices, seeded, against the plain list. By then the tree has
+/// The spike's long test: 3,000 random edits of three devices, seeded, against the plain list. By then the tree has
 /// several levels, and its depth stays within its logarithmic bound throughout (a guard that counts work, not time).
 #[test]
 fn three_thousand_random_edits_agree_with_a_plain_list() {
@@ -474,5 +474,5 @@ fn three_thousand_random_edits_agree_with_a_plain_list() {
         .collect();
     let sequence = check_against_the_reference(&edits);
     assert!(sequence.tree.depth() >= 3, "depth {}", sequence.tree.depth());
-    assert!(sequence.tree.depth() <= depth_bound(sequence.tree.chunk_count()));
+    assert!(sequence.tree.depth() <= depth_bound(sequence.tree.step_chunk_count()));
 }

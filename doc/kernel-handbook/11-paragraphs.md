@@ -69,8 +69,8 @@ first break is `A1`.
 
 1. Ana types "ab" after the break (`A2`–`A3`), stamped 2.
 2. At the same moment Ben inserts "x" at the very start of the text (`after: none`), stamped 2.
-3. An insert at the start goes in front of every chunk there with a smaller stamp (chapter 2). The break's chunk is
-   stamped 1 (the creating step), so Ben's "x" lands before it: "x¶ab".
+3. An insert at the start goes in front of every step chunk there with a smaller stamp (chapter 2). The break's step
+   chunk is stamped 1 (the creating step), so Ben's "x" lands before it: "x¶ab".
 4. "x" stands before the first visible break, so it belongs to `A1`'s paragraph, like "ab".
 
 **The first paragraph deleted while someone types in it**

@@ -10,8 +10,8 @@ mod memory;
 mod sealed;
 
 pub use memory::MemoryStore;
-pub use sealed::{STEP_FORMAT, SealedLock, SealedStep, UnsealError};
-pub(crate) use sealed::{seal, unseal};
+pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
+pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
 
 use crate::replication::{Dot, VersionVector};
 

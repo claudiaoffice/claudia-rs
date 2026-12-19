@@ -65,8 +65,8 @@ Asked of a second opinion (Fable) before building.
 
 ## Assumptions
 
-- The text layer (#1050, #1051) reads paragraphs through `paragraph_of` or the same rule, so that a paragraph's chunk
-  of characters starts at the first visible character for the first paragraph.
+- The text layer (#1050, #1051) reads paragraphs through `paragraph_of` or the same rule, so that a paragraph's text
+  chunks start at the first visible character for the first paragraph.
 - The cost of a walk is fine until the text app reads paragraphs while typing (M3, #1075). Until then a reader of
   every character's paragraph walks the text once itself rather than calling `paragraph_of` per character.
 

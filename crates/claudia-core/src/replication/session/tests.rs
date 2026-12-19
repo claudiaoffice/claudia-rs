@@ -1,0 +1,99 @@
+//! A session's result on the branch of a device apart (D3120, Taiga #1115), set here as the document host will once it
+//! can: the branch from main's heads, which leave out a step hidden behind a claim.
+
+use crate::replication::{AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Replica};
+
+const ANA: OpeningId = OpeningId::from_random(0xa11a);
+const BEN: OpeningId = OpeningId::from_random(0xbe11);
+const CARL: OpeningId = OpeningId::from_random(0xca11);
+
+fn body() -> Key {
+    Key::of_document("body")
+}
+
+fn insert(after: Option<Dot>, text: &str) -> Primitives {
+    Primitives(vec![Primitive::Insert {
+        sequence: body(),
+        after,
+        text: text.to_owned(),
+    }])
+}
+
+fn shown(replica: &mut Replica, branch: &Branch) -> String {
+    replica
+        .branch(branch)
+        .content()
+        .text(&body())
+        .map_or_else(String::new, crate::replication::Sequence::text)
+}
+
+#[test]
+fn a_result_made_apart_names_only_what_the_branch_from_mains_heads_holds() {
+    let mut ana = Replica::new(ANA);
+    ana.create(AuthorId(1), 0, insert(None, "hello world"), &AllowAll)
+        .expect("an empty replica creates a document");
+    let (mut ben, mut carl) = (Replica::new(BEN), Replica::new(CARL));
+    for step in ana.history().steps().to_vec() {
+        let Ok(_) = ben.receive(step.clone(), &AllowAll);
+        let Ok(_) = carl.receive(step, &AllowAll);
+    }
+    let d = Dot {
+        opening: ANA,
+        counter: 11,
+    };
+    let x = carl
+        .make(AuthorId(3), 0, insert(Some(d), "x"), &AllowAll)
+        .expect("nothing holds it")
+        .clone();
+    let Ok(_) = ana.receive(x, &AllowAll);
+    let held = vec![DotRange {
+        opening: ANA,
+        first: 7,
+        last: 11,
+    }];
+    let his = ben
+        .claim(AuthorId(2), 0, &Branch::Main, held)
+        .expect("nothing holds it")
+        .clone();
+    let mut session = ana
+        .begin_session(AuthorId(1), 0, &Branch::Main, body(), 6..12, 6)
+        .expect("nothing holds it");
+    session.type_text("y", 1);
+    let Ok(_) = ana.receive_lock(his);
+    // The device counts itself apart: its session goes onto the branch from main's heads (D3120), the hidden step not
+    // added to them.
+    session.branch = Branch::From(ana.main().heads().clone());
+    let result = ana
+        .end_session(&mut session, 2, &AllowAll)
+        .expect("the store keeps it")
+        .and_then(|ended| ended.step)
+        .expect("a result");
+    assert_eq!(result.payload, insert(Some(d), "y"));
+    assert_eq!(result.branch, result.id, "it starts the branch");
+    assert_eq!(shown(&mut ana, &Branch::Id(result.id)), "hello worldy");
+}
+
+/// Leaving characters out keeps the cursor between the same characters: one deleted before it and kept still counts
+/// for nothing, one left out before it no more.
+#[test]
+fn leaving_characters_out_keeps_the_cursor_between_the_same_characters() {
+    let mut ana = Replica::new(ANA);
+    ana.create(AuthorId(1), 0, insert(None, "abcd"), &AllowAll)
+        .expect("an empty replica creates a document");
+    let mut session = ana
+        .begin_session(AuthorId(1), 0, &Branch::Main, body(), 0..4, 3)
+        .expect("nothing holds it");
+    assert!(session.backspace(1), "\"c\" is deleted, the cursor after \"b\"");
+    let b = Dot {
+        opening: ANA,
+        counter: 2,
+    };
+    session.keep_only(|_| true, None);
+    assert_eq!(
+        session.cursor(),
+        2,
+        "after \"ab\", the deleted \"c\" counting for nothing"
+    );
+    session.keep_only(|dot| dot != b, None);
+    assert_eq!((session.preview(), session.cursor()), ("ad".to_owned(), 1));
+}

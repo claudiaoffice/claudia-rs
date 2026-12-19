@@ -15,8 +15,8 @@ superseded-by: []
 it had get words of their own.
 
 - **Text chunk.** What protocol 4 sends for consecutive visible characters of one opening with consecutive counters is a
-  `TextChunk`, the text model's word. A paragraph holds `chunks`, and the insert event carries a `chunk`. Several text
-  chunks can make one run, since an author's run may span openings.
+  `TextChunk`, the text model's word (D3124). A paragraph holds `chunks`, and the insert event carries a `chunk`.
+  Several text chunks can make one run, since an author's run may span openings.
 - **Id series.** A character id's first part is its **id series**: `CharId = [series, counter]`. A real character's
   series is the opening id of its dot (D3074), and a provisional id's is a lock session's `~k` (D3120). A text chunk
   names it in `series`, and D3120's event is `named { series, ids }`. Clients keep it opaque and count only within
@@ -37,7 +37,7 @@ field inside a structured type takes its context from the type, so a field `seri
 the vocabulary does. "End id" was rejected for the program run id, since one id covers several connections. The layout
 library's "glyph run" and "right-to-left run" stay as they are: they are typography's composite words.
 
-The current decisions that used the old words are amended for wording only: D3007, D3011, D3013, D3083, D3120, D3161,
-D3162. Protocol 4's `Span`, which uses a word the glossary avoids, is a task of its own. Second opinion (Fable):
+The current decisions that used the old words are amended for wording only: D3007, D3011, D3013, D3083, D3120, D3124,
+D3161, D3162. Protocol 4's `Span`, which uses a word the glossary avoids, is a task of its own. Second opinion (Fable):
 recommended these names, and found which renames reach the wire. The owner agreed to the names and the version on
 2026-12-19 (Taiga #1113).

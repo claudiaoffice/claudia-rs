@@ -1,0 +1,18 @@
+[package]
+name = "claudia-composes"
+description = "The engine of composes: its text model, read from the kernel's content"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+claudia-core.workspace = true
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

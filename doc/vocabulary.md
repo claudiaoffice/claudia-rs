@@ -80,14 +80,25 @@ Turning a command into merge primitives. The app does it; the kernel never reads
 An ordered list of characters (a text) or of ids (rows, columns), each named by its dot, that several people can
 insert into and delete from at once.
 
-**Chunk**
-Characters of one step with consecutive dots, kept together in a sequence while they are all deleted or none is.
+**Sequence element**
+One character or id of a sequence, with its dot and whether it is visible or a tombstone, as `Sequence::elements`
+reads them in order (D3124).
+
+**Named range**
+Elements of one sequence that a merge primitive names by their dots: the one an insert goes after, or those a delete
+or a revive changes (`NamedRange`). Every one must be created by a step in its step's parents' past, or by the step
+itself (Taiga #1115).
+
+**Step chunk**
+Elements of a sequence, characters or ids, that one step inserted with consecutive dots, kept together while they are
+all deleted or none is (`StepChunk`). An insert starts as one step chunk, which is split when typed into or partly
+deleted.
 _not_: run (glossary), a stretch of a paragraph written by one author.
 
 **Text chunk**
-The visible characters of a paragraph that stand together with consecutive dots of one opening, which may come from
-several steps of it. Protocol 4 sends one as a `TextChunk`: its id series, the counter of its first character and its
-text (D3135).
+In the text model (`claudia-composes`), the visible characters of a paragraph that stand together with consecutive dots
+of one opening, which may come from several steps of it (`TextChunk`, D3124). Protocol 4 sends one under the same name:
+its id series, the counter of its first character and its text (D3135).
 _not_: run (glossary), a stretch of a paragraph written by one author: one opening has one author, but an author's
 run may span several openings.
 
@@ -98,6 +109,13 @@ can revive it.
 **Paragraph break**
 The character U+2029 at the start of a paragraph in a text's sequence; its dot is the paragraph's id (D3045).
 _not_: marker (glossary), the bullet or number of a list item.
+
+**Text anchor**
+A place in a text between two characters that a view holds: the start of the text, or right after a character,
+visible or deleted (`TextAnchor`, D3123). What the caret, a selection's ends, presence, a lock's ends and a typing
+command's `after` hold on to, so that it stays between the same characters while others type. What holds an object in
+text, or what a reference to a heading points at, is not a text anchor.
+_not_: protocol 4's `Anchor` (D3008), which is a place in a text, a cell or a slide.
 
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
@@ -124,6 +142,15 @@ through the history; whether they do is for whoever asks (D3030).
 
 **Branch view**
 What a replica holds of one branch: its content and heads, kept up to date as steps arrive (D3056).
+
+**Author branch view**
+A branch as one author sees it (`AuthorBranchView`): its texts with the author's own steps hidden behind someone's
+claim shown where the release will put them, and marked; everyone else's hidden, as on the branch (D3075).
+_not_: branch view, which hides every hidden step from everyone, its author included.
+
+**Hidden step**
+A pending step (glossary) whose claim is not released yet, so that no replica applies it (`Pending::Hidden`, D3063).
+_not_: a pending step already released, which counts as made after the release (`Pending::After`).
 
 **Crossing**
 A removal and the work it crossed: work made at once with a removal, in or on what the removal takes away. The
@@ -179,6 +206,37 @@ The name the core gives a character typed in a live lock session, for the window
 in the session's own id series, `["~k", n]`. The core resolves it while the session lives; at the release the window
 learns the dot it became (`named`) and renames it. A character typed and deleted again never gets a dot (D3120).
 _not_: provisional layout (glossary), a layout a slide follows.
+
+**Session stretch**
+The visible characters of one text that a lock session holds: n words on each side of the caret, cut to the caret's
+paragraph, so that it never holds a paragraph break (D3121). The session holds the character before it as well
+(D3068). In the kernel's `Session`, whose own it is, the stretch.
+_not_: styled words (glossary), a stretch of a paragraph that takes one word style.
+
+**Caret**
+Where the typing window types: right after a character, or at the start of the text, a text anchor (D3123). The
+kernel's `Session` also counts it as the visible characters of its session stretch before it.
+_not_: presence (glossary), where each user is, shown to the others.
+
+**Local number**
+The number a lock session gives a character typed in it, in the order typed, never twice in the session. It names the
+character until the session ends, which tells the dot it became (D3120, D3126). The host makes the provisional id
+from it.
+
+**Session character**
+A character as a lock session names it (`SessionChar`): by its dot, or, if typed in the session, by its local number
+(D3126).
+
+**Ended session**
+What ending a lock session made (`EndedSession`): its result, if it changed anything, and the dot each local number
+became (D3126).
+
+**Text typing**
+The typing of one device in one replica (`TextTyping`): at most one live lock session, and the lowering of each
+`replace_text` command into it, into a new session, or into a step of its own (D3125).
+
+**Step of its own**
+An edit of a paragraph break, made as one step once the live session ended, never typed into a session (D3121).
 
 **Attempt**
 A step about to be made, as its locks are checked where it is made: who makes it, when, on which branch, and what it

@@ -22,8 +22,10 @@ says.
 multiply what a text weighs, while consecutive characters typed by one device already have consecutive counters; the
 client needs to name single characters (the caret, a selection) inside the text chunks it holds. Agreed with the owner,
 2026-12-15, with protocol 4, section 3e of `doc/protocol/protocol-4.md`. The text chunk here is protocol 4's,
-consecutive characters of one opening, as in `CharId(series, counter)` and `TextChunk`, not the kernel's chunk (Taiga
-#1022, D3020). Noted 2026-12-17 with the owner, notes only (E18.1, Taiga #1083).
+consecutive characters of one opening, as in `CharId(series, counter)` and `TextChunk`, not the kernel's step chunk
+(Taiga #1022, D3020). Noted 2026-12-17 with the owner, notes only (E18.1, Taiga #1083). Amended 2026-12-18 with the
+owner, wording only: the kernel's "chunk" became "step chunk", since the text model has a text chunk of its own (Taiga
+#1051).
 
 Amended 2026-12-19 with the owner's agreement (Taiga #1113): the run became the text chunk, the run's id the id series,
 and the marker the paragraph break (D3135), as wording. One change of meaning comes with it, D3135's: a text chunk is

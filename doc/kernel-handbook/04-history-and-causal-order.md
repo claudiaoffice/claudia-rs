@@ -118,7 +118,7 @@ number of openings that ever edited the document, on every step. Parents name on
 (D3029). Whether one step had seen another is a walk over parents, which stops at steps stamped before the one looked
 for (chapter 5).
 
-**A timestamp per character.** One per step is enough, since chunks are ordered as wholes (D3043).
+**A timestamp per character.** One per step is enough, since step chunks are ordered as wholes (D3043).
 
 **Checking received timestamps.** A dishonest device could send a timestamp that is not above its parents'. Every
 replica takes the same value, so replicas still agree; checking it comes with signatures in M9 (D3043).

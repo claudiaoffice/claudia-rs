@@ -4,8 +4,8 @@
 mod chunk;
 mod tree;
 
-use chunk::{Chunk, Deletes, as_counter, as_offset};
-use tree::{ChunkAt, ChunkTree};
+use chunk::{Deletes, StepChunk, as_counter, as_offset};
+use tree::{StepChunkAt, StepChunkTree};
 
 use super::{Dot, DotRange, OpeningId};
 
@@ -15,6 +15,25 @@ use super::{Dot, DotRange, OpeningId};
 /// to it is kept (D3034).
 pub const PARAGRAPH_BREAK: char = '\u{2029}';
 
+/// One element of a sequence, as [`Sequence::elements`] reads it: a character of a text, or an id of an id list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SequenceElement<'a, T> {
+    /// The element's id: the dot it was inserted with.
+    pub dot: Dot,
+    /// The character (`()` for an id list).
+    pub value: &'a T,
+    /// Whether it is visible: false for a tombstone.
+    visible: bool,
+}
+
+impl<T> SequenceElement<'_, T> {
+    /// Whether the element is visible, rather than a tombstone: every delete of it is revived, or there was none.
+    #[must_use]
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+}
+
 /// The elements of one sequence, every one named by the dot of the step that inserted it, in an order every replica
 /// agrees on: the characters of a text (`Sequence<char>`), or the ids of an id list such as a table's rows
 /// (`Sequence<()>`, whose elements are only their dots). A deleted element stays as an invisible tombstone, so that
@@ -22,19 +41,19 @@ pub const PARAGRAPH_BREAK: char = '\u{2029}';
 /// and an undo of one of them revives it from that delete: it is visible again when every delete of it is revived
 /// (D3031). Below, "character" stands for either.
 ///
-/// The characters are kept as chunks, the characters of one step that stand together, in a tree that finds a
+/// The characters are kept as step chunks, the characters of one step that stand together, in a tree that finds a
 /// character's position from its dot and a dot from its position in one step per level (P2P design, decision 10).
 /// Two sequences are equal when they hold the same characters, tombstones and their deletes included, in the same
-/// order, however they are cut into chunks.
+/// order, however they are cut into step chunks.
 #[derive(Debug, Clone)]
 pub struct Sequence<T> {
-    tree: ChunkTree<T>,
+    tree: StepChunkTree<T>,
 }
 
 impl<T> Default for Sequence<T> {
     fn default() -> Self {
         Self {
-            tree: ChunkTree::default(),
+            tree: StepChunkTree::default(),
         }
     }
 }
@@ -43,7 +62,7 @@ impl Sequence<char> {
     /// The visible characters, in order.
     #[must_use]
     pub fn text(&self) -> String {
-        self.chunks()
+        self.step_chunks()
             .filter(|chunk| !chunk.deletes.hide())
             .flat_map(|chunk| chunk.items.iter())
             .collect()
@@ -61,7 +80,7 @@ impl Sequence<char> {
     #[must_use]
     pub fn paragraph_of(&self, dot: Dot) -> Option<Dot> {
         let mut before = None;
-        for (id, &item, deletes) in self.elements() {
+        for (id, &item, deletes) in self.entries() {
             if item == PARAGRAPH_BREAK && !deletes.hide() {
                 before = Some(id);
             }
@@ -76,7 +95,7 @@ impl Sequence<char> {
 
     /// Every paragraph break, tombstones included, in order, with whether it is visible.
     fn breaks(&self) -> impl Iterator<Item = (Dot, bool)> {
-        self.elements()
+        self.entries()
             .filter(|&(_, &item, _)| item == PARAGRAPH_BREAK)
             .map(|(id, _, deletes)| (id, !deletes.hide()))
     }
@@ -101,11 +120,28 @@ impl<T: Clone> Sequence<T> {
         self.tree.locate(dot).is_some()
     }
 
+    /// The first dot of `range` that is not here, tombstones counting as here; `None` when every one is. A step
+    /// chunk at a time, so a long range costs no more than the step chunks it spans.
+    pub(crate) fn first_missing(&self, range: DotRange) -> Option<Dot> {
+        let mut counter = range.first;
+        while counter <= range.last {
+            let dot = Dot {
+                opening: range.opening,
+                counter,
+            };
+            let Some((at, _)) = self.tree.locate(dot) else {
+                return Some(dot);
+            };
+            counter = self.tree.step_chunk(at).last_counter().checked_add(1)?;
+        }
+        None
+    }
+
     /// The dot of the visible character at `position`, counted from 0.
     #[must_use]
     pub fn id_at(&self, position: usize) -> Option<Dot> {
         let (at, offset) = self.tree.nth_visible(position)?;
-        Some(self.tree.chunk(at).dot_at(offset))
+        Some(self.tree.step_chunk(at).dot_at(offset))
     }
 
     /// How many visible characters come before the character `dot`: its position if it is visible, where it would be
@@ -116,7 +152,7 @@ impl<T: Clone> Sequence<T> {
         Some(self.tree.visible_before(at, offset))
     }
 
-    /// Inserts `text` right after the character `after`, or at the start, as one chunk whose characters are named
+    /// Inserts `text` right after the character `after`, or at the start, as one step chunk whose characters are named
     /// `first` and the dots after it, ordered among other inserts at that place by `lamport` (D3033). Changes nothing
     /// when `after` is not here, when `text` is empty, or when one of the dots is here already.
     pub(crate) fn insert(&mut self, after: Option<Dot>, first: Dot, lamport: u64, items: &[T]) {
@@ -130,7 +166,7 @@ impl<T: Clone> Sequence<T> {
             return;
         }
         let start = match after {
-            None => self.tree.first_chunk().map(|at| (at, 0)),
+            None => self.tree.first_step_chunk().map(|at| (at, 0)),
             Some(anchor) => match self.tree.locate(anchor) {
                 Some((at, offset)) => self.after(at, offset),
                 None => return,
@@ -138,13 +174,13 @@ impl<T: Clone> Sequence<T> {
         };
         let place = self.skip_inserted_later(start, (lamport, first.opening));
         let (leaf, index) = self.slot(place);
-        let chunk = Chunk {
+        let chunk = StepChunk {
             first,
             lamport,
             items: items.to_vec(),
             deletes: Deletes::default(),
         };
-        let at = self.tree.insert_chunk(leaf, index, chunk).at(index);
+        let at = self.tree.insert_step_chunk(leaf, index, chunk).at(index);
         self.tree.join_neighbours(at);
     }
 
@@ -176,8 +212,8 @@ impl<T: Clone> Sequence<T> {
                 }
                 continue;
             };
-            let end = self.tree.chunk(at).last_counter().min(range.last);
-            self.change_in_chunk(at, offset, as_offset(end - counter) + 1, &change);
+            let end = self.tree.step_chunk(at).last_counter().min(range.last);
+            self.change_in_step_chunk(at, offset, as_offset(end - counter) + 1, &change);
             let Some(next) = end.checked_add(1) else { return };
             counter = next;
         }
@@ -192,54 +228,60 @@ impl<T: Clone> Sequence<T> {
                 .is_some_and(|next| next.opening == first.opening && next.counter <= last)
     }
 
-    /// The character right after the one at `offset` of the chunk at `at`.
-    fn after(&self, at: ChunkAt, offset: usize) -> Option<(ChunkAt, usize)> {
-        if offset + 1 < self.tree.chunk(at).len() {
+    /// The character right after the one at `offset` of the step chunk at `at`.
+    fn after(&self, at: StepChunkAt, offset: usize) -> Option<(StepChunkAt, usize)> {
+        if offset + 1 < self.tree.step_chunk(at).len() {
             return Some((at, offset + 1));
         }
-        self.tree.next_chunk(at).map(|next| (next, 0))
+        self.tree.next_step_chunk(at).map(|next| (next, 0))
     }
 
-    /// From `place` on, skips the chunks that stand before an insert with `key` at that place: the chunks inserted at
-    /// the same place with a greater key, and what was inserted after them (D3033, RGA). Every character of a chunk has
-    /// one key, so a chunk is skipped whole.
+    /// From `place` on, skips the step chunks that stand before an insert with `key` at that place: the step chunks
+    /// inserted at the same place with a greater key, and what was inserted after them (D3033, RGA). Every character of
+    /// a step chunk has one key, so a step chunk is skipped whole.
     fn skip_inserted_later(
         &self,
-        mut place: Option<(ChunkAt, usize)>,
+        mut place: Option<(StepChunkAt, usize)>,
         key: (u64, OpeningId),
-    ) -> Option<(ChunkAt, usize)> {
+    ) -> Option<(StepChunkAt, usize)> {
         while let Some((at, _)) = place {
-            if self.tree.chunk(at).key() <= key {
+            if self.tree.step_chunk(at).key() <= key {
                 break;
             }
-            place = self.tree.next_chunk(at).map(|next| (next, 0));
+            place = self.tree.next_step_chunk(at).map(|next| (next, 0));
         }
         place
     }
 
-    /// The leaf and index where a chunk inserted in front of `place` goes, `None` being the end.
-    fn slot(&mut self, place: Option<(ChunkAt, usize)>) -> ChunkAt {
+    /// The leaf and index where a step chunk inserted in front of `place` goes, `None` being the end.
+    fn slot(&mut self, place: Option<(StepChunkAt, usize)>) -> StepChunkAt {
         match place {
             None => {
                 let leaf = self.tree.last_leaf();
                 (leaf, self.tree.leaf_len(leaf))
             }
             Some((at, 0)) => at,
-            Some((at, offset)) => self.tree.split_chunk(at, offset).1,
+            Some((at, offset)) => self.tree.split_step_chunk(at, offset).1,
         }
     }
 
-    /// Changes the deletes of `count` characters of the chunk at `at`, from `offset` on, by `change`.
-    fn change_in_chunk(&mut self, mut at: ChunkAt, offset: usize, count: usize, change: impl Fn(&mut Deletes) -> bool) {
-        let mut deletes = self.tree.chunk(at).deletes.clone();
+    /// Changes the deletes of `count` characters of the step chunk at `at`, from `offset` on, by `change`.
+    fn change_in_step_chunk(
+        &mut self,
+        mut at: StepChunkAt,
+        offset: usize,
+        count: usize,
+        change: impl Fn(&mut Deletes) -> bool,
+    ) {
+        let mut deletes = self.tree.step_chunk(at).deletes.clone();
         if !change(&mut deletes) {
             return;
         }
         if offset > 0 {
-            at = self.tree.split_chunk(at, offset).1;
+            at = self.tree.split_step_chunk(at, offset).1;
         }
-        if self.tree.chunk(at).len() > count {
-            at = self.tree.split_chunk(at, count).0;
+        if self.tree.step_chunk(at).len() > count {
+            at = self.tree.split_step_chunk(at, count).0;
         }
         self.tree.set_deletes(at, deletes);
         self.tree.join_neighbours(at);
@@ -250,7 +292,7 @@ impl<T: Clone> Sequence<T> {
     pub(crate) fn dots_between(&self, first: Dot, last: Dot) -> Vec<Dot> {
         let mut dots = Vec::new();
         let mut inside = false;
-        for (dot, _, _) in self.elements() {
+        for (dot, _, _) in self.entries() {
             inside |= dot == first;
             if inside {
                 dots.push(dot);
@@ -262,9 +304,20 @@ impl<T: Clone> Sequence<T> {
         Vec::new()
     }
 
+    /// Every element, tombstones included, in order, each with its dot and whether it is visible. A reader needs the
+    /// tombstones to name what keeps a deleted element's id, such as a paragraph named by a deleted break (D3073). A
+    /// walk through the sequence.
+    pub fn elements(&self) -> impl Iterator<Item = SequenceElement<'_, T>> {
+        self.entries().map(|(dot, value, deletes)| SequenceElement {
+            dot,
+            value,
+            visible: !deletes.hide(),
+        })
+    }
+
     /// Every element with its dot and its deletes, tombstones included, in order.
-    fn elements(&self) -> impl Iterator<Item = (Dot, &T, &Deletes)> {
-        self.chunks().flat_map(|chunk| {
+    fn entries(&self) -> impl Iterator<Item = (Dot, &T, &Deletes)> {
+        self.step_chunks().flat_map(|chunk| {
             chunk
                 .items
                 .iter()
@@ -275,14 +328,15 @@ impl<T: Clone> Sequence<T> {
 }
 
 impl<T> Sequence<T> {
-    fn chunks(&self) -> impl Iterator<Item = &Chunk<T>> {
-        std::iter::successors(self.tree.first_chunk(), |&at| self.tree.next_chunk(at)).map(|at| self.tree.chunk(at))
+    fn step_chunks(&self) -> impl Iterator<Item = &StepChunk<T>> {
+        std::iter::successors(self.tree.first_step_chunk(), |&at| self.tree.next_step_chunk(at))
+            .map(|at| self.tree.step_chunk(at))
     }
 }
 
 impl<T: Clone + PartialEq> PartialEq for Sequence<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.elements().eq(other.elements())
+        self.entries().eq(other.entries())
     }
 }
 

@@ -8,7 +8,7 @@ typo, presses Backspace twice and types "he". Eight keystrokes for four characte
 If each keystroke were a step:
 
 - the history would hold every typo, and every other device would receive it, typo and correction;
-- every keystroke would be a chunk of its own, and a person typing a page would make thousands of steps;
+- every keystroke would be a step chunk of its own, and a person typing a page would make thousands of steps;
 - every keystroke would take a stamp and a place among concurrent inserts, so two people typing near each other could
   interleave more.
 
@@ -24,7 +24,7 @@ caret (the radius, n words, is the app's to choose; the kernel takes ids) and ke
 the device: the kept characters by their dots, each with a removed mark, and the new characters, which have no dots
 yet (D3068). The others see the locked text as the preview. Nothing goes into the history while the session lasts.
 
-When the session ends, its **result** becomes one step on the claim's branch: one insert per chunk of new characters,
+When the session ends, its **result** becomes one step on the claim's branch: one insert per stretch of new characters,
 and at most one delete (D3028, D3068). Then the release follows it. Characters typed and deleted again never get dots.
 
 Worked through (`typing_and_deleting_in_a_session_leaves_only_the_result` in `tests/locks/sessions.rs`):
@@ -67,6 +67,40 @@ The host saves the session as it goes (`save_session`). The store keeps one save
 records the claim, the branch and, before the result is made, the result's id. A step with the recorded id counts as
 the result only if its author and payload are the result's, so ending again after a store failure or a crash never
 makes the result twice.
+
+### The result names only what its branch holds
+
+A session holds its characters from when it began, but a step it holds can turn hidden meanwhile: a third device's
+claim that had not seen the step makes it pending (chapter 8). The result's parents are the branch's heads, which leave
+the hidden step out, so the result must not name its characters either: a laptop that receives the result first would
+find nothing to insert after, and the text would differ for good (Taiga #1115). So before the result is made, the
+session leaves out the kept characters the branch no longer holds (a tombstone counts as held). Typing after one goes
+after the kept character before it, and a delete of one is left out. If the character before the stretch is hidden, the
+nearest one before it that the branch holds takes its place, found in a view of every step made for this once.
+
+Worked through (`a_result_typed_after_a_character_a_claim_hid_goes_after_the_kept_character_before_it` in
+`tests/locks/hidden_characters.rs`):
+
+```
+hello world            Carl types "x" after the "d"; Ana receives it, Ben does not
+                       Ben claims "world"
+hello worldx           Ana begins a session on "worldx" and types "y" after the "x"
+                       Ana receives Ben's claim: the "x" is pending behind it, hidden
+end session            one step:  Insert "y" after the "d" (A11), not after the "x"
+                       it touches the "d" Ben holds, so it waits for his release too
+Ben releases           hello worldyx   on every laptop, whatever came first
+```
+
+The cost: "y" stands before "x", as two inserts after the "d" stand by their stamps (D3033), and a delete of the "x" in
+the session is lost, so the "x" shows again at the release. Typed after one's own Enter, pending behind someone's
+claim, the words go before the break, at the end of the paragraph above. The session is saved as the result is made,
+with its id, so that ending again after a crash makes the same result, even if the release showed the "x" meanwhile.
+A session left with nothing to make is saved so too, before its release, so that no ending after a crash deletes the
+"x" after the session's own release.
+
+`make` checks the same for every step (Taiga #1115): a step that names a character or an id its branch does not hold,
+nor the step itself inserts, or that replaces a set the branch does not apply, is refused with `MakeError::NotFound`.
+That catches a stale caret too. A merge may name what the branches it merges hold.
 
 ### After a crash: recovering in the next opening
 
@@ -136,8 +170,8 @@ branch (D3028). Before the host switches a person to another branch, it ends the
 
 ## Why this way
 
-**Every keystroke a step.** Thousands of steps, every typo on every device, and short chunks that interleave more. The
-spike showed that sessions make steps fewer and larger (D3028).
+**Every keystroke a step.** Thousands of steps, every typo on every device, and short step chunks that interleave more.
+The spike showed that sessions make steps fewer and larger (D3028).
 
 **Holding only the stretch.** Ben could then type right at the start of Ana's stretch, after the character before it,
 which is the same place Ana types at. The cost of holding that character: Ben's delete of it is held too, and two
@@ -146,6 +180,10 @@ for when the app claims words (M3; D3068).
 
 **Checking the result for held parts.** A result refused because its claim lost or expired would lose typing. Making
 it pending loses nothing (D3068).
+
+**Making the result after a hidden character all the same, with the hidden step among its parents.** Every step
+made after the result would then have seen the hidden step through it, which D3063 rules out. Keeping an insert after
+a character not here until the character comes would reverse D3044 and D3023, which make applying total (Taiga #1115).
 
 **Making the result without recording its id first.** After a crash between making the result and clearing the saved
 session, recovery would make it a second time (D3068).
@@ -158,11 +196,13 @@ one second would cut a word at every tick of the clock, so the pause defaults to
 
 ## Decisions and tests
 
-- D3028: typing happens in lock sessions; the result is a few chunk inserts and at most one delete.
+- D3028: typing happens in lock sessions; the result is a few inserts and at most one delete.
 - D3065: a session's result is not checked for held parts.
 - D3067: the store keeps one saved session.
 - D3068: a session holds the character before its stretch; its result is made unchecked, once.
 - D3069: lock times are set by the host: idle, longest and pause.
 - D3074: recovery in the next opening releases the claims of the openings named; supersedes D3068 in part.
-- Tests: `tests/locks/sessions.rs`; `tests/recovery.rs` (a session ended again after its store failed, or recovered
-  after two crashes, leaves its result once).
+- Tests: `tests/locks/sessions.rs`; `tests/locks/hidden_characters.rs` (a result goes around characters a claim hid, a
+  step naming one is refused); `tests/recovery.rs` (a session ended again after its store failed, or recovered
+  after two crashes, leaves its result once); the property in `tests/convergence/named_ids.rs` (every id a step names
+  is created in its parents' past).
