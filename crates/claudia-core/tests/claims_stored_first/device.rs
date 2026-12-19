@@ -147,9 +147,13 @@ impl Device {
         self.hand_out(Vec::new());
     }
 
-    /// Hands the live session over at the longest time (D3120): makes its result, keeping its claim; begins the new
-    /// session on the visible characters `stretch` of main, claiming them; then releases the old claim. When the new
+    /// Hands the live session over at the longest time (D3120, D3076): makes its result, keeping its claim; begins the
+    /// new session on the visible characters `stretch` of main, claiming them; then releases the old claim. When the new
     /// session cannot begin, the old one ends as usual, its result made once. Returns the new claim, if it was made.
+    ///
+    /// These are the kernel calls of `TextTyping::hand_session_over` in `claudia-composes`
+    /// (`src/typing/session_hand_over.rs`), in its order; the kernel's tests cannot call it, as `claudia-composes`
+    /// depends on the kernel. A change to either changes both.
     pub(crate) fn hand_session_over(&mut self, stretch: std::ops::Range<usize>) -> Option<Dot> {
         let mut old = self.session.take()?;
         let time = self.tick();

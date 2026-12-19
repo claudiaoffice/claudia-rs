@@ -89,6 +89,7 @@ fn coming_back_ends_the_offline_session_and_claims_again_on_the_branch_given() {
         "the offline session ended"
     );
     assert_eq!(typing.branch(), &Branch::Main);
+    assert!(typing.claims());
     let typed = replace(&mut typing, &mut ana, &command(HER, Some(kept(6)), None, "x"), 4).expect("nothing holds it");
     assert!(matches!(typed.locks.as_slice(), [claim] if matches!(claim.kind, LockKind::Claim { .. })));
 }

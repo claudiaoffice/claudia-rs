@@ -1,5 +1,6 @@
-//! The session hand-over at the longest time (D3120, D3076): the session's result, then the new claim on the same words around the
-//! caret, then the old release, so that others see no gap.
+//! The session hand-over at the longest time (D3120, D3076): the session's result, then the new claim on the same
+//! words around the caret, then the old release, so that others see no gap. #1088's tests repeat its kernel calls in
+//! this order (`claudia-core/tests/claims_stored_first/device.rs`, `Device::hand_session_over`).
 
 use claudia_core::replication::{
     AuthorId, Dot, EndedSession, Key, MakeError, Primitives, Replica, Rights, SessionChar,

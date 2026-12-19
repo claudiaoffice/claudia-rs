@@ -335,6 +335,10 @@ impl Sessions {
     /// with H before this (step 1 of D3120's order), are Taiga #1063's.
     pub(super) fn device_apart<S: Store>(&mut self, parts: &mut HostParts<'_, S>, now: HostNow) -> HostOutput {
         let mut output = HostOutput::default();
+        // Apart already: the typing is on its offline branch, and claims nothing.
+        if !self.typing.claims() {
+            return output;
+        }
         let offline = Branch::From(self.offline_heads(parts.replica));
         match self
             .typing
@@ -350,7 +354,7 @@ impl Sessions {
 
     /// Main's heads, with the last dot of each of this author's steps pending on main, so that the offline branch
     /// shows them (D3120).
-    fn offline_heads<S: Store>(&self, replica: &mut Replica<S>) -> BTreeSet<Dot> {
+    pub(super) fn offline_heads<S: Store>(&self, replica: &mut Replica<S>) -> BTreeSet<Dot> {
         let pending: BTreeMap<_, _> = replica.main().pending();
         let mut heads = replica.main().heads().clone();
         heads.extend(
@@ -458,3 +462,6 @@ impl Sessions {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

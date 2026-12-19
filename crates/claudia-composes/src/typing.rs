@@ -149,6 +149,12 @@ impl TextTyping {
         }
     }
 
+    /// Whether its sessions claim what they hold: false while the device is apart (D3120, D3077).
+    #[must_use]
+    pub fn claims(&self) -> bool {
+        self.claims
+    }
+
     /// The branch it types on: once the device is apart, its offline branch, named by its first step once it has one
     /// (D3120).
     #[must_use]

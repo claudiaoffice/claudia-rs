@@ -15,7 +15,7 @@ use claudia_server::host::{EditRefusal, ProvisionalId, TextEdit, WindowCharId, W
 use claudia_server::program::DataFolder;
 use common::Scratch;
 
-/// The documents of a data folder holding "letter", which reads "Hi", and the id of its "i".
+/// The documents of a data folder holding "letter", which reads "Hi", and the id of its "i"; sessions idle for an hour.
 fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
     let folder = scratch.path().join("documents").join("letter");
     let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
@@ -40,6 +40,12 @@ fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
         ..hi
     };
     drop(replica);
+    // The task runs on the wall clock: an hour of idle time keeps it from ending a session in a test.
+    std::fs::write(
+        scratch.path().join("settings.toml"),
+        "format = 1\n[locks]\nidle = 3600\nlongest = 3600\n",
+    )
+    .unwrap();
     (
         Documents::new(DataFolder::lock(scratch.path()).unwrap()),
         WindowCharId::Real(i),
@@ -85,7 +91,7 @@ async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
     window.replace_text(edit).await.unwrap();
     assert_eq!(text(&documents).await, "Hi", "the session is live");
     window.look(None);
-    // Served after the look, on the same channel, long before the idle time (5 s by default) could end the session.
+    // Served after the look, on the same channel; the idle time, an hour here, cannot have ended the session.
     assert_eq!(text(&documents).await, "Hi!", "the look ended it");
     assert!(matches!(
         window.next_event().await,

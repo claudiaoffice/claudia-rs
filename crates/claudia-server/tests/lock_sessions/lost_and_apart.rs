@@ -235,18 +235,23 @@ fn the_offline_branch_starts_from_mains_heads_and_anas_own_pending_steps() {
     );
 }
 
-/// Going apart again, Ana's step on the first offline branch is hers but not pending on main: H leaves it out, so the
-/// second offline branch does not hold it.
+/// The device is told it is apart a second time: nothing changes, and typing goes on on the offline branch it is on.
 #[test]
-fn the_offline_branch_leaves_out_anas_steps_that_are_not_pending_on_main() {
+fn going_apart_twice_changes_nothing_the_second_time() {
     let mut ana = Device::new("apart-twice", &[DOG]);
     let window = ana.attach();
-    let main_heads: Vec<_> = ana.ben.main().heads().iter().copied().collect();
     ana.device_apart();
     let dog = ana.after("dog");
     ana.type_after(window, Some(dog), "!");
-    ana.tick(110);
-    ana.device_apart();
+    let events = ana.tick(110);
+    let Some(Event::Made(MadeHere::Step(first))) = events
+        .iter()
+        .find(|event| matches!(event, Event::Made(MadeHere::Step(_))))
+    else {
+        panic!("the session's result starts the offline branch");
+    };
+    let first = first.clone();
+    assert_eq!(ana.device_apart(), [], "already apart");
     let quick = ana.after("quick");
     ana.type_after(window, Some(quick), "?");
     let events = ana.tick(120);
@@ -254,7 +259,11 @@ fn the_offline_branch_leaves_out_anas_steps_that_are_not_pending_on_main() {
         .iter()
         .find(|event| matches!(event, Event::Made(MadeHere::Step(_))))
     else {
-        panic!("the session's result starts the second offline branch");
+        panic!("the session's result goes on the offline branch");
     };
-    assert_eq!(second.parents, main_heads, "main's heads only");
+    assert_eq!(
+        second.parents,
+        [first.last()],
+        "after the first offline step, on the same branch"
+    );
 }
