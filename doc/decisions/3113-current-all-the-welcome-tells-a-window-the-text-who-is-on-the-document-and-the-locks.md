@@ -1,7 +1,7 @@
 ---
 id: D3113
 title: "The welcome tells a window main's text as its author reads it, who is on the document, the locks, and whether it is connected"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 Server shell: create and open a document (#1046)"
@@ -36,3 +36,5 @@ welcomes its windows only once caught up, which that task decides. The words fol
 words" (the glossary's *avoid* for a lock is "hold"); an author present, as people are users and authors. Second
 opinion (Fable): agreed; it pointed out that the claims include this opening's own, which is right for a window that
 has just attached. Taiga #1046.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).

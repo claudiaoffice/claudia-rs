@@ -1,7 +1,7 @@
 ---
 id: D3132
 title: "While an edit is on its way, the window keeps the text events that come and applies them with its answer"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.3 composes: text, the web's text view on protocol 4 (#1055)"
@@ -42,3 +42,5 @@ retry unnecessary (a Taiga item for #1042's module).
 
 *Second opinion (Fable).* Agreed: the only choice that needs no request id and matches by the answer. It found the gap
 in `paragraphs` (the second turn) and asked for the check of the walk against the text typed; both are in.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).

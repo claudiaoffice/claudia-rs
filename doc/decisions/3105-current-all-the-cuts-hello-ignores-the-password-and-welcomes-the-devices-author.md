@@ -1,7 +1,7 @@
 ---
 id: D3105
 title: "The cut's hello ignores the password and welcomes the device's author; a hello that creates ignores the URL's id"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 Server shell: the window's WebSocket (#1042)"
@@ -29,3 +29,5 @@ refuse the device's own person. Taking the name from the device keeps one name p
 presence shows to peers (#1061). Creating by the URL's id would let a window name a folder the device draws (D3110).
 Second opinion (Fable): agreed; the web must reconnect to the welcome's `doc`, which it does. Agreed with #1048 in the
 shared `intercom` file. Taiga #1042.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).
