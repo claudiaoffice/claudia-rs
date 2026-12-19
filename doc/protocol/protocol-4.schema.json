@@ -717,7 +717,7 @@
           "type": "boolean"
         },
         "forked_from": {
-          "description": "The step it forked from; none: the main line.",
+          "description": "The step it forked from; none: the main line, or not known here (the other's branch after both wrote apart).",
           "anyOf": [
             {
               "$ref": "#/definitions/StepId"
@@ -2779,18 +2779,24 @@
           ]
         },
         "region": {
-          "description": "What is locked.",
-          "allOf": [
+          "description": "What is locked; none where the core does not know it yet (D3130).",
+          "anyOf": [
             {
               "$ref": "#/definitions/Region"
+            },
+            {
+              "type": "null"
             }
           ]
         },
         "held_by": {
-          "description": "Who holds it.",
-          "allOf": [
+          "description": "Who holds it; none when their name is not known here: \"another device\" (D3130).",
+          "anyOf": [
             {
               "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
             }
           ]
         }
