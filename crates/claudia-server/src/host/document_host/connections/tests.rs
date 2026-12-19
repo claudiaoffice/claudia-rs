@@ -1,5 +1,5 @@
 use claudia_core::replication::{AuthorId, Key, OpeningId, Primitive, Primitives, Replica, Step};
-use claudia_core::storage::MemoryStore;
+use claudia_core::storage::{MemoryStore, PARENTS_LIMIT};
 
 use super::*;
 use crate::program::DocumentFolder;

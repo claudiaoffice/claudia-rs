@@ -22,8 +22,8 @@ pub const PREAMBLE: [u8; 12] = *b"claudia\0\x00\x00\x00\x01";
 /// The longest frame, read from its length before anything of it is kept (D3163).
 pub const FRAME_LIMIT: usize = 5 * 1024 * 1024;
 
-/// The most bytes of one sealed step (D3163).
-pub const SEALED_LIMIT: usize = 4 * 1024 * 1024;
+/// The most bytes of one sealed step or lock entry (D3163): the kernel's, which refuses to make a larger one.
+pub const SEALED_LIMIT: usize = claudia_core::storage::SEALED_LIMIT;
 
 /// The longest frame before the hello came: a hello is far shorter, so that an end that is no device cannot make the
 /// other keep a frame of [`FRAME_LIMIT`] before it said what it is (D3165).

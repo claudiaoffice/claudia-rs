@@ -1,7 +1,7 @@
 //! Why a replica could not make, undo, receive or open.
 
 use crate::replication::{Dot, PassedOver, ReplayError};
-use crate::storage::UnsealError;
+use crate::storage::{OverLimit, UnsealError};
 
 /// Why a step, a claim or a release was not made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +31,9 @@ pub enum MakeError<E> {
         /// The first id named that is not there.
         id: Dot,
     },
+    /// It would be over a limit of D3163, as a step of more than 4 MiB sealed or after more than 1,024 heads: no other
+    /// device would take it, and every later step of the opening would wait behind it everywhere.
+    Limit(OverLimit),
     /// The store failed.
     Store(E),
 }
@@ -44,6 +47,7 @@ impl<E: std::fmt::Display> std::fmt::Display for MakeError<E> {
             Self::Unstarted => write!(formatter, "the branch has not started here"),
             Self::NotHeld => write!(formatter, "the claim is not held"),
             Self::NotFound { id } => write!(formatter, "the step names {id:?}, which is not in its branch"),
+            Self::Limit(over) => write!(formatter, "the step is not made: {over}"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
     }
@@ -64,6 +68,9 @@ pub enum EndError<E> {
         /// The first id named that is not there.
         id: Dot,
     },
+    /// Its result would be over a limit of D3163, as a paste of more than about four million characters: it is not
+    /// made, and the session stays saved, its result with it.
+    Limit(OverLimit),
 }
 
 impl<E: std::fmt::Display> std::fmt::Display for EndError<E> {
@@ -74,6 +81,7 @@ impl<E: std::fmt::Display> std::fmt::Display for EndError<E> {
                 formatter,
                 "the session's result names {id:?}, which is not in its branch"
             ),
+            Self::Limit(over) => write!(formatter, "the session's result is not made: {over}"),
         }
     }
 }
@@ -103,6 +111,8 @@ pub enum UndoError<E> {
         /// The first id named that is not there.
         id: Dot,
     },
+    /// The reversal would be over a limit of D3163, as after more than 1,024 heads.
+    Limit(OverLimit),
     /// The store failed.
     Store(E),
 }
@@ -116,6 +126,7 @@ impl<E: std::fmt::Display> std::fmt::Display for UndoError<E> {
             }
             Self::Held { claim } => write!(formatter, "the part is held by the claim {claim:?}"),
             Self::NotFound { id } => write!(formatter, "the undo names {id:?}, which is not in its branch"),
+            Self::Limit(over) => write!(formatter, "the undo is not made: {over}"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
     }

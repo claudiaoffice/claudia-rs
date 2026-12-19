@@ -334,9 +334,25 @@ impl<P: Payload> History<P> {
         self.buffer.len()
     }
 
+    /// Whether the step whose id is `id` waits in the causal buffer.
+    #[must_use]
+    pub fn is_waiting(&self, id: Dot) -> bool {
+        self.buffer.iter().any(|waiting| waiting.id == id)
+    }
+
+    /// Drops the steps named by `ids` that wait in the causal buffer (D3163), and says how many there were. A step
+    /// dropped is taken in again when it comes again, as it was never delivered; one delivered or not here is passed
+    /// over.
+    pub fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
+        let ids: BTreeSet<Dot> = ids.iter().copied().collect();
+        let waiting = self.buffer.len();
+        self.buffer.retain(|step| !ids.contains(&step.id));
+        waiting - self.buffer.len()
+    }
+
     /// Whether `step` was delivered or waits already. A step whose first dot is taken counts as here, whole.
     fn has(&self, step: &Step<P>) -> bool {
-        self.version_vector.contains(step.id) || self.buffer.iter().any(|waiting| waiting.id == step.id)
+        self.version_vector.contains(step.id) || self.is_waiting(step.id)
     }
 
     /// Whether `step` can be delivered now: it is the next step of its opening, and its parents are here. A step

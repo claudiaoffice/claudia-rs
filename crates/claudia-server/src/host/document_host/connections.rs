@@ -6,16 +6,13 @@
 use std::collections::BTreeMap;
 
 use claudia_core::replication::{AllowAll, Dot, ReceiveError, VersionVector};
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{OverLimit, SealedStep, Store};
 
 use super::DocumentHost;
 use crate::host::WindowEvent;
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, HostEvents, PART_BYTES, PART_STEPS, StepRefusal,
 };
-
-/// The most parents of one step from another device (D3163).
-const PARENTS_LIMIT: usize = 1024;
 
 /// The connections attached to a document host.
 #[derive(Debug, Default)]
@@ -157,7 +154,7 @@ where
             tracing::warn!("a step from another device could not be unsealed and is refused");
             return Err(StepRefusal::Malformed);
         };
-        if step.parents.len() > PARENTS_LIMIT {
+        if OverLimit::check_parents(step.parents.len()).is_err() {
             tracing::warn!("a step from another device has more parents than the limit and is refused");
             return Err(StepRefusal::Limit);
         }

@@ -24,6 +24,7 @@ use super::{
     LockKind, LockTimes, MakeError, OpeningId, PassedOver, Payload, Primitive, Primitives, Rights, Session, Stacks,
     Step, UndoError,
 };
+use crate::storage::OverLimit;
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
 pub(crate) trait StoreFirst {
@@ -187,6 +188,7 @@ impl Replicated {
         if parents.is_empty() {
             return Err(MakeError::Unstarted);
         }
+        OverLimit::check_parents(parents.len()).map_err(MakeError::Limit)?;
         let first = self.history.next_id();
         let own = DotRange {
             opening: first.opening,
@@ -372,6 +374,18 @@ impl Replicated {
         self.receive_lock(None, store)
             .map_err(|(_, error)| (steps.clone(), error))?;
         Ok(steps)
+    }
+
+    /// Drops the steps named by `ids` that wait in the causal buffer, as [`History::drop_waiting`] does. Waiting steps
+    /// are in no view, so no view changes.
+    pub(crate) fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
+        self.history.drop_waiting(ids)
+    }
+
+    /// Drops the lock entries named by `ids` that wait for what they follow. Waiting entries hold nothing back, so no
+    /// view changes.
+    pub(crate) fn drop_waiting_locks(&mut self, ids: &[Dot]) -> usize {
+        self.locks.drop_waiting(ids)
     }
 
     /// The lock entry this opening makes next of `kind` on `branch`, after its heads; not delivered yet, so that it can
