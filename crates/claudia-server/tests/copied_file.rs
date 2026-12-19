@@ -14,6 +14,9 @@ use claudia_document_file::JsonLinesStore;
 use claudia_server::program::{DataFolder, DocumentFolder};
 use common::Scratch;
 
+/// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
+const LETTER: &str = "000000000000004d-1";
+
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
         sequence: Key::of_document("text"),
@@ -41,7 +44,7 @@ fn words(replica: &Replica<JsonLinesStore>) -> String {
 fn must_not_break_a_copied_file_opens_under_a_new_opening_and_author_without_the_saved_session() {
     let scratch = Scratch::new("copied");
     let ana_data = DataFolder::lock(scratch.path().join("ana")).unwrap();
-    let ana = ana_data.open_document("letter").unwrap();
+    let ana = ana_data.open_document(LETTER).unwrap();
     let mut replica = open(&ana);
     replica
         .create(ana.author(), 0, Primitives::default(), &AllowAll)
@@ -54,10 +57,10 @@ fn must_not_break_a_copied_file_opens_under_a_new_opening_and_author_without_the
         .unwrap();
 
     let ben_data = DataFolder::lock(scratch.path().join("ben")).unwrap();
-    let ben_path = ben_data.open_document("letter").unwrap().file();
+    let ben_path = ben_data.open_document(LETTER).unwrap().file();
     std::fs::create_dir_all(ben_path.parent().unwrap()).unwrap();
     std::fs::copy(ana.file(), &ben_path).unwrap();
-    let ben = ben_data.open_document("letter").unwrap();
+    let ben = ben_data.open_document(LETTER).unwrap();
     assert_ne!(ben.author(), ana.author());
     assert_ne!(ben.opening(), ana.opening());
     let mut replica = open(&ben);

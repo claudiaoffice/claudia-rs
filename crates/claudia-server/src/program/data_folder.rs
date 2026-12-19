@@ -3,7 +3,7 @@
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 
-use super::{DocumentFolder, Settings, document_folder, durable};
+use super::{DocumentFolder, DocumentId, Settings, document_folder, durable};
 use crate::Error;
 use crate::error::io_error;
 
@@ -64,8 +64,7 @@ impl DataFolder {
     ///
     /// # Errors
     ///
-    /// [`Error::NotADocumentId`] when `id` is not made only of ASCII letters, digits, `-` and `_`; otherwise as
-    /// [`DocumentFolder::open`].
+    /// [`Error::NotADocumentId`] when `id` is not a document's id (D3110); otherwise as [`DocumentFolder::open`].
     pub fn open_document(&self, id: &str) -> Result<DocumentFolder, Error> {
         Self::check_document_id(id)?;
         DocumentFolder::open(self.path.join(DOCUMENTS).join(id))
@@ -97,23 +96,21 @@ impl DataFolder {
             let id = entry.file_name().to_string_lossy().into_owned();
             if self.has_document(&id) {
                 ids.push(id);
+            } else if entry.path().join(document_folder::FILE).is_file() {
+                // Not its name, which may be a document's id in another form (§6).
+                tracing::warn!("a document's folder is not named by a document's id and is passed over");
             }
         }
         ids.sort();
         Ok(ids)
     }
 
-    /// Checks that `id` is a document's id: made only of ASCII letters, digits, `-` and `_`, so that it names no
-    /// other folder.
+    /// Checks that `id` is a document's id in its one form (D3110), which names no other folder.
     ///
     /// # Errors
     ///
     /// [`Error::NotADocumentId`] when it is not.
     pub fn check_document_id(id: &str) -> Result<(), Error> {
-        let safe = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-        if id.is_empty() || !id.chars().all(safe) {
-            return Err(Error::NotADocumentId);
-        }
-        Ok(())
+        id.parse::<DocumentId>().map(|_| ())
     }
 }

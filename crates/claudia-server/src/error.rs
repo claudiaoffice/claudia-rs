@@ -33,7 +33,7 @@ pub enum Error {
         /// The data folder.
         path: PathBuf,
     },
-    /// A document's id that is not made only of letters, digits, `-` and `_`, so that it could name another folder.
+    /// A string that is not a document's id in its one form (D3110), which names no other folder.
     NotADocumentId,
     /// No document by that id is in the data folder: creating one is not opening one (Taiga #1046), and a document
     /// another device has comes as a first replica (Taiga #1062).
