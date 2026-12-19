@@ -42,11 +42,6 @@ exclude_re = [
     # The detach keeps the document host's windows exact for presence (Taiga #1047), whose tests will see it. See
     # doc/implementation-notes/e18-2-document-host.md.
     "replace <impl Drop for AttachedWindow>::drop with \\(\\)",
-    # The same for a connection (Taiga #1059): one that closed without telling its document host has dropped its
-    # channel of events, and the document host drops it at the next step it would send it. Telling it at once only
-    # frees its entry sooner, which nothing reads. See doc/implementation-notes/e18-9-syncing-steps.md.
-    "replace ConnectionSender::closed_now with \\(\\)",
-    "replace <impl Drop for Exchange<R>>::drop with \\(\\)",
     # A connection hands its document host the other end's first have and caught up for the meeting decision and for
     # "connected" (Taiga #1063), which nothing reads yet; the document host's core keeps them, which its tests check.
     # Goes away with #1063, whose tests read them. See doc/implementation-notes/e18-9-syncing-steps.md.

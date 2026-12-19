@@ -18,6 +18,14 @@ pub const CONNECTION_EVENTS: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ConnectionKey(pub(super) u64);
 
+impl ConnectionKey {
+    /// The key `number`, for tests that play a document host.
+    #[cfg(test)]
+    pub(crate) fn of(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 /// What an end has stored and delivered (D3050, D3162): its step version vector and its lock version vector.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Have {
@@ -155,6 +163,7 @@ impl ConnectionChannels {
                 return self.send(host, events);
             }
             ConnectionRequest::Attach { events, answer } => {
+                self.drop_closed(host);
                 let (connection, have) = host.attach_connection();
                 self.events.insert(connection, events);
                 if answer.send((connection, have)).is_err() {
@@ -241,6 +250,24 @@ impl ConnectionChannels {
             }
         }
         events.windows
+    }
+
+    /// Forgets every connection whose channel of events is closed: one that ended without its `Closed` reaching the
+    /// document host, as when the connections' channel was full. Done as each connection attaches, so that entries of
+    /// connections not subscribed, which no step is sent to, cannot pile up.
+    fn drop_closed<S: Store>(&mut self, host: &mut DocumentHost<S>)
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        let closed: Vec<ConnectionKey> = self
+            .events
+            .iter()
+            .filter(|(_, channel)| channel.is_closed())
+            .map(|(&connection, _)| connection)
+            .collect();
+        for connection in closed {
+            self.detach(host, connection);
+        }
     }
 
     /// Drops `connection`'s channel, which closes it, and forgets it in the document host.

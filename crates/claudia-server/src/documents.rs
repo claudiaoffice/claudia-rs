@@ -354,6 +354,12 @@ impl ConnectionSender {
         self.requests.closed().await;
     }
 
+    /// The way to a document host whose requests come out of `requests`, for tests that play one.
+    #[cfg(test)]
+    pub(crate) fn of(requests: mpsc::Sender<ConnectionRequest>) -> Self {
+        Self { requests }
+    }
+
     /// Whether the document host has ended.
     pub(crate) fn is_closed(&self) -> bool {
         self.requests.is_closed()

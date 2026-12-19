@@ -84,3 +84,23 @@ fn a_connection_that_closed_is_sent_nothing_more() {
     channels.serve(&mut host, ConnectionRequest::Closed(connection));
     assert_eq!(receiver.try_recv(), Err(TryRecvError::Disconnected));
 }
+
+/// A connection that closed before caught up, without its `Closed` reaching the document host (its channel was
+/// full), is forgotten when the next connection attaches: neither its entry nor its channel stays for good.
+#[test]
+fn a_connection_that_closed_unsaid_before_caught_up_leaves_no_entry() {
+    let scratch = Scratch::new("unsaid");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (events, receiver) = mpsc::channel(4);
+    let (answer, mut answered) = oneshot::channel();
+    channels.serve(&mut host, ConnectionRequest::Attach { events, answer });
+    let (gone, _) = answered.try_recv().unwrap();
+    drop(receiver);
+    assert_eq!(host.attached_connections(), 1);
+    let (kept, _receiver) = subscribed(&mut channels, &mut host, 4);
+    assert_eq!(host.attached_connections(), 1);
+    assert_eq!(host.first_haves(gone), None);
+    assert!(channels.events.contains_key(&kept));
+    assert!(!channels.events.contains_key(&gone));
+}

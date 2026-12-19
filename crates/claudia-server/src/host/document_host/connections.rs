@@ -103,6 +103,12 @@ where
             .is_some_and(|attached| attached.caught_up_received)
     }
 
+    /// How many connections are attached.
+    #[cfg(test)]
+    pub(crate) fn attached_connections(&self) -> usize {
+        self.connections.attached.len()
+    }
+
     /// Detaches `connection`: it is sent nothing more. One not attached is passed over.
     pub fn detach_connection(&mut self, connection: ConnectionKey) {
         self.connections.attached.remove(&connection);
