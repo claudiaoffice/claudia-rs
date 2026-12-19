@@ -361,13 +361,18 @@ _not_: author id, which names an author; opening id, which changes at every open
 What one end of a connection sends when it learns what the other has: the steps and lock entries it lacks, and then
 that it is done (D3162).
 
-**Have**
+**Have message**
 The message in which an end tells what it has stored and delivered: its step version vector and its lock version
-vector (D3162). Sent after the hello, after each part of catch-up is taken in, and to ask anew. The two **first haves**
-of a connection, one from each end, are what each held when they met (`FirstHaves`, Taiga #1063).
+vector (`Have`, D3162). Sent after the hello, after each part of catch-up is taken in, and to ask anew. The two **first
+have messages** of a connection, one from each end, are what each held when they met (`FirstHaves`, Taiga #1063).
+_not_: have, alone, where the verb could be read.
+
+**Kept connection**
+The one connection a program keeps for a document to another program run; of two, the other closes "twice" (D3161,
+`KeptConnections`).
 
 **Catch-up part**
-The steps of one frame of catch-up: at most 64 KiB or 200 steps, or one larger step alone, one part per have
+The steps of one frame of catch-up: at most 64 KiB or 200 steps, or one larger step alone, one part per have message
 (`CatchUpPart`, D3162). With the last part a connection is subscribed to live steps.
 
 **Caught up**

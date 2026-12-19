@@ -44,9 +44,9 @@ sending (D3164). Until the hello came, a frame may be at most 4 KiB, a hello bei
 no device cannot make the other keep a frame of 5 MiB before it said what it is; a longer one is "limit". Both must
 come within 5 s (D3163), else "limit".
 
-**Kinds not built yet.** Until Taiga #1060 and #1061, a device reads frames of kinds 4, 6, 7 and 8 as known kinds it does
-not take in, logs them and goes on, as with a kind it does not know (D3160); it sends none. Its have's lock version
-vector is empty, which reads as lacking every lock entry: harmless while no lock entry travels.
+**Kinds not built yet.** Until Taiga #1060 and #1061, a device reads frames of kinds 4, 6, 7 and 8 as known kinds it
+does not take in, logs them and goes on, as with a kind it does not know (D3160); it sends none. Its have message's lock
+version vector is empty, which reads as lacking every lock entry: harmless while no lock entry travels.
 
 **Notes.** Proposed by Taiga #1059; undecided until the owner agrees. A test pins the bytes of every kind built
 (`connection::wire`'s tests), as D3160 asks; #1060 and #1061 pin theirs when they fix their bodies.

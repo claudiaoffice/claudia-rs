@@ -10,10 +10,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - Peer protocol 0.1 (D3160–D3165, #1059): a document's devices connect over TCP, one connection per document. Each end
   sends the preamble `claudia\0` with the major and minor version (0, 1), then frames: a `u32` length, big-endian, a
   byte naming the kind and the message in `postcard` 1. Built: hello (the creating step's dot, the program run id,
-  the step formats read), have, steps (sealed as stored), caught up, ping, closing with its reason. Locks,
-  acknowledgements, presence and previews have their kind bytes and are passed over until #1060 and #1061; a have's
-  lock version vector is empty until then. Limits: a frame 5 MiB, a sealed step 4 MiB, 1,024 parents, the hello within
-  5 s; a ping after 1 s without sending, closed after 3 s without a byte.
+  the step formats read), have message, steps (sealed as stored), caught up, ping, closing with its reason. Locks,
+  acknowledgements, presence and previews have their kind bytes and are passed over until #1060 and #1061; a have
+  message's lock version vector is empty until then. Of two connections between the same two programs for a document,
+  both keep the same one and the other closes "twice" (D3161). Limits: a frame 5 MiB, a sealed step 4 MiB, 1,024
+  parents, the hello within 5 s; a ping after 1 s without sending, closed after 3 s without a byte.
 - The program listens for devices on `127.0.0.1:8766`, or the address `--listen` names, with a warning in its log
   when other machines can reach it, and logs `listening for devices address=…` after the browser's line. Each document
   dials every `--device` address and dials again when its connection closes (D3164).

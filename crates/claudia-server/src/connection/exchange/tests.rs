@@ -68,7 +68,7 @@ impl Drop for Scratch {
 
 /// Steps another device made, sealed: the creating step, then `more` steps after it.
 fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
-    let mut peer = Replica::new(OpeningId::from_random(77));
+    let mut other = Replica::new(OpeningId::from_random(77));
     let author = AuthorId(7);
     let typing = || {
         Primitives(vec![Primitive::Insert {
@@ -78,12 +78,13 @@ fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
         }])
     };
     let mut steps = vec![
-        peer.create(author, 0, Primitives::default(), &AllowAll)
+        other
+            .create(author, 0, Primitives::default(), &AllowAll)
             .unwrap()
             .clone(),
     ];
     for _ in 0..more {
-        steps.push(peer.make(author, 0, typing(), &AllowAll).unwrap().clone());
+        steps.push(other.make(author, 0, typing(), &AllowAll).unwrap().clone());
     }
     steps.iter().map(SealedStep::seal).collect()
 }

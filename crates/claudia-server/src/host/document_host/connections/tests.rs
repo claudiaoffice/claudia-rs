@@ -37,15 +37,16 @@ fn typing(text: &str) -> Primitives {
 
 /// Steps another device made: the creating step, then one step for each of `texts`, in the order made.
 fn steps_of_a_peer(texts: &[&str]) -> Vec<Step<Primitives>> {
-    let mut peer = Replica::new(OpeningId::from_random(77));
+    let mut other = Replica::new(OpeningId::from_random(77));
     let author = AuthorId(7);
     let mut steps = vec![
-        peer.create(author, 0, Primitives::default(), &AllowAll)
+        other
+            .create(author, 0, Primitives::default(), &AllowAll)
             .unwrap()
             .clone(),
     ];
     for text in texts {
-        steps.push(peer.make(author, 0, typing(text), &AllowAll).unwrap().clone());
+        steps.push(other.make(author, 0, typing(text), &AllowAll).unwrap().clone());
     }
     steps
 }

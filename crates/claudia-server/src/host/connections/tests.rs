@@ -30,10 +30,10 @@ impl Drop for Scratch {
 
 /// Two steps another device made, the creating step first.
 fn steps() -> [SealedStep; 2] {
-    let mut peer = Replica::new(OpeningId::from_random(77));
+    let mut other = Replica::new(OpeningId::from_random(77));
     let author = AuthorId(7);
-    let creating = SealedStep::seal(peer.create(author, 0, Primitives::default(), &AllowAll).unwrap());
-    let next = SealedStep::seal(peer.make(author, 0, Primitives::default(), &AllowAll).unwrap());
+    let creating = SealedStep::seal(other.create(author, 0, Primitives::default(), &AllowAll).unwrap());
+    let next = SealedStep::seal(other.make(author, 0, Primitives::default(), &AllowAll).unwrap());
     [creating, next]
 }
 
