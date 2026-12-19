@@ -1,9 +1,8 @@
 //! A replica's locks (P2P design, decisions 22–25; D3032): claims and releases made, received and checked.
 
 use super::{MakeError, ReceiveError, Replica};
-use crate::replication::replicated::StoreFirst;
 use crate::replication::{Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes};
-use crate::storage::{Store, seal};
+use crate::storage::{OverLimit, SealedLock, Store, seal};
 
 /// Where the lock entries of an opening begin at one moment ([`Replica::lock_mark`]): the id the next one takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +68,11 @@ impl<S: Store> Replica<S> {
         kind: LockKind,
     ) -> Result<&LockEntry, MakeError<S::Error>> {
         let entry = self.replicated.next_lock_entry(author, time, branch, kind);
-        StoreFirst::lock(&mut self.store, &entry).map_err(MakeError::Store)?;
+        // Refused after it took a tick of the clock: a timestamp never used leaves no gap anyone counts (D3163).
+        OverLimit::check_parents(entry.parents.len()).map_err(MakeError::Limit)?;
+        let sealed = SealedLock::seal(&entry);
+        OverLimit::check_bytes(sealed.bytes.len()).map_err(MakeError::Limit)?;
+        self.store.append_lock(sealed).map_err(MakeError::Store)?;
         self.replicated.deliver_made_lock(entry).ok_or(MakeError::NotHeld)
     }
 
@@ -152,6 +155,18 @@ impl<S: Store> Replica<S> {
     #[must_use]
     pub fn locks_buffered(&self) -> usize {
         self.replicated.locks().buffered()
+    }
+
+    /// Whether the lock entry whose id is `id` waits for what it follows.
+    #[must_use]
+    pub fn is_lock_waiting(&self, id: Dot) -> bool {
+        self.replicated.locks().is_waiting(id)
+    }
+
+    /// Drops the lock entries named by `ids` that wait for what they follow (D3163), as [`Replica::drop_waiting`]
+    /// does for steps, and says how many there were.
+    pub fn drop_waiting_locks(&mut self, ids: &[Dot]) -> usize {
+        self.replicated.drop_waiting_locks(ids)
     }
 
     /// How long lock sessions last, as the host set them.

@@ -19,8 +19,8 @@ pub use connections::{
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest};
 pub use document_host::{
-    DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow, HostOutput, MadeHere, PresentAuthor,
-    ProvisionalId, ProvisionalName, TextEdit, TextLock, Welcome, WindowCharId,
+    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow,
+    HostOutput, MadeHere, PresentAuthor, ProvisionalId, ProvisionalName, TextEdit, TextLock, Welcome, WindowCharId,
 };
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,

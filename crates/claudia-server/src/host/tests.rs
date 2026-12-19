@@ -86,7 +86,9 @@ where
 
 /// The one step `event` carries, unsealed.
 fn the_step_of(event: ConnectionEvent) -> Step<Primitives> {
-    let ConnectionEvent::Steps(steps) = event;
+    let ConnectionEvent::Steps(steps) = event else {
+        panic!("steps, not {event:?}");
+    };
     let [sealed] = steps.as_slice() else {
         panic!("one step, not {steps:?}");
     };

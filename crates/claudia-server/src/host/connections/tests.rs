@@ -105,6 +105,73 @@ fn a_connection_that_closed_unsaid_before_caught_up_leaves_no_entry() {
     assert!(!channels.events.contains_key(&gone));
 }
 
+/// `steps` from `connection`, queued to be taken in.
+fn steps_from(
+    channels: &mut ConnectionChannels,
+    host: &mut DocumentHost<MemoryStore>,
+    connection: ConnectionKey,
+    steps: Vec<SealedStep>,
+) -> oneshot::Receiver<Result<Have, StepRefusal>> {
+    let (answer, answered) = oneshot::channel();
+    channels.serve(
+        host,
+        ConnectionRequest::Steps {
+            connection,
+            steps,
+            answer,
+        },
+    );
+    answered
+}
+
+/// D3163: what a connection brought that waits is dropped when it closes, with its frames not taken in yet; the
+/// connections that brought one of those steps again are asked anew.
+#[test]
+fn a_connection_that_closes_leaves_nothing_waiting_and_the_others_that_brought_it_are_asked_anew() {
+    let scratch = Scratch::new("closes-waiting");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (ana, _ana_events) = subscribed(&mut channels, &mut host, 4);
+    let (ben, mut ben_events) = subscribed(&mut channels, &mut host, 4);
+    let [_, next] = steps();
+    let _taken = steps_from(&mut channels, &mut host, ana, vec![next.clone()]);
+    channels.take_one_step(&mut host);
+    let _again = steps_from(&mut channels, &mut host, ben, vec![next.clone()]);
+    channels.take_one_step(&mut host);
+    let _queued = steps_from(&mut channels, &mut host, ana, vec![next.clone()]);
+
+    channels.serve(&mut host, ConnectionRequest::Closed(ana));
+
+    assert!(!channels.has_incoming(), "its frames are not taken in");
+    assert_eq!(host.waiting_steps(), 0);
+    assert_eq!(ben_events.try_recv(), Ok(ConnectionEvent::AskAnew(Have::default())));
+}
+
+#[test]
+fn a_connection_asked_anew_whose_channel_is_full_is_dropped() {
+    let scratch = Scratch::new("asked-full");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (ana, _ana_events) = subscribed(&mut channels, &mut host, 4);
+    let (ben, mut ben_events) = subscribed(&mut channels, &mut host, 1);
+    let [_, next] = steps();
+    let _taken = steps_from(&mut channels, &mut host, ana, vec![next.clone()]);
+    channels.take_one_step(&mut host);
+    let _again = steps_from(&mut channels, &mut host, ben, vec![next]);
+    channels.take_one_step(&mut host);
+    // Ben has fallen behind: its channel of one is full.
+    channels.events[&ben]
+        .try_send(ConnectionEvent::Steps(Vec::new()))
+        .unwrap();
+
+    channels.serve(&mut host, ConnectionRequest::Closed(ana));
+
+    assert!(!channels.events.contains_key(&ben));
+    assert_eq!(host.attached_connections(), 0);
+    assert_eq!(ben_events.try_recv(), Ok(ConnectionEvent::Steps(Vec::new())));
+    assert_eq!(ben_events.try_recv(), Err(TryRecvError::Disconnected));
+}
+
 #[test]
 fn a_connection_that_stopped_waiting_to_attach_is_forgotten() {
     let scratch = Scratch::new("stopped-waiting");
@@ -116,4 +183,33 @@ fn a_connection_that_stopped_waiting_to_attach_is_forgotten() {
     channels.serve(&mut host, ConnectionRequest::Attach { events, answer });
     assert_eq!(host.attached_connections(), 0);
     assert!(channels.events.is_empty());
+}
+
+/// Found in review: a frame in flight from a connection dropped for falling behind must not be taken in, or its
+/// steps would wait in a buffer share of no connection, for good.
+#[test]
+fn a_frame_from_a_connection_dropped_for_falling_behind_is_not_taken_in() {
+    let scratch = Scratch::new("frame-after-drop");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (behind, _events) = subscribed(&mut channels, &mut host, 1);
+    let [creating, next] = steps();
+    let mut other = Replica::new(OpeningId::from_random(77));
+    let author = AuthorId(7);
+    other.create(author, 0, Primitives::default(), &AllowAll).unwrap();
+    for _ in 0..2 {
+        other.make(author, 0, Primitives::default(), &AllowAll).unwrap();
+    }
+    // The other device's fourth step, which waits here for its third.
+    let waiting = SealedStep::seal(other.make(author, 0, Primitives::default(), &AllowAll).unwrap());
+    channels.serve(&mut host, ConnectionRequest::Receive(creating));
+    // Dropped for falling behind: its channel of one is full when the next step is passed on.
+    channels.serve(&mut host, ConnectionRequest::Receive(next));
+    assert!(!channels.events.contains_key(&behind));
+
+    let mut answered = steps_from(&mut channels, &mut host, behind, vec![waiting]);
+
+    assert!(!channels.has_incoming(), "its frame is not taken in");
+    assert!(answered.try_recv().is_err(), "its answer is dropped");
+    assert_eq!(host.waiting_steps(), 0);
 }

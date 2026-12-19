@@ -93,11 +93,12 @@ agrees.
   takes its slice of it (after the steps sent since that have message), so a long catch-up reads the lacking steps once
   per part. Enough for the cut; paging in the store is #1029's (the hand-over of #1058 listed it).
 - **The causal buffer's share per connection** (D3163: 1,000 steps or 16 MiB, dropped when the share is full or the
-  connection closes, and the have message sent again) needs the kernel to drop waiting steps by id (#1028); not built.
+  connection closes, and the have message sent again) needs the kernel to drop waiting steps by id (#1028); built
+  there (`e18-1-peer-limits.md`).
   An honest peer sends in the order stored, so its steps wait only for a parent coming over another connection.
 - **A step delivered from the causal buffer** is passed on to every connection but the one whose step delivered it;
   the one that brought the waiting step may get it back, which it ignores. Knowing which connection brought which
-  waiting step is #1028's too.
+  waiting step is #1028's too, which fixed it.
 - **"Connected" and "apart" are not decided** (#1063, Q1). The document host keeps each connection's first have messages
   and whether the other said caught up; nothing reads them yet but tests.
 - Steps of format 1 only: "step format" closes an end whose hello does not list 1, whatever the store holds.

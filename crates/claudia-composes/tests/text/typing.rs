@@ -8,6 +8,7 @@ mod convergence;
 mod failing;
 mod failing_sessions;
 mod failing_store;
+mod limits;
 mod lock_entries;
 mod lost;
 mod model;
