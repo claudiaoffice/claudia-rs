@@ -8,6 +8,10 @@ use claudia_core::replication::Dot;
 
 use super::WindowCharId;
 
+mod compare;
+
+pub(in crate::host) use compare::{ShownChar, compare, follows};
+
 /// The paragraphs as a window holds them, in order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShownText {

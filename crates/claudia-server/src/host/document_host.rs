@@ -7,12 +7,13 @@ use std::collections::BTreeSet;
 use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, ReceiveError, Replica};
 use claudia_core::storage::{SealedStep, Store};
 
-use super::{Attached, MainFingerprint, RequestToken, WindowEvent, WindowId};
+use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
 mod sessions;
 mod shown_text;
+mod windows_shown;
 
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
@@ -20,6 +21,7 @@ pub use sessions::{
 };
 use sessions::{HostParts, Sessions};
 pub use shown_text::{ShownChunk, ShownParagraph, ShownText, ShownTextOperation};
+use windows_shown::WindowsShown;
 
 /// What closing a document host gave.
 #[derive(Debug, PartialEq, Eq)]
@@ -43,6 +45,8 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The device's lock sessions in the document's text (Taiga #1044).
     sessions: Sessions,
+    /// The text each window holds (the design skeleton's Q4).
+    shown: WindowsShown,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -83,6 +87,7 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
+            shown: WindowsShown::default(),
         };
         host.replica.set_lock_times(Settings::default().lock_times());
         Ok(host)
@@ -105,7 +110,7 @@ where
         Attached {
             window,
             version_vector: self.replica.history().version_vector().clone(),
-            welcome: self.welcome(),
+            welcome: self.welcome(window),
         }
     }
 
@@ -113,8 +118,11 @@ where
     /// over.
     pub fn detach(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         self.windows.remove(&window);
+        self.forget_shown(window);
         let (sessions, mut parts) = self.parts();
-        sessions.detach(&mut parts, window, now)
+        let mut output = sessions.detach(&mut parts, window, now);
+        self.refresh(&mut output, None);
+        output
     }
 
     /// Makes `window`'s edit through the device's lock sessions (D3120): answered once saved, the events first, the
@@ -126,36 +134,43 @@ where
         edit: TextEdit,
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
-        // The cause of the window's text event, with the text each window is shown (Taiga #1053, next commit).
-        drop(token);
         let (sessions, mut parts) = self.parts();
-        sessions.replace_text(&mut parts, window, edit, now)
+        let (done, mut output) = sessions.replace_text(&mut parts, window, edit, now);
+        self.refresh(&mut output, Some((window, token)));
+        (done, output)
     }
 
     /// The text `window` is shown, from now on what it holds: its live session ends first, so that no provisional id
     /// is in it (D3120). What ending the session made comes with it.
     pub fn shown_text_now(&mut self, window: WindowId, now: HostNow) -> (ShownText, HostOutput) {
         let (sessions, mut parts) = self.parts();
-        let output = sessions.end_for(&mut parts, window, now);
-        (self.welcome().text, output)
+        let mut output = sessions.end_for(&mut parts, window, now);
+        self.refresh(&mut output, None);
+        (self.shown_to(window), output)
     }
 
     /// `window`'s caret is right after `at`, or at the head of the text (protocol 4's `look`).
     pub fn look(&mut self, window: WindowId, at: Option<WindowCharId>, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        sessions.look(&mut parts, window, at, now)
+        let mut output = sessions.look(&mut parts, window, at, now);
+        self.refresh(&mut output, None);
+        output
     }
 
     /// Ctrl-Z in `window`, inside its live session.
     pub fn undo(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        sessions.undo(&mut parts, window, now)
+        let mut output = sessions.undo(&mut parts, window, now);
+        self.refresh(&mut output, None);
+        output
     }
 
     /// The time is `now`: what is due by then is done, such as a session that is idle.
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        sessions.tick(&mut parts, now)
+        let mut output = sessions.tick(&mut parts, now);
+        self.refresh(&mut output, None);
+        output
     }
 
     /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time.
@@ -180,13 +195,16 @@ where
         let mut output = HostOutput::default();
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.refresh(&mut output, None);
         output
     }
 
     /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
     pub fn device_apart(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        sessions.device_apart(&mut parts, now)
+        let mut output = sessions.device_apart(&mut parts, now);
+        self.refresh(&mut output, None);
+        output
     }
 
     /// The sessions, and the parts of the document host they act on.
@@ -200,28 +218,23 @@ where
     }
 
     /// Takes in a sealed step from another device, unsealed here, as a connection never unseals (D3160), and says
-    /// what goes to which window: the steps the kernel delivered, and so stored, only (D3050). A step that cannot be
-    /// unsealed is refused, and nothing goes out. When the store fails part way, the steps delivered before still go
-    /// out, the opening no longer closes cleanly, and the document closes (D3093).
-    pub fn receive(&mut self, sealed: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
+    /// what goes to which window: the text events of the steps the kernel delivered, and so stored, only (D3050). A
+    /// step that cannot be unsealed is refused, and nothing goes out. When the store fails part way, the steps
+    /// delivered before still show, the opening no longer closes cleanly, and the document closes (D3093).
+    pub fn receive(&mut self, sealed: &SealedStep) -> HostOutput {
+        let mut output = HostOutput::default();
         let Ok(step) = sealed.unseal() else {
             // Untrusted input (coding standards §6): said without its bytes. Closing the connection is #1059's.
             tracing::warn!("a step from another device could not be unsealed and is refused");
-            return Vec::new();
+            return output;
         };
-        let delivered = match self.replica.receive(step, &AllowAll) {
-            Ok(delivered) => delivered,
-            Err(ReceiveError { delivered, .. }) => {
-                // Neither the error nor the document is logged: the error names the document's file (§6).
-                tracing::warn!("a step from another device could not be stored; the document closes");
-                self.write_failed = true;
-                delivered
-            }
-        };
-        if delivered.is_empty() {
-            return Vec::new();
+        if let Err(ReceiveError { .. }) = self.replica.receive(step, &AllowAll) {
+            // Neither the error nor the document is logged: the error names the document's file (§6).
+            tracing::warn!("a step from another device could not be stored; the document closes");
+            self.write_failed = true;
         }
-        self.to_every_window(&WindowEvent::StepsDeliveredInterim { steps: delivered })
+        self.refresh(&mut output, None);
+        output
     }
 
     /// Main's fingerprint (D3100), for the debug route.
@@ -249,11 +262,6 @@ where
             store_failed: self.write_failed,
             output,
         }
-    }
-
-    /// `event` for every window attached, in the order they attached.
-    fn to_every_window(&self, event: &WindowEvent) -> Vec<(WindowId, WindowEvent)> {
-        self.windows.iter().map(|&window| (window, event.clone())).collect()
     }
 }
 

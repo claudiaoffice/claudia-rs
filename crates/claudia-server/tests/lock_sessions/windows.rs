@@ -3,9 +3,11 @@
 //! caret out of it, and at Ctrl-Z with nothing left to undo in it.
 
 use claudia_core::replication::LockKind;
-use claudia_server::host::{EditRefusal, Holder, ProvisionalId, TextEdit, WindowCharId, WindowEvent};
+use claudia_server::host::{
+    EditRefusal, Holder, ProvisionalId, ShownTextOperation, TextEdit, WindowCharId, WindowEvent,
+};
 
-use super::device::{Device, locks, told};
+use super::device::{Device, Event, locks, told};
 
 const DOG: &str = "The quick brown fox jumps over the lazy dog";
 
@@ -197,7 +199,12 @@ fn closing_another_window_leaves_the_session() {
 fn ctrl_z_with_nothing_left_to_undo_in_the_session_ends_it() {
     let (mut ana, first, second) = red_typed("undo", &[DOG]);
     assert!(ana.undo(second).is_empty(), "not the other window's session");
-    assert!(ana.undo(first).is_empty(), "\" red\" undone inside the session");
+    let undone = ana.undo(first);
+    assert!(
+        matches!(undone.as_slice(), [Event::Window(to, WindowEvent::Text { cause: None, operations })]
+            if *to == first && matches!(operations.as_slice(), [ShownTextOperation::Delete { .. }])),
+        "\" red\" undone inside the session, and taken out of the window's text: {undone:?}"
+    );
     let events = ana.undo(first);
     assert!(matches!(
         told(&events, first).as_slice(),

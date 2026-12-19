@@ -51,7 +51,10 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_han
         .host
         .replace_text(window, RequestToken("1".to_owned()), edit, HostNow { wall_seconds: 1 });
     assert!(done.is_ok(), "{done:?}");
-    let event = WindowEvent::StepsDeliveredInterim { steps: Vec::new() };
+    let event = WindowEvent::Connected {
+        connected: false,
+        apart: false,
+    };
     let made = task.deliver(HostOutput {
         windows: vec![(window, event.clone()), (window, event)],
         made: Vec::new(),

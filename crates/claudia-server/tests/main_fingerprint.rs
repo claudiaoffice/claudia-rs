@@ -13,7 +13,7 @@ use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, P
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{MainFingerprint, WindowEvent};
+use claudia_server::host::{MainFingerprint, ShownChunk, ShownTextOperation, WindowCharId, WindowEvent};
 use claudia_server::program::DataFolder;
 use common::Scratch;
 
@@ -48,7 +48,16 @@ async fn main_fingerprint_is_read_from_the_document_host() {
     assert_eq!(empty.heads, []);
     let (step, peers) = created_by_a_peer("hello");
     assert!(documents.connection(LETTER).unwrap().receive(step.clone()).await);
-    let delivered = WindowEvent::StepsDeliveredInterim { steps: vec![step.id] };
+    let delivered = WindowEvent::Text {
+        cause: None,
+        operations: vec![ShownTextOperation::Insert {
+            after: None,
+            chunk: ShownChunk {
+                first: WindowCharId::Real(step.id),
+                text: "hello".to_owned(),
+            },
+        }],
+    };
     assert_eq!(window.next_event().await, Some(delivered));
     let fingerprint = documents.debug_fingerprint(LETTER).await.unwrap();
     assert_eq!(fingerprint, peers);

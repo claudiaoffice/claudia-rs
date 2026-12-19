@@ -15,7 +15,7 @@ mod failing_store;
 
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{DocumentHost, HostNow, WindowEvent};
+use claudia_server::host::{DocumentHost, HostNow, ShownTextOperation, WindowEvent};
 
 /// The time the document host is told: none of these tests waits for one.
 const NOW: HostNow = HostNow { wall_seconds: 0 };
@@ -69,15 +69,34 @@ fn typing(text: &str) -> Primitives {
 fn steps_of_a_peer(texts: &[&str]) -> Vec<SealedStep> {
     let mut peer = Replica::new(OpeningId::from_random(77));
     let author = AuthorId(7);
-    let mut steps = vec![
-        peer.create(author, 0, Primitives::default(), &AllowAll)
-            .unwrap()
-            .clone(),
-    ];
+    let mut steps = vec![peer.create(author, 0, typing("c"), &AllowAll).unwrap().clone()];
     for text in texts {
         steps.push(peer.make(author, 0, typing(text), &AllowAll).unwrap().clone());
     }
     steps.iter().map(SealedStep::seal).collect()
+}
+
+/// Whether `event` is a text event of another device's change that puts in the characters of `text`, in any order,
+/// and nothing else.
+fn shows(event: Option<&WindowEvent>, text: &str) -> bool {
+    let Some(WindowEvent::Text {
+        cause: None,
+        operations,
+    }) = event
+    else {
+        return false;
+    };
+    let mut put_in: Vec<char> = Vec::new();
+    for operation in operations {
+        let ShownTextOperation::Insert { chunk, .. } = operation else {
+            return false;
+        };
+        put_in.extend(chunk.text.chars());
+    }
+    let mut wanted: Vec<char> = text.chars().collect();
+    put_in.sort_unstable();
+    wanted.sort_unstable();
+    put_in == wanted
 }
 
 fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {
@@ -160,9 +179,10 @@ fn what_is_delivered_goes_to_every_window_attached() {
     let ana = host.attach().window;
     let ben = host.attach().window;
     let step = steps_of_a_peer(&[]).remove(0);
-    let events = host.receive(&step.clone());
-    let delivered = WindowEvent::StepsDeliveredInterim { steps: vec![step.id] };
-    assert_eq!(events, [(ana, delivered.clone()), (ben, delivered)]);
+    let events = host.receive(&step.clone()).windows;
+    let windows: Vec<_> = events.iter().map(|(window, _)| *window).collect();
+    assert_eq!(windows, [ana, ben]);
+    assert!(events.iter().all(|(_, event)| shows(Some(event), "c")), "{events:?}");
 }
 
 #[test]
@@ -174,19 +194,14 @@ fn a_detached_window_is_sent_nothing_more() {
     assert_ne!(ana, ben);
     host.detach(ana, NOW);
     let steps = steps_of_a_peer(&["hello"]);
-    let events = host.receive(&steps[0].clone());
-    assert_eq!(
-        events,
-        [(
-            ben,
-            WindowEvent::StepsDeliveredInterim {
-                steps: vec![steps[0].id]
-            }
-        )]
+    let events = host.receive(&steps[0].clone()).windows;
+    assert!(
+        matches!(events.as_slice(), [(window, event)] if *window == ben && shows(Some(event), "c")),
+        "{events:?}"
     );
     host.detach(ben, NOW);
     host.detach(ben, NOW);
-    assert_eq!(host.receive(&steps[1].clone()), []);
+    assert_eq!(host.receive(&steps[1].clone()).windows, []);
 }
 
 #[test]
@@ -196,17 +211,12 @@ fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
     let window = host.attach().window;
     let steps = steps_of_a_peer(&["a", "b"]);
     // The last two wait for the creating step; its arrival delivers it and the next, then the store fails.
-    assert_eq!(host.receive(&steps[2].clone()), []);
-    assert_eq!(host.receive(&steps[1].clone()), []);
-    let events = host.receive(&steps[0].clone());
-    assert_eq!(
-        events,
-        [(
-            window,
-            WindowEvent::StepsDeliveredInterim {
-                steps: vec![steps[0].id, steps[1].id]
-            }
-        )]
+    assert_eq!(host.receive(&steps[2].clone()).windows, []);
+    assert_eq!(host.receive(&steps[1].clone()).windows, []);
+    let events = host.receive(&steps[0].clone()).windows;
+    assert!(
+        matches!(events.as_slice(), [(to, event)] if *to == window && shows(Some(event), "ca")),
+        "{events:?}"
     );
 }
 
@@ -220,10 +230,10 @@ fn a_step_that_cannot_be_unsealed_is_refused_and_passed_on_to_nobody() {
         id: creating.id,
         bytes: vec![1, 0xff, 0xff],
     };
-    assert_eq!(host.receive(&damaged), []);
+    assert_eq!(host.receive(&damaged).windows, []);
     assert!(!host.attach().version_vector.contains(creating.id));
     // The step itself, sealed as it was made, is taken in after.
-    assert_ne!(host.receive(&creating), []);
+    assert_ne!(host.receive(&creating).windows, []);
 }
 
 #[test]
@@ -238,7 +248,7 @@ fn a_sealed_step_whose_bytes_are_another_steps_is_refused_and_passed_on_to_nobod
         id: steps[0].id,
         bytes: steps[1].bytes.clone(),
     };
-    assert_eq!(host.receive(&passed_off), []);
+    assert_eq!(host.receive(&passed_off).windows, []);
     assert!(!host.attach().version_vector.contains(steps[1].id));
 }
 
@@ -249,7 +259,7 @@ fn a_step_delivered_before_is_passed_on_to_nobody() {
     host.attach();
     let step = steps_of_a_peer(&[]).remove(0);
     host.receive(&step.clone());
-    assert_eq!(host.receive(&step), []);
+    assert_eq!(host.receive(&step).windows, []);
 }
 
 #[test]
@@ -291,30 +301,15 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     for step in &steps {
         letter_connection.receive(step.clone()).await;
     }
-    assert_eq!(
-        letter.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(letter.next_event().await.as_ref(), "c"));
     assert_eq!(letter.next_event().await, None);
 
     documents.connection(MEMO).unwrap().receive(steps[0].clone()).await;
-    assert_eq!(
-        memo.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(memo.next_event().await.as_ref(), "c"));
 
     let mut again = documents.attach_window(LETTER).await.unwrap();
     documents.connection(LETTER).unwrap().receive(steps[0].clone()).await;
-    assert_eq!(
-        again.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(again.next_event().await.as_ref(), "c"));
 }
 
 /// How often the store that cannot be opened was tried.
@@ -361,12 +356,7 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
         connection.receive(step.clone()).await;
     }
     // What was stored before the failure still goes out (D3050); then the document closes.
-    assert_eq!(
-        window.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(window.next_event().await.as_ref(), "c"));
     assert_eq!(window.next_event().await, None);
     connection.closed().await;
     // Closed, its channel gives no connection, whether or not the watcher has marked the document yet.
@@ -379,12 +369,7 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
     assert_eq!(listed.not_closed_cleanly().len(), 1);
 
     documents.connection(MEMO).unwrap().receive(steps[0].clone()).await;
-    assert_eq!(
-        memo.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim {
-            steps: vec![steps[0].id]
-        })
-    );
+    assert!(shows(memo.next_event().await.as_ref(), "c"));
 }
 
 #[tokio::test]
@@ -423,10 +408,7 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
         let mut window = documents.attach_window(LETTER).await.unwrap();
         let step = steps_of_a_peer(&[]).remove(0);
         documents.connection(LETTER).unwrap().receive(step.clone()).await;
-        assert_eq!(
-            window.next_event().await,
-            Some(WindowEvent::StepsDeliveredInterim { steps: vec![step.id] })
-        );
+        assert!(shows(window.next_event().await.as_ref(), "c"));
         SLOW_OPENING.wait();
     };
     let (slow, ()) = tokio::join!(slow, letter);
