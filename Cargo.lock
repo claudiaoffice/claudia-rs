@@ -217,6 +217,7 @@ dependencies = [
  "claudia-document-file",
  "getrandom",
  "serde",
+ "serde_json",
  "tokio",
  "toml",
  "tower-http",

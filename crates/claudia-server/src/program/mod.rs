@@ -5,13 +5,14 @@ mod command_line;
 mod data_folder;
 mod document_folder;
 mod durable;
-mod random;
+pub(crate) mod random;
 mod settings;
 mod versioned;
 
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tokio::net::TcpListener;
 
@@ -21,14 +22,16 @@ pub use document_folder::DocumentFolder;
 pub use settings::Settings;
 
 use crate::Error;
+use crate::documents::Documents;
 
 /// A started program: its data folder locked, its settings read.
 #[derive(Debug)]
 pub struct Program {
-    data: DataFolder,
+    documents: Arc<Documents>,
     author_name: String,
     devices: Vec<String>,
     web: Option<PathBuf>,
+    debug: bool,
 }
 
 impl Program {
@@ -43,17 +46,24 @@ impl Program {
             .author_name
             .unwrap_or_else(|| data.settings().author_name().to_owned());
         Ok(Self {
-            data,
+            documents: Arc::new(Documents::new(data)),
             author_name,
             devices: line.devices,
             web: line.web,
+            debug: line.debug,
         })
     }
 
     /// The data folder, locked for this program.
     #[must_use]
     pub fn data(&self) -> &DataFolder {
-        &self.data
+        self.documents.data()
+    }
+
+    /// The documents of the data folder, each served by its document host (D3081).
+    #[must_use]
+    pub fn documents(&self) -> &Documents {
+        &self.documents
     }
 
     /// The author's name: the command line's, else the settings file's. Never log it (coding standards §6).
@@ -68,21 +78,28 @@ impl Program {
         &self.devices
     }
 
-    /// Serves the web build and the documents' `WebSocket`s on `listener` until `shutdown` completes.
+    /// Opens every document of the data folder (D3091), then serves the web build and the documents' `WebSocket`s on
+    /// `listener` until `shutdown` completes, and then stops every document host, each closing its store cleanly.
     ///
     /// # Errors
     ///
-    /// When serving fails.
+    /// When the folder of the documents cannot be read, or serving fails; the document hosts are stopped then too.
     pub async fn serve(
         self,
         listener: TcpListener,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
-        let router = crate::web::router(self.web.as_deref());
-        axum::serve(listener, router)
-            .with_graceful_shutdown(shutdown)
-            .await
-            .map_err(Error::Serve)
+        let debug = self.debug.then(|| Arc::clone(&self.documents));
+        let router = crate::web::router(self.web.as_deref(), debug);
+        let served = match self.documents.open_all() {
+            Ok(()) => axum::serve(listener, router)
+                .with_graceful_shutdown(shutdown)
+                .await
+                .map_err(Error::Serve),
+            Err(error) => Err(error),
+        };
+        self.documents.stop().await;
+        served
     }
 }
 
@@ -139,13 +156,32 @@ fn interrupted() -> std::io::Result<Stop> {
     }))
 }
 
-/// Completes at the first Ctrl-C, whose handler is in place when this returns.
+/// Completes at the first Ctrl-C or Ctrl-Break, whose handlers are in place when this returns. Ctrl-Break is the one
+/// stop that one program can send another on Windows, started in a process group of its own, as the device harness
+/// of the end-to-end tests does (`tests/e2e/devices`).
 #[cfg(windows)]
 fn interrupted() -> std::io::Result<Stop> {
-    let mut signal = tokio::signal::windows::ctrl_c()?;
-    Ok(Box::pin(async move {
-        signal.recv().await;
-    }))
+    let mut ctrl_c = tokio::signal::windows::ctrl_c()?;
+    let mut ctrl_break = tokio::signal::windows::ctrl_break()?;
+    Ok(either_stop(
+        Box::pin(async move {
+            ctrl_c.recv().await;
+        }),
+        Box::pin(async move {
+            ctrl_break.recv().await;
+        }),
+    ))
+}
+
+/// Completes when `one` or `other` does, whichever comes first.
+#[cfg(any(windows, test))]
+fn either_stop(one: Stop, other: Stop) -> Stop {
+    Box::pin(async move {
+        tokio::select! {
+            () = one => {}
+            () = other => {}
+        }
+    })
 }
 
 #[cfg(test)]
@@ -163,6 +199,7 @@ mod tests {
             author_name: None,
             devices: Vec::new(),
             web: None,
+            debug: false,
         };
         let stopped = run_until(line, || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
@@ -177,6 +214,22 @@ mod tests {
         runtime.block_on(async { assert!(interrupted().is_ok()) });
     }
 
+    /// Whether `stop` completes at its first poll.
+    fn completes_at_once(mut stop: Stop) -> bool {
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        stop.as_mut().poll(&mut context).is_ready()
+    }
+
+    /// A stop of two, as on Windows (Ctrl-C and Ctrl-Break), completes at whichever comes first, and not before.
+    #[test]
+    fn a_stop_of_two_completes_at_either_of_them() {
+        let pending = || Box::pin(std::future::pending::<()>()) as Stop;
+        let ready = || Box::pin(std::future::ready(())) as Stop;
+        assert!(completes_at_once(either_stop(ready(), pending())));
+        assert!(completes_at_once(either_stop(pending(), ready())));
+        assert!(!completes_at_once(either_stop(pending(), pending())));
+    }
+
     #[test]
     fn a_stop_that_cannot_be_set_up_is_said() {
         let data = std::env::temp_dir().join(format!("claudia-server-no-stop-{}", std::process::id()));
@@ -187,6 +240,7 @@ mod tests {
             author_name: None,
             devices: Vec::new(),
             web: None,
+            debug: false,
         };
         let refused = run_until(line, || Err(std::io::Error::other("no signals")));
         let _ = std::fs::remove_dir_all(&data);

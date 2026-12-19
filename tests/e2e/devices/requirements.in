@@ -1,0 +1,6 @@
+# The Python tools of the device harness (coding standards §1: pinned). `requirements.txt` is compiled from this
+# file with its hashes, which CI installs with --require-hashes:
+#   uv pip compile --generate-hashes --python-version 3.14 --universal requirements.in -o requirements.txt
+pytest==9.2.0
+playwright==1.66.0
+mypy==1.19.1

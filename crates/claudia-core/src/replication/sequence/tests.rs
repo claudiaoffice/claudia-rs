@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use proptest::prelude::*;
 
 use super::Sequence;
-use super::tree::MAX_STEP_CHUNKS;
 use super::tree::check::depth_bound;
+use super::tree::{MAX_CHILDREN, MAX_STEP_CHUNKS};
 use crate::replication::{Dot, DotRange, OpeningId};
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -64,6 +64,22 @@ fn a_leaf_is_split_only_when_more_step_chunks_than_it_holds_come() {
     }
     assert_eq!(sequence.tree.depth(), 1);
     insert(&mut sequence, None, dot(ANA, lamport + 1), lamport + 1, "x");
+    assert_eq!(sequence.tree.depth(), 2);
+}
+
+/// A full leaf gives its back half to a new leaf, so typing at the end leaves every leaf behind it half full: two
+/// levels hold as many keystrokes as `MAX_CHILDREN` half-full leaves do. A leaf that gave away all but one step chunk
+/// would leave the new leaf full, open another leaf on every keystroke after, and need a third level long before.
+#[test]
+fn a_full_leaf_splits_in_halves_so_typing_at_the_end_fills_two_levels() {
+    let keystrokes = MAX_CHILDREN * MAX_STEP_CHUNKS / 2;
+    let mut sequence = Sequence::<char>::default();
+    insert(&mut sequence, None, dot(ANA, 1), 1, "x");
+    for counter in 2..=u64::try_from(keystrokes).unwrap() {
+        let last = dot(ANA, counter - 1);
+        insert(&mut sequence, Some(last), dot(ANA, counter), counter, "x");
+    }
+    assert_eq!(sequence.tree.step_chunk_count(), keystrokes);
     assert_eq!(sequence.tree.depth(), 2);
 }
 

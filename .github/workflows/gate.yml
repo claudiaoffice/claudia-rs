@@ -139,6 +139,71 @@ jobs:
       - name: The harness's tests and the suite against the Python server
         run: source/.venv/bin/python -m pytest -p claudia_conformance -p no:cacheprovider --python-server tests/conformance
 
+  # The device harness (Taiga #1049): real `claudia` programs, started, stopped, killed and started again, browser
+  # windows on the web build they serve, and their fingerprints over the debug route (D3100). The harness is checked
+  # as the coding standards ask of the Python that remains (Ruff, mypy). On Linux, Windows and macOS (the owner,
+  # 2026-12-19): on Windows the harness stops a program with Ctrl-Break, which it answers as Ctrl-C. macOS runners may
+  # wait long on a free plan; the gate leaves them out for that, this job does not.
+  devices:
+    name: devices (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Where the virtual environment keeps its programs, and where Playwright keeps its Chromium, on each system.
+          - os: ubuntu-latest
+            venv: .venv/bin
+            browsers: ~/.cache/ms-playwright
+          - os: windows-latest
+            venv: .venv/Scripts
+            browsers: ~\AppData\Local\ms-playwright
+          - os: macos-latest
+            venv: .venv/bin
+            browsers: ~/Library/Caches/ms-playwright
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            layout/package-lock.json
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0, as the Python core's CI
+        with:
+          python-version: "3.14"
+      - run: uv venv
+      - name: Install pytest, Playwright and mypy, pinned with their hashes
+        run: uv pip install --require-hashes -r tests/e2e/devices/requirements.txt
+      - run: uvx ruff@0.14.14 check tests/e2e/devices
+      - run: uvx ruff@0.14.14 format --check tests/e2e/devices
+      - name: mypy
+        working-directory: tests/e2e/devices
+        run: ../../../${{ matrix.venv }}/mypy claudia_devices.py claudia_windows.py conftest.py test_devices.py
+      - name: Build the web build
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Build claudia
+        run: cargo build --locked --bin claudia
+      # Playwright's Chromium, kept per pinned Playwright: requirements.txt names the version.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.browsers }}
+          key: ms-playwright-${{ runner.os }}-${{ hashFiles('tests/e2e/devices/requirements.txt') }}
+      - name: Install Chromium for Playwright, and on Linux the system's libraries it needs
+        run: ${{ matrix.venv }}/playwright install --with-deps chromium
+      - name: The device harness's tests
+        working-directory: tests/e2e/devices
+        run: ../../../${{ matrix.venv }}/python -m pytest -p no:cacheprovider
+
   # The layout library (D902): its types (ES2022 only, no DOM, no Node), its tests, which fetch the starter fonts
   # pinned by SHA-256 and read every PDF back with pdf.js, and its API documentation.
   layout:
