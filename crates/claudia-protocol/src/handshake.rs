@@ -129,9 +129,12 @@ pub struct Welcome {
     pub limits: Limits,
     /// Whether this hello made the document: show the recovery key.
     pub created: bool,
-    /// Whether the device is connected to another device on this document now (D3164); the `connected` event says
-    /// when it changes.
+    /// Whether one of the document's connections has caught up now (D3164); the `connected` event says when it
+    /// changes.
     pub connected: bool,
+    /// Whether the device counts itself apart now, which shows the "Not connected" bar (D3129); never with
+    /// `connected`.
+    pub apart: bool,
 }
 
 #[cfg(test)]

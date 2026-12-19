@@ -459,7 +459,8 @@ type Welcome = {
   people: Person[]; presence: Presence[]; checkpoints: Checkpoint[]
   limits: { max_text: number }
   created: boolean                                       // this hello made the document: show the recovery key
-  connected: boolean                                     // connected to another device on this document (D3164); the first P2P cut
+  connected: boolean                                     // a connection of the document caught up (D3164); the first P2P cut
+  apart: boolean                                         // the device counts itself apart: the "Not connected" bar (D3129)
 }
 ```
 
@@ -525,7 +526,7 @@ type WaitingEvent = { step: StepId; region: Region; held_by: User }   // own ste
 type ReleasedEvent = { step: StepId }                        // it was let through, after the release
 type OfflineBranchEvent = { branch: Branch }                 // work done offline is offered for merging (D3012); after
                                                              // both wrote apart: the other's branch, their name as its label (Q7)
-type ConnectedEvent = { connected: boolean }                 // a connection of the document caught up, or none is (D3164)
+type ConnectedEvent = { connected: boolean; apart: boolean } // the indicator (D3164) and the bar (D3129), never both true
 type OtherWaitedEvent = { step: StepId; user: User | null }  // the winner of a lock race: the other's step waited
                                                              // behind their words; null: "another device"
 type EphemeralEvent =                                        // not stored

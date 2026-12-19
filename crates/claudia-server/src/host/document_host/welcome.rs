@@ -24,6 +24,8 @@ pub struct Welcome {
     /// Whether one of the document's connections has caught up (D3164): never yet, until connections are built
     /// (Taiga #1059, #1063).
     pub connected: bool,
+    /// Whether the device counts itself apart (the design skeleton's Q1, D3129): never yet, until Taiga #1063.
+    pub apart: bool,
 }
 
 /// An author on the document now, and the windows they have on it.
@@ -83,6 +85,7 @@ where
             present,
             locks,
             connected: false,
+            apart: false,
         }
     }
 }

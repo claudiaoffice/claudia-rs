@@ -73,13 +73,17 @@ pub struct ReleasedEvent {
     pub step: StepId,
 }
 
-/// Whether the device is connected to another device on this document: one of the document's connections has caught
-/// up (D3164). Not connected, the window shows that it is (the design skeleton's Q1, Taiga #1048).
+/// The device's connection to other devices on this document changed (D3164, D3129): both fields together, so that a
+/// window never sees `apart` and `connected` both true.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectedEvent {
-    /// It is.
+    /// One of the document's connections has caught up (D3164): the connection indicator.
     pub connected: bool,
+    /// The device counts itself apart: no connection caught up for a second, on a document that met another device
+    /// before (the design skeleton's Q1). Never with `connected`. The "Not connected to other devices" bar shows
+    /// while it is true, and not on a device that never met another (D3129).
+    pub apart: bool,
 }
 
 /// A note for the window of the person whose claim won a race (the design skeleton's §2.5): another person's step
@@ -276,8 +280,12 @@ mod tests {
     #[test]
     fn connected_says_whether_and_other_waited_names_whose_step_waited_or_null() {
         assert_eq!(
-            serde_json::to_value(ConnectedEvent { connected: false }).unwrap(),
-            json!({"connected": false})
+            serde_json::to_value(ConnectedEvent {
+                connected: false,
+                apart: true
+            })
+            .unwrap(),
+            json!({"connected": false, "apart": true})
         );
         let note: OtherWaitedEvent = serde_json::from_value(json!({"step": "b:4", "user": null})).unwrap();
         assert_eq!(note.user, None);

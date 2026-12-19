@@ -551,10 +551,15 @@ export interface Welcome {
    */
   created: boolean
   /**
-   * Whether the device is connected to another device on this document now (D3164); the `connected` event says
-   * when it changes.
+   * Whether one of the document's connections has caught up now (D3164); the `connected` event says when it
+   * changes.
    */
   connected: boolean
+  /**
+   * Whether the device counts itself apart now, which shows the "Not connected" bar (D3129); never with
+   * `connected`.
+   */
+  apart: boolean
 }
 /**
  * A window connected to the document.
@@ -2393,17 +2398,23 @@ export interface ProvisionalName {
   count: number
 }
 /**
- * Whether the device is connected to another device on this document: one of the document's connections has caught
- * up (D3164). Not connected, the window shows that it is (the design skeleton's Q1, Taiga #1048).
+ * The device's connection to other devices on this document changed (D3164, D3129): both fields together, so that a
+ * window never sees `apart` and `connected` both true.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "ConnectedEvent".
  */
 export interface ConnectedEvent {
   /**
-   * It is.
+   * One of the document's connections has caught up (D3164): the connection indicator.
    */
   connected: boolean
+  /**
+   * The device counts itself apart: no connection caught up for a second, on a document that met another device
+   * before (the design skeleton's Q1). Never with `connected`. The "Not connected to other devices" bar shows
+   * while it is true, and not on a device that never met another (D3129).
+   */
+  apart: boolean
 }
 /**
  * A note for the window of the person whose claim won a race (the design skeleton's §2.5): another person's step

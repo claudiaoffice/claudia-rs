@@ -42,11 +42,13 @@ pub enum WindowEvent {
         /// The result's id.
         step: Dot,
     },
-    /// Whether the device is connected to another device on this document: one of its connections has caught up
-    /// (D3164). Protocol 4's `connected`; sent by Taiga #1059 and #1063.
+    /// The device's connection to other devices on this document changed (D3164, D3129). Protocol 4's `connected`;
+    /// sent by Taiga #1059 and #1063.
     Connected {
-        /// It is.
+        /// One of the document's connections has caught up.
         connected: bool,
+        /// The device counts itself apart (the design skeleton's Q1); never with `connected`.
+        apart: bool,
     },
     /// To the windows of the author whose claim won a race: another author's step waited behind it and was let
     /// through at its release (the design skeleton's §2.5). Protocol 4's `other_waited`; sent by Taiga #1060.

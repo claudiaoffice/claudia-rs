@@ -3551,17 +3551,22 @@
       ]
     },
     "ConnectedEvent": {
-      "description": "Whether the device is connected to another device on this document: one of the document's connections has caught\nup (D3164). Not connected, the window shows that it is (the design skeleton's Q1, Taiga #1048).",
+      "description": "The device's connection to other devices on this document changed (D3164, D3129): both fields together, so that a\nwindow never sees `apart` and `connected` both true.",
       "type": "object",
       "properties": {
         "connected": {
-          "description": "It is.",
+          "description": "One of the document's connections has caught up (D3164): the connection indicator.",
+          "type": "boolean"
+        },
+        "apart": {
+          "description": "The device counts itself apart: no connection caught up for a second, on a document that met another device\nbefore (the design skeleton's Q1). Never with `connected`. The \"Not connected to other devices\" bar shows\nwhile it is true, and not on a device that never met another (D3129).",
           "type": "boolean"
         }
       },
       "additionalProperties": false,
       "required": [
-        "connected"
+        "connected",
+        "apart"
       ]
     },
     "OtherWaitedEvent": {
@@ -3761,7 +3766,11 @@
           "type": "boolean"
         },
         "connected": {
-          "description": "Whether the device is connected to another device on this document now (D3164); the `connected` event says\nwhen it changes.",
+          "description": "Whether one of the document's connections has caught up now (D3164); the `connected` event says when it\nchanges.",
+          "type": "boolean"
+        },
+        "apart": {
+          "description": "Whether the device counts itself apart now, which shows the \"Not connected\" bar (D3129); never with\n`connected`.",
           "type": "boolean"
         }
       },
@@ -3783,7 +3792,8 @@
         "checkpoints",
         "limits",
         "created",
-        "connected"
+        "connected",
+        "apart"
       ]
     },
     "Presence": {
