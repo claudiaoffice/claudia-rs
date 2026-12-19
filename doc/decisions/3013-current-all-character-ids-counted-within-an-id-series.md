@@ -27,6 +27,6 @@ consecutive characters of one opening, as in `CharId(series, counter)` and `Text
 owner, wording only: the kernel's "chunk" became "step chunk", since the text model has a text chunk of its own (Taiga
 #1051).
 
-Amended 2026-12-19 with the owner's agreement (Taiga #1113): the run became the text chunk, the run's id the id series,
-and the marker the paragraph break (D3135), as wording. One change of meaning comes with it, D3135's: a text chunk is
-consecutive characters of one opening, not by one author, so finer than the glossary's run.
+Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: the run became the text chunk, the run's id
+the id series, and the marker the paragraph break (D3135). The notes' "by one author" became "of one opening", which
+counting within one series already implied (D3124); the decision's text never said "one author".

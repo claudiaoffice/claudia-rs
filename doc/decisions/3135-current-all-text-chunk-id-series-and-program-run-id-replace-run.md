@@ -25,9 +25,9 @@ it had get words of their own.
   (D3161), is the **program run id** (`ProgramRunId`). The hello's field is `program_run`.
 
 On protocol 4's wire three JSON field names change: `TextParagraph.runs` is `chunks`, the insert event's `run` is
-`chunk`, and a chunk's `run` is `series`. Protocol 4 stays version 4.0: no core or client speaks it yet, and D3006
-counts versions from protocol 4's first release. The peer protocol is positional (postcard, D3160), so the hello's
-renamed field changes no byte.
+`chunk`, and a chunk's `run` is `series`. Protocol 4 stays version 4.0: no core or client speaks it yet, and before its
+first release the coding standards' §4 allows a breaking change recorded in the decision log and the changelog (D3006 as
+amended). The peer protocol is positional (postcard, D3160), so the hello's renamed field changes no byte.
 
 **Notes.** The coding standards (§5) say that a technical word is never a glossary word used for another concept, and
 the owner's rule of 2026-12-18 asks for composite words. A text chunk is finer than a run: one opening has one author,
@@ -38,6 +38,6 @@ the vocabulary does. "End id" was rejected for the program run id, since one id 
 library's "glyph run" and "right-to-left run" stay as they are: they are typography's composite words.
 
 The current decisions that used the old words are amended for wording only: D3007, D3011, D3013, D3083, D3120, D3124,
-D3161, D3162. Protocol 4's `Span`, which uses a word the glossary avoids, is a task of its own. Second opinion (Fable):
-recommended these names, and found which renames reach the wire. The owner agreed to the names and the version on
-2026-12-19 (Taiga #1113).
+D3161, D3162. D3006 says that its rule applies from protocol 4's first release. Protocol 4's `Span`, which uses a word
+the glossary avoids, is a task of its own. Second opinion (Fable): recommended these names, and found which renames
+reach the wire. The owner agreed to the names and the version on 2026-12-19 (Taiga #1113).

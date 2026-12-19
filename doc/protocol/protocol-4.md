@@ -607,8 +607,8 @@ type LanguageEvent = { language: string }                  // the document's lan
 type PreviewData = { span: Span; text: string }            // EphemeralEvent kind 'preview'
 ```
 
-`split` and `join` of protocol 3 are gone: a paragraph begins with its paragraph break (D3045), so they are an insert
-and a delete like any other (P2P design, decision 9). The events of lists, labels, fields and tables of contents come with
+`split` and `join` of protocol 3 are gone: a paragraph begins with its paragraph break, so they are an insert and a
+delete like any other (P2P design, decision 9). The events of lists, labels, fields and tables of contents come with
 M4.
 
 ### Answers on M3 (the owner, 2026-12-15)

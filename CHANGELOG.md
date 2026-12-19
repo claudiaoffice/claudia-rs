@@ -56,10 +56,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Protocol 4
 
+- "Run" keeps only the glossary's reading (D3135, #1113): `TextRun` is `TextChunk`, and three JSON field names change:
+  `TextParagraph.runs` is `chunks`, the insert event's `run` is `chunk`, and a chunk's `run` is `series`, a
+  character id's id series (`CharId = [series, counter]`). Protocol 4 stays 4.0, since nobody speaks it yet.
 - The types of protocol 4 are Rust types in `claudia-protocol` (D3014): the handshake, the 19 methods and 12 events of
   M2 and the 21 methods and 4 events of M3, as `doc/protocol/protocol-4.md` part 3 designs them. They derive the
   schema `doc/protocol/protocol-4.schema.json`, from which the web's `protocol-4.generated.ts` is generated (D3015).
   No core speaks it yet; the Python server speaks protocol 3.
-- "Run" keeps only the glossary's reading (D3135, #1113): `TextRun` is `TextChunk`, and three JSON field names change:
-  `TextParagraph.runs` is `chunks`, the insert event's `run` is `chunk`, and a chunk's `run` is `series`, a
-  character id's id series (`CharId = [series, counter]`). Protocol 4 stays 4.0, since nobody speaks it yet.
