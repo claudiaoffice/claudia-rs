@@ -4,12 +4,33 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, Dot, LockKind, Replica};
+use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
 use claudia_core::storage::Store;
 
+use super::connections::{ConnectionEvent, ConnectionKey};
 use super::{Attached, MainFingerprint, WindowEvent, WindowId};
 use crate::Error;
-use crate::program::DocumentFolder;
+use crate::program::{DocumentFolder, Settings};
+
+mod sessions;
+
+pub use sessions::{
+    EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
+    WindowCharId,
+};
+use sessions::{HostParts, Sessions};
+
+/// What closing a document host gave.
+#[derive(Debug, PartialEq, Eq)]
+pub struct HostClosed {
+    /// Whether a write to the store failed in this opening: the document then stays closed until the program restarts
+    /// (D3093).
+    pub store_failed: bool,
+    /// What ending the live session made.
+    pub output: HostOutput,
+    /// The steps it made, for each connection subscribed (Taiga #1059).
+    pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
+}
 
 /// The core of one document host: the replica of one open document, its store in it, and the windows attached.
 #[derive(Debug)]
@@ -21,6 +42,8 @@ pub struct DocumentHost<S> {
     next_window: u64,
     /// A write to the store failed in this opening, so it does not close cleanly (D3074, Taiga #1088).
     write_failed: bool,
+    /// The device's lock sessions in the document's text (Taiga #1044).
+    sessions: Sessions,
     /// The connections to other devices attached (Taiga #1059).
     connections: connections::AttachedConnections,
 }
@@ -56,14 +79,25 @@ where
         };
         // Crash recovery (Taiga #1045) goes here, before any window attaches: it recovers the openings of
         // `folder.not_closed_cleanly()` other than this one, then takes them off the list.
-        Ok(Self {
+        let mut host = Self {
+            sessions: sessions(&folder, &Settings::default()),
             folder,
             replica,
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
             connections: connections::AttachedConnections::default(),
-        })
+        };
+        host.replica.set_lock_times(Settings::default().lock_times());
+        Ok(host)
+    }
+
+    /// The document host with the lock times and the radius of `settings` (D3028, D3069), before any window attaches.
+    #[must_use]
+    pub fn with_settings(mut self, settings: &Settings) -> Self {
+        self.replica.set_lock_times(settings.lock_times());
+        self.sessions = sessions(&self.folder, settings);
+        self
     }
 
     /// Attaches a new window: it is sent every event from now on, and is told what is there now, so that it misses
@@ -79,9 +113,82 @@ where
         }
     }
 
-    /// Detaches `window`: it is sent nothing more. A window not attached is passed over.
-    pub fn detach(&mut self, window: WindowId) {
+    /// Detaches `window`: it is sent nothing more, and its live session ends (D3120). A window not attached is passed
+    /// over.
+    pub fn detach(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         self.windows.remove(&window);
+        let (sessions, mut parts) = self.parts();
+        sessions.detach(&mut parts, window, now)
+    }
+
+    /// Makes `window`'s edit through the device's lock sessions (D3120): answered once saved, the events first.
+    pub fn replace_text(
+        &mut self,
+        window: WindowId,
+        edit: TextEdit,
+        now: HostNow,
+    ) -> (Result<EditDone, EditRefusal>, HostOutput) {
+        let (sessions, mut parts) = self.parts();
+        sessions.replace_text(&mut parts, window, edit, now)
+    }
+
+    /// `window`'s caret is right after `at`, or at the head of the text (protocol 4's `look`).
+    pub fn look(&mut self, window: WindowId, at: Option<WindowCharId>, now: HostNow) -> HostOutput {
+        let (sessions, mut parts) = self.parts();
+        sessions.look(&mut parts, window, at, now)
+    }
+
+    /// Ctrl-Z in `window`, inside its live session.
+    pub fn undo(&mut self, window: WindowId, now: HostNow) -> HostOutput {
+        let (sessions, mut parts) = self.parts();
+        sessions.undo(&mut parts, window, now)
+    }
+
+    /// The time is `now`: what is due by then is done, such as a session that is idle.
+    pub fn tick(&mut self, now: HostNow) -> HostOutput {
+        let (sessions, mut parts) = self.parts();
+        sessions.tick(&mut parts, now)
+    }
+
+    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time.
+    #[must_use]
+    pub fn deadline(&self) -> Option<HostNow> {
+        self.sessions.deadline(&self.replica)
+    }
+
+    /// Takes in a claim or release from another device, for Taiga #1060, and ends the live session if its claim lost
+    /// (D3062).
+    pub fn receive_lock(&mut self, entry: LockEntry, now: HostNow) -> HostOutput {
+        if self.replica.receive_lock(entry).is_err() {
+            tracing::warn!("a lock entry from another device could not be stored; the document closes");
+            self.write_failed = true;
+        }
+        self.settle(now)
+    }
+
+    /// Ends the live session if its claim lost (D3062): after anything taken in from another device, as steps may
+    /// deliver the lock entries that waited for them.
+    pub fn settle(&mut self, now: HostNow) -> HostOutput {
+        let mut output = HostOutput::default();
+        let (sessions, mut parts) = self.parts();
+        sessions.settle(&mut parts, &mut output, now);
+        output
+    }
+
+    /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
+    pub fn device_apart(&mut self, now: HostNow) -> HostOutput {
+        let (sessions, mut parts) = self.parts();
+        sessions.device_apart(&mut parts, now)
+    }
+
+    /// The sessions, and the parts of the document host they act on.
+    fn parts(&mut self) -> (&mut Sessions, HostParts<'_, S>) {
+        let parts = HostParts {
+            replica: &mut self.replica,
+            windows: &self.windows,
+            write_failed: &mut self.write_failed,
+        };
+        (&mut self.sessions, parts)
     }
 
     /// Main's fingerprint (D3100), for the debug route.
@@ -96,11 +203,20 @@ where
         self.write_failed
     }
 
-    /// Closes the replica and its store. A clean close takes this opening off the list of openings not closed
-    /// cleanly; any other leaves it there, for crash recovery (Taiga #1045).
-    pub fn close(mut self) {
+    /// Closes the replica and its store, the live session ended first. A clean close takes this opening off the list
+    /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns what ending
+    /// the session made, and whether a write to the store failed in this opening, that ending included (D3093).
+    pub fn close(mut self, now: HostNow) -> HostClosed {
+        let (sessions, mut parts) = self.parts();
+        let output = sessions.close(&mut parts, now);
         if closes_cleanly(&self.replica, self.write_failed) {
             take_off_the_list(&mut self.folder);
+        }
+        let connections = self.made_to_connections(&output.made);
+        HostClosed {
+            store_failed: self.write_failed,
+            output,
+            connections,
         }
     }
 
@@ -108,6 +224,12 @@ where
     fn to_every_window(&self, event: &WindowEvent) -> Vec<(WindowId, WindowEvent)> {
         self.windows.iter().map(|&window| (window, event.clone())).collect()
     }
+}
+
+/// The lock sessions of the author of `folder` in the document's text, of the radius `settings` give.
+fn sessions(folder: &DocumentFolder, settings: &Settings) -> Sessions {
+    let radius = usize::try_from(settings.radius()).unwrap_or(usize::MAX);
+    Sessions::new(folder.author(), creating::text(), radius)
 }
 
 /// Whether the opening of `replica` closes cleanly (D3074, Taiga #1088): no write to its store failed, and every claim

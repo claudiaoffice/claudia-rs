@@ -1,0 +1,15 @@
+//! Lock sessions in the document host (Taiga #1044; D3028, D3120): the timers, the session hand-over, one live session per
+//! device that follows the window that typed last, the ends of a session, and saving it as it goes.
+
+#[path = "../common/mod.rs"]
+mod common;
+#[path = "../failing_store/mod.rs"]
+#[expect(dead_code, reason = "the store panics in other tests, and never here")]
+mod failing_store;
+
+mod device;
+mod failing;
+mod lost_and_apart;
+mod saving;
+mod timers;
+mod windows;

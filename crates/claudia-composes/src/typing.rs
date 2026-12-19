@@ -9,7 +9,11 @@ use claudia_core::storage::Store;
 
 use crate::TextAnchor;
 
+mod branches;
 mod lowering;
+mod session_hand_over;
+mod touching;
+mod undo;
 
 /// The command `replace_text` (protocol 4, §3f), as the typing window sends it, its characters named as the live
 /// session names them: delete the characters from one end of `delete` to the other, both included, then put `text`
@@ -124,6 +128,8 @@ struct Lowered {
 #[derive(Debug, Clone)]
 pub struct TextTyping {
     branch: Branch,
+    /// Whether its sessions claim what they hold: not while the device is apart (D3120).
+    claims: bool,
     radius: usize,
     live: Option<Session>,
     /// Whether ending the live session failed: then it is ended before anything else, never typed into (D3125).
@@ -136,10 +142,24 @@ impl TextTyping {
     pub fn new(branch: Branch, radius: usize) -> Self {
         Self {
             branch,
+            claims: true,
             radius,
             live: None,
             ending: false,
         }
+    }
+
+    /// Whether its sessions claim what they hold: false while the device is apart (D3120, D3077).
+    #[must_use]
+    pub fn claims(&self) -> bool {
+        self.claims
+    }
+
+    /// The branch it types on: once the device is apart, its offline branch, named by its first step once it has one
+    /// (D3120).
+    #[must_use]
+    pub fn branch(&self) -> &Branch {
+        &self.branch
     }
 
     /// The live session, if any: none while an ending that failed is unfinished, since its claim may be released and
@@ -147,6 +167,17 @@ impl TextTyping {
     #[must_use]
     pub fn live(&self) -> Option<&Session> {
         self.live.as_ref().filter(|_| !self.ending)
+    }
+
+    /// Whether the live session's claim no longer holds on its branch: it lost to another device's claim, which this
+    /// replica has received since (D3062). The document host then ends the session at once (D3120, "A lost lock"). False
+    /// without a live session, or for one that claimed nothing.
+    #[must_use]
+    pub fn claim_lost<S: Store>(&self, replica: &Replica<S>) -> bool {
+        self.live().is_some_and(|live| {
+            live.claim()
+                .is_some_and(|claim| !replica.claims(live.branch()).iter().any(|held| held.id == claim))
+        })
     }
 
     /// Ends the live session, if any, as [`Replica::end_session`] does. Returns what it made: the session ended, none
@@ -188,26 +219,38 @@ impl TextTyping {
         let Some(session) = self.live.as_mut() else {
             return Ok(None);
         };
-        // The kernel ends a session on a branch that keeps its heads; it does not end one whose branch lost them.
-        let why = match replica.end_session(session, time, rights) {
+        match replica.end_session(session, time, rights) {
             Ok(Some(ended)) => {
                 self.live = None;
                 self.ending = false;
-                return Ok(Some(ended));
+                self.started(ended.step.as_ref());
+                Ok(Some(ended))
             }
-            Ok(None) => MakeError::Unstarted,
-            Err(EndError::Store(error)) => MakeError::Store(error),
-            Err(EndError::NotFound { id }) => MakeError::NotFound { id },
-        };
-        // D3125: an ending that failed, perhaps after its result was made and its claim released, is finished before
-        // anything else, and the session is never typed into again.
+            unended => Err(self.ending_failed(replica, unended_why(unended.err()))),
+        }
+    }
+
+    /// The error of an ending of the live session that failed with `why`. D3125: an ending that failed, perhaps after
+    /// its result was made and its claim released, is finished before anything else, and the session is never typed
+    /// into again. A result made starts an offline branch all the same.
+    fn ending_failed<S: Store>(
+        &mut self,
+        replica: &Replica<S>,
+        why: MakeError<S::Error>,
+    ) -> Box<TypingError<S::Error>> {
         self.ending = true;
-        Err(Box::new(TypingError {
+        let made = self
+            .live
+            .as_ref()
+            .and_then(|session| replica.made_result(session))
+            .cloned();
+        self.started(made.as_ref());
+        Box::new(TypingError {
             ended: None,
-            made: replica.made_result(session).cloned(),
+            made,
             locks: Vec::new(),
             why: TypingFailure::Make(why),
-        }))
+        })
     }
 
     /// Makes `command` at `time`: in the live session if it holds every character named and no paragraph break is
@@ -355,6 +398,16 @@ impl TextTyping {
             began: false,
             locks: Vec::new(),
         }))
+    }
+}
+
+/// Why an ending of a session failed with `error`, or, for none, made nothing: the kernel ends a session on a branch
+/// that keeps its heads, and does not end one whose branch lost them.
+fn unended_why<E>(error: Option<EndError<E>>) -> MakeError<E> {
+    match error {
+        None => MakeError::Unstarted,
+        Some(EndError::Store(error)) => MakeError::Store(error),
+        Some(EndError::NotFound { id }) => MakeError::NotFound { id },
     }
 }
 

@@ -31,10 +31,55 @@ impl<S: Store> Replica<S> {
         stretch: std::ops::Range<usize>,
         cursor: usize,
     ) -> Result<Session, MakeError<S::Error>> {
+        self.begin(author, time, branch, text, (stretch, cursor), true)
+    }
+
+    /// Begins a lock session as [`Replica::begin_session`] does, but claims nothing, on any branch: the device is
+    /// apart, which only the host knows, and its sessions on the offline branch claim nothing (D3120, D3077), also once the
+    /// branch has started.
+    ///
+    /// # Errors
+    ///
+    /// [`MakeError::Unclaimed`] on main, where every session claims; otherwise as [`Replica::begin_session`], but for
+    /// a held character, as nothing is claimed.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "who and when, on which branch, in which text, which stretch and where the cursor is"
+    )]
+    pub fn begin_unclaimed_session(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        text: Key,
+        stretch: std::ops::Range<usize>,
+        cursor: usize,
+    ) -> Result<Session, MakeError<S::Error>> {
+        self.begin(author, time, branch, text, (stretch, cursor), false)
+    }
+
+    /// Begins a lock session on the visible characters of `held.0` of `text`, its cursor `held.1` characters into it,
+    /// claiming them if `claims` and the branch has started.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "as `begin_session`, and whether the session claims"
+    )]
+    fn begin(
+        &mut self,
+        author: AuthorId,
+        time: u64,
+        branch: &Branch,
+        text: Key,
+        (stretch, cursor): (std::ops::Range<usize>, usize),
+        claims: bool,
+    ) -> Result<Session, MakeError<S::Error>> {
         if self.replicated.history().creating_step().is_none() {
             return Err(MakeError::NoDocument);
         }
         let branch = &self.replicated.resolve(branch);
+        if !claims && *branch == Branch::Main {
+            return Err(MakeError::Unclaimed);
+        }
         if self.replicated.branch(branch).heads().is_empty() {
             return Err(MakeError::Unstarted);
         }
@@ -46,6 +91,7 @@ impl<S: Store> Replica<S> {
         let stretch = stretch.start.min(length)..stretch.end.min(length);
         let claim = match branch {
             Branch::From(_) => None,
+            _ if !claims => None,
             _ => Some(
                 self.claim(author, time, branch, Session::holds(&sequence, stretch.clone()))?
                     .id,
@@ -97,13 +143,8 @@ impl<S: Store> Replica<S> {
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<Option<EndedSession>, EndError<S::Error>> {
-        let step = match self.made_before(session, &session.result()) {
-            Some(made) => Some(made.clone()),
-            None => match self.make_result(session, time, rights) {
-                Ok(step) => step,
-                Err(Unmade::Failed(error)) => return Err(error),
-                Err(Unmade::Unended) => return Ok(None),
-            },
+        let Some(ended) = self.make_result_keeping_claim(session, time, rights)? else {
+            return Ok(None);
         };
         if let Some(claim) = session.claim() {
             // A claim an owner released already needs no release.
@@ -112,8 +153,49 @@ impl<S: Store> Replica<S> {
             }
         }
         self.store.clear_session().map_err(EndError::Store)?;
+        Ok(Some(ended))
+    }
+
+    /// Makes the result of `session` as [`Replica::end_session`] does, but keeps its claim and its saved session: the
+    /// first half of a session hand-over at the longest time (D3120, D3076), which then begins the new session, claiming the same
+    /// words before the old claim is released, so that others see no gap. Returns the result and the names, as
+    /// [`Replica::end_session`] does; `None` when the branch lost its heads. A crash after it recovers the session
+    /// without making the result again, and [`Replica::end_session`] after it only releases and forgets.
+    ///
+    /// # Errors
+    ///
+    /// As [`Replica::end_session`].
+    pub fn make_result_keeping_claim(
+        &mut self,
+        session: &mut Session,
+        time: u64,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Option<EndedSession>, EndError<S::Error>> {
+        let step = match self.made_before(session, &session.result()) {
+            Some(made) => Some(made.clone()),
+            None => match self.make_result(session, time, rights) {
+                Ok(step) => step,
+                Err(Unmade::Failed(error)) => return Err(error),
+                Err(Unmade::Unended) => return Ok(None),
+            },
+        };
         let names = step.as_ref().map_or_else(Vec::new, |step| session.names(step.id));
         Ok(Some(EndedSession { step, names }))
+    }
+
+    /// Puts `session` on `branch`, its claim kept, and saves it so: a device that goes apart moves its live session
+    /// onto its offline branch before it ends it, so that a crash in between recovers it there (D3120, the order that
+    /// survives a kill; D3077). The session changes only once saved.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails; the session and the saved session stay as they were.
+    pub fn move_session(&mut self, session: &mut Session, branch: Branch) -> Result<(), S::Error> {
+        let mut moved = session.clone();
+        moved.set_branch(branch);
+        self.save_session(&moved)?;
+        *session = moved;
+        Ok(())
     }
 
     /// Makes the result of `session`, if it changes anything, as one step on its branch, after the branch's heads.
@@ -158,6 +240,7 @@ impl<S: Store> Replica<S> {
                     | MakeError::HasDocument
                     | MakeError::Unstarted
                     | MakeError::NotHeld
+                    | MakeError::Unclaimed
                     | MakeError::Held { .. } => Err(Unmade::Unended),
                 }
             }

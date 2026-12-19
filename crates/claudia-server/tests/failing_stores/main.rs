@@ -1,0 +1,104 @@
+//! The document host over a store that fails or panics (D3081, D3090, D3091, Taiga #1043), by what fails: opening,
+//! closing, windows, steps, panics and creating. Its core is tested without a runtime (the opening sequence and the
+//! list of openings not closed cleanly, attaching and detaching windows, what goes to which window when steps come);
+//! whole document hosts with one, where a panic stays in its document.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::storage::SealedStep;
+use claudia_server::host::{DocumentHost, HostNow, WindowEvent, WindowId};
+use claudia_server::program::{DataFolder, DocumentFolder};
+use failing_store::FailingStore;
+
+#[path = "../empty_document/mod.rs"]
+mod empty_document;
+#[path = "../failing_store/mod.rs"]
+mod failing_store;
+
+mod closing;
+mod creating;
+mod opening;
+mod panics;
+mod steps;
+mod windows;
+
+/// The time the document host is told: none of these tests waits for one.
+const NOW: HostNow = HostNow { wall_seconds: 0 };
+/// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
+const LETTER: &str = "000000000000004d-1";
+/// The document "memo", which is empty: named by an id no creating step here makes (D3110).
+const MEMO: &str = "00000000000000e0-1";
+/// The document "slow", which is empty (D3110).
+const SLOW: &str = "0000000000000510-1";
+
+/// A folder of its own for one test, deleted when the test ends.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(test: &str) -> Self {
+        let path = std::env::temp_dir()
+            .join("claudia-server-tests")
+            .join(format!("{}-core-{test}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        Self(path)
+    }
+
+    fn folder(&self) -> DocumentFolder {
+        DocumentFolder::open(&self.0).unwrap()
+    }
+
+    /// The openings not closed cleanly, as the folder's file lists them now.
+    fn listed(&self) -> Vec<OpeningId> {
+        self.folder().not_closed_cleanly().to_vec()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn typing(text: &str) -> Primitives {
+    Primitives(vec![Primitive::Insert {
+        sequence: Key::of_document("text"),
+        after: None,
+        text: text.to_owned(),
+    }])
+}
+
+/// Steps another device made, sealed as they come over a connection: the creating step, then one step for each of `texts`.
+fn steps_of_a_peer(texts: &[&str]) -> Vec<SealedStep> {
+    let mut peer = Replica::new(OpeningId::from_random(77));
+    let author = AuthorId(7);
+    let mut steps = vec![
+        peer.create(author, 0, Primitives::default(), &AllowAll)
+            .unwrap()
+            .clone(),
+    ];
+    for text in texts {
+        steps.push(peer.make(author, 0, typing(text), &AllowAll).unwrap().clone());
+    }
+    steps.iter().map(SealedStep::seal).collect()
+}
+
+/// What goes to which window when `step` comes from another device; nothing when it is refused.
+fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
+    host.receive(None, step).unwrap_or_default().windows
+}
+
+fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {
+    DocumentHost::open(scratch.folder(), |_| Ok(store)).unwrap()
+}
+
+/// A data folder of the test's own, which holds the documents LETTER and MEMO.
+fn data_with_documents(scratch: &Scratch) -> DataFolder {
+    let data = scratch.0.join("data");
+    empty_document::make(&data, LETTER);
+    empty_document::make(&data, MEMO);
+    DataFolder::lock(data).unwrap()
+}
