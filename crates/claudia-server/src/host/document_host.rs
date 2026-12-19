@@ -11,8 +11,8 @@ use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
-mod sessions;
 mod selections;
+mod sessions;
 mod shown_text;
 mod windows_shown;
 
