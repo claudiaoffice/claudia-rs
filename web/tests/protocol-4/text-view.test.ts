@@ -201,4 +201,72 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(drawn(state)).toEqual(['Ho'])
     expect(sentEdits(socket)[0]?.params).toEqual({ after: a(2), remove: { from: a(3), to: a(4) }, text: 'o' })
   })
+
+  it('tells the device where the caret and the selection are once nothing is on its way', async () => {
+    const { socket, view } = await opened()
+    view.moveCaret(-1, true)
+    await flush()
+    expect(socket.last('look')?.params).toEqual({ at: a(3) })
+    socket.answer(socket.last('look')!.id, {})
+    await flush()
+    expect(socket.last('presence')?.params).toEqual({ regions: [{ text: { from: a(4), to: a(4) } }] })
+    view.moveCaret(1, false)
+    await flush()
+    socket.answer(socket.last('look')!.id, {})
+    await flush()
+    expect(socket.last('presence')?.params).toEqual({ regions: [] })
+  })
+
+  it('renames its own characters by a named that comes while nothing is on its way', async () => {
+    const { socket, state, view } = await opened()
+    view.type('h')
+    const edit = sentEdits(socket)[0]!
+    socket.push('text', { cause: edit.id, operations: [{ op: 'insert', after: a(4), chunk: { series: '~1', start: 1, text: 'h', author: 'Ana', via: null } }] })
+    socket.answer(edit.id, { ...WRITTEN, cursor: ['~1', 1] })
+    await flush()
+    socket.push('named', { series: '~1', ids: [{ from: 1, to: a(5), count: 1 }] })
+    view.type('i')
+    expect(sentEdits(socket)[1]?.params).toEqual({ after: a(5), text: 'i' })
+    expect(drawn(state)).toEqual(['Hi hi'])
+  })
+
+  it('shrinks an edit not sent yet to what stays of what it removes, after someone else deletes', async () => {
+    const { socket, state, view } = await opened()
+    view.type('x')
+    view.placeCaret(1, false)
+    view.moveCaret(1, true)
+    view.moveCaret(1, true)
+    view.deleteForward()
+    socket.push('text', { operations: [{ op: 'delete', char_ranges: [{ from: a(2), to: a(2) }] }] })
+    const first = sentEdits(socket)[0]!
+    socket.push('text', { cause: first.id, operations: [{ op: 'insert', after: a(4), chunk: { series: '~1', start: 1, text: 'x', author: 'Ana', via: null } }] })
+    socket.answer(first.id, { ...WRITTEN, cursor: ['~1', 1] })
+    await flush()
+    expect(sentEdits(socket)[1]?.params).toEqual({ after: a(1), remove: { from: a(3), to: a(3) }, text: '' })
+    expect(drawn(state)).toEqual([' x'])
+  })
+
+  it('loads the text again when an answer does not match what the edit typed', async () => {
+    const { socket, state, view } = await opened()
+    view.type('x')
+    socket.answer(sentEdits(socket)[0]!.id, { ...WRITTEN, cursor: a(4) })
+    await flush()
+    expect(state.note).toEqual({ kind: 'reloaded' })
+    expect(socket.sent.filter((f) => f.method === 'paragraphs')).toHaveLength(2)
+  })
+
+  it('gives up loading the text again after a few times in a row, and says so', async () => {
+    const { socket, state, view } = await opened()
+    for (let i = 0; i < 4; i++) {
+      socket.push('text', { operations: [{ op: 'insert', after: [B, 99], chunk: { series: B, start: 100, text: 'x', author: 'Ben', via: null } }] })
+      await flush()
+      const load = socket.last('paragraphs')!
+      socket.answer(load.id, { version: 'v1', styles: {}, lists: [], schemes: [], paragraphs: HI })
+      await flush()
+    }
+    expect(state.note).toEqual({ kind: 'stuck' })
+    expect(socket.sent.filter((f) => f.method === 'paragraphs')).toHaveLength(4)
+    view.type('x')
+    expect(sentEdits(socket)).toHaveLength(0)
+  })
 })

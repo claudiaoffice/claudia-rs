@@ -4,7 +4,7 @@
 import type { CharId } from '../protocol-4.generated'
 import { isUnanswered, type DrawnId, type UnansweredEdit, type WindowAnchor } from './drawn-text'
 import { scalarsOf } from './text-units'
-import { indexOfId, sameId, type WindowCharacter } from './window-text'
+import { indexOfId, type WindowCharacter } from './window-text'
 
 /** Where a place goes when one change turned the window text `before` into `after`: a character that went is replaced
  *  by the nearest one before it that stays, or the head. The window holds no tombstones, so it cannot stay after the
@@ -64,10 +64,4 @@ export function editWithPlaces(edit: UnansweredEdit, place: (anchor: WindowAncho
 /** Whether `anchor` names a character of one of the edits `seqs`. */
 export function namesEditOf(anchor: WindowAnchor, seqs: ReadonlySet<number>): boolean {
   return anchor !== null && isUnanswered(anchor) && seqs.has(anchor.edit)
-}
-
-/** Whether `anchor` is the id `id`. */
-export function isId(anchor: WindowAnchor, id: CharId | null): boolean {
-  if (anchor === null || id === null) return anchor === id
-  return !isUnanswered(anchor) && sameId(anchor, id)
 }

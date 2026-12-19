@@ -100,7 +100,7 @@ function pieceClass(piece: Piece) {
         <br v-if="paragraph.empty">
       </p>
     </div>
-    <p v-if="note" class="note" role="status" data-testid="device-text-note">{{ note }}</p>
+    <p class="note" role="status" data-testid="device-text-note">{{ note }}</p>
   </section>
 </template>
 
@@ -115,7 +115,7 @@ function pieceClass(piece: Piece) {
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--page);
-  font: 400 16px/1.5 var(--font-body, serif);
+  font: 400 16px/1.5 var(--font-display);
   white-space: pre-wrap;
   cursor: text;
   outline: none;
