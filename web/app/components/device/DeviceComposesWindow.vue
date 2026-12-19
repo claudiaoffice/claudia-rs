@@ -7,7 +7,7 @@ import { computed } from 'vue'
 import type { ComposesSession4 } from '~/lib/protocol-4/composes-session'
 import { showsNotConnected } from '~/lib/protocol-4/other-devices'
 import { locksOf } from '~/lib/protocol-4/people'
-import { alsoWroteNote, indicatorWords, lostDeviceBar, notConnectedBar } from '~/lib/protocol-4/window-words'
+import { alsoWroteNote, indicatorWords, lostDeviceBar, myName, notConnectedBar, personName } from '~/lib/protocol-4/window-words'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
@@ -43,14 +43,14 @@ const indicatorTone = computed(() => (state.status === 'open' && !state.apart ? 
       <h2>{{ t('Who is here') }}</h2>
       <ul>
         <li v-if="state.me">
-          <span class="swatch" :style="{ background: state.me.color }" aria-hidden="true" />{{ t('{user} (you)', { user: state.me.user }) }}
+          <span class="swatch" :style="{ background: state.me.color }" aria-hidden="true" />{{ myName(state.me.user) }}
         </li>
         <li v-for="person in state.people" :key="person.id" data-testid="person">
-          <span class="swatch" :style="{ background: person.color }" aria-hidden="true" />{{ person.user }}
+          <span class="swatch" :style="{ background: person.color }" aria-hidden="true" />{{ personName(person.user) }}
         </li>
       </ul>
       <ul v-if="locks.length">
-        <li v-for="lock in locks" :key="lock.user" data-testid="lock">{{ t('{user} has a lock on part of the text', { user: lock.user }) }}</li>
+        <li v-for="lock in locks" :key="lock.user" data-testid="lock">{{ t('{user} has a lock on part of the text', { user: personName(lock.user) }) }}</li>
       </ul>
     </section>
     <div v-if="state.status === 'closed'" class="gone" role="alertdialog" aria-labelledby="device-gone-title">

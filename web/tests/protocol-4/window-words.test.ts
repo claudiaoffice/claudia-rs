@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alsoWroteNote, indicatorWords, lostDeviceBar, notConnectedBar } from '~/lib/protocol-4/window-words'
+import { alsoWroteNote, indicatorWords, lostDeviceBar, myName, notConnectedBar, personName } from '~/lib/protocol-4/window-words'
 
 describe('the words of a composes window on a device', () => {
   it('says the scenarios\' sentences for the bar and the note', () => {
@@ -8,6 +8,13 @@ describe('the words of a composes window on a device', () => {
       'Ben also wrote while you were apart, merging their work from their branch into yours becomes possible later',
     )
     expect(lostDeviceBar()).toContain('your device was lost')
+  })
+
+  it('never shows a person as an empty line, as a device whose author has no name sends none', () => {
+    expect(personName('Ben')).toBe('Ben')
+    expect(personName('')).toBe('Someone without a name')
+    expect(myName('Ana')).toBe('Ana (you)')
+    expect(myName('')).toBe('You')
   })
 
   it('has the indicator say first how the window stands with its device, then the device with the others', () => {

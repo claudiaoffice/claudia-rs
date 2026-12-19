@@ -21,6 +21,17 @@ export function alsoWroteNote(note: AlsoWrote): string {
   return t('{name} also wrote while you were apart, merging their work from their branch into yours becomes possible later', { name: note.name })
 }
 
+/** A person's name as the window shows it: a device whose author has given no name sends an empty one, which would
+ *  leave an empty line in the list. */
+export function personName(user: string): string {
+  return user || t('Someone without a name')
+}
+
+/** This window's own person, as the list shows it. */
+export function myName(user: string): string {
+  return user ? t('{user} (you)', { user }) : t('You')
+}
+
 /** What the connection indicator says: the window's own link first, then the device's to the others. */
 export function indicatorWords(status: WindowStatus, devices: OtherDevicesState): string {
   if (status === 'connecting') return t('Connecting to your device…')

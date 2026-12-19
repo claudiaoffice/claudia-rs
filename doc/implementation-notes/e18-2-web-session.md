@@ -84,6 +84,25 @@ undecided until the owner agrees their text.
   features; the App Language; presence; closing.
 - `window-words.test.ts`: the scenarios' sentences, the indicator's words.
 
+## Use before delivery (2026-12-19, against #1042's `e18-2-window` at 549ff867)
+
+`target/debug/claudia --data <folder> --port 8765 --web web/.output/public`, the web build of this branch, the
+built-in browser (Chromium):
+
+- The device serves the page; the Open dialog with `?app=composes`, a name and any password creates a document by a
+  protocol 4 hello: the window shows `10183e2ada27bbdd-1`, "Connected to your device", and this window in "Who is here".
+- A second window opens the document by that id; its welcome lists the other windows (checked with a WebSocket client:
+  `people` with ids 0 and 1).
+- The device killed (`kill -9`): both windows show at once "The connection to your device was lost…" and "Connecting
+  to your device again…". The device started again: both windows are back by themselves within a second or two, on
+  the created document (the welcome's `doc`, not the typed id).
+- Found and fixed: a device without an author name sends `user: ""`, which drew an empty line; the list now says
+  "Someone without a name" and "You".
+
 ## What could not be run
 
-- The end-to-end check against a real device waits for #1042's handshake (below, once it is in).
+- Presence and locks from events end to end: at 549ff867 the device answers `presence` with `not_in_this_build` and
+  sends no `joined` or `left`, and no `connected`/`apart` yet (asked of #1042). They are tested against the scripted
+  device only.
+- Two devices (the bar, the note): connections between devices are #1059's and #1063's.
+- Firefox: only Chromium was run.
