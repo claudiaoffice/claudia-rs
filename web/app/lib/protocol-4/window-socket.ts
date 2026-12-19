@@ -74,6 +74,9 @@ export class WindowSocket {
   private closeListeners: CloseListener[] = []
   private requestedClose = false
   private closed = false
+  private helloSent: () => void = () => {}
+  /** Resolves when the socket opened and the hello went out; never, for a socket that closes before it opens. */
+  readonly sentHello: Promise<void> = new Promise((resolve) => (this.helloSent = resolve))
 
   constructor(private options: WindowSocketOptions) {}
 
@@ -102,6 +105,7 @@ export class WindowSocket {
       this.rejectHello = reject
       socket.onopen = () => {
         framing.request('hello', this.options.hello).then((welcome) => resolve(welcome as Welcome), reject)
+        this.helloSent()
       }
       socket.onmessage = (event) => {
         if (!this.closed) framing.receive(String(event.data))

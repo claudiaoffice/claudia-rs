@@ -82,8 +82,8 @@ describe('reconnecting a window to its device', () => {
     await flush()
     await d.time.pass(1000)
     await d.welcome() // started again
-    // each attempt also gives itself a second to be welcomed
-    expect(d.time.asked).toEqual([1000, 250, 1000, 500, 1000, 1000, 1000])
+    // each attempt whose socket opened also gives itself a second to be welcomed
+    expect(d.time.asked).toEqual([1000, 250, 500, 1000, 1000])
     expect(d.state).toEqual({ status: 'open', error: '' })
     expect(d.welcomes).toHaveLength(2)
   })
@@ -96,6 +96,7 @@ describe('reconnecting a window to its device', () => {
     d.sockets[0]!.drop(1006)
     await d.time.pass(250)
     d.sockets[1]!.open() // the hello is not answered: the device is still recovering
+    await flush()
     await d.time.pass(1000)
     expect(d.sockets[1]!.closedWith).toBe(1000)
     await d.time.pass(500)
@@ -230,10 +231,25 @@ describe('reconnecting a window to its device', () => {
     await d.time.pass(250)
     d.sockets[1]!.silentClose = true
     d.sockets[1]!.open()
+    await flush()
     await d.time.pass(1000)
     expect(d.sockets[1]!.closedWith).toBe(1000)
     await d.time.pass(500)
     await d.welcome()
     expect(d.state.status).toBe('open')
+  })
+
+  it('gives a socket that is slow to open the time it needs: the second for the welcome starts when the hello goes', async () => {
+    const d = device()
+    const opening = d.link.open()
+    await d.welcome()
+    await opening
+    d.sockets[0]!.drop(1006)
+    await d.time.pass(250)
+    await d.time.pass(1000) // a background tab under load: the socket has not opened yet
+    expect(d.sockets[1]!.closedWith).toBeUndefined()
+    await d.welcome() // it opens, and the device welcomes at once
+    expect(d.state.status).toBe('open')
+    expect(d.sockets).toHaveLength(2)
   })
 })

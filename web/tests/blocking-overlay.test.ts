@@ -4,18 +4,20 @@
 // screen reader heard an alert with no title and the keyboard stayed behind it.
 //
 // This reads the component and does not mount it: no test here mounts a component (the e2e journeys do).
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { componentSource } from './support/components'
 
 const source = componentSource('DocumentFrame')
 const template = source.slice(source.indexOf('<template>'), source.indexOf('<style'))
-/** The stylesheet, from the end of its opening tag, without its comments. */
-const style = source.slice(source.indexOf('>', source.indexOf('<style')) + 1).replace(/\/\*[\s\S]*?\*\//g, '')
+/** The overlay's stylesheet, which the document frame and the device's composes window share, without its comments. */
+const SHARED = '../../assets/document-overlays.css'
+const style = readFileSync(new URL('../app/assets/document-overlays.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 
 /** The declarations of the first rule whose selector is exactly `selector`, as a map of property to value. */
 function declarations(selector: string): Map<string, string> {
   const rule = style.split('}').find((block) => block.split('{')[0]!.trim() === selector)
-  if (!rule) throw new Error(`no rule for ${selector} in DocumentFrame.vue`)
+  if (!rule) throw new Error(`no rule for ${selector} in document-overlays.css`)
   const pairs = rule.split('{')[1]!.split(';').map((d) => d.split(/:(.*)/s).map((s) => s.trim()))
   return new Map(pairs.filter((p) => p[0] && p[1]).map((p) => [p[0]!, p[1]!] as [string, string]))
 }
@@ -54,5 +56,25 @@ describe('the screen shown when the document cannot be worked on', () => {
     expect(buttons).toHaveLength(2)
     for (const tag of buttons) expect(tag).toContain('ref="goneAction"')
     expect(source).toMatch(/watch\(\s*\(\) => state\.status[\s\S]*?goneAction\.value\?\.focus\(\)/)
+  })
+})
+
+describe('the same screen in a composes window on a device', () => {
+  const device = componentSource('DeviceComposesWindow')
+  const deviceTemplate = device.slice(device.indexOf('<template>'), device.indexOf('<style'))
+
+  it('shares the stylesheet with the document frame rather than copying it', () => {
+    for (const component of [source, device]) expect(component).toContain(`<style scoped src="${SHARED}">`)
+  })
+
+  it('is a modal alert named by its heading and described by its message, and takes the focus onto its button', () => {
+    const tag = deviceTemplate.match(/<div[^>]*role="alertdialog"[^>]*>/)?.[0] ?? ''
+    expect(tag).toContain('aria-modal="true"')
+    const named = tag.match(/aria-labelledby="([^"]+)"/)?.[1]
+    const described = tag.match(/aria-describedby="([^"]+)"/)?.[1]
+    expect(deviceTemplate).toMatch(new RegExp(`<h2 id="${named}"`))
+    expect(deviceTemplate).toMatch(new RegExp(`<p id="${described}"`))
+    expect(deviceTemplate).toMatch(/<button ref="goneAction"[^>]*@click="emit\('leave'\)"/)
+    expect(device).toMatch(/watch\(\s*\(\) => state\.status[\s\S]*?goneAction\.value\?\.focus\(\)/)
   })
 })

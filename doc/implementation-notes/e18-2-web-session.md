@@ -92,27 +92,31 @@ the owner agrees their text.
   the App Language; presence; closing.
 - `window-words.test.ts`: the scenarios' sentences, the indicator's words, a person without a name.
 
-## Use before delivery (2026-12-19, against #1042's `e18-2-window` at 549ff867)
+## Use before delivery (2026-12-19, against #1042's `e18-2-window`, at 549ff867 and again at b5af5a1a)
 
-`target/debug/claudia --data <folder> --port 8765 --web web/.output/public`, the web build of this branch, the
-built-in browser (Chromium):
+`target/debug/claudia --data <folder> --port <port> --web web/.output/public`, the web build of this branch, the
+built-in browser (Chromium), its pane hidden, so that both windows ran as background pages:
 
 - The device serves the page; the Open dialog with `?app=composes`, a name and any password creates a document by a
-  protocol 4 hello: the window shows `10183e2ada27bbdd-1`, "Connected to your device", and this window in "Who is here".
-- A second window opens the document by that id; its welcome lists the other windows (checked with a WebSocket client:
-  `people` with ids 0 and 1).
+  protocol 4 hello: the window shows the new id, "Connected to your device", and "You" under "Who is here".
+- A second window opens the document by that id and lists the first as "Someone without a name": a device whose
+  settings give no author name sends `user: ""` (#1041), which drew an empty line before (fixed).
+- At b5af5a1a the welcome carries `connected: false, apart: false` (a lone device: no bar), and `presence` is
+  answered (checked with a WebSocket client).
 - The device killed (`kill -9`): both windows show at once "The connection to your device was lost…" and "Connecting
-  to your device again…". The device started again: both windows are back by themselves within a second or two, on
-  the created document (the welcome's `doc`, not the typed id).
-- Found and fixed: a device without an author name sends `user: ""`, which drew an empty line; the list now says
-  "Someone without a name" and "You".
+  to your device again…". Started again, they come back by themselves, to the created document (the welcome's `doc`).
+- Found and fixed at b5af5a1a: in a background tab under load (load average about 50), the browser opened a socket
+  more slowly than the 1 s each attempt had, counted from making the socket; every attempt was abandoned before it
+  opened, and the windows never came back. The second now starts when the hello goes out; with it, the window was
+  back within 5 s of the restart.
 
 ## What could not be run
 
 Verified only against the scripted device, with the task that brings the real events:
 
 - Who is here and their locks from `joined`, `left` and ephemeral `presence`, and the previews: the device's own
-  windows come with #1047, other devices' with #1061. At 549ff867 the host sends no people or held events yet.
+  windows come with #1047, other devices' with #1061. The host has no event yet for another window coming or going
+  (#1042 lists it as deferred to #1047); until then each window's welcome lists who was there at its hello.
 - `connected` and `apart` (the indicator and the "Not connected" bar): #1061 (connected, D3164) and #1063 (when a
   device is apart, Q1).
 - The also-wrote note from `offline_branch`: #1063 (both wrote, #1099).

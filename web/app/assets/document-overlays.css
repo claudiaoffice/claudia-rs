@@ -19,7 +19,7 @@
   text-align: center;
 }
 .gone .trying {
-  color: var(--muted, #5b5470);
+  color: var(--muted);
   font-size: 13px;
 }
 .gone h2 {

@@ -104,7 +104,7 @@ const LITERALS_ALLOWED: Record<string, number> = {
   'DeleteFromListDialog.vue': 1,
   'DeleteStyleDialog.vue': 1,
   'DocDetails.vue': 1,
-  'DocumentFrame.vue': 3,
+  'DocumentFrame.vue': 2,
   'FollowPill.vue': 1,
   'HelpPanel.vue': 14,
   'LineSizeDialog.vue': 1,

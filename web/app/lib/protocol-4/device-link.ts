@@ -52,8 +52,10 @@ const STILL_COMING = new Set(['closed', 'restarted'])
  *  window costs only its own device one hello a second while that device is down (D3116). */
 const WAITS = [250, 500, 1000]
 
-/** How long an attempt waits for the welcome: a device welcomes a window only after recovering its documents
- *  (skeleton §2.7), and a hello that hangs must not hold the next attempt up. */
+/** How long an attempt waits for the welcome once its hello went out: a device welcomes a window only after recovering
+ *  its documents (skeleton §2.7), and a hello that hangs must not hold the next attempt up. The time starts when the
+ *  socket opens, not when it is made: a device that is down fails the socket by itself, and in a background tab under
+ *  load a socket may take longer than this to open (seen in the check against a device, 2026-12-19). */
 const ATTEMPT_MS = 1000
 
 /** For tests: other waits, another time per attempt, and time moved by hand. */
@@ -118,9 +120,11 @@ export class DeviceLink {
   private async attempt(): Promise<void> {
     const socket = this.makeSocket()
     let answered = false
-    void this.sleep(this.attemptMs).then(() => {
-      if (!answered) socket.abandon() // refuses the hello at once, whether the device ever closes or not
-    })
+    void socket.sentHello
+      .then(() => this.sleep(this.attemptMs))
+      .then(() => {
+        if (!answered) socket.abandon() // refuses the hello at once, whether the device ever closes or not
+      })
     let welcome
     try {
       welcome = await socket.connect()
