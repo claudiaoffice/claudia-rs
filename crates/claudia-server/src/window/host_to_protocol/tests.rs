@@ -286,3 +286,11 @@ fn the_notes_name_the_other_or_another_device() {
     assert_eq!((branch.forked_from, branch.head), (None, None));
     assert_eq!(offline_branch_event(dot(9), None).branch.label, ANOTHER_DEVICE);
 }
+
+#[test]
+fn a_counter_past_32_bits_is_clamped() {
+    assert_eq!(
+        char_id(real(u64::from(u32::MAX) + 1)),
+        wire("3f9a0c1d2e4b5a69", u32::MAX)
+    );
+}

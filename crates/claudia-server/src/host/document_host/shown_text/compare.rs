@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use claudia_core::replication::{Dot, PARAGRAPH_BREAK};
+use claudia_core::replication::PARAGRAPH_BREAK;
 
 use super::{ShownChunk, ShownTextOperation};
 use crate::host::{ProvisionalId, WindowCharId};
@@ -29,9 +29,13 @@ pub(in crate::host) fn compare(held: &[ShownChar], should: &[ShownChar]) -> Vec<
         operations.push(ShownTextOperation::Delete { char_ranges: gone });
     }
     let mut after: Option<WindowCharId> = None;
+    // Whether the last operation is an insert whose last character is `after`, which the next may extend: one pass,
+    // with no count of the chunk's characters per character.
+    let mut extending = false;
     for shown in should {
         if kept.contains_key(&shown.id) {
             after = Some(shown.id);
+            extending = false;
             continue;
         }
         // A break is a step of its own, never typed in a session (D3121): every break has a real id.
@@ -39,9 +43,10 @@ pub(in crate::host) fn compare(held: &[ShownChar], should: &[ShownChar]) -> Vec<
             && let WindowCharId::Real(paragraph) = shown.id
         {
             operations.push(ShownTextOperation::ParagraphBreak { after, paragraph });
-        } else if let Some(ShownTextOperation::Insert { chunk, .. }) = operations.last_mut()
+            extending = false;
+        } else if extending
             && after.is_some_and(|last| follows(last, shown.id))
-            && last_of(chunk) == after
+            && let Some(ShownTextOperation::Insert { chunk, .. }) = operations.last_mut()
         {
             chunk.text.push(shown.character);
         } else {
@@ -52,6 +57,7 @@ pub(in crate::host) fn compare(held: &[ShownChar], should: &[ShownChar]) -> Vec<
                     text: shown.character.to_string(),
                 },
             });
+            extending = true;
         }
         after = Some(shown.id);
     }
@@ -128,21 +134,6 @@ pub(in crate::host) fn follows(last: WindowCharId, next: WindowCharId) -> bool {
         ) => session == next_session && local.checked_add(1) == Some(next_local),
         _ => false,
     }
-}
-
-/// The id of the last character of `chunk`.
-fn last_of(chunk: &ShownChunk) -> Option<WindowCharId> {
-    let more = u64::try_from(chunk.text.chars().count().checked_sub(1)?).ok()?;
-    Some(match chunk.first {
-        WindowCharId::Real(dot) => WindowCharId::Real(Dot {
-            opening: dot.opening,
-            counter: dot.counter.checked_add(more)?,
-        }),
-        WindowCharId::Provisional(ProvisionalId { session, local }) => WindowCharId::Provisional(ProvisionalId {
-            session,
-            local: local.checked_add(more)?,
-        }),
-    })
 }
 
 #[cfg(test)]

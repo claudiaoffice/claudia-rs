@@ -272,9 +272,14 @@ fn provisional_series(session: u64) -> ProvisionalSeries {
     ProvisionalSeries(format!("~{session}"))
 }
 
-/// A counter on the wire, which counts in 32 bits: an opening makes far fewer characters than that.
+/// A counter on the wire, which counts in 32 bits: an opening makes far fewer characters than that. One past it is
+/// clamped, which could make two characters one on the wire: said, so that it does not go unnoticed (Taiga draft in
+/// #1053's report).
 fn counter(counter: u64) -> u32 {
-    u32::try_from(counter).unwrap_or(u32::MAX)
+    u32::try_from(counter).unwrap_or_else(|_| {
+        tracing::warn!("a counter past 32 bits is sent clamped; two characters may share an id on the wire");
+        u32::MAX
+    })
 }
 
 /// `text` as a number in `radix`, digits only: no sign, no space, not empty.

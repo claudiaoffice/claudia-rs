@@ -233,19 +233,47 @@ fn next(first: WindowCharId, k: u64) -> WindowCharId {
     }
 }
 
-/// A text of up to 40 characters drawn from a pool whose order is fixed, as a sequence's order is: each is in or out.
-fn a_text() -> impl Strategy<Value = Vec<ShownChar>> {
-    let pool = joined(&[
+/// The pool texts are drawn from: real ids of two openings, provisional ids of two sessions, breaks among them.
+fn pool() -> Vec<ShownChar> {
+    joined(&[
         chars(A, 1, "¶ab¶cd"),
+        typed(2, 1, "xy"),
         chars(B, 1, "ef¶g"),
         typed(1, 1, "hi"),
         chars(A, 7, "jk¶l"),
-    ]);
+        typed(2, 3, "z"),
+    ])
+}
+
+/// A text drawn from the pool in its order, as a sequence keeps its characters: each is in or out.
+fn a_text() -> impl Strategy<Value = Vec<ShownChar>> {
+    let pool = pool();
     proptest::collection::vec(any::<bool>(), pool.len()).prop_map(move |kept| {
         pool.iter()
             .zip(kept)
             .filter(|(_, kept)| *kept)
             .map(|(shown, _)| *shown)
+            .collect()
+    })
+}
+
+/// A text drawn from the pool in any order: some characters moved, as no text of the cut moves them, so that the
+/// comparison is checked where it takes characters out and puts them back.
+fn a_text_moved() -> impl Strategy<Value = Vec<ShownChar>> {
+    a_text().prop_shuffle()
+}
+
+/// A text whose provisional ids of session 1 were renamed, as `named` renames them before the comparison (D3120).
+fn a_text_renamed() -> impl Strategy<Value = Vec<ShownChar>> {
+    a_text().prop_map(|text| {
+        text.into_iter()
+            .map(|shown| match shown.id {
+                WindowCharId::Provisional(ProvisionalId { session: 1, local }) => ShownChar {
+                    id: real(B, 100 + local),
+                    character: shown.character,
+                },
+                _ => shown,
+            })
             .collect()
     })
 }
@@ -257,6 +285,15 @@ proptest! {
     fn must_not_break_a_window_that_applies_the_operations_shows_what_it_should(
         held in a_text(),
         should in a_text(),
+    ) {
+        prop_assert_eq!(apply(&held, &compare(&held, &should)), should);
+    }
+
+    /// Characters in another order, and ids renamed, still end where they should.
+    #[test]
+    fn a_window_shows_what_it_should_after_moves_and_renames(
+        held in prop_oneof![a_text(), a_text_moved(), a_text_renamed()],
+        should in prop_oneof![a_text(), a_text_moved(), a_text_renamed()],
     ) {
         prop_assert_eq!(apply(&held, &compare(&held, &should)), should);
     }

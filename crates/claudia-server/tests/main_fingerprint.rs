@@ -9,7 +9,9 @@
 mod common;
 mod empty_document;
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+};
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
@@ -32,7 +34,7 @@ fn created_by_a_peer(text: &str) -> (SealedStep, MainFingerprint) {
     let typing = Primitives(vec![Primitive::Insert {
         sequence: Key::of_document("text"),
         after: None,
-        text: text.to_owned(),
+        text: format!("{PARAGRAPH_BREAK}{text}"),
     }]);
     let step = SealedStep::seal(peer.create(AuthorId(7), 0, typing, &AllowAll).unwrap());
     (step, MainFingerprint::of(&peer))
@@ -48,20 +50,30 @@ async fn main_fingerprint_is_read_from_the_document_host() {
     assert_eq!(empty.heads, []);
     let (step, peers) = created_by_a_peer("hello");
     assert!(documents.connection(LETTER).unwrap().receive(step.clone()).await);
+    let after_break = Dot {
+        counter: step.id.counter + 1,
+        ..step.id
+    };
     let delivered = WindowEvent::Text {
         cause: None,
-        operations: vec![ShownTextOperation::Insert {
-            after: None,
-            chunk: ShownChunk {
-                first: WindowCharId::Real(step.id),
-                text: "hello".to_owned(),
+        operations: vec![
+            ShownTextOperation::ParagraphBreak {
+                after: None,
+                paragraph: step.id,
             },
-        }],
+            ShownTextOperation::Insert {
+                after: Some(WindowCharId::Real(step.id)),
+                chunk: ShownChunk {
+                    first: WindowCharId::Real(after_break),
+                    text: "hello".to_owned(),
+                },
+            },
+        ],
     };
     assert_eq!(window.next_event().await, Some(delivered));
     let fingerprint = documents.debug_fingerprint(LETTER).await.unwrap();
     assert_eq!(fingerprint, peers);
-    assert_eq!(fingerprint.texts[0].text, "hello");
+    assert_eq!(fingerprint.texts[0].text, format!("{PARAGRAPH_BREAK}hello"));
 }
 
 #[tokio::test]
