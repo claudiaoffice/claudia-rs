@@ -558,6 +558,7 @@ the restore consensus; `redacted` comes with M9, `thing_renamed` with M4, `stale
 type CharId = [series: string, counter: number]
 type TextChunk = {                   // consecutive visible characters of one opening, with consecutive counters
   series: string; start: number       // the first character is [series, start], the next [series, start + 1], ...
+                                      // counted in Unicode scalar values (D3123): an emoji is one character
   text: string                        // a paragraph break is not in it: it begins a TextParagraph
   author: User | null; via: User | null; language?: string | null   // via: whom the ai wrote it for
 }

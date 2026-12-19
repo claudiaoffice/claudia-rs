@@ -1,6 +1,6 @@
 //! What the document host's sessions take and give: the time, a window's edit and its answer, and what a request gave.
 
-use claudia_core::replication::{LockEntry, OpeningId, Primitives, Step};
+use claudia_core::replication::{Dot, LockEntry, OpeningId, Primitives, Step};
 
 use super::WindowCharId;
 use crate::host::{WindowEvent, WindowId};
@@ -75,4 +75,16 @@ pub enum MadeHere {
     Step(Step<Primitives>),
     /// A claim or a release.
     Lock(LockEntry),
+}
+
+/// A live session's text, as its window is shown it.
+pub(in crate::host::document_host) struct LiveText {
+    /// The window the session belongs to.
+    pub(in crate::host::document_host) window: WindowId,
+    /// The character before the stretch; `None` at the head of the text.
+    pub(in crate::host::document_host) before_stretch: Option<Dot>,
+    /// The kept characters of the stretch, in the branch's text until the session ends.
+    pub(in crate::host::document_host) stretch: Vec<Dot>,
+    /// The locked text, in order, as the window names it.
+    pub(in crate::host::document_host) locked_text: Vec<(WindowCharId, char)>,
 }

@@ -11,5 +11,7 @@ mod device;
 mod failing;
 mod lost_and_apart;
 mod saving;
+mod text_events;
 mod timers;
+mod window_mirror;
 mod windows;

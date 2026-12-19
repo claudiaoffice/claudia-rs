@@ -103,7 +103,7 @@ async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
     assert_eq!(text(&documents).await, "Hi!", "the look ended it");
     assert!(matches!(
         window.next_event().await,
-        Some(WindowEvent::StepsDeliveredInterim { .. })
+        Some(WindowEvent::Text { cause: Some(_), .. })
     ));
     assert!(matches!(
         window.next_event().await,

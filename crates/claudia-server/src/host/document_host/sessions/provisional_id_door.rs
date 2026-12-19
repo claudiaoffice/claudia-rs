@@ -10,7 +10,7 @@ use claudia_core::replication::{Dot, SessionChar};
 use crate::host::WindowId;
 
 /// A character as a window names it: a real id, or a provisional id of a lock session of this opening (D3120).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WindowCharId {
     /// A character of the history, by its dot.
     Real(Dot),
@@ -19,7 +19,7 @@ pub enum WindowCharId {
 }
 
 /// `["~k", n]` (D3120): the `local`-th character typed in this opening's `session`-th lock session, counted from 1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProvisionalId {
     /// Which session of this opening, k.
     pub session: u64,

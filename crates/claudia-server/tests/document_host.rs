@@ -14,7 +14,7 @@ use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, P
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::{ConnectionSender, Documents};
-use claudia_server::host::{AttachedWindow, WINDOW_EVENTS, WindowEvent};
+use claudia_server::host::{AttachedWindow, ShownTextOperation, WINDOW_EVENTS, WindowCharId, WindowEvent};
 use claudia_server::program::DataFolder;
 use common::Scratch;
 
@@ -38,23 +38,29 @@ fn typing(text: &str) -> Primitives {
     }])
 }
 
-/// Steps another device made, sealed as they come over a connection: the creating step, then `more` steps after it.
+/// Steps another device made, sealed as they come over a connection: the creating step, then `more` steps after it,
+/// each of which puts in one character.
 fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
     let mut peer = Replica::new(OpeningId::from_random(77));
     let author = AuthorId(7);
-    let mut steps = vec![
-        peer.create(author, 0, Primitives::default(), &AllowAll)
-            .unwrap()
-            .clone(),
-    ];
+    let mut steps = vec![peer.create(author, 0, typing("a"), &AllowAll).unwrap().clone()];
     for _ in 0..more {
         steps.push(peer.make(author, 0, typing("a"), &AllowAll).unwrap().clone());
     }
     steps.iter().map(SealedStep::seal).collect()
 }
 
-fn delivered(step: &SealedStep) -> WindowEvent {
-    WindowEvent::StepsDeliveredInterim { steps: vec![step.id] }
+/// Whether `event` is the text event of `step`: its one character, put in by another device, caused by no request.
+fn delivered(event: Option<WindowEvent>, step: &SealedStep) -> bool {
+    matches!(
+        event,
+        Some(WindowEvent::Text { cause: None, operations })
+            if matches!(
+                operations.as_slice(),
+                [ShownTextOperation::Insert { chunk, .. }]
+                    if chunk.first == WindowCharId::Real(step.id) && chunk.text == "a"
+            )
+    )
 }
 
 fn connection(documents: &Documents, id: &str) -> ConnectionSender {
@@ -79,8 +85,8 @@ async fn must_not_break_a_step_received_reaches_every_window_on_the_document() {
         assert!(connection.receive(step.clone()).await);
     }
     for window in [&mut ana, &mut ben] {
-        assert_eq!(next(window).await, Some(delivered(&steps[0])));
-        assert_eq!(next(window).await, Some(delivered(&steps[1])));
+        assert!(delivered(next(window).await, &steps[0]));
+        assert!(delivered(next(window).await, &steps[1]));
     }
 }
 
@@ -92,11 +98,11 @@ async fn a_window_that_attaches_later_is_told_what_is_there_and_sent_only_what_c
     let steps = steps_of_a_peer(1);
     let connection = connection(&documents, LETTER);
     connection.receive(steps[0].clone()).await;
-    assert_eq!(next(&mut ana).await, Some(delivered(&steps[0])));
+    assert!(delivered(next(&mut ana).await, &steps[0]));
     let mut ben = documents.attach_window(LETTER).await.unwrap();
     assert!(ben.version_vector().contains(steps[0].id));
     connection.receive(steps[1].clone()).await;
-    assert_eq!(next(&mut ben).await, Some(delivered(&steps[1])));
+    assert!(delivered(next(&mut ben).await, &steps[1]));
 }
 
 #[tokio::test]
@@ -109,7 +115,7 @@ async fn a_window_that_detaches_is_sent_nothing_more_and_the_others_go_on() {
     drop(ana);
     let step = steps_of_a_peer(0).remove(0);
     assert!(connection(&documents, LETTER).receive(step.clone()).await);
-    assert_eq!(next(&mut ben).await, Some(delivered(&step)));
+    assert!(delivered(next(&mut ben).await, &step));
 }
 
 #[tokio::test]
@@ -128,7 +134,7 @@ async fn a_document_host_stays_open_when_its_last_window_leaves() {
     assert!(!closed);
     let step = steps_of_a_peer(0).remove(0);
     assert!(connection.receive(step.clone()).await);
-    assert_eq!(next(&mut window).await, Some(delivered(&step)));
+    assert!(delivered(next(&mut window).await, &step));
 }
 
 /// Must not break: E18.2. The key risk of document hosts open from start to stop: when the program stops, every one
@@ -158,7 +164,7 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
         let documents = documents(&scratch);
         let mut window = documents.attach_window(LETTER).await.unwrap();
         connection(&documents, LETTER).receive(step.clone()).await;
-        assert_eq!(next(&mut window).await, Some(delivered(&step)));
+        assert!(delivered(next(&mut window).await, &step));
         drop(documents.attach_window(MEMO).await.unwrap());
         documents.stop().await;
     }
@@ -209,10 +215,10 @@ async fn a_window_that_falls_behind_is_detached_and_the_others_are_served() {
     let connection = connection(&documents, LETTER);
     for step in &steps {
         connection.receive(step.clone()).await;
-        assert_eq!(next(&mut quick).await, Some(delivered(step)));
+        assert!(delivered(next(&mut quick).await, step));
     }
     for step in &steps[..WINDOW_EVENTS] {
-        assert_eq!(next(&mut slow).await, Some(delivered(step)));
+        assert!(delivered(next(&mut slow).await, step));
     }
     assert_eq!(next(&mut slow).await, None);
 }
@@ -225,9 +231,9 @@ async fn documents_have_document_hosts_of_their_own() {
     let mut memo = documents.attach_window(MEMO).await.unwrap();
     let step = steps_of_a_peer(0).remove(0);
     connection(&documents, MEMO).receive(step.clone()).await;
-    assert_eq!(next(&mut memo).await, Some(delivered(&step)));
+    assert!(delivered(next(&mut memo).await, &step));
     connection(&documents, LETTER).receive(step.clone()).await;
-    assert_eq!(next(&mut letter).await, Some(delivered(&step)));
+    assert!(delivered(next(&mut letter).await, &step));
 }
 
 #[tokio::test]
