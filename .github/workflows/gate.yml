@@ -139,6 +139,15 @@ jobs:
       - name: The harness's tests and the suite against the Python server
         run: source/.venv/bin/python -m pytest -p claudia_conformance -p no:cacheprovider --python-server tests/conformance
 
+  # The scripts of the two Linux VMs (Taiga #1133), checked by ShellCheck; the VMs themselves run only by hand.
+  vm-scripts:
+    name: vm scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - run: uvx --from shellcheck-py==0.12.0.1 shellcheck tests/vm/vms.sh tests/vm/provision/*.sh
+
   # The device harness (Taiga #1049): real `claudia` programs, started, stopped, killed and started again, browser
   # windows on the web build they serve, and their fingerprints over the debug route (D3100). The harness is checked
   # as the coding standards ask of the Python that remains (Ruff, mypy). On Linux, Windows and macOS (the owner,
