@@ -112,6 +112,12 @@ impl<S: Store> HostParts<'_, S> {
         output.made.push(MadeHere::Step(step));
     }
 
+    /// `locks`, made here in this order, for the other devices: with [`HostParts::made_step`], the one path by which
+    /// what this device makes leaves the sessions.
+    fn made_locks(output: &mut HostOutput, locks: Vec<LockEntry>) {
+        output.made.extend(locks.into_iter().map(MadeHere::Lock));
+    }
+
     /// `event` for `window`, if it is attached.
     fn tell(&self, output: &mut HostOutput, window: Option<WindowId>, event: WindowEvent) {
         if let Some(window) = window.filter(|window| self.windows.contains(window)) {
@@ -416,7 +422,7 @@ impl Sessions {
     /// Takes in what ending a session made.
     fn ending<S: Store>(&mut self, parts: &HostParts<'_, S>, output: &mut HostOutput, ending: TypingEnding) {
         self.ended(parts, output, ending.ended);
-        output.made.extend(ending.locks.into_iter().map(MadeHere::Lock));
+        HostParts::<S>::made_locks(output, ending.locks);
     }
 
     /// Takes in the session `ended`, if any: its result goes out, and its window gets `named` (D3120).
@@ -443,7 +449,7 @@ impl Sessions {
         outcome: TypingOutcome,
     ) -> Option<WindowCharId> {
         self.ended(parts, output, outcome.ended);
-        output.made.extend(outcome.locks.into_iter().map(MadeHere::Lock));
+        HostParts::<S>::made_locks(output, outcome.locks);
         if let Some(step) = outcome.step {
             parts.made_step(output, step);
         }
@@ -465,7 +471,7 @@ impl Sessions {
             parts.made_step(output, step);
         }
         self.ended(parts, output, error.ended);
-        output.made.extend(error.locks.into_iter().map(MadeHere::Lock));
+        HostParts::<S>::made_locks(output, error.locks);
         if self.typing.live().is_none() {
             self.typing_window = None;
         }

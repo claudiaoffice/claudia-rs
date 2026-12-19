@@ -329,9 +329,15 @@ where
     }
 
     /// Sends each event to its window without waiting; a window whose channel is full has fallen behind, and one
-    /// whose channel is closed is gone: either is detached (D3081). What the device made goes to no connection yet
-    /// (Taiga #1059, #1060).
+    /// whose channel is closed is gone: either is detached (D3081). What the device made leaves here too, in one place.
     fn send(&mut self, output: HostOutput) {
+        // Made here: the one place where what this device made, each item stored before it was delivered (D3050),
+        // leaves the document host for the connections, in the order made. Taiga #1059: its steps go to every
+        // connection here, sealed (`DocumentHost::to_connections` with no connection they came from), with a test that
+        // a lock session's result reaches a connection. Taiga #1060: its lock entries, the same way. Until then they
+        // reach no connection.
+        let made_here: Vec<MadeHere> = output.made;
+        drop(made_here);
         let mut events = output.windows;
         while !events.is_empty() {
             let mut gone = Vec::new();
