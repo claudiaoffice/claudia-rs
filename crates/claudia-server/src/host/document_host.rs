@@ -4,9 +4,10 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, ReceiveError, Replica};
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
+use claudia_core::storage::Store;
 
+use super::connections::{ConnectionEvent, ConnectionKey};
 use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
@@ -31,6 +32,8 @@ pub struct HostClosed {
     pub store_failed: bool,
     /// What ending the live session made.
     pub output: HostOutput,
+    /// The steps it made, for each connection subscribed (Taiga #1059).
+    pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
 }
 
 /// The core of one document host: the replica of one open document, its store in it, and the windows attached.
@@ -47,6 +50,10 @@ pub struct DocumentHost<S> {
     sessions: Sessions,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
+    /// The connections to other devices attached (Taiga #1059).
+    connections: connections::AttachedConnections,
+    /// Which connection brought each step that waits in the causal buffer (D3163).
+    buffer_shares: buffer_shares::BufferShares,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -88,6 +95,8 @@ where
             next_window: 0,
             write_failed: false,
             shown: WindowsShown::default(),
+            connections: connections::AttachedConnections::default(),
+            buffer_shares: buffer_shares::BufferShares::default(),
         };
         host.replica.set_lock_times(Settings::default().lock_times());
         Ok(host)
@@ -225,26 +234,6 @@ where
         (&mut self.sessions, parts)
     }
 
-    /// Takes in a sealed step from another device, unsealed here, as a connection never unseals (D3160), and says
-    /// what goes to which window: the text events of the steps the kernel delivered, and so stored, only (D3050). A
-    /// step that cannot be unsealed is refused, and nothing goes out. When the store fails part way, the steps
-    /// delivered before still show, the opening no longer closes cleanly, and the document closes (D3093).
-    pub fn receive(&mut self, sealed: &SealedStep) -> HostOutput {
-        let mut output = HostOutput::default();
-        let Ok(step) = sealed.unseal() else {
-            // Untrusted input (coding standards §6): said without its bytes. Closing the connection is #1059's.
-            tracing::warn!("a step from another device could not be unsealed and is refused");
-            return output;
-        };
-        if let Err(ReceiveError { .. }) = self.replica.receive(step, &AllowAll) {
-            // Neither the error nor the document is logged: the error names the document's file (§6).
-            tracing::warn!("a step from another device could not be stored; the document closes");
-            self.write_failed = true;
-        }
-        self.refresh(&mut output, None);
-        output
-    }
-
     /// Main's fingerprint (D3100), for the debug route.
     #[must_use]
     pub fn main_fingerprint(&self) -> MainFingerprint {
@@ -266,9 +255,11 @@ where
         if closes_cleanly(&self.replica, self.write_failed) {
             take_off_the_list(&mut self.folder);
         }
+        let connections = self.made_to_connections(&output.made);
         HostClosed {
             store_failed: self.write_failed,
             output,
+            connections,
         }
     }
 }
@@ -309,9 +300,12 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
     }
 }
 
+mod buffer_shares;
+mod connections;
 mod creating;
 #[cfg(test)]
 mod tests;
 mod welcome;
 
+pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
 pub use welcome::{PresentAuthor, TextLock, Welcome};

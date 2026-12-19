@@ -23,17 +23,21 @@ claudia-document-file.workspace = true
 claudia-protocol.workspace = true
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 getrandom = "0.4.4"
+# The frames between devices are postcard, as steps are (D3160); the version claudia-core already locks.
+postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
 serde = { version = "1.0.230", features = ["derive"] }
 # The debug route answers in JSON (Taiga #1049); the version the workspace already locks.
 serde_json = "1.0.157"
-tokio = { version = "1.54.2", default-features = false, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
+tokio = { version = "1.54.2", default-features = false, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "io-util", "time"] }
 toml = "1.2.3"
 tower-http = { version = "0.7.1", default-features = false, features = ["fs"] }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["std", "fmt", "ansi"] }
 
 [dev-dependencies]
+# Property tests, as the kernel's (D3040): the peer protocol's decoder on random bytes (D3160, coding standards §7) and
+# saved lock sessions (#1044).
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 serde_json = "1.0.157"
 # The tests read raw HTTP answers.
-tokio = { version = "1.54.2", default-features = false, features = ["io-util"] }
+tokio = { version = "1.54.2", default-features = false, features = ["io-util", "test-util"] }

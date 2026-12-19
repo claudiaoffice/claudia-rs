@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -42,6 +43,10 @@ START_SECONDS = 30.0
 STOP_SECONDS = 30.0
 #: The line the program logs once it serves (``program::run_until``): where its web build and windows are served.
 LISTENING = re.compile(r"\blistening address=127\.0\.0\.1:(\d+)")
+#: The line the program logs next: where other devices connect to it (D3160, Taiga #1059).
+LISTENING_FOR_DEVICES = re.compile(r"\blistening for devices address=127\.0\.0\.1:(\d+)")
+#: How long devices may take to agree on a document, polled over the debug route.
+AGREE_SECONDS = 30.0
 #: The colours a log may carry, taken out before a line is read: the program colours only a terminal, but a test that
 #: runs it under one must not lose the line.
 COLOURS = re.compile(r"\x1b\[[0-9;]*m")
@@ -122,7 +127,8 @@ class HarnessDevice:
     web: Path | None = None
     #: Where it serves the web build, its windows and the debug route; set by its first start.
     port: int | None = None
-    #: Where its listener takes connections from other devices; ``None`` until Taiga #1059 builds the listener.
+    #: Where its listener takes connections from other devices (``--listen``), as ``127.0.0.1:<port>``; set by its
+    #: first start, and the same after that, so that the devices that dial it find it again.
     peer_address: str | None = None
     _process: subprocess.Popen[bytes] | None = None
     _starts: int = 0
@@ -153,6 +159,7 @@ class HarnessDevice:
         port and with the same web build after that. Its standard error goes to a log of its own, one per start."""
         assert not self.running, f"{self.name} runs already"
         command = [str(claudia_binary()), "--data", str(self.data), "--port", str(self.port or 0), "--debug"]
+        command += ["--listen", self.peer_address or "127.0.0.1:0"]
         command += ["--author-name", self.author]
         for peer in self.peers:
             command += ["--device", peer]
@@ -166,9 +173,12 @@ class HarnessDevice:
         self._process = subprocess.Popen(
             command, stdin=quiet, stdout=quiet, stderr=subprocess.PIPE, creationflags=GROUP_OF_ITS_OWN
         )
-        port = _wait_for_listening(self._process, log)
+        port, peer_port = _wait_for_listening(self._process, log)
         assert self.port in (None, port), f"{self.name} came back on port {port}, not {self.port}"
         self.port = port
+        peer_address = f"127.0.0.1:{peer_port}"
+        assert self.peer_address in (None, peer_address), f"{self.name} came back for devices at {peer_address}"
+        self.peer_address = peer_address
 
     def stop(self) -> int:
         """Stops its program as Ctrl-C does, so that it closes every document cleanly, and says how it ended: with
@@ -200,9 +210,10 @@ class HarnessDevice:
         return self._process
 
 
-def _wait_for_listening(process: subprocess.Popen[bytes], log: Path) -> int:
-    """The port ``process`` says it listens at, read from its standard error, which is copied to ``log`` as it comes
-    by a thread that reads it to the end, so that a full pipe never blocks the program."""
+def _wait_for_listening(process: subprocess.Popen[bytes], log: Path) -> tuple[int, int]:
+    """The ports ``process`` says it listens at, for windows and for other devices, read from its standard error,
+    which is copied to ``log`` as it comes by a thread that reads it to the end, so that a full pipe never blocks the
+    program."""
     said = threading.Event()
     port: list[int] = []
     assert process.stderr is not None
@@ -213,25 +224,43 @@ def _wait_for_listening(process: subprocess.Popen[bytes], log: Path) -> int:
         process.wait(timeout=STOP_SECONDS)
         said_so_far = log.read_text(errors="replace")
         raise AssertionError(f"claudia did not say where it listens in {START_SECONDS:.0f} s:\n{said_so_far}")
-    if not port:
+    if len(port) < 2:
         process.wait(timeout=STOP_SECONDS)
         copier.join(timeout=STOP_SECONDS)
         raise AssertionError(f"claudia ended before it listened:\n{log.read_text(errors='replace')}")
-    return port[0]
+    return port[0], port[1]
 
 
 def _copy_log(stream: IO[bytes], log: Path, said: threading.Event, port: list[int]) -> None:
-    """Copies ``stream`` to ``log`` line by line; sets ``said`` at the listening line, with its port in ``port``, or
-    when the stream ends without one. Closes ``stream`` at its end."""
+    """Copies ``stream`` to ``log`` line by line; puts the port of the listening line in ``port``, then that of the
+    line for devices, which comes after it, and sets ``said`` then, or when the stream ends without them. Closes
+    ``stream`` at its end."""
     with stream, log.open("wb") as out:
         for line in stream:
             out.write(line)
             out.flush()
-            found = LISTENING.search(COLOURS.sub("", line.decode(errors="replace")))
+            text = COLOURS.sub("", line.decode(errors="replace"))
+            looked_for = LISTENING if not port else LISTENING_FOR_DEVICES
+            found = looked_for.search(text)
             if found and not said.is_set():
                 port.append(int(found.group(1)))
-                said.set()
+                if len(port) == 2:
+                    said.set()
     said.set()
+
+
+def agree(devices: Iterable[HarnessDevice], document: str) -> list[DeviceFingerprint]:
+    """The fingerprints of ``document`` on every one of ``devices``, once they show the same main: read again until
+    they do, as a device serves its fingerprint before the steps its connections passed but it has not taken in;
+    fails after ``AGREE_SECONDS`` with what each shows."""
+    shown = list(devices)
+    deadline = time.monotonic() + AGREE_SECONDS
+    while True:
+        fingerprints = [device.fingerprint(document) for device in shown]
+        if len({each.main_digest for each in fingerprints}) == 1 or time.monotonic() > deadline:
+            same_main(fingerprints)
+            return fingerprints
+        time.sleep(0.05)
 
 
 def http_get(url: str) -> tuple[int, str]:
@@ -269,7 +298,7 @@ class HarnessDevices:
         self, count: int, *, web: Path | None = None, seeds: dict[str, Path] | None = None
     ) -> list[HarnessDevice]:
         """``count`` more devices, each with the documents ``seeds`` names, started one after the other. Each is given
-        the address of every device started before it (``--device``) once those have a listener (Taiga #1059)."""
+        the address of every device started before it (``--device``), so that each pair has one connection."""
         made = self.make(count)
         for device in made:
             for document, fixture in (seeds or {}).items():

@@ -4,7 +4,7 @@
 use super::{EndError, MakeError, Replica};
 use crate::replication::session::Start;
 use crate::replication::{AuthorId, Branch, Dot, Key, LockEntry, OpeningId, Primitives, Rights, Session, Step};
-use crate::storage::{SESSION_FORMAT, Store, UnsealError, seal_in, unseal_in};
+use crate::storage::{OverLimit, SESSION_FORMAT, Store, UnsealError, seal_in, unseal_in};
 
 impl<S: Store> Replica<S> {
     /// Begins a lock session of `author` on the visible characters `stretch` of the text `text` on `branch`, its cursor
@@ -234,6 +234,7 @@ impl<S: Store> Replica<S> {
                     MakeError::Store(error) => Err(Unmade::Failed(EndError::Store(error))),
                     // The session keeps only what its branch holds: were this reached, the invariant broke.
                     MakeError::NotFound { id } => Err(Unmade::Failed(EndError::NotFound { id })),
+                    MakeError::Limit(over) => Err(Unmade::Failed(EndError::Limit(over))),
                     // The branch had heads when the session began, and a branch keeps them: this is not reached.
                     // Were it, the session stays saved, and its result with it, for a later ending.
                     MakeError::NoDocument
@@ -293,6 +294,7 @@ impl<S: Store> Replica<S> {
                     .map_err(|error| match error {
                         EndError::Store(error) => RecoverError::Store(error),
                         EndError::NotFound { id } => RecoverError::NotFound { id },
+                        EndError::Limit(over) => RecoverError::Limit(over),
                     })?
                     .and_then(|ended| ended.step)
             }
@@ -353,6 +355,9 @@ pub enum RecoverError<E> {
         /// The first id named that is not there.
         id: Dot,
     },
+    /// Its result would be over a limit of D3163 ([`EndError::Limit`]): the session stays saved, for a version that
+    /// takes it.
+    Limit(OverLimit),
 }
 
 impl<E: std::fmt::Display> std::fmt::Display for RecoverError<E> {
@@ -372,6 +377,7 @@ impl<E: std::fmt::Display> std::fmt::Display for RecoverError<E> {
                 formatter,
                 "the saved session's result names {id:?}, which is not in its branch"
             ),
+            Self::Limit(over) => write!(formatter, "the saved session's result is not made: {over}"),
         }
     }
 }

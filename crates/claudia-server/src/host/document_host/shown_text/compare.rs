@@ -21,14 +21,38 @@ pub(in crate::host) struct ShownChar {
 
 /// The operations that take `held` to `should`, in order: one delete of what is gone, first, then the characters that
 /// are new, each placed after the character before it in `should`, which the window holds by then.
+///
+/// A change touches a stretch of the text: the characters both start and end with alike are passed over first, by
+/// their ids alone, so that only the stretch between pays for the comparison.
 pub(in crate::host) fn compare(held: &[ShownChar], should: &[ShownChar]) -> Vec<ShownTextOperation> {
+    let same = |(held, should): (&ShownChar, &ShownChar)| held.id == should.id;
+    let start = held.iter().zip(should).take_while(|&pair| same(pair)).count();
+    let end = held[start..]
+        .iter()
+        .rev()
+        .zip(should[start..].iter().rev())
+        .take_while(|&pair| same(pair))
+        .count();
+    let after = start.checked_sub(1).map(|last| should[last].id);
+    compare_stretch(
+        &held[start..held.len() - end],
+        &should[start..should.len() - end],
+        after,
+    )
+}
+
+/// [`compare`] of the stretch of the text where the two differ, `after` the character before it, or none at the head.
+fn compare_stretch(
+    held: &[ShownChar],
+    should: &[ShownChar],
+    mut after: Option<WindowCharId>,
+) -> Vec<ShownTextOperation> {
     let kept = kept(held, should);
     let mut operations = Vec::new();
     let gone = gone_ranges(held, &kept);
     if !gone.is_empty() {
         operations.push(ShownTextOperation::Delete { char_ranges: gone });
     }
-    let mut after: Option<WindowCharId> = None;
     // Whether the last operation is an insert whose last character is `after`, which the next may extend: one pass,
     // with no count of the chunk's characters per character.
     let mut extending = false;
