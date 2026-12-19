@@ -25,6 +25,12 @@ The random number that names one opening of a replica, drawn anew every time it 
 of every dot (D3074).
 _not_: author id, which stays the same across openings.
 
+**Id series**
+A character id's first part: the counters of one id series are handed out in order by one opening, whose opening id
+it is, or by one lock session, `~k`, for provisional ids. `CharId = [series, counter]`; a client keeps the series
+opaque and counts only within one (D3013, D3135).
+_not_: run (glossary), a stretch of a paragraph written by one author.
+
 **Lamport timestamp**
 A number on every step, greater than that of each step it came after. It orders steps without a clock (D3043).
 
@@ -77,6 +83,13 @@ insert into and delete from at once.
 **Chunk**
 Characters of one step with consecutive dots, kept together in a sequence while they are all deleted or none is.
 _not_: run (glossary), a stretch of a paragraph written by one author.
+
+**Text chunk**
+The visible characters of a paragraph that stand together with consecutive dots of one opening, which may come from
+several steps of it. Protocol 4 sends one as a `TextChunk`: its id series, the counter of its first character and its
+text (D3135).
+_not_: run (glossary), a stretch of a paragraph written by one author: one opening has one author, but an author's
+run may span several openings.
 
 **Tombstone**
 A deleted character or id that the sequence keeps, so that later inserts after it still find their place and an undo
@@ -163,8 +176,8 @@ typed since. The others see it as the preview (glossary).
 
 **Provisional id**
 The name the core gives a character typed in a live lock session, for the window that typed it only: a character id
-of the session's own run, `["~k", n]`. The core resolves it while the session lives; at the release the window learns
-the dot it became (`named`) and renames it. A character typed and deleted again never gets a dot (D3120).
+in the session's own id series, `["~k", n]`. The core resolves it while the session lives; at the release the window
+learns the dot it became (`named`) and renames it. A character typed and deleted again never gets a dot (D3120).
 _not_: provisional layout (glossary), a layout a slide follows.
 
 **Attempt**
@@ -216,9 +229,10 @@ protocol 4 and from the step format (D3160).
 **Frame**
 A message on a connection between devices: its length, the byte naming its kind, then the message (D3160).
 
-**Run id**
+**Program run id**
 The random number the program draws for each document once per run, kept nowhere; a connection's hello carries it, so
-that an end can tell it reached itself, or which of two connections to keep when two devices dialled each other (D3161).
+that an end can tell it reached itself, or which of two connections to keep when two devices dialled each other
+(`ProgramRunId`, D3161, D3135).
 _not_: opening id, which names one opening of a replica and appears in its dots.
 
 **Replica id**
