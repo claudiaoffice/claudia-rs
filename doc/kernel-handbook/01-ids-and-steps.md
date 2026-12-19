@@ -132,10 +132,10 @@ That is the test `a_refused_step_changes_the_text_nowhere_also_where_it_was_made
 
 Clients (the web client, the desktop client) get these ids as opaque values. They keep them, send them back, and
 compare them only for equality; they never make one (D3007). Commands name places by ids, never by numbers: "after
-this character", "this row" (D3008). For characters there is one allowance: on the wire a text travels in runs,
-consecutive characters by one author (protocol 4's run, not the kernel's chunk of chapter 2), and a character's id is
-its run's id and a counter, so a client may compute the counter of the k-th character of a run, and only that. It
-never compares counters of different runs and never orders by them (D3013).
+this character", "this row" (D3008). For characters there is one allowance: on the wire a text travels in text
+chunks, consecutive characters of one opening (protocol 4's `TextChunk`, not the kernel's chunk of chapter 2), and a
+character's id is its id series and a counter, so a client may compute the counter of the k-th character of a text
+chunk, and only that. It never compares counters of different id series and never orders by them (D3013, D3135).
 
 ## Why this way
 
@@ -191,7 +191,7 @@ D3044).
 
 ## Decisions and tests
 
-- D3007, D3008, D3013: ids are opaque to clients; places are named by ids; counting within a run.
+- D3007, D3008, D3013: ids are opaque to clients; places are named by ids; counting within an id series.
 - D3020: our own kernel, grown from the spike.
 - D3021: two layers; the kernel holds the state in generic data structures.
 - D3022: a step is its command plus merge primitives; the time is for people.
