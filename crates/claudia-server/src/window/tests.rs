@@ -360,25 +360,6 @@ async fn a_window_that_says_no_hello_in_time_is_closed_with_4408_whatever_it_pin
     assert_eq!(closed, Some(4408), "closed at the wait while the window pinged");
 }
 
-#[tokio::test]
-async fn a_window_that_reads_nothing_falls_behind_and_is_closed_with_1011() {
-    let scratch = Scratch::new("window-falls-behind");
-    let served = letter(&scratch, true).await;
-    let mut slow = open(&served.address, LETTER, true).await;
-    say_hello(&mut slow, json!({})).await;
-    frame(&mut slow).await;
-    // The window reads nothing while another device's steps come: its socket fills, then its channel of events.
-    let connection = served.documents.connection(LETTER);
-    let connection = connection.unwrap_or_else(|| panic!("a document host runs"));
-    for step in steps_of_a_peer(400, 8).into_iter().skip(1) {
-        assert!(connection.receive(step).await);
-    }
-    // Then it reads: what reached its socket, then the close.
-    let (frames, code) = until_closed(&mut slow).await;
-    assert!(frames.len() < 400, "{} frames", frames.len());
-    assert_eq!(code, 1011);
-}
-
 /// A window that reads nothing does not keep its task alive after the stop: the task gives up its send within its wait,
 /// and its close within its own. Each window's task holds the documents: once it ends, only the test does.
 #[tokio::test]

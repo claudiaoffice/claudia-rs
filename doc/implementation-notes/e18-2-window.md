@@ -115,8 +115,12 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
 - `window/tests.rs`, windows served there over a real socket: a failed store (4513), a panic (4512), a document host
   that ends as a hello opens it (4512 as a refusal), `paragraphs` as the document host ends, no hello in time whatever
   the window pings (4408, a wait of 0.2 s, the window reading as it pings and writing nothing after the close), a
-  window that reads nothing falling behind (1011, small socket buffers), such a window's task ending after the stop,
-  and another window's events waiting once an edit is answered.
+  window that reads nothing ending its task after the stop, and another window's events waiting once an edit is
+  answered.
+- 1011 is tested in its parts, as a window that reads nothing falls behind only once the system's socket buffers
+  fill, which Windows does otherwise than Linux (found by CI on Windows): the document host lets a window whose channel
+  is full go and tells it so (`host/tests.rs`, `tests/document_host.rs`), `Close::of` makes that 1011, and the same
+  path from what the window is told to its close frame is tested over a real socket by 4513 and 1001.
 - Unit tests: `frames`, `handshake` (versions, refusals for each way a document is not opened), `welcome` (version,
   colours).
 - `tests/e2e/devices/test_window_socket.py`: a Chromium page on a real device creates a document, types, looks, pings,
@@ -136,6 +140,8 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
   `axum`'s graceful shutdown does not wait for an upgraded `WebSocket`, against what #1043's note says.
 - **A close not answered before the socket was dropped showed as 1006 on Windows** (size 1): the window task now
   reads on until the window answers its close, within the close's wait; found by CI on Windows.
+- **A socket test of 1011 depended on the system's socket buffers** (size 1): on Windows the send gave up first and
+  the window saw 1006; found by CI on Windows. 1011 is now tested in its parts.
 - **1011 against 4512 or 4513 was told by a 100 ms timer** (size 2), which a loaded machine could get wrong; found by
   the same review. The document host now tells the window why.
 - **Typing 32 767 characters takes 9.6 s in a debug build** (not this task's): the kernel's `Session::type_text` finds
