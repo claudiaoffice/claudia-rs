@@ -246,6 +246,10 @@ async fn an_empty_document_that_no_create_left_opens() {
 #[tokio::test]
 async fn a_new_document_never_takes_the_id_of_one_open() {
     /// Draws the opening 0x51 twice, then 0x52.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the signature `with_draws` takes, as the system's random numbers may fail"
+    )]
     fn draws() -> Result<u64, Error> {
         static DRAWN: AtomicU64 = AtomicU64::new(0);
         Ok(if DRAWN.fetch_add(1, Ordering::Relaxed) < 2 {
