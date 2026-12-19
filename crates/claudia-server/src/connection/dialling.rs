@@ -11,11 +11,13 @@ use std::time::Duration;
 use claudia_core::replication::Dot;
 use claudia_core::storage::Store;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use super::document_id::creating_step;
 use super::exchange::{Side, run};
+use super::kept::{KeptConnections, KeptCounts};
 use super::link::Ended;
 use super::wire::ClosingReason;
 use crate::Error;
@@ -40,6 +42,7 @@ pub(super) const WAIT_AFTER_REFUSAL: Duration = Duration::from_secs(30);
 #[derive(Debug)]
 pub struct Connections {
     address: SocketAddr,
+    kept: Arc<KeptConnections>,
     /// The listener and the diallers, kept for their end: dropping the set aborts them, and so every connection.
     _tasks: JoinSet<()>,
 }
@@ -57,6 +60,7 @@ impl Connections {
         S::Error: Send + Sync + 'static,
     {
         let address = listener.local_addr().map_err(Error::Serve)?;
+        let kept = KeptConnections::new();
         let mut tasks = JoinSet::new();
         for id in documents.data().document_ids()? {
             // A document is named by its creating step's dot (D3161): one whose folder is named otherwise is reached
@@ -66,11 +70,20 @@ impl Connections {
                 continue;
             };
             for device in devices {
-                tasks.spawn(dial(Arc::clone(&documents), document, device.clone()));
+                tasks.spawn(dial(
+                    Arc::clone(&documents),
+                    Arc::clone(&kept),
+                    document,
+                    device.clone(),
+                ));
             }
         }
-        tasks.spawn(listen(documents, listener));
-        Ok(Self { address, _tasks: tasks })
+        tasks.spawn(listen(documents, Arc::clone(&kept), listener));
+        Ok(Self {
+            address,
+            kept,
+            _tasks: tasks,
+        })
     }
 
     /// The address other devices dial.
@@ -78,10 +91,16 @@ impl Connections {
     pub fn address(&self) -> SocketAddr {
         self.address
     }
+
+    /// How many connections met and are kept, from now on (D3161).
+    #[must_use]
+    pub fn counts(&self) -> watch::Receiver<KeptCounts> {
+        self.kept.counts()
+    }
 }
 
 /// Takes every connection that comes on `listener`, each in a task of its own, until it is dropped.
-async fn listen<S>(documents: Arc<Documents<S>>, listener: TcpListener)
+async fn listen<S>(documents: Arc<Documents<S>>, kept: Arc<KeptConnections>, listener: TcpListener)
 where
     S: Store + Send + Sync + 'static,
     S::Error: Send + Sync + 'static,
@@ -100,8 +119,9 @@ where
             }
         };
         let documents = Arc::clone(&documents);
+        let kept = Arc::clone(&kept);
         connections.spawn(async move {
-            let ended = connect(stream, &documents, Side::Listener).await;
+            let ended = connect(stream, &documents, Side::Listener, &kept).await;
             tracing::info!(?ended, "a connection another device opened has ended");
         });
     }
@@ -109,7 +129,7 @@ where
 
 /// Keeps a connection for `document` to `address` open, dialling again as D3164 says, until it reaches itself or is
 /// dropped.
-async fn dial<S>(documents: Arc<Documents<S>>, document: Dot, address: String)
+async fn dial<S>(documents: Arc<Documents<S>>, kept: Arc<KeptConnections>, document: Dot, address: String)
 where
     S: Store + Send + Sync + 'static,
     S::Error: Send + Sync + 'static,
@@ -122,8 +142,14 @@ where
             wait = again(draw());
             continue;
         };
-        let ended = connect(stream, &documents, Side::Dialler { document }).await;
+        let ended = connect(stream, &documents, Side::Dialler { document }, &kept).await;
         tracing::info!(?ended, "a connection to another device has ended");
+        if let Ended::Closed(ClosingReason::Twice) | Ended::ClosedByOther(ClosingReason::Twice) = ended {
+            // Not while the other connection lives (D3164): once a kept one ended, at once.
+            kept.one_ended().await;
+            wait = Duration::ZERO;
+            continue;
+        }
         match wait_after(ended, draw()) {
             Some(next) => wait = next,
             None => return,
@@ -132,7 +158,7 @@ where
 }
 
 /// Runs the connection on `stream` until it ends.
-async fn connect<S>(stream: TcpStream, documents: &Documents<S>, side: Side) -> Ended
+async fn connect<S>(stream: TcpStream, documents: &Documents<S>, side: Side, kept: &Arc<KeptConnections>) -> Ended
 where
     S: Store + Send + 'static,
     S::Error: Send + Sync + 'static,
@@ -140,7 +166,7 @@ where
     // So that a small frame, as a ping, is not held back to go with others (D3160).
     let _ = stream.set_nodelay(true);
     let (reader, writer) = stream.into_split();
-    run(reader, writer, documents, side).await
+    run(reader, writer, documents, side, kept).await
 }
 
 /// 64 random bits for a wait; none when the system gives none, which only makes the waits the same every time.

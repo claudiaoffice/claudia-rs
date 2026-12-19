@@ -16,7 +16,7 @@ use std::time::Duration;
 use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
-use claudia_server::connection::Connections;
+use claudia_server::connection::{Connections, KeptCounts};
 use claudia_server::documents::Documents;
 use claudia_server::host::{MainFingerprint, WindowEvent};
 use claudia_server::program::DataFolder;
@@ -90,6 +90,12 @@ impl Device {
     /// A device named `name` whose document holds the creating step and `written`, written while it was offline,
     /// connected: listening on a free port of 127.0.0.1 and dialling `dials`.
     pub(crate) async fn start(name: &str, written: &[SealedStep], dials: &[SocketAddr]) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::start_on(name, written, listener, dials)
+    }
+
+    /// As [`start`](Self::start), listening on `listener`, so that devices can dial each other.
+    pub(crate) fn start_on(name: &str, written: &[SealedStep], listener: TcpListener, dials: &[SocketAddr]) -> Self {
         let scratch = Scratch::new(&format!("{}-{name}", this_test()));
         let folder = scratch.path().join("documents").join(DOCUMENT);
         let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
@@ -104,15 +110,24 @@ impl Device {
             documents,
             connections: None,
         };
-        device.connect(dials).await;
+        device.connect_on(listener, dials);
         device
     }
 
     /// Connects the device again: listening on a free port of 127.0.0.1 and dialling `dials`.
     pub(crate) async fn connect(&mut self, dials: &[SocketAddr]) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        self.connect_on(listener, dials);
+    }
+
+    fn connect_on(&mut self, listener: TcpListener, dials: &[SocketAddr]) {
         let dials: Vec<String> = dials.iter().map(ToString::to_string).collect();
         self.connections = Some(Connections::start(Arc::clone(&self.documents), listener, &dials).unwrap());
+    }
+
+    /// How many connections the device met and keeps, from now on (D3161).
+    pub(crate) fn counts(&self) -> tokio::sync::watch::Receiver<KeptCounts> {
+        self.connections.as_ref().unwrap().counts()
     }
 
     /// Closes every connection of the device, as when its network goes; its document stays open.

@@ -11,6 +11,7 @@ use claudia_document_file::JsonLinesStore;
 use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split};
 
 use super::*;
+use crate::connection::kept::KeptConnections;
 use crate::connection::wire::Kind;
 use crate::program::DataFolder;
 
@@ -131,10 +132,15 @@ impl Scripted {
 
     /// Sends the preamble and a hello for [`LETTER`] with `formats`, and reads the other end's.
     async fn hellos(&mut self, formats: Vec<u8>) -> Hello {
+        self.hellos_as([9; 8], formats).await
+    }
+
+    /// As [`hellos`](Self::hellos), as the program run `run`.
+    async fn hellos_as(&mut self, run: [u8; 8], formats: Vec<u8>) -> Hello {
         self.writer.write_all(&PREAMBLE).await.unwrap();
         self.write(&Message::Hello(Hello {
             document: letter(),
-            program_run: [9; 8],
+            program_run: run,
             step_formats: formats,
         }))
         .await;
@@ -162,9 +168,17 @@ fn listening(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>)
 
 /// As [`listening`], on documents the test keeps too.
 fn listening_on(documents: std::sync::Arc<Documents>) -> (Scripted, tokio::task::JoinHandle<Ended>) {
+    listening_kept(documents, KeptConnections::new())
+}
+
+/// As [`listening_on`], keeping connections in `kept`.
+fn listening_kept(
+    documents: std::sync::Arc<Documents>,
+    kept: std::sync::Arc<KeptConnections>,
+) -> (Scripted, tokio::task::JoinHandle<Ended>) {
     let (ours, theirs) = duplex(1 << 20);
     let (reader, writer) = split(ours);
-    let ended = tokio::spawn(async move { run(reader, writer, &documents, Side::Listener).await });
+    let ended = tokio::spawn(async move { run(reader, writer, &documents, Side::Listener, &kept).await });
     let (reader, writer) = split(theirs);
     let scripted = Scripted {
         incoming: Incoming::new(reader),
@@ -249,6 +263,32 @@ async fn a_connection_whose_program_stops_closes_stopping() {
     documents.stop().await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Stopping));
+}
+
+/// D3161: of two connections each end dialled, the one the smaller program run dialled is kept; this end's id is
+/// random, and none is above `[0xff; 8]` but that one.
+#[tokio::test]
+async fn a_connection_that_loses_to_one_kept_closes_twice() {
+    let scratch = Scratch::new("twice-loses");
+    let kept = KeptConnections::new();
+    let _dialled_here = kept.keep(letter(), [0; 8], [0xff; 8], true).unwrap();
+    let (mut other, ended) = listening_kept(std::sync::Arc::new(scratch.documents(&[])), kept);
+    other.hellos_as([0xff; 8], vec![1]).await;
+    assert_eq!(other.message().await, Message::Closing(ClosingReason::Twice));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Twice));
+}
+
+/// D3161: of two connections the same end dialled, the newer is kept, and the older closes "twice".
+#[tokio::test]
+async fn a_connection_replaced_by_a_newer_one_closes_twice() {
+    let scratch = Scratch::new("twice-replaced");
+    let kept = KeptConnections::new();
+    let documents = std::sync::Arc::new(scratch.documents(&[]));
+    let (mut other, ended) = listening_kept(documents, std::sync::Arc::clone(&kept));
+    other.met().await;
+    let _newer = kept.keep(letter(), [0; 8], [9; 8], false).unwrap();
+    assert_eq!(other.message().await, Message::Closing(ClosingReason::Twice));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Twice));
 }
 
 #[tokio::test]
@@ -399,9 +439,10 @@ async fn an_end_that_reached_itself_closes_self() {
     let documents = scratch.documents(&[]);
     let (ours, theirs) = duplex(1 << 16);
     let ((reader, writer), (their_reader, their_writer)) = (split(ours), split(theirs));
+    let kept = KeptConnections::new();
     let (dialled, listened) = tokio::join!(
-        run(reader, writer, &documents, Side::Dialler { document: letter() }),
-        run(their_reader, their_writer, &documents, Side::Listener),
+        run(reader, writer, &documents, Side::Dialler { document: letter() }, &kept),
+        run(their_reader, their_writer, &documents, Side::Listener, &kept),
     );
     assert_eq!(dialled, Ended::Closed(ClosingReason::ReachedItself));
     assert_eq!(listened, Ended::Closed(ClosingReason::ReachedItself));

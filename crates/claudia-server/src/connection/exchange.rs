@@ -3,6 +3,7 @@
 //! document host the other end's first have (Taiga #1063) and the other's caught up, and decides nothing about being
 //! connected. It never unseals (D3160).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_core::replication::Dot;
@@ -12,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use super::document_id::document_id;
+use super::kept::{Keeping, KeptConnections};
 use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
 use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAMBLE, Received, encode};
 use crate::Error;
@@ -37,8 +39,15 @@ pub(super) enum Side {
 }
 
 /// Runs the connection whose bytes come from `reader` and go to `writer`, until it ends, and says how. Steps go to
-/// and come from the document host `documents` serves.
-pub(super) async fn run<R, W, S>(reader: R, writer: W, documents: &Documents<S>, side: Side) -> Ended
+/// and come from the document host `documents` serves. Of two connections to the same program run for one document,
+/// `kept` keeps one (D3161).
+pub(super) async fn run<R, W, S>(
+    reader: R,
+    writer: W,
+    documents: &Documents<S>,
+    side: Side,
+    kept: &Arc<KeptConnections>,
+) -> Ended
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -48,7 +57,7 @@ where
     let (queue, queued) = mpsc::channel(WRITES_WAITING);
     let writing = write_queued(writer, queued);
     tokio::pin!(writing);
-    let exchange = exchange(Incoming::new(reader), queue, documents, side);
+    let exchange = exchange(Incoming::new(reader), queue, documents, side, kept);
     let ended = tokio::select! {
         ended = exchange => ended,
         written = &mut writing => return written.err().unwrap_or(Ended::Broken),
@@ -64,6 +73,7 @@ async fn exchange<R, S>(
     queue: mpsc::Sender<Vec<u8>>,
     documents: &Documents<S>,
     side: Side,
+    kept: &Arc<KeptConnections>,
 ) -> Ended
 where
     R: AsyncRead + Unpin,
@@ -74,10 +84,14 @@ where
         Ok(met) => met,
         Err(_) => Err(Ended::Closed(ClosingReason::Limit)),
     };
+    let dialled_here = matches!(side, Side::Dialler { .. });
     let ended = match met {
-        Ok(host) => match Exchange::attach(host, incoming, queue.clone()).await {
-            Ok(exchange) => exchange.run().await,
-            Err(ended) => ended,
+        Ok(met) => match kept.keep(met.document, met.ours, met.theirs, dialled_here) {
+            None => Ended::Closed(ClosingReason::Twice),
+            Some(keeping) => match Exchange::attach(met.host, incoming, queue.clone()).await {
+                Ok(exchange) => exchange.run(keeping).await,
+                Err(ended) => ended,
+            },
         },
         Err(ended) => ended,
     };
@@ -97,7 +111,7 @@ async fn hellos<R, S>(
     queue: &mpsc::Sender<Vec<u8>>,
     documents: &Documents<S>,
     side: Side,
-) -> Result<ConnectionSender, Ended>
+) -> Result<Met, Ended>
 where
     R: AsyncRead + Unpin,
     S: Store + Send + 'static,
@@ -143,7 +157,24 @@ where
     if !theirs.step_formats.contains(&STEP_FORMAT) {
         return Err(Ended::Closed(ClosingReason::StepFormat));
     }
-    Ok(host)
+    Ok(Met {
+        host,
+        document,
+        ours: ours.program_run,
+        theirs: theirs.program_run,
+    })
+}
+
+/// What the hellos settled.
+struct Met {
+    /// The document host of the document.
+    host: ConnectionSender,
+    /// The document: its creating step's dot.
+    document: Dot,
+    /// This end's program run id, as 8 bytes.
+    ours: [u8; 8],
+    /// The other end's program run id, as 8 bytes.
+    theirs: [u8; 8],
 }
 
 /// This end's hello for the document whose creating step is `document`.
@@ -207,10 +238,12 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         })
     }
 
-    /// Takes in what comes and passes on what the document host sends, until the connection ends.
-    async fn run(mut self) -> Ended {
+    /// Takes in what comes and passes on what the document host sends, until the connection ends, or another
+    /// connection to the same program run is kept in its place (D3161).
+    async fn run(mut self, mut keeping: Keeping) -> Ended {
         loop {
             let went = tokio::select! {
+                () = keeping.replaced() => Err(Ended::Closed(ClosingReason::Twice)),
                 received = self.incoming.next() => match received {
                     Ok(received) => self.take(received).await,
                     Err(ended) => Err(ended),

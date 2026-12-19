@@ -6,8 +6,10 @@ use super::*;
 fn dialling(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) {
     let (ours, theirs) = duplex(1 << 20);
     let (reader, writer) = split(ours);
-    let ended =
-        tokio::spawn(async move { run(reader, writer, &documents, Side::Dialler { document: letter() }).await });
+    let ended = tokio::spawn(async move {
+        let kept = KeptConnections::new();
+        run(reader, writer, &documents, Side::Dialler { document: letter() }, &kept).await
+    });
     let (reader, writer) = split(theirs);
     let scripted = Scripted {
         incoming: Incoming::new(reader),

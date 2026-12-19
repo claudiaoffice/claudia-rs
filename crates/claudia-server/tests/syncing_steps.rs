@@ -71,6 +71,34 @@ async fn three_devices_that_each_dial_the_others_converge() {
     agree(&[&a, &b, &c], &[offline.concat(), online.concat()].concat()).await;
 }
 
+/// D3161: two devices that each dial the other meet twice, keep the same one of the two connections, and converge.
+#[tokio::test]
+async fn two_devices_that_dial_each_other_keep_one_connection_and_converge() {
+    let (to_a, to_b) = (listener().await, listener().await);
+    let (a_address, b_address) = (to_a.local_addr().unwrap(), to_b.local_addr().unwrap());
+    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let offline = [ana.types("a", 2), ben.types("b", 2)];
+    let a = Device::start_on("a", &offline[0], to_a, &[b_address]);
+    let b = Device::start_on("b", &offline[1], to_b, &[a_address]);
+    for device in [&a, &b] {
+        let mut counts = device.counts();
+        let met_twice = counts.wait_for(|counts| counts.met >= 2);
+        tokio::time::timeout(std::time::Duration::from_secs(20), met_twice)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(counts.borrow().kept, 1);
+    }
+    let online = [ana.types("a", 1), ben.types("b", 1)];
+    a.types(&online[0]).await;
+    b.types(&online[1]).await;
+    agree(&[&a, &b], &[offline.concat(), online.concat()].concat()).await;
+}
+
+async fn listener() -> tokio::net::TcpListener {
+    tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()
+}
+
 #[tokio::test]
 async fn a_device_that_was_disconnected_catches_up_and_the_others_get_what_it_wrote_apart() {
     let (mut ana, mut ben, mut cleo) = (Author::new(10), Author::new(20), Author::new(30));

@@ -46,8 +46,9 @@ async fn a_dialler_that_reaches_its_own_listener_stops() {
     let documents = scratch.documents();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    tokio::spawn(listen(Arc::clone(&documents), listener));
-    let dialled = timeout(Duration::from_secs(10), dial(documents, letter(), address)).await;
+    let kept = KeptConnections::new();
+    tokio::spawn(listen(Arc::clone(&documents), Arc::clone(&kept), listener));
+    let dialled = timeout(Duration::from_secs(10), dial(documents, kept, letter(), address)).await;
     assert!(dialled.is_ok(), "the dialler went on dialling itself");
 }
 
@@ -58,7 +59,11 @@ async fn a_dialler_whose_attempts_fail_goes_on_dialling() {
     let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = nobody.local_addr().unwrap().to_string();
     drop(nobody);
-    let dialled = timeout(Duration::from_secs(30), dial(scratch.documents(), letter(), address)).await;
+    let dialled = timeout(
+        Duration::from_secs(30),
+        dial(scratch.documents(), KeptConnections::new(), letter(), address),
+    )
+    .await;
     assert!(dialled.is_err());
 }
 
