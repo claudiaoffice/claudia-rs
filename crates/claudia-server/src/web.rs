@@ -1,7 +1,6 @@
-//! The web server (D3080): the web build at `/`, and the one `WebSocket` route for documents,
-//! `/api/docs/{id}/ws`, the one of the Python server's two routes the transition plan keeps, whose windows `window`
-//! serves (Taiga #1042). With `--debug`, the
-//! debug route of the end-to-end tests too (Taiga #1049).
+//! The web server (D3080): the web build at `/`, and the one `WebSocket` route for documents, `/api/docs/{id}/ws`, the
+//! one of the Python server's two routes the transition plan keeps, whose windows `window` serves (Taiga #1042). With
+//! `--debug`, the debug route of the end-to-end tests too (Taiga #1049).
 
 mod debug_route;
 
@@ -20,8 +19,8 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::documents::Documents;
 use crate::window::Windows;
 
-/// The routes: the documents' `WebSocket`s, each window served by `windows`, the debug route when `debug` gives the documents to read, and the web
-/// build in `web`, if given, for every other path. Without `debug`, nothing under `/debug` is served, so that no
+/// The routes: the documents' `WebSocket`s, each window served by `windows`, the debug route when `debug` gives the
+/// documents to read, and the web build in `web`, if given, for every other path. Without `debug`, nothing under `/debug` is served, so that no
 /// path of it is taken for the web client's page.
 pub(crate) fn router(web: Option<&Path>, windows: Windows, debug: Option<Arc<Documents>>) -> Router {
     let socket = move |upgrade: WebSocketUpgrade, AxumPath(id): AxumPath<String>| {

@@ -12,6 +12,7 @@ use claudia_protocol::ids::Version;
 use claudia_protocol::later::TypedLater;
 use claudia_protocol::region::Region;
 use claudia_protocol::session_methods::{Regions, Snapshot, Where};
+use claudia_protocol::text::TextParagraph;
 use claudia_protocol::text_methods::{Look, Paragraphs, ReplaceText, Written};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -117,35 +118,33 @@ pub(super) fn presence(window: &AttachedWindow, params: Value) -> Answer {
 /// `paragraphs`: the text the window is shown, its live session ended first, so that it names no provisional id
 /// (D3120).
 pub(super) async fn paragraphs(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Answer, Gone> {
-    let shown = window.shown_text();
-    let Some(text) = awaiting(socket, window, shown).await? else {
-        return Ok(Err(closing()));
+    let (paragraphs, version) = match shown_now(socket, window).await? {
+        Ok(shown) => shown,
+        Err(refused) => return Ok(Err(refused)),
     };
-    let version = version_now(socket, window).await?;
     Ok(result(&Paragraphs {
         version,
         styles: TypedLater(json!({})),
         lists: TypedLater(json!([])),
         schemes: TypedLater(json!([])),
-        paragraphs: host_to_protocol::paragraphs(&text),
+        paragraphs,
     }))
 }
 
 /// `snapshot`: composes' whole state as the window is shown it, as `paragraphs`; the cut has no proposals, and the
 /// page is A4 with margins of an inch until pages are built (M10).
 pub(super) async fn snapshot(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Answer, Gone> {
-    let shown = window.shown_text();
-    let Some(text) = awaiting(socket, window, shown).await? else {
-        return Ok(Err(closing()));
+    let (paragraphs, version) = match shown_now(socket, window).await? {
+        Ok(shown) => shown,
+        Err(refused) => return Ok(Err(refused)),
     };
-    let version = version_now(socket, window).await?;
     Ok(result(&Snapshot {
         version,
         branch: main_branch(),
         app: App::Composes,
         state_schema: STATE_SCHEMA,
         state: AppState::Composes(ComposesState {
-            paragraphs: host_to_protocol::paragraphs(&text),
+            paragraphs,
             proposals: Vec::new(),
             page: PageSetup {
                 paper: "A4".to_owned(),
@@ -158,6 +157,20 @@ pub(super) async fn snapshot(socket: &mut WebSocket, window: &mut AttachedWindow
             rest: serde_json::Map::new(),
         }),
     }))
+}
+
+/// The text the window is shown now, as protocol 4's paragraphs, and the version then; refused when the document host
+/// ended as it was asked.
+async fn shown_now(
+    socket: &mut WebSocket,
+    window: &mut AttachedWindow,
+) -> Result<Result<(Vec<TextParagraph>, Version), ProtocolError>, Gone> {
+    let shown = window.shown_text();
+    let Some(text) = awaiting(socket, window, shown).await? else {
+        return Ok(Err(error(ErrorCode::Restarted, "the document closed; connect again")));
+    };
+    let version = version_now(socket, window).await?;
+    Ok(Ok((host_to_protocol::paragraphs(&text), version)))
 }
 
 /// The version the document host has now, its events sent meanwhile; once it has ended, the one the window attached
@@ -181,11 +194,6 @@ fn window_char(id: &claudia_protocol::text::CharId) -> Result<WindowCharId, BadC
 /// A character id of no spelling a character has.
 fn bad_char_id() -> ProtocolError {
     error(ErrorCode::BadRequest, "not a character's id")
-}
-
-/// The refusal of a request whose document host ended as it was served.
-fn closing() -> ProtocolError {
-    error(ErrorCode::Restarted, "the document closed; connect again")
 }
 
 /// `answer` as a method's result.

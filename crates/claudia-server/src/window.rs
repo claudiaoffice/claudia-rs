@@ -6,9 +6,9 @@
 mod close;
 mod dispatch;
 mod frames;
-mod methods;
 mod handshake;
 pub(crate) mod host_to_protocol;
+mod methods;
 mod welcome;
 
 use std::sync::Arc;
@@ -16,11 +16,13 @@ use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
+use claudia_core::storage::Store;
+use claudia_document_file::JsonLinesStore;
 use claudia_protocol::errors::ErrorCode;
 use claudia_protocol::handshake::Hello;
 use tokio::sync::watch;
 
-use crate::documents::{Documents, WindowGone};
+use crate::documents::Documents;
 use crate::host::AttachedWindow;
 use close::Close;
 use handshake::HelloRefused;
@@ -32,17 +34,20 @@ const HELLO_WAIT: Duration = Duration::from_secs(5);
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 /// What every window task needs: the documents, the author's name, and whether the program stops.
-#[derive(Debug, Clone)]
-pub(crate) struct Windows {
-    documents: Arc<Documents>,
+#[derive(Debug)]
+pub(crate) struct Windows<S = JsonLinesStore> {
+    documents: Arc<Documents<S>>,
     author_name: Arc<str>,
     stopping: watch::Receiver<bool>,
 }
 
-impl Windows {
+impl<S: Store + Send + 'static> Windows<S>
+where
+    S::Error: Send + Sync + 'static,
+{
     /// The windows on `documents`, of the author named `author_name`, which close when `stopping` is set or its
     /// sender is gone.
-    pub(crate) fn new(documents: Arc<Documents>, author_name: &str, stopping: watch::Receiver<bool>) -> Self {
+    pub(crate) fn new(documents: Arc<Documents<S>>, author_name: &str, stopping: watch::Receiver<bool>) -> Self {
         Self {
             documents,
             author_name: author_name.into(),
@@ -63,27 +68,29 @@ impl Windows {
         let mut stopping = self.stopping.clone();
         let opened = tokio::select! {
             biased;
-            () = stopped(&mut stopping) => Err(None),
-            opened = self.hello(&mut socket, &id) => opened.map_err(Some),
+            () = stopped(&mut stopping) => Err(NotOpened::Stopping),
+            opened = self.hello(&mut socket, &id) => opened,
         };
         let mut window = match opened {
             Ok(window) => window,
-            Err(refused) => {
-                // As the program stops, the close alone: a refusal would tell the web not to come back.
-                let close = match refused {
-                    Some(HelloRefused {
-                        close: Close::GoingAway,
-                        ..
-                    })
-                    | None => Close::GoingAway,
-                    Some(HelloRefused { id, refused, close }) => {
-                        let _ = socket.send(text(frames::refusal(id.as_ref(), &refused))).await;
-                        close
-                    }
-                };
+            // As the program stops, the close alone: a refusal would tell the web not to come back.
+            Err(
+                NotOpened::Stopping
+                | NotOpened::Refused(HelloRefused {
+                    close: Close::GoingAway,
+                    ..
+                }),
+            ) => {
+                closing(&mut socket, Close::GoingAway).await;
+                return;
+            }
+            Err(NotOpened::Refused(HelloRefused { id, refused, close })) => {
+                let _ = socket.send(text(frames::refusal(id.as_ref(), &refused))).await;
                 closing(&mut socket, close).await;
                 return;
             }
+            // Nobody is left to tell.
+            Err(NotOpened::Gone) => return,
         };
         let close = self.attached(&mut socket, &mut window, &mut stopping).await;
         drop(window);
@@ -120,32 +127,28 @@ impl Windows {
 
     /// Waits for the hello, then opens its document: creates one for `create`, else attaches to the document `id`.
     /// Answers with the welcome.
-    async fn hello(&self, socket: &mut WebSocket, id: &str) -> Result<AttachedWindow, HelloRefused> {
-        let late = HelloRefused {
-            id: None,
-            refused: dispatch::error(ErrorCode::BadRequest, Close::HelloLate.reason()),
-            close: Close::HelloLate,
+    async fn hello(&self, socket: &mut WebSocket, id: &str) -> Result<AttachedWindow, NotOpened> {
+        let refused = |close: Close, message: &str| {
+            NotOpened::Refused(HelloRefused {
+                id: None,
+                refused: dispatch::error(ErrorCode::BadRequest, message),
+                close,
+            })
         };
+        // One deadline for the hello, so that pings do not put it off.
+        let deadline = tokio::time::Instant::now() + HELLO_WAIT;
         let frame = loop {
-            match tokio::time::timeout(HELLO_WAIT, socket.recv()).await {
-                Err(_) => return Err(late),
+            match tokio::time::timeout_at(deadline, socket.recv()).await {
+                Err(_) => return Err(refused(Close::HelloLate, Close::HelloLate.reason())),
                 Ok(Some(Ok(Message::Text(frame)))) => break frame,
                 Ok(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => {}
                 Ok(Some(Ok(Message::Binary(_)))) => {
-                    return Err(HelloRefused {
-                        close: Close::BadHello,
-                        ..late
-                    });
+                    return Err(refused(Close::BadHello, "protocol 4 sends text frames only"));
                 }
-                Ok(Some(Ok(Message::Close(_)) | Err(_)) | None) => {
-                    return Err(HelloRefused {
-                        close: Close::GoingAway,
-                        ..late
-                    });
-                }
+                Ok(Some(Ok(Message::Close(_)) | Err(_)) | None) => return Err(NotOpened::Gone),
             }
         };
-        let (request, hello) = handshake::read(frame.as_str())?;
+        let (request, hello) = handshake::read(frame.as_str()).map_err(NotOpened::Refused)?;
         let Hello { create, locale, .. } = hello;
         let created = create == Some(true);
         let attached = if created {
@@ -153,7 +156,7 @@ impl Windows {
         } else {
             self.documents.attach_window(id).await
         };
-        let window = attached.map_err(|error| handshake::not_opened(request.clone(), &error))?;
+        let window = attached.map_err(|error| NotOpened::Refused(handshake::not_opened(request.clone(), &error)))?;
         let welcome = welcome::welcome(&window, &self.author_name, locale, created);
         // A window gone before its welcome is detached as this returns.
         let _ = socket.send(text(frames::answer(&request, &welcome))).await;
@@ -162,13 +165,29 @@ impl Windows {
 
     /// Why the document host let `window` go, as the close that says so.
     async fn gone(&self, window: &AttachedWindow) -> Close {
-        match self.documents.why_window_gone(&window.document().to_string()).await {
-            WindowGone::FellBehind => Close::FellBehind,
-            WindowGone::HostEnded => Close::Restarted,
-            WindowGone::Refused => Close::Held,
-            WindowGone::Stopping => Close::GoingAway,
+        Close::of(self.documents.why_window_gone(&window.document().to_string()).await)
+    }
+}
+
+impl<S> Clone for Windows<S> {
+    fn clone(&self) -> Self {
+        Self {
+            documents: Arc::clone(&self.documents),
+            author_name: Arc::clone(&self.author_name),
+            stopping: self.stopping.clone(),
         }
     }
+}
+
+/// Why a window was not welcomed.
+#[derive(Debug)]
+enum NotOpened {
+    /// The program stops.
+    Stopping,
+    /// The window closed, or its `WebSocket` failed, before its hello.
+    Gone,
+    /// Its hello was refused, or none came in time.
+    Refused(HelloRefused),
 }
 
 /// Completes once `stopping` is set, or its sender is gone: the program stops.
@@ -190,3 +209,6 @@ async fn closing(socket: &mut WebSocket, close: Close) {
     };
     let _ = socket.send(Message::Close(Some(frame))).await;
 }
+
+#[cfg(test)]
+mod tests;

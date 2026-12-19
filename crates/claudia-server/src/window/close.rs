@@ -1,6 +1,8 @@
 //! Why a window's `WebSocket` closes, and the close code that says so (D3005: the codes 4400–4513 keep their meaning
 //! from protocol 3; the web's `closeMessage` reads them).
 
+use crate::documents::WindowGone;
+
 /// Why the window closes its `WebSocket`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Close {
@@ -24,6 +26,16 @@ pub(super) enum Close {
 }
 
 impl Close {
+    /// The close of a window its document host let go, for why it did.
+    pub(super) fn of(gone: WindowGone) -> Self {
+        match gone {
+            WindowGone::FellBehind => Self::FellBehind,
+            WindowGone::HostEnded => Self::Restarted,
+            WindowGone::Refused => Self::Held,
+            WindowGone::Stopping => Self::GoingAway,
+        }
+    }
+
     /// The close code on the wire.
     pub(super) fn code(self) -> u16 {
         match self {
@@ -50,5 +62,23 @@ impl Close {
             Self::Held => "the document is closed until claudia is started again",
             Self::GoingAway => "claudia is stopping",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_let_go_is_told_why_with_d3104s_code() {
+        let codes = [
+            WindowGone::FellBehind,
+            WindowGone::HostEnded,
+            WindowGone::Refused,
+            WindowGone::Stopping,
+        ]
+        .map(|gone| Close::of(gone).code());
+        assert_eq!(codes, [1011, 4512, 4513, 1001]);
+        assert_eq!(Close::FellBehind.reason(), "the window fell behind");
     }
 }

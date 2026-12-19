@@ -39,7 +39,7 @@ pub(crate) const CONNECTION_REQUESTS: usize = 64;
 pub struct WindowId(u64);
 
 impl WindowId {
-    /// Its number, counted from 1 in its document host.
+    /// Its number, counted from 0 in its document host.
     #[must_use]
     pub fn number(self) -> u64 {
         self.0

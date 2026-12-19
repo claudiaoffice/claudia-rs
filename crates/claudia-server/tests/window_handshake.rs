@@ -109,13 +109,24 @@ async fn a_hello_that_creates_is_welcomed_to_a_new_document_whatever_the_url_nam
 }
 
 #[tokio::test]
-async fn a_window_that_says_no_hello_in_time_is_closed_with_4408() {
+async fn a_window_that_says_no_hello_in_time_is_closed_with_4408_whatever_it_pings() {
     let scratch = Scratch::new("window-late");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
+    let opened = std::time::Instant::now();
     let mut window = Client::open(&address, LETTER).await;
+    for _ in 0..2 {
+        window.ping().await;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    window.ping().await;
     let (code, _) = window.closed().await;
     assert_eq!(code, 4408);
+    assert!(
+        opened.elapsed() < std::time::Duration::from_secs(7),
+        "{:?}",
+        opened.elapsed()
+    );
 }
 
 #[tokio::test]
@@ -152,7 +163,22 @@ async fn a_window_that_closes_is_answered_with_the_close_and_detached() {
     let (address, _stop) = serve(scratch.path()).await;
     let (mut first, _) = Client::welcomed(&address, LETTER).await;
     first.close().await;
-    assert!(matches!(first.next().await, window_client::Came::Closed(1000 | 1005, _)));
+    assert!(matches!(
+        first.next().await,
+        window_client::Came::Closed(1000 | 1005, _)
+    ));
     let (_second, second) = Client::welcomed(&address, LETTER).await;
     assert_eq!(second["people"], json!([]), "the first window is detached");
+}
+
+#[tokio::test]
+async fn a_binary_first_frame_is_refused_with_4400() {
+    let scratch = Scratch::new("window-binary-hello");
+    seed(scratch.path());
+    let (address, _stop) = serve(scratch.path()).await;
+    let mut window = Client::open(&address, LETTER).await;
+    window.send_binary().await;
+    let (code, frames) = window.closed().await;
+    assert_eq!(code, 4400);
+    assert_eq!(frames[0]["error"]["code"], json!("bad_request"));
 }

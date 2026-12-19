@@ -1,8 +1,6 @@
 //! A window's selection in its document host (Taiga #1042): kept as the window last told it, for the presence others
 //! are shown, and forgotten when it detaches.
 
-#![expect(clippy::unwrap_used, reason = "helpers of the tests, where a panic is the failure wanted")]
-
 mod common;
 
 use claudia_core::replication::{Dot, OpeningId};

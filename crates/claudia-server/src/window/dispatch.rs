@@ -93,13 +93,17 @@ pub(super) async fn awaiting<T>(
     }
 }
 
-/// Sends `event` to the window as protocol 4 says it, if it says it.
+/// Sends `event` to the window as protocol 4 says it.
 pub(super) async fn event(socket: &mut WebSocket, event: WindowEvent) -> Result<(), Gone> {
-    let frame = match event {
-        WindowEvent::Text { cause, operations } => frames::event(
-            "text",
-            &host_to_protocol::text_event_batch(cause.as_ref(), &operations),
-        ),
+    send(socket, event_frame(event)).await
+}
+
+/// `event` as the frame of protocol 4's event.
+fn event_frame(event: WindowEvent) -> String {
+    match event {
+        WindowEvent::Text { cause, operations } => {
+            frames::event("text", &host_to_protocol::text_event_batch(cause.as_ref(), &operations))
+        }
         WindowEvent::Named { session, names } => {
             frames::event("named", &host_to_protocol::named_event(session, &names))
         }
@@ -115,8 +119,7 @@ pub(super) async fn event(socket: &mut WebSocket, event: WindowEvent) -> Result<
             "offline_branch",
             &host_to_protocol::offline_branch_event(branch, author_name.as_deref()),
         ),
-    };
-    send(socket, frame).await
+    }
 }
 
 /// Why a method this build does not serve is refused: `hello` once welcomed, a method of protocol 4 not in the cut,
@@ -137,4 +140,47 @@ fn refusal(method: &str) -> ProtocolError {
 /// Sends the text frame `frame`.
 pub(super) async fn send(socket: &mut WebSocket, frame: String) -> Result<(), Gone> {
     socket.send(Message::Text(frame.into())).await.map_err(|_| Gone)
+}
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::{Dot, OpeningId};
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn frame(event: WindowEvent) -> Value {
+        serde_json::from_str(&event_frame(event)).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_events_no_document_host_sends_yet_each_have_their_protocol_4_name() {
+        let step = Dot {
+            opening: OpeningId::from_random(0x4d),
+            counter: 2,
+        };
+        let connected = frame(WindowEvent::Connected {
+            connected: true,
+            apart: false,
+        });
+        assert_eq!(
+            connected,
+            json!({"event": "connected", "data": {"connected": true, "apart": false}})
+        );
+        assert_eq!(frame(WindowEvent::Waiting { step })["event"], json!("waiting"));
+        let waited = frame(WindowEvent::OtherWaited {
+            step,
+            author_name: Some("Ben".to_owned()),
+        });
+        assert_eq!(
+            (waited["event"].clone(), waited["data"]["user"].clone()),
+            (json!("other_waited"), json!("Ben"))
+        );
+        let apart = frame(WindowEvent::OtherWroteApart {
+            branch: step,
+            author_name: Some("Ben".to_owned()),
+        });
+        assert_eq!(apart["event"], json!("offline_branch"));
+        assert_eq!(apart["data"]["branch"]["label"], json!("Ben"));
+    }
 }

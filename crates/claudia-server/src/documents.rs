@@ -110,6 +110,10 @@ pub enum WindowGone {
     Stopping,
 }
 
+/// How long a window that saw its channel of events close waits to see its document host end, before it takes
+/// itself for one that fell behind.
+const ENDING: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// Completes once the document host `state` watches has ended, with how it ended.
 async fn wait_for_the_end(mut state: watch::Receiver<HostState>) -> HostState {
     match state.wait_for(|state| *state != HostState::Running).await {
@@ -241,13 +245,15 @@ where
             let Some(host) = documents.get(id).and_then(|document| document.host.as_ref()) else {
                 return WindowGone::HostEnded;
             };
-            // Its channel of windows' requests closes as the document host ends, a panic included, before its
-            // watcher says how it ended.
-            if !host.windows.is_closed() {
-                return WindowGone::FellBehind;
-            }
-            host.state.clone()
+            (host.windows.clone(), host.state.clone())
         };
+        let (windows, ended) = ended;
+        // Its channel of windows' requests closes as the document host ends, a panic included, before its watcher
+        // says how it ended; but just after the windows' channels of events close, so a window that saw its own
+        // close is given a moment to see the document host's too.
+        if tokio::time::timeout(ENDING, windows.closed()).await.is_err() {
+            return WindowGone::FellBehind;
+        }
         match wait_for_the_end(ended).await {
             HostState::StoreFailed | HostState::OpenFailed(_) => WindowGone::Refused,
             HostState::Running | HostState::Ended if *self.stopping.borrow() => WindowGone::Stopping,

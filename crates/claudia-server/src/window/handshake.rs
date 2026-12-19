@@ -40,6 +40,9 @@ pub(super) fn read(text: &str) -> Result<(RequestId, Hello), HelloRefused> {
     if request.method != "hello" {
         return Err(HelloRefused::bad(id, "the first message must be hello"));
     }
+    if !request.params.is_object() {
+        return Err(HelloRefused::bad(id, "a hello's parameters are an object"));
+    }
     match request.params.get("protocol") {
         Some(Value::Number(version)) if version.as_u64() == Some(u64::from(PROTOCOL)) => {}
         Some(Value::Number(_) | Value::Null) | None => {
@@ -114,7 +117,7 @@ mod tests {
 
     #[test]
     fn a_hello_whose_version_is_no_number_or_that_misses_a_field_is_a_bad_request() {
-        for params in [r#"{"protocol": "4"}"#, r#"{"protocol": 4}"#] {
+        for params in [r#"{"protocol": "4"}"#, r#"{"protocol": 4}"#, "[4]", r#""protocol""#] {
             let frame = format!(r#"{{"id": 1, "method": "hello", "params": {params}}}"#);
             let refused = read(&frame).unwrap_err();
             assert_eq!(refused.refused.code, ErrorCode::BadRequest, "{params}");

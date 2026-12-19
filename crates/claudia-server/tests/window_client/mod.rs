@@ -130,6 +130,16 @@ impl Client {
         (client, answer["result"].clone())
     }
 
+    /// Sends a binary frame, which protocol 4 never sends.
+    pub(crate) async fn send_binary(&mut self) {
+        self.socket.send(Message::binary(vec![1, 2])).await.unwrap();
+    }
+
+    /// Sends a `WebSocket` ping.
+    pub(crate) async fn ping(&mut self) {
+        self.socket.send(Message::Ping(Vec::new().into())).await.unwrap();
+    }
+
     /// Closes the `WebSocket` with 1000, as a window that goes.
     pub(crate) async fn close(&mut self) {
         self.socket.close(None).await.unwrap();

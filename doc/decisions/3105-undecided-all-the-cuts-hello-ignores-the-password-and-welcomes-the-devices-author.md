@@ -16,7 +16,7 @@ In the first P2P cut every window of a device is its author's (D3086): the hello
 not the hello's `user`. `hello { create: true }` makes a new document whatever id the URL names, and the welcome's `doc`
 names it; the window connects to that id from then on. The rest of protocol 4's welcome, for the cut:
 
-- `id`: the window's number in its document host, counted from 1; `role`: owner; `app`: composes; `branch`: `main`.
+- `id`: the window's number in its document host, counted from 0; `role`: owner; `app`: composes; `branch`: `main`.
 - `color`: one of protocol 3's three colours, picked by the author's id; every window of the author has it.
 - `people`: the author's other windows on the document, each with the author's name and colour.
 - `version`: opaque to the client (D3010): each opening of the version vector as 16 lowercase hexadecimal digits

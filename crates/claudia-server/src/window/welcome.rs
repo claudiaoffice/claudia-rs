@@ -62,8 +62,8 @@ pub(super) fn main_branch() -> BranchId {
     BranchId("main".to_owned())
 }
 
-/// The window's id as protocol 4's connection id. A document host counts its windows from 1; one that has seen more
-/// than 4 294 967 295 windows in one run names the later ones all alike.
+/// The window's id as protocol 4's connection id. A document host counts its windows from 0; one that has seen more
+/// than 4 294 967 296 windows in one run names the later ones all alike.
 pub(super) fn connection_id(window: WindowId) -> ConnectionId {
     ConnectionId(u32::try_from(window.number()).unwrap_or(u32::MAX))
 }
