@@ -104,5 +104,6 @@ fn only_the_lock_entries_named_are_dropped() {
     assert_eq!(ben.drop_waiting_locks(&[first.id]), 1);
 
     assert_eq!(ben.locks_buffered(), 1);
+    assert!(!ben.is_lock_waiting(first.id));
     assert!(ben.is_lock_waiting(second.id));
 }
