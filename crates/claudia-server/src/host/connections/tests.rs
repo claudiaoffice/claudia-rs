@@ -146,3 +146,28 @@ fn a_connection_that_closes_leaves_nothing_waiting_and_the_others_that_brought_i
     assert_eq!(host.waiting_steps(), 0);
     assert_eq!(ben_events.try_recv(), Ok(ConnectionEvent::AskAnew(Have::default())));
 }
+
+#[test]
+fn a_connection_asked_anew_whose_channel_is_full_is_dropped() {
+    let scratch = Scratch::new("asked-full");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (ana, _ana_events) = subscribed(&mut channels, &mut host, 4);
+    let (ben, mut ben_events) = subscribed(&mut channels, &mut host, 1);
+    let [_, next] = steps();
+    let _taken = steps_from(&mut channels, &mut host, ana, vec![next.clone()]);
+    channels.take_one_step(&mut host);
+    let _again = steps_from(&mut channels, &mut host, ben, vec![next]);
+    channels.take_one_step(&mut host);
+    // Ben has fallen behind: its channel of one is full.
+    channels.events[&ben]
+        .try_send(ConnectionEvent::Steps(Vec::new()))
+        .unwrap();
+
+    channels.serve(&mut host, ConnectionRequest::Closed(ana));
+
+    assert!(!channels.events.contains_key(&ben));
+    assert_eq!(host.attached_connections(), 0);
+    assert_eq!(ben_events.try_recv(), Ok(ConnectionEvent::Steps(Vec::new())));
+    assert_eq!(ben_events.try_recv(), Err(TryRecvError::Disconnected));
+}

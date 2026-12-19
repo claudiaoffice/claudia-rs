@@ -42,8 +42,8 @@ fn a_step_delivered_counts_no_more_and_an_emptied_share_is_forgotten() {
     shares.brought(ANA, step(2), 20);
     shares.delivered(&[step(1), step(9)]);
     assert_eq!(shares.share_of(ANA), (1, 20));
-    assert_eq!(shares.bringer(step(1)), None);
-    assert_eq!(shares.bringer(step(2)), Some(ANA));
+    assert_eq!(shares.bringers(step(1)), []);
+    assert_eq!(shares.bringers(step(2)), [ANA]);
     shares.delivered(&[step(2)]);
     assert!(shares.shares.is_empty());
 }
@@ -69,6 +69,10 @@ fn taking_a_share_takes_only_its_own_steps_and_names_those_that_brought_one_agai
     );
     assert_eq!(shares.share_of(ANA), (0, 0));
     assert_eq!(shares.share_of(BEN), (1, 10));
-    assert_eq!(shares.bringer(step(3)), Some(BEN));
+    assert_eq!(
+        shares.bringers(step(3)),
+        [BEN, CEM],
+        "the first, then those that brought it again"
+    );
     assert_eq!(shares.take(ANA), TakenShare::default());
 }

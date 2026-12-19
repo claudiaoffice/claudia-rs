@@ -201,14 +201,14 @@ where
                 delivered
             }
         };
-        let bringers: Vec<Option<ConnectionKey>> = delivered
+        let bringers: Vec<Vec<ConnectionKey>> = delivered
             .iter()
             .map(|&id| {
+                let mut bringers = self.buffer_shares.bringers(id);
                 if id == sealed.id {
-                    from
-                } else {
-                    self.buffer_shares.bringer(id)
+                    bringers.extend(from);
                 }
+                bringers
             })
             .collect();
         self.buffer_shares.delivered(&delivered);
@@ -260,15 +260,18 @@ where
         steps: &[SealedStep],
         from: Option<ConnectionKey>,
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        let brought: Vec<(SealedStep, Option<ConnectionKey>)> = steps.iter().map(|step| (step.clone(), from)).collect();
+        let brought: Vec<(SealedStep, Vec<ConnectionKey>)> = steps
+            .iter()
+            .map(|step| (step.clone(), from.into_iter().collect()))
+            .collect();
         self.to_connections_brought(&brought)
     }
 
-    /// `steps`, in their order, for every connection subscribed, each step but to the connection that brought it
+    /// `steps`, in their order, for every connection subscribed, each step but to the connections that brought it
     /// (D3162). A connection all of whose steps it brought itself is sent nothing.
     fn to_connections_brought(
         &self,
-        steps: &[(SealedStep, Option<ConnectionKey>)],
+        steps: &[(SealedStep, Vec<ConnectionKey>)],
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         self.connections
             .attached
@@ -277,7 +280,7 @@ where
             .filter_map(|(&key, _)| {
                 let theirs: Vec<SealedStep> = steps
                     .iter()
-                    .filter(|&&(_, bringer)| bringer != Some(key))
+                    .filter(|(_, bringers)| !bringers.contains(&key))
                     .map(|(step, _)| step.clone())
                     .collect();
                 (!theirs.is_empty()).then_some((key, ConnectionEvent::Steps(theirs)))
@@ -285,28 +288,28 @@ where
             .collect()
     }
 
-    /// The steps `delivered`, sealed as the store keeps them (D3160), each with the connection that brought it, at
+    /// The steps `delivered`, sealed as the store keeps them (D3160), each with the connections that brought it, at
     /// its place in `bringers`: `received` itself when it alone was delivered, else each read from the store, as steps
     /// that waited in the causal buffer came in other frames. One the store cannot give is said and left out: the
     /// other end catches it up when it next connects.
     fn sealed_as_stored(
         &self,
         delivered: &[Dot],
-        bringers: &[Option<ConnectionKey>],
+        bringers: &[Vec<ConnectionKey>],
         received: &SealedStep,
-    ) -> Vec<(SealedStep, Option<ConnectionKey>)> {
+    ) -> Vec<(SealedStep, Vec<ConnectionKey>)> {
         if delivered == [received.id] {
-            return vec![(received.clone(), bringers[0])];
+            return vec![(received.clone(), bringers[0].clone())];
         }
         delivered
             .iter()
             .zip(bringers)
-            .filter_map(|(&id, &bringer)| {
+            .filter_map(|(&id, bringers)| {
                 let stored = self.replica.store().step(id).ok().flatten();
                 if stored.is_none() {
                     tracing::warn!("a step delivered could not be read from the store to be passed on");
                 }
-                Some((stored?, bringer))
+                Some((stored?, bringers.clone()))
             })
             .collect()
     }

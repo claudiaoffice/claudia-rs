@@ -276,7 +276,7 @@ impl ConnectionChannels {
 
     /// Drops `connection`'s channel, which closes it, and its frames not taken in yet, so that no step counts for it
     /// any more, and forgets it in the document host. The connections asked anew for steps it brought are sent their
-    /// have without waiting; one whose channel is full has fallen behind and is dropped when next sent to.
+    /// have without waiting; one whose channel is full has fallen behind and is dropped too (D3081).
     fn detach<S: Store>(&mut self, host: &mut DocumentHost<S>, connection: ConnectionKey)
     where
         S::Error: Send + Sync + 'static,
@@ -284,8 +284,12 @@ impl ConnectionChannels {
         self.events.remove(&connection);
         self.incoming.retain(|frame| frame.connection != connection);
         for (other, event) in host.detach_connection(connection) {
-            if let Some(channel) = self.events.get(&other) {
-                let _ = channel.try_send(event);
+            let sent = self
+                .events
+                .get(&other)
+                .is_some_and(|channel| channel.try_send(event).is_ok());
+            if !sent {
+                self.detach(host, other);
             }
         }
     }

@@ -81,9 +81,14 @@ impl BufferShares {
         }
     }
 
-    /// The connection that brought the waiting step `id` first, if a connection did.
-    pub(super) fn bringer(&self, id: Dot) -> Option<ConnectionKey> {
-        self.brought.get(&id).map(|brought| brought.bringer)
+    /// The connections that brought the waiting step `id`, the first and those that brought it again; none if no
+    /// connection did.
+    pub(super) fn bringers(&self, id: Dot) -> Vec<ConnectionKey> {
+        self.brought.get(&id).map_or_else(Vec::new, |brought| {
+            std::iter::once(brought.bringer)
+                .chain(brought.again.iter().copied())
+                .collect()
+        })
     }
 
     /// Forgets the steps `ids`, delivered: they wait no more.

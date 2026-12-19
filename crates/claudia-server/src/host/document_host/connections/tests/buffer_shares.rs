@@ -130,3 +130,24 @@ fn a_step_from_no_connection_that_waits_counts_in_no_buffer_share() {
     assert_eq!(host.detach_connection(connections[0]), []);
     assert!(host.replica.is_waiting(steps[2].id));
 }
+
+#[test]
+fn a_step_released_from_the_buffer_goes_to_none_of_the_connections_that_brought_it() {
+    let scratch = Scratch::new("brought-again");
+    let steps = sealed(&steps_of_a_peer(&["a", "b"]));
+    let (mut host, connections) = subscribed(&scratch, &steps, 3);
+    let [ana, ben, cem] = <[_; 3]>::try_from(connections).unwrap();
+    host.receive(Some(ana), &steps[2]).unwrap();
+    host.receive(Some(ben), &steps[2]).unwrap();
+
+    let events = host.receive(Some(cem), &steps[1]).unwrap();
+
+    assert_eq!(
+        events.connections,
+        [
+            (ana, ConnectionEvent::Steps(vec![steps[1].clone()])),
+            (ben, ConnectionEvent::Steps(vec![steps[1].clone()])),
+            (cem, ConnectionEvent::Steps(vec![steps[2].clone()])),
+        ]
+    );
+}
