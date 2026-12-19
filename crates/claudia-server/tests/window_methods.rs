@@ -51,3 +51,124 @@ async fn a_frame_that_is_no_request_is_refused_and_the_window_stays_open() {
     window.request(9, "undo", json!({})).await;
     assert_eq!(window.frame().await["id"], json!(9), "still open");
 }
+
+/// A window welcomed to "letter", which reads "Hi", and the id of its "i" as protocol 4 names it.
+async fn letter(test: &str) -> (Scratch, tokio::sync::oneshot::Sender<()>, Client, serde_json::Value) {
+    let scratch = Scratch::new(test);
+    let i = seed(scratch.path());
+    let (address, stop) = serve(scratch.path()).await;
+    let (window, _) = Client::welcomed(&address, LETTER).await;
+    (scratch, stop, window, json!([format!("{:016x}", 9), i.counter]))
+}
+
+#[tokio::test]
+async fn ping_answers_the_version_and_the_branch() {
+    let (_scratch, _stop, mut window, _) = letter("window-ping").await;
+    window.request(2, "ping", json!({})).await;
+    let answer = window.frame().await;
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(answer["result"]["branch"], json!("main"));
+    assert!(answer["result"]["version"].as_str().unwrap().starts_with("0000000000000009:"));
+}
+
+#[tokio::test]
+async fn replace_text_sends_its_text_event_with_its_cause_then_answers_with_a_provisional_cursor() {
+    let (_scratch, _stop, mut window, i) = letter("window-replace").await;
+    window.request(7, "replace_text", json!({"after": i, "text": "!"})).await;
+    let event = window.frame().await;
+    assert_eq!(event["event"], json!("text"), "{event}");
+    assert_eq!(event["data"]["cause"], json!(7));
+    assert_eq!(event["data"]["operations"][0]["op"], json!("insert"));
+    assert_eq!(event["data"]["operations"][0]["after"], i);
+    assert_eq!(event["data"]["operations"][0]["chunk"]["series"], json!("~1"));
+    assert_eq!(event["data"]["operations"][0]["chunk"]["text"], json!("!"));
+    let answer = window.frame().await;
+    assert_eq!(answer["id"], json!(7));
+    assert_eq!(answer["result"]["cursor"], json!(["~1", 1]), "{answer}");
+    assert_eq!(answer["result"]["waiting"], json!(false));
+    window.request(8, "replace_text", json!({"after": ["~1", 1], "text": "?"})).await;
+    assert_eq!(window.frame().await["event"], json!("text"));
+    assert_eq!(window.frame().await["result"]["cursor"], json!(["~1", 2]));
+}
+
+#[tokio::test]
+async fn replace_text_refuses_what_names_no_character_or_is_too_long() {
+    let (_scratch, _stop, mut window, i) = letter("window-replace-refused").await;
+    let too_long = "x".repeat(32_768);
+    for (id, params, code) in [
+        (2, json!({"after": ["ZZ", 1], "text": "!"}), "bad_request"),
+        (3, json!({"after": ["00000000000000aa", 4], "text": "!"}), "not_found"),
+        (4, json!({"after": ["~9", 1], "text": "!"}), "not_found"),
+        (5, json!({"after": i, "text": too_long}), "bad_request"),
+        (6, json!({"after": i}), "bad_request"),
+    ] {
+        window.request(id, "replace_text", params).await;
+        let answer = window.frame().await;
+        assert_eq!(answer["id"], json!(id));
+        assert_eq!(answer["error"]["code"], json!(code), "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
+    let (_scratch, _stop, mut window, i) = letter("window-look").await;
+    window.request(2, "replace_text", json!({"after": i, "text": "!"})).await;
+    window.frame().await;
+    window.frame().await;
+    let h = json!([i[0], i[1].as_u64().unwrap() - 1]);
+    window.request(3, "look", json!({"at": h})).await;
+    let named = window.frame().await;
+    assert_eq!(named["event"], json!("named"), "{named}");
+    assert_eq!(named["data"]["series"], json!("~1"));
+    assert_eq!(window.frame().await["result"], json!({}));
+    window.request(4, "look", json!({"at": ["no", 1]})).await;
+    assert_eq!(window.frame().await["error"]["code"], json!("bad_request"));
+}
+
+#[tokio::test]
+async fn presence_takes_a_selection_and_refuses_too_many_regions() {
+    let (_scratch, _stop, mut window, i) = letter("window-presence").await;
+    let text = json!({"text": {"from": i, "to": i}});
+    window.request(2, "presence", json!({"regions": [text]})).await;
+    assert_eq!(window.frame().await["result"], json!({}));
+    window.request(3, "presence", json!({"regions": []})).await;
+    assert_eq!(window.frame().await["result"], json!({}));
+    let many: Vec<_> = (0..17).map(|_| text.clone()).collect();
+    window.request(4, "presence", json!({"regions": many})).await;
+    assert_eq!(window.frame().await["error"]["code"], json!("bad_request"));
+    window.request(5, "presence", json!({"regions": [{"text": {"from": ["?", 1], "to": i}}]})).await;
+    assert_eq!(window.frame().await["error"]["code"], json!("bad_request"));
+}
+
+#[tokio::test]
+async fn paragraphs_end_the_live_session_first_and_name_only_real_ids() {
+    let (_scratch, _stop, mut window, i) = letter("window-paragraphs").await;
+    window.request(2, "paragraphs", json!({})).await;
+    let answer = window.frame().await;
+    let paragraphs = &answer["result"]["paragraphs"];
+    assert_eq!(paragraphs.as_array().unwrap().len(), 1, "{answer}");
+    assert_eq!(paragraphs[0]["chunks"][0]["text"], json!("Hi"));
+    window.request(3, "replace_text", json!({"after": i, "text": "!"})).await;
+    window.frame().await;
+    window.frame().await;
+    window.request(4, "paragraphs", json!({})).await;
+    assert_eq!(window.frame().await["event"], json!("named"));
+    let answer = window.frame().await;
+    assert_eq!(answer["id"], json!(4));
+    let chunks = &answer["result"]["paragraphs"][0]["chunks"];
+    let text: String = chunks.as_array().unwrap().iter().map(|chunk| chunk["text"].as_str().unwrap()).collect();
+    assert_eq!(text, "Hi!");
+    assert!(chunks.as_array().unwrap().iter().all(|chunk| chunk["series"] != json!("~1")));
+}
+
+#[tokio::test]
+async fn snapshot_is_composes_state_with_the_text() {
+    let (_scratch, _stop, mut window, _) = letter("window-snapshot").await;
+    window.request(2, "snapshot", json!({})).await;
+    let answer = window.frame().await;
+    assert_eq!(answer["result"]["app"], json!("composes"), "{answer}");
+    assert_eq!(answer["result"]["branch"], json!("main"));
+    assert_eq!(answer["result"]["state"]["app"], json!("composes"));
+    assert_eq!(answer["result"]["state"]["paragraphs"][0]["chunks"][0]["text"], json!("Hi"));
+    assert_eq!(answer["result"]["state"]["proposals"], json!([]));
+}

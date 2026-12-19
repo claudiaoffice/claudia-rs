@@ -1,18 +1,28 @@
-//! Dispatch (Taiga #1042): each request of a window, by hand for the few methods of the first P2P cut, with their
-//! checks; every other method of protocol 4 refused as not in this build, so that the web can tell a missing feature
-//! from a broken one, and a name protocol 4 does not have as an unknown method. And the document host's events, turned
-//! into protocol 4's.
+//! Dispatch (Taiga #1042): each request of a window, by hand for the few methods of the first P2P cut; every other
+//! method of protocol 4 refused as not in this build, so that the web can tell a missing feature from a broken one, and
+//! a name protocol 4 does not have as an unknown method. And the document host's events, turned into protocol 4's.
 
 use axum::extract::ws::{Message, WebSocket};
+use claudia_protocol::errors::{ErrorCode, ProtocolError};
+use claudia_protocol::session_events::ConnectedEvent;
 use claudia_protocol::table::METHODS;
 
-use super::frames;
-use super::handshake::Refused;
+use super::{frames, host_to_protocol, methods};
 use crate::host::{AttachedWindow, WindowEvent};
 
 /// The window's `WebSocket` failed or was closed: the window task ends.
 #[derive(Debug)]
 pub(super) struct Gone;
+
+/// A refusal with `code`, saying `message`.
+pub(super) fn error(code: ErrorCode, message: impl Into<String>) -> ProtocolError {
+    ProtocolError {
+        code,
+        message: message.into(),
+        held_by: None,
+        retry_after: None,
+    }
+}
 
 /// Serves what came from the window: a request in a text frame, or anything else; [`Gone`] once the window closed or
 /// its `WebSocket` failed, when nobody is left to tell.
@@ -23,7 +33,10 @@ pub(super) async fn message(
 ) -> Result<(), Gone> {
     match message {
         Some(Ok(Message::Text(frame))) => request(socket, window, frame.as_str()).await,
-        Some(Ok(Message::Binary(_))) => binary(socket).await,
+        Some(Ok(Message::Binary(_))) => {
+            let refused = error(ErrorCode::BadRequest, "protocol 4 sends text frames only");
+            send(socket, frames::refusal(None, &refused)).await
+        }
         Some(Ok(Message::Ping(_) | Message::Pong(_))) => Ok(()),
         Some(Ok(Message::Close(_)) | Err(_)) | None => Err(Gone),
     }
@@ -31,43 +44,92 @@ pub(super) async fn message(
 
 /// Serves the request in the text frame `frame` of `window`, and sends its answer, after the events it caused.
 async fn request(socket: &mut WebSocket, window: &mut AttachedWindow, frame: &str) -> Result<(), Gone> {
-    let _ = window;
     let request = match frames::read(frame) {
         Ok(request) => request,
         Err(malformed) => {
-            let refused = Refused::new("bad_request", malformed.reason);
+            let refused = error(ErrorCode::BadRequest, malformed.reason);
             return send(socket, frames::refusal(malformed.id.as_ref(), &refused)).await;
         }
     };
-    let refused = refusal(&request.method);
-    send(socket, frames::refusal(Some(&request.id), &refused)).await
+    let params = request.params;
+    let answer = match request.method.as_str() {
+        "ping" => methods::ping(socket, window).await?,
+        "replace_text" => methods::replace_text(socket, window, &request.id, params).await?,
+        "look" => methods::look(window, params),
+        "presence" => methods::presence(window, params),
+        "paragraphs" => methods::paragraphs(socket, window).await?,
+        "snapshot" => methods::snapshot(socket, window).await?,
+        other => Err(refusal(other)),
+    };
+    let frame = match answer {
+        Ok(result) => frames::answer(&request.id, &result),
+        Err(refused) => frames::refusal(Some(&request.id), &refused),
+    };
+    send(socket, frame).await
 }
 
-/// Answers a binary frame, which protocol 4 never sends.
-async fn binary(socket: &mut WebSocket) -> Result<(), Gone> {
-    let refused = Refused::new("bad_request", "protocol 4 sends text frames only");
-    send(socket, frames::refusal(None, &refused)).await
+/// Waits for `answer` of `window`'s document host, sending the window its events meanwhile, and every event waiting
+/// once it comes: those the request caused came before its answer (D3005).
+pub(super) async fn awaiting<T>(
+    socket: &mut WebSocket,
+    window: &mut AttachedWindow,
+    answer: impl Future<Output = T>,
+) -> Result<T, Gone> {
+    let mut answer = std::pin::pin!(answer);
+    loop {
+        tokio::select! {
+            biased;
+            event = window.next_event() => match event {
+                Some(event) => self::event(socket, event).await?,
+                // The document host has ended: the answer comes at once, and the window then sees its events end.
+                None => return Ok(answer.await),
+            },
+            done = &mut answer => {
+                while let Some(event) = window.event_now() {
+                    self::event(socket, event).await?;
+                }
+                return Ok(done);
+            }
+        }
+    }
 }
 
 /// Sends `event` to the window as protocol 4 says it, if it says it.
 pub(super) async fn event(socket: &mut WebSocket, event: WindowEvent) -> Result<(), Gone> {
-    let _ = (socket, event);
-    Ok(())
+    let frame = match event {
+        WindowEvent::Text { cause, operations } => frames::event(
+            "text",
+            &host_to_protocol::text_event_batch(cause.as_ref(), &operations),
+        ),
+        WindowEvent::Named { session, names } => {
+            frames::event("named", &host_to_protocol::named_event(session, &names))
+        }
+        WindowEvent::Connected { connected, apart } => frames::event("connected", &ConnectedEvent { connected, apart }),
+        // Not yet in protocol 4's words (Taiga #1053): nothing sends them in this build yet.
+        WindowEvent::StepsDeliveredInterim { .. }
+        | WindowEvent::Waiting { .. }
+        | WindowEvent::OtherWaited { .. }
+        | WindowEvent::OtherWroteApart { .. } => return Ok(()),
+    };
+    send(socket, frame).await
 }
 
 /// Why a method this build does not serve is refused: `hello` once welcomed, a method of protocol 4 not in the cut,
 /// or a name protocol 4 does not have.
-fn refusal(method: &str) -> Refused {
+fn refusal(method: &str) -> ProtocolError {
     if method == "hello" {
-        Refused::new("bad_request", "the window has said hello already")
+        error(ErrorCode::BadRequest, "the window has said hello already")
     } else if METHODS.iter().any(|known| known.name == method) {
-        Refused::new("not_in_this_build", format!("{method} is not in this build of claudia"))
+        error(
+            ErrorCode::NotInThisBuild,
+            format!("{method} is not in this build of claudia"),
+        )
     } else {
-        Refused::new("unknown_method", format!("protocol 4 has no method {method}"))
+        error(ErrorCode::UnknownMethod, format!("protocol 4 has no method {method}"))
     }
 }
 
 /// Sends the text frame `frame`.
-async fn send(socket: &mut WebSocket, frame: String) -> Result<(), Gone> {
+pub(super) async fn send(socket: &mut WebSocket, frame: String) -> Result<(), Gone> {
     socket.send(Message::Text(frame.into())).await.map_err(|_| Gone)
 }

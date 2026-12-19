@@ -2,7 +2,7 @@
 //! connections ask, and says which events go to which window. It knows no channel and no runtime, so the document
 //! host's task stays thin and what it decides is tested without one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, ReceiveError, Replica};
 use claudia_core::storage::{SealedStep, Store};
@@ -12,6 +12,7 @@ use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
 mod sessions;
+mod selections;
 mod shown_text;
 
 pub use sessions::{
@@ -43,6 +44,8 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The device's lock sessions in the document's text (Taiga #1044).
     sessions: Sessions,
+    /// Each window's selection, as it last told it (protocol 4's `presence`, Taiga #1042).
+    selections: BTreeMap<WindowId, (WindowCharId, WindowCharId)>,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -83,6 +86,7 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
+            selections: BTreeMap::new(),
         };
         host.replica.set_lock_times(Settings::default().lock_times());
         Ok(host)
@@ -113,6 +117,7 @@ where
     /// over.
     pub fn detach(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         self.windows.remove(&window);
+        self.selections.remove(&window);
         let (sessions, mut parts) = self.parts();
         sessions.detach(&mut parts, window, now)
     }

@@ -1,0 +1,186 @@
+//! The methods of the first P2P cut (Taiga #1042): `ping`, `replace_text`, `look`, `presence`, `paragraphs` and
+//! `snapshot`, each with protocol 4's parameters, checks, answer and errors. A method's answer is its result or its
+//! refusal; [`Gone`] when the window went while it was served.
+
+use axum::extract::ws::WebSocket;
+use claudia_protocol::command_event::RequestId;
+use claudia_protocol::composes::{AppState, ComposesState, Orientation, PageSetup};
+use claudia_protocol::empty::Empty;
+use claudia_protocol::errors::{ErrorCode, ProtocolError};
+use claudia_protocol::handshake::App;
+use claudia_protocol::ids::Version;
+use claudia_protocol::later::TypedLater;
+use claudia_protocol::region::Region;
+use claudia_protocol::session_methods::{Regions, Snapshot, Where};
+use claudia_protocol::text_methods::{Look, Paragraphs, ReplaceText, Written};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use super::dispatch::{Gone, awaiting, error};
+use super::host_to_protocol::{self, BadCharId};
+use super::welcome::{MAX_TEXT, main_branch, version};
+use crate::host::{AttachedWindow, WindowCharId};
+
+/// A method's answer: its result, or why it was refused.
+pub(super) type Answer = Result<Value, ProtocolError>;
+
+/// The most regions one `presence` may name, as protocol 3 allowed (its `limits`).
+const MAX_REGIONS: usize = 16;
+
+/// The version of composes' state in `snapshot` (protocol 4, part 3c): the first.
+const STATE_SCHEMA: u32 = 1;
+
+/// `ping`: the version reached and the branch, and that the device answers.
+pub(super) async fn ping(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Answer, Gone> {
+    let version = version_now(socket, window).await?;
+    Ok(result(&Where {
+        version,
+        branch: main_branch(),
+    }))
+}
+
+/// `replace_text` (D3120, D3122): the edit, made through the device's lock sessions and answered once saved, its
+/// events first; its text event carries the request's id as its cause (D3011).
+pub(super) async fn replace_text(
+    socket: &mut WebSocket,
+    window: &mut AttachedWindow,
+    id: &RequestId,
+    params: Value,
+) -> Result<Answer, Gone> {
+    let request: ReplaceText = match parameters(params) {
+        Ok(request) => request,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    if request.text.chars().count() > MAX_TEXT as usize {
+        return Ok(Err(error(
+            ErrorCode::BadRequest,
+            format!("one request puts in {MAX_TEXT} characters at most"),
+        )));
+    }
+    let edit = match host_to_protocol::text_edit(request) {
+        Ok(edit) => edit,
+        Err(BadCharId) => return Ok(Err(bad_char_id())),
+    };
+    let answer = window.replace_text(host_to_protocol::request_token(id), edit);
+    let done = match awaiting(socket, window, answer).await? {
+        Ok(done) => done,
+        Err(refusal) => return Ok(Err(host_to_protocol::protocol_error(&refusal))),
+    };
+    let version = version_now(socket, window).await?;
+    Ok(result(&Written {
+        version,
+        waiting: false,
+        cursor: host_to_protocol::cursor(&done),
+    }))
+}
+
+/// `look`: the caret is right after `at` (D3028); `words` is the device's radius, so it is not read.
+pub(super) fn look(window: &AttachedWindow, params: Value) -> Answer {
+    let look: Look = parameters(params)?;
+    let at = host_to_protocol::window_char_id(&look.at).map_err(|BadCharId| bad_char_id())?;
+    window.look(Some(at));
+    result(&Empty {})
+}
+
+/// `presence`: the window's selection, the first text region it names; none for no text region. Regions of other
+/// kinds name nothing in composes' text and are passed over.
+pub(super) fn presence(window: &AttachedWindow, params: Value) -> Answer {
+    let Regions { regions } = parameters(params)?;
+    if regions.len() > MAX_REGIONS {
+        return Err(error(
+            ErrorCode::BadRequest,
+            format!("presence names {MAX_REGIONS} regions at most"),
+        ));
+    }
+    let selection = regions
+        .iter()
+        .find_map(|region| match region {
+            Region::Text(range) => Some((&range.from, &range.to)),
+            _ => None,
+        })
+        .map(|(from, to)| Ok::<_, BadCharId>((window_char(from)?, window_char(to)?)))
+        .transpose()
+        .map_err(|BadCharId| bad_char_id())?;
+    window.select(selection);
+    result(&Empty {})
+}
+
+/// `paragraphs`: the text the window is shown, its live session ended first, so that it names no provisional id
+/// (D3120).
+pub(super) async fn paragraphs(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Answer, Gone> {
+    let shown = window.shown_text();
+    let Some(text) = awaiting(socket, window, shown).await? else {
+        return Ok(Err(closing()));
+    };
+    let version = version_now(socket, window).await?;
+    Ok(result(&Paragraphs {
+        version,
+        styles: TypedLater(json!({})),
+        lists: TypedLater(json!([])),
+        schemes: TypedLater(json!([])),
+        paragraphs: host_to_protocol::paragraphs(&text),
+    }))
+}
+
+/// `snapshot`: composes' whole state as the window is shown it, as `paragraphs`; the cut has no proposals, and the
+/// page is A4 with margins of an inch until pages are built (M10).
+pub(super) async fn snapshot(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Answer, Gone> {
+    let shown = window.shown_text();
+    let Some(text) = awaiting(socket, window, shown).await? else {
+        return Ok(Err(closing()));
+    };
+    let version = version_now(socket, window).await?;
+    Ok(result(&Snapshot {
+        version,
+        branch: main_branch(),
+        app: App::Composes,
+        state_schema: STATE_SCHEMA,
+        state: AppState::Composes(ComposesState {
+            paragraphs: host_to_protocol::paragraphs(&text),
+            proposals: Vec::new(),
+            page: PageSetup {
+                paper: "A4".to_owned(),
+                width: 595_276,
+                height: 841_890,
+                orientation: Orientation::Portrait,
+                margins: (72_000, 72_000, 72_000, 72_000),
+                page_numbers: TypedLater(json!({})),
+            },
+            rest: serde_json::Map::new(),
+        }),
+    }))
+}
+
+/// The version the document host has now, its events sent meanwhile; once it has ended, the one the window attached
+/// at, as the window closes next.
+async fn version_now(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Version, Gone> {
+    let asked = window.version_vector_now();
+    let now = awaiting(socket, window, asked).await?;
+    Ok(version(now.as_ref().unwrap_or_else(|| window.version_vector())))
+}
+
+/// The method's parameters, read from `params`.
+fn parameters<T: DeserializeOwned>(params: Value) -> Result<T, ProtocolError> {
+    serde_json::from_value(params).map_err(|reason| error(ErrorCode::BadRequest, reason.to_string()))
+}
+
+/// The character `id` names, as the document host takes it.
+fn window_char(id: &claudia_protocol::text::CharId) -> Result<WindowCharId, BadCharId> {
+    host_to_protocol::window_char_id(id)
+}
+
+/// A character id of no spelling a character has.
+fn bad_char_id() -> ProtocolError {
+    error(ErrorCode::BadRequest, "not a character's id")
+}
+
+/// The refusal of a request whose document host ended as it was served.
+fn closing() -> ProtocolError {
+    error(ErrorCode::Restarted, "the document closed; connect again")
+}
+
+/// `answer` as a method's result.
+fn result(answer: &impl Serialize) -> Answer {
+    serde_json::to_value(answer).map_err(|reason| error(ErrorCode::Internal, reason.to_string()))
+}

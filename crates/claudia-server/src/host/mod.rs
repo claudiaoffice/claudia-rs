@@ -5,6 +5,7 @@
 //!
 //! The task is thin: the core, `DocumentHost`, decides, the task reads the channels and sends what it is told to.
 
+mod attached_window;
 mod document_host;
 mod main_fingerprint;
 mod window_event;
@@ -97,6 +98,19 @@ pub(crate) enum WindowRequest {
         /// Where the text goes.
         answer: oneshot::Sender<ShownText>,
     },
+    /// What the replica has now: the `version` of protocol 4's answers (Taiga #1042).
+    VersionVectorNow {
+        /// Where the version vector goes.
+        answer: oneshot::Sender<VersionVector>,
+    },
+    /// The window's selection, from one character to another, or none (protocol 4's `presence`): kept for the
+    /// presence its author's other windows and peers are shown (Taiga #1047, #1061).
+    Presence {
+        /// The window.
+        window: WindowId,
+        /// The two ends of the selection, as the window named them.
+        selection: Option<(WindowCharId, WindowCharId)>,
+    },
     /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
     /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
     /// the document host not yet taken in does not show. A document host that could not open its document never gets
@@ -162,7 +176,13 @@ impl AttachedWindow {
     /// # Errors
     ///
     /// Why the edit was refused; [`EditRefusal::DocumentClosing`] when the document host has ended.
-    pub async fn replace_text(&self, token: RequestToken, edit: TextEdit) -> Result<EditDone, EditRefusal> {
+    /// The request is sent at once; the answer it returns borrows nothing, so that the window reads its events while
+    /// it waits (Taiga #1042).
+    pub fn replace_text(
+        &self,
+        token: RequestToken,
+        edit: TextEdit,
+    ) -> impl Future<Output = Result<EditDone, EditRefusal>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
         let request = WindowRequest::ReplaceText {
             window: self.window,
@@ -170,22 +190,22 @@ impl AttachedWindow {
             edit,
             answer,
         };
-        if self.requests.send(request).is_err() {
-            return Err(EditRefusal::DocumentClosing);
-        }
-        answered.await.unwrap_or(Err(EditRefusal::DocumentClosing))
+        // A document host that has ended has dropped the request, and with it the answer's sender.
+        let _ = self.requests.send(request);
+        async move { answered.await.unwrap_or(Err(EditRefusal::DocumentClosing)) }
     }
 
     /// The text the window is shown now, its live session ended first (protocol 4's `paragraphs`); `None` when the
-    /// document host has ended.
-    pub async fn shown_text(&self) -> Option<ShownText> {
+    /// document host has ended. Sent at once, the answer borrowing nothing, as for
+    /// [`replace_text`](Self::replace_text).
+    pub fn shown_text(&self) -> impl Future<Output = Option<ShownText>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
         let request = WindowRequest::ShownTextNow {
             window: self.window,
             answer,
         };
-        self.requests.send(request).ok()?;
-        answered.await.ok()
+        let _ = self.requests.send(request);
+        async move { answered.await.ok() }
     }
 
     /// Tells the document host that the window's caret is right after `at`, or at the head of the text (protocol 4's
@@ -349,6 +369,11 @@ where
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(text);
             }
+            WindowRequest::VersionVectorNow { answer } => {
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(self.host.version_vector().clone());
+            }
+            WindowRequest::Presence { window, selection } => self.host.select(window, selection),
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());

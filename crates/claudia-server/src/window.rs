@@ -6,6 +6,7 @@
 mod close;
 mod dispatch;
 mod frames;
+mod methods;
 mod handshake;
 pub(crate) mod host_to_protocol;
 mod welcome;
@@ -15,6 +16,7 @@ use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
+use claudia_protocol::errors::ErrorCode;
 use claudia_protocol::handshake::Hello;
 use tokio::sync::watch;
 
@@ -119,7 +121,7 @@ impl Windows {
     async fn hello(&self, socket: &mut WebSocket, id: &str) -> Result<AttachedWindow, HelloRefused> {
         let late = HelloRefused {
             id: None,
-            refused: handshake::Refused::new("bad_request", Close::HelloLate.reason()),
+            refused: dispatch::error(ErrorCode::BadRequest, Close::HelloLate.reason()),
             close: Close::HelloLate,
         };
         let frame = loop {
