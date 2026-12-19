@@ -8,6 +8,7 @@ import { rememberSetupCode, takeCodeFromAddress } from '~/lib/setup-code'
 import type { SlideSession } from '~/lib/slide-session'
 import type { TextSession } from '~/lib/text-session'
 import type { Session } from '~/lib/session'
+import type { ComposesSession4 } from '~/lib/protocol-4/composes-session'
 
 // The server settings pages (E3.11) live at `/admin/` on this same bundle: there is no router anywhere in this
 // app, so this is the one branch on the URL path, checked once since the path never changes without a real
@@ -19,12 +20,16 @@ const linkCode = takeCodeFromAddress(location, history)
 if (linkCode) rememberSetupCode(linkCode, 'link')
 
 const session = shallowRef<AnySession | null>(null)
+/** A composes window on a claudia device, on protocol 4 (Taiga #1048), instead of `session`. */
+const onDevice = shallowRef<ComposesSession4 | null>(null)
 /** File ▸ New asks to land on a blank document name, not the one just closed (File ▸ Open / Close document do not). */
 const startFresh = ref(false)
 
 function leave(opts?: { startFresh?: boolean }) {
   session.value?.close()
   session.value = null
+  onDevice.value?.close()
+  onDevice.value = null
   startFresh.value = !!opts?.startFresh
 }
 
@@ -40,17 +45,19 @@ watch(openedFromDocument, (next) => {
 // title follows the same switch and names the document too, so a person with several documents open in different
 // tabs can tell them apart (previously every tab read "claudia computes", nuxt.config.ts's default).
 watchEffect(() => {
-  if (session.value) document.documentElement.dataset.app = session.value.state.app
-  document.title = tabTitle(session.value?.state.app, session.value?.state.doc)
+  const shown = session.value ?? onDevice.value
+  if (shown) document.documentElement.dataset.app = shown.state.app
+  document.title = tabTitle(shown?.state.app, shown?.state.doc)
   // The open dialog and the admin pages are English only; a workspace declares its own language once its catalog loads.
-  if (!session.value) setPageLanguage('en')
+  if (!shown) setPageLanguage('en')
 })
 </script>
 
 <template>
   <AdminApp v-if="isAdmin" />
+  <DeviceComposesWindow v-else-if="onDevice" :session="onDevice" @leave="leave" />
   <TextWorkspace v-else-if="session && isText(session)" :session="session as TextSession" @leave="leave" />
   <SlideWorkspace v-else-if="session && isSlides(session)" :session="session as SlideSession" @leave="leave" />
   <SheetWorkspace v-else-if="session" :session="session as Session" @leave="leave" />
-  <OpenDialog v-else :start-fresh="startFresh" @opened="(s: AnySession) => (session = s)" />
+  <OpenDialog v-else :start-fresh="startFresh" @opened="(s: AnySession) => (session = s)" @on-device="(s: ComposesSession4) => (onDevice = s)" />
 </template>
