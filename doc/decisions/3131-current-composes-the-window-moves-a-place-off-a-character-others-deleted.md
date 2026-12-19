@@ -1,7 +1,7 @@
 ---
 id: D3131
 title: "The window moves a place off a character others deleted, to the nearest one before it that stays"
-status: undecided
+status: current
 applies-to: composes
 date: 2026-12-19
 round: "E18.3 composes: text, the web's text view on protocol 4 (#1055)"
@@ -62,5 +62,7 @@ the new character and moves it.
 too, not only on an undo, and the reason against keeping the gone id is the insert that cannot be placed against a
 remembered tombstone and the provisional ids that are `not_found`, not the request after a character the window does
 not hold (the device resolves those). A is cheaper to reverse: it lives in the window's memory only, and B's
-`{ id, shownAfter }` can be added on top of it later. Following D3123 exactly (the snap-back, and a protocol answer for
-the replace case) is deferred work, linked to #1023. The owner chooses (the coordinator, 2026-12-19).
+`{ id, shownAfter }` can be added on top of it later.
+
+Agreed with the owner on 2026-12-19 (Taiga #1055), option A. Option B can go on top of it later, should the window ever
+need to follow D3123 exactly.

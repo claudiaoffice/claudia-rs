@@ -80,7 +80,7 @@ revived character and order preservation. Each is in the tests.
 Amended 2026-12-19 with the owner's agreement (Taiga #1124), wording only: protocol 4's `Span` became `CharRange`
 (D3136).
 
-Proposed amendment, 2026-12-19 (Taiga #1055), not yet agreed by the owner: the composes window, which holds no
+Amended 2026-12-19 with the owner's agreement (Taiga #1055): the composes window, which holds no
 tombstones, moves its own places (its caret, its selection's other end, the `after` of its edits not answered yet) off a
 character someone else deleted, to the nearest character before it that stays, and so stores that character (D3131).
 The device's text anchors keep this decision's rule. The window's caret then ends before a character where this rule puts

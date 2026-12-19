@@ -45,7 +45,7 @@ carries `TextViewState`. `DeviceComposesWindow.vue` shows `DeviceTextView` above
   among them, is the last character the edit put in; the characters before it are checked against what was typed, and
   the places on the edit's unanswered characters take their ids. `cause` is never read.
 - **Others' changes.** A place on a character someone else deleted moves to the nearest one before it that stays, once
-  per `text` event (D3131, proposed as an amendment of D3123). When someone replaces the character before the caret, the
+  per `text` event (D3131, agreed by the owner on 2026-12-19, which amends D3123 for the window's places). When someone replaces the character before the caret, the
   caret then stands before the new character, where D3123 would put it after. Since places are ids, the caret stays by its character when others type above it, with no
   code for it.
 - **Refusals.** An edit that removes a held character, or puts text after one, is refused before it is drawn, and the
@@ -72,9 +72,6 @@ carries `TextViewState`. `DeviceComposesWindow.vue` shows `DeviceTextView` above
 
 ## Open questions (for the coordinator and the owner)
 
-- **D3131** departs from D3123 for the window's own places (it stores the nearest standing character, which D3123 says
-  is never stored); undecided, with a proposed amendment of D3123. D3131's notes give both options (A: move the place;
-  B: keep the gone id with the place) and Fable's verdict for A in the cut.
 - **D3132** is undecided; its last paragraph asks #1042's module to read the text and the version in one turn.
 - **#1047:** does presence's lock range include the character before the session stretch (D3068)? If not, typing right
   after it is drawn and then refused with `locked`, which takes it back (a flicker, not a loss).
