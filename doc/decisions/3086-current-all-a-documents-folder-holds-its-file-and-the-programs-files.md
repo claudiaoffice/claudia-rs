@@ -44,4 +44,6 @@ Rejected: the store's framed binary format (crate-private, and coupled to the st
 Second opinion (Fable), followed on every point. Taiga #1041. Amended 2026-12-17, in place as it is undecided: `store/`
 became the file `document.jsonl` and the `session` beside it (D3087, D3088, Taiga #1098). Agreed with the owner on
 2026-12-18 (Taiga #1041). Amended 2026-12-18 with the owner's agreement: the replica id lives in the folder (Taiga
-#1058).
+#1058). Amended 2026-12-19 with the owner's agreement (Taiga #1046): `<id>`'s form is
+D3110's, the creating step's dot as `<16 hexadecimal digits>-<counter>`, and a folder named
+otherwise is passed over.
