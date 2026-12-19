@@ -1,0 +1,85 @@
+use claudia_core::replication::OpeningId;
+
+use super::*;
+
+fn step(counter: u64) -> Dot {
+    Dot {
+        opening: OpeningId::from_random(5),
+        counter,
+    }
+}
+
+const ANA: ConnectionKey = ConnectionKey(1);
+const BEN: ConnectionKey = ConnectionKey(2);
+const CEM: ConnectionKey = ConnectionKey(3);
+
+#[test]
+fn a_buffer_share_is_full_at_1000_steps() {
+    let mut shares = BufferShares::default();
+    for counter in 1..u64::try_from(BUFFER_SHARE_STEPS).unwrap() {
+        assert!(!shares.brought(ANA, step(counter), 1));
+    }
+    assert!(
+        !shares.brought(BEN, step(5000), 1),
+        "another connection's share is its own"
+    );
+    assert!(shares.brought(ANA, step(1000), 1));
+    assert_eq!(shares.share_of(ANA), (BUFFER_SHARE_STEPS, BUFFER_SHARE_STEPS));
+}
+
+#[test]
+fn a_buffer_share_is_full_at_16_mib() {
+    let mut shares = BufferShares::default();
+    assert!(!shares.brought(ANA, step(1), BUFFER_SHARE_BYTES - 10));
+    assert!(!shares.brought(ANA, step(2), 9));
+    assert!(shares.brought(ANA, step(3), 1));
+}
+
+#[test]
+fn a_step_delivered_counts_no_more_and_an_emptied_share_is_forgotten() {
+    let mut shares = BufferShares::default();
+    shares.brought(ANA, step(1), 10);
+    shares.brought(ANA, step(2), 20);
+    shares.delivered(&[step(1), step(9)]);
+    assert_eq!(shares.share_of(ANA), (1, 20));
+    assert_eq!(shares.bringers(step(1)), []);
+    assert_eq!(shares.bringers(step(2)), [ANA]);
+    shares.delivered(&[step(2)]);
+    assert!(shares.shares.is_empty());
+}
+
+#[test]
+fn taking_a_share_takes_only_its_own_steps_and_names_those_that_brought_one_again() {
+    let mut shares = BufferShares::default();
+    shares.brought(ANA, step(1), 10);
+    shares.brought(ANA, step(2), 10);
+    shares.brought(BEN, step(3), 10);
+    shares.brought_again(BEN, step(1));
+    shares.brought_again(ANA, step(1));
+    shares.brought_again(CEM, step(9));
+    shares.brought_again(CEM, step(3));
+
+    let taken = shares.take(ANA);
+
+    assert_eq!(taken.steps, [step(1), step(2)]);
+    assert_eq!(
+        taken.ask_anew,
+        BTreeSet::from([BEN]),
+        "not itself, and not for a step it did not bring"
+    );
+    assert_eq!(shares.share_of(ANA), (0, 0));
+    assert_eq!(shares.share_of(BEN), (1, 10));
+    assert_eq!(
+        shares.bringers(step(3)),
+        [BEN, CEM],
+        "the first, then those that brought it again"
+    );
+    assert_eq!(shares.take(ANA), TakenShare::default());
+}
+
+/// D3163's numbers, as the tests above count from the constants.
+#[test]
+fn a_buffer_share_holds_1000_steps_or_16_mib() {
+    assert_eq!(BUFFER_SHARE_STEPS, 1000);
+    assert_eq!(BUFFER_SHARE_BYTES, 16_777_216);
+}

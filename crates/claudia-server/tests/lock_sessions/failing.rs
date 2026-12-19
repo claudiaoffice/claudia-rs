@@ -55,7 +55,7 @@ fn ana(scratch: &Scratch, store: FailingStore) -> (DocumentHost<FailingStore>, R
         .with_settings(&Settings::load(&data).unwrap());
     let (carl, text) = carl();
     for step in carl.history().steps() {
-        host.receive(&SealedStep::seal(step));
+        let _ = host.receive(None, &SealedStep::seal(step));
     }
     (host, carl, text)
 }

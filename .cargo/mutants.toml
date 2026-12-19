@@ -5,10 +5,6 @@ exclude_re = [
     # A character stands once in what a window holds, so no two shared characters have one place there: `<` and `<=`
     # in the search for the longest run in the same order (`compare.rs`, Taiga #1053) never differ.
     "replace < with <= in kept",
-    # The one place where what a device made leaves the document host's task (`host/mod.rs`, D3102) only drops it
-    # until the connections take it: dropping it at once is all it does. Goes away with Taiga #1059, which sends the
-    # steps to the connections there, with a test. See doc/implementation-notes/e18-2-lock-sessions.md.
-    "replace made_here with \\(\\)",
     # The name of a schema that is always inlined (`inline_schema` is true): schemars never makes it a definition's
     # name, so another name changes no schema. Goes away if either type stops being inlined.
     "<impl JsonSchema for ProtocolVersion>::schema_name",
@@ -52,6 +48,19 @@ exclude_re = [
     # The detach keeps the document host's windows exact for presence (Taiga #1047), whose tests will see it. See
     # doc/implementation-notes/e18-2-document-host.md.
     "replace <impl Drop for AttachedWindow>::drop with \\(\\)",
+    # A connection hands its document host the other end's first have and caught up for the meeting decision and for
+    # "connected" (Taiga #1063), which nothing reads yet; the document host's core keeps them, which its tests check.
+    # Goes away with #1063, whose tests read them. See doc/implementation-notes/e18-9-syncing-steps.md.
+    "replace ConnectionSender::keep_first_have -> Option<\\(\\)> with Some\\(\\(\\)\\)",
+    "replace ConnectionSender::caught_up_received -> Option<\\(\\)> with Some\\(\\(\\)\\)",
+    # The random part of a dialler's waits only keeps two devices that lost each other from dialling in step (D3164):
+    # waits from a fixed number are still the waits, and no test can tell them apart. The waits are tested with fixed
+    # numbers (`connection::dialling`'s tests).
+    "replace draw -> u64 with [01]",
+    # Of two connections each end dialled, the one the smaller program run dialled is kept (D3161): `<=` differs from
+    # `<` only when both program run ids are the same, which is an end that reached itself, closed "self" before any
+    # connection is kept. See doc/implementation-notes/e18-9-syncing-steps.md.
+    "replace < with <= in new_one_kept",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

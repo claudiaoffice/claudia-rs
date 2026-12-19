@@ -9,7 +9,7 @@ mod rule;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -73,7 +73,20 @@ impl Locks {
 
     /// Whether `entry` is here already, delivered, pruned or waiting.
     fn has(&self, entry: &LockEntry) -> bool {
-        self.version_vector.contains(entry.id) || self.buffer.iter().any(|waiting| waiting.id == entry.id)
+        self.version_vector.contains(entry.id) || self.is_waiting(entry.id)
+    }
+
+    /// Whether the entry whose id is `id` waits for what it follows.
+    pub(crate) fn is_waiting(&self, id: Dot) -> bool {
+        self.buffer.iter().any(|waiting| waiting.id == id)
+    }
+
+    /// Drops the entries named by `ids` that wait (D3163), and says how many there were; others are passed over.
+    pub(crate) fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
+        let ids: BTreeSet<Dot> = ids.iter().copied().collect();
+        let waiting = self.buffer.len();
+        self.buffer.retain(|entry| !ids.contains(&entry.id));
+        waiting - self.buffer.len()
     }
 
     /// Whether `entry` can be delivered: it is the next of its opening, its parents are in `history`, and a release's

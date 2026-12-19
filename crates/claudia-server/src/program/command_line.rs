@@ -1,5 +1,6 @@
 //! The command line of `claudia`.
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::Parser;
@@ -21,10 +22,14 @@ pub struct CommandLine {
     /// The author's name, shown to the others in presence, instead of the one in the settings file. Never logged.
     #[arg(long, value_name = "NAME")]
     pub author_name: Option<String>,
-    /// The address of another device to connect to, as host:port; may be given more than once. Kept, not used yet
-    /// (Taiga #1059).
+    /// The address of another device to connect to, as host:port; may be given more than once. Each document is kept
+    /// connected to each (D3161, D3164).
     #[arg(long = "device", value_name = "ADDRESS")]
     pub devices: Vec<String>,
+    /// The address other devices connect to, as ip:port; port 0 takes any free one. Anyone who reaches it can read and
+    /// change the documents, as no device proves who it is yet (D3160).
+    #[arg(long, value_name = "ADDRESS", default_value = "127.0.0.1:8766")]
+    pub listen: SocketAddr,
     /// The folder of the web build to serve at `/`; without it, nothing is served there.
     #[arg(long, value_name = "FOLDER")]
     pub web: Option<PathBuf>,

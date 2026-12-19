@@ -61,7 +61,8 @@ owner agrees their text.
   the order made (result, release, claim, step of its own). Steps made here also go to every window as the interim
   `StepsDeliveredInterim`. In the task, everything made leaves in one place, `made_here` in `host/mod.rs`: what a
   request made, what detaching a window that fell behind made (`HostTask::deliver` gathers it), and what closing made
-  (`HostClosed`). It reaches no connection yet: that is where #1059's `to_connections` and #1060's lock entries go.
+  (`HostClosed`). Since #1059, its steps go to every connection subscribed, sealed as stored
+  (`DocumentHost::made_to_connections`), and closing's in `HostClosed::connections`; #1060's lock entries go there too.
 - **A failed store** (D3093). An edit is not taken in once a write failed; a take-over whose ending fails answers
   `DocumentClosing` at once, and nothing more is made. A window the document host detached is answered
   `DocumentClosing` too, and begins no session.
@@ -156,7 +157,7 @@ are taken (D3076, D3077, D3102).
 
 ## Left open / not done here
 
-- What is made reaches no connection: `made_here` is where #1059 sends the steps and #1060 the lock entries.
+- The lock entries made reach no connection: `made_here` is where #1060 sends them, as #1059 sends the steps.
 - Storing that the device is apart before its session moves (step 1 of D3120's order), and calling `device_apart`:
   #1063.
 - Window undo and redo through protocol 4: out of the cut; `DocumentHost::undo` is ready for it.
@@ -171,8 +172,6 @@ are taken (D3076, D3077, D3102).
 - No second device: Ben's replica in the tests takes in what Ana's device made, as a connection would, without one.
 - The timer of the real task (`wake_at`) is not run in a test: a test of it would wait on the wall clock. Its mutants
   hang the tests, which counts as caught.
-- `made_here` only drops what it is given until #1059 sends it to the connections, so its mutant changes nothing; it is
-  excluded in `.cargo/mutants.toml`, with that reason, until then.
 - The scenarios of `one-device.feature` are not run end to end (#1057).
 
 ## Coverage of generic code

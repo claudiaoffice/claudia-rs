@@ -174,10 +174,13 @@ impl Device {
     /// document host's task does after every connection's request.
     pub(crate) fn receive_step(&mut self, step: &Step<Primitives>) -> Vec<Event> {
         let now = self.time();
-        let mut output = self.host().receive(&SealedStep::seal(step));
-        let settled = self.host().settle(now);
-        output.windows.extend(settled.windows);
-        output.made.extend(settled.made);
+        let windows = self
+            .host()
+            .receive(None, &SealedStep::seal(step))
+            .unwrap_or_default()
+            .windows;
+        let mut output = self.host().settle(now);
+        output.windows.splice(0..0, windows);
         self.take(output)
     }
 

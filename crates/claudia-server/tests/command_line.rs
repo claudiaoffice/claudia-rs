@@ -12,6 +12,7 @@ fn only_the_data_folder_must_be_given() {
     assert_eq!(line.port, 8765);
     assert_eq!(line.author_name, None);
     assert_eq!(line.devices, Vec::<String>::new());
+    assert_eq!(line.listen, "127.0.0.1:8766".parse().unwrap());
     assert_eq!(line.web, None);
     assert!(!line.debug);
     assert!(CommandLine::try_parse_from(["claudia"]).is_err());
@@ -31,11 +32,14 @@ fn every_option_is_read() {
         "192.0.2.7:8765",
         "--device",
         "ben.local:8765",
+        "--listen",
+        "0.0.0.0:9001",
         "--web",
         "web/.output/public",
         "--debug",
     ])
     .unwrap();
+    assert_eq!(line.listen, "0.0.0.0:9001".parse().unwrap());
     assert_eq!(line.port, 9000);
     assert_eq!(line.author_name.as_deref(), Some("Ann"));
     assert_eq!(line.devices, ["192.0.2.7:8765", "ben.local:8765"]);

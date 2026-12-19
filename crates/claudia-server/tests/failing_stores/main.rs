@@ -10,7 +10,7 @@
 
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
-use claudia_server::host::{DocumentHost, HostNow, ShownTextOperation, WindowEvent};
+use claudia_server::host::{DocumentHost, HostNow, ShownTextOperation, WindowEvent, WindowId};
 use claudia_server::program::{DataFolder, DocumentFolder};
 use failing_store::FailingStore;
 
@@ -106,6 +106,11 @@ fn shows(event: Option<&WindowEvent>, text: &str) -> bool {
     put_in.sort_unstable();
     wanted.sort_unstable();
     put_in == wanted
+}
+
+/// What goes to which window when `step` comes from another device; nothing when it is refused.
+fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
+    host.receive(None, step).unwrap_or_default().windows
 }
 
 fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {
