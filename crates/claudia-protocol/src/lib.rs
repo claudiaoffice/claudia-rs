@@ -7,6 +7,7 @@
 pub mod command_event;
 pub mod composes;
 pub mod empty;
+pub mod errors;
 pub mod handshake;
 pub mod ids;
 pub mod later;
@@ -22,14 +23,15 @@ pub mod text_methods;
 
 use schemars::generate::SchemaSettings;
 
+use crate::errors::ProtocolError;
 use crate::handshake::{Hello, Welcome};
 use schemars::{Schema, json_schema};
 
 /// Where the schema is kept, from the repository's root.
 pub const SCHEMA_PATH: &str = "doc/protocol/protocol-4.schema.json";
 
-/// The JSON Schema of protocol 4 (draft-07, D3015): the handshake, every method and every event typed so far, and the
-/// types they use as named definitions.
+/// The JSON Schema of protocol 4 (draft-07, D3015): the handshake, every method and every event typed so far, the
+/// error of an answer that failed, and the types they use as named definitions.
 #[must_use]
 pub fn schema() -> Schema {
     let mut generator = SchemaSettings::draft07().into_generator();
@@ -37,6 +39,7 @@ pub fn schema() -> Schema {
     let events = table::events(&mut generator);
     let hello = generator.subschema_for::<Hello>();
     let welcome = generator.subschema_for::<Welcome>();
+    let error = generator.subschema_for::<ProtocolError>();
     let mut definitions = generator.take_definitions(true);
     definitions.insert("Methods".to_owned(), methods.to_value());
     definitions.insert("Events".to_owned(), events.to_value());
@@ -50,8 +53,9 @@ pub fn schema() -> Schema {
             "welcome": welcome,
             "methods": { "$ref": "#/definitions/Methods" },
             "events": { "$ref": "#/definitions/Events" },
+            "error": error,
         },
-        "required": ["hello", "welcome", "methods", "events"],
+        "required": ["hello", "welcome", "methods", "events", "error"],
         "additionalProperties": false,
         "definitions": definitions,
     })

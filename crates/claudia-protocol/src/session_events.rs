@@ -12,7 +12,7 @@ use crate::region::Region;
 use crate::session::Branch;
 #[cfg(doc)]
 use crate::session::UndoState;
-use crate::text::CharRange;
+use crate::text::{CharId, CharRange};
 
 /// What its author can undo and redo now ([`UndoState`] and the author); only to that author.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -73,7 +73,29 @@ pub struct ReleasedEvent {
     pub step: StepId,
 }
 
-/// Work done offline is offered for merging (D3012).
+/// Whether the device is connected to another device on this document: one of the document's connections has caught
+/// up (D3164). Not connected, the window shows that it is (the design skeleton's Q1, Taiga #1048).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectedEvent {
+    /// It is.
+    pub connected: bool,
+}
+
+/// A note for the window of the person whose claim won a race (the design skeleton's §2.5): another person's step
+/// waited behind their words, and was let through at their release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OtherWaitedEvent {
+    /// The step that waited.
+    pub step: StepId,
+    /// Who made it; none when their name is not known here: "another device".
+    #[schemars(with = "Nullable<User>")]
+    pub user: Option<User>,
+}
+
+/// Work done offline is offered for merging (D3012); or, after both devices wrote while apart, the other's branch, its
+/// label their name (the design skeleton's Q7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OfflineBranchEvent {
@@ -155,14 +177,22 @@ pub struct TypingData {
     pub on: bool,
 }
 
-/// What somebody types in words they hold, before it is a step.
+/// What somebody types in words they hold, before it is a step (D3120): `text` stands in place of the characters of
+/// `char_range`, right after `after`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PreviewData {
-    /// The words held.
+    /// The character right before the words held; none: they begin the text. A character range cannot be empty, so
+    /// this places a preview whose words were all deleted (D3120).
+    #[schemars(with = "Nullable<CharId>")]
+    pub after: Option<CharId>,
+    /// The words held, by real ids only (D3120).
     pub char_range: CharRange,
     /// What they read now.
     pub text: String,
+    /// How many characters of `text` come before the caret of the person typing, counted in Unicode scalar values
+    /// (D3123), not in UTF-16 code units: a client converts.
+    pub caret: u32,
 }
 
 /// A person.
@@ -215,9 +245,50 @@ mod tests {
     #[test]
     fn a_preview_names_the_words_held_in_char_range_not_span() {
         let range = json!({"from": ["a", 0], "to": ["a", 3]});
-        let preview: PreviewData = serde_json::from_value(json!({"char_range": range, "text": "Thus"})).unwrap();
-        assert_eq!(preview.char_range.from, crate::text::CharId("a".to_owned(), 0));
-        assert!(serde_json::from_value::<PreviewData>(json!({"span": range, "text": "Thus"})).is_err());
+        let preview: PreviewData =
+            serde_json::from_value(json!({"after": null, "char_range": range, "text": "Thus", "caret": 4})).unwrap();
+        assert_eq!(preview.char_range.from, CharId("a".to_owned(), 0));
+        assert!(
+            serde_json::from_value::<PreviewData>(json!({"after": null, "span": range, "text": "Thus", "caret": 4}))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_preview_places_its_text_after_a_character_and_says_where_the_caret_stands_in_it() {
+        let preview = PreviewData {
+            after: Some(CharId("a".to_owned(), 14)),
+            char_range: CharRange {
+                from: CharId("a".to_owned(), 15),
+                to: CharId("a".to_owned(), 26),
+            },
+            text: "brown red fox jumps".to_owned(),
+            caret: 9,
+        };
+        let wire = json!({
+            "after": ["a", 14], "char_range": {"from": ["a", 15], "to": ["a", 26]},
+            "text": "brown red fox jumps", "caret": 9
+        });
+        assert_eq!(serde_json::to_value(&preview).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<PreviewData>(wire).unwrap(), preview);
+    }
+
+    #[test]
+    fn connected_says_whether_and_other_waited_names_whose_step_waited_or_null() {
+        assert_eq!(
+            serde_json::to_value(ConnectedEvent { connected: false }).unwrap(),
+            json!({"connected": false})
+        );
+        let note: OtherWaitedEvent = serde_json::from_value(json!({"step": "b:4", "user": null})).unwrap();
+        assert_eq!(note.user, None);
+        assert_eq!(
+            serde_json::to_value(OtherWaitedEvent {
+                step: StepId("b:4".to_owned()),
+                user: Some(User("Ben".to_owned())),
+            })
+            .unwrap(),
+            json!({"step": "b:4", "user": "Ben"})
+        );
     }
 
     #[test]

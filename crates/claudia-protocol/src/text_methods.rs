@@ -27,12 +27,16 @@ pub struct Paragraphs {
     pub paragraphs: Vec<TextParagraph>,
 }
 
-/// `replace_text`: remove a character range (and its paragraph breaks), then put text after a character.
+/// `replace_text`: remove a character range (and its paragraph breaks), then put text after a character, or at the
+/// head of the text (D3122). Its characters may be provisional ids of the window's lock session (D3120): one the core
+/// cannot resolve is refused with `not_found`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReplaceText {
-    /// The text goes right after this character.
-    pub after: CharId,
+    /// The text goes right after this character; none: at the head of the text, before its first character (D3122).
+    /// The start of a paragraph is after its paragraph break, never null.
+    #[schemars(with = "Nullable<CharId>")]
+    pub after: Option<CharId>,
     /// What to remove first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remove: Option<CharRange>,
@@ -63,8 +67,10 @@ pub struct Written {
     pub version: Version,
     /// Whether the step waits behind a lock (D3012).
     pub waiting: bool,
-    /// The last character put in, or the one it went after.
-    pub cursor: CharId,
+    /// The last character put in, or the one it went after; none when nothing was put in at the head of the text
+    /// (D3122). Provisional while the window's lock session lives (D3120).
+    #[schemars(with = "Nullable<CharId>")]
+    pub cursor: Option<CharId>,
 }
 
 /// A paragraph, named by its id.
@@ -310,7 +316,7 @@ mod tests {
         let written = Written {
             version: Version("v2".to_owned()),
             waiting: false,
-            cursor: CharId("r1".to_owned(), 5),
+            cursor: Some(CharId("r1".to_owned(), 5)),
         };
         assert_eq!(
             serde_json::to_value(&written).unwrap(),
@@ -321,6 +327,19 @@ mod tests {
             serde_json::from_value::<Written>(old).is_err(),
             "no position travels back"
         );
+    }
+
+    #[test]
+    fn typing_at_the_head_of_the_text_puts_it_after_null_and_may_answer_a_null_cursor() {
+        let typing: ReplaceText = serde_json::from_value(json!({"after": null, "text": "\u{2029}"})).unwrap();
+        assert_eq!(typing.after, None);
+        assert_eq!(
+            serde_json::to_value(&typing).unwrap(),
+            json!({"after": null, "text": "\u{2029}"})
+        );
+        let written: Written =
+            serde_json::from_value(json!({"version": "v2", "waiting": false, "cursor": null})).unwrap();
+        assert_eq!(written.cursor, None);
     }
 
     #[test]
