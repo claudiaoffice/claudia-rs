@@ -35,7 +35,7 @@ impl<S: Store> Replica<S> {
     }
 
     /// Begins a lock session as [`Replica::begin_session`] does, but claims nothing, on any branch: the device is
-    /// apart, which only the host knows, and its sessions on the offline branch claim nothing (D3120), also once the
+    /// apart, which only the host knows, and its sessions on the offline branch claim nothing (D3120, D3077), also once the
     /// branch has started.
     ///
     /// # Errors
@@ -143,7 +143,7 @@ impl<S: Store> Replica<S> {
         time: u64,
         rights: &impl Rights<Primitives>,
     ) -> Result<Option<EndedSession>, EndError<S::Error>> {
-        let Some(ended) = self.make_hand_over_result(session, time, rights)? else {
+        let Some(ended) = self.make_result_keeping_claim(session, time, rights)? else {
             return Ok(None);
         };
         if let Some(claim) = session.claim() {
@@ -157,7 +157,7 @@ impl<S: Store> Replica<S> {
     }
 
     /// Makes the result of `session` as [`Replica::end_session`] does, but keeps its claim and its saved session: the
-    /// first half of a hand-over at the longest time (D3120), which then begins the new session, claiming the same
+    /// first half of a session hand-over at the longest time (D3120, D3076), which then begins the new session, claiming the same
     /// words before the old claim is released, so that others see no gap. Returns the result and the names, as
     /// [`Replica::end_session`] does; `None` when the branch lost its heads. A crash after it recovers the session
     /// without making the result again, and [`Replica::end_session`] after it only releases and forgets.
@@ -165,7 +165,7 @@ impl<S: Store> Replica<S> {
     /// # Errors
     ///
     /// As [`Replica::end_session`].
-    pub fn make_hand_over_result(
+    pub fn make_result_keeping_claim(
         &mut self,
         session: &mut Session,
         time: u64,
@@ -185,7 +185,7 @@ impl<S: Store> Replica<S> {
 
     /// Puts `session` on `branch`, its claim kept, and saves it so: a device that goes apart moves its live session
     /// onto its offline branch before it ends it, so that a crash in between recovers it there (D3120, the order that
-    /// survives a kill). The session changes only once saved.
+    /// survives a kill; D3077). The session changes only once saved.
     ///
     /// # Errors
     ///

@@ -5,8 +5,8 @@
 mod document;
 
 mod author_branch_view;
-mod hand_over;
 mod hidden_characters;
+mod host_sessions;
 mod locked_text;
 mod pending;
 mod pruning;

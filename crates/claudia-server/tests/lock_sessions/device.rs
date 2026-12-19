@@ -10,8 +10,9 @@
 use std::path::PathBuf;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, Key, LockEntry, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+    AllowAll, AuthorId, Branch, Dot, Key, LockEntry, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Step,
 };
+use claudia_core::storage::SealedStep;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::host::{
@@ -137,6 +138,16 @@ impl Device {
     pub(crate) fn receive_lock(&mut self, entry: LockEntry) -> Vec<Event> {
         let now = self.time();
         let output = self.host().receive_lock(entry, now);
+        self.take(output)
+    }
+
+    /// Ana's device takes in `step` from another device, then sees whether its live session's claim lost, as the
+    /// document host's task does after every connection's request.
+    pub(crate) fn receive_step(&mut self, step: &Step<Primitives>) -> Vec<Event> {
+        let now = self.time();
+        let windows = self.host().receive(&SealedStep::seal(step));
+        let mut output = self.host().settle(now);
+        output.windows.splice(0..0, windows);
         self.take(output)
     }
 

@@ -314,9 +314,6 @@ where
     }
 
     fn serve_connection(&mut self, request: ConnectionRequest) {
-        // What came may have made the live session's claim lose (D3062).
-        let settled = self.host.settle(now());
-        self.send(settled);
         match request {
             ConnectionRequest::Receive(step) => {
                 let windows = self.host.receive(&step);
@@ -326,6 +323,9 @@ where
                 });
             }
         }
+        // What came may have delivered a claim that waited for it, and made the live session's claim lose (D3102).
+        let settled = self.host.settle(now());
+        self.send(settled);
     }
 
     /// Sends each event to its window without waiting; a window whose channel is full has fallen behind, and one

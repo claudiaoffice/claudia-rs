@@ -1,14 +1,14 @@
-//! The hand-over at the longest time (D3120): the session's result, then the new claim on the same words around the
+//! The session hand-over at the longest time (D3120, D3076): the session's result, then the new claim on the same words around the
 //! caret, then the old release, so that others see no gap.
 
 use claudia_core::replication::{
-    AuthorId, Dot, EndError, EndedSession, Key, MakeError, Primitives, Replica, Rights, SessionChar,
+    AuthorId, Dot, EndedSession, Key, MakeError, Primitives, Replica, Rights, SessionChar,
 };
 use claudia_core::storage::Store;
 
 use super::{TextTyping, TypingError, TypingFailure, TypingOutcome};
 
-/// What a hand-over keeps of the old session once its result is made.
+/// What a session hand-over keeps of the old session once its result is made.
 struct Handing {
     author: AuthorId,
     time: u64,
@@ -34,7 +34,7 @@ impl TextTyping {
     /// When the store fails or the session cannot be ended, as [`TextTyping::end_session`] does; when the store
     /// fails as the new session begins or the old claim is released, with the old session ended, and the new one
     /// live once begun.
-    pub fn hand_over<S: Store>(
+    pub fn hand_session_over<S: Store>(
         &mut self,
         replica: &mut Replica<S>,
         time: u64,
@@ -55,7 +55,7 @@ impl TextTyping {
         }
     }
 
-    /// Hands over as [`TextTyping::hand_over`] does, the lock entries it makes left to the caller.
+    /// Hands over as [`TextTyping::hand_session_over`] does, the lock entries it makes left to the caller.
     fn hand<S: Store>(
         &mut self,
         replica: &mut Replica<S>,
@@ -73,7 +73,7 @@ impl TextTyping {
             return self.end_live(replica, time, rights).map(ended_only);
         };
         let (author, text, caret, claim) = (old.author(), old.text().clone(), old.caret(), old.claim());
-        let why = match replica.make_hand_over_result(old, time, rights) {
+        match replica.make_result_keeping_claim(old, time, rights) {
             Ok(Some(ended)) => {
                 self.started(ended.step.as_ref());
                 // The caret's local number, if any, is named now: the result names every new character it keeps.
@@ -85,16 +85,13 @@ impl TextTyping {
                     caret,
                     claim,
                 };
-                return self.claim_again(replica, ended, old, rights);
+                self.claim_again(replica, ended, old, rights)
             }
-            Ok(None) => MakeError::Unstarted,
-            Err(EndError::Store(error)) => MakeError::Store(error),
-            Err(EndError::NotFound { id }) => MakeError::NotFound { id },
-        };
-        Err(self.ending_failed(replica, why))
+            unended => Err(self.ending_failed(replica, super::unended_why(unended.err()))),
+        }
     }
 
-    /// The rest of a hand-over, once the result `ended` of `old` is made: the new session around the caret, then the
+    /// The rest of a session hand-over, once the result `ended` of `old` is made: the new session around the caret, then the
     /// release of the old claim; or, when the new session cannot begin, the old session ended as usual.
     fn claim_again<S: Store>(
         &mut self,

@@ -85,6 +85,45 @@ fn a_session_whose_claim_lost_ends_at_once_and_its_result_waits() {
     );
 }
 
+/// Carl's claim follows a step of his that Ana's device has not yet: it waits, and once the step comes, it is delivered,
+/// and the session whose claim it beats ends.
+#[test]
+fn a_claim_delivered_by_a_step_that_came_after_it_ends_the_session_it_beats() {
+    let mut ana = Device::new("lost-later", &[DOG]);
+    let window = ana.attach();
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "s");
+    ana.tick(110);
+    let mut carl = carl(&ana);
+    let WindowCharId::Real(s) = ana.after("dogs") else {
+        panic!("a real id");
+    };
+    let insert = claudia_core::replication::Primitives(vec![claudia_core::replication::Primitive::Insert {
+        sequence: text_key(),
+        after: Some(s),
+        text: "!".to_owned(),
+    }]);
+    let Ok(step) = carl.make(AuthorId(3), ana.now, insert, &AllowAll).cloned() else {
+        panic!("nothing holds it");
+    };
+    let carls = claim(&mut carl, ana.now, word(&ana, "brown"));
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    assert_eq!(
+        told(&ana.receive_lock(carls), window),
+        [],
+        "the claim waits for Carl's step"
+    );
+    let events = ana.receive_step(&step);
+    assert!(
+        matches!(
+            told(&events, window).as_slice(),
+            [WindowEvent::Named { session: 2, .. }, WindowEvent::Waiting { .. }]
+        ),
+        "{events:?}"
+    );
+}
+
 /// Carl claims "brown" after a claim and a release of his own, so his stamp is larger than Ana's first claim: it
 /// loses, and her session goes on.
 #[test]

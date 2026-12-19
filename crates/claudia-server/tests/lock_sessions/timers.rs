@@ -110,8 +110,8 @@ fn typing_on_past_the_longest_time_hands_the_session_over_without_a_gap() {
 }
 
 #[test]
-fn a_hand_over_claims_the_new_words_before_it_releases_the_old() {
-    let mut ana = Device::new("hand-over-order", &[DOG]);
+fn a_session_hand_over_claims_the_new_words_before_it_releases_the_old() {
+    let mut ana = Device::new("session hand-over-order", &[DOG]);
     let window = ana.attach();
     let dog = ana.after("dog");
     let mut caret = ana.type_after(window, Some(dog), "s");

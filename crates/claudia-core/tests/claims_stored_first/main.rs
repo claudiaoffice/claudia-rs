@@ -39,7 +39,7 @@ fn scenario(ana: &mut Device, ben: &mut Peer, failure: Option<Failure>) {
     ben.take(ana);
     ana.key("!");
     ben.take(ana);
-    ana.hand_over(6..11);
+    ana.hand_session_over(6..11);
     ben.take(ana);
     ana.key("?");
     ana.end();
@@ -108,12 +108,12 @@ fn a_claim_begun_with_a_session_is_handed_out_only_once_it_is_stored() {
 }
 
 #[test]
-fn a_hand_over_claims_the_new_words_before_it_releases_the_old_and_stores_both_first() {
+fn a_session_hand_over_claims_the_new_words_before_it_releases_the_old_and_stores_both_first() {
     let (mut ana, mut ben) = (Device::new(), Peer::new());
     ana.type_text(0, "hello world");
     ana.begin(&Branch::Main, 0..5);
     ana.key("!");
-    let new = ana.hand_over(6..11).expect("the store works");
+    let new = ana.hand_session_over(6..11).expect("the store works");
     ben.take(&ana);
     let kinds: Vec<_> = ana.lock_entries().iter().map(|entry| entry.kind.clone()).collect();
     let old = ana.lock_entries()[0].id;
@@ -123,7 +123,7 @@ fn a_hand_over_claims_the_new_words_before_it_releases_the_old_and_stores_both_f
     );
     assert!(ana.lock_entries().iter().any(|entry| entry.id == new));
     ana.assert_everything_handed_out_is_kept();
-    // A crash before the new session ends: its saved session survived the hand-over (D3067), and the next opening
+    // A crash before the new session ends: its saved session survived the session hand-over (D3067), and the next opening
     // makes its result and releases its claim.
     ana.key("?");
     ana.crash_and_recover();

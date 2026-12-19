@@ -5,14 +5,16 @@
 use claudia_composes::TextTyping;
 use claudia_core::replication::{Replica, SessionChar};
 
-use super::{SECOND, command, kept, replace, two_paragraphs, typing};
+use super::failing_store::Failing;
+
+use super::{SECOND, command, kept, on_failing_store, replace, typing};
 use crate::common::HER;
 
 /// Ana's replica of "¶hello world¶second line", with a session live on "world" (ANA 8–12) and the space before it
 /// (ANA 7), "!" typed after the "d".
 #[expect(clippy::expect_used, reason = "a test helper: nothing holds the words")]
-fn session_on_world() -> (Replica, TextTyping) {
-    let (mut ana, _) = two_paragraphs();
+fn session_on_world() -> (Replica<Failing>, TextTyping) {
+    let (mut ana, _) = on_failing_store();
     let mut typing = typing();
     replace(&mut typing, &mut ana, &command(HER, Some(kept(12)), None, "!"), 1).expect("nothing holds it");
     (ana, typing)
@@ -68,6 +70,16 @@ fn a_removal_after_a_held_character_that_puts_no_text_in_does_not_touch_the_sess
 
 #[test]
 fn nothing_touches_a_session_that_is_not_live() {
-    let (mut ana, _) = two_paragraphs();
+    let (mut ana, _) = on_failing_store();
     assert!(!typing().touches_live_session(&mut ana, &command(HER, Some(kept(9)), None, "x")));
+}
+
+/// A session at the head of the text, before the first paragraph break, holds nothing (D3073): nothing touches it.
+#[test]
+fn nothing_touches_a_session_that_holds_nothing() {
+    let mut ana = super::failing::on_failing(&crate::common::compose().0);
+    let mut typing = typing();
+    replace(&mut typing, &mut ana, &command(HER, None, None, "x"), 1).expect("nothing holds it");
+    let first = SessionChar::Dot(crate::common::FIRST);
+    assert!(!typing.touches_live_session(&mut ana, &command(HER, Some(first), None, "y")));
 }

@@ -1,4 +1,4 @@
-//! The branch the typing goes on (D3120, "Apart"): main, or while the device is apart its offline branch, where
+//! The branch the typing goes on (D3120, "Apart"; D3077): main, or while the device is apart its offline branch, where
 //! sessions claim nothing; a live session is moved onto the offline branch before it ends.
 
 use claudia_core::replication::{AuthorId, Branch, Key, MakeError, Primitives, Replica, Rights, Session, Step};

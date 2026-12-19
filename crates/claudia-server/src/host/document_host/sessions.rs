@@ -286,7 +286,10 @@ impl Sessions {
         if over(times.idle, u64::MAX) {
             self.end(parts, &mut output, now);
         } else if over(times.idle, times.longest) {
-            match self.typing.hand_over(parts.replica, now.wall_seconds, &AllowAll) {
+            match self
+                .typing
+                .hand_session_over(parts.replica, now.wall_seconds, &AllowAll)
+            {
                 Ok(outcome) => {
                     if let Some(window) = self.typing_window {
                         self.typed(parts, &mut output, window, outcome);
@@ -407,7 +410,7 @@ impl Sessions {
         }
     }
 
-    /// Takes in what `window`'s edit, or a hand-over, made: the session it ended, the lock entries, the step of its
+    /// Takes in what `window`'s edit, or a session hand-over, made: the session it ended, the lock entries, the step of its
     /// own, and the session it began, which is `window`'s. Returns the caret as the window names it.
     fn typed<S: Store>(
         &mut self,

@@ -10,8 +10,8 @@ use claudia_core::storage::Store;
 use crate::TextAnchor;
 
 mod branches;
-mod hand_over;
 mod lowering;
+mod session_hand_over;
 mod touching;
 mod undo;
 
@@ -213,19 +213,15 @@ impl TextTyping {
         let Some(session) = self.live.as_mut() else {
             return Ok(None);
         };
-        // The kernel ends a session on a branch that keeps its heads; it does not end one whose branch lost them.
-        let why = match replica.end_session(session, time, rights) {
+        match replica.end_session(session, time, rights) {
             Ok(Some(ended)) => {
                 self.live = None;
                 self.ending = false;
                 self.started(ended.step.as_ref());
-                return Ok(Some(ended));
+                Ok(Some(ended))
             }
-            Ok(None) => MakeError::Unstarted,
-            Err(EndError::Store(error)) => MakeError::Store(error),
-            Err(EndError::NotFound { id }) => MakeError::NotFound { id },
-        };
-        Err(self.ending_failed(replica, why))
+            unended => Err(self.ending_failed(replica, unended_why(unended.err()))),
+        }
     }
 
     /// The error of an ending of the live session that failed with `why`. D3125: an ending that failed, perhaps after
@@ -396,6 +392,16 @@ impl TextTyping {
             began: false,
             locks: Vec::new(),
         }))
+    }
+}
+
+/// Why an ending of a session failed with `error`, or, for none, made nothing: the kernel ends a session on a branch
+/// that keeps its heads, and does not end one whose branch lost them.
+fn unended_why<E>(error: Option<EndError<E>>) -> MakeError<E> {
+    match error {
+        None => MakeError::Unstarted,
+        Some(EndError::Store(error)) => MakeError::Store(error),
+        Some(EndError::NotFound { id }) => MakeError::NotFound { id },
     }
 }
 

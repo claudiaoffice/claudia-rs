@@ -10,7 +10,7 @@ const DOG: &str = "The quick brown fox jumps over the lazy dog";
 
 /// Must not break: E18.2. The key risk of lock sessions in the document host: a letter the window was answered for is
 /// lost when the device is killed, as the session was not saved before the answer. Ana types a letter a second, across
-/// the idle time and a hand-over at the longest time, and her device is killed after each answer; the next opening
+/// the idle time and a session hand-over at the longest time, and her device is killed after each answer; the next opening
 /// recovers every letter.
 #[test]
 fn must_not_break_every_letter_answered_survives_a_kill() {

@@ -3,12 +3,12 @@
 
 use claudia_core::replication::{AllowAll, Replica, SessionChar};
 
-use super::{REOPENED, command, kept, replace, shown, two_paragraphs, typing};
-use crate::common::{ANA, HER};
+use super::{REOPENED, command, kept, on_failing_store, replace, shown, typing};
+use crate::common::HER;
 
 #[test]
 fn ctrl_z_undoes_inside_the_session_and_ends_it_once_nothing_is_left() {
-    let (mut ana, _) = two_paragraphs();
+    let (mut ana, _) = on_failing_store();
     let mut typing = typing();
     replace(&mut typing, &mut ana, &command(HER, Some(kept(12)), None, "ab"), 1).expect("nothing holds it");
     replace(
@@ -27,9 +27,14 @@ fn ctrl_z_undoes_inside_the_session_and_ends_it_once_nothing_is_left() {
             .as_deref(),
         Some("worldab")
     );
-    let mut reopened = Replica::open(REOPENED, ana.store().clone(), &AllowAll).expect("her store opens");
+    let mut reopened = Replica::open(
+        claudia_core::replication::OpeningId::from_random(0xa13a),
+        ana.store().clone(),
+        &AllowAll,
+    )
+    .expect("her store opens");
     reopened
-        .recover(&[ANA], 12, &AllowAll)
+        .recover(&[REOPENED], 12, &AllowAll)
         .expect("the saved session is whole");
     assert_eq!(shown(&reopened), "¶hello worldab¶second line", "the undo was saved");
     assert_eq!(typing.undo(&mut ana, 12, &AllowAll).expect("the store keeps it"), None);

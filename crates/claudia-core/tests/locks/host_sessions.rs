@@ -1,4 +1,4 @@
-//! What the document host needs of a lock session beyond beginning and ending it (D3120): a hand-over at the longest
+//! What the document host needs of a lock session beyond beginning and ending it (D3120): a session hand-over at the longest
 //! time that claims before it releases, sessions that claim nothing while the device is apart, moving a live session
 //! onto the offline branch, and when a session is to end.
 
@@ -24,12 +24,12 @@ fn typed_session(ana: &mut Replica) -> Session {
 /// The longest time: the result is made while the old claim still holds, the new session claims the same words, and
 /// only then is the old claim released, so that a colleague who takes the entries in order never sees them free.
 #[test]
-fn a_hand_over_makes_the_result_claims_again_and_only_then_releases() {
+fn a_session_hand_over_makes_the_result_claims_again_and_only_then_releases() {
     let (mut ana, mut ben, _) = hello_world();
     let mut old = typed_session(&mut ana);
     let old_claim = old.claim().expect("a session on main claims");
     let ended = ana
-        .make_hand_over_result(&mut old, 10, &AllowAll)
+        .make_result_keeping_claim(&mut old, 10, &AllowAll)
         .expect("the store keeps it")
         .expect("the branch keeps its heads");
     let step = ended.step.expect("the session changed something");
@@ -65,7 +65,7 @@ fn ending_a_session_whose_hand_over_result_was_made_makes_it_once() {
     let (mut ana, _, _) = hello_world();
     let mut session = typed_session(&mut ana);
     let made = ana
-        .make_hand_over_result(&mut session, 10, &AllowAll)
+        .make_result_keeping_claim(&mut session, 10, &AllowAll)
         .expect("the store keeps it")
         .and_then(|ended| ended.step);
     let steps = ana.history().steps().len();
@@ -85,12 +85,12 @@ fn ending_a_session_whose_hand_over_result_was_made_makes_it_once() {
     );
 }
 
-/// A crash right after the hand-over's result: the next opening finds it made, and releases the old claim.
+/// A crash right after the session hand-over's result: the next opening finds it made, and releases the old claim.
 #[test]
 fn a_crash_after_the_hand_over_result_makes_it_once_and_releases_the_claim() {
     let (mut ana, _, _) = hello_world();
     let mut session = typed_session(&mut ana);
-    ana.make_hand_over_result(&mut session, 10, &AllowAll)
+    ana.make_result_keeping_claim(&mut session, 10, &AllowAll)
         .expect("the store keeps it");
     let steps = ana.history().steps().len();
     let mut opened = Replica::open(REOPENED, ana.store().clone(), &AllowAll).expect("her store opens");

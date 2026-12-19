@@ -4,11 +4,11 @@
 
 use claudia_core::replication::{AllowAll, Branch, LockKind, Replica, SessionChar};
 
-use super::{command, kept, replace, shown, two_paragraphs, typing};
+use super::{command, kept, on_failing_store, replace, shown, typing};
 use crate::common::HER;
 
 /// What `branch` of `replica` shows, with `¶` written for a paragraph break.
-fn shown_on(replica: &mut Replica, branch: &Branch) -> String {
+fn shown_on(replica: &mut Replica<impl claudia_core::storage::Store>, branch: &Branch) -> String {
     replica
         .branch(branch)
         .content()
@@ -18,7 +18,7 @@ fn shown_on(replica: &mut Replica, branch: &Branch) -> String {
 
 #[test]
 fn going_apart_ends_the_live_session_on_the_offline_branch_and_releases_it_on_main() {
-    let (mut ana, _) = two_paragraphs();
+    let (mut ana, _) = on_failing_store();
     let mut typing = typing();
     replace(&mut typing, &mut ana, &command(HER, Some(kept(12)), None, "!"), 1).expect("nothing holds it");
     let offline = Branch::From(ana.main().heads().clone());
@@ -54,7 +54,7 @@ fn going_apart_ends_the_live_session_on_the_offline_branch_and_releases_it_on_ma
 /// With no session live, the first step made while apart starts the offline branch, and every later one goes on it.
 #[test]
 fn the_first_step_made_while_apart_starts_the_offline_branch_and_the_next_follow_it() {
-    let (mut ana, _) = two_paragraphs();
+    let (mut ana, _) = on_failing_store();
     let mut typing = typing();
     let offline = Branch::From(ana.main().heads().clone());
     let ending = typing
@@ -74,7 +74,7 @@ fn the_first_step_made_while_apart_starts_the_offline_branch_and_the_next_follow
 
 #[test]
 fn coming_back_ends_the_offline_session_and_claims_again_on_the_branch_given() {
-    let (mut ana, _) = two_paragraphs();
+    let (mut ana, _) = on_failing_store();
     let mut typing = typing();
     let offline = Branch::From(ana.main().heads().clone());
     typing

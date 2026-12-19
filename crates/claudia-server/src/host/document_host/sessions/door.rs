@@ -1,4 +1,4 @@
-//! The door of D3120: a character a window names is a real id, or a provisional id `~k:n`, the n-th character typed in
+//! The door of D3120 (D3103): a character a window names is a real id, or a provisional id `~k:n`, the n-th character typed in
 //! this opening's k-th lock session. The document host resolves it before anything else: one of the live session, for
 //! the window it belongs to, is its local number; one of an ended session of the window is the dot it became, until the
 //! window names an id of a later session; any other is not found.

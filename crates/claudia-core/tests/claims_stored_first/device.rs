@@ -150,10 +150,10 @@ impl Device {
     /// Hands the live session over at the longest time (D3120): makes its result, keeping its claim; begins the new
     /// session on the visible characters `stretch` of main, claiming them; then releases the old claim. When the new
     /// session cannot begin, the old one ends as usual, its result made once. Returns the new claim, if it was made.
-    pub(crate) fn hand_over(&mut self, stretch: std::ops::Range<usize>) -> Option<Dot> {
+    pub(crate) fn hand_session_over(&mut self, stretch: std::ops::Range<usize>) -> Option<Dot> {
         let mut old = self.session.take()?;
         let time = self.tick();
-        let made = self.replica.make_hand_over_result(&mut old, time, &AllowAll);
+        let made = self.replica.make_result_keeping_claim(&mut old, time, &AllowAll);
         if !matches!(made, Ok(Some(_))) {
             self.session = Some(old);
             self.hand_out(Vec::new());
