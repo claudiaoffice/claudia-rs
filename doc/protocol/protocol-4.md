@@ -28,7 +28,7 @@ Agreed with the owner on 2026-12-15. Each rule is a decision; the decision holds
 | ---- | -------- | -------- |
 | R1   | D3005    | The framing of protocol 3 stays: JSON frames, one answer per request, events before the answer, `hello` first, the same close codes |
 | R2   | D3006    | Version 4; the welcome says which versions the core speaks; additions an older client may ignore raise a minor version |
-| R3   | D3007    | Everything a command addresses is named by an id the core made, an opaque string; an ordered place is "after this id"; a character's id is `[run, counter]`, counted within a run (D3013) |
+| R3   | D3007    | Everything a command addresses is named by an id the core made, an opaque string; an ordered place is "after this id"; a character's id is `[series, counter]`, counted within an id series (D3013, D3135) |
 | R4   | D3008    | One anchor type for "where" (after a character, a cell, a place on a slide) instead of positions; numbers only in viewport reads |
 | R5   | D3009    | The 15 methods whose parameters differ per app get one shape each |
 | R6   | D3010    | No `base`, no `revision`, no `stale`: a command answers with an opaque `version`; the restore consensus goes |
@@ -395,7 +395,7 @@ ordered by them (P2P design, decision 6).
 
 ```ts
 // Ids (D3007): opaque strings, compared only for equality.
-type ParagraphId = CharId   // the marker that begins the paragraph is a character too (P2P design, decision 9); CharId: 3e
+type ParagraphId = CharId   // the paragraph break that begins the paragraph is a character too (P2P design, decision 9); CharId: 3e
 type ObjectId = string; type SlideId = string; type SheetId = string; type TableId = string; type StyleId = string
 type RowId = string; type ColumnId = string            // of a sheet or of a table
 type StepId = string        // one step of the history: device id and counter (P2P design, decision 5)
@@ -530,15 +530,16 @@ the restore consensus; `redacted` comes with M9, `thing_renamed` with M4, `stale
 ### 3e · The text of composes (M3)
 
 ```ts
-// A character's id is its run's id and its counter (P2P design, decision 5; D3013)
-type CharId = [run: string, counter: number]
-type TextRun = {                     // consecutive characters by one author, with consecutive counters
-  run: string; start: number          // the first character is [run, start], the next [run, start + 1], ...
-  text: string                        // a paragraph marker is not in it: it begins a TextParagraph
+// A character's id is its id series and its counter (P2P design, decision 5; D3013, D3135). The series is the
+// opening id of its dot, or a lock session's ~k for a provisional id (D3120); a client keeps it opaque
+type CharId = [series: string, counter: number]
+type TextChunk = {                   // consecutive visible characters of one opening, with consecutive counters
+  series: string; start: number       // the first character is [series, start], the next [series, start + 1], ...
+  text: string                        // a paragraph break is not in it: it begins a TextParagraph
   author: User | null; via: User | null; language?: string | null   // via: whom the ai wrote it for
 }
 type TextParagraph = {
-  id: ParagraphId; style: StyleId; runs: TextRun[]   // the visible characters, in order; no tombstones
+  id: ParagraphId; style: StyleId; chunks: TextChunk[]   // the visible characters, in order; no tombstones
   language?: string | null                           // its own; none or null: the document's
   name?: string; description?: string
   item?: ListItem | null; label?: Label; generated?: Toc | null; entries?: ContentsEntry[]
@@ -562,9 +563,9 @@ type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Propo
 
 | Method | Parameters | Answer | Change beyond the rules |
 | ------ | ---------- | ------ | ----------------------- |
-| `paragraphs` | — | `{ version; styles; lists; schemes; paragraphs: TextParagraph[] }` | runs carry ids; styles, lists, schemes as in 3, typed with M4 |
+| `paragraphs` | — | `{ version; styles; lists; schemes; paragraphs: TextParagraph[] }` | text chunks carry ids; styles, lists, schemes as in 3, typed with M4 |
 | `proposals` | — | `Proposal[]`, the open ones | a proposal covers a `span` |
-| `replace_text` | `{ after: CharId; remove?: Span; text: string }` | `Done & { cursor: CharId }` | remove the span (its markers too: paragraphs join), then put `text` after `after`; a line break makes a paragraph; `cursor` is the last character put in, or `after` |
+| `replace_text` | `{ after: CharId; remove?: Span; text: string }` | `Done & { cursor: CharId }` | remove the span (its paragraph breaks too: paragraphs join), then put `text` after `after`; a line break makes a paragraph; `cursor` is the last character put in, or `after` |
 | `replace_words` | `{ paragraph: ParagraphId; find: string; text: string; occurrence?: number }` | `Done & { cursor: CharId }` | `occurrence` counts appearances, it is no position |
 | `add_paragraph_after` | `{ paragraph: ParagraphId }` | `Done & { paragraph: ParagraphId }` | no offset in the answer |
 | `add_paragraphs` | `{ after: ParagraphId \| null; text: string; style?: StyleId }` | `Done & { paragraphs: ParagraphId[] }` | |
@@ -588,14 +589,14 @@ type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Propo
 
 ### 3g · The events of M3
 
-Text events are id operations the core has placed (D3011): the client applies them to the runs it holds and moves
+Text events are id operations the core has placed (D3011): the client applies them to the text chunks it holds and moves
 nothing else, since every anchor stays valid.
 
 ```ts
 type TextEvent =
-  | { op: 'insert'; after: CharId; run: TextRun }          // new characters right after a visible one
-  | { op: 'paragraph'; after: CharId; paragraph: ParagraphId; style: StyleId }   // a marker: a paragraph begins
-  | { op: 'delete'; spans: Span[] }                        // gone; a marker among them joins two paragraphs
+  | { op: 'insert'; after: CharId; chunk: TextChunk }      // new characters right after a visible one
+  | { op: 'paragraph'; after: CharId; paragraph: ParagraphId; style: StyleId }   // a paragraph break: a paragraph begins
+  | { op: 'delete'; spans: Span[] }                        // gone; a paragraph break among them joins two paragraphs
   | { op: 'move'; first: ParagraphId; last: ParagraphId; before: ParagraphId | null }
   | { op: 'style'; paragraph: ParagraphId; style: StyleId }
   | { op: 'languages'; paragraph: ParagraphId; language: string | null; marks: { span: Span; language: string | null }[] }
@@ -606,12 +607,13 @@ type LanguageEvent = { language: string }                  // the document's lan
 type PreviewData = { span: Span; text: string }            // EphemeralEvent kind 'preview'
 ```
 
-`split` and `join` of protocol 3 are gone: a paragraph begins and ends with its marker, so they are an insert and a
+`split` and `join` of protocol 3 are gone: a paragraph begins with its paragraph break, so they are an insert and a
 delete like any other (P2P design, decision 9). The events of lists, labels, fields and tables of contents come with
 M4.
 
 ### Answers on M3 (the owner, 2026-12-15)
 
-1. A character's id is `[run, counter]`, and a client counts within a run (D3013, which supersedes D3007 in part).
+1. A character's id is `[series, counter]`, and a client counts within an id series (D3013, which supersedes D3007 in
+   part; the words are D3135's).
 2. `replace_text` stays one method: remove a span, then put text after a character.
-3. `split` and `join` go: a paragraph's marker is inserted and deleted like any other character.
+3. `split` and `join` go: a paragraph's break is inserted and deleted like any other character.

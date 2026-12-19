@@ -41,7 +41,7 @@ back while it travels: about 40 ms on a gigabit LAN, seconds on slow Wi-Fi; an e
 
 | Kind | Carries | Sent | The receiver |
 | --- | --- | --- | --- |
-| hello | document id, run id, step formats read | first, once | D3161 |
+| hello | document id, program run id, step formats read | first, once | D3161 |
 | have | step and lock version vectors | after the hello; after taking in each part of catch-up; to ask anew | on the first, its presence and previews; then the next part of catch-up |
 | steps | sealed steps (id, bytes) | in catch-up and live | checks sizes (D3163); its document host unseals and `receive`s step by step; passes on what was delivered |
 | locks | sealed lock entries; in catch-up, the sealed floor too | in catch-up and live | as steps; entries and floor taken in together (Taiga #1029) |
@@ -122,7 +122,7 @@ too, which Taiga #1062's chain test checks.
 Sketch of the kinds, as text (Taiga #1059 writes the code; the names are proposals):
 
 ```text
-Hello           { document: Dot, run: u64, step_formats: Vec<u8> }
+Hello           { document: Dot, program_run: u64, step_formats: Vec<u8> }
 Have            { steps: VersionVector, locks: VersionVector }
 Steps           { steps: Vec<SealedStep> }                  // SealedStep { id: Dot, bytes: Vec<u8> }
 Locks           { entries: Vec<SealedLock>, floor: Option<Vec<u8>> }
@@ -133,3 +133,6 @@ Preview         { claim: Dot, number: u64, body: Vec<u8> }           // colour, 
 Ping
 Closing         { reason: Reason }
 ```
+
+Amended 2026-12-19 with the owner's agreement (Taiga #1113), wording only: the hello's run id became the program run
+id, the field `program_run` (D3135); postcard is positional, so no byte changes.
