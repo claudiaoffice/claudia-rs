@@ -29,7 +29,10 @@ How the document host keeps D3163's share of the causal buffer per connection, w
 - **Passing on.** Each step delivered goes to every subscribed connection but those that brought it (D3162): the
   connection of the frame for the step that came; for steps released from the buffer, the recorded first bringer and
   those noted for a copy. So two connections may be sent different lists from one delivery; one all of whose steps it
-  brought is sent nothing.
+  brought is sent nothing. D3162 says "but the one it came from"; its proposed amendment of 2026-12-19 says "but all
+  those that brought it".
+- **A connection detached** has no buffer share: a frame from it still in flight, as from one dropped for falling
+  behind, is not taken in, and the document host counts nothing for a connection not attached.
 - **A connection asked anew whose channel is full** has fallen behind and is dropped (D3081), as when a step cannot be
   sent to it.
 

@@ -418,7 +418,7 @@ lacking (D3162): after a buffer share was dropped (`ConnectionEvent::AskAnew`, D
 
 **Live steps**
 The steps a document host delivers once a connection is caught up, made on the device or received from any other
-connection, passed on to every connection subscribed but the one they came from (D3162).
+connection, passed on to every connection subscribed but those that brought them (D3162 as proposed to amend, D3166).
 
 **Connection key**
 The number a document host gives a connection when it attaches, never given twice by that document host

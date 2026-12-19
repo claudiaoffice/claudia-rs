@@ -58,7 +58,7 @@ A step over a limit is refused where it would be made, so the edit fails: in the
 an error. Taiga #1044's build answers any `MakeError` it does not name with protocol 4's `not_found`; a shape that says
 why is #1053's. A lock session whose result is over a limit cannot end, stays saved and blocks typing in the document
 until then (D3125 finishes an ending first); refusing such typing before the session takes it is the domain's,
-deferred. Dropping a buffer share is invisible: the steps come again through catch-up; the log says it at info.
+#1137. Dropping a buffer share is invisible: the steps come again through catch-up; the log says it at info.
 
 ## Assumptions
 
@@ -98,7 +98,11 @@ deferred. Dropping a buffer share is invisible: the steps come again through cat
   fills a share; a connection that closes drops what it brought and asks anew the one that brought it again; a step
   from no connection counts for none.
 - `host::connections::tests`: a connection that closes leaves nothing waiting, its queued frames are not taken in, and
-  the other that brought the step is sent `AskAnew`; one asked anew whose channel is full is dropped.
+  the other that brought the step is sent `AskAnew`; one asked anew whose channel is full is dropped; a frame from a
+  connection dropped for falling behind is not taken in, and its answer is dropped.
+- `buffer_shares`: the share at exactly 16 MiB of sealed bytes through `receive` (one byte less is not full); a step
+  from a connection detached counts in no share.
+- `claudia-core/tests/limits/every_maker.rs`: a merge, a redo and a release after 1,025 heads.
 - Also: a released step goes to none of the connections that brought it, copies included.
 - `connection::exchange::tests::buffer_share`, against #1059's scripted other end: after both said caught up, 1,000
   live steps that wait fill the share, the end sends its have message, and catch-up of the lacking steps takes them
@@ -120,6 +124,11 @@ notice them, and CI counts a timeout without a survivor as passed. No exclusion 
   connection that brought it got it back (harmless, ignored), and the one that sent the freeing step, which may lack
   the released one, did not get it live (it would through its next catch-up). Fixed (D3162). Small.
 - My own, in tests: a claim and a step can share a dot, as the lock stream counts apart; the first test assumed not.
+  Small: one wrong assertion, found by the test itself.
+- Found in the independent review: a frame in flight from a connection dropped for falling behind (D3081) was still
+  taken in, and its waiting steps counted for the detached connection for good, a slow leak a peer could repeat on
+  every reconnect. Fixed: the thin task drops such a frame and its answer, and the document host counts nothing for a
+  connection not attached. Medium.
 
 ## What could not be run
 
@@ -130,7 +139,7 @@ notice them, and CI counts a timeout without a survivor as passed. No exclusion 
 ## Not built here
 
 - Lock entries in buffer shares and dropped with them (#1060, with the kernel's calls ready).
-- Refusing typing in a lock session before its result is over a limit (the domain's; draft task in the final report).
+- Refusing typing in a lock session before its result is over a limit (the domain's, #1137).
 - A protocol shape for "over limit" to the window (#1053).
 - Closing a connection that refills its share again and again (#1030).
 - Presence and previews limits of D3163 (#1061).

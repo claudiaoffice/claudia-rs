@@ -38,5 +38,5 @@ over a lowered limit would make a document unopenable. The cheapest to reverse: 
 What a person sees in the cut: the window's edit is refused with an error. Taiga #1044's build answers any
 `MakeError` it does not name with protocol 4's `not_found`, so this one too until Taiga #1053 gives it a shape of its
 own that says why. A lock session whose result is over a limit cannot end
-and blocks typing in its document until then: refusing such typing before the session takes it is the domain's
-(deferred).
+and blocks typing in its document until then: refusing such typing before the session takes it is the domain's,
+Taiga #1137.
