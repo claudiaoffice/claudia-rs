@@ -1,12 +1,13 @@
 //! The branch views a replica keeps up to date (D3036), with the footprint index of its steps (D3030): the part of
 //! [`Replicated`](super::Replicated) that its steps and lock entries are taken into.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::replication::branch::Steps;
 use crate::replication::footprint_index::FootprintIndex;
 use crate::replication::locks::Locks;
-use crate::replication::{Branch, BranchView, Dot, Footprint, History, Primitives};
+use crate::replication::{AuthorBranchView, AuthorId, Branch, BranchView, Dot, Footprint, History, Primitives};
 
 /// An undo or a redo as it is checked (D3059): the step it reverses, what the undo touches, and the units of the same
 /// stack above it that were passed over and so are still done.
@@ -82,6 +83,30 @@ impl Branches {
             self.views.insert(branch.clone(), view);
         }
         &self.views[branch]
+    }
+
+    /// `branch` as `author` sees it (Taiga #1117): made from the history for this once, their hidden steps shown, when
+    /// they have any there; otherwise the view kept of `branch`.
+    pub(super) fn author_view(
+        &mut self,
+        branch: &Branch,
+        author: AuthorId,
+        history: &History<Primitives>,
+        locks: &Locks,
+    ) -> AuthorBranchView<'_> {
+        self.view(branch, history, locks);
+        let steps = Steps {
+            history,
+            index: &self.index,
+            locks,
+        };
+        let kept = &self.views[branch];
+        // D3075: made for this once, and only while the author has a hidden step here.
+        if !kept.shows_hidden_of(author, branch, &steps) {
+            return AuthorBranchView::new(Cow::Borrowed(kept.content()), BTreeMap::new());
+        }
+        let (shown, hidden) = BranchView::build_shown_to(branch, &steps, author).into_shown(history, kept);
+        AuthorBranchView::new(Cow::Owned(shown), hidden)
     }
 
     /// The steps a step made on `branch` now, merging `merged`, would bring in (P2P design, decision 21), counted from

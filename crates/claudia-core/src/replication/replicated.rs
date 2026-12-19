@@ -20,8 +20,9 @@ use super::content::{NamedRange, named_ranges};
 use super::locks::{Attempt, Locks, Prune, branch_of};
 use super::undo::{Reversal, inverse};
 use super::{
-    Acknowledged, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, Key, LockEntry, LockKind, LockTimes,
-    MakeError, OpeningId, PassedOver, Payload, Primitive, Primitives, Rights, Session, Stacks, Step, UndoError,
+    Acknowledged, AuthorBranchView, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, Key, LockEntry,
+    LockKind, LockTimes, MakeError, OpeningId, PassedOver, Payload, Primitive, Primitives, Rights, Session, Stacks,
+    Step, UndoError,
 };
 
 /// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
@@ -105,6 +106,12 @@ impl Replicated {
     pub(crate) fn branch(&mut self, branch: &Branch) -> &BranchView {
         let branch = self.resolve(branch);
         self.branches.view(&branch, &self.history, &self.locks)
+    }
+
+    /// `branch` as `author` sees it, their hidden steps shown (Taiga #1117).
+    pub(crate) fn author_view(&mut self, branch: &Branch, author: AuthorId) -> AuthorBranchView<'_> {
+        let branch = self.resolve(branch);
+        self.branches.author_view(&branch, author, &self.history, &self.locks)
     }
 
     /// Whether `others` holds a step `branch` has not (D3027).

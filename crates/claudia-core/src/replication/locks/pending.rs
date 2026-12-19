@@ -1,6 +1,8 @@
 //! Pending steps (P2P design, decision 25): which steps of a branch touched a part someone held, decided by every
 //! replica alike from the steps and the lock stream.
 
+use std::collections::BTreeSet;
+
 use super::Locks;
 use crate::replication::footprint_index::FootprintIndex;
 use crate::replication::{Branch, Dot, History, LockEntry, Primitives, Step};
@@ -46,6 +48,23 @@ impl Locks {
         self.every_claim_on(branch)
             .filter_map(|claim| self.behind(branch, claim, number, history, index))
             .max_by_key(rank)
+    }
+
+    /// Every claim the delivered step `number`, made on `branch`, is hidden behind: covering the branch, not beaten and
+    /// not released (Taiga #1117).
+    pub(crate) fn hiding(
+        &self,
+        branch: &Branch,
+        number: usize,
+        history: &History<Primitives>,
+        index: &FootprintIndex,
+    ) -> BTreeSet<Dot> {
+        self.every_claim_on(branch)
+            .filter_map(|claim| match self.behind(branch, claim, number, history, index)? {
+                Pending::Hidden { claim } => Some(claim),
+                Pending::After { .. } => None,
+            })
+            .collect()
     }
 
     /// Whether the delivered step `number`, made on `branch`, is pending behind `claim`, a claim covering it, and how.
