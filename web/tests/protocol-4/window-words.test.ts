@@ -11,12 +11,12 @@ describe('the words of a composes window on a device', () => {
   })
 
   it('has the indicator say first how the window stands with its device, then the device with the others', () => {
-    const told = (connected: boolean | null) => ({ connected, alsoWrote: [] })
+    const told = (connected: boolean, apart = false) => ({ connected, apart, alsoWrote: [] })
     expect(indicatorWords('connecting', told(true))).toBe('Connecting to your device…')
     expect(indicatorWords('reconnecting', told(true))).toBe('Connecting to your device again…')
     expect(indicatorWords('closed', told(true))).toBe('Not connected to your device')
     expect(indicatorWords('open', told(true))).toBe('Connected to other devices')
-    expect(indicatorWords('open', told(false))).toBe('Not connected to other devices')
-    expect(indicatorWords('open', told(null))).toBe('Connected to your device')
+    expect(indicatorWords('open', told(false, true))).toBe('Not connected to other devices')
+    expect(indicatorWords('open', told(false))).toBe('Connected to your device')
   })
 })

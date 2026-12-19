@@ -32,6 +32,9 @@ const EVENT_NAMES: Record<EventName, true> = {
   proposals: true,
   page: true,
   language: true,
+  named: true,
+  connected: true,
+  other_waited: true,
 }
 
 function isEventName(name: unknown): name is EventName {

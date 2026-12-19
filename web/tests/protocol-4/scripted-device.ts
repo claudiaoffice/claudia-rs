@@ -22,6 +22,8 @@ export const WELCOME: Welcome = {
   checkpoints: [],
   limits: { max_text: 32767 },
   created: false,
+  connected: false,
+  apart: false,
 }
 
 export class ScriptedSocket implements SocketLike {

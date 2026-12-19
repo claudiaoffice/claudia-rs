@@ -60,8 +60,8 @@ describe('who is on the document, from protocol 4', () => {
   it('keeps the preview of locked words until the lock goes', async () => {
     const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
-    socket.push('ephemeral', { sender: 'Ben', kind: 'preview', data: { char_range: QUICK.text, text: 'quickx' } })
-    expect(state.previews).toEqual({ Ben: { char_range: QUICK.text, text: 'quickx' } })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'preview', data: { after: ['a3', 9], char_range: QUICK.text, text: 'quickx', caret: 6 } })
+    expect(state.previews).toEqual({ Ben: { after: ['a3', 9], char_range: QUICK.text, text: 'quickx', caret: 6 } })
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: false } })
     expect(state.previews).toEqual({})
   })

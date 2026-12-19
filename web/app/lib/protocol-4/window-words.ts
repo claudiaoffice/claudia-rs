@@ -26,7 +26,7 @@ export function indicatorWords(status: WindowStatus, devices: OtherDevicesState)
   if (status === 'connecting') return t('Connecting to your device…')
   if (status === 'reconnecting') return t('Connecting to your device again…')
   if (status === 'closed') return t('Not connected to your device')
-  if (devices.connected === true) return t('Connected to other devices')
-  if (devices.connected === false) return t('Not connected to other devices')
-  return t('Connected to your device')
+  if (devices.connected) return t('Connected to other devices')
+  if (devices.apart) return t('Not connected to other devices')
+  return t('Connected to your device') // a device that has not met another
 }

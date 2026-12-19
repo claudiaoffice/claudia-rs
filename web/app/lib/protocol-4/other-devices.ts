@@ -1,6 +1,7 @@
 // What a window knows of the document's other devices (Taiga #1048): whether the device is connected to them, for the
-// "Not connected to other devices" bar and the connection indicator (D3164), and the note that someone else also wrote
-// while the devices were apart (the owner's Q7, 2026-12-18: protocol 4's `offline_branch` about the other's branch).
+// connection indicator (D3164); whether it is apart, for the "Not connected to other devices" bar (D3129); and the
+// note that someone else also wrote while the devices were apart (the owner's Q7, 2026-12-18: protocol 4's
+// `offline_branch` about the other's branch).
 import type { Branch, BranchId, Welcome } from '../protocol-4.generated'
 import type { WindowSocket } from './window-socket'
 
@@ -13,19 +14,23 @@ export interface AlsoWrote {
 
 /** The part of a window's state this module keeps. */
 export interface OtherDevicesState {
-  /** Whether one of the document's connections to other devices has caught up (D3164); `null` until the device says. */
-  connected: boolean | null
+  /** Whether one of the document's connections to other devices has caught up (D3164). */
+  connected: boolean
+  /** Whether the device counts itself apart (Q1: no connection caught up for 1 s, after it met another device);
+   *  never with `connected`. A lone device that never met another is neither. */
+  apart: boolean
   /** The branches others wrote while apart, newest last; each one's note stays while the window is open. */
   alsoWrote: AlsoWrote[]
 }
 
 export function emptyOtherDevices(): OtherDevicesState {
-  return { connected: null, alsoWrote: [] }
+  return { connected: false, apart: false, alsoWrote: [] }
 }
 
-/** Whether the window shows the "Not connected to other devices" bar: only once the device said so. */
+/** Whether the window shows the "Not connected to other devices" bar: while the device is apart (D3129), never for
+ *  a device that has not met another. */
 export function showsNotConnected(state: OtherDevicesState): boolean {
-  return state.connected === false
+  return state.apart
 }
 
 export class OtherDevices {
@@ -33,7 +38,13 @@ export class OtherDevices {
 
   /** A welcome, the first or after connecting again. The notes stay: the device tells of a branch once, when the
    *  devices meet, and connecting the window again to its own device does not make it untrue. */
-  welcome(_welcome: Welcome, socket: WindowSocket): void {
+  welcome(welcome: Welcome, socket: WindowSocket): void {
+    this.state.connected = welcome.connected
+    this.state.apart = welcome.apart
+    socket.on('connected', ({ connected, apart }) => {
+      this.state.connected = connected
+      this.state.apart = apart
+    })
     socket.on('offline_branch', ({ branch }) => this.offlineBranch(branch))
   }
 

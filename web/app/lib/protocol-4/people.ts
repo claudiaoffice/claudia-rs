@@ -87,6 +87,6 @@ export class People {
   }
 
   private preview(user: User, preview: PreviewData) {
-    this.state.previews[user] = { char_range: preview.char_range, text: preview.text }
+    this.state.previews[user] = { ...preview }
   }
 }

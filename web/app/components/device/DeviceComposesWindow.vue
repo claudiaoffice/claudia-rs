@@ -22,7 +22,7 @@ const bar = computed(() => {
 })
 const locks = computed(() => locksOf(state))
 const indicator = computed(() => indicatorWords(state.status, state))
-const indicatorTone = computed(() => (state.status === 'open' && state.connected !== false ? 'open' : state.status === 'closed' ? 'closed' : 'reconnecting'))
+const indicatorTone = computed(() => (state.status === 'open' && !state.apart ? 'open' : state.status === 'closed' ? 'closed' : 'reconnecting'))
 
 </script>
 
