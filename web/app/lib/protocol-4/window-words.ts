@@ -4,6 +4,7 @@
 import { translate as t } from '../i18n'
 import type { AlsoWrote, OtherDevicesState } from './other-devices'
 import type { WindowStatus } from './device-link'
+import type { TextNote } from './text-view'
 
 /** The bar while the device is connected to no other device (D3164). */
 export function notConnectedBar(): string {
@@ -40,4 +41,18 @@ export function indicatorWords(status: WindowStatus, devices: OtherDevicesState)
   if (devices.connected) return t('Connected to other devices')
   if (devices.apart) return t('Not connected to other devices')
   return t('Connected to your device') // a device that has not met another
+}
+
+/** What the window says next to its caret about the text (Taiga #1055): who holds the words where typing was refused
+ *  (`one-device.feature`: this device's author, `me`, is typing in another window), or that the text was loaded again.
+ *  How the note looks, and how long it stays, is #1056's. */
+export function textNoteWords(note: TextNote, me: string): string {
+  switch (note.kind) {
+    case 'held':
+      return note.user === me ? t('You are typing here in another window') : t('{name} is typing here', { name: personName(note.user) })
+    case 'reloaded':
+      return t('Your device and this window disagreed about the text, so it was loaded again: what you typed last may be missing.')
+    case 'stuck':
+      return t('The text could not be loaded. Reload the page.')
+  }
 }
