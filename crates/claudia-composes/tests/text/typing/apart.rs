@@ -62,6 +62,7 @@ fn the_first_step_made_while_apart_starts_the_offline_branch_and_the_next_follow
         .expect("nothing to store");
     assert_eq!((ending.ended, ending.locks), (None, Vec::new()));
     assert_eq!(typing.branch(), &offline);
+    assert!(!typing.claims(), "apart, its sessions claim nothing");
     let enter = replace(&mut typing, &mut ana, &command(HER, Some(kept(6)), None, "¶"), 2).expect("nothing holds it");
     let step = enter.step.expect("a break is a step of its own");
     assert_eq!(typing.branch(), &Branch::Id(step.id));

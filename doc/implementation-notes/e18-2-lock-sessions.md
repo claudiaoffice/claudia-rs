@@ -162,6 +162,8 @@ are taken (D3076, D3077, D3102).
 - No second device: Ben's replica in the tests takes in what Ana's device made, as a connection would, without one.
 - The timer of the real task (`wake_at`) is not run in a test: a test of it would wait on the wall clock. Its mutants
   hang the tests, which counts as caught.
+- `made_here` only drops what it is given until #1059 sends it to the connections, so its mutant changes nothing; it is
+  excluded in `.cargo/mutants.toml`, with that reason, until then.
 - The scenarios of `one-device.feature` are not run end to end (#1057).
 
 ## Coverage of generic code
