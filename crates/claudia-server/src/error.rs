@@ -35,6 +35,9 @@ pub enum Error {
     },
     /// A document's id that is not made only of letters, digits, `-` and `_`, so that it could name another folder.
     NotADocumentId,
+    /// No document by that id is in the data folder: creating one is not opening one (Taiga #1046), and a document
+    /// another device has comes as a first replica (Taiga #1062).
+    NoSuchDocument,
     /// The port could not be taken.
     Bind {
         /// The address asked for.
@@ -44,6 +47,15 @@ pub enum Error {
     },
     /// Serving the web build and the `WebSocket`s failed.
     Serve(std::io::Error),
+    /// A document's store or replica could not be opened: its file failed, or what it holds cannot be read.
+    Document(Box<dyn std::error::Error + Send + Sync>),
+    /// A write to the document's store failed in this run: the document stays closed until the program restarts
+    /// (D3093).
+    StoreFailed,
+    /// The document's host ended twice before it answered, as when it panics as it opens the document.
+    DocumentHostEnded,
+    /// The program is stopping: no document is opened any more.
+    Stopping,
 }
 
 impl std::fmt::Display for Error {
@@ -61,8 +73,16 @@ impl std::fmt::Display for Error {
                 path.display()
             ),
             Self::NotADocumentId => write!(f, "not a document's id"),
+            Self::NoSuchDocument => write!(f, "no document by that id is here"),
             Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
             Self::Serve(source) => write!(f, "serving failed: {source}"),
+            Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
+            Self::DocumentHostEnded => write!(f, "the document could not be opened; try again"),
+            Self::Stopping => write!(f, "claudia is stopping"),
+            Self::StoreFailed => write!(
+                f,
+                "the document could not be written and is closed; start claudia again to open it"
+            ),
         }
     }
 }
@@ -72,7 +92,15 @@ impl std::error::Error for Error {
         match self {
             Self::Io { source, .. } | Self::Bind { source, .. } | Self::Serve(source) => Some(source),
             Self::NoRandomness(source) => Some(source),
-            Self::NewerFormat { .. } | Self::Corrupt { .. } | Self::Locked { .. } | Self::NotADocumentId => None,
+            Self::Document(source) => Some(source.as_ref()),
+            Self::NewerFormat { .. }
+            | Self::Corrupt { .. }
+            | Self::Locked { .. }
+            | Self::NotADocumentId
+            | Self::NoSuchDocument
+            | Self::StoreFailed
+            | Self::DocumentHostEnded
+            | Self::Stopping => None,
         }
     }
 }
@@ -123,12 +151,29 @@ mod tests {
                 false,
             ),
             (Error::NotADocumentId, "not a document's id", false),
+            (Error::NoSuchDocument, "no document by that id is here", false),
+            (
+                Error::DocumentHostEnded,
+                "the document could not be opened; try again",
+                false,
+            ),
+            (Error::Stopping, "claudia is stopping", false),
+            (
+                Error::StoreFailed,
+                "the document could not be written and is closed; start claudia again to open it",
+                false,
+            ),
             (
                 Error::Bind { address, source: io() },
                 "cannot serve at 127.0.0.1:8765: the disk is gone",
                 true,
             ),
             (Error::Serve(io()), "serving failed: the disk is gone", true),
+            (
+                Error::Document(Box::new(io())),
+                "the document cannot be opened: the disk is gone",
+                true,
+            ),
         ];
         for (error, said, has_source) in cases {
             assert_eq!(error.to_string(), said);

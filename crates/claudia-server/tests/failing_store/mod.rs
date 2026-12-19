@@ -1,0 +1,106 @@
+//! A store in memory for the tests, which fails or panics where a test wants it to.
+
+use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
+
+/// A store in memory whose appends fail, or panic, from a given one on.
+#[derive(Debug, Default)]
+pub(crate) struct FailingStore {
+    store: MemoryStore,
+    appended: usize,
+    /// How many appends succeed, and what the next ones do.
+    from: Option<(usize, Then)>,
+}
+
+/// What the appends of a [`FailingStore`] do once it fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Then {
+    /// They fail.
+    Fail,
+    /// They panic.
+    Panic,
+}
+
+/// The failure of a [`FailingStore`].
+#[derive(Debug)]
+pub(crate) struct Failed;
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the store failed")
+    }
+}
+
+impl std::error::Error for Failed {}
+
+impl FailingStore {
+    /// A store whose first `succeed` appends succeed, and the next ones do `then`.
+    pub(crate) fn after(succeed: usize, then: Then) -> Self {
+        Self {
+            from: Some((succeed, then)),
+            ..Self::default()
+        }
+    }
+}
+
+/// What a store that cannot fail returns.
+pub(crate) fn kept<T>(result: Result<T, std::convert::Infallible>) -> T {
+    match result {
+        Ok(value) => value,
+    }
+}
+
+impl Store for FailingStore {
+    type Error = Failed;
+
+    fn append(&mut self, step: SealedStep) -> Result<(), Failed> {
+        self.appended += 1;
+        match self.from {
+            Some((succeed, then)) if self.appended > succeed => {
+                assert!(then == Then::Fail, "the store panics, as the test wants");
+                return Err(Failed);
+            }
+            _ => {}
+        }
+        kept(self.store.append(step));
+        Ok(())
+    }
+    fn step(&self, id: Dot) -> Result<Option<SealedStep>, Failed> {
+        Ok(kept(self.store.step(id)))
+    }
+    fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, Failed> {
+        Ok(kept(self.store.missing_from(version_vector)))
+    }
+    fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Failed> {
+        kept(self.store.put_blob(address, bytes));
+        Ok(())
+    }
+    fn blob(&self, address: &BlobAddress) -> Result<Option<Vec<u8>>, Failed> {
+        Ok(kept(self.store.blob(address)))
+    }
+    fn append_lock(&mut self, entry: SealedLock) -> Result<(), Failed> {
+        kept(self.store.append_lock(entry));
+        Ok(())
+    }
+    fn locks(&self) -> Result<Vec<SealedLock>, Failed> {
+        Ok(kept(self.store.locks()))
+    }
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Failed> {
+        kept(self.store.prune_locks(pruned, floor));
+        Ok(())
+    }
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, Failed> {
+        Ok(kept(self.store.lock_floor()))
+    }
+    fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
+        kept(self.store.save_session(sealed));
+        Ok(())
+    }
+    fn session(&self) -> Result<Option<Vec<u8>>, Failed> {
+        Ok(kept(self.store.session()))
+    }
+    fn clear_session(&mut self) -> Result<(), Failed> {
+        kept(self.store.clear_session());
+        Ok(())
+    }
+}

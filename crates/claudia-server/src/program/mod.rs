@@ -5,7 +5,7 @@ mod command_line;
 mod data_folder;
 mod document_folder;
 mod durable;
-mod random;
+pub(crate) mod random;
 mod settings;
 mod versioned;
 
@@ -21,11 +21,12 @@ pub use document_folder::DocumentFolder;
 pub use settings::Settings;
 
 use crate::Error;
+use crate::documents::Documents;
 
 /// A started program: its data folder locked, its settings read.
 #[derive(Debug)]
 pub struct Program {
-    data: DataFolder,
+    documents: Documents,
     author_name: String,
     devices: Vec<String>,
     web: Option<PathBuf>,
@@ -43,7 +44,7 @@ impl Program {
             .author_name
             .unwrap_or_else(|| data.settings().author_name().to_owned());
         Ok(Self {
-            data,
+            documents: Documents::new(data),
             author_name,
             devices: line.devices,
             web: line.web,
@@ -53,7 +54,13 @@ impl Program {
     /// The data folder, locked for this program.
     #[must_use]
     pub fn data(&self) -> &DataFolder {
-        &self.data
+        self.documents.data()
+    }
+
+    /// The documents of the data folder, each served by its document host (D3081).
+    #[must_use]
+    pub fn documents(&self) -> &Documents {
+        &self.documents
     }
 
     /// The author's name: the command line's, else the settings file's. Never log it (coding standards §6).
@@ -68,21 +75,27 @@ impl Program {
         &self.devices
     }
 
-    /// Serves the web build and the documents' `WebSocket`s on `listener` until `shutdown` completes.
+    /// Opens every document of the data folder (D3091), then serves the web build and the documents' `WebSocket`s on
+    /// `listener` until `shutdown` completes, and then stops every document host, each closing its store cleanly.
     ///
     /// # Errors
     ///
-    /// When serving fails.
+    /// When the folder of the documents cannot be read, or serving fails; the document hosts are stopped then too.
     pub async fn serve(
         self,
         listener: TcpListener,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
         let router = crate::web::router(self.web.as_deref());
-        axum::serve(listener, router)
-            .with_graceful_shutdown(shutdown)
-            .await
-            .map_err(Error::Serve)
+        let served = match self.documents.open_all() {
+            Ok(()) => axum::serve(listener, router)
+                .with_graceful_shutdown(shutdown)
+                .await
+                .map_err(Error::Serve),
+            Err(error) => Err(error),
+        };
+        self.documents.stop().await;
+        served
     }
 }
 
