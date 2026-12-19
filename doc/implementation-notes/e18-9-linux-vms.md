@@ -53,8 +53,10 @@ and how to use it, and is #1106's setup note.
 
 ## What was run
 
-On the owner's machine (Ubuntu 26.04, VirtualBox 7.2.6, Vagrant 2.4.9), with `bento/ubuntu-26.04` 202606.01.0;
-the results are in Taiga #1133's end-of-task comment.
+On the owner's machine (Ubuntu 26.04, VirtualBox 7.2.6, Vagrant 2.4.9), with `bento/ubuntu-26.04` 202606.01.0.
+The first `up` took about 35 minutes for both VMs; `rebuild` about 4 minutes (cargo had nothing to do, the web build
+is redone every time); `copy-doc` under a minute; `cut` and `mend` about 30 and 10 seconds, most of it Vagrant
+reading its SSH settings.
 
 - `vms.sh up` from nothing: both VMs made, provisioned and built.
 - In each VM: the service active, its log, the listeners (`ss -tln`), claudia's page over `curl`, Firefox's process
@@ -62,6 +64,13 @@ the results are in Taiga #1133's end-of-task comment.
 - A document put into A's data folder by hand, standing in for one created in a window (the seed `greeting`), then
   `vms.sh copy-doc`; the connection between the two (`ss -tn`), `vms.sh cut` and the logs' lines on the connection's
   end, `vms.sh mend` and the connection made again.
+
+What was seen: in both VMs the service active, the log's `listening` and `listening for devices` lines at
+192.168.56.1x:8766, and the screen showing Xfce logged in with Firefox on claudia's start page (Firefox's Terms of Use
+dialog over it at the first start). After `copy-doc`, one `ESTAB` connection between the two on port 8766, and the
+pair `Closed(Twice)`/`ClosedByOther(Twice)` in the logs. After `cut`, both logs said `Closed(Quiet)` within a second
+of each other, about 3 s after the cut, while each page still answered on 127.0.0.1. After `mend`, a new `ESTAB`
+connection and a new `Twice` pair within about a second.
 
 ## What could not be run
 

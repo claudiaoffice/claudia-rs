@@ -37,28 +37,43 @@ ssh_config=$(mktemp)
 copied=$(mktemp)
 trap 'rm -f "$ssh_config" "$copied"' EXIT
 
-# Runs the shell command $2 in the VM $1, passing on this script's standard input and output. Plain ssh with Vagrant's
-# settings, read once: `vagrant ssh` takes seconds each time, which would cut one VM long before the other.
-in_vm() {
-  if [[ ! -s $ssh_config ]]; then
-    vagrant ssh-config a b >"$ssh_config"
+# Reads Vagrant's SSH settings of the VMs named that are not read yet, all in one call, as each takes seconds.
+read_ssh_settings() {
+  local missing=() vm
+  for vm in "$@"; do
+    grep -qx "Host $vm" "$ssh_config" || missing+=("$vm")
+  done
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    vagrant ssh-config "${missing[@]}" >>"$ssh_config"
   fi
-  ssh -F "$ssh_config" -o LogLevel=error "$1" "$2"
+}
+
+# Runs the shell command $2 in the VM $1, passing on this script's standard input and output; further arguments go to
+# ssh. Plain ssh with Vagrant's settings: `vagrant ssh` takes seconds each time, which would cut one VM long before the
+# other.
+in_vm() {
+  local vm=$1 command=$2
+  shift 2
+  read_ssh_settings "$vm"
+  ssh -F "$ssh_config" -o LogLevel=error "$@" "$vm" "$command"
 }
 
 cut() {
+  read_ssh_settings a b
   in_vm a "sudo bash $checkout/tests/vm/provision/network.sh cut $address_b"
   in_vm b "sudo bash $checkout/tests/vm/provision/network.sh cut $address_a"
 }
 
 mend() {
+  read_ssh_settings a b
   in_vm a "sudo bash $checkout/tests/vm/provision/network.sh mend"
   in_vm b "sudo bash $checkout/tests/vm/provision/network.sh mend"
 }
 
 logs() {
   case ${1:-} in
-    a | b) in_vm "$1" "tail -n 100 -F $log" ;;
+    # A terminal, so that Ctrl-C ends the tail in the VM as well.
+    a | b) in_vm "$1" "tail -n 100 -F $log" -t ;;
     *) usage ;;
   esac
 }
@@ -85,8 +100,15 @@ document_to_copy() {
   exit 1
 }
 
+# Starts claudia in both VMs again; at the end of copy-doc, whether it copied or failed on the way.
+start_claudias() {
+  in_vm a "sudo systemctl start claudia.service" || true
+  in_vm b "sudo systemctl start claudia.service" || true
+}
+
 # Copies only the document's file (D3086) into a folder of the same id in B's data folder. Both claudias are stopped
-# meanwhile: A so that the copy has no half-written line, B so that it opens the document when it starts (D3091).
+# meanwhile: A so that the copy has no half-written line, B so that it opens the document when it starts (D3091). B's
+# file is written under another name and renamed, so that a copy cut short leaves no document behind.
 copy_doc() {
   local id file
   id=$(document_to_copy "${1:-}")
@@ -100,17 +122,17 @@ copy_doc() {
     exit 1
   fi
   # B's replica may hold steps that A's has not: it is never overwritten.
-  if in_vm b "test -e $data/documents/$id"; then
+  if in_vm b "test -e $file"; then
     echo "B has document $id already; it is left as it is" >&2
     exit 1
   fi
+  read_ssh_settings a b
+  trap 'start_claudias; rm -f "$ssh_config" "$copied"' EXIT
   in_vm b "sudo systemctl stop claudia.service"
   in_vm a "sudo systemctl stop claudia.service"
   in_vm a "cat $file" >"$copied"
-  in_vm a "sudo systemctl start claudia.service"
-  in_vm b "mkdir -p $data/documents/$id && cat >$file" <"$copied"
-  in_vm b "sudo systemctl start claudia.service"
-  echo "copied document $id from A to B, and restarted claudia in both"
+  in_vm b "cat >$data/.copied-document && mkdir -p $data/documents/$id && mv $data/.copied-document $file" <"$copied"
+  echo "copied document $id from A to B; claudia starts again in both"
 }
 
 main() {

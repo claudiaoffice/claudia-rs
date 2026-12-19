@@ -22,7 +22,8 @@ documents in `/home/vagrant/claudia-data`.
 - About 4 CPU cores, 6 GB of memory and 15 GB of disk for each VM, and an internet connection: each VM downloads its
   packages, the Rust toolchain and the web build's packages.
 
-Nothing else on the host: each VM installs its own Rust, Node 22, desktop and browsers.
+Nothing else on the host: each VM installs its own Rust, Node 22, desktop and browsers. One pair runs at a time: the
+VMs are named `claudia-a` and `claudia-b` in VirtualBox, whichever checkout made them.
 
 ## The verbs
 
@@ -37,7 +38,7 @@ tests/vm/vms.sh up
 | `up`            | Makes both VMs, or starts them, builds claudia and the web build in each, and starts claudia; each window opens on claudia's page |
 | `rebuild`       | Builds both again from the checkout as it is now, and restarts claudia in both                                     |
 | `copy-doc [ID]` | Copies a document from A to B and restarts claudia in B (and briefly in A); the id can be left out when A has one   |
-| `cut`           | Drops all traffic between the two VMs; each window stays connected to its own claudia                              |
+| `cut`           | Drops all traffic between the two VMs; each window stays connected to its own claudia. A restart of a VM mends     |
 | `mend`          | Lets the traffic through again                                                                                     |
 | `logs a`, `logs b` | Follows claudia's log in A or in B; Ctrl-C ends it                                                              |
 | `down`          | Shuts both VMs down; `up` starts them again                                                                        |
