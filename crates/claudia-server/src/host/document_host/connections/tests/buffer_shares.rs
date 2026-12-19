@@ -198,3 +198,20 @@ fn a_step_from_a_connection_detached_counts_in_no_buffer_share() {
     assert_eq!(host.buffer_shares.share_of(connections[0]), (0, 0));
     assert_eq!(host.buffer_shares.bringers(steps[2].id), []);
 }
+
+/// Steps a window makes (Taiga #1044) go to every connection subscribed, as from no connection.
+#[test]
+fn steps_from_no_connection_go_to_every_connection_subscribed() {
+    let scratch = Scratch::new("to-connections");
+    let steps = sealed(&steps_of_a_peer(&["a"]));
+    let (host, connections) = subscribed(&scratch, &steps, 2);
+    let passed = ConnectionEvent::Steps(steps[1..].to_vec());
+    assert_eq!(
+        host.to_connections(&steps[1..], None),
+        [(connections[0], passed.clone()), (connections[1], passed.clone())]
+    );
+    assert_eq!(
+        host.to_connections(&steps[1..], Some(connections[0])),
+        [(connections[1], passed)]
+    );
+}

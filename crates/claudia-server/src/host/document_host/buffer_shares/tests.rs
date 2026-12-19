@@ -76,3 +76,10 @@ fn taking_a_share_takes_only_its_own_steps_and_names_those_that_brought_one_agai
     );
     assert_eq!(shares.take(ANA), TakenShare::default());
 }
+
+/// D3163's numbers, as the tests above count from the constants.
+#[test]
+fn a_buffer_share_holds_1000_steps_or_16_mib() {
+    assert_eq!(BUFFER_SHARE_STEPS, 1000);
+    assert_eq!(BUFFER_SHARE_BYTES, 16_777_216);
+}
