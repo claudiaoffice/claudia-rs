@@ -102,11 +102,28 @@ impl Device {
         self.hand_out(Vec::new());
     }
 
-    /// Begins a lock session on the offline branch from main's heads, as the program does once the device counts
-    /// itself apart (D3120).
+    /// Begins a lock session that claims nothing on the offline branch from main's heads, as the program does once the
+    /// device counts itself apart (D3120), unless one is live.
     pub(crate) fn begin_apart(&mut self) {
+        if self.session.is_none() {
+            let offline = Branch::From(self.replica.main().heads().clone());
+            let time = self.tick();
+            self.session = self
+                .replica
+                .begin_unclaimed_session(HER, time, &offline, text(), 0..1, 1)
+                .ok();
+        }
+        self.hand_out(Vec::new());
+    }
+
+    /// The device goes apart (D3120): the live session, if any, is saved onto the offline branch with its claim, then
+    /// ended there, its claim released on main.
+    pub(crate) fn go_apart(&mut self) {
         let offline = Branch::From(self.replica.main().heads().clone());
-        self.begin(&offline, 0..1);
+        if let Some(session) = &mut self.session {
+            let _failed = self.replica.move_session(session, offline);
+        }
+        self.end();
     }
 
     /// Types `typed` in the live session, if any, and saves it.
@@ -130,14 +147,34 @@ impl Device {
         self.hand_out(Vec::new());
     }
 
-    /// Hands the live session over at the longest time, as near as today's kernel lets the program (D3120): claims the
-    /// visible characters `stretch` of main for the new session, then ends the old one, its result and its release.
-    /// Returns the new claim, if it was made.
+    /// Hands the live session over at the longest time (D3120): makes its result, keeping its claim; begins the new
+    /// session on the visible characters `stretch` of main, claiming them; then releases the old claim. When the new
+    /// session cannot begin, the old one ends as usual, its result made once. Returns the new claim, if it was made.
     pub(crate) fn hand_over(&mut self, stretch: std::ops::Range<usize>) -> Option<Dot> {
-        self.session.as_ref()?;
-        let new = self.claim(stretch);
-        self.end();
-        new
+        let mut old = self.session.take()?;
+        let time = self.tick();
+        let made = self.replica.make_hand_over_result(&mut old, time, &AllowAll);
+        if !matches!(made, Ok(Some(_))) {
+            self.session = Some(old);
+            self.hand_out(Vec::new());
+            return None;
+        }
+        let cursor = stretch.end;
+        let Ok(new) = self
+            .replica
+            .begin_session(HER, time, &Branch::Main, text(), stretch, cursor)
+        else {
+            self.session = Some(old);
+            self.end();
+            return None;
+        };
+        let claim = new.claim();
+        self.session = Some(new);
+        if let Some(old) = old.claim() {
+            let _failed = self.replica.release(HER, time, old);
+        }
+        self.hand_out(Vec::new());
+        claim
     }
 
     /// Claims the visible characters `stretch` of main. Returns the claim, if it was made.
@@ -210,6 +247,14 @@ impl Device {
     /// How many claims hold on main.
     pub(crate) fn claims_holding(&self) -> usize {
         self.replica.claims(&Branch::Main).len()
+    }
+
+    /// Main's text.
+    pub(crate) fn text(&self) -> String {
+        self.replica
+            .content()
+            .text(&text())
+            .map_or_default(claudia_core::replication::Sequence::text)
     }
 
     /// The device crashes, and the next opening recovers with a store that works.

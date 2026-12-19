@@ -159,6 +159,11 @@ impl Session {
         &self.branch
     }
 
+    /// Puts the session on `branch`, its claim kept (D3120: a device that goes apart ends it there).
+    pub(crate) fn set_branch(&mut self, branch: Branch) {
+        self.branch = branch;
+    }
+
     /// The id its result takes, once it is being made.
     pub(crate) fn result_id(&self) -> Option<Dot> {
         self.result
@@ -353,8 +358,15 @@ impl Session {
     /// began.
     #[must_use]
     pub fn is_over(&self, now: u64, idle: u64, longest: u64) -> bool {
+        now >= self.deadline(idle, longest)
+    }
+
+    /// The first second at which the session is to end ([`Session::is_over`]): `idle` seconds after its last keystroke,
+    /// or after it began if none, and at the latest `longest` seconds after it began. The document host wakes then.
+    #[must_use]
+    pub fn deadline(&self, idle: u64, longest: u64) -> u64 {
         let quiet_since = self.last.map_or(self.began, |(_, time)| time);
-        now.saturating_sub(quiet_since) >= idle || now.saturating_sub(self.began) >= longest
+        quiet_since.saturating_add(idle).min(self.began.saturating_add(longest))
     }
 
     /// What the session leaves (P2P design, decision 26): one insert for each stretch of new characters, after the kept

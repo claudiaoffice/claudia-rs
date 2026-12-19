@@ -31,6 +31,10 @@ pub enum MakeError<E> {
         /// The first id named that is not there.
         id: Dot,
     },
+    /// A lock session that claims nothing, begun on main
+    /// ([`Replica::begin_unclaimed_session`](super::Replica::begin_unclaimed_session)): every session there claims
+    /// (D3120); only a device apart, on its offline branch, claims nothing.
+    Unclaimed,
     /// The store failed.
     Store(E),
 }
@@ -43,6 +47,7 @@ impl<E: std::fmt::Display> std::fmt::Display for MakeError<E> {
             Self::HasDocument => write!(formatter, "the replica has a document already"),
             Self::Unstarted => write!(formatter, "the branch has not started here"),
             Self::NotHeld => write!(formatter, "the claim is not held"),
+            Self::Unclaimed => write!(formatter, "a lock session on main claims what it holds"),
             Self::NotFound { id } => write!(formatter, "the step names {id:?}, which is not in its branch"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
