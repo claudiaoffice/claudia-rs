@@ -66,8 +66,17 @@ impl DataFolder {
     ///
     /// [`Error::NotADocumentId`] when `id` is not a document's id (D3110); otherwise as [`DocumentFolder::open`].
     pub fn open_document(&self, id: &str) -> Result<DocumentFolder, Error> {
-        Self::check_document_id(id)?;
-        DocumentFolder::open(self.path.join(DOCUMENTS).join(id))
+        let document: DocumentId = id.parse()?;
+        Ok(DocumentFolder::open(self.path.join(DOCUMENTS).join(id))?.of_document(document))
+    }
+
+    /// Makes the folder of the new document `id`, `<data>/documents/<id>/`, for the opening that creates it (D3110).
+    ///
+    /// # Errors
+    ///
+    /// As [`DocumentFolder::create`], when the folder exists already among them.
+    pub(crate) fn create_document(&self, id: DocumentId) -> Result<DocumentFolder, Error> {
+        DocumentFolder::create(self.path.join(DOCUMENTS).join(id.to_string()), id)
     }
 
     /// Whether the data folder holds the document `id`: its folder with a document's file in it. Makes nothing.

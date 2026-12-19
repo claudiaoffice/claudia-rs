@@ -48,7 +48,7 @@ fn temporary(path: &Path) -> PathBuf {
 
 /// Flushing a folder, so that a rename in it is on the disk: Unix allows opening a folder to flush it.
 #[cfg(unix)]
-fn sync_folder(folder: &Path) -> std::io::Result<()> {
+pub(crate) fn sync_folder(folder: &Path) -> std::io::Result<()> {
     File::open(folder)?.sync_all()
 }
 
@@ -59,6 +59,6 @@ fn sync_folder(folder: &Path) -> std::io::Result<()> {
     clippy::unnecessary_wraps,
     reason = "the same signature as on Unix, where flushing a folder can fail"
 )]
-fn sync_folder(_folder: &Path) -> std::io::Result<()> {
+pub(crate) fn sync_folder(_folder: &Path) -> std::io::Result<()> {
     Ok(())
 }

@@ -35,6 +35,8 @@ pub enum Error {
     },
     /// A string that is not a document's id in its one form (D3110), which names no other folder.
     NotADocumentId,
+    /// The document's file holds another document than the one its folder is named after (D3110).
+    OtherDocument,
     /// No document by that id is in the data folder: creating one is not opening one (Taiga #1046), and a document
     /// another device has comes as a first replica (Taiga #1062).
     NoSuchDocument,
@@ -74,6 +76,10 @@ impl std::fmt::Display for Error {
             ),
             Self::NotADocumentId => write!(f, "not a document's id"),
             Self::NoSuchDocument => write!(f, "no document by that id is here"),
+            Self::OtherDocument => write!(
+                f,
+                "the document's file holds another document than its folder's name says"
+            ),
             Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
             Self::Serve(source) => write!(f, "serving failed: {source}"),
             Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
@@ -98,6 +104,7 @@ impl std::error::Error for Error {
             | Self::Locked { .. }
             | Self::NotADocumentId
             | Self::NoSuchDocument
+            | Self::OtherDocument
             | Self::StoreFailed
             | Self::DocumentHostEnded
             | Self::Stopping => None,
@@ -152,6 +159,11 @@ mod tests {
             ),
             (Error::NotADocumentId, "not a document's id", false),
             (Error::NoSuchDocument, "no document by that id is here", false),
+            (
+                Error::OtherDocument,
+                "the document's file holds another document than its folder's name says",
+                false,
+            ),
             (
                 Error::DocumentHostEnded,
                 "the document could not be opened; try again",

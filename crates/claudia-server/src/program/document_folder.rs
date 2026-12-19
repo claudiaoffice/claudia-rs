@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use claudia_core::replication::{AuthorId, OpeningId};
 use serde::{Deserialize, Serialize};
 
-use super::{random, versioned};
+use super::{DocumentId, durable, random, versioned};
 use crate::Error;
+use crate::error::io_error;
 
 /// The file of the author id, in a document's folder.
 const AUTHOR: &str = "author.toml";
@@ -26,6 +27,8 @@ const OPENINGS: &str = "openings.toml";
 #[derive(Debug)]
 pub struct DocumentFolder {
     folder: PathBuf,
+    /// The document's id, which names the folder, when it was opened by its id (D3110).
+    id: Option<DocumentId>,
     author: AuthorId,
     opening: OpeningId,
     /// The openings not closed cleanly, as the file lists them.
@@ -57,10 +60,51 @@ impl DocumentFolder {
         };
         Ok(Self {
             folder,
+            id: None,
             author,
             opening,
             list,
         })
+    }
+
+    /// Makes the folder of the new document `id` at `folder`, which must not exist, for the opening that creates the
+    /// document: the one of its creating step, whose dot is the id (D3055, D3110). Draws the author id and keeps it
+    /// before the store is first made (D3086); the list of openings not closed cleanly is empty.
+    ///
+    /// # Errors
+    ///
+    /// When the folder exists already, so that no document is ever created in another's folder; when it or the
+    /// author file cannot be made, or the system gives no random numbers.
+    pub(crate) fn create(folder: PathBuf, id: DocumentId) -> Result<Self, Error> {
+        let documents = folder.parent().unwrap_or(&folder);
+        durable::make_folder(documents)?;
+        // Not `make_folder`: making a folder that exists fails, which no other way of making it does.
+        std::fs::create_dir(&folder).map_err(io_error(&folder))?;
+        durable::sync_folder(documents).map_err(io_error(documents))?;
+        let author = author(&folder.join(AUTHOR), &mut random::draw)?;
+        Ok(Self {
+            folder,
+            id: Some(id),
+            author,
+            opening: id.creating_step().opening,
+            list: Vec::new(),
+        })
+    }
+
+    /// The folder as the folder of the document `id`, which it is named after.
+    pub(crate) fn of_document(mut self, id: DocumentId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    /// The id of the document whose folder this is, when it was opened by its id.
+    pub(crate) fn id(&self) -> Option<DocumentId> {
+        self.id
+    }
+
+    /// The folder itself.
+    pub(crate) fn path(&self) -> &Path {
+        &self.folder
     }
 
     /// The author id of this device's author in this document, the same at every opening.
