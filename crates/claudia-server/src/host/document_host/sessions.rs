@@ -79,7 +79,7 @@ impl Sessions {
         }
     }
 
-    /// Makes `edit` of `window` at `now`: its characters resolved at the door (D3120), refused with `locked` where it
+    /// Makes `edit` of `window` at `now`: its characters resolved at the provisional id door (D3120, D3103), refused with `locked` where it
     /// touches what the live session of another window holds, else taking the lock over: the other window's session
     /// ends first (D3120, "One lock per device").
     pub(super) fn replace_text<S: Store>(
