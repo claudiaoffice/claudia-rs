@@ -37,15 +37,20 @@ function conditionalRegions(node: Node, found: number[] = []): number[] {
   return found
 }
 
+// #1142: one case per component, so no case grows as components are added and none comes near vitest's 5 s limit on a
+// busy machine (the single case it replaces took 2.8 s within the full suite with coverage). `sourceMap: false`: the
+// test reads only the template's tree, and the source maps `parse` makes by default were half its time.
 describe('polite live regions', () => {
   const app = new URL('../app/', import.meta.url)
   const components = readdirSync(app, { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.vue'))
 
-  it('are on the page before what they say', () => {
-    const conditional = components.flatMap((path) => {
-      const template = parse(readFileSync(new URL(path, app), 'utf8')).descriptor.template
-      return template ? conditionalRegions(template.ast as unknown as Node).map((line) => `${path}:${line}`) : []
-    })
+  it('are looked for in every component', () => {
+    expect(components.length).toBeGreaterThan(0)
+  })
+
+  it.each(components)('are on the page before what they say, in %s', (path) => {
+    const template = parse(readFileSync(new URL(path, app), 'utf8'), { sourceMap: false }).descriptor.template
+    const conditional = template ? conditionalRegions(template.ast as unknown as Node).map((line) => `${path}:${line}`) : []
     expect(conditional).toEqual([])
   })
 
