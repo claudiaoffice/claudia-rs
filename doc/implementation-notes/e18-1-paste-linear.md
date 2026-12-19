@@ -96,6 +96,14 @@ adjacent splices of a unit (each keystroke stays one splice; a paste of a word i
   sizes agree, and at the end every state on either stack comes back. 20,000 cases passed once; two planted bugs (units
   rebuilt in the wrong order, a splice's cursor lost) failed at once.
 - `a_unit_left_with_nothing_to_splice_still_brings_back_its_cursor` (`session/model_tests.rs`).
+- `a_new_unit_leaves_the_units_before_it_as_they_were` (`session/tests.rs`): no empty splice goes into the unit
+  before, which the saved session would hold.
+
+## Mutation testing
+
+`cargo mutants --in-diff` against `origin/main`, as CI runs it: 76 mutants, 71 caught, 4 unviable, 1 missed. The one
+missed, `count > 0` to `>= 0` in `Session::put`, recorded an empty splice into the unit before: undo brings back the
+same, but the saved session differs. `a_new_unit_leaves_the_units_before_it_as_they_were` now catches it.
 - `a_saved_session_of_an_older_format_is_named_as_older_and_kept` (`tests/recovery.rs`) now covers formats 1 and 2.
 - The existing session tests of the kernel and composes pass unchanged.
 

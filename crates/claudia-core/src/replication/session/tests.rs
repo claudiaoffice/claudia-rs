@@ -158,3 +158,20 @@ fn a_paste_of_words_undoes_and_redoes_a_word_at_a_time() {
         ("abone two threecd".to_owned(), 15)
     );
 }
+
+/// Typing that begins a new undo unit leaves the units before it as they were: nothing of it, not even an empty
+/// splice, goes into the unit before, which the saved session holds (D3079).
+#[test]
+fn a_new_unit_leaves_the_units_before_it_as_they_were() {
+    let mut ana = Replica::new(ANA);
+    ana.create(AuthorId(1), 0, insert(None, "abcd"), &AllowAll)
+        .expect("an empty replica creates a document");
+    let mut session = ana
+        .begin_session(AuthorId(1), 0, &Branch::Main, body(), 0..4, 2)
+        .expect("nothing holds it");
+    session.type_text("xy", 1);
+    let before = session.undo.clone();
+    session.type_text("zw", 1 + session.pause);
+    assert_eq!(session.undo.len(), 2, "after a pause, a unit of its own");
+    assert_eq!(session.undo[..1], before[..]);
+}
