@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Key, LockKind, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+    AllowAll, AuthorId, Dot, Key, LockKind, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 
 use super::*;
