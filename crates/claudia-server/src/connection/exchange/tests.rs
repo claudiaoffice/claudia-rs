@@ -16,6 +16,8 @@ use crate::connection::wire::Kind;
 use crate::program::DataFolder;
 
 mod dialling_end;
+mod twice;
+mod when_the_document_host_ends;
 
 /// The document of the tests, named by the dot of its creating step, which `steps_of_a_peer` makes.
 const LETTER: &str = "000000000000004d-1";
@@ -205,91 +207,6 @@ async fn a_frame_before_the_hello_longer_than_a_hellos_limit_is_closed_limit() {
     let longer = u32::try_from(crate::connection::wire::HELLO_FRAME_LIMIT + 1).unwrap();
     other.writer.write_all(&longer.to_be_bytes()).await.unwrap();
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Limit));
-}
-
-#[tokio::test]
-async fn a_listener_whose_program_stops_closes_stopping() {
-    let scratch = Scratch::new("stopping");
-    let documents = scratch.documents(&[]);
-    documents.stop().await;
-    let (mut other, ended) = listening(documents);
-    other.writer.write_all(&PREAMBLE).await.unwrap();
-    other.write(&hello_for(letter())).await;
-    other.incoming.preamble().await.unwrap();
-    assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));
-    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Stopping));
-}
-
-/// A connection that ends, however it ends, tells its document host, which forgets it at once.
-#[tokio::test]
-async fn a_connection_that_ends_tells_its_document_host() {
-    let (requests, mut served) = mpsc::channel(4);
-    let (ours, _theirs) = duplex(64);
-    let (reader, _writer) = split(ours);
-    let (queue, _queued) = mpsc::channel(4);
-    let attaching = tokio::spawn(async move {
-        let attached = Exchange::attach(ConnectionSender::of(requests), Incoming::new(reader), queue).await;
-        attached.is_ok()
-    });
-    let Some(crate::host::ConnectionRequest::Attach { answer, .. }) = served.recv().await else {
-        panic!("an attach first");
-    };
-    answer.send((ConnectionKey::of(7), Have::default())).unwrap();
-    assert!(attaching.await.unwrap());
-    let closed = served.recv().await;
-    assert!(
-        matches!(closed, Some(crate::host::ConnectionRequest::Closed(key)) if key == ConnectionKey::of(7)),
-        "{closed:?}"
-    );
-}
-
-#[tokio::test]
-async fn a_connections_way_to_its_document_host_says_when_the_document_host_has_ended() {
-    let scratch = Scratch::new("host-ended");
-    let documents = scratch.documents(&[]);
-    let host = documents.connect(LETTER).unwrap();
-    assert!(!host.is_closed());
-    documents.stop().await;
-    assert!(host.is_closed());
-}
-
-#[tokio::test]
-async fn a_connection_whose_program_stops_closes_stopping() {
-    let scratch = Scratch::new("stops-later");
-    let documents = std::sync::Arc::new(scratch.documents(&[]));
-    let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
-    other.met().await;
-    other.write(&Message::Have(Have::default())).await;
-    assert_eq!(other.message().await, Message::CaughtUp);
-    documents.stop().await;
-    assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));
-    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Stopping));
-}
-
-/// D3161: of two connections each end dialled, the one the smaller program run dialled is kept; this end's id is
-/// random, and none is above `[0xff; 8]` but that one.
-#[tokio::test]
-async fn a_connection_that_loses_to_one_kept_closes_twice() {
-    let scratch = Scratch::new("twice-loses");
-    let kept = KeptConnections::new();
-    let _dialled_here = kept.keep(letter(), [0; 8], [0xff; 8], true).unwrap();
-    let (mut other, ended) = listening_kept(std::sync::Arc::new(scratch.documents(&[])), kept);
-    other.hellos_as([0xff; 8], vec![1]).await;
-    assert_eq!(other.message().await, Message::Closing(ClosingReason::Twice));
-    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Twice));
-}
-
-/// D3161: of two connections the same end dialled, the newer is kept, and the older closes "twice".
-#[tokio::test]
-async fn a_connection_replaced_by_a_newer_one_closes_twice() {
-    let scratch = Scratch::new("twice-replaced");
-    let kept = KeptConnections::new();
-    let documents = std::sync::Arc::new(scratch.documents(&[]));
-    let (mut other, ended) = listening_kept(documents, std::sync::Arc::clone(&kept));
-    other.met().await;
-    let _newer = kept.keep(letter(), [0; 8], [9; 8], false).unwrap();
-    assert_eq!(other.message().await, Message::Closing(ClosingReason::Twice));
-    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Twice));
 }
 
 #[tokio::test]
