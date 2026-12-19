@@ -9,7 +9,7 @@ it.
 
 | Item | Where | What it is |
 | --- | --- | --- |
-| `CommandLine` | `program::command_line` | `--data`, `--port` (8765), `--author-name`, `--device` (repeated), `--web` |
+| `CommandLine` | `program::command_line` | `--data`, `--port` (8765), `--author-name`, `--device` (repeated), `--listen` (127.0.0.1:8766, #1059), `--web` |
 | `Program`, `run` | `program` | Starts: locks the data folder, reads the settings; serves until Ctrl-C (D3080) |
 | `DataFolder` | `program::data_folder` | Locked by `<data>/lock` (D3084); its settings; a document's folder by id |
 | `Settings` | `program::settings` | `<data>/settings.toml`: lock times, radius, the author's name (D3085) |

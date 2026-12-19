@@ -220,8 +220,14 @@ impl ConnectionChannels {
     }
 
     /// Sends each connection its events without waiting: a connection whose channel is full has fallen behind, and
-    /// one whose channel is closed is gone; either is dropped (D3081). Returns the windows' events.
-    fn send<S: Store>(&mut self, host: &mut DocumentHost<S>, events: HostEvents) -> Vec<(WindowId, WindowEvent)>
+    /// one whose channel is closed is gone; either is dropped (D3081). Returns the windows' events. Steps a window
+    /// makes reach the connections this way too: `HostEvents { connections: host.to_connections(&sealed, None), .. }`
+    /// (Taiga #1044).
+    pub(crate) fn send<S: Store>(
+        &mut self,
+        host: &mut DocumentHost<S>,
+        events: HostEvents,
+    ) -> Vec<(WindowId, WindowEvent)>
     where
         S::Error: Send + Sync + 'static,
     {

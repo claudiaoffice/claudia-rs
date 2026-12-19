@@ -8,10 +8,11 @@ what the other lacks, worked out from the version vectors in the have; after tha
 also one received from another device (P2P design, decision 7); a step is stored before it is passed on (D3050), and
 the kernel's causal buffer orders steps that arrive early. It is built and tested headless first, devices in one
 process over real sockets, then between real programs in the device harness. It proposes D3165, undecided until the
-owner agrees, and an amendment of D3161.
+owner agrees.
 
 | Item | Where | What it is |
 | --- | --- | --- |
+| `document_id`, `creating_step` | `connection::document_id` | From the creating step's dot a hello names to the document id `documents` keys documents by (`<opening>-<counter>`, the owner's form of 2026-12-19, Taiga #1046), and back: the one place #1046's `DocumentId` replaces |
 | `wire` | `connection::wire` | The bytes (D3160, D3165): `PREAMBLE`, `encode`, `FrameReader` (bytes in as they come, frames out), `Message`, `Received`, `Hello`, `Kind`, `ClosingReason`, the limits |
 | `Incoming`, `write_queued` | `connection::link` | The two halves of a connection's bytes: frames read, quiet after 3 s without a byte; queued bytes written, a ping after 1 s without sending, quiet when writing makes no progress for 3 s (D3164) |
 | `run`, `Side` | `connection::exchange` | One connection: preamble and hellos within 5 s, then have, catch-up one part per have, caught up, live steps |
@@ -26,8 +27,9 @@ owner agrees, and an amendment of D3161.
 ## How it works
 
 - **Hellos** (D3161, D3165). Both ends send the preamble at once; the dialler sends its hello with it. The listener
-  reads the dialler's hello, finds the document by the data folder id it names (`Documents::connect`, which starts its
-  document host if none runs, as after a panic), and answers with its own hello, or closes "not here". Each end closes
+  reads the dialler's hello, finds the document by the id made from the creating step's dot it names
+  (`Documents::connect`, which starts its document host if none runs, as after a panic), and answers with its own
+  hello, or closes "not here". Each end closes
   "self" on its own program run id, and "step format" when the other does not read step format 1. The preamble and
   the hello must come within 5 s ("limit"), in a frame of at most 4 KiB; pings before it are passed over, as the
   listener pings while it waits for the dialler's hello; any other first frame is "malformed"; another major version
@@ -69,9 +71,15 @@ owner agrees, and an amendment of D3161.
 
 - **Steps made on a device** come with #1044's lock sessions. Until then, `ConnectionSender::receive`, kept from
   #1043, takes in a step from no connection, which is passed on to every connection subscribed: the headless tests type
-  with it. #1044 passes the steps its sessions make on with `DocumentHost::to_connections`.
-- **The hello names the document by its data folder id**, not the creating step's dot (D3165, a proposed amendment
-  of D3161): the documents on main are known by it, and a document with no step yet has no dot. Fable agreed.
+  with it. #1044 passes the steps its sessions make on: `DocumentHost::to_connections(&sealed, None)` gives each
+  connection's event, and the thin task sends them with `ConnectionChannels::send` (in `host/connections.rs`), as it
+  does for steps from connections.
+- **The hello names the creating step's dot** (D3161). `documents` still keys documents by a string; the id is made
+  from the dot by `connection::document_id`, in the form the owner decided on 2026-12-19 (Taiga #1046), so that
+  switching to #1046's `DocumentId` is a change in one place, for whichever branch merges second. A document whose
+  folder is not named so (as the seed documents `greeting` and `empty`, and the tests of #1043) gets no dialler and
+  cannot be reached; the harness seeds `greeting` under `0000000000000a7a-1`, its creating step's dot. The fixtures
+  need dot-form names once #1046 is in; #1046 may rename them.
 - **The lock version vector of a have is empty** in this build: the kernel's is private, and lock entries travel with
   #1060. It reads as lacking every lock entry, harmless while none travels.
 - **"Twice" is not resolved**: two devices that each dial the other keep two connections for a document, and each step
@@ -88,8 +96,7 @@ owner agrees, and an amendment of D3161.
 - **"Connected" and "apart" are not decided** (#1063, Q1). The document host keeps each connection's first haves and
   whether the other said caught up; nothing reads them yet but tests.
 - Steps of format 1 only: "step format" closes an end whose hello does not list 1, whatever the store holds.
-- The listener routes by the document an untrusted hello names: checked as a data folder id and at most 128 bytes
-  first. It takes any number of connections: a cap on them, and limits per peer, wait for peers that are known (M9,
+- The listener routes by the document an untrusted hello names: a dot, turned into a document id of one form only. It takes any number of connections: a cap on them, and limits per peer, wait for peers that are known (M9,
   D3163); until the hello a frame is at most 4 KiB. Logs name no document and no address of a document, only how a connection ended.
 - New dependency: `postcard` 1 in `claudia-server`, the version `claudia-core` already locks (no new crate in
   `Cargo.lock`), as D3160 decided the frames are postcard. `tokio` gains `io-util` and `time`, and `test-util` for the

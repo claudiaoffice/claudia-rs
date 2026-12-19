@@ -15,7 +15,7 @@ use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::SealedStep;
 use claudia_server::connection::wire::{ClosingReason, FrameReader, Hello, Message, PREAMBLE, Received, encode};
 use claudia_server::host::Have;
-use devices::{Author, DOCUMENT, Device, creating_step};
+use devices::{Author, Device, creating_step};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -118,7 +118,7 @@ impl Scripted {
         let mut stream = TcpStream::connect(device.address()).await.unwrap();
         stream.write_all(&PREAMBLE).await.unwrap();
         let hello = Hello {
-            document: DOCUMENT.into(),
+            document: creating_step().id,
             program_run: [9; 8],
             step_formats: vec![1],
         };
@@ -201,7 +201,10 @@ async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
     let mut stream = TcpStream::connect(a.address()).await.unwrap();
     stream.write_all(&PREAMBLE).await.unwrap();
     let hello = Hello {
-        document: "memo".into(),
+        document: Dot {
+            opening: claudia_core::replication::OpeningId::from_random(2),
+            counter: 1,
+        },
         program_run: [9; 8],
         step_formats: vec![1],
     };

@@ -82,6 +82,16 @@ async fn a_folder_of_documents_that_cannot_be_read_is_said_when_the_program_serv
     assert!(matches!(refused, Err(claudia_server::Error::Io { .. })), "{refused:?}");
 }
 
+/// A document named by the dot of its creating step (D3161), as the connections need.
+const LETTER: &str = "000000000000004d-1";
+
+fn letter() -> claudia_core::replication::Dot {
+    claudia_core::replication::Dot {
+        opening: claudia_core::replication::OpeningId::from_random(0x4d),
+        counter: 1,
+    }
+}
+
 /// The bytes a device sends first: the preamble, then its hello, which is returned (D3160, D3161).
 #[expect(
     clippy::unwrap_used,
@@ -117,7 +127,7 @@ async fn read_hello(stream: &mut tokio::net::TcpStream) -> claudia_server::conne
 #[tokio::test]
 async fn a_program_dials_the_devices_its_command_line_names_for_every_document() {
     let scratch = Scratch::new("program-dials");
-    empty_document::make(scratch.path(), "letter");
+    empty_document::make(scratch.path(), LETTER);
     let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = other.local_addr().unwrap().to_string();
     let program = start(&scratch, &["--device", &address]);
@@ -128,7 +138,7 @@ async fn a_program_dials_the_devices_its_command_line_names_for_every_document()
         let _ = stopped.await;
     }));
     let (mut stream, _) = other.accept().await.unwrap();
-    assert_eq!(read_hello(&mut stream).await.document, "letter");
+    assert_eq!(read_hello(&mut stream).await.document, letter());
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
@@ -138,7 +148,7 @@ async fn a_program_answers_a_device_that_connects_to_it() {
     use claudia_server::connection::wire::{Hello, Message, PREAMBLE, encode};
     use tokio::io::AsyncWriteExt;
     let scratch = Scratch::new("program-answers");
-    empty_document::make(scratch.path(), "letter");
+    empty_document::make(scratch.path(), LETTER);
     let program = start(&scratch, &[]);
     let web = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let devices = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -150,12 +160,12 @@ async fn a_program_answers_a_device_that_connects_to_it() {
     let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
     stream.write_all(&PREAMBLE).await.unwrap();
     let hello = Hello {
-        document: "letter".into(),
+        document: letter(),
         program_run: [9; 8],
         step_formats: vec![1],
     };
     stream.write_all(&encode(&Message::Hello(hello))).await.unwrap();
-    assert_eq!(read_hello(&mut stream).await.document, "letter");
+    assert_eq!(read_hello(&mut stream).await.document, letter());
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

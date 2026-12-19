@@ -4,7 +4,7 @@ use super::*;
 
 fn hello() -> Hello {
     Hello {
-        document: "letter".into(),
+        document: dot(0x0a7a, 1),
         program_run: [1, 2, 3, 4, 5, 6, 7, 8],
         step_formats: vec![1],
     }
@@ -61,9 +61,8 @@ fn the_bytes_of_every_kind_are_pinned() {
     let frames: [(Message, &[u8]); 6] = [
         (
             Message::Hello(hello()),
-            &[
-                0, 0, 0, 18, 1, 6, b'l', b'e', b't', b't', b'e', b'r', 1, 2, 3, 4, 5, 6, 7, 8, 1, 1,
-            ],
+            // The dot: its opening 0x0a7a and its counter 1, each a varint.
+            &[0, 0, 0, 14, 1, 0xfa, 0x14, 1, 1, 2, 3, 4, 5, 6, 7, 8, 1, 1],
         ),
         (
             Message::Have(Have {
@@ -210,20 +209,6 @@ fn a_sealed_step_larger_than_the_limit_is_refused() {
         bytes: vec![1; SEALED_LIMIT + 1],
     };
     assert_eq!(read(&encode(&Message::Steps(vec![larger]))), Err(WireError::Limit));
-}
-
-#[test]
-fn a_document_id_longer_than_the_limit_is_malformed() {
-    let long = Hello {
-        document: "a".repeat(DOCUMENT_ID_LIMIT + 1),
-        ..hello()
-    };
-    assert_eq!(read(&encode(&Message::Hello(long))), Err(WireError::Malformed));
-    let longest = Hello {
-        document: "a".repeat(DOCUMENT_ID_LIMIT),
-        ..hello()
-    };
-    assert!(read(&encode(&Message::Hello(longest))).is_ok());
 }
 
 #[test]

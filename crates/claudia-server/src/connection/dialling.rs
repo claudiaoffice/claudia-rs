@@ -8,11 +8,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudia_core::replication::Dot;
 use claudia_core::storage::Store;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
+use super::document_id::creating_step;
 use super::exchange::{Side, run};
 use super::link::Ended;
 use super::wire::ClosingReason;
@@ -56,9 +58,15 @@ impl Connections {
     {
         let address = listener.local_addr().map_err(Error::Serve)?;
         let mut tasks = JoinSet::new();
-        for document in documents.data().document_ids()? {
+        for id in documents.data().document_ids()? {
+            // A document is named by its creating step's dot (D3161): one whose folder is named otherwise is reached
+            // by no device.
+            let Some(document) = creating_step(&id) else {
+                tracing::warn!("a document whose folder is not named by its creating step connects to no device");
+                continue;
+            };
             for device in devices {
-                tasks.spawn(dial(Arc::clone(&documents), document.clone(), device.clone()));
+                tasks.spawn(dial(Arc::clone(&documents), document, device.clone()));
             }
         }
         tasks.spawn(listen(documents, listener));
@@ -101,7 +109,7 @@ where
 
 /// Keeps a connection for `document` to `address` open, dialling again as D3164 says, until it reaches itself or is
 /// dropped.
-async fn dial<S>(documents: Arc<Documents<S>>, document: String, address: String)
+async fn dial<S>(documents: Arc<Documents<S>>, document: Dot, address: String)
 where
     S: Store + Send + Sync + 'static,
     S::Error: Send + Sync + 'static,
@@ -114,7 +122,7 @@ where
             wait = again(draw());
             continue;
         };
-        let ended = connect(stream, &documents, Side::Dialler { document: &document }).await;
+        let ended = connect(stream, &documents, Side::Dialler { document }).await;
         tracing::info!(?ended, "a connection to another device has ended");
         match wait_after(ended, draw()) {
             Some(next) => wait = next,
@@ -124,7 +132,7 @@ where
 }
 
 /// Runs the connection on `stream` until it ends.
-async fn connect<S>(stream: TcpStream, documents: &Documents<S>, side: Side<'_>) -> Ended
+async fn connect<S>(stream: TcpStream, documents: &Documents<S>, side: Side) -> Ended
 where
     S: Store + Send + 'static,
     S::Error: Send + Sync + 'static,

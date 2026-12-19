@@ -14,6 +14,25 @@ use super::*;
 use crate::connection::wire::Kind;
 use crate::program::DataFolder;
 
+/// The document of the tests, named by the dot of its creating step, which `steps_of_a_peer` makes.
+const LETTER: &str = "000000000000004d-1";
+
+/// The dot of the creating step of [`LETTER`].
+fn letter() -> Dot {
+    Dot {
+        opening: OpeningId::from_random(0x4d),
+        counter: 1,
+    }
+}
+
+/// Another document, which no device of the tests has.
+fn memo() -> Dot {
+    Dot {
+        opening: OpeningId::from_random(0x4e),
+        counter: 1,
+    }
+}
+
 /// A data folder of its own for one test, deleted when the test ends.
 struct Scratch(PathBuf);
 
@@ -26,9 +45,9 @@ impl Scratch {
         Self(path)
     }
 
-    /// The documents of the folder, after the document "letter" was given `steps`.
+    /// The documents of the folder, after the document [`LETTER`] was given `steps`.
     fn documents(&self, steps: &[SealedStep]) -> Documents {
-        let folder = self.0.join("documents").join("letter");
+        let folder = self.0.join("documents").join(LETTER);
         let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
         for step in steps {
             store.append(step.clone()).unwrap();
@@ -108,11 +127,11 @@ impl Scripted {
         }
     }
 
-    /// Sends the preamble and a hello for "letter" with `formats`, and reads the other end's.
+    /// Sends the preamble and a hello for [`LETTER`] with `formats`, and reads the other end's.
     async fn hellos(&mut self, formats: Vec<u8>) -> Hello {
         self.writer.write_all(&PREAMBLE).await.unwrap();
         self.write(&Message::Hello(Hello {
-            document: "letter".into(),
+            document: letter(),
             program_run: [9; 8],
             step_formats: formats,
         }))
@@ -152,12 +171,12 @@ fn listening_on(documents: std::sync::Arc<Documents>) -> (Scripted, tokio::task:
     (scripted, ended)
 }
 
-/// A connection whose dialling end runs against `documents`, for "letter", its other end scripted as the listener.
+/// A connection whose dialling end runs against `documents`, for [`LETTER`], its other end scripted as the listener.
 fn dialling(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) {
     let (ours, theirs) = duplex(1 << 20);
     let (reader, writer) = split(ours);
     let ended =
-        tokio::spawn(async move { run(reader, writer, &documents, Side::Dialler { document: "letter" }).await });
+        tokio::spawn(async move { run(reader, writer, &documents, Side::Dialler { document: letter() }).await });
     let (reader, writer) = split(theirs);
     let scripted = Scripted {
         incoming: Incoming::new(reader),
@@ -178,9 +197,9 @@ impl Scripted {
     }
 }
 
-fn hello_for(document: &str) -> Message {
+fn hello_for(document: Dot) -> Message {
     Message::Hello(Hello {
-        document: document.into(),
+        document,
         program_run: [9; 8],
         step_formats: vec![1],
     })
@@ -191,10 +210,10 @@ fn hello_for(document: &str) -> Message {
 async fn the_dialler_passes_over_pings_before_the_listeners_hello() {
     let scratch = Scratch::new("pings-first");
     let (mut other, _ended) = dialling(scratch.documents(&[]));
-    assert_eq!(other.listen().await.document, "letter");
+    assert_eq!(other.listen().await.document, letter());
     other.write(&Message::Ping).await;
     other.write(&Message::Ping).await;
-    other.write(&hello_for("letter")).await;
+    other.write(&hello_for(letter())).await;
     assert!(matches!(other.message().await, Message::Have(_)));
 }
 
@@ -210,7 +229,7 @@ async fn a_listener_that_closes_before_its_hello_ends_the_dialler_with_its_reaso
 #[tokio::test]
 async fn a_hello_for_another_document_or_another_first_frame_is_malformed() {
     let scratch = Scratch::new("other-document");
-    for first in [hello_for("memo"), Message::Have(Have::default())] {
+    for first in [hello_for(memo()), Message::Have(Have::default())] {
         let (mut other, ended) = dialling(scratch.documents(&[]));
         other.listen().await;
         other.write(&first).await;
@@ -236,7 +255,7 @@ async fn a_listener_whose_program_stops_closes_stopping() {
     documents.stop().await;
     let (mut other, ended) = listening(documents);
     other.writer.write_all(&PREAMBLE).await.unwrap();
-    other.write(&hello_for("letter")).await;
+    other.write(&hello_for(letter())).await;
     other.incoming.preamble().await.unwrap();
     assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Stopping));
@@ -272,13 +291,13 @@ async fn the_listener_answers_a_hello_for_a_document_here_with_its_own_and_its_h
     let scratch = Scratch::new("hello");
     let steps = steps_of_a_peer(1);
     let documents = scratch.documents(&steps);
-    let run_id = documents.program_run_id("letter").unwrap();
+    let run_id = documents.program_run_id(LETTER).unwrap();
     let (mut other, _ended) = listening(documents);
     let hello = other.hellos(vec![1]).await;
     assert_eq!(
         hello,
         Hello {
-            document: "letter".into(),
+            document: letter(),
             program_run: run_id.to_bytes(),
             step_formats: vec![STEP_FORMAT],
         }
@@ -339,7 +358,7 @@ async fn after_caught_up_a_step_delivered_goes_out_live_and_a_have_asks_anew_for
     let scratch = Scratch::new("live");
     let steps = steps_of_a_peer(PART_STEPS + 3);
     let documents = scratch.documents(&steps[..1]);
-    let typing = documents.connect("letter").unwrap();
+    let typing = documents.connect(LETTER).unwrap();
     let (mut other, _ended) = listening(documents);
     other.met().await;
     other.write(&Message::Have(have_of(&steps[..1]))).await;
@@ -374,7 +393,7 @@ async fn a_hello_for_a_document_not_here_is_closed_not_here() {
     other.writer.write_all(&PREAMBLE).await.unwrap();
     other
         .write(&Message::Hello(Hello {
-            document: "memo".into(),
+            document: memo(),
             program_run: [9; 8],
             step_formats: vec![1],
         }))
@@ -400,7 +419,7 @@ async fn an_end_that_reached_itself_closes_self() {
     let (ours, theirs) = duplex(1 << 16);
     let ((reader, writer), (their_reader, their_writer)) = (split(ours), split(theirs));
     let (dialled, listened) = tokio::join!(
-        run(reader, writer, &documents, Side::Dialler { document: "letter" }),
+        run(reader, writer, &documents, Side::Dialler { document: letter() }),
         run(their_reader, their_writer, &documents, Side::Listener),
     );
     assert_eq!(dialled, Ended::Closed(ClosingReason::ReachedItself));
@@ -455,7 +474,7 @@ async fn an_end_whose_hello_does_not_come_within_5_seconds_is_closed_limit() {
     let (mut other, ended) = listening(scratch.documents(&[]));
     other.writer.write_all(&PREAMBLE).await.unwrap();
     let hello = encode(&Message::Hello(Hello {
-        document: "letter".into(),
+        document: letter(),
         program_run: [9; 8],
         step_formats: vec![1],
     }));

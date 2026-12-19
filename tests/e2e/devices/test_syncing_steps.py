@@ -10,14 +10,16 @@ from claudia_devices import ROOT, HarnessDevices, agree
 
 #: The seed documents (``tests/fixtures/documents``), made by ``claudia-server``'s ``seed_documents`` test.
 SEEDS = ROOT / "tests" / "fixtures" / "documents"
-#: The document ``greeting`` with its steps, and as a device has it that has none of them yet.
-GREETING = {"greeting": SEEDS / "greeting"}
-NO_STEPS_YET = {"greeting": SEEDS / "empty"}
+#: The seed ``greeting`` under its document id, the dot of its creating step (D3161), as connections need: with its
+#: steps, and as a device has it that has none of them yet.
+GREETING_ID = "0000000000000a7a-1"
+GREETING = {GREETING_ID: SEEDS / "greeting"}
+NO_STEPS_YET = {GREETING_ID: SEEDS / "empty"}
 
 
 def text_of(devices: HarnessDevices) -> str:
     """The document's one text, as main shows it on the devices, once they agree."""
-    texts = agree(devices.all, "greeting")[0].main["texts"]
+    texts = agree(devices.all, GREETING_ID)[0].main["texts"]
     assert len(texts) == 1, texts
     return str(texts[0]["text"])
 
@@ -37,14 +39,14 @@ def test_a_device_that_lacks_the_steps_gets_them_from_one_that_got_them_itself(d
     assert text_of(devices) == "Hello world"
     assert ana.stop() == 0
     (cleo,) = devices.start(1, seeds=NO_STEPS_YET)
-    agree([ben, cleo], "greeting")
+    agree([ben, cleo], GREETING_ID)
 
 
 def test_a_device_stopped_and_started_again_is_connected_again(devices: HarnessDevices) -> None:
     ana, ben = devices.start(2, seeds=NO_STEPS_YET)
-    agree([ana, ben], "greeting")
+    agree([ana, ben], GREETING_ID)
     assert ana.stop() == 0
-    ana.seed("greeting", SEEDS / "greeting")
+    ana.seed(GREETING_ID, SEEDS / "greeting")
     ana.start()
     assert text_of(devices) == "Hello world"
 
@@ -52,10 +54,10 @@ def test_a_device_stopped_and_started_again_is_connected_again(devices: HarnessD
 def test_a_device_killed_and_started_again_dials_again(devices: HarnessDevices) -> None:
     (ana,) = devices.start(1, seeds=NO_STEPS_YET)
     (ben,) = devices.start(1, seeds=NO_STEPS_YET)
-    agree([ana, ben], "greeting")
+    agree([ana, ben], GREETING_ID)
     ben.kill()
     ana.stop()
-    ana.seed("greeting", SEEDS / "greeting")
+    ana.seed(GREETING_ID, SEEDS / "greeting")
     ana.start()
     ben.start()
     assert text_of(devices) == "Hello world"

@@ -5,7 +5,17 @@ use claudia_document_file::JsonLinesStore;
 use super::*;
 use crate::program::DataFolder;
 
-/// A data folder of its own with the document "letter", deleted when the test ends.
+/// The document of the tests, named by the dot of its creating step.
+const LETTER: &str = "000000000000004d-1";
+
+fn letter() -> Dot {
+    Dot {
+        opening: claudia_core::replication::OpeningId::from_random(0x4d),
+        counter: 1,
+    }
+}
+
+/// A data folder of its own with the document [`LETTER`], deleted when the test ends.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -14,7 +24,7 @@ impl Scratch {
             .join("claudia-server-tests")
             .join(format!("{}-dialling-{test}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
-        let folder = path.join("documents").join("letter");
+        let folder = path.join("documents").join(LETTER);
         drop(JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap());
         Self(path)
     }
@@ -37,7 +47,7 @@ async fn a_dialler_that_reaches_its_own_listener_stops() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     tokio::spawn(listen(Arc::clone(&documents), listener));
-    let dialled = timeout(Duration::from_secs(10), dial(documents, "letter".into(), address)).await;
+    let dialled = timeout(Duration::from_secs(10), dial(documents, letter(), address)).await;
     assert!(dialled.is_ok(), "the dialler went on dialling itself");
 }
 
@@ -48,11 +58,7 @@ async fn a_dialler_whose_attempts_fail_goes_on_dialling() {
     let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = nobody.local_addr().unwrap().to_string();
     drop(nobody);
-    let dialled = timeout(
-        Duration::from_secs(30),
-        dial(scratch.documents(), "letter".into(), address),
-    )
-    .await;
+    let dialled = timeout(Duration::from_secs(30), dial(scratch.documents(), letter(), address)).await;
     assert!(dialled.is_err());
 }
 

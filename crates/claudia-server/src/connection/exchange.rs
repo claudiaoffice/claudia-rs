@@ -5,11 +5,13 @@
 
 use std::time::Duration;
 
+use claudia_core::replication::Dot;
 use claudia_core::storage::{STEP_FORMAT, SealedStep, Store};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use super::document_id::document_id;
 use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
 use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAMBLE, Received, encode};
 use crate::Error;
@@ -24,11 +26,11 @@ const WRITES_WAITING: usize = 16;
 
 /// Which end of the connection this is.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Side<'a> {
+pub(super) enum Side {
     /// The end that dialled, for the document it names.
     Dialler {
-        /// The document's id.
-        document: &'a str,
+        /// The document: the dot of its creating step (D3161).
+        document: Dot,
     },
     /// The end whose listener the other dialled: the other's hello names the document (D3161).
     Listener,
@@ -36,7 +38,7 @@ pub(super) enum Side<'a> {
 
 /// Runs the connection whose bytes come from `reader` and go to `writer`, until it ends, and says how. Steps go to
 /// and come from the document host `documents` serves.
-pub(super) async fn run<R, W, S>(reader: R, writer: W, documents: &Documents<S>, side: Side<'_>) -> Ended
+pub(super) async fn run<R, W, S>(reader: R, writer: W, documents: &Documents<S>, side: Side) -> Ended
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -61,7 +63,7 @@ async fn exchange<R, S>(
     mut incoming: Incoming<R>,
     queue: mpsc::Sender<Vec<u8>>,
     documents: &Documents<S>,
-    side: Side<'_>,
+    side: Side,
 ) -> Ended
 where
     R: AsyncRead + Unpin,
@@ -94,7 +96,7 @@ async fn hellos<R, S>(
     incoming: &mut Incoming<R>,
     queue: &mpsc::Sender<Vec<u8>>,
     documents: &Documents<S>,
-    side: Side<'_>,
+    side: Side,
 ) -> Result<ConnectionSender, Ended>
 where
     R: AsyncRead + Unpin,
@@ -122,9 +124,9 @@ where
             return Err(Ended::Closed(ClosingReason::Malformed));
         }
         Side::Dialler { document } => document,
-        Side::Listener => &theirs.document,
+        Side::Listener => theirs.document,
     };
-    let host = documents.connect(document).map_err(|error| {
+    let host = documents.connect(&document_id(document)).map_err(|error| {
         Ended::Closed(match error {
             Error::Stopping => ClosingReason::Stopping,
             _ => ClosingReason::NotHere,
@@ -144,16 +146,16 @@ where
     Ok(host)
 }
 
-/// This end's hello for `document`.
-fn hello<S: Store + Send + 'static>(documents: &Documents<S>, document: &str) -> Result<Hello, Ended>
+/// This end's hello for the document whose creating step is `document`.
+fn hello<S: Store + Send + 'static>(documents: &Documents<S>, document: Dot) -> Result<Hello, Ended>
 where
     S::Error: Send + Sync + 'static,
 {
     let program_run = documents
-        .program_run_id(document)
+        .program_run_id(&document_id(document))
         .map_err(|_| Ended::Closed(ClosingReason::NotHere))?;
     Ok(Hello {
-        document: document.to_owned(),
+        document,
         program_run: program_run.to_bytes(),
         step_formats: vec![STEP_FORMAT],
     })

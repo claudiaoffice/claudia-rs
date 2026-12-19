@@ -25,9 +25,6 @@ pub const FRAME_LIMIT: usize = 5 * 1024 * 1024;
 /// The most bytes of one sealed step (D3163).
 pub const SEALED_LIMIT: usize = 4 * 1024 * 1024;
 
-/// The longest document id a hello may name; the data folder's ids are far shorter (D3165).
-pub const DOCUMENT_ID_LIMIT: usize = 128;
-
 /// The longest frame before the hello came: a hello is far shorter, so that an end that is no device cannot make the
 /// other keep a frame of [`FRAME_LIMIT`] before it said what it is (D3165).
 pub const HELLO_FRAME_LIMIT: usize = 4 * 1024;
@@ -50,8 +47,8 @@ pub struct Version {
 /// The first frame each end sends (D3161).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
-    /// The document's id as the data folder names it (D3165), which is made from its creating step's dot.
-    pub document: String,
+    /// The document: the dot of its creating step (D3055, D3161).
+    pub document: Dot,
     /// The end's program run id for the document, its 8 bytes, the most significant first (D3161).
     pub program_run: [u8; 8],
     /// The step formats the end reads (D3052).
@@ -337,7 +334,7 @@ fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
         return Ok(Received::Unknown(kind));
     };
     let message = match known {
-        Kind::Hello => Message::Hello(hello(body)?),
+        Kind::Hello => Message::Hello(from_body(body)?),
         Kind::Have => {
             let have: WireHave = from_body(body)?;
             Message::Have(Have {
@@ -355,14 +352,6 @@ fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
         Kind::Locks | Kind::Acknowledgement | Kind::Presence | Kind::Preview => return Ok(Received::NotBuilt(known)),
     };
     Ok(Received::Message(message))
-}
-
-fn hello(body: &[u8]) -> Result<Hello, WireError> {
-    let hello: Hello = from_body(body)?;
-    if hello.document.len() > DOCUMENT_ID_LIMIT {
-        return Err(WireError::Malformed);
-    }
-    Ok(hello)
 }
 
 fn steps(body: &[u8]) -> Result<Vec<SealedStep>, WireError> {

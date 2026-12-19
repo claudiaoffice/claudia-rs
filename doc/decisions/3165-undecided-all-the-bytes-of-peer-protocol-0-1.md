@@ -1,6 +1,6 @@
 ---
 id: D3165
-title: "The bytes of peer protocol 0.1: a byte per kind, postcard bodies, and the document named by its data folder id"
+title: "The bytes of peer protocol 0.1: a byte per kind, postcard bodies, the listener's hello second"
 status: undecided
 applies-to: all
 date: 2026-12-19
@@ -9,14 +9,14 @@ supersedes: []
 superseded-by: []
 ---
 
-# D3165 · The bytes of peer protocol 0.1: a byte per kind, postcard bodies, and the document named by its data folder id
+# D3165 · The bytes of peer protocol 0.1: a byte per kind, postcard bodies, the listener's hello second
 
 Each kind of message of D3162 has the byte that names it in its frame (D3160), in the order of D3162's table; 0 is never
 one:
 
 | Byte | Kind | Body, in `postcard` 1 |
 | --- | --- | --- |
-| 1 | hello | `{ document: String, program_run: [u8; 8], step_formats: Vec<u8> }` |
+| 1 | hello | `{ document: Dot, program_run: [u8; 8], step_formats: Vec<u8> }` |
 | 2 | have | `{ steps: VersionVector, locks: VersionVector }` |
 | 3 | steps | `Vec<{ id: Dot, bytes: Vec<u8> }>`, each the sealed step as its store keeps it |
 | 4 | locks | Taiga #1060's |
@@ -31,10 +31,10 @@ The reasons of a closing, by byte: 1 version, 2 not here, 3 self, 4 twice, 5 ste
 9 stopping. A reason this version does not know is logged and taken as a closing, not refused. A body that does not
 fill its frame exactly is malformed, as is any byte in the frame of a kind that has no body.
 
-**The document's id.** The hello names the document by its id in the data folder, `<data>/documents/<id>/`, which is
-made from its creating step's dot (Taiga #1046), at most 128 bytes, else malformed. The listener checks it as a data
-folder id before it looks for the document, and answers "not here" for one it does not have. The program run id is its
-8 bytes, the most significant first, so that two compare as the numbers do (D3161's "smaller").
+**The document.** The hello names the document by the dot of its creating step (D3161), encoded as steps encode a
+dot. The listener finds the document by the document id made from that dot, the form the owner decided on 2026-12-19
+(`<opening>-<counter>`, Taiga #1046), and answers "not here" for one it does not have. The program run id is its 8
+bytes, the most significant first, so that two compare as the numbers do (D3161's "smaller").
 
 **The listener's hello comes second.** Both ends send the preamble at once (D3160); the dialler sends its hello with it,
 and the listener sends its own once it read the dialler's, as it learns the document from it, or closes "not here"
@@ -51,13 +51,10 @@ vector is empty, which reads as lacking every lock entry: harmless while no lock
 **Notes.** Proposed by Taiga #1059; undecided until the owner agrees. A test pins the bytes of every kind built
 (`connection::wire`'s tests), as D3160 asks; #1060 and #1061 pin theirs when they fix their bodies.
 
-*The document's id, not the dot.* D3161 and D3162's sketch name the creating step's dot. On main a document is known by
-its data folder id, from which `documents` finds its document host, and a document with no step yet, as in the tests and
-a first replica (Taiga #1062), has no creating step to name. The id is made from the dot, so it names the same thing; a
-device that gets the id of a document it does not have answers "not here" either way. Moving to the dot later is a new
-minor version, allowed before the first stable release. Second opinion (Fable): agreed, on two conditions kept here:
-the owner agrees to the change to D3161, and the listener checks the id and its length before any lookup, as it is
-untrusted and names a folder. A proposed amendment of D3161 says so.
+*The dot, as D3161 says.* A first draft named the document by the data folder's id string, as documents were then
+known by a folder name of any form; once the owner decided that a document's id is its creating step's dot in one
+string form (Taiga #1046), the dot went on the wire as D3161 has it, and the id is made from it in one place, which
+#1046's `DocumentId` replaces. A document whose folder is not named so connects to no device.
 
 *Order of the table.* Numbering in D3162's order costs nothing and lets a reader of a capture find the kind. *An unknown
 reason* is logged, not malformed (Fable): a later minor version may add one, as it may add kinds.

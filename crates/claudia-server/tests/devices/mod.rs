@@ -1,5 +1,5 @@
 //! Devices in one process, headless (the architecture note, "Tests"): each a data folder of its own with the document
-//! "letter", its document hosts and its connections to the others over real sockets on 127.0.0.1, with no browser and
+//! [`DOCUMENT`], its document hosts and its connections to the others over real sockets on 127.0.0.1, with no browser and
 //! no text model. Steps are written by authors of the tests, each a replica of its own that has the document's
 //! creating step: into a device's store before it starts, as written while it was offline, or into its running
 //! document host from no connection, standing in for typing until Taiga #1044.
@@ -24,8 +24,8 @@ use tokio::net::TcpListener;
 
 use crate::common::Scratch;
 
-/// The document every device has.
-pub(crate) const DOCUMENT: &str = "letter";
+/// The document every device has, named by the dot of its creating step (D3161), which [`creating_step`] makes.
+pub(crate) const DOCUMENT: &str = "0000000000000001-1";
 
 /// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
 const AGREE_WITHIN: Duration = Duration::from_secs(20);
