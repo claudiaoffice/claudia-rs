@@ -1,0 +1,3 @@
+# Vagrant's state of the two VMs; their disks live in VirtualBox's own folder, outside the checkout.
+.vagrant/
+*.log

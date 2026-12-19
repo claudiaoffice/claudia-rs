@@ -6,18 +6,24 @@
 //! The task is thin: the core, `DocumentHost`, decides, the task reads the channels and sends what it is told to.
 
 mod attached_window;
+mod connections;
 mod document_host;
 mod main_fingerprint;
 mod window_event;
 
 use claudia_core::replication::VersionVector;
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::Store;
 use tokio::sync::{mpsc, oneshot, watch};
 
+pub use connections::{
+    CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, PART_BYTES, PART_STEPS,
+    StepRefusal,
+};
+pub(crate) use connections::{ConnectionChannels, ConnectionRequest};
 pub use document_host::{
-    DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow, HostOutput, MadeHere, PresentAuthor,
-    ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText, ShownTextOperation, TextEdit, TextLock,
-    Welcome, WindowCharId,
+    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow,
+    HostOutput, MadeHere, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText,
+    ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId,
 };
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
@@ -121,13 +127,6 @@ pub(crate) enum WindowRequest {
         /// Where the fingerprint goes.
         answer: oneshot::Sender<MainFingerprint>,
     },
-}
-
-/// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
-#[derive(Debug)]
-pub(crate) enum ConnectionRequest {
-    /// Take in a step from the other device, sealed as it came: the document host unseals it (D3160).
-    Receive(SealedStep),
 }
 
 /// A window attached to a document host: its events come here, and dropping it detaches it.
@@ -298,6 +297,7 @@ where
     let mut task = HostTask {
         host,
         windows: std::collections::BTreeMap::new(),
+        connections: ConnectionChannels::default(),
     };
     loop {
         let deadline = task.host.deadline();
@@ -306,6 +306,8 @@ where
             // Fails when the program's documents are gone, which stops the document host as well.
             _ = requests.stopping.wait_for(|stopping| *stopping) => break,
             Some(request) = requests.windows.recv() => task.serve_window(request),
+            // A frame of steps is taken in one by one, windows served between (D3162).
+            () = std::future::ready(()), if task.connections.has_incoming() => task.take_one_step(),
             Some(request) = requests.connections.recv() => task.serve_connection(request),
             () = wake_at(deadline) => {
                 let output = task.host.tick(now());
@@ -315,22 +317,20 @@ where
         if task.host.store_failed() {
             break;
         }
+        // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
+        // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
+        tokio::task::yield_now().await;
     }
     // Closing ends the live session, which writes: a failure then closes the document as any other (D3093), and what
     // it made goes where all else made here goes.
-    let HostTask { host, windows } = task;
+    let HostTask {
+        host,
+        windows,
+        connections,
+    } = task;
     let closed = host.close(now());
-    made_here(closed.output.made);
-    // Each window is told why before its channel of events closes; after a panic, unwinding tells none of them, which
-    // they take for a document host that ended (Taiga #1042).
-    let why = if closed.store_failed {
-        WindowGone::Refused
-    } else {
-        WindowGone::Stopping
-    };
-    for channels in windows.into_values() {
-        channels.let_go(why);
-    }
+    connections.send_last(closed.connections);
+    let_windows_go(windows, closed.store_failed);
     let end = if closed.store_failed {
         HostEnd::StoreFailed
     } else {
@@ -338,13 +338,29 @@ where
     };
     // Closed after the core, so that a connection that sees its channel closed knows the store is closed.
     drop(requests);
+    drop(connections);
     end
 }
 
-/// A running document host: its core, and each attached window's channel of events.
+/// Tells each window why the document host lets it go as it closes, `store_failed` or as the program stops, before its
+/// channel of events closes; after a panic, unwinding tells none of them, which they take for a document host that
+/// ended (Taiga #1042).
+fn let_windows_go(windows: std::collections::BTreeMap<WindowId, WindowChannels>, store_failed: bool) {
+    let why = if store_failed {
+        WindowGone::Refused
+    } else {
+        WindowGone::Stopping
+    };
+    for channels in windows.into_values() {
+        channels.let_go(why);
+    }
+}
+
+/// A running document host: its core, each attached window's channel of events, and the connections' (Taiga #1059).
 struct HostTask<S> {
     host: DocumentHost<S>,
     windows: std::collections::BTreeMap<WindowId, WindowChannels>,
+    connections: ConnectionChannels,
 }
 
 impl<S: Store> HostTask<S>
@@ -398,20 +414,30 @@ where
     }
 
     fn serve_connection(&mut self, request: ConnectionRequest) {
-        match request {
-            ConnectionRequest::Receive(step) => {
-                let output = self.host.receive(&step);
-                self.send(output);
-            }
-        }
-        // What came may have delivered a claim that waited for it, and made the live session's claim lose (D3102).
-        let settled = self.host.settle(now());
-        self.send(settled);
+        let output = self.connections.serve(&mut self.host, request);
+        self.send(output);
     }
 
-    /// Sends what `output` holds: each event to its window, and what the device made to [`made_here`].
+    fn take_one_step(&mut self) {
+        let output = self.connections.take_one_step(&mut self.host);
+        self.send(output);
+    }
+
+    /// Sends what `output` holds: each connection its events, each window its events, and what the device made to the
+    /// connections.
     fn send(&mut self, output: HostOutput) {
-        made_here(self.deliver(output));
+        let output = self.connections.send(&mut self.host, output);
+        let made = self.deliver(output);
+        self.made_here(&made);
+    }
+
+    /// Made here: the one place where what this device made, each item stored before it was delivered (D3050), leaves
+    /// the document host for the connections, in the order made. Its steps go to every connection subscribed, sealed
+    /// as stored (Taiga #1059); its lock entries reach none until Taiga #1060 sends them the same way. Dropping a
+    /// connection that fell behind gives the windows nothing.
+    fn made_here(&mut self, made: &[MadeHere]) {
+        let connections = self.host.made_to_connections(made);
+        self.connections.send_to_connections(&mut self.host, connections);
     }
 
     /// Sends each event of `output` to its window without waiting; a window whose channel is full has fallen behind,
@@ -456,14 +482,6 @@ where
         }
         self.host.detach(window, now())
     }
-}
-
-/// Made here: the one place where what this device made, each item stored before it was delivered (D3050), leaves the
-/// document host for the connections, in the order made. Taiga #1059: its steps go to every connection here, sealed
-/// (`DocumentHost::to_connections` with no connection they came from), with a test that a lock session's result
-/// reaches a connection. Taiga #1060: its lock entries, the same way. Until then they reach no connection.
-fn made_here(made: Vec<MadeHere>) {
-    drop(made);
 }
 
 /// The time now, for the document host's core, which reads no clock (D3081).

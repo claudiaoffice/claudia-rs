@@ -135,6 +135,10 @@ for characters; `RequestToken` as the request id's JSON text; #1048 shows the ba
   each state and both breaks. From the same review: chunks built in one pass (a large insert was quadratic), the
   property test now moves and renames characters, a `look` or tick that made nothing skips the comparison, and a
   counter clamped to 32 bits is logged.
+- **A slow comparison on a large text** (size 2): 150 steps of 1 KB from another device took 198 s in a debug build,
+  the comparison about 0.5 s a step at 60 KB. Found by #1042's timing. The characters both texts start and end with
+  are now passed over by id before the comparison: 9.8 s in all, the comparison about 6 ms a step at 150 KB, the rest
+  of the step linear (reading the author's text, building each window's). M2's load test measures it.
 - **From `cargo mutants`** (size 1): a text with no break left, and provisional chunks of two sessions, had no test;
   both have one now. `<` against `<=` in the longest run is equivalent, as a character stands once in a text, and is
   excluded in `.cargo/mutants.toml` with that reason.

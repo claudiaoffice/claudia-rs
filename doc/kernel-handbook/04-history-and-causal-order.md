@@ -74,6 +74,25 @@ one delivery can free several.
 The test `a_step_received_before_its_parents_waits_in_the_causal_buffer` in `tests/history.rs` does exactly this (with
 steps that are only their spans: 2, 1 and 3 dots).
 
+### Dropping what waits, and the limits on a step
+
+A device that sends steps that never become ready, such as steps after parents that never exist, would fill the
+causal buffer for good. The kernel does not decide what to drop, as it knows no connection: it gives the program
+`Replica::is_waiting` and `Replica::drop_waiting` (and `is_lock_waiting`, `drop_waiting_locks` for the lock stream's
+own buffer, chapter 8). A step dropped was never stored or delivered, so the version vector still lacks it and another
+device's catch-up offers it again; when it comes again, it is taken in as if for the first time. The document host
+keeps which connection brought each waiting step and drops one connection's **buffer share** when it reaches 1,000
+steps or 16 MiB, or when the connection closes (D3163, D3166).
+
+Two limits hold for every step and lock entry, the same on every device (D3163): at most 4 MiB sealed
+(`SEALED_LIMIT`) and at most 1,024 parents (`PARENTS_LIMIT`), both in `claudia_core::storage`. Other devices refuse a
+step over them; so the kernel never makes one: `make`, `merge`, `undo`, a lock session's result, `claim` and `release`
+fail with `Limit(OverLimit::Bytes(n))` or `Limit(OverLimit::Parents(n))`, the step not made and its counter free for
+the next (D3078). Otherwise its maker would have a step no one takes, and every later step of the opening would wait
+behind it everywhere. Reading a store does not check them: a store holds what this device delivered.
+
+The tests are in `tests/limits/` (`waiting.rs`, `making.rs`).
+
 Because one opening's steps always arrive in counter order, "is this dot here?" is one comparison. A step received
 twice is delivered once. A step whose first dot is taken already is ignored whole.
 
@@ -126,9 +145,7 @@ replica takes the same value, so replicas still agree; checking it comes with si
 **Hashes as parents.** Naming parents by hashes of their bytes would make a history tamper-evident. That comes with the
 Merkle roots of the cryptography paper (M9), not through the parents (D3029).
 
-**A limit on the causal buffer.** A dishonest device could fill it with steps that never become ready. A limit now
-would drop steps with no way to get them back; it comes in M2 with the wire decoder and sync, which can offer a step
-again (`e18-1-ids-and-steps.md`).
+**A limit on the causal buffer.** Built with sync, which offers a dropped step again (above; D3163, Taiga #1028).
 
 ## Decisions and tests
 
@@ -138,6 +155,7 @@ again (`e18-1-ids-and-steps.md`).
 - D3042: a refused step is delivered and moves the clock.
 - D3043: one Lamport timestamp per step; the stamp orders steps.
 - D3074: the id in a dot and a stamp is an opening's, so a version vector has an entry per opening.
+- D3163, D3078: waiting steps dropped by id; a step over the limits is never made.
 - Tests: `tests/history.rs` (`a_new_step_names_the_heads_its_author_had_seen_as_parents`,
   `a_new_step_is_stamped_after_everything_its_author_had_seen`, `steps_are_ordered_by_lamport_timestamp_then_opening`,
   `a_step_received_before_its_parents_waits_in_the_causal_buffer`, `a_step_received_twice_is_delivered_once`),

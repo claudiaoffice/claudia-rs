@@ -170,14 +170,14 @@ impl Device {
         self.take(output)
     }
 
-    /// Ana's device takes in `step` from another device, then sees whether its live session's claim lost, as the
-    /// document host's task does after every connection's request.
+    /// Ana's device takes in `step` from another device, which also settles whether its live session's claim lost
+    /// (D3094, D3102).
     pub(crate) fn receive_step(&mut self, step: &Step<Primitives>) -> Vec<Event> {
         let now = self.time();
-        let mut output = self.host().receive(&SealedStep::seal(step));
-        let settled = self.host().settle(now);
-        output.windows.extend(settled.windows);
-        output.made.extend(settled.made);
+        let output = self
+            .host()
+            .receive(None, &SealedStep::seal(step), now)
+            .unwrap_or_default();
         self.take(output)
     }
 

@@ -6,9 +6,11 @@
 //! lock stream with how far its pruned entries went (D3032), and the saved lock session (D3028).
 //! Snapshots with their undo units and redaction come with the tasks that make what they hold.
 
+mod limits;
 mod memory;
 mod sealed;
 
+pub use limits::{OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
 pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};

@@ -1,0 +1,390 @@
+//! The bytes of the peer protocol, version 0.1 (D3160, D3165): the preamble, then frames, each a `u32` length,
+//! big-endian, a byte naming the message's kind and the message in `postcard`. Reading is a reader that is given bytes
+//! as they come and gives back whole frames, so that it knows no socket and counts every byte that came (D3164).
+
+use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::storage::SealedStep;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::host::Have;
+
+/// The major version of the peer protocol this build speaks: 0 until the first stable release (D3160).
+pub const MAJOR: u16 = 0;
+
+/// The minor version of the peer protocol this build speaks.
+pub const MINOR: u16 = 1;
+
+/// What each end sends first, without waiting for the other's: `claudia`, a zero byte, then the major and the minor
+/// version, each a `u16`, big-endian (D3160).
+pub const PREAMBLE: [u8; 12] = *b"claudia\0\x00\x00\x00\x01";
+
+/// The longest frame, read from its length before anything of it is kept (D3163).
+pub const FRAME_LIMIT: usize = 5 * 1024 * 1024;
+
+/// The most bytes of one sealed step or lock entry (D3163): the kernel's, which refuses to make a larger one.
+pub const SEALED_LIMIT: usize = claudia_core::storage::SEALED_LIMIT;
+
+/// The longest frame before the hello came: a hello is far shorter, so that an end that is no device cannot make the
+/// other keep a frame of [`FRAME_LIMIT`] before it said what it is (D3165).
+pub const HELLO_FRAME_LIMIT: usize = 4 * 1024;
+
+/// The bytes the preamble starts with.
+const MAGIC: &[u8; 8] = b"claudia\0";
+
+/// The bytes of the length before each frame.
+const LENGTH: usize = 4;
+
+/// The version an end's preamble names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Version {
+    /// Its major version: ends of different ones close at once.
+    pub major: u16,
+    /// Its minor version.
+    pub minor: u16,
+}
+
+/// The first frame each end sends (D3161).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    /// The document: the dot of its creating step (D3055, D3161).
+    pub document: Dot,
+    /// The end's program run id for the document, its 8 bytes, the most significant first (D3161).
+    pub program_run: [u8; 8],
+    /// The step formats the end reads (D3052).
+    pub step_formats: Vec<u8>,
+}
+
+/// The byte naming each kind of message (D3165), in the order of D3162's table; 0 is never one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Kind {
+    /// [`Message::Hello`].
+    Hello = 1,
+    /// [`Message::Have`].
+    Have = 2,
+    /// [`Message::Steps`].
+    Steps = 3,
+    /// Lock entries: Taiga #1060's, not taken in by this build.
+    Locks = 4,
+    /// [`Message::CaughtUp`].
+    CaughtUp = 5,
+    /// An acknowledgement: Taiga #1060's, not taken in by this build.
+    Acknowledgement = 6,
+    /// Presence: Taiga #1061's, not taken in by this build.
+    Presence = 7,
+    /// A preview: Taiga #1061's, not taken in by this build.
+    Preview = 8,
+    /// [`Message::Ping`].
+    Ping = 9,
+    /// [`Message::Closing`].
+    Closing = 10,
+}
+
+/// Why an end closes a connection (D3162), each with its byte (D3165).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClosingReason {
+    /// Its preamble names another major version.
+    Version,
+    /// The document the hello names is not here.
+    NotHere,
+    /// The hello came from the end itself: "self" in D3161.
+    ReachedItself,
+    /// The two devices have another connection for the document (D3161).
+    Twice,
+    /// The other reads none of the step formats of the steps here (D3161).
+    StepFormat,
+    /// The other sent more than a limit allows (D3163).
+    Limit,
+    /// The other sent what is no message of this version (D3163).
+    Malformed,
+    /// No byte came, or writing made no progress, for too long (D3164).
+    Quiet,
+    /// The end's program stops.
+    Stopping,
+    /// A reason this version does not know, by its byte: logged, not refused.
+    Unknown(u8),
+}
+
+impl Kind {
+    const ALL: [Self; 10] = [
+        Self::Hello,
+        Self::Have,
+        Self::Steps,
+        Self::Locks,
+        Self::CaughtUp,
+        Self::Acknowledgement,
+        Self::Presence,
+        Self::Preview,
+        Self::Ping,
+        Self::Closing,
+    ];
+
+    /// The kind `byte` names, if this version knows it.
+    fn of_byte(byte: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|&kind| kind as u8 == byte)
+    }
+}
+
+impl ClosingReason {
+    const KNOWN: [Self; 9] = [
+        Self::Version,
+        Self::NotHere,
+        Self::ReachedItself,
+        Self::Twice,
+        Self::StepFormat,
+        Self::Limit,
+        Self::Malformed,
+        Self::Quiet,
+        Self::Stopping,
+    ];
+
+    fn byte(self) -> u8 {
+        match self {
+            Self::Unknown(byte) => byte,
+            known => (1..)
+                .zip(Self::KNOWN)
+                .find(|&(_, reason)| reason == known)
+                .map_or(0, |(byte, _)| byte),
+        }
+    }
+
+    fn of_byte(byte: u8) -> Self {
+        (1..)
+            .zip(Self::KNOWN)
+            .find(|&(known, _)| known == byte)
+            .map_or(Self::Unknown(byte), |(_, reason)| reason)
+    }
+}
+
+/// A message this build sends and takes in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    /// The hello (D3161).
+    Hello(Hello),
+    /// What the end has stored and delivered (D3162).
+    Have(Have),
+    /// Sealed steps, as their store keeps them (D3160).
+    Steps(Vec<SealedStep>),
+    /// The end has sent all the other lacked: live steps follow (D3162).
+    CaughtUp,
+    /// Nothing: the end is there (D3164).
+    Ping,
+    /// The end closes the connection, and why.
+    Closing(ClosingReason),
+}
+
+/// What a frame read holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Received {
+    /// A message this build takes in.
+    Message(Message),
+    /// A kind of this version that this build does not take in yet (locks, acknowledgements, presence, previews).
+    NotBuilt(Kind),
+    /// A kind this version does not know, by its byte, as a later minor version may add: passed over (D3160).
+    Unknown(u8),
+}
+
+/// Why bytes that came cannot be taken in: the connection closes with the reason of the same name (D3163).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WireError {
+    /// More than a limit allows.
+    Limit,
+    /// No message of this version.
+    Malformed,
+}
+
+/// A sealed step on the wire: its id in the clear, and its bytes as stored (D3160).
+#[derive(Serialize, Deserialize)]
+struct WireSealed {
+    id: Dot,
+    bytes: Vec<u8>,
+}
+
+/// A have on the wire.
+#[derive(Serialize, Deserialize)]
+struct WireHave {
+    steps: VersionVector,
+    locks: VersionVector,
+}
+
+/// `message` as one frame: its length, its kind's byte, then its body.
+///
+/// # Panics
+///
+/// Never for a message of this build: its steps are refused where they would be made above 4 MiB (D3163), far
+/// below the 4 GiB a frame's length can name.
+#[must_use]
+pub fn encode(message: &Message) -> Vec<u8> {
+    let (kind, body) = match message {
+        Message::Hello(hello) => (Kind::Hello, to_body(hello)),
+        Message::Have(have) => (
+            Kind::Have,
+            to_body(&WireHave {
+                steps: have.steps.clone(),
+                locks: have.locks.clone(),
+            }),
+        ),
+        Message::Steps(steps) => (Kind::Steps, to_body(&to_wire(steps))),
+        Message::CaughtUp => (Kind::CaughtUp, Vec::new()),
+        Message::Ping => (Kind::Ping, Vec::new()),
+        Message::Closing(reason) => (Kind::Closing, vec![reason.byte()]),
+    };
+    #[expect(
+        clippy::expect_used,
+        reason = "a frame of this build is never 4 GiB, as said under Panics"
+    )]
+    let length = u32::try_from(body.len() + 1).expect("a frame fits its length");
+    let mut frame = Vec::with_capacity(LENGTH + 1 + body.len());
+    frame.extend_from_slice(&length.to_be_bytes());
+    frame.push(kind as u8);
+    frame.extend_from_slice(&body);
+    frame
+}
+
+fn to_wire(steps: &[SealedStep]) -> Vec<WireSealed> {
+    steps
+        .iter()
+        .map(|step| WireSealed {
+            id: step.id,
+            bytes: step.bytes.clone(),
+        })
+        .collect()
+}
+
+fn to_body(value: &impl Serialize) -> Vec<u8> {
+    #[expect(
+        clippy::expect_used,
+        reason = "postcard writes these types to a growing vector without failing"
+    )]
+    postcard::to_allocvec(value).expect("the peer protocol's types always encode")
+}
+
+/// Reads the preamble and the frames from the bytes it is given, as they come.
+#[derive(Debug, Default)]
+pub struct FrameReader {
+    /// What came and is not read yet.
+    buffer: Vec<u8>,
+}
+
+impl FrameReader {
+    /// Takes in `bytes` that came.
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.buffer.extend_from_slice(bytes);
+    }
+
+    /// The other's preamble, once all of it came; `None` until then.
+    ///
+    /// # Errors
+    ///
+    /// [`WireError::Malformed`] when the bytes are not a claudia preamble, as when a browser reached the port.
+    pub fn preamble(&mut self) -> Result<Option<Version>, WireError> {
+        let came = self.buffer.len().min(MAGIC.len());
+        if self.buffer[..came] != MAGIC[..came] {
+            return Err(WireError::Malformed);
+        }
+        if self.buffer.len() < PREAMBLE.len() {
+            return Ok(None);
+        }
+        let version = Version {
+            major: u16::from_be_bytes([self.buffer[8], self.buffer[9]]),
+            minor: u16::from_be_bytes([self.buffer[10], self.buffer[11]]),
+        };
+        self.buffer.drain(..PREAMBLE.len());
+        Ok(Some(version))
+    }
+
+    /// The next frame, once all of it came; `None` until then. Read after the preamble.
+    ///
+    /// # Errors
+    ///
+    /// [`WireError::Limit`] as soon as a frame's length is over [`FRAME_LIMIT`], before the frame comes; either error
+    /// when the frame holds no message of this version.
+    pub fn frame(&mut self) -> Result<Option<Received>, WireError> {
+        self.frame_within(FRAME_LIMIT)
+    }
+
+    /// As [`frame`](Self::frame), for a frame of at most `limit` bytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`frame`](Self::frame), with `limit` in place of [`FRAME_LIMIT`].
+    pub fn frame_within(&mut self, limit: usize) -> Result<Option<Received>, WireError> {
+        let Some(length) = self.buffer.first_chunk::<LENGTH>() else {
+            return Ok(None);
+        };
+        let length = usize::try_from(u32::from_be_bytes(*length)).map_err(|_| WireError::Limit)?;
+        if length > limit {
+            return Err(WireError::Limit);
+        }
+        if length == 0 {
+            return Err(WireError::Malformed);
+        }
+        if self.buffer.len() < LENGTH + length {
+            return Ok(None);
+        }
+        let frame: Vec<u8> = self.buffer.drain(..LENGTH + length).skip(LENGTH).collect();
+        decode(frame[0], &frame[1..]).map(Some)
+    }
+}
+
+/// The message of kind `kind` that `body` holds.
+fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
+    let Some(known) = Kind::of_byte(kind) else {
+        return Ok(Received::Unknown(kind));
+    };
+    let message = match known {
+        Kind::Hello => Message::Hello(from_body(body)?),
+        Kind::Have => {
+            let have: WireHave = from_body(body)?;
+            Message::Have(Have {
+                steps: have.steps,
+                locks: have.locks,
+            })
+        }
+        Kind::Steps => Message::Steps(steps(body)?),
+        Kind::CaughtUp => empty(body, Message::CaughtUp)?,
+        Kind::Ping => empty(body, Message::Ping)?,
+        Kind::Closing => match body {
+            &[byte] => Message::Closing(ClosingReason::of_byte(byte)),
+            _ => return Err(WireError::Malformed),
+        },
+        Kind::Locks | Kind::Acknowledgement | Kind::Presence | Kind::Preview => return Ok(Received::NotBuilt(known)),
+    };
+    Ok(Received::Message(message))
+}
+
+fn steps(body: &[u8]) -> Result<Vec<SealedStep>, WireError> {
+    let steps: Vec<WireSealed> = from_body(body)?;
+    if steps.iter().any(|step| step.bytes.len() > SEALED_LIMIT) {
+        return Err(WireError::Limit);
+    }
+    Ok(steps
+        .into_iter()
+        .map(|step| SealedStep {
+            id: step.id,
+            bytes: step.bytes,
+        })
+        .collect())
+}
+
+fn empty(body: &[u8], message: Message) -> Result<Message, WireError> {
+    if body.is_empty() {
+        Ok(message)
+    } else {
+        Err(WireError::Malformed)
+    }
+}
+
+/// The value `body` holds, all of it.
+fn from_body<T: DeserializeOwned>(body: &[u8]) -> Result<T, WireError> {
+    match postcard::take_from_bytes::<T>(body) {
+        Ok((value, [])) => Ok(value),
+        _ => Err(WireError::Malformed),
+    }
+}
+
+#[cfg(test)]
+mod random_bytes;
+#[cfg(test)]
+mod tests;

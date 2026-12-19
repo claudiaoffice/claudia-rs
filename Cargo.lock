@@ -237,6 +237,7 @@ dependencies = [
  "claudia-protocol",
  "futures-util",
  "getrandom 0.4.4",
+ "postcard",
  "proptest",
  "serde",
  "serde_json",

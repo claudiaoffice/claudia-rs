@@ -46,15 +46,16 @@ that is already there. Playwright's own Chromium comes with `playwright install 
 
 ## How a device runs
 
-- **Started** with `--data` (a folder of its own under the test's), `--port 0` the first time, `--debug`,
-  `--author-name` (Ana, Ben, Cleo, in the order started) and, once there is a listener, `--device` for each device
-  started before it. It is ready when its log says `listening address=127.0.0.1:<port>`: the harness reads the port
-  from that line, as the log comes, never after a sleep.
+- **Started** with `--data` (a folder of its own under the test's), `--port 0` and `--listen 127.0.0.1:0` the first
+  time, `--debug`, `--author-name` (Ana, Ben, Cleo, in the order started) and `--device` for each device started
+  before it, so that each pair of devices has one connection, dialled by the later one. It is ready when its log says
+  `listening address=127.0.0.1:<port>`, then `listening for devices address=127.0.0.1:<port>`: the harness reads both
+  ports from those lines, as the log comes, never after a sleep, and keeps the second as `peer_address`.
 - **Stopped** (`stop`) as Ctrl-C stops it: every document closes cleanly, and the exit code is returned. On Linux
   and macOS that is SIGINT. Windows has no SIGINT, and one program can send another only Ctrl-Break, to a process
   group of its own: there each program is started in one, and `claudia` stops at Ctrl-Break as at Ctrl-C.
   **Killed** (`kill`) at once (SIGKILL; on Windows, `TerminateProcess`): nothing closes. **Started again** (`start`)
-  on the same port and data folder, so that the windows and the other devices find it where it was; each start logs
+  on the same ports and data folder, so that the windows and the other devices find it where it was; each start logs
   to a file of its own (`<name>-<n>.log`). On Linux each program ends with the test process, however that ends
   (`../ends_with_parent.py`); on macOS and Windows a test process that is itself killed leaves its programs running.
 - **Seeded** (`seed`, or `HarnessDevices.start(seeds=…)`) with a document's file from `tests/fixtures/documents/`,
@@ -88,14 +89,15 @@ A test takes the fixtures it needs and starts its devices:
 def test_a_step_reaches_every_device(devices, windows):
     ana, ben, cleo = devices.start(3, web=web_build(), seeds=GREETING)
     ...
-    same_main(device.fingerprint(GREETING_ID) for device in (ana, ben, cleo))
+    agree([ana, ben, cleo], GREETING_ID)
 ```
 
 What each task of the cut adds here:
 
-- **#1059 (connections):** the listener's flag and its log line; `HarnessDevice.peer_address` read from that line, so
-  that `HarnessDevices.start` gives each device `--device` for those started before it; a wait until every device
-  shows one main, since devices that connect agree only after a while.
+- **#1059 (connections), built:** `--listen` and its log line, `HarnessDevice.peer_address`, and `agree(devices,
+  document)`, which reads the fingerprints again until the devices show one main, for at most 30 s. The seed document
+  `empty` is a document's file with no step: seeded under another document's id, it makes a device that has none of
+  that document's steps yet (`test_syncing_steps.py`).
 - **#1042, #1048, #1055 (windows, the session layer, the text view):** on `HarnessWindow`, opening a document and
   typing into it, beside `load`; the smoke test then opens the seeded document in every window.
 - **#1063 (offline and back):** `author_place` in the debug route's answer, and a comparison of each device's place

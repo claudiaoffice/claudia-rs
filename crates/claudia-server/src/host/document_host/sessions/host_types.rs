@@ -3,7 +3,7 @@
 use claudia_core::replication::{Dot, LockEntry, OpeningId, Primitives, Step};
 
 use super::WindowCharId;
-use crate::host::{WindowEvent, WindowId};
+use crate::host::{ConnectionEvent, ConnectionKey, WindowEvent, WindowId};
 
 /// The time a document host is told with each request (D3081): the wall clock in whole seconds, as the kernel takes
 /// it for steps, lock entries and lock sessions (D3069). Nothing in the document host's core reads a clock.
@@ -58,13 +58,16 @@ pub enum Holder {
     OtherWindow,
 }
 
-/// What a request to the document host gave: each window's events, in order, and what this device made, in the
-/// order made, to be sent to the other devices.
+/// What a request to the document host gave (D3094): each window's events and each connection's events, in order;
+/// and, until every command routes it itself (the Taiga task after D3094), what this device made, in the order made.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct HostOutput {
     /// The events, each for its window.
     pub windows: Vec<(WindowId, WindowEvent)>,
-    /// The steps and lock entries made here, each stored before it was delivered (D3050, #1088).
+    /// The events, each for its connection.
+    pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
+    /// The steps and lock entries made here, each stored before it was delivered (D3050, #1088), which the thin task
+    /// still routes to the connections. Lock entries have no other way out until Taiga #1060.
     pub made: Vec<MadeHere>,
 }
 

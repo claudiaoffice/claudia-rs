@@ -15,7 +15,7 @@ use super::{
     AuthorBranchView, AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives,
     ReplayError, Rights, Stacks, Step, Undone, VersionVector,
 };
-use crate::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, unseal};
+use crate::storage::{BlobAddress, MemoryStore, OverLimit, SealedLock, SealedStep, Store, unseal};
 
 /// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
 /// the content their applied steps make, and the store it keeps its steps in. Every step is stored before it is
@@ -251,6 +251,7 @@ impl<S: Store> Replica<S> {
                 MakeError::Store(error) => UndoError::Store(error),
                 MakeError::Held { claim } => UndoError::Held { claim },
                 MakeError::NotFound { id } => UndoError::NotFound { id },
+                MakeError::Limit(over) => UndoError::Limit(over),
                 // A branch with no heads, or a replica with no document, has no step applied to reverse.
                 MakeError::NoDocument
                 | MakeError::HasDocument
@@ -286,13 +287,16 @@ impl<S: Store> Replica<S> {
         self.store_and_deliver(step, rights)
     }
 
-    /// Stores `step`, made here, then delivers and applies it unless `rights` refuses it.
+    /// Stores `step`, made here, then delivers and applies it unless `rights` refuses it; one larger sealed than other
+    /// devices take is not made (D3163).
     fn store_and_deliver(
         &mut self,
         step: Step<Primitives>,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
-        StoreFirst::step(&mut self.store, &step).map_err(MakeError::Store)?;
+        let sealed = SealedStep::seal(&step);
+        OverLimit::check_bytes(sealed.bytes.len()).map_err(MakeError::Limit)?;
+        self.store.append(sealed).map_err(MakeError::Store)?;
         Ok(self.replicated.deliver_made(step, rights))
     }
 
@@ -312,6 +316,20 @@ impl<S: Store> Replica<S> {
         self.replicated
             .receive(step, rights, &mut self.store)
             .map_err(|(delivered, error)| ReceiveError { delivered, error })
+    }
+
+    /// Whether the step whose id is `id` waits in the causal buffer for what it follows.
+    #[must_use]
+    pub fn is_waiting(&self, id: Dot) -> bool {
+        self.replicated.history().is_waiting(id)
+    }
+
+    /// Drops the steps named by `ids` that wait in the causal buffer (D3163), and says how many there were: the
+    /// document host drops what one connection brought when its share of the buffer is full or it closes. Nothing
+    /// dropped was stored or delivered, so the version vector still lacks it, and another device's catch-up offers it
+    /// again; a step delivered or not here is passed over.
+    pub fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
+        self.replicated.drop_waiting(ids)
     }
 
     /// Keeps `bytes`, such as a picture, as a blob at `address`, the hash of its sealed bytes.

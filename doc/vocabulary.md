@@ -57,6 +57,16 @@ For each opening, the greatest counter seen from it: what a replica has, in one 
 Where a received step waits until every step it came after has arrived.
 _not_: pending step (glossary), a step held back by a lock.
 
+**Buffer share**
+The steps one connection brought that wait in the causal buffer, counted for the connection that brought each first
+(`BufferShares`, D3163, D3166). At 1,000 steps or 16 MiB of sealed bytes they are dropped and the connection is asked
+anew.
+_not_: share, alone.
+
+**Over limit**
+Said of a step or lock entry above a limit of D3163, 4 MiB sealed or 1,024 parents: never made, refused when it comes
+(`OverLimit`).
+
 **Concurrent**
 Said of two steps when neither came after the other: made at once, each without knowing the other.
 
@@ -389,8 +399,9 @@ The time a document host's core is told with each request (`HostNow`): the wall 
 takes it; the core reads no clock (D3081, D3102).
 
 **Host output**
-What one request to a document host gave (`HostOutput`): each window's events, in order, and the steps and lock
-entries this device made, in the order made, for the connections (D3102).
+What one request to a document host gave (`HostOutput`): each window's events and each connection's events, in order
+(D3094); until every command routes it itself, also the steps and lock entries this device made, in the order made
+(D3102).
 
 **Clean close**
 The end of an opening in which no write to the store failed and every claim it made has a release; only a clean close
@@ -447,3 +458,45 @@ _not_: author id, which names an author; opening id, which changes at every open
 **Catch-up**
 What one end of a connection sends when it learns what the other has: the steps and lock entries it lacks, and then
 that it is done (D3162).
+
+**Have message**
+The message in which an end tells what it has stored and delivered: its step version vector and its lock version
+vector (`Have`, D3162). Sent after the hello, after each part of catch-up is taken in, and to ask anew. The two **first
+have messages** of a connection, one from each end, are what each held when they met (`FirstHaves`, Taiga #1063).
+_not_: have, alone, where the verb could be read.
+
+**Kept connection**
+The one connection a program keeps for a document to another program run; of two, the other closes "twice" (D3161,
+`KeptConnections`).
+
+**Catch-up part**
+The steps of one frame of catch-up: at most 64 KiB or 200 steps, or one larger step alone, one part per have message
+(`CatchUpPart`, D3162). With the last part a connection is subscribed to live steps.
+
+**Caught up**
+The message an end sends once it sent all the other lacked; live steps follow (D3162).
+
+**Ask anew**
+To send a have message again outside the order of catch-up, so that the other end's catch-up sends what is still
+lacking (D3162): after a buffer share was dropped (`ConnectionEvent::AskAnew`, D3166).
+
+**Live steps**
+The steps a document host delivers once a connection is caught up, made on the device or received from any other
+connection, passed on to every connection subscribed but those that brought them (D3162 as proposed to amend, D3166).
+
+**Connection key**
+The number a document host gives a connection when it attaches, never given twice by that document host
+(`ConnectionKey`).
+_not_: program run id, which names the other end's program for a document.
+
+**Connection event**
+What a document host sends a connection, on the connection's bounded channel: steps delivered, to pass on
+(`ConnectionEvent`).
+
+**Dialler**
+The task that keeps a connection for one document to one device address open, dialling again when it closes (D3164).
+
+**Listener for devices**
+The listener other devices connect to, on an address of its own, `127.0.0.1:8766` unless the command line names one
+with `--listen` (D3160).
+_not_: the browser's port, where windows connect.
