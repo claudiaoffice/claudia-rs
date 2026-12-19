@@ -147,7 +147,8 @@ agrees.
   converge; a scripted end over a real socket gets exactly what it lacks (must not break: E18.9); "not here". They run
   under nextest and under plain `cargo test`.
 - `tests/program.rs`: a program dials its `--device` and answers a device that connects; `tests/claudia.rs`: the
-  devices' log line comes after the browser's.
+  devices' log line comes after the browser's, and two programs on one document each log
+  `connected to another device` with the document and the other end's address, once their connection is kept.
 - The device harness (`tests/e2e/devices/test_syncing_steps.py`), real programs: two and three devices that lack a
   seed document's steps get them; one gets them through another after the first stopped; a device stopped, or killed,
   and started again is connected again. The new seed document `empty` is a document's file with no step.

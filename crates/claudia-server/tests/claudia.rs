@@ -72,6 +72,68 @@ fn claudia_says_where_it_listens_and_a_second_one_on_its_data_folder_is_refused(
     assert!(first.interrupt().success());
 }
 
+/// The seed `greeting` (Taiga #1049) in `data`, under its document id, the dot of its creating step (D3161).
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of the tests, where a panic is the failure wanted"
+)]
+fn seed_greeting(data: &std::path::Path) {
+    let folder = data.join("documents").join("0000000000000a7a-1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let seed = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/documents/greeting");
+    std::fs::copy(seed.join("document.jsonl"), folder.join("document.jsonl")).unwrap();
+}
+
+/// Each line `running` logs, from a thread of its own, so that a test can wait for one with a timeout.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of the tests, where a panic is the failure wanted"
+)]
+fn log_lines(running: &mut Running) -> std::sync::mpsc::Receiver<String> {
+    let (lines, read) = std::sync::mpsc::channel();
+    let stderr = running.0.stderr.take().unwrap();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    read
+}
+
+/// The first line of `lines` that holds `text`, within ten seconds; `None` when none does.
+fn said(lines: &std::sync::mpsc::Receiver<String>, text: &str) -> Option<String> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+        let line = lines.recv_timeout(left).ok()?;
+        if line.contains(text) {
+            return Some(line);
+        }
+    }
+    None
+}
+
+/// Taiga #1059: when two devices keep a connection, each says so, with the document and the other's address.
+#[test]
+fn two_claudias_say_when_they_connect() {
+    let (ana, ben) = (Scratch::new("claudia-ana"), Scratch::new("claudia-ben"));
+    seed_greeting(ana.path());
+    seed_greeting(ben.path());
+    let mut listening = Running(claudia(ana.path(), "0").spawn().unwrap());
+    let ana_says = log_lines(&mut listening);
+    let for_devices = said(&ana_says, "listening for devices").unwrap();
+    let address = for_devices.rsplit("address=").next().unwrap().trim().to_owned();
+    let mut dialling = Running(claudia(ben.path(), "0").args(["--device", &address]).spawn().unwrap());
+    let ben_says = log_lines(&mut dialling);
+    let dialled = said(&ben_says, "connected to another device").expect("the dialler says it connected");
+    assert!(dialled.contains(&format!("address={address}")), "{dialled}");
+    assert!(dialled.contains("document=0000000000000a7a-1"), "{dialled}");
+    let answered = said(&ana_says, "connected to another device").expect("the listener says it connected");
+    assert!(answered.contains("document=0000000000000a7a-1"), "{answered}");
+    assert!(answered.contains("address=127.0.0.1:"), "{answered}");
+}
+
 #[test]
 fn claudia_says_when_its_port_is_taken() {
     let scratch = Scratch::new("claudia-port");

@@ -89,7 +89,15 @@ where
         Ok(met) => match kept.keep(met.document, met.ours, met.theirs, dialled_here) {
             None => Ended::Closed(ClosingReason::Twice),
             Some(keeping) => match Exchange::attach(met.host, incoming, queue.clone()).await {
-                Ok(exchange) => exchange.run(keeping).await,
+                Ok(exchange) => {
+                    // The connection's span names the other end's address.
+                    tracing::info!(
+                        document = %DocumentId::of_creating_step(met.document),
+                        program_run = %format_args!("{:016x}", u64::from_be_bytes(met.theirs)),
+                        "connected to another device"
+                    );
+                    exchange.run(keeping).await
+                }
                 Err(ended) => ended,
             },
         },

@@ -14,6 +14,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
+use tracing::Instrument;
 
 use super::exchange::{Side, run};
 use super::kept::{KeptConnections, KeptCounts};
@@ -165,8 +166,13 @@ where
 {
     // So that a small frame, as a ping, is not held back to go with others (D3160).
     let _ = stream.set_nodelay(true);
+    // What the connection logs names the other end's address.
+    let address = stream
+        .peer_addr()
+        .map_or_else(|_| String::new(), |address| address.to_string());
+    let span = tracing::info_span!("device", %address);
     let (reader, writer) = stream.into_split();
-    run(reader, writer, documents, side, kept).await
+    run(reader, writer, documents, side, kept).instrument(span).await
 }
 
 /// 64 random bits for a wait; none when the system gives none, which only makes the waits the same every time.
