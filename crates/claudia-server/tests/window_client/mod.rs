@@ -27,6 +27,16 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// Puts "letter", which reads "Hi", into the data folder `data`, with an author's name and sessions idle for an hour;
 /// returns the dot of its "i".
 pub(crate) fn seed(data: &Path) -> Dot {
+    let h = seed_text(data, "Hi", 5);
+    Dot {
+        counter: h.counter + 1,
+        ..h
+    }
+}
+
+/// Puts "letter", which reads `text`, into the data folder `data`, with an author's name, sessions idle for an hour,
+/// and a lock of `radius` words; returns the dot of its first character, the next ones counting on from it.
+pub(crate) fn seed_text(data: &Path, text: &str, radius: u32) -> Dot {
     let folder = data.join("documents").join(LETTER);
     let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
     let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
@@ -42,21 +52,18 @@ pub(crate) fn seed(data: &Path) -> Dot {
         .unwrap()
         .id;
     assert_eq!(DocumentId::of_creating_step(created).to_string(), LETTER);
-    let hi = replica
-        .make(AuthorId(9), 0, insert(Some(created), "Hi"), &AllowAll)
+    let typed = replica
+        .make(AuthorId(9), 0, insert(Some(created), text), &AllowAll)
         .unwrap()
         .id;
     drop(replica);
     // The program runs on the wall clock: an hour of idle time keeps it from ending a session in a test.
     std::fs::write(
         data.join("settings.toml"),
-        "format = 1\nauthor_name = \"Ana\"\n[locks]\nidle = 3600\nlongest = 3600\n",
+        format!("format = 1\nauthor_name = \"Ana\"\n[locks]\nidle = 3600\nlongest = 3600\nradius = {radius}\n"),
     )
     .unwrap();
-    Dot {
-        counter: hi.counter + 1,
-        ..hi
-    }
+    typed
 }
 
 /// A program serving the data folder `data` on a free port until the sender is dropped, and its address.

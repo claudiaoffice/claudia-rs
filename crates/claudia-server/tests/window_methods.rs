@@ -13,7 +13,7 @@ mod window_client;
 
 use common::Scratch;
 use serde_json::json;
-use window_client::{Client, LETTER, seed, serve};
+use window_client::{Client, LETTER, seed, seed_text, serve};
 
 #[tokio::test]
 async fn a_method_of_protocol_4_not_in_the_cut_is_not_in_this_build_and_another_name_is_unknown() {
@@ -110,19 +110,39 @@ async fn replace_text_refuses_what_names_no_character_or_is_too_long() {
 }
 
 #[tokio::test]
-async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
+async fn a_look_inside_the_held_words_is_answered_and_keeps_the_session() {
     let (_scratch, _stop, mut window, i) = letter("window-look").await;
     window.request(2, "replace_text", json!({"after": i, "text": "!"})).await;
     window.frame().await;
     window.frame().await;
     let h = json!([i[0], i[1].as_u64().unwrap() - 1]);
     window.request(3, "look", json!({"at": h})).await;
+    assert_eq!(window.frame().await, json!({"id": 3, "ok": true, "result": {}}));
+    window.request(4, "replace_text", json!({"after": ["~1", 1], "text": "?"})).await;
+    window.frame().await;
+    assert_eq!(window.frame().await["result"]["cursor"], json!(["~1", 2]), "the same session");
+    window.request(5, "look", json!({"at": ["no", 1]})).await;
+    assert_eq!(window.frame().await["error"]["code"], json!("bad_request"));
+    window.request(6, "look", json!({})).await;
+    assert_eq!(window.frame().await["error"]["code"], json!("bad_request"));
+}
+
+#[tokio::test]
+async fn a_look_out_of_the_held_words_ends_the_session_and_its_names_come_before_the_answer() {
+    let scratch = Scratch::new("window-look-out");
+    let first = seed_text(scratch.path(), "Hi you all", 1);
+    let (address, _stop) = serve(scratch.path()).await;
+    let (mut window, _) = Client::welcomed(&address, LETTER).await;
+    let series = format!("{:016x}", 9);
+    let last = json!([series, first.counter + 9]);
+    window.request(2, "replace_text", json!({"after": last, "text": "!"})).await;
+    window.frame().await;
+    window.frame().await;
+    window.request(3, "look", json!({"at": [series, first.counter]})).await;
     let named = window.frame().await;
     assert_eq!(named["event"], json!("named"), "{named}");
     assert_eq!(named["data"]["series"], json!("~1"));
-    assert_eq!(window.frame().await["result"], json!({}));
-    window.request(4, "look", json!({"at": ["no", 1]})).await;
-    assert_eq!(window.frame().await["error"]["code"], json!("bad_request"));
+    assert_eq!(window.frame().await, json!({"id": 3, "ok": true, "result": {}}));
 }
 
 #[tokio::test]
