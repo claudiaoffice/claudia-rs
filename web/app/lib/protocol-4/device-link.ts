@@ -52,16 +52,21 @@ const STILL_COMING = new Set(['closed', 'restarted'])
  *  window costs only its own device one hello a second while that device is down (D3116). */
 const WAITS = [250, 500, 1000]
 
+/** How long an attempt waits for its socket to open at all: long, as a background tab under load opens slowly, but not
+ *  for ever, as a device that took the connection and hangs before its upgrade would hold the next attempt up. */
+const OPEN_MS = 5000
+
 /** How long an attempt waits for the welcome once its hello went out: a device welcomes a window only after recovering
  *  its documents (skeleton §2.7), and a hello that hangs must not hold the next attempt up. The time starts when the
  *  socket opens, not when it is made: a device that is down fails the socket by itself, and in a background tab under
  *  load a socket may take longer than this to open (seen in the check against a device, 2026-12-19). */
 const ATTEMPT_MS = 1000
 
-/** For tests: other waits, another time per attempt, and time moved by hand. */
+/** For tests: other waits, other times for an attempt, and time moved by hand. */
 export interface DeviceLinkOptions {
   waits?: readonly number[]
   attemptMs?: number
+  openMs?: number
   sleep?: (ms: number) => Promise<void>
 }
 
@@ -78,6 +83,7 @@ export class DeviceLink {
   private tasks = new Set<Promise<unknown>>()
   private waits: readonly number[]
   private attemptMs: number
+  private openMs: number
   private sleep: (ms: number) => Promise<void>
 
   constructor(
@@ -88,6 +94,7 @@ export class DeviceLink {
   ) {
     this.waits = options.waits ?? WAITS
     this.attemptMs = options.attemptMs ?? ATTEMPT_MS
+    this.openMs = options.openMs ?? OPEN_MS
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   }
 
@@ -120,6 +127,11 @@ export class DeviceLink {
   private async attempt(): Promise<void> {
     const socket = this.makeSocket()
     let answered = false
+    let opened = false
+    void socket.sentHello.then(() => (opened = true))
+    void this.sleep(this.openMs).then(() => {
+      if (!opened && !answered) socket.abandon()
+    })
     void socket.sentHello
       .then(() => this.sleep(this.attemptMs))
       .then(() => {

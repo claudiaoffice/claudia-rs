@@ -37,6 +37,8 @@ export async function openOnDevice(
   }
   if (welcome.app !== 'composes') {
     first.close()
+    // The window refuses, not the device: it has no view for another app's document yet. Of protocol 4's codes,
+    // `not_in_this_build` (D3128) is the nearest: this build of the web does not serve it.
     throw new Refused('not_in_this_build', t('This window shows only texts from a claudia device.'))
   }
   // Connecting again goes to the document the welcome named, which a hello that created made, and makes nothing.

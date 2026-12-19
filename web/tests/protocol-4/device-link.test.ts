@@ -82,8 +82,8 @@ describe('reconnecting a window to its device', () => {
     await flush()
     await d.time.pass(1000)
     await d.welcome() // started again
-    // each attempt whose socket opened also gives itself a second to be welcomed
-    expect(d.time.asked).toEqual([1000, 250, 500, 1000, 1000])
+    // each attempt gives its socket 5 s to open, and once it opened a second to be welcomed; between them the waits
+    expect(d.time.asked).toEqual([5000, 1000, 250, 5000, 500, 5000, 1000, 5000, 1000])
     expect(d.state).toEqual({ status: 'open', error: '' })
     expect(d.welcomes).toHaveLength(2)
   })
@@ -251,5 +251,20 @@ describe('reconnecting a window to its device', () => {
     await d.welcome() // it opens, and the device welcomes at once
     expect(d.state.status).toBe('open')
     expect(d.sockets).toHaveLength(2)
+  })
+
+  it('gives up a socket that never opens, after a longer while, and tries again', async () => {
+    const d = device()
+    const opening = d.link.open()
+    await d.welcome()
+    await opening
+    d.sockets[0]!.drop(1006)
+    await d.time.pass(250)
+    d.sockets[1]!.silentClose = true // a device that took the connection but hangs before its upgrade
+    await d.time.pass(5000)
+    expect(d.sockets[1]!.closedWith).toBe(1000)
+    await d.time.pass(500)
+    await d.welcome()
+    expect(d.state.status).toBe('open')
   })
 })
