@@ -106,9 +106,9 @@ fn the_step_of(event: ConnectionEvent) -> Step<Primitives> {
 fn a_lock_sessions_result_reaches_a_connection() {
     let (path, mut task, hi) = on_hi("result-reaches");
     let mut connection = subscribed(&mut task);
-    let (events, _kept_open) = mpsc::channel(8);
+    let (channels, _kept_open) = window_channels();
     let window = task.host.attach().window;
-    task.windows.insert(window, events);
+    task.windows.insert(window, channels);
     let typed = type_after(&mut task.host, window, hi, 1);
     task.send(typed);
     assert_eq!(
@@ -153,19 +153,20 @@ fn what_closing_makes_reaches_a_connection() {
 #[test]
 fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_handed_out() {
     let (path, mut task, hi) = on_hi("fell-behind");
-    let (events, kept_open) = mpsc::channel(1);
+    let (channels, (kept_open, mut why)) = window_channels();
     let window = task.host.attach().window;
-    task.windows.insert(window, events);
+    task.windows.insert(window, channels);
     type_after(&mut task.host, window, hi, 1);
     let event = WindowEvent::Connected {
         connected: false,
         apart: false,
     };
     let made = task.deliver(HostOutput {
-        windows: vec![(window, event.clone()), (window, event)],
+        windows: vec![(window, event); WINDOW_EVENTS + 1],
         ..HostOutput::default()
     });
     assert!(task.windows.is_empty(), "the window fell behind, and is detached");
+    assert_eq!(why.try_recv(), Ok(WindowGone::FellBehind), "and told so");
     assert!(
         matches!(made.as_slice(), [MadeHere::Step(_), MadeHere::Lock(release)] if matches!(release.kind, LockKind::Release { .. })),
         "{made:?}"
@@ -220,9 +221,9 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
         windows: BTreeMap::new(),
         connections: ConnectionChannels::default(),
     };
-    let (events, mut window_events) = mpsc::channel(8);
+    let (channels, (mut window_events, _why)) = window_channels();
     let window = task.host.attach().window;
-    task.windows.insert(window, events);
+    task.windows.insert(window, channels);
     let (connection_events, _connection) = mpsc::channel(4);
     let (answer, mut answered) = oneshot::channel();
     task.serve_connection(ConnectionRequest::Attach {

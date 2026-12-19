@@ -36,6 +36,11 @@ skip = [
     # Two versions of the proc-macro parser, used only while building: pyo3's macros use syn 3, and zeroize_derive,
     # which zip 9 always pulls in (claudia-golden, D3018), still uses syn 2. Goes away when zeroize_derive moves to syn 3.
     { crate = "syn@2", reason = "zeroize_derive (from zip) is on syn 2, pyo3 on syn 3; build-time only" },
+    # axum's `ws` feature (the windows' WebSocket, Taiga #1042) brings tungstenite 0.29, which is on rand 0.9, while the
+    # rest of the tree is on rand 0.10. Goes away when axum moves to tungstenite 0.30, which is on rand 0.10.
+    { crate = "getrandom@0.3", reason = "tungstenite 0.29 (axum's ws) is on rand 0.9; the rest on rand 0.10" },
+    { crate = "rand_core@0.9", reason = "tungstenite 0.29 (axum's ws) is on rand 0.9; the rest on rand 0.10" },
+    { crate = "r-efi@5", reason = "getrandom 0.3 (tungstenite 0.29, axum's ws) is on r-efi 5; getrandom 0.4 on 7" },
 ]
 
 [sources]

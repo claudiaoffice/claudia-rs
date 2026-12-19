@@ -16,7 +16,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 claudia-composes.workspace = true
 claudia-core.workspace = true
 claudia-document-file.workspace = true
@@ -41,3 +41,6 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 serde_json = "1.0.157"
 # The tests read raw HTTP answers.
 tokio = { version = "1.54.2", default-features = false, features = ["io-util", "test-util"] }
+# The tests open windows over a real WebSocket (Taiga #1042): the client of the tungstenite axum already uses.
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }

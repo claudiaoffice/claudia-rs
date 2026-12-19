@@ -35,8 +35,14 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `<data>/documents/<id>/` holds one document: its file `document.jsonl` (file format 2, D3087), its saved session in
   `session` beside it (D3088), its author id in `author.toml` and the openings not closed cleanly in `openings.toml`,
   both format 1 (D3082, D3074, D3086). A file of a newer format is refused and left as it is.
-- It serves on 127.0.0.1, port 8765 by default: the web build at `/`, and `/api/docs/{id}/ws`, which for now refuses
-  the upgrade with HTTP 501 (no close code; protocol 4 is unchanged) until the windows' handshake comes (#1042).
+- It serves on 127.0.0.1, port 8765 by default: the web build at `/`, and each window's `WebSocket` at
+  `/api/docs/{id}/ws` (#1042), which speaks protocol 4: the `hello` within 5 s (another or no protocol refused with
+  4426 before anything else; the password ignored, the welcome's `user` the device's author, `create: true` making a
+  new document whose id the welcome's `doc` names, D3105); the methods `ping`, `replace_text`, `look`, `presence`,
+  `paragraphs` and `snapshot`, every other method of protocol 4 refused with `not_in_this_build`, an unknown one with
+  `unknown_method`, the events a request caused before its answer (D3106); and the close codes of D3104: 4400 a bad
+  hello, 4404 no such document, 4408 no hello in time, 4426 another protocol, 4512 the document host ended, 4513 the
+  document closed until claudia restarts, 1011 a window that fell behind, 1001 claudia stops.
 - A document's folder is named by its id (D3110, #1046): the dot of its creating step, as 16 lowercase hexadecimal
   digits of the opening, `-`, and the counter in lowercase hexadecimal, as `3f9a0c1d2e4b5a69-1`. Every other string is
   refused as an id, and a folder named otherwise is passed over. A new document's creating step holds the first

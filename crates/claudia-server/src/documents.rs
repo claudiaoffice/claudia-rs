@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::Error;
 use crate::host::{
     self, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent, ConnectionKey,
-    ConnectionRequest, Have, HostEnd, HostRequests, MainFingerprint, StepRefusal, WINDOW_EVENTS, WindowRequest,
+    ConnectionRequest, Have, HostEnd, HostRequests, MainFingerprint, StepRefusal, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -192,12 +192,12 @@ where
         let mut started_again = !may_start_again;
         loop {
             let (windows, ended) = self.windows_channel(id)?;
-            let (events, receiver) = mpsc::channel(WINDOW_EVENTS);
+            let (channels, ends) = host::window_channels();
             let (answer, answered) = oneshot::channel();
-            if windows.send(WindowRequest::Attach { events, answer }).is_ok()
+            if windows.send(WindowRequest::Attach { channels, answer }).is_ok()
                 && let Ok(attached) = answered.await
             {
-                return Ok(host::attached_window(attached?, document, receiver, windows));
+                return Ok(host::attached_window(attached?, document, ends, windows));
             }
             // The document host ended before it answered: once it has, say why the document is refused, or start a
             // new one, once only, so that a document host that panics as it opens is not started again and again.

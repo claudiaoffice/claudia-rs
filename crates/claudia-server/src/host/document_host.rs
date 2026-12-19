@@ -2,7 +2,7 @@
 //! connections ask, and says which events go to which window. It knows no channel and no runtime, so the document
 //! host's task stays thin and what it decides is tested without one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
 use claudia_core::storage::Store;
@@ -12,6 +12,7 @@ use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
+mod selections;
 mod sessions;
 mod shown_text;
 mod windows_shown;
@@ -48,6 +49,8 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The device's lock sessions in the document's text (Taiga #1044).
     sessions: Sessions,
+    /// Each window's selection, as it last told it (Taiga #1042), for what the others are shown (#1047, #1061).
+    selections: BTreeMap<WindowId, (WindowCharId, WindowCharId)>,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
     /// The connections to other devices attached (Taiga #1059).
@@ -94,6 +97,7 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
+            selections: BTreeMap::new(),
             shown: WindowsShown::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
@@ -127,6 +131,7 @@ where
     /// over.
     pub fn detach(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         self.windows.remove(&window);
+        self.selections.remove(&window);
         self.forget_shown(window);
         let (sessions, mut parts) = self.parts();
         let mut output = sessions.detach(&mut parts, window, now);

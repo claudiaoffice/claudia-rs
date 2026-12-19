@@ -196,7 +196,7 @@ jobs:
       - run: uvx ruff@0.14.14 format --check tests/e2e/devices
       - name: mypy
         working-directory: tests/e2e/devices
-        run: ../../../${{ matrix.venv }}/mypy claudia_devices.py claudia_windows.py conftest.py test_devices.py test_syncing_steps.py
+        run: ../../../${{ matrix.venv }}/mypy claudia_devices.py claudia_windows.py conftest.py test_devices.py test_syncing_steps.py test_window_socket.py
       - name: Build the web build
         working-directory: web
         run: npm ci && npm run build

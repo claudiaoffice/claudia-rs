@@ -10,9 +10,10 @@ configured here.
 | File                 | What                                                                                           |
 | -------------------- | ---------------------------------------------------------------------------------------------- |
 | `claudia_devices.py` | `HarnessDevice` (one program), `HarnessDevices` (a test's devices), `DeviceFingerprint`, `same_main`  |
-| `claudia_windows.py` | `HarnessWindow`: a Chromium page on a device, with what its console said and what it was answered |
+| `claudia_windows.py` | `HarnessWindow`: a Chromium page on a device, with what its console said and what it was answered; `talk` speaks protocol 4 from the page |
 | `conftest.py`        | The fixtures `devices`, `browser` and `windows`; a test that fails shows every device's log     |
 | `test_devices.py`    | The harness's own tests                                                                         |
+| `test_window_socket.py` | A window's WebSocket on a real device (Taiga #1042): create, type, look, close codes       |
 
 ## Running it
 

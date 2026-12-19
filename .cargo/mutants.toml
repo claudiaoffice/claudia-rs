@@ -48,6 +48,10 @@ exclude_re = [
     # The detach keeps the document host's windows exact for presence (Taiga #1047), whose tests will see it. See
     # doc/implementation-notes/e18-2-document-host.md.
     "replace <impl Drop for AttachedWindow>::drop with \\(\\)",
+    # A window's selection is kept by its document host for what the others are shown, which nothing reads yet: not
+    # telling it changes nothing a test can see. Goes away with Taiga #1047, which reads it. See
+    # doc/implementation-notes/e18-2-window.md.
+    "replace AttachedWindow::select with \\(\\)",
     # A connection hands its document host the other end's first have and caught up for the meeting decision and for
     # "connected" (Taiga #1063), which nothing reads yet; the document host's core keeps them, which its tests check.
     # Goes away with #1063, whose tests read them. See doc/implementation-notes/e18-9-syncing-steps.md.
