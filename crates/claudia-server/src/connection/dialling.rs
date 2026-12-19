@@ -62,13 +62,13 @@ impl Connections {
         let address = listener.local_addr().map_err(Error::Serve)?;
         let kept = KeptConnections::new();
         let mut tasks = JoinSet::new();
-        for id in documents.data().document_ids()? {
-            // A document is named by its creating step's dot (D3161): one whose folder is named otherwise is reached
-            // by no device.
-            let Some(document) = id.parse::<DocumentId>().ok().map(DocumentId::creating_step) else {
-                tracing::warn!("a document whose folder is not named by its creating step connects to no device");
-                continue;
-            };
+        // The data folder lists only folders named by a document id, so each parses: its creating step's dot is what
+        // a hello names (D3161).
+        let ids = documents.data().document_ids()?;
+        for document in ids
+            .iter()
+            .filter_map(|id| id.parse().ok().map(DocumentId::creating_step))
+        {
             for device in devices {
                 tasks.spawn(dial(
                     Arc::clone(&documents),

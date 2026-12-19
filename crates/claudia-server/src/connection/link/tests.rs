@@ -144,3 +144,47 @@ async fn a_stream_that_ends_is_broken_and_bytes_that_break_a_limit_close_with_it
     incoming.preamble().await.unwrap();
     assert_eq!(incoming.next().await, Err(Ended::Closed(ClosingReason::Limit)));
 }
+
+/// A writer whose shutdown hangs, or fails.
+struct Shutting(Option<std::io::ErrorKind>);
+
+impl tokio::io::AsyncWrite for Shutting {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::task::Poll::Ready(Ok(bytes.len()))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.0 {
+            Some(kind) => std::task::Poll::Ready(Err(kind.into())),
+            None => std::task::Poll::Pending,
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_writer_whose_shutdown_hangs_is_quiet_and_one_whose_shutdown_fails_is_broken() {
+    let (_, closed) = mpsc::channel::<Vec<u8>>(1);
+    assert_eq!(
+        write_queued(Shutting(None), closed).await,
+        Err(Ended::Closed(ClosingReason::Quiet))
+    );
+    let (_, closed) = mpsc::channel::<Vec<u8>>(1);
+    assert_eq!(
+        write_queued(Shutting(Some(std::io::ErrorKind::BrokenPipe)), closed).await,
+        Err(Ended::Broken)
+    );
+}

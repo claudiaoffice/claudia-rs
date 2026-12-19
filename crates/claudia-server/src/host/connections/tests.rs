@@ -171,3 +171,16 @@ fn a_connection_asked_anew_whose_channel_is_full_is_dropped() {
     assert_eq!(ben_events.try_recv(), Ok(ConnectionEvent::Steps(Vec::new())));
     assert_eq!(ben_events.try_recv(), Err(TryRecvError::Disconnected));
 }
+
+#[test]
+fn a_connection_that_stopped_waiting_to_attach_is_forgotten() {
+    let scratch = Scratch::new("stopped-waiting");
+    let mut host = scratch.host();
+    let mut channels = ConnectionChannels::default();
+    let (events, _receiver) = mpsc::channel(4);
+    let (answer, answered) = oneshot::channel();
+    drop(answered);
+    channels.serve(&mut host, ConnectionRequest::Attach { events, answer });
+    assert_eq!(host.attached_connections(), 0);
+    assert!(channels.events.is_empty());
+}

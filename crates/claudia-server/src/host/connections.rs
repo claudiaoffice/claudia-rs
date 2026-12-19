@@ -181,10 +181,8 @@ impl ConnectionChannels {
                 sent,
                 answer,
             } => {
-                // The store could not be read: the dropped answer closes the connection.
-                if let Ok(part) = host.catch_up(connection, &theirs, sent) {
-                    let _ = answer.send(part);
-                }
+                // When the store cannot be read, the answer is dropped, which closes the connection.
+                let _ = host.catch_up(connection, &theirs, sent).map(|part| answer.send(part));
             }
             ConnectionRequest::Steps {
                 connection,
@@ -207,9 +205,18 @@ impl ConnectionChannels {
     where
         S::Error: Send + Sync + 'static,
     {
-        let Some(frame) = self.incoming.front_mut() else {
-            return Vec::new();
-        };
+        // Called only while a frame waits (`has_incoming`): nothing is taken in otherwise.
+        self.take_a_step_of_the_first_frame(host).unwrap_or_default()
+    }
+
+    fn take_a_step_of_the_first_frame<S: Store>(
+        &mut self,
+        host: &mut DocumentHost<S>,
+    ) -> Option<Vec<(WindowId, WindowEvent)>>
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        let frame = self.incoming.front_mut()?;
         let connection = frame.connection;
         let taken = frame
             .steps
@@ -226,10 +233,10 @@ impl ConnectionChannels {
             // A connection that stopped waiting has closed: it sends `Closed`.
             let _ = frame.answer.send(answer);
         }
-        match taken {
+        Some(match taken {
             Some(Ok(events)) => self.send(host, events),
             _ => Vec::new(),
-        }
+        })
     }
 
     /// Sends each connection its events without waiting: a connection whose channel is full has fallen behind, and
