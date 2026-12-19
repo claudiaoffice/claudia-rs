@@ -1,0 +1,298 @@
+//! Ana's device, as the lock sessions' tests drive it: her document host over the document's file, its clock in whole
+//! seconds, and Ben's replica, which takes in everything her device made, in the order made, as a connection would.
+//! The tests find characters by Ben's text, since his replica names every one of them by its dot.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+use std::path::PathBuf;
+
+use claudia_core::replication::{
+    AllowAll, AuthorId, Branch, Dot, Key, LockEntry, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+};
+use claudia_document_file::JsonLinesStore;
+use claudia_server::Error;
+use claudia_server::host::{
+    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, TextEdit, WindowCharId, WindowEvent, WindowId,
+};
+use claudia_server::program::{DocumentFolder, Settings};
+
+use crate::common::Scratch;
+
+/// Ben's opening.
+pub(crate) const BEN: OpeningId = OpeningId::from_random(0xbe11);
+const HIM: AuthorId = AuthorId(2);
+
+/// The text the windows type in, as the document host names it.
+pub(crate) fn text_key() -> Key {
+    Key::of_document("text")
+}
+
+/// Ana's device and Ben's replica of the document.
+pub(crate) struct Device {
+    scratch: Scratch,
+    host: Option<DocumentHost<JsonLinesStore>>,
+    pub(crate) ben: Replica,
+    /// The device's clock, in whole seconds.
+    pub(crate) now: u64,
+}
+
+impl Device {
+    /// Ana's device with a document of `paragraphs`, made by Ben, whose replica has it; 3 words of radius, idle 2 s,
+    /// longest 10 s, as the scenarios say (`one-device.feature`).
+    pub(crate) fn new(test: &str, paragraphs: &[&str]) -> Self {
+        let scratch = Scratch::new(&format!("lock-sessions-{test}"));
+        let ben = document(paragraphs);
+        let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+        let mut file = Replica::open(
+            OpeningId::from_random(1),
+            open(folder.file(), folder.session()),
+            &AllowAll,
+        )
+        .unwrap();
+        for step in ben.history().steps() {
+            file.receive(step.clone(), &AllowAll).unwrap();
+        }
+        drop(file);
+        let host = DocumentHost::open(folder, |folder| Ok(open(folder.file(), folder.session())))
+            .unwrap()
+            .with_settings(&settings(&scratch));
+        Self {
+            scratch,
+            host: Some(host),
+            ben,
+            now: 100,
+        }
+    }
+
+    pub(crate) fn host(&mut self) -> &mut DocumentHost<JsonLinesStore> {
+        self.host.as_mut().expect("the device runs")
+    }
+
+    fn time(&self) -> HostNow {
+        HostNow { wall_seconds: self.now }
+    }
+
+    pub(crate) fn attach(&mut self) -> WindowId {
+        self.host().attach().window
+    }
+
+    /// `edit` of `window` now; what the device made goes to Ben.
+    pub(crate) fn edit(&mut self, window: WindowId, edit: TextEdit) -> (Result<EditDone, EditRefusal>, Vec<Event>) {
+        let now = self.time();
+        let (done, output) = self.host().replace_text(window, edit, now);
+        (done, self.take(output))
+    }
+
+    /// `text` typed by `window` after `after`; panics if refused.
+    pub(crate) fn type_after(
+        &mut self,
+        window: WindowId,
+        after: Option<WindowCharId>,
+        text: &str,
+    ) -> Option<WindowCharId> {
+        let edit = TextEdit {
+            after,
+            remove: None,
+            text: text.replace('¶', &PARAGRAPH_BREAK.to_string()),
+        };
+        self.edit(window, edit).0.expect("the edit is made").caret
+    }
+
+    pub(crate) fn look(&mut self, window: WindowId, at: Option<WindowCharId>) -> Vec<Event> {
+        let now = self.time();
+        let output = self.host().look(window, at, now);
+        self.take(output)
+    }
+
+    pub(crate) fn detach(&mut self, window: WindowId) -> Vec<Event> {
+        let now = self.time();
+        let output = self.host().detach(window, now);
+        self.take(output)
+    }
+
+    pub(crate) fn undo(&mut self, window: WindowId) -> Vec<Event> {
+        let now = self.time();
+        let output = self.host().undo(window, now);
+        self.take(output)
+    }
+
+    /// The clock moves on to `now`, and the document host is told.
+    pub(crate) fn tick(&mut self, now: u64) -> Vec<Event> {
+        self.now = now;
+        let now = self.time();
+        let output = self.host().tick(now);
+        self.take(output)
+    }
+
+    pub(crate) fn device_apart(&mut self) -> Vec<Event> {
+        let now = self.time();
+        let output = self.host().device_apart(now);
+        self.take(output)
+    }
+
+    /// Ana's device takes in `entry` from another device.
+    pub(crate) fn receive_lock(&mut self, entry: LockEntry) -> Vec<Event> {
+        let now = self.time();
+        let output = self.host().receive_lock(entry, now);
+        self.take(output)
+    }
+
+    /// When the document host is to be ticked next.
+    pub(crate) fn deadline(&self) -> Option<u64> {
+        self.host
+            .as_ref()
+            .and_then(DocumentHost::deadline)
+            .map(|deadline| deadline.wall_seconds)
+    }
+
+    /// Ben takes in what Ana's device made, each item in the order made; the events and the items, for the test.
+    fn take(&mut self, output: HostOutput) -> Vec<Event> {
+        let mut events: Vec<Event> = output
+            .windows
+            .into_iter()
+            .map(|(window, event)| Event::Window(window, event))
+            .collect();
+        for made in output.made {
+            match &made {
+                MadeHere::Step(step) => {
+                    self.ben.receive(step.clone(), &AllowAll).unwrap();
+                }
+                MadeHere::Lock(entry) => {
+                    self.ben.receive_lock(entry.clone()).unwrap();
+                }
+            }
+            events.push(Event::Made(made));
+        }
+        events
+    }
+
+    /// The dot of the last character of `words` in Ben's main text, where it stands once.
+    pub(crate) fn after(&self, words: &str) -> WindowCharId {
+        let characters = self.ben.content().text(&text_key()).unwrap();
+        let text = characters.text();
+        assert_eq!(text.matches(words).count(), 1, "{words:?} stands once in {text:?}");
+        let byte = text.find(words).unwrap() + words.len();
+        let at = text[..byte].chars().count();
+        WindowCharId::Real(characters.id_at(at - 1).unwrap())
+    }
+
+    /// Ben's main text, with `¶` for a paragraph break and the first one left out.
+    pub(crate) fn ben_text(&self) -> String {
+        let text = self
+            .ben
+            .content()
+            .text(&text_key())
+            .map_or_else(String::new, claudia_core::replication::Sequence::text);
+        text.replace(PARAGRAPH_BREAK, "¶").trim_start_matches('¶').to_owned()
+    }
+
+    /// The claims that hold on main at Ben's.
+    pub(crate) fn ben_claims(&self) -> Vec<Dot> {
+        self.ben.claims(&Branch::Main).iter().map(|claim| claim.id).collect()
+    }
+
+    /// The device is killed: its document host is gone without closing.
+    pub(crate) fn kill(&mut self) {
+        drop(self.host.take());
+    }
+
+    /// The device closes its document host cleanly.
+    pub(crate) fn close(&mut self) {
+        let now = self.time();
+        self.host.take().expect("the device runs").close(now);
+    }
+
+    /// What the next opening of the document reads, once it recovered the openings not closed cleanly (D3074): main's
+    /// text, as [`Device::ben_text`] gives it.
+    pub(crate) fn recovered_text(&self) -> String {
+        let folder = DocumentFolder::open(self.scratch.path().join("document")).unwrap();
+        let crashed = folder.not_closed_cleanly().to_vec();
+        let mut replica = Replica::open(folder.opening(), open(folder.file(), folder.session()), &AllowAll).unwrap();
+        replica.recover(&crashed, self.now, &AllowAll).unwrap();
+        let text = replica
+            .content()
+            .text(&text_key())
+            .map_or_else(String::new, claudia_core::replication::Sequence::text);
+        text.replace(PARAGRAPH_BREAK, "¶").trim_start_matches('¶').to_owned()
+    }
+
+    /// The openings of the document not closed cleanly.
+    pub(crate) fn not_closed_cleanly(&self) -> Vec<OpeningId> {
+        DocumentFolder::open(self.scratch.path().join("document"))
+            .unwrap()
+            .not_closed_cleanly()
+            .to_vec()
+    }
+}
+
+/// What a call to Ana's device gave: an event for a window, or a step or lock entry made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Event {
+    Window(WindowId, WindowEvent),
+    Made(MadeHere),
+}
+
+/// The events for `window` among `events`, but the interim ones.
+pub(crate) fn told(events: &[Event], window: WindowId) -> Vec<WindowEvent> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Window(to, event) if *to == window => Some(event.clone()),
+            _ => None,
+        })
+        .filter(|event| !matches!(event, WindowEvent::StepsDeliveredInterim { .. }))
+        .collect()
+}
+
+/// The lock entries among `events`, in the order made.
+pub(crate) fn locks(events: &[Event]) -> Vec<LockEntry> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Made(MadeHere::Lock(entry)) => Some(entry.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Ben's replica of a document he made, holding `paragraphs`.
+fn document(paragraphs: &[&str]) -> Replica {
+    let mut ben = Replica::new(BEN);
+    let insert = |after: Option<Dot>, text: String| {
+        Primitives(vec![Primitive::Insert {
+            sequence: text_key(),
+            after,
+            text,
+        }])
+    };
+    let created = ben
+        .create(HIM, 0, insert(None, PARAGRAPH_BREAK.to_string()), &AllowAll)
+        .unwrap()
+        .id;
+    let text = paragraphs.join(&PARAGRAPH_BREAK.to_string());
+    if !text.is_empty() {
+        ben.make(HIM, 0, insert(Some(created), text), &AllowAll).unwrap();
+    }
+    ben
+}
+
+fn open(file: PathBuf, session: PathBuf) -> JsonLinesStore {
+    JsonLinesStore::open(file, session)
+        .map_err(|error| Error::Document(Box::new(error)))
+        .unwrap()
+}
+
+/// The scenarios' settings: 3 words of radius, idle 2 s, longest 10 s.
+fn settings(scratch: &Scratch) -> Settings {
+    let data = scratch.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("settings.toml"),
+        "format = 1\n[locks]\nidle = 2\nlongest = 10\nradius = 3\n",
+    )
+    .unwrap();
+    Settings::load(&data).unwrap()
+}

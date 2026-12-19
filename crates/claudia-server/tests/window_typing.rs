@@ -1,0 +1,103 @@
+//! A window types through its document host's task (Taiga #1044): its edit is answered after its events, a `look` out
+//! of its session ends it, and a window that closes ends its session at once (D3120).
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+mod common;
+
+use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_document_file::JsonLinesStore;
+use claudia_server::documents::Documents;
+use claudia_server::host::{EditRefusal, ProvisionalId, TextEdit, WindowCharId, WindowEvent};
+use claudia_server::program::DataFolder;
+use common::Scratch;
+
+/// The documents of a data folder holding "letter", which reads "Hi", and the id of its "i".
+fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
+    let folder = scratch.path().join("documents").join("letter");
+    let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+    let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
+    let insert = |after, text: &str| {
+        Primitives(vec![Primitive::Insert {
+            sequence: Key::of_document("text"),
+            after,
+            text: text.to_owned(),
+        }])
+    };
+    let created = replica
+        .create(AuthorId(9), 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
+        .unwrap()
+        .id;
+    let hi = replica
+        .make(AuthorId(9), 0, insert(Some(created), "Hi"), &AllowAll)
+        .unwrap()
+        .id;
+    let i = claudia_core::replication::Dot {
+        counter: hi.counter + 1,
+        ..hi
+    };
+    drop(replica);
+    (
+        Documents::new(DataFolder::lock(scratch.path()).unwrap()),
+        WindowCharId::Real(i),
+    )
+}
+
+async fn text(documents: &Documents) -> String {
+    let fingerprint = documents.debug_fingerprint("letter").await.unwrap();
+    fingerprint.texts[0].text.replace(PARAGRAPH_BREAK, "")
+}
+
+#[tokio::test]
+async fn a_window_types_and_its_session_ends_when_it_closes() {
+    let scratch = Scratch::new("window-typing-closes");
+    let (documents, i) = documents(&scratch);
+    let window = documents.attach_window("letter").await.unwrap();
+    let edit = TextEdit {
+        after: Some(i),
+        remove: None,
+        text: "!".to_owned(),
+    };
+    let caret = window.replace_text(edit).await.unwrap().caret;
+    assert_eq!(
+        caret,
+        Some(WindowCharId::Provisional(ProvisionalId { session: 1, local: 1 }))
+    );
+    assert_eq!(text(&documents).await, "Hi", "the session is live");
+    drop(window);
+    assert_eq!(text(&documents).await, "Hi!", "closing the window ended it");
+    documents.stop().await;
+}
+
+#[tokio::test]
+async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
+    let scratch = Scratch::new("window-typing-look");
+    let (documents, i) = documents(&scratch);
+    let mut window = documents.attach_window("letter").await.unwrap();
+    let edit = TextEdit {
+        after: Some(i),
+        remove: None,
+        text: "!".to_owned(),
+    };
+    window.replace_text(edit).await.unwrap();
+    window.look(None);
+    assert!(matches!(
+        window.next_event().await,
+        Some(WindowEvent::StepsDeliveredInterim { .. })
+    ));
+    assert!(matches!(
+        window.next_event().await,
+        Some(WindowEvent::Named { session: 1, .. })
+    ));
+    assert_eq!(text(&documents).await, "Hi!");
+    documents.stop().await;
+    let edit = TextEdit {
+        after: Some(i),
+        remove: None,
+        text: "?".to_owned(),
+    };
+    assert_eq!(window.replace_text(edit).await, Err(EditRefusal::DocumentClosing));
+}
