@@ -4,8 +4,9 @@ Task #1144 of the first P2P cut, after D3094, which the owner agreed on 2026-12-
 Before, the core answered in more than one way, and the follow-up steps were left to whoever called it. The thin task
 routed what the device made to the connections, and `refresh` was written by hand at the end of nine methods. Now
 every command of `DocumentHost` gives one `HostOutput { windows, connections }`, beside its answer where it has one,
-and ends with one private finishing step. A pure refactor: nothing a window or a connection sees changes, but the
-granularity named under "Found while building".
+and ends with one private finishing step. A refactor: nothing changes per channel. Across channels, what was made now
+reaches the connections before the windows' events instead of after them, and, when a window falls behind, one
+`Steps` event can split in two ("Found while building"). One gap closes: a hand-over in `look` or `undo` is settled.
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -30,7 +31,9 @@ granularity named under "Found while building".
      on itself.
 - **When the text is compared** (`ShownTextChange`). A refresh compares every window's whole text. `look`, `tick`,
   `attach` and `close` change the text only by what the device makes, so they say `OnlyByWhatIsMade`, and with
-  nothing made the comparison is passed over, as `refresh_if_made` did. Every other command says `Any`, with the
+  nothing made and no window told `named` the comparison is passed over (`renames_or_made`). `refresh_if_made`
+  looked at what was made only, so an ending whose write failed, which can tell a window `named` with nothing made
+  (`Sessions::failed`), left that window's renames untaken until the next comparison. Every other command says `Any`, with the
   window's request as the cause for `replace_text` (D3011). The variant is required, so a new command cannot forget
   the refresh; the cheap variant has to be chosen on purpose.
 - **`receive`** sets its connections' events first: the steps passed on, then the haves it asks anew for (D3163).
@@ -72,7 +75,8 @@ One round, on six questions, 2026-12-19:
 
 - **Settling where it was not done before** (`look`, `undo`, `detach`, `shown_text_now`, `device_apart`, `attach`,
   `close`) is a no-op. A claim loses only when a foreign claim comes in through `receive` or `receive_lock`, which
-  settled already, or when a claim begun or handed over is born lost. See "Found while building" for the hand-over.
+  settled already, or when a claim begun or handed over is born lost. A hand-over in `look` or `undo` now ends
+  such a session at once (see "Found while building").
 - **Nobody needs `made` outside the core and the tests**: the thin task, the window and the connections do not read it.
 
 ## Tests
@@ -90,6 +94,9 @@ One round, on six questions, 2026-12-19:
   test read the result and the release from what `deliver` returned. Now it reads the connection's channel, and the
   core's `detach` test checks the release. Also kept: the timer, and a connection's step reaching a window.
 - The integration tests call `attach(now)`. `Device::attach_shown` checks that attaching gives an empty output.
+- New: `a_claim_handed_over_in_a_look_that_is_born_lost_ends_its_session_in_that_look` (`tests/lock_sessions/`,
+  reusing the failing stores' Carl and Ana) and `the_text_is_compared_after_something_made_or_a_rename_only`
+  (`document_host/tests.rs`), both under "Found while building".
 
 ## Found while building
 
@@ -98,11 +105,15 @@ One round, on six questions, 2026-12-19:
   connection. Now each command routes its own, so a connection may get the same steps, in the same order, in two
   events. This happens only when a window falls behind while a session ends. The connection then sends two frames
   where it sent one, and takes one more place in its channel. The other end takes steps in one by one either way.
-- **A hand-over in `look` or `undo` was not settled** (Fable; not verified, size S). `due` may hand the live session
-  over inside `look` and `undo`, which makes a new claim. The lock sessions' note says a claim handed over can be
-  born lost, and `tick` and `replace_text` settled after it, but `look` and `undo` did not. Such a session then ran
-  until the next tick. Now every command settles, so it ends at once. No test reaches this case, as making a claim
-  born lost in a hand-over needs a foreign claim placed at exactly that moment. Draft Taiga task in the final report.
+- **A hand-over in `look` or `undo` was not settled** (Fable; size S, fixed by the finishing step). `due` may hand
+  the live session over inside `look` and `undo`, which makes a new claim. The lock sessions' note says a claim
+  handed over can be born lost, and `tick` and `replace_text` settled after it, but `look` and `undo` did not, so
+  such a session ran on until the next tick. Now every command settles, and it ends in the same output.
+  `a_claim_handed_over_in_a_look_that_is_born_lost_ends_its_session_in_that_look` (`tests/lock_sessions/`) pins it:
+  Ana's claim beats Carl's while it lasts, and the claim the hand-over makes, stamped after Carl's, loses at birth.
+  Without the settle in `finish`, it fails.
+- **A rename with nothing made was not taken in** (review; size S, fixed). See "When the text is compared" above.
+  `the_text_is_compared_after_something_made_or_a_rename_only` checks the guard.
 
 ## Left open / not done here (draft Taiga tasks in the final report)
 
@@ -110,12 +121,12 @@ One round, on six questions, 2026-12-19:
   sessions' tests from the connections' events (D3094's notes). For #1060's description.
 - **`detach_connection` outside the shape.** It returns the haves it asks anew for as a list of connections' events.
   Whether D3094's "every command" covers the connections' bookkeeping is a question for the owner.
-- **A test for a hand-over born lost** in `look` or `undo`, as above.
 
 ## Mutants excluded
 
-- `replace match guard !output.made.is_empty() with true in DocumentHost<S>::finish`: comparing every window's text
-  after a command that made nothing finds what each window holds already and sends nothing, only slower. Nothing
+- `replace renames_or_made -> bool with true`, and `replace match guard renames_or_made(&output) with true in
+  DocumentHost<S>::finish`: after a command that made nothing and told no window `named`, the text changed in no
+  window, so comparing anyway finds what each window holds already and sends nothing, only slower. Nothing
   counts in-memory work yet (`.cargo/mutants.toml`).
 
 ## What could not be run
