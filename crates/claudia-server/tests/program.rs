@@ -8,6 +8,9 @@ use claudia_document_file::JsonLinesStore;
 use claudia_server::program::{CommandLine, DataFolder, Program};
 use common::Scratch;
 
+/// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
+const LETTER: &str = "000000000000004d-1";
+
 /// The program started on the data folder `scratch`, with `more` on its command line.
 #[expect(clippy::panic, reason = "a helper of the tests, where a panic is the failure wanted")]
 fn start(scratch: &Scratch, more: &[&str]) -> Program {
@@ -41,15 +44,15 @@ fn the_other_devices_are_kept_for_the_connections() {
 #[tokio::test]
 async fn the_program_opens_its_documents_in_its_data_folder() {
     let scratch = Scratch::new("program-documents");
-    empty_document::make(scratch.path(), "letter");
+    empty_document::make(scratch.path(), LETTER);
     let program = start(&scratch, &[]);
-    let window = program.documents().attach_window("letter").await;
+    let window = program.documents().attach_window(LETTER).await;
     assert!(window.is_ok());
     assert!(
         scratch
             .path()
             .join("documents")
-            .join("letter")
+            .join(LETTER)
             .join("document.jsonl")
             .exists()
     );
@@ -58,7 +61,7 @@ async fn the_program_opens_its_documents_in_its_data_folder() {
 #[tokio::test]
 async fn the_program_opens_every_document_at_its_start_and_closes_each_cleanly_at_its_stop() {
     let scratch = Scratch::new("program-start-stop");
-    let letter = scratch.path().join("documents").join("letter");
+    let letter = scratch.path().join("documents").join(LETTER);
     drop(JsonLinesStore::open(letter.join("document.jsonl"), letter.join("session")).unwrap());
     let program = start(&scratch, &[]);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -67,7 +70,7 @@ async fn the_program_opens_every_document_at_its_start_and_closes_each_cleanly_a
     assert!(letter.join("author.toml").exists());
     assert!(letter.join("openings.toml").exists());
     let data = DataFolder::lock(scratch.path()).unwrap();
-    assert_eq!(data.open_document("letter").unwrap().not_closed_cleanly(), []);
+    assert_eq!(data.open_document(LETTER).unwrap().not_closed_cleanly(), []);
 }
 
 #[tokio::test]
@@ -82,9 +85,7 @@ async fn a_folder_of_documents_that_cannot_be_read_is_said_when_the_program_serv
     assert!(matches!(refused, Err(claudia_server::Error::Io { .. })), "{refused:?}");
 }
 
-/// A document named by the dot of its creating step (D3161), as the connections need.
-const LETTER: &str = "000000000000004d-1";
-
+/// The creating step's dot of [`LETTER`], as a hello names it (D3161).
 fn letter() -> claudia_core::replication::Dot {
     claudia_core::replication::Dot {
         opening: claudia_core::replication::OpeningId::from_random(0x4d),

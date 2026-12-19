@@ -12,13 +12,13 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
-use super::document_id::document_id;
 use super::kept::{Keeping, KeptConnections};
 use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
 use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAMBLE, Received, encode};
 use crate::Error;
 use crate::documents::{ConnectionSender, Documents};
 use crate::host::{CatchUpPart, ConnectionEvent, ConnectionKey, Have, PART_BYTES, PART_STEPS, StepRefusal};
+use crate::program::DocumentId;
 
 /// The preamble and the hello must come within this long of the connection opening (D3163).
 pub const HELLO_WITHIN: Duration = Duration::from_secs(5);
@@ -140,12 +140,14 @@ where
         Side::Dialler { document } => document,
         Side::Listener => theirs.document,
     };
-    let host = documents.connect(&document_id(document)).map_err(|error| {
-        Ended::Closed(match error {
-            Error::Stopping => ClosingReason::Stopping,
-            _ => ClosingReason::NotHere,
-        })
-    })?;
+    let host = documents
+        .connect(&DocumentId::of_creating_step(document).to_string())
+        .map_err(|error| {
+            Ended::Closed(match error {
+                Error::Stopping => ClosingReason::Stopping,
+                _ => ClosingReason::NotHere,
+            })
+        })?;
     let ours = hello(documents, document)?;
     if let Side::Listener = side {
         send(queue, encode(&Message::Hello(ours.clone()))).await?;
@@ -183,7 +185,7 @@ where
     S::Error: Send + Sync + 'static,
 {
     let program_run = documents
-        .program_run_id(&document_id(document))
+        .program_run_id(&DocumentId::of_creating_step(document).to_string())
         .map_err(|_| Ended::Closed(ClosingReason::NotHere))?;
     Ok(Hello {
         document,

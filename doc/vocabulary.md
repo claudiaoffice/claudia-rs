@@ -117,6 +117,12 @@ command's `after` hold on to, so that it stays between the same characters while
 text, or what a reference to a heading points at, is not a text anchor.
 _not_: protocol 4's `Anchor` (D3008), which is a place in a text, a cell or a slide.
 
+**Character range**
+The characters of a text from one to another, both ends included, named by their character ids: what protocol 4 says
+for a selection, a delete, words with a language, a proposal and a preview (`CharRange { from, to }`, D3008, D3136).
+Protocol 4's fields that hold one are `char_range` and `char_ranges`.
+_not_: the kernel's `DotRange`, consecutive dots of one opening; nor a named range (glossary), a block of cells.
+
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
 replaces; of those that stand, the one with the greatest stamp gives the value (D3048).
@@ -288,6 +294,24 @@ _not_: leave (glossary), ending one's place in a document; merge (glossary), whi
 A window's side of its attachment to a document host: its window id, the version vector it was told, and its channel
 of window events, which closes when the window falls behind, the document host panics or its store fails, or the
 program stops (D3091, D3093).
+
+**Document id**
+The id a document is known by (glossary, *Document*): its creating step's dot, written for folders and URLs as 16
+lowercase hexadecimal digits of the opening, `-`, and the counter, one string for each dot (`DocumentId`, D3110).
+_not_: opening id, which names one opening of a replica.
+
+**Welcome**
+What a document host tells a window as it attaches: main's text as the device's author reads it, the authors
+present, the text locks, and whether the device is connected (D3113). The window turns it into protocol 4's welcome.
+
+**Present author**
+An author on a document now, as the welcome tells it: the author, the opening they work in and their windows on it
+(D3113).
+_not_: presence (glossary), where each user is in the document, shown to the others.
+
+**Text lock**
+A lock (glossary) on a text as the welcome tells it: a claim neither released nor lost, its author and the ids it
+covers (D3113).
 
 **Window id**
 The number a document host gives a window when it attaches, never given twice by that document host.

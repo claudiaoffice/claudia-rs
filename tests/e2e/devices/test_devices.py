@@ -13,7 +13,9 @@ from claudia_windows import HarnessWindow
 
 #: The seed documents (``tests/fixtures/documents``), made by ``claudia-server``'s ``seed_documents`` test.
 SEEDS = ROOT / "tests" / "fixtures" / "documents"
-GREETING = {"greeting": SEEDS / "greeting"}
+#: The seed ``greeting``'s document id (D3110): its creating step's dot, made by the opening 0xa7a.
+GREETING_ID = "0000000000000a7a-1"
+GREETING = {GREETING_ID: SEEDS / "greeting"}
 
 
 def visible_text(fingerprint: DeviceFingerprint) -> str:
@@ -30,13 +32,13 @@ def test_devices_start_each_with_a_data_folder_and_port_of_its_own(devices: Harn
     assert len({device.data for device in started}) == count
     for device in started:
         assert (device.data / "settings.toml").is_file()
-        assert http_get(f"{device.url}/debug/documents/greeting/fingerprint")[0] == 404
+        assert http_get(f"{device.url}/debug/documents/{GREETING_ID}/fingerprint")[0] == 404
 
 
 @pytest.mark.parametrize("count", [2, 3])
 def test_a_seeded_document_shows_one_main_on_every_device(devices: HarnessDevices, count: int) -> None:
     started = devices.start(count, seeds=GREETING)
-    shown = [device.fingerprint("greeting") for device in started]
+    shown = [device.fingerprint(GREETING_ID) for device in started]
     same_main(shown)
     assert visible_text(shown[0]) == "Hello world"
     assert shown[0].main["registers"] == [{"key": {"property": "title", "thing": None}, "value": {"Text": "Greeting"}}]
@@ -45,22 +47,22 @@ def test_a_seeded_document_shows_one_main_on_every_device(devices: HarnessDevice
 
 def test_a_device_stopped_and_started_again_shows_what_it_showed(devices: HarnessDevices) -> None:
     ana, ben = devices.start(2, seeds=GREETING)
-    before = ben.fingerprint("greeting")
+    before = ben.fingerprint(GREETING_ID)
     port = ben.port
     assert ben.stop() == 0
     assert not ben.running
     ben.start()
     assert ben.port == port
-    same_main([before, ben.fingerprint("greeting"), ana.fingerprint("greeting")])
+    same_main([before, ben.fingerprint(GREETING_ID), ana.fingerprint(GREETING_ID)])
 
 
 def test_a_device_killed_and_started_again_shows_what_it_showed(devices: HarnessDevices) -> None:
     ana, ben = devices.start(2, seeds=GREETING)
-    before = ben.fingerprint("greeting")
+    before = ben.fingerprint(GREETING_ID)
     ben.kill()
     assert not ben.running
     ben.start()
-    same_main([before, ben.fingerprint("greeting"), ana.fingerprint("greeting")])
+    same_main([before, ben.fingerprint(GREETING_ID), ana.fingerprint(GREETING_ID)])
     assert "--- ben-2.log" in ben.log_text()
 
 
@@ -73,9 +75,9 @@ def test_a_device_that_cannot_start_says_why(devices: HarnessDevices, tmp_path: 
 
 
 def test_mains_that_differ_are_shown_side_by_side() -> None:
-    ana = DeviceFingerprint("greeting", {"heads": [1]}, None)
-    ben = DeviceFingerprint("greeting", {"heads": [2]}, None)
-    same_main([ana, DeviceFingerprint("greeting", {"heads": [1]}, None)])
+    ana = DeviceFingerprint(GREETING_ID, {"heads": [1]}, None)
+    ben = DeviceFingerprint(GREETING_ID, {"heads": [2]}, None)
+    same_main([ana, DeviceFingerprint(GREETING_ID, {"heads": [1]}, None)])
     with pytest.raises(AssertionError, match=r'(?s)\{"heads": \[1\]\}.*\{"heads": \[2\]\}'):
         same_main([ana, ben])
 
@@ -90,7 +92,7 @@ def test_the_web_build_loads_from_every_device_in_a_browser(
         assert window.load() == 200
         window.page.locator("h1").first.wait_for(state="visible")
         assert window.assets_not_served() == []
-    same_main(device.fingerprint("greeting") for device in started)
+    same_main(device.fingerprint(GREETING_ID) for device in started)
 
 
 def test_a_device_started_again_serves_its_web_build_again(

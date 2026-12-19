@@ -4,6 +4,7 @@
 mod command_line;
 mod data_folder;
 mod document_folder;
+mod document_id;
 mod durable;
 pub(crate) mod random;
 mod settings;
@@ -19,6 +20,7 @@ use tokio::net::TcpListener;
 pub use command_line::CommandLine;
 pub use data_folder::DataFolder;
 pub use document_folder::DocumentFolder;
+pub use document_id::DocumentId;
 pub use settings::Settings;
 
 use crate::Error;

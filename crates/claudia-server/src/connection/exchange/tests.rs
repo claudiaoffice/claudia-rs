@@ -118,8 +118,15 @@ impl Scripted {
         self.writer.write_all(&encode(message)).await.unwrap();
     }
 
+    /// Reads the next frame, pinging while it waits as a real end does (D3164): otherwise the end under test closes
+    /// the connection "quiet" while it takes a long frame in, as on a slow disk.
     async fn read(&mut self) -> Received {
-        self.incoming.next().await.unwrap()
+        loop {
+            tokio::select! {
+                received = self.incoming.next() => return received.unwrap(),
+                () = tokio::time::sleep(crate::connection::PING_AFTER) => self.write(&Message::Ping).await,
+            }
+        }
     }
 
     /// Reads the next message other than a ping.

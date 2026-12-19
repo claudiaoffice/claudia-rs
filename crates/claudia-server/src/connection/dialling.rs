@@ -15,13 +15,13 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
-use super::document_id::creating_step;
 use super::exchange::{Side, run};
 use super::kept::{KeptConnections, KeptCounts};
 use super::link::Ended;
 use super::wire::ClosingReason;
 use crate::Error;
 use crate::documents::Documents;
+use crate::program::DocumentId;
 use crate::program::random;
 
 /// An attempt to dial gives up after this long without an answer (D3164).
@@ -65,7 +65,7 @@ impl Connections {
         for id in documents.data().document_ids()? {
             // A document is named by its creating step's dot (D3161): one whose folder is named otherwise is reached
             // by no device.
-            let Some(document) = creating_step(&id) else {
+            let Some(document) = id.parse::<DocumentId>().ok().map(DocumentId::creating_step) else {
                 tracing::warn!("a document whose folder is not named by its creating step connects to no device");
                 continue;
             };
