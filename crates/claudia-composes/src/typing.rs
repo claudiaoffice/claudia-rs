@@ -10,6 +10,7 @@ use claudia_core::storage::Store;
 use crate::TextAnchor;
 
 mod lowering;
+mod touching;
 
 /// The command `replace_text` (protocol 4, §3f), as the typing window sends it, its characters named as the live
 /// session names them: delete the characters from one end of `delete` to the other, both included, then put `text`
@@ -147,6 +148,17 @@ impl TextTyping {
     #[must_use]
     pub fn live(&self) -> Option<&Session> {
         self.live.as_ref().filter(|_| !self.ending)
+    }
+
+    /// Whether the live session's claim no longer holds on its branch: it lost to another device's claim, which this
+    /// replica has received since (D3062). The document host then ends the session at once (D3120, "A lost lock"). False
+    /// without a live session, or for one that claimed nothing.
+    #[must_use]
+    pub fn claim_lost<S: Store>(&self, replica: &Replica<S>) -> bool {
+        self.live().is_some_and(|live| {
+            live.claim()
+                .is_some_and(|claim| !replica.claims(live.branch()).iter().any(|held| held.id == claim))
+        })
     }
 
     /// Ends the live session, if any, as [`Replica::end_session`] does. Returns what it made: the session ended, none

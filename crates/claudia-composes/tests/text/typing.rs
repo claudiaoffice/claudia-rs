@@ -7,8 +7,10 @@ mod convergence;
 mod failing;
 mod failing_store;
 mod lock_entries;
+mod lost;
 mod model;
 mod sessions;
+mod touching;
 
 use claudia_composes::{ReplaceTextCommand, TextTyping, TypingError, TypingOutcome};
 use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, PARAGRAPH_BREAK, Replica, SessionChar};
