@@ -386,10 +386,13 @@ async fn after_caught_up_a_step_delivered_goes_out_live_and_a_have_asks_anew_for
     assert_eq!(ids(&asked_anew), ids(&steps[1..]));
 }
 
+/// A peer that names documents not here, as made-up ones, makes the listener keep nothing for them: neither a document
+/// host nor a program run id (D3161).
 #[tokio::test]
-async fn a_hello_for_a_document_not_here_is_closed_not_here() {
+async fn a_hello_for_a_document_not_here_is_closed_not_here_and_leaves_nothing_kept() {
     let scratch = Scratch::new("not-here");
-    let (mut other, ended) = listening(scratch.documents(&[]));
+    let documents = std::sync::Arc::new(scratch.documents(&[]));
+    let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
     other.writer.write_all(&PREAMBLE).await.unwrap();
     other
         .write(&Message::Hello(Hello {
@@ -401,6 +404,7 @@ async fn a_hello_for_a_document_not_here_is_closed_not_here() {
     other.incoming.preamble().await.unwrap();
     assert_eq!(other.message().await, Message::Closing(ClosingReason::NotHere));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::NotHere));
+    assert_eq!(documents.known(), 0);
 }
 
 #[tokio::test]

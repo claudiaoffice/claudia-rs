@@ -259,6 +259,12 @@ where
         Ok(program_run)
     }
 
+    /// How many documents this program keeps an entry for: opened, or asked for in this run.
+    #[cfg(test)]
+    pub(crate) fn known(&self) -> usize {
+        self.documents().len()
+    }
+
     /// The windows' channel of the document host of `id`, started if none is running and the document is in the data
     /// folder, and what says when it has ended. Never two for one store: one is started only once the last has ended.
     fn windows_channel(
