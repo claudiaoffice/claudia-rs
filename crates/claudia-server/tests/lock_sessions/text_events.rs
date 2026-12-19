@@ -435,3 +435,37 @@ fn a_window_not_attached_is_shown_no_text() {
     ana.detach(window);
     assert_eq!(ana.shown_text_now(window).0, None);
 }
+
+/// A text whose every paragraph break was deleted still shows its characters, in the paragraph of its first break
+/// (D3073), to a window attached then, and its events took the break away from a window attached before.
+#[test]
+fn a_text_with_no_break_left_shows_its_characters_in_the_first_breaks_paragraph() {
+    let mut ana = Device::new("text-no-break", &[DOG]);
+    let (before, shown) = ana.attach_shown();
+    let mut mirror = WindowMirror::new(before, &shown);
+    let first_break = dot(mirror.ids()[0]);
+    let delete = Primitives(vec![Primitive::Delete {
+        sequence: text_key(),
+        ranges: vec![DotRange {
+            opening: first_break.opening,
+            first: first_break.counter,
+            last: first_break.counter,
+        }],
+    }]);
+    let step = carl(&ana)
+        .make(AuthorId(3), ana.now, delete, &AllowAll)
+        .unwrap()
+        .clone();
+    mirror.apply(&ana.receive_step(&step));
+    assert_eq!(mirror.text(), DOG);
+    assert_eq!(mirror.ids().len(), DOG.len(), "the break is gone");
+    let (_, text) = ana.attach_shown();
+    assert_eq!(text.paragraphs.len(), 1);
+    assert_eq!(text.paragraphs[0].id, first_break, "the paragraph keeps its id");
+    let chunks: String = text.paragraphs[0]
+        .chunks
+        .iter()
+        .map(|chunk| chunk.text.as_str())
+        .collect();
+    assert_eq!(chunks, DOG);
+}
