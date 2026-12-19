@@ -33,6 +33,10 @@ D3164.
   the window of the live session, its locked text (`Session::locked_text`, kept characters by dot, typed ones by
   provisional id) stands in place of the stretch's kept characters, right after the character before the stretch, as
   #1117's comment on this task says. Every window of the device is the author's, so each reads the author's view.
+- **The window's order.** A window rebuilds its text from paragraphs, each break before its characters, so the host
+  holds each window's characters, and builds what it should show, in that order: characters standing before the first
+  visible break in the history come right after it (D3073), and a text with no visible break starts with the break
+  that names its paragraph, a tombstone. A text that never held a break shows nothing, as composes reads it.
 - **The comparison** (`compare`). A character keeps its id and its place among the others in every text (D3033), so
   what a window holds and what it should show differ in the characters one has and the other has not. Characters
   gone are one `Delete` first, a range for each stretch they stand in, in the window's text. Then each new character
@@ -125,6 +129,12 @@ for characters; `RequestToken` as the request id's JSON text; #1048 shows the ba
   were chosen greedily, so one character placed differently could re-send most of the text (now a longest run in
   the same order); the author's text was read once per window per change (now once per change); a provisional series
   took leading zeros. Fixed, with tests. Left as found: a counter past 32 bits saturates on the wire (Taiga draft).
+- **The welcome and the events in two orders** (size 2): the host held a window's characters in the history's order,
+  the window in the paragraphs' order; a break put in at the head, or after characters standing before the first
+  break, then landed elsewhere in the window. Found by the coordinator's independent review; fixed, with a test of
+  each state and both breaks. From the same review: chunks built in one pass (a large insert was quadratic), the
+  property test now moves and renames characters, a `look` or tick that made nothing skips the comparison, and a
+  counter clamped to 32 bits is logged.
 - **From `cargo mutants`** (size 1): a text with no break left, and provisional chunks of two sessions, had no test;
   both have one now. `<` against `<=` in the longest run is equivalent, as a character stands once in a text, and is
   excluded in `.cargo/mutants.toml` with that reason.
