@@ -119,6 +119,7 @@ mod tests {
     fn each_author_has_one_of_the_colours() {
         assert_eq!(colour(AuthorId(0)), "#d6477a");
         assert_eq!(colour(AuthorId(4)), "#2f7ec4");
+        assert_eq!(colour(AuthorId(5)), "#3d9a4f");
         assert_eq!(colour(AuthorId(u64::MAX)), "#d6477a");
     }
 }

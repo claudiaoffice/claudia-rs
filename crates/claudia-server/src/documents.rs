@@ -256,7 +256,6 @@ where
         }
         match wait_for_the_end(ended).await {
             HostState::StoreFailed | HostState::OpenFailed(_) => WindowGone::Refused,
-            HostState::Running | HostState::Ended if *self.stopping.borrow() => WindowGone::Stopping,
             HostState::Running | HostState::Ended => WindowGone::HostEnded,
         }
     }

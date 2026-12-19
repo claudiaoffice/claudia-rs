@@ -121,6 +121,12 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
 - A window that keeps falling behind reconnects every second (D3104).
 - `look`'s and `presence`'s ids leaving the device as kept ids (#1047, #1054; D3120).
 
+## Mutants excluded
+
+- `AttachedWindow::select` with nothing: the selection is kept for presence, which nothing reads until #1047.
+- `AttachedWindow::event_now` with `None`: the events waiting once an answer has come are read at once in case they
+  came between the window's last look and the answer, a race no test brings about at will.
+
 ## What could not be run
 
 - The web does not speak to it yet (#1048, #1055): the harness's page speaks protocol 4 by hand.

@@ -249,3 +249,21 @@ async fn a_binary_frame_is_refused_a_ping_answered_and_a_region_of_no_text_passe
     window.request(2, "presence", json!({"regions": regions})).await;
     assert_eq!(window.frame().await, json!({"id": 2, "ok": true, "result": {}}));
 }
+
+#[tokio::test]
+async fn the_limits_themselves_are_taken_and_a_frame_of_megabytes_is_read() {
+    let (_scratch, _stop, mut window, i) = letter("window-limits").await;
+    let text = json!({"text": {"from": i, "to": i}});
+    let sixteen: Vec<_> = (0..16).map(|_| text.clone()).collect();
+    window.request(2, "presence", json!({"regions": sixteen})).await;
+    assert_eq!(window.frame().await["result"], json!({}));
+    window
+        .request(3, "replace_text", json!({"after": i, "text": "x".repeat(32_767)}))
+        .await;
+    assert_eq!(window.frame().await["event"], json!("text"));
+    assert_eq!(window.frame().await["result"]["cursor"], json!(["~1", 32_767]));
+    // Two megabytes in one frame, within protocol 3's 16 MiB: read, and refused for what it says.
+    let padding = "y".repeat(2 * 1024 * 1024);
+    window.request(4, "undo", json!({"padding": padding})).await;
+    assert_eq!(window.frame().await["error"]["code"], json!("not_in_this_build"));
+}

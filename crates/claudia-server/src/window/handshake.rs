@@ -139,6 +139,13 @@ mod tests {
         for (error, code, close) in cases {
             let refused = not_opened(id.clone(), &error);
             assert_eq!((refused.refused.code, refused.close), (code, close), "{error}");
+            // Words naming no file: the error's own for those whose words name none, the close's for the rest.
+            let words = if matches!(error, Error::OtherDocument) {
+                close.reason().to_owned()
+            } else {
+                error.to_string()
+            };
+            assert_eq!(refused.refused.message, words, "{error}");
         }
     }
 }
