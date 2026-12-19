@@ -24,9 +24,8 @@ that never met another device for the document is neither connected nor apart, a
 **Notes.** *Why.* There are three states: connected; not connected and not apart (a lone device, or within the second
 of grace); apart. One boolean cannot drive both the bar of Q1 (d), which a lone device must not show, and the
 indicator of D3164. *Rejected:* (b) `connected` meaning "not apart", true on a lone device, against D3164's words and
-D3113's; (c) `apart` alone, dropping what D3164 promises the connection indicator. *Amends:* proposed amendment,
-2026-12-19 (Taiga #1053), not yet agreed by the owner, of D3164's sentence that the bar goes once a connection has caught
-up: the bar follows `apart`, which ends at the other's `caught up` on the first connection to catch up (§2.6 of the
+D3113's; (c) `apart` alone, dropping what D3164 promises the connection indicator. *Amends* D3164's sentence that the
+bar goes once a connection has caught up, agreed with the owner on 2026-12-19: the bar follows `apart`, which ends at the other's `caught up` on the first connection to catch up (§2.6 of the
 skeleton), so its timing is unchanged. Second opinion (Fable): chose this over (b) and (c), and asked that the event
 carry both fields. Asked by #1048. Taiga #1053.
 
