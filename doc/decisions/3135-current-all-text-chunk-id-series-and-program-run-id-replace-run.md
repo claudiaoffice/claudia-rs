@@ -14,9 +14,9 @@ superseded-by: []
 "Run" means only what the glossary says: a stretch of a paragraph written by one author. The three technical readings
 it had get words of their own.
 
-- **Text chunk.** What protocol 4 sends for consecutive visible characters of one opening with consecutive counters is
-  a `TextChunk`, the text model's word (D3124). A paragraph holds `chunks`, and the insert event carries a `chunk`.
-  Several text chunks can make one run, since an author's run may span openings.
+- **Text chunk.** What protocol 4 sends for consecutive visible characters of one opening with consecutive counters is a
+  `TextChunk`, the text model's word. A paragraph holds `chunks`, and the insert event carries a `chunk`. Several text
+  chunks can make one run, since an author's run may span openings.
 - **Id series.** A character id's first part is its **id series**: `CharId = [series, counter]`. A real character's
   series is the opening id of its dot (D3074), and a provisional id's is a lock session's `~k` (D3120). A text chunk
   names it in `series`, and D3120's event is `named { series, ids }`. Clients keep it opaque and count only within

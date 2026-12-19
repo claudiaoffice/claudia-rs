@@ -148,6 +148,8 @@ mod tests {
             serde_json::to_value(&paragraph).unwrap(),
             json!({"id": ["r1", 0], "style": "body", "chunks": []})
         );
-        assert!(serde_json::from_value::<TextParagraph>(json!({"id": ["r1", 0], "style": "body", "runs": []})).is_err());
+        assert!(
+            serde_json::from_value::<TextParagraph>(json!({"id": ["r1", 0], "style": "body", "runs": []})).is_err()
+        );
     }
 }
