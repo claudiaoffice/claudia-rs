@@ -10,6 +10,7 @@ use claudia_core::storage::Store;
 use crate::TextAnchor;
 
 mod branches;
+mod hidden;
 mod lowering;
 mod session_hand_over;
 mod touching;
@@ -105,10 +106,15 @@ struct DotCommand<'a> {
 }
 
 impl DotCommand<'_> {
-    /// Whether `text` holds every character it names.
-    fn is_in(&self, text: &Sequence<char>) -> bool {
+    /// The characters it names that `text` does not hold.
+    fn not_in(&self, text: &Sequence<char>) -> Vec<SessionChar> {
         let range = self.range.into_iter().flat_map(|(first, last)| [first, last]);
-        self.after.into_iter().chain(range).all(|dot| text.contains(dot))
+        self.after
+            .into_iter()
+            .chain(range)
+            .filter(|&dot| !text.contains(dot))
+            .map(SessionChar::Dot)
+            .collect()
     }
 }
 
@@ -301,11 +307,15 @@ impl TextTyping {
             })
         };
         let checked = self.read(replica, &command.sequence, |text| {
-            self.names_all(command, text)
-                .then(|| (visible_after(command.after, text), dots_in(command, text)))
+            let missing = self.not_here(command, text);
+            missing
+                .is_empty()
+                .then(|| (visible_after(command.after, text), dots_not_in(command, text)))
+                .ok_or(missing)
         });
-        let Some((after, in_text)) = checked else {
-            return Err(failed(None, TypingFailure::NotFound));
+        let (after, not_in_text) = match checked {
+            Ok(checked) => checked,
+            Err(missing) => return Err(failed(None, self.refusal(replica, command, &missing))),
         };
         if let Some(typed) = self
             .type_in_live_session(replica, command, after, time)
@@ -315,8 +325,8 @@ impl TextTyping {
         }
         // D3125: beyond the live session only the text counts. A character the session held may be hidden by now, as
         // when a step it came from turned pending behind a claim that won over the session's (D3062).
-        if !in_text {
-            return Err(failed(None, TypingFailure::NotFound));
+        if !not_in_text.is_empty() {
+            return Err(failed(None, self.refusal(replica, command, &not_in_text)));
         }
         let ended = self.end_live(replica, time, rights)?;
         let names = ended.as_ref().map_or(&[][..], |ended| &ended.names[..]);
@@ -328,8 +338,9 @@ impl TextTyping {
                 .map(|(first, last)| (dot_of(first, names), dot_of(last, names))),
         };
         // The result of a session whose claim lost is pending behind the winner, and hidden here too (D3120).
-        if !self.read(replica, &command.sequence, |text| resolved.is_in(text)) {
-            return Err(failed(ended, TypingFailure::NotFound));
+        let missing = self.read(replica, &command.sequence, |text| resolved.not_in(text));
+        if !missing.is_empty() {
+            return Err(failed(ended, self.refusal(replica, command, &missing)));
         }
         match self.lower(replica, &resolved, time, rights) {
             Ok(lowered) => Ok(TypingOutcome {
@@ -349,9 +360,9 @@ impl TextTyping {
         read(replica.branch(&self.branch).content().text(key).unwrap_or(&empty))
     }
 
-    /// Whether every character `command` names is here: a dot in `text` or held by the live session, a local number
-    /// in the live session.
-    fn names_all(&self, command: &ReplaceTextCommand, text: &Sequence<char>) -> bool {
+    /// The characters `command` names that are not here: here is a dot in `text` or held by the live session, a local
+    /// number in the live session.
+    fn not_here(&self, command: &ReplaceTextCommand, text: &Sequence<char>) -> Vec<SessionChar> {
         let live = self.live.as_ref().filter(|live| *live.text() == command.sequence);
         let held = |character: SessionChar| {
             live.is_some_and(|live| {
@@ -362,7 +373,7 @@ impl TextTyping {
         let here = |character: SessionChar| {
             held(character) || matches!(character, SessionChar::Dot(dot) if text.contains(dot))
         };
-        named(command).all(here)
+        named(command).filter(|&character| !here(character)).collect()
     }
 
     /// Types `command` into the live session, `after` its character made visible, if the session holds every
@@ -421,12 +432,11 @@ fn named(command: &ReplaceTextCommand) -> impl Iterator<Item = SessionChar> {
         .chain(command.delete.into_iter().flat_map(|(first, last)| [first, last]))
 }
 
-/// Whether every dot `command` names is in `text`.
-fn dots_in(command: &ReplaceTextCommand, text: &Sequence<char>) -> bool {
-    named(command).all(|character| match character {
-        SessionChar::Dot(dot) => text.contains(dot),
-        SessionChar::Local(_) => true,
-    })
+/// The dots `command` names that are not in `text`.
+fn dots_not_in(command: &ReplaceTextCommand, text: &Sequence<char>) -> Vec<SessionChar> {
+    named(command)
+        .filter(|&character| matches!(character, SessionChar::Dot(dot) if !text.contains(dot)))
+        .collect()
 }
 
 /// `after` made visible in `text`: the dot of a character `text` holds deleted becomes the visible character before
