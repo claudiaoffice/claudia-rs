@@ -4,7 +4,9 @@
 import { translate as t } from '../i18n'
 import type { AlsoWrote, OtherDevicesState } from './other-devices'
 import type { WindowStatus } from './device-link'
-import type { TextNote } from './text-view'
+import type { TextNote } from './text-note'
+import type { MarkHolder } from './window-marks'
+import type { StepNote } from './pending-steps'
 
 /** The bar while the device is connected to no other device (D3164). */
 export function notConnectedBar(): string {
@@ -58,5 +60,30 @@ export function textNoteWords(note: TextNote, me: string): string {
       return t('The connection to your device was lost before it took what you typed last, so that may be missing.')
     case 'stuck':
       return t('The text could not be loaded. Reload the page.')
+  }
+}
+
+/** The name on someone's caret in the text (Taiga #1056: always shown with their name); the device's own other window
+ *  is "you, in another window", as the notes say it. A look that needs the owner's eye: no scenario names this caret. */
+export function caretName(holder: MarkHolder): string {
+  return holder.kind === 'own' ? t('You, in another window') : personName(holder.user)
+}
+
+/** What held words are marked as: "held by Ana", or "held by her in another window" as the window says it to her. */
+export function heldByWords(holder: MarkHolder): string {
+  return holder.kind === 'own' ? t('Held by you in another window') : t('Held by {name}', { name: personName(holder.user) })
+}
+
+/** The note on a step that waits behind someone's words, or waited and went in (two-devices.feature); `user` null is
+ *  someone on another device the device does not know by name. */
+export function stepNoteWords(note: StepNote): string {
+  const name = note.user === null ? null : personName(note.user)
+  switch (note.kind) {
+    case 'waiting':
+      return name === null ? t('Your words wait for words held on another device') : t("Your words wait for {name}'s", { name })
+    case 'released':
+      return name === null ? t('Your words waited and are in the text now') : t("Your words waited for {name}'s and are in the text now", { name })
+    case 'other_waited':
+      return name === null ? t('Words from another device waited for yours and are in the text now') : t("{name}'s words waited for yours and are in the text now", { name })
   }
 }

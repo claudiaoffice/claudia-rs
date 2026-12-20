@@ -64,7 +64,7 @@ export class DeviceComposesSession {
 
   constructor(makeSocket: () => WindowSocket, options: DeviceLinkOptions & { features?: WindowFeature[] } = {}) {
     this.people = new People(this.state)
-    this.text = new TextView(this.state)
+    this.text = new TextView(this.state, { sleep: options.sleep })
     this.features = [this.people, new OtherDevices(this.state), this.text, ...(options.features ?? [])]
     this.link = new DeviceLink(this.state, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
   }
