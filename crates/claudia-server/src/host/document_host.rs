@@ -9,7 +9,7 @@ use claudia_core::storage::Store;
 
 use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
-use crate::program::{DocumentFolder, Settings};
+use crate::program::{AuthorPlace, DocumentFolder, Settings};
 
 mod presence;
 mod previews;
@@ -85,6 +85,8 @@ pub struct DocumentHost<S> {
     buffer_shares: buffer_shares::BufferShares,
     /// The acknowledgements known, this device's own among them once sent (D3162).
     acknowledgements: acknowledgements::Acknowledgements,
+    /// Where the device's author works, as the document's folder keeps it (Taiga #1063).
+    place: AuthorPlace,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -136,8 +138,13 @@ where
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
             acknowledgements: acknowledgements::Acknowledgements::default(),
+            place: AuthorPlace::default(),
         };
-        let output = host.recover(now);
+        let mut output = host.recover(now);
+        let resumed = host.resume_place(now);
+        output.windows.extend(resumed.windows);
+        output.connections.extend(resumed.connections);
+        output.made.extend(resumed.made);
         Ok((host, output))
     }
 
@@ -229,13 +236,6 @@ where
             .min_by_key(|due| due.wall_seconds)
     }
 
-    /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
-    pub fn device_apart(&mut self, now: HostNow) -> HostOutput {
-        let (sessions, mut parts) = self.parts();
-        let output = sessions.device_apart(&mut parts, now);
-        self.finish(output, now, ShownTextChange::Any { cause: None })
-    }
-
     /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took
     /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); takes the previews
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
@@ -247,6 +247,8 @@ where
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.keep_started();
+        self.merge_if_waiting(now, &mut output);
         self.previews.own(self.sessions.live_text().as_ref());
         self.previews.retire(&mut output.windows);
         match change {
@@ -348,6 +350,7 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
 }
 
 mod acknowledgements;
+mod apart;
 mod buffer_shares;
 mod connections;
 mod creating;

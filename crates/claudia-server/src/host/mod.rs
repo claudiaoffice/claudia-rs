@@ -288,25 +288,7 @@ where
     // What recovering made has no window nor connection to go to yet; sent all the same, as any output is.
     task.send(recovered);
     // A store that failed while recovering closes the document before anything is served (D3093).
-    while !task.host.store_failed() {
-        let deadline = task.host.deadline();
-        tokio::select! {
-            biased;
-            // Fails when the program's documents are gone, which stops the document host as well.
-            _ = requests.stopping.wait_for(|stopping| *stopping) => break,
-            Some(request) = requests.windows.recv() => task.serve_window(request),
-            // A frame of steps is taken in one by one, windows served between (D3162).
-            () = std::future::ready(()), if task.connections.has_incoming() => task.take_one_step(),
-            Some(request) = requests.connections.recv() => task.serve_connection(request),
-            () = wake_at(deadline) => {
-                let output = task.host.tick(now());
-                task.send(output);
-            }
-        }
-        // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
-        // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
-        tokio::task::yield_now().await;
-    }
+    task.serve_until_stopped(&mut requests).await;
     // Closing ends the live session, which writes: a failure then closes the document as any other (D3093), and what
     // it made goes where all else made here goes.
     let HostTask {
@@ -353,6 +335,36 @@ impl<S: Store> HostTask<S>
 where
     S::Error: Send + Sync + 'static,
 {
+    /// Serves the windows' requests before the connections', the times due and the grace before going apart, until
+    /// the program stops or a write to the store fails (D3091, D3093).
+    async fn serve_until_stopped(&mut self, requests: &mut HostRequests) {
+        let mut grace = Grace::default();
+        while !self.host.store_failed() {
+            let deadline = self.host.deadline();
+            grace.keep(self.host.waits_to_go_apart());
+            tokio::select! {
+                biased;
+                // Fails when the program's documents are gone, which stops the document host as well.
+                _ = requests.stopping.wait_for(|stopping| *stopping) => break,
+                Some(request) = requests.windows.recv() => self.serve_window(request),
+                // A frame of steps is taken in one by one, windows served between (D3162).
+                () = std::future::ready(()), if self.connections.has_incoming() => self.take_one_step(),
+                Some(request) = requests.connections.recv() => self.serve_connection(request),
+                () = wake_at(deadline) => {
+                    let output = self.host.tick(now());
+                    self.send(output);
+                }
+                () = grace.over() => {
+                    let output = self.host.grace_over(now());
+                    self.send(output);
+                }
+            }
+            // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
+            // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
+            tokio::task::yield_now().await;
+        }
+    }
+
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
             WindowRequest::Attach { channels, answer } => {
@@ -462,6 +474,37 @@ where
             channels.let_go(why);
         }
         self.host.detach(window, now())
+    }
+}
+
+/// How long a device that met another waits, with no connection of the document caught up, before it counts itself
+/// apart (the design skeleton's Q1, the owner, 2026-12-18): a blip between two connections does not fork the text.
+pub const APART_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The grace before the device counts itself apart, on the monotonic clock: running while the document host waits to
+/// go apart, from the moment it began to.
+#[derive(Debug, Default)]
+struct Grace {
+    ends: Option<tokio::time::Instant>,
+}
+
+impl Grace {
+    /// Starts the grace when the document host `waits` and it is not running; stops it when it no longer waits.
+    fn keep(&mut self, waits: bool) {
+        if !waits {
+            self.ends = None;
+        } else if self.ends.is_none() {
+            self.ends = Some(tokio::time::Instant::now() + APART_GRACE);
+        }
+    }
+
+    /// Completes when the grace is over; never while it is not running. Over, it stops.
+    async fn over(&mut self) {
+        let Some(ends) = self.ends else {
+            return std::future::pending().await;
+        };
+        tokio::time::sleep_until(ends).await;
+        self.ends = None;
     }
 }
 

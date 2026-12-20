@@ -6,5 +6,6 @@ mod common;
 #[path = "../devices/mod.rs"]
 mod devices;
 
+mod apart;
 mod locks;
 mod steps;
