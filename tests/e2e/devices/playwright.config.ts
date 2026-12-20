@@ -6,6 +6,9 @@ import { defineConfig, devices } from '@playwright/test'
 
 const browser = (variable: string) => (process.env[variable] ? { launchOptions: { executablePath: process.env[variable] } } : {})
 
+/** The convergence tests, which open no browser. */
+const CONVERGENCE = 'convergence/**/*.spec.ts'
+
 export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
@@ -14,7 +17,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   projects: [
-    { name: 'firefox', use: { ...devices['Desktop Firefox'], ...browser('CLAUDIA_FIREFOX') } },
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], ...browser('CLAUDIA_CHROMIUM') } },
+    { name: 'firefox', testIgnore: CONVERGENCE, use: { ...devices['Desktop Firefox'], ...browser('CLAUDIA_FIREFOX') } },
+    { name: 'chromium', testIgnore: CONVERGENCE, use: { ...devices['Desktop Chrome'], ...browser('CLAUDIA_CHROMIUM') } },
+    // Devices with windows scripted over protocol 4 and no browser (Taiga #1064): run once, not once per browser.
+    { name: 'processes', testMatch: CONVERGENCE },
   ],
 })
