@@ -215,7 +215,7 @@ function pieceClass(piece: Piece) {
   top: -1.6em;
   padding: 0 6px;
   font: 600 11px/18px var(--font-ui);
-  color: #fff;
+  color: var(--surface);
   background: var(--c);
   border-radius: 5px 5px 5px 0;
   white-space: nowrap;
