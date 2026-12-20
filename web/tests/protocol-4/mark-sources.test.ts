@@ -12,13 +12,18 @@ function state(told: Partial<PeopleState>): PeopleState {
 
 describe('what the window marks, read from what the device told it (Taiga #1056)', () => {
   it('names a preview of this device\'s other window as one\'s own, in that window\'s colour', () => {
-    const preview = { id: '~1', user: null, after: null, char_range: RANGE, text: 'x', caret: 1 }
+    const preview = { id: '~1', user: 'Ana', own_window: true, after: null, char_range: RANGE, text: 'x', caret: 1 }
     expect(markSourcesOf(state({ previews: [preview] }), ANA).previews).toEqual([{ ...preview, holder: { kind: 'own', color: '#4363d8' } }])
   })
 
-  it('names a preview by another person with their name and colour', () => {
-    const preview = { id: 'p', user: 'Ben', after: null, char_range: RANGE, text: 'x', caret: 1 }
-    expect(markSourcesOf(state({ previews: [preview] }), ANA).previews[0]?.holder).toEqual({ kind: 'person', user: 'Ben', color: '#3cb44b' })
+  it('names a preview by another person with their name and colour, and one of no known name as theirs', () => {
+    const preview = { id: 'p', user: 'Ben', own_window: false, after: null, char_range: RANGE, text: 'x', caret: 1 }
+    const unknown = { ...preview, id: 'q', user: null }
+    const read = markSourcesOf(state({ previews: [preview, unknown] }), ANA).previews
+    expect(read.map((p) => p.holder)).toEqual([
+      { kind: 'person', user: 'Ben', color: '#3cb44b' },
+      { kind: 'person', user: null, color: 'var(--muted)' },
+    ])
   })
 
   it('takes a peer\'s locked presence as theirs, even under this window\'s own name, as only own_window says otherwise', () => {

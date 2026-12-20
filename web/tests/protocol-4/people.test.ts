@@ -59,8 +59,8 @@ describe('who is on the document, from protocol 4', () => {
 
   it('keeps the previews the device sends as one set, replacing the set before', async () => {
     const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
-    const bens = { id: 'p1', user: 'Ben', after: ['a3', 9] as [string, number], char_range: QUICK.text, text: 'quickx', caret: 6 }
-    const own = { id: 'p2', user: null, after: null, char_range: null, text: 'Hi', caret: 2 }
+    const bens = { id: 'p1', user: 'Ben', own_window: false, after: ['a3', 9] as [string, number], char_range: QUICK.text, text: 'quickx', caret: 6 }
+    const own = { id: 'p2', user: 'Ana', own_window: true, after: null, char_range: null, text: 'Hi', caret: 2 }
     socket.push('previews', { items: [bens, own] })
     expect(state.previews).toEqual([bens, own])
     socket.push('previews', { items: [own] })
@@ -122,7 +122,7 @@ describe('who is on the document, from protocol 4', () => {
     const answer = window.connect()
     again.open()
     again.answer(1, WELCOME)
-    first.socket.push('previews', { items: [{ id: 'p', user: 'Ben', after: null, char_range: null, text: 'x', caret: 1 }] })
+    first.socket.push('previews', { items: [{ id: 'p', user: 'Ben', own_window: false, after: null, char_range: null, text: 'x', caret: 1 }] })
     first.socket.push('held', { items: [{ id: '~1', user: 'Ana', own_window: true, after: null, char_range: BROWN.text }] })
     first.socket.push('people', { items: [{ id: '2', user: 'Ana', own_window: true, caret: null, selection: BROWN.text }] })
     first.people.welcome(await answer, window)

@@ -25,8 +25,8 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 - **Who** (D3134). An item with `own_window` (D3107) is the device's other window: "You, in another window" on its
   caret, "Held by you in another window" on its words; never decided from a name, as a peer may share it. A `user`
   null is someone on another device whose name is not known (D3130). A `locked` refusal without `held_by` is the own
-  other window (D3120). `previews` items still name it by `user` null until #1054 adds `own_window` to them. The
-  colour is the window's in the list of who is here.
+  other window (D3120). Previews carry `own_window` too (D3133). The colour is the window's in the list of who is
+  here.
 - **Held words and refusing.** The mark covers `char_range`; `locksOf` refuses an edit from `after` through the end of
   `char_range` (D3107), so typing right after the character before the held words is refused before it is drawn, as
   the device would refuse it. Held words with no `char_range` mark nothing and refuse only typing after `after`.

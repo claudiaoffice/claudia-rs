@@ -2,7 +2,7 @@
 // held words and where the other windows are (D3107), and peers' locks as locked presence until #1061, each with who it
 // is of. The one place that reads them, so that a shape the device sends differently
 // changes this file only. This device's other window ("her in another window", D3120) is read from `own_window` alone
-// (D3107, D3134); a previews item names it by `user` null until #1054 gives previews `own_window` too.
+// (D3107, D3133, D3134); a `user` null is someone on another device whose name is not known (D3130).
 import type { User } from '../protocol-4.generated'
 import { locksOf, type PeopleState } from './people'
 import type { MarkHolder, MarkSources } from './window-marks'
@@ -24,7 +24,7 @@ export function markSourcesOf(state: PeopleState, me: MarkingWindow): MarkSource
   const places = state.places
   return {
     held: [...held, ...peers],
-    previews: state.previews.map((preview) => ({ ...preview, holder: holder(preview.user, preview.user === null) })),
+    previews: state.previews.map((preview) => ({ ...preview, holder: holder(preview.user, preview.own_window) })),
     carets: places.flatMap((place) => (place.caret ? [{ key: place.id, holder: holder(place.user, place.own_window), after: place.caret.after }] : [])),
     selections: places.flatMap((place) => (place.selection ? [{ holder: holder(place.user, place.own_window), char_range: place.selection }] : [])),
   }
