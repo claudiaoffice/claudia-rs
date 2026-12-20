@@ -34,9 +34,13 @@ Taiga is the master for the backlog. The `taiga` MCP server is signed in as the 
 1. *Start:* read the description, the tasks and all comments; set the story and its task to *In progress*. Name the
    branch after the story (`e3-13-fonts-on-import`); a branch with another name goes onto the story's *Branches* line.
 2. *During:* comment only on what matters: a surprise, a changed plan, a question. For a question set the task to
-   *Needs Info*, assign it to the owner and ask in a comment.
-3. *End of a slice:* one comment of about ten lines (done, why this way, not done, commit), and the task to
-   *Ready for test*. The owner closes it.
+   *Needs Info*, assign it to the owner and ask in a comment, in the form `CONTRIBUTING.md` ("Where the owner comes
+   in") gives.
+3. *End of a slice:* one comment of about ten lines (done, why this way, not done, commit). A technical task (nothing
+   a person sees in the UI) is closed by the agent once its pull request is merged and CI is green. A task a person
+   can try in the UI goes to *Ready for test*, with the three or four steps to try it in the running app; the owner
+   closes it. Cut tasks so that what a person will notice arrives in the UI early. The owner reviews stories; once
+   every task of a story is closed, set the story to *Ready for test* with what to try.
 4. *Mocks:* a new or changed mock goes onto its task as a PNG in the same step, and the copy it replaces is removed;
    the task's description names it. The source stays in `notes/mockups/`. Mocks the owner has finalized go into
    `design/` as Penpot files.
