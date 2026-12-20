@@ -64,7 +64,7 @@ fn waiting_for_carls_step(
     let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
     let window = host.attach(HostNow { wall_seconds: 100 }).0.window;
     let mut subscribed = || {
-        let (connection, _) = host.attach_connection();
+        let (connection, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
         host.catch_up(connection, &host.have(), 0).unwrap();
         connection
     };
@@ -166,7 +166,7 @@ fn typed_with_a_connection(scratch: &Scratch) -> (DocumentHost<MemoryStore>, Con
         .unwrap()
         .clone();
     let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
-    let (connection, _) = host.attach_connection();
+    let (connection, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
     host.catch_up(connection, &host.have(), 0).unwrap();
     let window = host.attach(HostNow { wall_seconds: 1 }).0.window;
     let typed = edit(&mut host, window, nth(created.id, 2), "!", 1);

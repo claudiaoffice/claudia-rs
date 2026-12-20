@@ -88,8 +88,11 @@ impl Pair {
 
     /// The link comes up as [`Pair::link`] has it, up to the caught ups, which the test sends.
     pub(crate) fn link_until_caught_up(&mut self) {
-        let (ana_key, ana_have) = self.ana.host().attach_connection();
-        let (ben_key, ben_have) = self.ben.host().attach_connection();
+        let now = self.time();
+        let (ana_key, ana_have, ana_output) = self.ana.host().attach_connection(now);
+        self.route(Who::Ana, ana_output);
+        let (ben_key, ben_have, ben_output) = self.ben.host().attach_connection(now);
+        self.route(Who::Ben, ben_output);
         self.ana.link = Some(ana_key);
         self.ben.link = Some(ben_key);
         self.ana.host().keep_first_have(ana_key, ben_have.clone());
@@ -323,14 +326,14 @@ impl Side {
     /// A connection of another end attaches and says caught up with no first have, as no honest peer does.
     pub(crate) fn caught_up_without_a_first_have(&mut self) {
         let now = HostNow { wall_seconds: 0 };
-        let (key, _) = self.host().attach_connection();
+        let (key, _, _) = self.host().attach_connection(HostNow { wall_seconds: 0 });
         let output = self.host().caught_up_received(key, now);
         self.keep_told(output.windows);
     }
 
     /// A connection of another end attaches and goes before it caught up: what the window is told.
     pub(crate) fn attached_and_gone(&mut self) -> Vec<WindowEvent> {
-        let (key, _) = self.host().attach_connection();
+        let (key, _, _) = self.host().attach_connection(HostNow { wall_seconds: 0 });
         let output = self.host().detach_connection(key);
         output.windows.into_iter().map(|(_, event)| event).collect()
     }

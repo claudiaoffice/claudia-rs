@@ -13,7 +13,7 @@ fn subscribed(
     let mut host = host_with(scratch, &steps[..1]);
     let connections = (0..count)
         .map(|_| {
-            let (connection, _) = host.attach_connection();
+            let (connection, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
             host.catch_up(connection, &host.have(), 0).unwrap();
             connection
         })

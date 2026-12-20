@@ -218,11 +218,12 @@ impl ConnectionChannels {
             }
             ConnectionRequest::Attach { events, answer } => {
                 self.drop_closed(host);
-                let (connection, have) = host.attach_connection();
+                let (connection, have, output) = host.attach_connection(now());
                 self.events.insert(connection, events);
                 if answer.send((connection, have)).is_err() {
                     self.detach(host, connection);
                 }
+                return self.send(host, output);
             }
             ConnectionRequest::FirstHave { connection, theirs } => host.keep_first_have(connection, theirs),
             ConnectionRequest::CatchUp {

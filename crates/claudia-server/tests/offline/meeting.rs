@@ -86,6 +86,23 @@ fn must_not_break_when_both_wrote_each_keeps_their_own_text_and_is_told() {
     assert_eq!(pair.text(Who::Ben), "The quick brown fox jumps over the lazy dog!");
 }
 
+/// Must not break: E18.9. Both type and the connection is back before either session ends at the idle time, as the
+/// browser scenario has it: a session's words are in no step until it ends, so a first have taken before would miss
+/// them, both would count as not having written, and each one's words would be merged into main.
+#[test]
+fn must_not_break_words_of_live_sessions_count_as_written_apart() {
+    let mut pair = apart("both-live");
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.types_live(Who::Ben, "dog", "!");
+    pair.link();
+    assert_eq!(pair.text(Who::Ana), "The quick brown red fox jumps over the lazy dog");
+    assert_eq!(pair.text(Who::Ben), "The quick brown fox jumps over the lazy dog!");
+    kept(&pair.ana.place().branch);
+    kept(&pair.ben.place().branch);
+    assert_eq!(wrote_apart(&pair.ana.take_told()).len(), 1);
+    assert_eq!(wrote_apart(&pair.ben.take_told()).len(), 1);
+}
+
 #[expect(clippy::panic, reason = "a helper of the tests, where a panic is the failure wanted")]
 fn kept(branch: &PlaceBranch) -> claudia_core::replication::Dot {
     match branch {

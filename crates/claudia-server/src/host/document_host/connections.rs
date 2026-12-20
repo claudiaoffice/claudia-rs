@@ -57,8 +57,11 @@ where
             .map(|(&key, _)| key)
     }
 
-    /// Attaches a connection, not yet subscribed: its key, and this end's first have.
-    pub fn attach_connection(&mut self) -> (ConnectionKey, Have) {
+    /// Attaches a connection at `now`, not yet subscribed: its key, this end's first have, and what attaching gave.
+    /// While the device is apart, the live session ends first, so that the first have holds every word written apart
+    /// and the meeting, which decides on the first haves, sees them (Taiga #1063).
+    pub fn attach_connection(&mut self, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
+        let output = self.end_live_while_apart(now);
         let connections = &mut self.connections;
         let key = ConnectionKey(connections.next);
         connections.next += 1;
@@ -72,7 +75,7 @@ where
                 caught_up_received: false,
             },
         );
-        (key, have)
+        (key, have, output)
     }
 
     /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.
