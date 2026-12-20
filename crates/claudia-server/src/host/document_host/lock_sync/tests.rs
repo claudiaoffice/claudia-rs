@@ -417,3 +417,21 @@ fn catch_up_sends_the_lock_entries_in_parts() {
     let sent: Vec<SealedLock> = parts.into_iter().flat_map(|part| part.entries).collect();
     assert_eq!(sent, sealed, "every entry, in the order stored");
 }
+
+/// No device prunes in the cut, so none sends a floor (Q9): one that comes is passed over, and its entries are taken in.
+#[test]
+fn a_floor_that_comes_is_passed_over_and_its_entries_are_taken_in() {
+    let scratch = Scratch::new("floor");
+    let peer = peer();
+    let (mut host, keys) = scratch.host(&peer.steps, 1);
+    let locks = LockEntries {
+        entries: vec![peer.claim.clone()],
+        floor: Some(vec![1, 2, 3]),
+    };
+    host.receive_locks(Some(keys[0]), &locks, NOW).unwrap();
+    assert_eq!(host.replica.claims(&Branch::Main).len(), 1);
+    let mut theirs = host.have();
+    theirs.locks = claudia_core::replication::VersionVector::default();
+    let (parts, _) = host.lock_catch_up(&theirs).unwrap();
+    assert!(parts.iter().all(|part| part.floor.is_none()), "none is sent");
+}

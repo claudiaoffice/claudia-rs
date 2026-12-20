@@ -224,8 +224,8 @@ where
     }
 
     /// Catch-up's lock entries and acknowledgements for the other end (D3162, D3167): the lock entries `theirs` lacks,
-    /// in the order the store keeps them, in parts of at most [`PART_BYTES`] sealed bytes, or one entry, with the floor
-    /// in the last if the other lacks what it counts; and every acknowledgement known. Asked for after the last part of
+    /// in the order the store keeps them, in parts of at most [`PART_BYTES`] sealed bytes, or one entry, with no floor
+    /// as nothing is pruned (Q9); and every acknowledgement known. Asked for after the last part of
     /// steps, once the connection is subscribed, so that an entry delivered meanwhile goes out live or here, maybe
     /// both, which the other passes over.
     ///
@@ -252,17 +252,6 @@ where
                         floor: None,
                     });
                 }
-            }
-        }
-        if !theirs.locks.includes(&self.have().locks)
-            && let Some(floor) = store.lock_floor()?
-        {
-            match parts.last_mut() {
-                Some(part) => part.floor = Some(floor),
-                None => parts.push(LockEntries {
-                    entries: Vec::new(),
-                    floor: Some(floor),
-                }),
             }
         }
         Ok((parts, self.acknowledgements.all()))

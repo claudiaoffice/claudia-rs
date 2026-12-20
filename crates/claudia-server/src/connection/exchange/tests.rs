@@ -404,6 +404,25 @@ async fn bytes_that_are_no_step_close_the_connection_malformed() {
 }
 
 #[tokio::test]
+async fn bytes_that_are_no_lock_entry_close_the_connection_malformed() {
+    let scratch = Scratch::new("malformed-locks");
+    let (mut other, ended) = listening(scratch.documents(&[]));
+    other.met().await;
+    let damaged = claudia_core::storage::SealedLock {
+        id: steps_of_a_peer(0)[0].id,
+        bytes: vec![0xff, 0],
+    };
+    other
+        .write(&Message::Locks(LockEntries {
+            entries: vec![damaged],
+            floor: None,
+        }))
+        .await;
+    assert_eq!(other.message().await, Message::Closing(ClosingReason::Malformed));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
+}
+
+#[tokio::test]
 async fn a_second_hello_is_malformed_and_a_closing_ends_the_connection() {
     let scratch = Scratch::new("second-hello");
     let (mut other, ended) = listening(scratch.documents(&[]));

@@ -338,40 +338,24 @@ where
     /// (D3050). Steps made one after another go in one event, as do lock entries. A step the store cannot give is
     /// said and left out, as when passing on.
     pub(super) fn made_to_connections(&self, made: &[MadeHere]) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        let mut events = Vec::new();
-        for run in made.chunk_by(|one, next| {
-            matches!(
-                (one, next),
-                (MadeHere::Step(_), MadeHere::Step(_)) | (MadeHere::Lock(_), MadeHere::Lock(_))
-            )
-        }) {
-            let event = match run[0] {
-                MadeHere::Step(_) => {
-                    let sealed: Vec<SealedStep> = run
-                        .iter()
-                        .filter_map(|item| match item {
-                            MadeHere::Step(step) => self.stored(step.id),
-                            MadeHere::Lock(_) => None,
-                        })
-                        .collect();
-                    ConnectionEvent::Steps(sealed)
+        let mut runs: Vec<ConnectionEvent> = Vec::new();
+        for item in made {
+            match (item, runs.last_mut()) {
+                (MadeHere::Step(step), Some(ConnectionEvent::Steps(run))) => run.extend(self.stored(step.id)),
+                (MadeHere::Step(step), _) => {
+                    runs.push(ConnectionEvent::Steps(self.stored(step.id).into_iter().collect()));
                 }
-                MadeHere::Lock(_) => ConnectionEvent::Locks(LockEntries {
-                    entries: run
-                        .iter()
-                        .filter_map(|item| match item {
-                            MadeHere::Lock(entry) => Some(SealedLock::seal(entry)),
-                            MadeHere::Step(_) => None,
-                        })
-                        .collect(),
+                (MadeHere::Lock(entry), Some(ConnectionEvent::Locks(run))) => run.entries.push(SealedLock::seal(entry)),
+                (MadeHere::Lock(entry), _) => runs.push(ConnectionEvent::Locks(LockEntries {
+                    entries: vec![SealedLock::seal(entry)],
                     floor: None,
-                }),
-            };
-            if !matches!(&event, ConnectionEvent::Steps(steps) if steps.is_empty()) {
-                events.extend(self.to_subscribed(None, &event));
+                })),
             }
         }
-        events
+        runs.iter()
+            .filter(|event| !matches!(event, ConnectionEvent::Steps(steps) if steps.is_empty()))
+            .flat_map(|event| self.to_subscribed(None, event))
+            .collect()
     }
 
     /// The steps `delivered`, sealed as the store keeps them (D3160), each with the connections that brought it, at
