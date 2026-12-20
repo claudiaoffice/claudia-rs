@@ -39,6 +39,8 @@ async fn must_not_break_a_document_made_on_one_device_gets_full_replicas_on_a_se
     let window = b.window_on(created).await;
     assert!(written.iter().all(|step| window.version_vector().contains(step.id)));
     assert!(b.holds(created));
+    // B passes it on with no window open (the design skeleton's Q2).
+    drop(window);
     let c = Device::start("c", &[], &[b.address()]).await;
     c.open_first_replica(created);
     c.has_in(created, &written).await;

@@ -1,4 +1,4 @@
-//! A first replica (Taiga #1062, the design skeleton's §2.8): the document host of a document this device does not
+//! A first replica (Taiga #1062, the design skeleton's §2.8, D3190, D3191): the document host of a document this device does not
 //! have, until its creating step comes from another device. It has no folder, no store and no replica yet, so that an
 //! id that names no document leaves nothing on the disk. It answers the connections as a replica that holds nothing
 //! does: an empty have, an empty catch-up, and it keeps what they tell it. The first frame of steps that begins with
@@ -16,15 +16,17 @@ use claudia_core::storage::SealedStep;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
+use claudia_core::storage::Store;
+
 use super::{
-    AdoptedConnection, Attached, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, HostRequests,
-    HostTask, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WindowChannels,
-    WindowRequest,
+    AdoptedConnection, Attached, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, DocumentHost, HostEnd,
+    HostOutput, HostRequests, HostTask, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal,
+    WindowChannels, WindowRequest, close, open_core, serve_until_stopped,
 };
 use crate::Error;
 
 /// How long a window of a first replica waits for its welcome: until a connection has caught up, or this long, after
-/// which it is refused as for a document that is not here (the design skeleton's Q6).
+/// which it is refused as for a document that is not here (D3190, D3191).
 pub const FIRST_REPLICA_WITHIN: Duration = Duration::from_secs(10);
 
 /// The windows that wait for a first replica's welcome, and whether a connection has caught up.
@@ -35,8 +37,8 @@ pub(super) struct WaitingWindows {
     /// Each window's attach, in the order they came, with when it is refused.
     windows: Vec<WaitingWindow>,
     /// Whether the other end of a connection said caught up: from then on, once no frame of steps waits, the windows
-    /// are welcomed.
-    pub(super) caught_up: bool,
+    /// are welcomed (D3191).
+    caught_up: bool,
 }
 
 /// A window that waits for a first replica's welcome.
@@ -54,6 +56,16 @@ impl WaitingWindows {
             windows: Vec::new(),
             caught_up: false,
         }
+    }
+
+    /// Keeps that the other end of a connection said caught up.
+    pub(super) fn caught_up(&mut self) {
+        self.caught_up = true;
+    }
+
+    /// Whether the other end of a connection said caught up.
+    pub(super) fn has_caught_up(&self) -> bool {
+        self.caught_up
     }
 
     /// Lets the window of `channels` wait, answered on `answer`.
@@ -133,16 +145,43 @@ struct AwaitingConnection {
 
 /// How waiting for the document ended.
 #[derive(Debug)]
-pub(super) enum Waited {
+enum Waited {
     /// The document came, in this frame of steps.
     Came(Awaiting, FirstFrame),
     /// The program stops.
     Stopping,
 }
 
+/// Runs the document host of a first replica of the document whose creating step is `document` (D3190): until that
+/// step comes from another device, it holds nothing and makes nothing on the disk; then it opens its core with `open`,
+/// which makes the document's folder, takes over every connection, and is served as [`super::serve`] serves. Its
+/// windows are welcomed once a connection has caught up, each refused as for a document not here after `within`.
+pub(crate) async fn serve_first_replica<S: Store + Send + 'static>(
+    document: Dot,
+    within: Duration,
+    open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
+    mut requests: HostRequests,
+) -> HostEnd
+where
+    S::Error: Send + Sync + 'static,
+{
+    let (awaiting, frame) = match wait_for_the_document(document, within, &mut requests).await {
+        Waited::Came(awaiting, frame) => (awaiting, frame),
+        // Nothing was opened: nothing to close. The windows waiting are let go with their answers.
+        Waited::Stopping => return HostEnd::Closed,
+    };
+    let mut task = match open_core(open).await {
+        Ok(task) => task,
+        Err(end) => return end,
+    };
+    awaiting.hand_over(&mut task, frame);
+    serve_until_stopped(&mut task, &mut requests).await;
+    close(task, requests)
+}
+
 /// Serves a first replica's document host, waiting for the document whose creating step is `document`, until its
 /// first frame of steps comes or the program stops. Its windows wait up to `within` each.
-pub(super) async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut HostRequests) -> Waited {
+async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut HostRequests) -> Waited {
     let mut awaiting = Awaiting {
         document,
         next: 0,
@@ -231,6 +270,7 @@ impl Awaiting {
                 if let Some(attached) = self.connections.get_mut(&connection) {
                     attached.adopted.subscribed = true;
                 }
+                // A connection that stopped waiting has closed: its `Closed` follows.
                 let _ = answer.send(CatchUpPart::LastSteps(Vec::new()));
             }
             ConnectionRequest::Steps {
@@ -243,7 +283,7 @@ impl Awaiting {
             ConnectionRequest::CaughtUpReceived(connection) => {
                 if let Some(attached) = self.connections.get_mut(&connection) {
                     attached.adopted.caught_up_received = true;
-                    self.windows.caught_up = true;
+                    self.windows.caught_up();
                 }
             }
             ConnectionRequest::Closed(connection) => {
@@ -264,6 +304,7 @@ impl Awaiting {
         answer: oneshot::Sender<Result<super::Have, StepRefusal>>,
     ) -> Option<FirstFrame> {
         let Some(first) = steps.first() else {
+            // A connection that stopped waiting has closed: its `Closed` follows.
             let _ = answer.send(Ok(super::Have::default()));
             return None;
         };
@@ -276,16 +317,19 @@ impl Awaiting {
         }
         // Untrusted input (coding standards §6): said without the step.
         tracing::warn!("another device sent a first replica something other than its creating step first");
+        // A connection that stopped waiting has closed: its `Closed` follows.
         let _ = answer.send(Err(StepRefusal::Malformed));
         None
     }
 
     /// Hands every connection, what came before the document, and the waiting windows to `task`, whose document host
     /// has just opened the document's folder, its replica empty; then the first frame, to be taken in step by step.
-    pub(super) fn hand_over<S: claudia_core::storage::Store>(self, task: &mut HostTask<S>, frame: FirstFrame)
+    fn hand_over<S: Store>(self, task: &mut HostTask<S>, frame: FirstFrame)
     where
         S::Error: Send + Sync + 'static,
     {
+        // Keys go on after every key given before the document came, also to connections closed since (D3191).
+        task.host.give_keys_from(ConnectionKey(self.next));
         let mut outboxes = Vec::new();
         for (key, attached) in self.connections {
             task.host.adopt_connection(key, attached.adopted);
@@ -304,5 +348,31 @@ impl Awaiting {
             steps: frame.steps,
             answer: frame.answer,
         });
+    }
+}
+
+impl<S: Store> HostTask<S>
+where
+    S::Error: Send + Sync + 'static,
+{
+    /// Welcomes a first replica's waiting windows once a connection has caught up and no frame of steps waits to be
+    /// taken in (Taiga #1062); from then on, windows attach at once.
+    pub(super) fn welcome_if_caught_up(&mut self) {
+        let caught_up = self.waiting.as_ref().is_some_and(WaitingWindows::has_caught_up);
+        if !caught_up || self.connections.has_incoming() {
+            return;
+        }
+        if let Some(waiting) = self.waiting.take() {
+            for attach in waiting.into_attaches() {
+                self.serve_window(attach);
+            }
+        }
+    }
+
+    /// Keeps, for a first replica's waiting windows, that `request` says a connection caught up.
+    pub(super) fn note_caught_up(&mut self, request: &ConnectionRequest) {
+        if let (ConnectionRequest::CaughtUpReceived(_), Some(waiting)) = (request, &mut self.waiting) {
+            waiting.caught_up();
+        }
     }
 }

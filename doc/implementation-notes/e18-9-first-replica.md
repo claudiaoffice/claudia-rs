@@ -9,12 +9,12 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
 
 | Item | Where | What it is |
 | --- | --- | --- |
-| `Documents::open_first_replica` | `documents` | Opens a document that is here, or starts a first replica of one that is not |
-| `Documents::with_first_replicas` | `documents` | Lets a window's hello for a document not here start a first replica, its welcome waiting up to the time given; the program sets it when the command line names a `--device` |
+| `Documents::open_first_replica` | `documents::first_replica` | Opens a document that is here, or starts a first replica of one that is not |
+| `Documents::with_first_replicas` | `documents::first_replica` | Lets a window's hello for a document not here start a first replica, its welcome waiting up to the time given; the program sets it when the command line names a `--device` |
 | `HostOpening::FirstReplica` | `documents::creating` | Makes the folder and opens the document empty, once its creating step came |
-| `serve_first_replica` | `host` | The document host of a first replica: awaiting, then served as any document host |
+| `serve_first_replica` | `host::first_replica` | The document host of a first replica: awaiting, then served as any document host |
 | `Awaiting`, `WaitingWindows`, `FIRST_REPLICA_WITHIN` | `host::first_replica` | The document host before the document came, the windows that wait (10 s each) |
-| `DocumentHost::adopt_connection`, `AdoptedConnection` | `host::document_host::connections` | Takes over a connection the awaiting first replica attached, under its key |
+| `DocumentHost::adopt_connection`, `give_keys_from`, `AdoptedConnection` | `host::document_host::connections` | Takes over a connection the awaiting first replica attached, under its key |
 | `ConnectionChannels::adopt` | `host::connections` | The same, for the thin task's channel of events |
 
 ## How it works
@@ -37,7 +37,8 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
   and opens the document as any document opens (D3090): the opening is listed, the store made, the replica opened
   empty. A failure removes the folder again, as a failed create does (`in_a_new_folder`, shared with #1046), and the
   document stays refused until the program restarts (D3093). Then `Awaiting::hand_over` gives the new task every
-  connection under the key it had (`adopt_connection`; this end's first have message was the empty one, as the
+  connection under the key it had (`adopt_connection`, and keys go on after every key given while awaiting,
+  `give_keys_from`, so that a late `Closed` of a connection closed meanwhile detaches nothing else; this end's first have message was the empty one, as the
   replica's is), subscribes their outboxes, hands in the presences kept, and passes the frame on to be taken in step by
   step as any other. From here on it is an ordinary document host.
 - **Welcoming the windows.** A first replica's windows wait (`HostTask::waiting`) until the document has come, a
@@ -75,9 +76,11 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
 - `tests/syncing_steps/first_replica.rs`, headless over real sockets:
   - `must_not_break_a_document_made_on_one_device_gets_full_replicas_on_a_second_and_a_third_from_the_second`: A
     creates a document and writes 250 steps (two parts of catch-up); B's window opens it by id and is welcomed with
-    all of it; C, dialling only B, opens it as a first replica; two more steps typed on A reach both; all three mains
+    all of it; with B's window closed, C, dialling only B, opens it as a first replica; two more steps typed on A reach both; all three mains
     are the same.
   - A window for an id no device sends is refused after its time, with nothing on the disk (paused clock).
   - A program that starts no first replicas refuses such a window at once.
+  - `host::document_host::connections::tests`: an adopted connection keeps its key and how it stood; no key given while
+    awaiting is given again.
   - A peer that sends another document's creating step first is closed "malformed", and nothing is made.
 - Gate as root: two permission tests fail as they do on main (root ignores file permissions).

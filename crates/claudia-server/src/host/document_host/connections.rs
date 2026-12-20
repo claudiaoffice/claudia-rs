@@ -78,13 +78,11 @@ where
         (key, have)
     }
 
-    /// Attaches a connection that a first replica's document host took before the document came (Taiga #1062),
-    /// under the key it was given then, as `adopted` says it stands. This end's first have was the empty one, which
-    /// this replica, opened empty, has too. Keys given from now on come after it.
+    /// Attaches a connection that a first replica's document host took before the document came (Taiga #1062,
+    /// D3191), under the key it was given then, as `adopted` says it stands. This end's first have was the empty one,
+    /// which this replica, opened empty, has too.
     pub fn adopt_connection(&mut self, key: ConnectionKey, adopted: AdoptedConnection) {
-        let connections = &mut self.connections;
-        connections.next = connections.next.max(key.0 + 1);
-        connections.attached.insert(
+        self.connections.attached.insert(
             key,
             Attached {
                 ours: Have::default(),
@@ -93,6 +91,13 @@ where
                 caught_up_received: adopted.caught_up_received,
             },
         );
+    }
+
+    /// Gives keys from `next` on, as a first replica's document host gave every key before it before the document came
+    /// (Taiga #1062): a key is never given twice, also to a connection that closed meanwhile, whose `Closed` may still
+    /// come. A key given here already is never given again either.
+    pub fn give_keys_from(&mut self, next: ConnectionKey) {
+        self.connections.next = self.connections.next.max(next.0);
     }
 
     /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.

@@ -19,8 +19,10 @@ use crate::host::{
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
 mod creating;
+mod first_replica;
 
 use creating::HostOpening;
+use first_replica::NotHere;
 
 /// The random number drawn for a document once per run of the program, and kept nowhere: a connection's hello carries
 /// it (D3161).
@@ -143,15 +145,6 @@ where
         }
     }
 
-    /// These documents, a window's hello for a document not here starting a first replica of it, whose welcome waits
-    /// up to `within` for a connection to catch up (the design skeleton's Q6, Taiga #1062): for a program that dials
-    /// other devices.
-    #[must_use]
-    pub fn with_first_replicas(mut self, within: Duration) -> Self {
-        self.first_replicas = Some(within);
-        self
-    }
-
     /// The data folder, locked for this program.
     #[must_use]
     pub fn data(&self) -> &DataFolder {
@@ -198,7 +191,8 @@ where
     ///
     /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
     /// the program restarts; [`Error::NoSuchDocument`] when the data folder has no document `id`, for which nothing is
-    /// made, unless these documents start first replicas: then when no connection caught up within the time given; [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
+    /// made; when these documents start first replicas, only once no connection caught up within the time they wait
+    /// (D3190); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
     /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
     /// [`Error::Stopping`] once the program stops.
     pub async fn attach_window(&self, id: DocumentId) -> Result<AttachedWindow, Error> {
@@ -263,20 +257,6 @@ where
     pub fn connect(&self, id: DocumentId) -> Result<ConnectionSender, Error> {
         self.windows_channel(id, NotHere::Refuse)?;
         self.connection(id).ok_or(Error::DocumentHostEnded)
-    }
-
-    /// Opens the document `id`, which stays open until the program stops (D3091): when it is not here, as a first
-    /// replica (Taiga #1062), whose document host makes its folder only once its creating step comes from another
-    /// device that a dialler reaches, and whose windows wait as [`with_first_replicas`](Self::with_first_replicas)
-    /// says, or [`FIRST_REPLICA_WITHIN`]. A window's hello for a document not here does the same, in a program that
-    /// starts first replicas (the design skeleton's Q6).
-    ///
-    /// # Errors
-    ///
-    /// When the document is here but cannot be opened, or a write to its store failed in this run (D3093);
-    /// [`Error::Stopping`] once the program stops.
-    pub fn open_first_replica(&self, id: DocumentId) -> Result<(), Error> {
-        self.windows_channel(id, NotHere::FirstReplica).map(|_| ())
     }
 
     /// Main's fingerprint of the document `id` (D3100), for the debug route only, which only a program started with
@@ -432,15 +412,6 @@ where
     fn watchers(&self) -> MutexGuard<'_, Vec<mpsc::UnboundedSender<DocumentId>>> {
         self.opened.lock().unwrap_or_else(PoisonError::into_inner)
     }
-}
-
-/// What opening a document that is not in the data folder does.
-#[derive(Debug, Clone, Copy)]
-enum NotHere {
-    /// Refuses it: [`Error::NoSuchDocument`].
-    Refuse,
-    /// Starts a first replica of it (Taiga #1062).
-    FirstReplica,
 }
 
 /// A connection's way to its document host (Taiga #1059).

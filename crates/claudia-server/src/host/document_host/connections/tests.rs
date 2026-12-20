@@ -301,3 +301,23 @@ fn a_connection_detached_is_sent_nothing_more() {
     );
     assert_eq!(host.receive(None, &steps[0], NOW).unwrap().connections, []);
 }
+
+/// Taiga #1062: a connection a first replica took before its document came keeps its key, and no key given then, also
+/// to a connection closed since, is given again.
+#[test]
+fn an_adopted_connection_keeps_its_key_and_no_key_given_before_is_given_again() {
+    let scratch = Scratch::new("adopted");
+    let mut host = scratch.host();
+    let adopted = AdoptedConnection {
+        subscribed: true,
+        caught_up_received: true,
+        ..AdoptedConnection::default()
+    };
+    host.adopt_connection(ConnectionKey(1), adopted);
+    // Keys 0 to 2 were given before; 0 and 2 closed meanwhile.
+    host.give_keys_from(ConnectionKey(3));
+    assert!(host.has_caught_up_received(ConnectionKey(1)));
+    assert_eq!(host.first_haves(ConnectionKey(1)), None);
+    let (next, _) = host.attach_connection();
+    assert_eq!(next, ConnectionKey(3));
+}
