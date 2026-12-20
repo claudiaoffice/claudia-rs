@@ -100,7 +100,7 @@ impl WindowMirror {
     }
 
     /// What it draws, as [`WindowMirror::text`] gives it: each preview's text in place of its words held, right after
-    /// the character before them, as the web draws it (Taiga #1056).
+    /// the character before them, as the web draws it (D3133).
     pub(crate) fn drawn(&self) -> String {
         let mut characters: Vec<char> = self.characters.iter().map(|&(_, value)| value).collect();
         let ids = self.ids();

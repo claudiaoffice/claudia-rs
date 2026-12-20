@@ -1,4 +1,4 @@
-//! The previews each window is shown (Taiga #1054; D3120, D3133): what is typed in lock sessions, outside the history.
+//! The previews each window is shown (D3120, D3133): what is typed in lock sessions, outside the history.
 //! The document host keeps the newest preview of each session, by a number that grows, so that one arriving late never
 //! overwrites a newer one; and the set each window welcomed was last sent, so that it sends a window its set only when it
 //! changed. The window that types in a session is never sent its preview: it shows the locked text as its text.
@@ -63,33 +63,44 @@ impl Previews {
     /// The set `window` is to show now, which it is taken to show from now on: a window just attached is welcomed with
     /// it.
     pub(super) fn welcome(&mut self, window: WindowId) -> Vec<TypingPreview> {
-        let set = self.set_for(window);
+        let set: Vec<TypingPreview> = self.shown_to(window).cloned().collect();
         self.sent.insert(window, set.clone());
         set
     }
 
-    /// Adds to `output`, for each window welcomed, the set it was last sent without the previews that went, if any did.
-    /// Sent before the window's text event, so that a preview goes before the real text comes (D3133); the previews
-    /// that came or changed are sent after it, by [`Previews::refresh`], since a new one may hold characters only that
-    /// text event brings, as at a hand-over.
+    /// Adds to `output`, for each window welcomed, the set it was last sent without the previews that went, or whose
+    /// place changed, if any. Sent before the window's text event, so that a preview goes before the real text comes,
+    /// and none names a character that text event deletes, as when the branch no longer holds the character before a
+    /// stretch (D3133). The previews that came or changed are sent after it, by [`Previews::refresh`], since a new one
+    /// may hold characters only that text event brings, as at a hand-over. A keystroke changes no place, so it sends
+    /// nothing here.
     pub(super) fn retire(&mut self, output: &mut Vec<(WindowId, WindowEvent)>) {
         for (&window, sent) in &mut self.sent {
             let before = sent.len();
-            sent.retain(|preview| self.latest.contains_key(&preview.id));
+            sent.retain(|preview| {
+                self.latest.get(&preview.id).is_some_and(|kept| {
+                    kept.preview.after == preview.after && kept.preview.char_range == preview.char_range
+                })
+            });
             if sent.len() != before {
                 output.push((window, WindowEvent::Previews(sent.clone())));
             }
         }
     }
 
-    /// Adds to `output` the set of each window welcomed whose set changed since it was last sent.
+    /// Adds to `output` the set of each window welcomed whose set changed since it was last sent. A set is compared
+    /// before it is copied, as a preview may hold a long text (D3133).
     pub(super) fn refresh(&mut self, output: &mut Vec<(WindowId, WindowEvent)>) {
         let windows: Vec<WindowId> = self.sent.keys().copied().collect();
         for window in windows {
-            let set = self.set_for(window);
-            if self.sent.get(&window) == Some(&set) {
+            if self
+                .sent
+                .get(&window)
+                .is_some_and(|sent| sent.iter().eq(self.shown_to(window)))
+            {
                 continue;
             }
+            let set: Vec<TypingPreview> = self.shown_to(window).cloned().collect();
             self.sent.insert(window, set.clone());
             output.push((window, WindowEvent::Previews(set)));
         }
@@ -102,13 +113,12 @@ impl Previews {
 
     /// The previews `window` is to show: every one kept but those it types in, and those that hold no character that
     /// was there before and read nothing, which show nothing (D3133).
-    fn set_for(&self, window: WindowId) -> Vec<TypingPreview> {
+    fn shown_to(&self, window: WindowId) -> impl Iterator<Item = &TypingPreview> {
         self.latest
             .values()
-            .filter(|kept| kept.typed_in != Some(window))
+            .filter(move |kept| kept.typed_in != Some(window))
             .filter(|kept| kept.preview.char_range.is_some() || !kept.preview.text.is_empty())
-            .map(|kept| kept.preview.clone())
-            .collect()
+            .map(|kept| &kept.preview)
     }
 }
 

@@ -1,4 +1,4 @@
-//! The previews (Taiga #1054; D3120, D3133): while one window types in a lock session, the device's other windows see
+//! The previews (D3120, D3133): while one window types in a lock session, the device's other windows see
 //! the session's text live, outside the history, and see the real text once it ends. Every test keeps each window as
 //! the browser does ([`WindowMirror`]) and checks what it then draws.
 
@@ -46,7 +46,7 @@ fn two_windows(test: &str) -> (Device, WindowMirror, WindowMirror) {
     )
 }
 
-/// Must not break: E18.3. The key risk of the previews (Taiga #1054): a second window of the device must see what the
+/// Must not break: E18.3. The key risk of the previews (D3133): a second window of the device must see what the
 /// first types live, keystroke by keystroke, and the real text, once only, when the session ends.
 #[test]
 fn must_not_break_another_window_sees_the_typing_live_and_the_real_text_at_the_release() {
@@ -308,4 +308,103 @@ fn at_a_hand_over_the_old_preview_goes_before_the_result_and_the_new_one_comes_a
         );
     }
     assert!(handed_over);
+}
+
+/// Carl's replica, with every step Ben has and none of Ana's lock entries; and his claim on `word`, which beats a later
+/// one of Ana's.
+#[expect(clippy::panic, clippy::expect_used, reason = "a helper of the tests")]
+fn carl_claims(ana: &Device, word: &str) -> claudia_core::replication::LockEntry {
+    use claudia_core::replication::{AllowAll, AuthorId, Branch, DotRange, OpeningId, Replica};
+    let mut carl = Replica::new(OpeningId::from_random(0xca11));
+    for step in ana.ben.history().steps() {
+        let Ok(_) = carl.receive(step.clone(), &AllowAll);
+    }
+    let WindowCharId::Real(last) = ana.after(word) else {
+        panic!("a real id");
+    };
+    let length = u64::try_from(word.chars().count()).expect("a short word");
+    let holds = vec![DotRange {
+        opening: last.opening,
+        first: last.counter + 1 - length,
+        last: last.counter,
+    }];
+    carl.claim(AuthorId(3), ana.now, &Branch::Main, holds)
+        .expect("nothing holds it at Carl's")
+        .clone()
+}
+
+#[test]
+fn the_preview_goes_when_the_claim_lost() {
+    let (mut ana, mut typing, mut other) = two_windows("previews-lost");
+    let dog = ana.after("dog");
+    ana.type_after(typing.window(), Some(dog), "s");
+    let events = ana.tick(110);
+    typing.apply(&events);
+    other.apply(&events);
+    let carls = carl_claims(&ana, "brown");
+    let brown = ana.after("brown");
+    let (_, events) = ana.edit(
+        typing.window(),
+        TextEdit {
+            after: Some(brown),
+            remove: None,
+            text: " red".to_owned(),
+        },
+    );
+    other.apply(&events);
+    assert_eq!(other.previews().len(), 1);
+    let events = ana.receive_lock(carls);
+    other.apply(&events);
+    assert_eq!(other.previews(), []);
+    assert_eq!(other.drawn(), other.text());
+}
+
+#[test]
+fn the_preview_goes_when_the_device_goes_apart() {
+    let (mut ana, mut typing, mut other) = two_windows("previews-apart");
+    let brown = ana.after("brown");
+    let (_, events) = ana.edit(
+        typing.window(),
+        TextEdit {
+            after: Some(brown),
+            remove: None,
+            text: " red".to_owned(),
+        },
+    );
+    typing.apply(&events);
+    other.apply(&events);
+    assert_eq!(other.previews().len(), 1);
+    let events = ana.device_apart();
+    other.apply(&events);
+    assert_eq!(other.previews(), []);
+    assert_eq!(other.drawn(), "The quick brown red fox jumps over the lazy dog");
+}
+
+#[test]
+fn closing_the_document_tells_no_window_of_its_previews() {
+    let (mut ana, typing, _other) = two_windows("previews-close");
+    let brown = ana.after("brown");
+    ana.type_after(typing.window(), Some(brown), " red");
+    let events = ana.close();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::Window(_, WindowEvent::Previews(_)))),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_window_that_left_while_a_session_lives_is_told_nothing_when_it_ends() {
+    let (mut ana, typing, other) = two_windows("previews-other-leaves");
+    let brown = ana.after("brown");
+    ana.type_after(typing.window(), Some(brown), " red");
+    assert_eq!(ana.detach(other.window()), []);
+    let events = ana.tick(103);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::Window(to, _) if *to == other.window())),
+        "{events:?}"
+    );
 }

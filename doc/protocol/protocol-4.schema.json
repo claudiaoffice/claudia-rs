@@ -3564,7 +3564,7 @@
       ]
     },
     "HeldWords": {
-      "description": "Words someone holds: `after` and every character from there to the end of `char_range`, as `PreviewData` places\nthem (D3107).",
+      "description": "Words someone holds: `after` and every character from there to the end of `char_range`, as a `Preview` places\nthem (D3107).",
       "type": "object",
       "properties": {
         "id": {

@@ -14,7 +14,8 @@ superseded-by: []
 Protocol 4 sends a window its previews in one event of its own, `previews { items: Preview[] }`: every preview the
 window is to show now, which replaces the set it showed. A preview not among them is gone; `[]` says none is left. The
 event goes when the set changes: after a keystroke of a lock session, when a session begins, and when it ends. Within
-one output, a preview that went is taken out before the `text` event and one that came or changed is sent after it.
+one output, a preview that went, or whose place (`after` or `char_range`) changed, is taken out before the `text` event,
+and one that came or changed is sent after it, so that no preview names a character that text event deletes.
 So at a release, `previews` without the session's preview comes right before the `text` event that brings the real
 characters: the window goes from the preview back to the text it holds and then to the result, never drawing both.
 At a hand-over, the new session's preview, which holds the old one's result, comes after the text event that brings
@@ -44,7 +45,7 @@ one. The window's WebSocket keeps the order the host sends in, so the window nee
 
 **What it replaces.** #1053's `PreviewData` (`after`, `char_range`, `text`, `caret`), sent as the ephemeral event of the
 kind `preview`, and that kind itself. `after`, `text` and `caret` stay as D3120 defined them, in the new `Preview`;
-`char_range` may now be null; `id` and `user` are new; the ephemeral kind `preview` is gone. The ephemeral kind `typing`
+`char_range` may now be null; `id`, `user` and `own_window` are new; the ephemeral kind `preview` is gone. The ephemeral kind `typing`
 stays as it is typed, `{ on: boolean }`, the ai's "is writing": lock sessions give it no use (D3120).
 
 **Notes.**
@@ -59,9 +60,8 @@ client's rule is one line: replace what you hold. It reads like the other per-wi
 known here. Whether the preview is typed in the device's own other window is said by `own_window`, required on every
 item; it is then the device's author, named as the welcome names this window's user. A client tells "you, in another
 window" by `own_window` alone, never by comparing names, as one person may use one name on two devices. `held` and
-`people` (D3107) carry the same pair. A first draft sent `user: null` for the own window, which read as "another
-device, unknown" beside D3130; the coordinator's review found it, and Fable proposed the flag. Until Taiga #1061 every
-preview is `own_window: true`.
+`people` (D3107) carry the same pair. A `user` of null for the own window would read as "another device, unknown"
+beside D3130. Until Taiga #1061 every preview is `own_window: true`.
 
 *The id.* The device's own session is named by its id series `~k`; a peer's preview, from #1061, by its claim's id.
 The client never learns the two forms: it compares ids and keeps them opaque. A session on an offline branch claims
@@ -73,11 +73,13 @@ kept ones (Taiga #1115). `after` alone then places `text`.
 
 *Rejected.* (a) Keep `PreviewData` and key by `sender`: one person in two windows collides, and nothing says gone.
 (b) Add `claim`, `number` and a "gone" kind to `PreviewData`: three additions for a client to get right, a claim that a
-session apart does not have, and a number the ordered WebSocket does not need. Second opinion: Fable, who proposed the
-set.
+session apart does not have, and a number the ordered WebSocket does not need.
 
-*Cost.* Every keystroke sends every preview the window shows. With a few people typing and stretches of a few words
-each, that is small.
+*Cost.* Every keystroke sends every preview the window shows, each with its whole text. With a few people typing and
+stretches of a few words each, that is small. A large paste in a lock session makes its locked text long: after a
+paste of 32,000 characters, every later keystroke sends about 32 KB to each other window, until the session ends.
+The host compares a set with the one sent before it copies it, so a window whose set did not change costs nothing.
+Sending only what changed in a long preview is left for later.
 
 *Supersedes D3120 in part*, if agreed: D3120's "What it changes" gives `PreviewData` `after` and `caret`. Those stand,
 in `Preview`. D3120 itself is left unchanged here: it is agreed, so its note waits for the owner.

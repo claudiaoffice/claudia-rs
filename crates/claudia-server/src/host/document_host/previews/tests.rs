@@ -48,9 +48,15 @@ fn a_preview_that_comes_late_or_twice_is_ignored() {
     previews.offer(2, None, preview(1, "two"));
     previews.offer(1, None, preview(1, "one"));
     previews.offer(2, None, preview(1, "two again"));
-    assert_eq!(previews.set_for(other), [preview(1, "two")]);
+    assert_eq!(
+        previews.shown_to(other).cloned().collect::<Vec<_>>(),
+        [preview(1, "two")]
+    );
     previews.offer(3, None, preview(1, "three"));
-    assert_eq!(previews.set_for(other), [preview(1, "three")]);
+    assert_eq!(
+        previews.shown_to(other).cloned().collect::<Vec<_>>(),
+        [preview(1, "three")]
+    );
 }
 
 #[test]
@@ -88,8 +94,8 @@ fn the_own_session_is_numbered_on_at_each_change_and_forgotten_once_it_ended() {
     previews.offer(1, Some(typing), preview(1, "a"));
     assert_eq!(
         previews
-            .set_for(WindowId(1))
-            .first()
+            .shown_to(WindowId(1))
+            .next()
             .map(|preview| preview.text.clone()),
         Some("ab".to_owned())
     );
@@ -103,12 +109,22 @@ fn a_preview_that_holds_nothing_that_was_there_and_reads_nothing_is_not_shown() 
     let mut previews = Previews::default();
     let typing = WindowId(0);
     previews.own(Some(&live(typing, 1, "", Vec::new())));
-    assert_eq!(previews.set_for(WindowId(1)), []);
+    assert_eq!(previews.shown_to(WindowId(1)).cloned().collect::<Vec<_>>(), []);
     previews.own(Some(&live(typing, 1, "", vec![dot(2)])));
-    let [shown] = previews.set_for(WindowId(1)).try_into().unwrap();
+    let [shown] = previews
+        .shown_to(WindowId(1))
+        .cloned()
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
     assert_eq!((shown.char_range, shown.text.as_str()), (Some((dot(2), dot(2))), ""));
     previews.own(Some(&live(typing, 1, "x", Vec::new())));
-    let [shown] = previews.set_for(WindowId(1)).try_into().unwrap();
+    let [shown] = previews
+        .shown_to(WindowId(1))
+        .cloned()
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
     assert_eq!((shown.char_range, shown.after), (None, Some(dot(1))));
 }
 
@@ -123,4 +139,33 @@ fn a_window_that_left_is_sent_nothing_more() {
     let mut output = Vec::new();
     previews.retire(&mut output);
     assert_eq!(output, []);
+}
+
+/// D3133: a preview whose place changed, as when the branch no longer holds the character before its stretch, is taken
+/// out before the text event that may delete that character, and comes back in its new place after it.
+#[test]
+fn a_preview_whose_place_changed_is_taken_out_before_the_text_and_sent_again_after() {
+    let mut previews = Previews::default();
+    let (typing, other) = (WindowId(0), WindowId(1));
+    previews.welcome(other);
+    previews.own(Some(&live(typing, 1, "ab", vec![dot(2), dot(3)])));
+    refreshed(&mut previews);
+    // A keystroke changes only the text: nothing goes before the text event.
+    previews.own(Some(&live(typing, 1, "abc", vec![dot(2), dot(3)])));
+    let mut before_text = Vec::new();
+    previews.retire(&mut before_text);
+    assert_eq!(before_text, []);
+    refreshed(&mut previews);
+    // The first character of the stretch is gone from the branch: the range changes.
+    previews.own(Some(&live(typing, 1, "abc", vec![dot(3)])));
+    previews.retire(&mut before_text);
+    assert_eq!(before_text, [(other, WindowEvent::Previews(Vec::new()))]);
+    let after_text = refreshed(&mut previews);
+    let [(_, WindowEvent::Previews(shown))] = after_text.as_slice() else {
+        panic!("the new place after the text: {after_text:?}");
+    };
+    assert_eq!(
+        shown.first().and_then(|preview| preview.char_range),
+        Some((dot(3), dot(3)))
+    );
 }

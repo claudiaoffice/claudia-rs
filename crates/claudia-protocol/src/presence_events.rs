@@ -19,7 +19,7 @@ pub struct HeldEvent {
     pub items: Vec<HeldWords>,
 }
 
-/// Words someone holds: `after` and every character from there to the end of `char_range`, as `PreviewData` places
+/// Words someone holds: `after` and every character from there to the end of `char_range`, as a `Preview` places
 /// them (D3107).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

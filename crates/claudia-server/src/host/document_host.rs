@@ -77,7 +77,7 @@ pub struct DocumentHost<S> {
     presences: Presences,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
-    /// The previews of lock sessions, and the set each window was sent (Taiga #1054, D3133).
+    /// The previews of lock sessions, and the set each window was sent (D3133).
     previews: previews::Previews,
     /// The connections to other devices attached (Taiga #1059).
     connections: connections::AttachedConnections,
