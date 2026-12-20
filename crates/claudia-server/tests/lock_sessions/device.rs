@@ -16,7 +16,7 @@ use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::host::{
-    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, RequestToken, ShownText, TextEdit,
+    DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, RequestToken, ShownText, TextEdit, Welcome,
     WindowCharId, WindowEvent, WindowId,
 };
 use claudia_server::program::{DocumentFolder, Settings};
@@ -126,6 +126,14 @@ impl Device {
         let (attached, output) = self.host().attach(now);
         assert_eq!(output, HostOutput::default(), "attaching changes nothing");
         (attached.window, attached.welcome.text)
+    }
+
+    /// A window attached now, and its welcome.
+    pub(crate) fn attach_welcome(&mut self) -> (WindowId, Welcome) {
+        let now = self.time();
+        let (attached, output) = self.host().attach(now);
+        assert_eq!(output, HostOutput::default(), "attaching changes nothing");
+        (attached.window, attached.welcome)
     }
 
     /// `edit` of `window` now; what the device made goes to Ben.
@@ -323,7 +331,8 @@ pub(crate) enum Event {
     Made(MadeHere),
 }
 
-/// The events for `window` among `events`, but its text events, which the tests of the text events look at.
+/// The events for `window` among `events`, but its text events and its previews, which the tests of the text events
+/// and of the previews look at.
 pub(crate) fn told(events: &[Event], window: WindowId) -> Vec<WindowEvent> {
     events
         .iter()
@@ -334,7 +343,7 @@ pub(crate) fn told(events: &[Event], window: WindowId) -> Vec<WindowEvent> {
         .filter(|event| {
             !matches!(
                 event,
-                WindowEvent::Text { .. } | WindowEvent::Held(_) | WindowEvent::People(_)
+                WindowEvent::Text { .. } | WindowEvent::Held(_) | WindowEvent::People(_) | WindowEvent::Previews(_)
             )
         })
         .collect()

@@ -1,0 +1,133 @@
+//! The previews each window is shown (Taiga #1054; D3120, D3133): what is typed in lock sessions, outside the history.
+//! The document host keeps the newest preview of each session, by a number that grows, so that one arriving late never
+//! overwrites a newer one; and the set each window welcomed was last sent, so that it sends a window its set only when it
+//! changed. The window that types in a session is never sent its preview: it shows the locked text as its text.
+
+use std::collections::BTreeMap;
+
+use super::sessions::LiveText;
+use crate::host::{PreviewId, TypingPreview, WindowEvent, WindowId};
+
+/// The previews kept, and what each window was sent.
+#[derive(Debug, Default)]
+pub(super) struct Previews {
+    /// The newest preview under each id.
+    latest: BTreeMap<PreviewId, Numbered>,
+    /// The set each attached window was last sent.
+    sent: BTreeMap<WindowId, Vec<TypingPreview>>,
+}
+
+/// A preview with its number, and the window it is typed in, if it is one of this device's.
+#[derive(Debug)]
+struct Numbered {
+    number: u64,
+    typed_in: Option<WindowId>,
+    preview: TypingPreview,
+}
+
+impl Previews {
+    /// Takes in `preview`, numbered `number`, typed in `typed_in` if it is this device's: kept in place of the one under
+    /// its id only if its number is greater (D3133, D3162), so that a preview that comes late is ignored.
+    pub(super) fn offer(&mut self, number: u64, typed_in: Option<WindowId>, preview: TypingPreview) {
+        if self.latest.get(&preview.id).is_some_and(|kept| kept.number >= number) {
+            return;
+        }
+        self.latest.insert(
+            preview.id,
+            Numbered {
+                number,
+                typed_in,
+                preview,
+            },
+        );
+    }
+
+    /// Takes in this device's live session, if any: its preview, numbered after the one kept when it changed. The
+    /// previews of its sessions that ended are forgotten.
+    pub(super) fn own(&mut self, live: Option<&LiveText>) {
+        let own = live.map(|live| (live.window, preview_of(live)));
+        let current = own.as_ref().map(|(_, preview)| preview.id);
+        self.latest
+            .retain(|&id, _| !matches!(id, PreviewId::Session(_)) || Some(id) == current);
+        let Some((window, preview)) = own else {
+            return;
+        };
+        let number = match self.latest.get(&preview.id) {
+            Some(kept) if kept.preview == preview => return,
+            Some(kept) => kept.number + 1,
+            None => 1,
+        };
+        self.offer(number, Some(window), preview);
+    }
+
+    /// The set `window` is to show now, which it is taken to show from now on: a window just attached is welcomed with
+    /// it.
+    pub(super) fn welcome(&mut self, window: WindowId) -> Vec<TypingPreview> {
+        let set = self.set_for(window);
+        self.sent.insert(window, set.clone());
+        set
+    }
+
+    /// Adds to `output`, for each window welcomed, the set it was last sent without the previews that went, if any did.
+    /// Sent before the window's text event, so that a preview goes before the real text comes (D3133); the previews
+    /// that came or changed are sent after it, by [`Previews::refresh`], since a new one may hold characters only that
+    /// text event brings, as at a hand-over.
+    pub(super) fn retire(&mut self, output: &mut Vec<(WindowId, WindowEvent)>) {
+        for (&window, sent) in &mut self.sent {
+            let before = sent.len();
+            sent.retain(|preview| self.latest.contains_key(&preview.id));
+            if sent.len() != before {
+                output.push((window, WindowEvent::Previews(sent.clone())));
+            }
+        }
+    }
+
+    /// Adds to `output` the set of each window welcomed whose set changed since it was last sent.
+    pub(super) fn refresh(&mut self, output: &mut Vec<(WindowId, WindowEvent)>) {
+        let windows: Vec<WindowId> = self.sent.keys().copied().collect();
+        for window in windows {
+            let set = self.set_for(window);
+            if self.sent.get(&window) == Some(&set) {
+                continue;
+            }
+            self.sent.insert(window, set.clone());
+            output.push((window, WindowEvent::Previews(set)));
+        }
+    }
+
+    /// Forgets what `window` was sent: it has left, or is let go.
+    pub(super) fn forget(&mut self, window: WindowId) {
+        self.sent.remove(&window);
+    }
+
+    /// The previews `window` is to show: every one kept but those it types in, and those that hold no character that
+    /// was there before and read nothing, which show nothing (D3133).
+    fn set_for(&self, window: WindowId) -> Vec<TypingPreview> {
+        self.latest
+            .values()
+            .filter(|kept| kept.typed_in != Some(window))
+            .filter(|kept| kept.preview.char_range.is_some() || !kept.preview.text.is_empty())
+            .map(|kept| kept.preview.clone())
+            .collect()
+    }
+}
+
+/// The preview of the live session `live` (D3120): its locked text in place of its stretch, right after the character
+/// before it, and its caret counted in characters, which are Unicode scalar values (D3123). Characters typed and
+/// deleted again are not in the locked text, so they never reach another window.
+fn preview_of(live: &LiveText) -> TypingPreview {
+    TypingPreview {
+        id: PreviewId::Session(live.session),
+        after: live.before_stretch,
+        char_range: live
+            .stretch
+            .first()
+            .zip(live.stretch.last())
+            .map(|(&first, &last)| (first, last)),
+        text: live.locked_text.iter().map(|&(_, character)| character).collect(),
+        caret: u64::try_from(live.cursor).unwrap_or(u64::MAX),
+    }
+}
+
+#[cfg(test)]
+mod tests;

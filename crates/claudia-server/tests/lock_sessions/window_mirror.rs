@@ -2,7 +2,9 @@
 //! It holds no tombstones and merges nothing: it applies what the core placed, and renames at `named`.
 
 use claudia_core::replication::{Dot, PARAGRAPH_BREAK};
-use claudia_server::host::{ProvisionalId, ShownText, ShownTextOperation, WindowCharId, WindowEvent, WindowId};
+use claudia_server::host::{
+    ProvisionalId, ShownText, ShownTextOperation, TypingPreview, WindowCharId, WindowEvent, WindowId,
+};
 
 use super::device::Event;
 
@@ -11,6 +13,8 @@ use super::device::Event;
 pub(crate) struct WindowMirror {
     window: WindowId,
     characters: Vec<(WindowCharId, char)>,
+    /// The previews it was last sent (D3133).
+    previews: Vec<TypingPreview>,
 }
 
 impl WindowMirror {
@@ -29,7 +33,11 @@ impl WindowMirror {
                 );
             }
         }
-        Self { window, characters }
+        Self {
+            window,
+            characters,
+            previews: Vec::new(),
+        }
     }
 
     /// Applies the window's events among `events`, in order; returns its text events.
@@ -64,6 +72,7 @@ impl WindowMirror {
                     }
                     texts.push(event.clone());
                 }
+                WindowEvent::Previews(previews) => self.previews.clone_from(previews),
                 _ => {}
             }
         }
@@ -76,6 +85,48 @@ impl WindowMirror {
             .characters
             .iter()
             .map(|&(_, value)| if value == PARAGRAPH_BREAK { '¶' } else { value })
+            .collect();
+        text.trim_start_matches('¶').to_owned()
+    }
+
+    /// The window.
+    pub(crate) fn window(&self) -> WindowId {
+        self.window
+    }
+
+    /// The previews it shows now.
+    pub(crate) fn previews(&self) -> &[TypingPreview] {
+        &self.previews
+    }
+
+    /// What it draws, as [`WindowMirror::text`] gives it: each preview's text in place of its words held, right after
+    /// the character before them, as the web draws it (Taiga #1056).
+    pub(crate) fn drawn(&self) -> String {
+        let mut characters: Vec<char> = self.characters.iter().map(|&(_, value)| value).collect();
+        let ids = self.ids();
+        // From the last place in the text to the first, so that the places before stay where they are.
+        let mut places: Vec<(usize, usize, &str)> = self
+            .previews
+            .iter()
+            .map(|preview| {
+                let start = preview
+                    .after
+                    .map_or(0, |after| self.index(WindowCharId::Real(after)) + 1);
+                let end = preview.char_range.map_or(start, |(_, last)| {
+                    ids.iter()
+                        .position(|id| *id == WindowCharId::Real(last))
+                        .map_or(start, |index| index + 1)
+                });
+                (start, end.max(start), preview.text.as_str())
+            })
+            .collect();
+        places.sort_by_key(|&(start, ..)| std::cmp::Reverse(start));
+        for (start, end, text) in places {
+            characters.splice(start..end, text.chars());
+        }
+        let text: String = characters
+            .into_iter()
+            .map(|value| if value == PARAGRAPH_BREAK { '¶' } else { value })
             .collect();
         text.trim_start_matches('¶').to_owned()
     }

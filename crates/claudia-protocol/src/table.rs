@@ -8,6 +8,7 @@ use crate::command_event::CommandEvent;
 use crate::composes::{Done, PageSetup, Proposal};
 use crate::empty::Empty;
 use crate::presence_events::{HeldEvent, PeopleEvent};
+use crate::previews::PreviewsEvent;
 use crate::session::{Branch, ChatMessage, Checkpoint, LogEntry, Person, UndoState};
 use crate::session_events::{
     ConnectedEvent, EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, OtherWaitedEvent, ReleasedEvent,
@@ -17,7 +18,6 @@ use crate::session_methods::{
     Chat, ChatLimit, Discarded, Locale, LogLimit, PeekBranch, PeekRevision, Regions, Revision, RosterEntry,
     SaveCheckpoint, Saved, Snapshot, Undone, Where,
 };
-use crate::previews::PreviewsEvent;
 use crate::text_events::{LanguageEvent, NamedEvent, PageEvent, ProposalsEvent, TextEventBatch};
 use crate::text_methods::{
     AddParagraphs, Look, MoveSection, OneParagraph, OneProposal, Outline, ParagraphAdded, Paragraphs, ParagraphsAdded,
@@ -153,11 +153,11 @@ protocol_table! {
         named: NamedEvent;
         connected: ConnectedEvent;
         other_waited: OtherWaitedEvent;
-        // The previews of lock sessions, as one set (D3133)
-        previews: PreviewsEvent;
         // Presence between the device's own windows (Taiga #1047, D3107)
         held: HeldEvent;
         people: PeopleEvent;
+        // The previews of lock sessions, as one set (D3133)
+        previews: PreviewsEvent;
     }
 }
 
