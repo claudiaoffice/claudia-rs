@@ -410,9 +410,15 @@ fn catch_up_sends_the_lock_entries_in_parts() {
     theirs.locks = claudia_core::replication::VersionVector::default();
     let (parts, _) = host.lock_catch_up(&theirs).unwrap();
     assert!(parts.len() > 1, "{} parts", parts.len());
+    let bytes = |part: &LockEntries| part.entries.iter().map(|entry| entry.bytes.len()).sum::<usize>();
     for part in &parts {
-        let bytes: usize = part.entries.iter().map(|entry| entry.bytes.len()).sum();
-        assert!(bytes <= crate::host::PART_BYTES, "{bytes}");
+        assert!(bytes(part) <= crate::host::PART_BYTES, "{}", bytes(part));
+    }
+    for pair in parts.windows(2) {
+        assert!(
+            bytes(&pair[0]) + pair[1].entries[0].bytes.len() > crate::host::PART_BYTES,
+            "each part as full as the next entry lets it be"
+        );
     }
     let sent: Vec<SealedLock> = parts.into_iter().flat_map(|part| part.entries).collect();
     assert_eq!(sent, sealed, "every entry, in the order stored");

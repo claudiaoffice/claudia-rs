@@ -68,6 +68,14 @@ frame counted twice in the share.
   that came after the release is.
 - `connection::wire`'s tests pin the bytes of kinds 4 and 6.
 
+## Mutants
+
+`cargo mutants -p claudia-server --in-diff` over the task's diff: 134 mutants, 95 caught, 9 timeouts (a connection that
+hangs, which the tests see as a failure), 25 unviable, 5 missed. Each missed one now has a test: a lock entry of exactly
+the sealed limit is read and one byte more is refused (two), lock entries from a connection let go are not taken in,
+and catch-up's parts are as full as the next entry lets them be (two). The two tests that fail as root here
+(`a_settings_file_the_program_may_not_read…`, `a_document_whose_failed_create…`) were skipped for the run.
+
 ## Not built here
 
 - #1045's end-to-end test on real programs still shows the release on the recovering device only; the release on the
