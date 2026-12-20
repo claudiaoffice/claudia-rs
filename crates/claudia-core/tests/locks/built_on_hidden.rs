@@ -205,3 +205,27 @@ fn every_step_made_after_a_hidden_step_waits_with_it() {
     receive_lock(&mut carl, &released);
     assert_eq!(text(&carl), "AhelloXY world");
 }
+
+/// Dan receives Ben's "X" and types "D" at the start; Carl receives both and types "Y" after the "X", on the "D". The
+/// claim reaches Carl: his view shows the "X" too, two steps back behind Dan's waiting "D", so that his "Y" stands.
+#[test]
+fn its_author_sees_what_it_was_made_on_through_another_authors_waiting_step() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let holds = stretch(&ana, 3, 7);
+    let hers = claim(&mut ana, HER, holds);
+    let primitives = typing(&ben, Some(4), "X");
+    let x = make(&mut ben, HIM, primitives);
+    let mut carl = crate::document::replica(CARL);
+    receive(&mut carl, &typed);
+    receive(&mut carl, &x);
+    let primitives = typing(&carl, None, "D");
+    let d = make(&mut carl, HER, primitives);
+    let primitives = typing(&carl, Some(6), "Y");
+    let y = make(&mut carl, CARL_AUTHOR, primitives);
+    receive_lock(&mut carl, &hers);
+    assert_eq!(shown(&mut carl, CARL_AUTHOR), "DhelloXY world");
+    let view = carl.author_branch_view(&Branch::Main, CARL_AUTHOR);
+    assert_eq!(view.hidden_steps().keys().copied().collect::<Vec<_>>(), [y.id]);
+    assert_eq!(view.hidden_step_of(x.id), Some(y.id));
+    assert_eq!(view.hidden_step_of(d.id), Some(y.id));
+}

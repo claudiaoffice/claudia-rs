@@ -22,21 +22,19 @@ once the release is here, and a step that knew the claim and ignored it is pendi
 made after a release that has not reached some replica is hidden there until it does. A merge is judged as a whole, by
 what it and the steps it brings in touch; only the merge is pending. A branch restored from a checkpoint and not started
 yet has no claims. When a claim or a release is delivered, the branch views whose judgement it changes are made again
-from the history; a step alone never changes how an earlier step is judged. *Proposed (Taiga #1116), until the owner
-agrees:* a step made on a branch with a hidden or waiting step of the branch among its parents waits with it: it is
-hidden behind every claim those steps wait for, until no step in its past is hidden; then it is judged by itself, and
-its sets keep their own timestamp. `pending` names the claim it touched itself, else the smallest it waits for. Its
-author's view shows it, marked, with the hidden steps it was made on (D3075), except on a replica one of whose claims
-it waits for; no one else's view shows it.
+from the history; a step alone never changes how an earlier step is judged. A step made on a branch with a hidden or
+waiting step of the branch among its parents waits with it: it is hidden behind every claim those steps wait for, until
+no step in its past is hidden; then it is judged by itself, and its sets keep their own timestamp. `pending` names the
+claim it touched itself, else the smallest it waits for. Its author's view shows it, marked, with the hidden steps it
+was made on (D3075), except on a replica one of whose claims it waits for; no one else's view shows it.
 
 **Notes.** Proposal P4 of `e18-1-locks.md`. A lock version vector in every step, to check whether it had seen the claim,
 was rejected: it changes the step format and breaks with pruning. *Fable:* judging brought-in steps by their own
 timestamps diverges once a replica prunes, hence the merge judged whole; a hidden step must be no head, else a removal
 made there "had seen" it and crosses nothing. Agreed after these fixes. Code: `locks/pending.rs`, `branch.rs`,
-`replicated.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023). Proposed amendment, 2026-12-20 (Taiga
-#1116): the owner agreed that a step typed on top of a hidden step waits with it; whether every step with a hidden
-parent waits, a change elsewhere included, is asked on the task. Without it, a step made on a step that a late claim
-hid applied nowhere, yet counted as made and as a head: no one was told, the next step after it was refused (D3068's
-guard), and a removal made on it counted as having seen the hidden step, so it crossed nothing at the release.
-*Fable:* waiting by parents, not by what the step names, is what keeps a branch closed under parents; agreed.
+`replicated.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023). Amended 2026-12-20 with the owner's agreement (Taiga
+#1116): every step with a hidden or waiting parent waits, a change elsewhere included. Without it, a step made on a step
+that a late claim hid applied nowhere, yet counted as made and as a head: no one was told, the next step after it was
+refused (D3068's guard), and a removal made on it counted as having seen the hidden step, so it crossed nothing at the
+release. *Fable:* waiting by parents, not by what the step names, is what keeps a branch closed under parents; agreed.
 Code: `branch.rs` (`held_back`, `join`), `branch/lifting.rs`.

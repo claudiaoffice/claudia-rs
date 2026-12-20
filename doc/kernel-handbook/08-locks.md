@@ -160,7 +160,7 @@ it (Ben's undo of a delete, `an_authors_hidden_revive_marks_what_it_shows`) or b
 `an_authors_hidden_merge_brings_in_what_it_had_seen`). A hidden delete leaves nothing to mark: those characters are
 simply gone from the author's view.
 
-**A step made on top of a hidden step waits with it** (Taiga #1116; proposed, D3063). Ana claims "lo wo"; Ben, not
+**A step made on top of a hidden step waits with it** (Taiga #1116, D3063). Ana claims "lo wo"; Ben, not
 knowing it, types "X" after "hello"; Carl receives the "X" before the claim and types "Y" after it. When the claim
 reaches Carl, the "X" is hidden. The "Y" touches nothing Ana holds, yet it has the "X" among its parents, so it is
 hidden with it, behind her claim, on every replica: pending, no head, and nothing is built on it until the release.

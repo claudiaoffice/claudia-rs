@@ -8,9 +8,8 @@ task the "Y" still counted as made and as a head, but applied nowhere, since wha
 vanished, no pending step told anyone, his next keystroke after them was refused (`MakeError::NotFound`, #1115's
 guard), and a removal made on the "Y" counted as having seen the "X", so it crossed nothing at the release.
 
-The owner agreed on 2026-12-20 that such a step waits with the hidden step. Whether a step that only had seen it,
-naming nothing of it, waits too is asked on the task (Needs Info); this build follows Fable's recommendation, that it
-does. D3063 carries the amendment, marked as proposed.
+The owner decided on 2026-12-20, after Fable's second opinion, that every step with a hidden or waiting step among
+its parents waits with it, a change elsewhere included. D3063 is amended accordingly.
 
 | Item | What it is |
 | --- | --- |
@@ -61,3 +60,13 @@ step made on a step made after the hidden one waits too. `pending.rs`: a set els
 `hidden_characters.rs`: a delete of a character a claim then hid waits with it, so its undo answers `Held`.
 `tests/convergence/named_ids.rs`: at every point, on every device, a step of main with a hidden parent is hidden and
 no head is hidden; it fails on main without this change (seed committed).
+
+## Mutants
+
+`cargo mutants` on `branch.rs` and `branch/lifting.rs`, the lines this task changed: two survive, both equivalent.
+
+- `mark_brought`, `&&` to `||`: it would also record what every other joined step brings in, and the step itself.
+  `into_shown` reads only the entries of lifted steps and those shown with them, and a step is already shown with
+  itself; only memory changes.
+- `held_back_before`, walking on through shown steps too: a branch is closed under parents, so no shown step has a
+  held-back step in its past, and the walk finds nothing more; only time changes.
