@@ -536,7 +536,7 @@ type HeldWords = {                   // the held characters: `after`, then every
   id: string                         // as the preview of what is typed there names it: "~k" for this device's session k
   user: User | null                  // the holder's name; null: not known here, "another device" (D3130)
   own_window: boolean                // "her in another window": this device's author, user her name
-  after: CharId | null; char_range: CharRange | null       // as PreviewData places them
+  after: CharId | null; char_range: CharRange | null       // as a Preview places them
 }
 type PeopleEvent = { items: WindowPlace[] }                  // every other window that shows a caret or a selection,
                                                              // [] for none, sent when it changed (D3107)
@@ -549,7 +549,7 @@ type WindowPlace = {
 }
 type EphemeralEvent =                                        // not stored
   | { kind: 'presence'; sender: User; data: { regions: Region[]; locked: boolean } }   // peers, until #1061
-  | { kind: 'typing' | 'preview'; sender: User; data: object }   // typed with M3, where they carry text
+  | { kind: 'typing'; sender: User; data: { on: boolean } }    // the ai is writing, or stopped
   | { kind: 'person_left' | 'person_removed'; sender: User; data: { user: User } }
   | { kind: 'owner_changed'; sender: User; data: { owner: User } }
   | { kind: 'role_changed'; sender: User; data: { user: User; role: Role } }
@@ -651,13 +651,20 @@ type TextEvent =
 type ProposalsEvent = { items: Proposal[] }                // new or changed; replace what is held under their ids
 type PageEvent = { setup: PageSetup }
 type LanguageEvent = { language: string }                  // the document's language
-// Ephemeral, while somebody holds words (P2P design, decision 26): the preview of what she types (D3120)
-type PreviewData = {                                       // EphemeralEvent kind 'preview'
+// While somebody holds words (P2P design, decision 26): every preview of what they type that the window is to show
+// now, replacing the set it showed; [] = none (D3120, D3133). Not to the typing window for its own session. At a
+// release it comes before the text event with the real characters
+type PreviewsEvent = { items: Preview[] }
+type Preview = {
+  id: string                                               // names it while it lasts; opaque
+  user: User | null                                        // who types; null: not known here (D3130)
+  own_window: boolean                                      // typed in this device's other window, by its author
   after: CharId | null                                     // the character before the words held; null: the head
-  char_range: CharRange                                    // the words held, real ids only
+  char_range: CharRange | null                             // the words held, real ids only, deleted ones included;
+                                                           // null: none, text goes right after `after`
   text: string                                             // what they read now, in place of char_range
-  caret: number                                            // characters of text before her caret, in Unicode scalar values
-}                                                          // (D3123), not UTF-16 code units: the web converts
+  caret: number                                            // characters of text before their caret, in Unicode scalar
+}                                                          // values (D3123), not UTF-16 code units: the web converts
 // To the typing window only, when its lock session ends: what its provisional ids became (D3120). Ids of the series
 // in no entry were typed and deleted again. It comes before the answer or the text event of the change that ended
 // the session (D3125)

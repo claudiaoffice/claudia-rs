@@ -12,6 +12,7 @@ use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
 mod presence;
+mod previews;
 mod sessions;
 mod shown_text;
 mod windows_shown;
@@ -76,6 +77,8 @@ pub struct DocumentHost<S> {
     presences: Presences,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
+    /// The previews of lock sessions, and the set each window was sent (D3133).
+    previews: previews::Previews,
     /// The connections to other devices attached (Taiga #1059).
     connections: connections::AttachedConnections,
     /// Which connection brought each step that waits in the causal buffer (D3163).
@@ -127,6 +130,7 @@ where
             write_failed: false,
             presences: Presences::default(),
             shown: WindowsShown::default(),
+            previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
         };
@@ -156,6 +160,7 @@ where
         self.windows.remove(&window);
         self.forget_presence(window);
         self.forget_shown(window);
+        self.previews.forget(window);
         let (sessions, mut parts) = self.parts();
         let output = sessions.detach(&mut parts, window, now);
         self.finish(output, now, ShownTextChange::Any { cause: None })
@@ -231,19 +236,25 @@ where
     }
 
     /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took
-    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); refreshes each
-    /// window's shown text (the design skeleton's Q4), after the renames `output` tells; tells each window what changed
-    /// in what it is shown of the others (D3107); and routes what this device
-    /// made to the connections, after what the command passed on itself. Returns the command's whole output.
+    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); takes the previews
+    /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
+    /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
+    /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
+    /// each window the previews that came or changed, after the text and the held words they may hold, as at a
+    /// hand-over; and routes what this device made to the connections, after what the command passed on itself.
+    /// Returns the command's whole output.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.previews.own(self.sessions.live_text().as_ref());
+        self.previews.retire(&mut output.windows);
         match change {
             ShownTextChange::Any { cause } => self.refresh(&mut output, cause),
             ShownTextChange::OnlyByWhatIsMade if renames_or_made(&output) => self.refresh(&mut output, None),
             ShownTextChange::OnlyByWhatIsMade => {}
         }
         self.tell_presence(&mut output);
+        self.previews.refresh(&mut output.windows);
         let made = self.made_to_connections(&output.made);
         output.connections.extend(made);
         output
@@ -281,9 +292,10 @@ where
     /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns what ending
     /// the session made, and whether a write to the store failed in this opening, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
-        // Every window is let go: none is told what the ending changes in its text, or in what it is shown of the
-        // others.
+        // Every window is let go: none is told what the ending changes in its text, its previews, or in what it is
+        // shown of the others.
         self.shown = WindowsShown::default();
+        self.previews = previews::Previews::default();
         self.forget_windows();
         let (sessions, mut parts) = self.parts();
         let output = sessions.close(&mut parts, now);

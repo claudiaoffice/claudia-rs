@@ -290,10 +290,6 @@ export type Ephemeral =
       data: TypingData
     }
   | {
-      kind: 'preview'
-      data: PreviewData
-    }
-  | {
       kind: 'person_left'
       data: PersonData
     }
@@ -2085,6 +2081,7 @@ export interface Events {
   other_waited: OtherWaitedEvent
   held: HeldEvent
   people: PeopleEvent
+  previews: PreviewsEvent
 }
 /**
  * What its author can undo and redo now ([`UndoState`] and the author); only to that author.
@@ -2222,33 +2219,6 @@ export interface TypingData {
    * It is.
    */
   on: boolean
-}
-/**
- * What somebody types in words they hold, before it is a step (D3120): `text` stands in place of the characters of
- * `char_range`, right after `after`.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "PreviewData".
- */
-export interface PreviewData {
-  /**
-   * The character right before the words held; none: they begin the text. A character range cannot be empty, so
-   * this places a preview whose words were all deleted (D3120).
-   */
-  after: CharId | null
-  /**
-   * The words held, by real ids only (D3120).
-   */
-  char_range: CharRange
-  /**
-   * What they read now.
-   */
-  text: string
-  /**
-   * How many characters of `text` come before the caret of the person typing, counted in Unicode scalar values
-   * (D3123), not in UTF-16 code units: a client converts.
-   */
-  caret: number
 }
 /**
  * A person.
@@ -2449,7 +2419,7 @@ export interface HeldEvent {
   items: HeldWords[]
 }
 /**
- * Words someone holds: `after` and every character from there to the end of `char_range`, as `PreviewData` places
+ * Words someone holds: `after` and every character from there to the end of `char_range`, as a `Preview` places
  * them (D3107).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2529,6 +2499,62 @@ export interface CaretPlace {
    * The character the caret is right after; none: the start of the text.
    */
   after: CharId | null
+}
+/**
+ * Every preview the window is to show now, which replaces those it showed (D3133): one that is not among them is
+ * gone, and an empty list says that none is left. Sent when the set changes; at a release, before the text event
+ * with the real characters.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PreviewsEvent".
+ */
+export interface PreviewsEvent {
+  /**
+   * The previews.
+   */
+  items: Preview[]
+}
+/**
+ * What somebody types in words they hold, before it is a step (D3120, D3133): `text` stands in place of the
+ * characters of `char_range`, right after `after`.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Preview".
+ */
+export interface Preview {
+  /**
+   * Names the preview while it lasts, so that a client tells which one a new set replaces; a client keeps it
+   * opaque (D3133).
+   */
+  id: string
+  /**
+   * Who types; none when their name is not known here, as in D3130. The device's author in another window is
+   * named, as `own_window` says (D3133).
+   */
+  user: User | null
+  /**
+   * Whether it is typed in another window of this device, by its author: a client tells "you, in another window"
+   * by this alone, never by comparing names (D3133).
+   */
+  own_window: boolean
+  /**
+   * The character right before the words held; none: they begin the text (D3120).
+   */
+  after: CharId | null
+  /**
+   * The words held, by real ids only, the ones the typist deleted included (D3120); none when they hold no
+   * character that was there before: `text` then goes right after `after`, in place of nothing (D3133).
+   */
+  char_range: CharRange | null
+  /**
+   * What they read now.
+   */
+  text: string
+  /**
+   * How many characters of `text` come before the caret of the person typing, counted in Unicode scalar values
+   * (D3123), not in UTF-16 code units: a client converts.
+   */
+  caret: number
 }
 /**
  * The error of an answer that failed. It may carry more than its code and message: a client reads what it knows and

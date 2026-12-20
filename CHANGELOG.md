@@ -106,6 +106,13 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `user` is a name, null only where it is not known (as in `other_waited`); `own_window` marks the device's author
   in another window, whose name `user` then is. They follow the welcome, whose `presence` stays empty. The `released`
   event is sent to the window whose result waited, once it is let through.
+- Previews as one set (D3133, #1054): the new event `previews { items: Preview[] }` gives every preview the window is
+  to show now and replaces the set it showed; `[]` = none. A `Preview` is `id` (opaque), `user` (null: not known here,
+  as in D3130), `own_window` (typed in the device's other window, by its author, then named), `after`,
+  `char_range` (now nullable), `text` and `caret` (Unicode scalar values). It replaces
+  `PreviewData` and the ephemeral kind `preview`, which are gone. The typing window is not sent its own session's
+  preview. At a release `previews` comes before the `text` event with the real characters. The ephemeral kind `typing`
+  is typed as `{ on: boolean }`.
 - For the first P2P cut (#1053): characters typed in a lock session have provisional ids, `["~k", n]` (D3120). The
   event `named { series, ids }` tells the typing window what they became; a provisional id the core cannot resolve is
   `not_found`. `replace_text`'s `after` may be null, for the head of the text, and its answer's `cursor` is then null

@@ -119,6 +119,9 @@ fn event_frame(event: WindowEvent, author: &str) -> String {
             "other_waited",
             &host_to_protocol::other_waited_event(step, author_name.as_deref()),
         ),
+        WindowEvent::Previews(previews) => {
+            frames::event("previews", &host_to_protocol::previews_event(&previews, author))
+        }
         WindowEvent::OtherWroteApart { branch, author_name } => frames::event(
             "offline_branch",
             &host_to_protocol::offline_branch_event(branch, author_name.as_deref()),
@@ -150,6 +153,8 @@ async fn send(socket: &mut WebSocket, frame: String) -> Result<(), Gone> {
 mod tests {
     use claudia_core::replication::{Dot, OpeningId};
     use serde_json::{Value, json};
+
+    use crate::host::{PreviewId, TypingPreview};
 
     use super::*;
 
@@ -199,5 +204,36 @@ mod tests {
         });
         assert_eq!(apart["event"], json!("offline_branch"));
         assert_eq!(apart["data"]["branch"]["label"], json!("Ben"));
+    }
+
+    #[test]
+    fn previews_go_as_one_set_named_by_the_session_and_typed_by_the_author_in_another_window() {
+        let opening = OpeningId::from_random(0x4d);
+        let dot = |counter| Dot { opening, counter };
+        let preview = TypingPreview {
+            id: PreviewId::Session(3),
+            after: None,
+            char_range: Some((dot(2), dot(5))),
+            text: "Thüs".to_owned(),
+            caret: 3,
+        };
+        let empty = TypingPreview {
+            char_range: None,
+            after: Some(dot(1)),
+            ..preview.clone()
+        };
+        let series = "000000000000004d";
+        assert_eq!(
+            frame(WindowEvent::Previews(vec![preview, empty])),
+            json!({"event": "previews", "data": {"items": [
+                {"id": "~3", "user": "Ana", "own_window": true, "after": null,
+                 "char_range": {"from": [series, 2], "to": [series, 5]}, "text": "Thüs", "caret": 3},
+                {"id": "~3", "user": "Ana", "own_window": true, "after": [series, 1], "char_range": null, "text": "Thüs", "caret": 3},
+            ]}})
+        );
+        assert_eq!(
+            frame(WindowEvent::Previews(Vec::new())),
+            json!({"event": "previews", "data": {"items": []}})
+        );
     }
 }

@@ -12,7 +12,6 @@ use crate::region::Region;
 use crate::session::Branch;
 #[cfg(doc)]
 use crate::session::UndoState;
-use crate::text::{CharId, CharRange};
 
 /// What its author can undo and redo now ([`UndoState`] and the author); only to that author.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -149,8 +148,6 @@ pub enum Ephemeral {
     Presence(PresenceData),
     /// The ai is writing, or stopped.
     Typing(TypingData),
-    /// What somebody types in words they hold (P2P design, decision 26).
-    Preview(PreviewData),
     /// Somebody left the document's people.
     PersonLeft(PersonData),
     /// Somebody was removed from them.
@@ -181,24 +178,6 @@ pub struct PresenceData {
 pub struct TypingData {
     /// It is.
     pub on: bool,
-}
-
-/// What somebody types in words they hold, before it is a step (D3120): `text` stands in place of the characters of
-/// `char_range`, right after `after`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PreviewData {
-    /// The character right before the words held; none: they begin the text. A character range cannot be empty, so
-    /// this places a preview whose words were all deleted (D3120).
-    #[schemars(with = "Nullable<CharId>")]
-    pub after: Option<CharId>,
-    /// The words held, by real ids only (D3120).
-    pub char_range: CharRange,
-    /// What they read now.
-    pub text: String,
-    /// How many characters of `text` come before the caret of the person typing, counted in Unicode scalar values
-    /// (D3123), not in UTF-16 code units: a client converts.
-    pub caret: u32,
 }
 
 /// A person.
@@ -246,37 +225,6 @@ mod tests {
         let deleted: EphemeralEvent =
             serde_json::from_value(json!({"sender": "ann", "kind": "document_deleted", "data": {}})).unwrap();
         assert_eq!(deleted.what, Ephemeral::DocumentDeleted(crate::empty::Empty {}));
-    }
-
-    #[test]
-    fn a_preview_names_the_words_held_in_char_range_not_span() {
-        let range = json!({"from": ["a", 0], "to": ["a", 3]});
-        let preview: PreviewData =
-            serde_json::from_value(json!({"after": null, "char_range": range, "text": "Thus", "caret": 4})).unwrap();
-        assert_eq!(preview.char_range.from, CharId("a".to_owned(), 0));
-        assert!(
-            serde_json::from_value::<PreviewData>(json!({"after": null, "span": range, "text": "Thus", "caret": 4}))
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn a_preview_places_its_text_after_a_character_and_says_where_the_caret_stands_in_it() {
-        let preview = PreviewData {
-            after: Some(CharId("a".to_owned(), 14)),
-            char_range: CharRange {
-                from: CharId("a".to_owned(), 15),
-                to: CharId("a".to_owned(), 26),
-            },
-            text: "brown red fox jumps".to_owned(),
-            caret: 9,
-        };
-        let wire = json!({
-            "after": ["a", 14], "char_range": {"from": ["a", 15], "to": ["a", 26]},
-            "text": "brown red fox jumps", "caret": 9
-        });
-        assert_eq!(serde_json::to_value(&preview).unwrap(), wire);
-        assert_eq!(serde_json::from_value::<PreviewData>(wire).unwrap(), preview);
     }
 
     #[test]

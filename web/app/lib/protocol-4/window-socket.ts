@@ -41,6 +41,7 @@ const EVENT_NAMES: Record<EventName, true> = {
   named: true,
   connected: true,
   other_waited: true,
+  previews: true,
   held: true,
   people: true,
 }

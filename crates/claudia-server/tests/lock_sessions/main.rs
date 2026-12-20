@@ -11,6 +11,7 @@ mod device;
 mod failing;
 mod lost_and_apart;
 mod presence;
+mod previews;
 mod recovery;
 mod recovery_failing;
 mod saving;

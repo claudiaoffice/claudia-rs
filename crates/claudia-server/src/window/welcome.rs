@@ -58,12 +58,14 @@ pub(super) fn welcome(window: &AttachedWindow, author_name: &str, locale: Option
 }
 
 /// What `window` is shown of the device's other windows as it attaches, as the events that follow its welcome: where
-/// they are, then the words they hold, each only when there is any (D3107), as the window starts from none.
+/// they are, then the words they hold, then what is typed in them (D3133), each only when there is any (D3107), as the
+/// window starts from none.
 pub(super) fn presence_events(window: &AttachedWindow) -> Vec<WindowEvent> {
     let host = window.welcome();
     let people = (!host.people.is_empty()).then(|| WindowEvent::People(host.people.clone()));
     let held = (!host.held.is_empty()).then(|| WindowEvent::Held(host.held.clone()));
-    people.into_iter().chain(held).collect()
+    let previews = (!host.previews.is_empty()).then(|| WindowEvent::Previews(host.previews.clone()));
+    people.into_iter().chain(held).chain(previews).collect()
 }
 
 /// Main, the one branch a window works on in the cut (offline branches are #1063's).
