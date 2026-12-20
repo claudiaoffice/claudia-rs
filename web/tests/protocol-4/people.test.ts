@@ -26,7 +26,7 @@ describe('who is on the document, from protocol 4', () => {
   it('[must not break: E18.2] shows who the welcome says is here, and the words they lock', async () => {
     const { state } = await welcomed({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }] })
     expect(state.people).toEqual([BEN])
-    expect(locksOf(state)).toEqual([{ user: 'Ben', char_ranges: [QUICK.text] }])
+    expect(locksOf(state)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
   })
 
   it('adds a window that joins once, and forgets one that leaves with where it was', async () => {
@@ -52,18 +52,56 @@ describe('who is on the document, from protocol 4', () => {
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [BROWN], locked: false } })
     expect(locksOf(state)).toEqual([])
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
-    expect(locksOf(state)).toEqual([{ user: 'Ben', char_ranges: [QUICK.text] }])
+    expect(locksOf(state)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [], locked: false } })
     expect(state.presence).toEqual({})
   })
 
-  it('shows the previews the device last sent, each set replacing the one before (D3133)', async () => {
+  it('keeps the previews the device sends as one set, replacing the set before', async () => {
     const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
-    const preview = { id: '~1', user: 'Ana', own_window: true, after: ['a3', 9], char_range: QUICK.text, text: 'quickx', caret: 6 }
-    socket.push('previews', { items: [preview] })
-    expect(state.previews).toEqual([preview])
+    const bens = { id: 'p1', user: 'Ben', own_window: false, after: ['a3', 9] as [string, number], char_range: QUICK.text, text: 'quickx', caret: 6 }
+    const own = { id: 'p2', user: 'Ana', own_window: true, after: null, char_range: null, text: 'Hi', caret: 2 }
+    socket.push('previews', { items: [bens, own] })
+    expect(state.previews).toEqual([bens, own])
+    socket.push('previews', { items: [own] })
+    expect(state.previews).toEqual([own])
     socket.push('previews', { items: [] })
     expect(state.previews).toEqual([])
+  })
+
+  it('[must not break: E18.3] keeps the held words and the other windows the device sends as sets, and refuses from the character before the held words', async () => {
+    const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
+    const own = { id: '~1', user: 'Ana', own_window: true, after: ['a3', 10] as [string, number], char_range: BROWN.text }
+    const emptied = { id: '~2', user: 'Ben', own_window: false, after: ['a3', 20] as [string, number], char_range: null }
+    const head = { id: '~3', user: 'Ben', own_window: false, after: null, char_range: null }
+    socket.push('held', { items: [own, emptied, head] })
+    expect(state.held).toEqual([own, emptied, head])
+    expect(locksOf(state)).toEqual([
+      { user: 'Ana', own: true, char_ranges: [{ from: ['a3', 10], to: ['a3', 15] }] },
+      { user: 'Ben', own: false, char_ranges: [{ from: ['a3', 20], to: ['a3', 20] }] },
+    ])
+    const place = { id: '2', user: 'Ana', own_window: true, caret: { after: null }, selection: null }
+    socket.push('people', { items: [place] })
+    expect(state.places).toEqual([place])
+    socket.push('held', { items: [] })
+    socket.push('people', { items: [] })
+    expect(state).toMatchObject({ held: [], places: [] })
+  })
+
+  it('refuses where the other window holds words and where a peer locks them, both at once', async () => {
+    const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
+    socket.push('held', { items: [{ id: '~1', user: 'Ana', own_window: true, after: null, char_range: BROWN.text }] })
+    expect(locksOf(state)).toEqual([
+      { user: 'Ana', own: true, char_ranges: [BROWN.text] },
+      { user: 'Ben', own: false, char_ranges: [QUICK.text] },
+    ])
+  })
+
+  it('refuses from the first held word when they begin the text', async () => {
+    const { socket, state } = await welcomed()
+    socket.push('held', { items: [{ id: '~1', user: 'Ana', own_window: true, after: null, char_range: BROWN.text }] })
+    expect(locksOf(state)).toEqual([{ user: 'Ana', own: true, char_ranges: [BROWN.text] }])
   })
 
   it('counts only text in a lock, and no lock that holds no text', async () => {
@@ -84,6 +122,9 @@ describe('who is on the document, from protocol 4', () => {
     const answer = window.connect()
     again.open()
     again.answer(1, WELCOME)
+    first.socket.push('previews', { items: [{ id: 'p', user: 'Ben', own_window: false, after: null, char_range: null, text: 'x', caret: 1 }] })
+    first.socket.push('held', { items: [{ id: '~1', user: 'Ana', own_window: true, after: null, char_range: BROWN.text }] })
+    first.socket.push('people', { items: [{ id: '2', user: 'Ana', own_window: true, caret: null, selection: BROWN.text }] })
     first.people.welcome(await answer, window)
     expect(first.state).toEqual(emptyPeople())
   })

@@ -3,10 +3,11 @@ import { reactive } from 'vue'
 import type { CharId, TextParagraph } from '~/lib/protocol-4.generated'
 import { emptyPeople, People, type PeopleState } from '~/lib/protocol-4/people'
 import { emptyTextView, TextView, type TextViewState } from '~/lib/protocol-4/text-view'
+import { NOTE_MS } from '~/lib/protocol-4/text-note'
 import type { DeviceLinkState } from '~/lib/protocol-4/device-link'
 import { WindowSocket } from '~/lib/protocol-4/window-socket'
 import { HELLO, WELCOME, ScriptedSocket } from './scripted-device'
-import { flush } from './manual-time'
+import { flush, ManualTime } from './manual-time'
 
 const A = 'a000000000000001'
 const B = 'b000000000000002'
@@ -18,14 +19,14 @@ const WRITTEN = { version: 'v2', waiting: false }
 type State = TextViewState & PeopleState & DeviceLinkState
 
 /** A window open on a scripted device, its text view loaded with `text`, the caret at its end. */
-async function opened(text: TextParagraph[] = HI) {
+async function opened(text: TextParagraph[] = HI, time = new ManualTime()) {
   const socket = new ScriptedSocket()
   const window = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO, socket: () => socket })
   const welcome = window.connect()
   socket.open()
   socket.answer(1, WELCOME)
   const state: State = reactive({ ...emptyTextView(), ...emptyPeople(), status: 'open', error: '' })
-  const view = new TextView(state)
+  const view = new TextView(state, { sleep: time.sleep })
   const welcomed = await welcome
   new People(state).welcome(welcomed, window)
   view.welcome(welcomed, window)
@@ -137,7 +138,33 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     view.type('x')
     expect(drawn(state)).toEqual(['Hi '])
     expect(sentEdits(socket)).toHaveLength(0)
-    expect(state.note).toEqual({ kind: 'held', user: 'Ben' })
+    expect(state.note).toEqual({ kind: 'held', user: 'Ben', own: false })
+  })
+
+  it('says who holds the words for a few seconds, and a newer note stays its own time', async () => {
+    const time = new ManualTime()
+    const { socket, state, view } = await opened(HI, time)
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [{ text: { from: a(2), to: a(4) } }], locked: true } })
+    view.type('x')
+    view.type('y')
+    expect(time.asked).toEqual([NOTE_MS, NOTE_MS])
+    time.asked = []
+    await time.pass(NOTE_MS)
+    expect(state.note).toBeNull()
+    view.type('x')
+    await flush()
+    expect(state.note).toEqual({ kind: 'held', user: 'Ben', own: false })
+  })
+
+  it('keeps a note that is not about held words', async () => {
+    const time = new ManualTime()
+    const { socket, state, view } = await opened(HI, time)
+    view.type('x')
+    state.status = 'reconnecting'
+    socket.drop(1006)
+    await time.pass(NOTE_MS)
+    expect(state.note).toEqual({ kind: 'dropped' })
+    expect(time.asked).not.toContain(NOTE_MS)
   })
 
   it('takes an edit back after `locked`, with what was typed behind it there', async () => {
@@ -148,7 +175,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     await flush()
     expect(drawn(state)).toEqual(['Hi '])
     expect(state.caretAt).toBe(4)
-    expect(state.note).toEqual({ kind: 'held', user: 'Ben' })
+    expect(state.note).toEqual({ kind: 'held', user: 'Ben', own: false })
     expect(sentEdits(socket)).toHaveLength(1)
   })
 
@@ -276,7 +303,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     view.type('x')
     socket.refuse(sentEdits(socket)[0]!.id, 'locked', 'held')
     await flush()
-    expect(state.note).toEqual({ kind: 'held', user: null })
+    expect(state.note).toEqual({ kind: 'held', user: null, own: true })
   })
 
   it('cuts a long paste into requests the device takes, and stops a paste at a held place', async () => {

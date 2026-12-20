@@ -1,7 +1,10 @@
 import { defineConfig } from 'vitest/config'
+import vue from '@vitejs/plugin-vue'
 import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
+  // D3134: a component's markup is rendered to a string in Node (`vue/server-renderer`), never mounted in a DOM.
+  plugins: [vue()],
   resolve: { alias: { '~': fileURLToPath(new URL('./app', import.meta.url)) } },
   test: {
     include: ['tests/**/*.test.ts'],

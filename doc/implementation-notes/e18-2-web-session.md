@@ -40,7 +40,8 @@ the owner agrees their text.
   socket. People, presence and previews are replaced; `connected` and `apart` are taken; the also-wrote notes stay,
   as the device tells of a branch once.
 - **Locks** are presence with `locked: true` and text regions (#1053's answer: the cut's path), read only through
-  `locksOf`, so a later shape changes one function. A preview is kept while its person's presence is locked.
+  `locksOf`, so a later shape changes one function. Previews, the held words and the other windows' places came
+  later as whole sets (D3133, D3107; `e18-3-own-window-marks.md`).
 
 ## Assumptions
 
@@ -69,7 +70,8 @@ the owner agrees their text.
   text and listen to `text`, `named`, `waiting`, `released` and `other_waited` on the socket. Send with
   `session.needOpenSocket().request(...)`, which refuses while the window is not open. Put the view into
   `DeviceComposesWindow.vue`.
-- **#1056 (marks):** draw from `state.presence`, `state.previews` and `locksOf(state)`.
+- **#1056 (marks):** draw from `state.presence`, `state.previews` and `locksOf(state)`. Done for one device in
+  `e18-3-own-window-marks.md`, from `held`, `people` and `previews`.
 - **#1047:** the `user` of the device's own other window's lock session in presence.
 
 ## Tests

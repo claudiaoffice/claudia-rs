@@ -43,7 +43,7 @@ describe('a composes window on a claudia device', () => {
     const session = await d.open({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }], created: true })
     expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, locale: 'en' } })
     expect(session.state).toMatchObject({ status: 'open', doc: WELCOME.doc, me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
-    expect(locksOf(session.state)).toEqual([{ user: 'Ben', char_ranges: [QUICK.text] }])
+    expect(locksOf(session.state)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
   })
 
   it('throws a refusal of the protocol, or a close with 4426, as any other: nothing falls back to protocol 3', async () => {
@@ -99,6 +99,15 @@ describe('a composes window on a claudia device', () => {
     const d = device([{ welcome: (welcome) => heard.push(welcome) }])
     await d.open()
     expect(heard).toEqual([WELCOME])
+  })
+
+  it('keeps the notes on steps that wait, and lets them go in its own time', async () => {
+    const d = device()
+    const session = await d.open()
+    d.sockets[0]!.push('other_waited', { step: 'b7-12', user: 'Ben' })
+    expect(session.state.stepNotes).toEqual([{ kind: 'other_waited', step: 'b7-12', user: 'Ben' }])
+    await d.time.pass(4000)
+    expect(session.state.stepNotes).toEqual([])
   })
 
   it('tells the device the App Language when the welcome speaks another', async () => {

@@ -7,7 +7,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
 import { showsNotConnected } from '~/lib/protocol-4/other-devices'
 import { locksOf } from '~/lib/protocol-4/people'
-import { alsoWroteNote, indicatorWords, lostDeviceBar, myName, notConnectedBar, personName } from '~/lib/protocol-4/window-words'
+import { alsoWroteNote, indicatorWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName } from '~/lib/protocol-4/window-words'
 import { useI18n } from '~/lib/i18n'
 import DeviceTextView from './DeviceTextView.vue'
 
@@ -60,7 +60,7 @@ const indicatorTone = computed(() => (state.status === 'open' && !state.apart ? 
         </li>
       </ul>
       <ul v-if="locks.length">
-        <li v-for="lock in locks" :key="lock.user" data-testid="lock">{{ t('{user} has a lock on part of the text', { user: personName(lock.user) }) }}</li>
+        <li v-for="(lock, k) in locks" :key="k" data-testid="lock">{{ lockWords(lock) }}</li>
       </ul>
     </section>
     <div v-if="state.status === 'closed'" class="gone" role="alertdialog" aria-modal="true" aria-labelledby="device-gone-title" aria-describedby="device-gone-said">

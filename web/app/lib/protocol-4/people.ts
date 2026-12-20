@@ -1,6 +1,6 @@
 // Who is on the document with this window, where they are, and what they lock (Taiga #1048; design skeleton §2.3):
 // kept from the welcome and protocol 4's events. Drawing carets, locks and previews is #1056's; this keeps what it draws.
-import type { CharRange, ConnectionId, Person, Preview, Region, User, Welcome } from '../protocol-4.generated'
+import type { CharRange, ConnectionId, HeldWords, Person, Preview, Region, User, Welcome, WindowPlace } from '../protocol-4.generated'
 import type { WindowSocket } from './window-socket'
 
 /** Where a person is, and whether they lock it (protocol 4's `presence`). */
@@ -15,32 +15,45 @@ export interface PeopleState {
   people: Person[]
   /** Where each person is, by name; nobody who shows nothing. */
   presence: Record<User, PersonPresence>
-  /** What others type in words they hold, until it becomes a step: the device's last `previews`, which replaces the
-   *  set before it (D3133). */
+  /** What people type in the words they hold, until it becomes a step: the whole set the device sent last (D3133). */
   previews: Preview[]
+  /** The words others hold, as the device sent them last (D3107); `own_window` marks this device's other window. */
+  held: HeldWords[]
+  /** Where the device's other windows are, as it sent them last (D3107). */
+  places: WindowPlace[]
 }
 
-/** Words someone locks, for the window to mark and to refuse typing in (D3120). */
+/** Words someone locks, for the window to refuse typing in (D3120): `own` for this device's other window; `user` null
+ *  for someone whose name is not known here. */
 export interface Lock {
-  user: User
+  user: User | null
+  own: boolean
   char_ranges: CharRange[]
 }
 
 /** Nobody here yet: the state before the first welcome. */
 export function emptyPeople(): PeopleState {
-  return { people: [], presence: {}, previews: [] }
+  return { people: [], presence: {}, previews: [], held: [], places: [] }
 }
 
-/** Every lock on the text: the one place the window reads them from, whatever the device sends them as. */
+/** Every lock on the text: the one place the window reads them from, whatever the device sends them as. Held words
+ *  are refused from the character before them, as nothing may be typed right after it either (D3107); peers' locks
+ *  come as locked presence until the device sends theirs as held words too. */
 export function locksOf(state: PeopleState): Lock[] {
-  return Object.entries(state.presence)
+  const held = state.held.flatMap(({ user, own_window, after, char_range }) => {
+    const from = after ?? char_range?.from
+    const to = char_range?.to ?? after
+    return from && to ? [{ user, own: own_window, char_ranges: [{ from, to }] }] : []
+  })
+  const peers = Object.entries(state.presence)
     .filter(([, presence]) => presence.locked)
-    .map(([user, presence]) => ({ user, char_ranges: presence.regions.flatMap((region) => ('text' in region ? [region.text] : [])) }))
+    .map(([user, presence]) => ({ user, own: false, char_ranges: presence.regions.flatMap((region) => ('text' in region ? [region.text] : [])) }))
     .filter((lock) => lock.char_ranges.length > 0)
+  return [...held, ...peers]
 }
 
 /** Keeps who is on the document, where each person is, their locks and previews, from each welcome and the events
- *  `joined`, `left`, `ephemeral` and `previews`; and tells the device where this window is. */
+ *  `joined`, `left` and `ephemeral`; and tells the device where this window is. */
 export class People {
   private socket: WindowSocket | null = null
 
@@ -53,6 +66,8 @@ export class People {
     s.people = welcome.people.map((person) => ({ ...person }))
     s.presence = {}
     s.previews = []
+    s.held = []
+    s.places = []
     for (const entry of welcome.presence) this.presenceOf(entry.user, entry)
     socket.on('joined', (person) => this.joined(person))
     socket.on('left', ({ id, user }) => this.left(id, user))
@@ -61,6 +76,12 @@ export class People {
     })
     socket.on('previews', ({ items }) => {
       s.previews = items.map((item) => ({ ...item }))
+    })
+    socket.on('held', ({ items }) => {
+      s.held = items.map((item) => ({ ...item }))
+    })
+    socket.on('people', ({ items }) => {
+      s.places = items.map((item) => ({ ...item }))
     })
   }
 

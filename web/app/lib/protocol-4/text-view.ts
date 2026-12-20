@@ -2,7 +2,7 @@
 // queue of edits not answered yet drawn on top of it at once, one `replace_text` on its way at a time, the caret and the
 // selection kept on ids. Events that come while an edit is on its way wait and are applied with its answer, so an edit
 // leaves the queue by its answer, never by an event (D3132). A feature module of the session (D3117).
-import type { CharId, NamedEvent, TextEventBatch, User, Welcome, Written } from '../protocol-4.generated'
+import type { CharId, NamedEvent, TextEventBatch, Welcome, Written } from '../protocol-4.generated'
 import { anchorIndex, drawnCharacters, drawnParagraphs, isUnanswered, sameDrawnId, Unplaceable, type DrawnCharacter, type DrawnParagraph, type UnansweredEdit, type WindowAnchor } from './drawn-text'
 import { answeredIds, editWithPlaces, namesEditOf, placeAfterChange, removeAfterChange, renamedAnchor, renamedChar, wireEdit, withAnswered } from './edit-places'
 import { Refused } from './framing'
@@ -12,11 +12,8 @@ import { backspace, caretStep, deleteForward, enter, mergedInto, touchesLock, ty
 import { applyOperations, charactersOf, indexOfId, OutOfStep, PARAGRAPH_BREAK, paragraphsOf, renamed, type WindowCharacter, type WindowParagraph } from './window-text'
 import type { WindowSocket } from './window-socket'
 import { cutInto } from './text-units'
+import { clockSleep, noteForAWhile, type Sleep, type TextNote } from './text-note'
 
-/** What the window says next to its caret about the text: an edit refused where someone holds the words (`user`;
- *  null for this device's own other window, which the device names by no one, D3120), the text loaded again after it
- *  went out of step, edits dropped as the socket went before they were answered, or a text that could not be loaded. */
-export type TextNote = { kind: 'held'; user: User | null } | { kind: 'reloaded' } | { kind: 'dropped' } | { kind: 'stuck' }
 
 /** The part of a window's state the text view keeps: what it draws. */
 export interface TextViewState {
@@ -43,6 +40,10 @@ type WaitingEvent = { text: TextEventBatch } | { named: NamedEvent }
 const RELOADS = 3
 /** How often `paragraphs` is asked again because text events came while it was on its way. */
 const LOADS = 3
+/** For tests: time moved by hand. */
+export interface TextViewOptions {
+  sleep?: Sleep
+}
 
 /** The text view: keys in, `replace_text` and `look` out, protocol 4's `text` and `named` in, and what to draw. */
 export class TextView {
@@ -65,7 +66,14 @@ export class TextView {
   private lookWanted = false
   private selectionShown = false
 
-  constructor(private state: TextViewState & PeopleState & DeviceLinkState) {}
+  private sleep: Sleep
+
+  constructor(
+    private state: TextViewState & PeopleState & DeviceLinkState,
+    options: TextViewOptions = {},
+  ) {
+    this.sleep = options.sleep ?? clockSleep
+  }
 
   /** A welcome, the first or after connecting again: the edits not answered are gone with the old socket, and the text
    *  is loaded again, as the welcome carries none. */
@@ -134,7 +142,7 @@ export class TextView {
     if (!made) return false
     const holder = locksOf(this.state).find((lock) => touchesLock(this.drawn, made.edit, lock.char_ranges))
     if (holder) {
-      this.state.note = { kind: 'held', user: holder.user } // D3120: refused before it is drawn
+      noteForAWhile(this.state, { kind: 'held', user: holder.user, own: holder.own }, this.sleep) // D3120: refused before it is drawn
       return false
     }
     this.nextSeq++
@@ -346,7 +354,8 @@ export class TextView {
     }
     if (code === 'locked' && error instanceof Refused) {
       this.takeBack(edit, removed) // D3120: the race, when the lock reached the window after the keystroke was drawn
-      this.state.note = { kind: 'held', user: error.heldBy }
+      // a stopgap (D3134): until the device names every claimant, a `locked` with no `held_by` is the own other window
+      noteForAWhile(this.state, { kind: 'held', user: error.heldBy, own: error.heldBy === null }, this.sleep)
     } else this.becomeOutOfStep() // `not_found` and the rest: the window's ids are wrong, so it asks for the text
     this.redraw()
     this.pump()

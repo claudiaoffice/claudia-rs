@@ -4,7 +4,9 @@
 import { translate as t } from '../i18n'
 import type { AlsoWrote, OtherDevicesState } from './other-devices'
 import type { WindowStatus } from './device-link'
-import type { TextNote } from './text-view'
+import type { TextNote } from './text-note'
+import type { MarkUser } from './window-marks'
+import type { StepNote } from './pending-steps'
 
 /** The bar while the device is connected to no other device (D3164). */
 export function notConnectedBar(): string {
@@ -44,14 +46,13 @@ export function indicatorWords(status: WindowStatus, devices: OtherDevicesState)
 }
 
 /** What the window says next to its caret about the text (Taiga #1055): who holds the words where typing was refused
- *  (`one-device.feature`: this device's author, `me`, or no one named, is typing in another window), or that the text was loaded again.
- *  How the note looks, and how long it stays, is #1056's. */
-export function textNoteWords(note: TextNote, me: string): string {
+ *  (`one-device.feature`: this device's author in another window, read from `own` alone, D3107), or that the text was
+ *  loaded again. */
+export function textNoteWords(note: TextNote): string {
   switch (note.kind) {
     case 'held':
-      return note.user === null || (note.user !== '' && note.user === me)
-        ? t('You are typing here in another window')
-        : t('{name} is typing here', { name: personName(note.user) })
+      if (note.own) return t('You are typing here in another window')
+      return note.user === null ? t('Someone on another device is typing here') : t('{name} is typing here', { name: personName(note.user) })
     case 'reloaded':
       return t('Your device and this window disagreed about the text, so it was loaded again: what you typed last may be missing.')
     case 'dropped':
@@ -59,4 +60,50 @@ export function textNoteWords(note: TextNote, me: string): string {
     case 'stuck':
       return t('The text could not be loaded. Reload the page.')
   }
+}
+
+/** The name on someone's caret in the text (D3134: always shown with their name); the device's own other window
+ *  is "you, in another window", as the notes say it (D3134). A look that needs the owner's eye: no scenario names this caret. */
+export function caretName(by: MarkUser): string {
+  if (by.kind === 'own') return t('You, in another window')
+  return by.user === null ? t('Someone on another device') : personName(by.user)
+}
+
+/** What held words are marked as: "held by Ana", or the owner's words for one's own other window, "held by her in
+ *  another window" (D3134; a wording the owner may revisit, as the window speaks to her). */
+export function heldByWords(by: MarkUser): string {
+  if (by.kind === 'own') return t('Held by her in another window')
+  return by.user === null ? t('Held by someone on another device') : t('Held by {name}', { name: personName(by.user) })
+}
+
+/** What words in someone else's selection are described as, said as held words are, as a cue that is not colour. */
+export function selectedByWords(by: MarkUser): string {
+  if (by.kind === 'own') return t('Selected by her in another window')
+  return by.user === null ? t('Selected by someone on another device') : t('Selected by {name}', { name: personName(by.user) })
+}
+
+/** What the words of a pending step are described as: whose words they wait for (D3134). */
+export function pendingWordsFor(by: MarkUser): string {
+  if (by.kind === 'own' || by.user !== null) return t("Waiting for {name}'s words", { name: caretName(by) })
+  return t('Waiting for words held on another device')
+}
+
+/** The note on a step that waits behind someone's words, or waited and went in (two-devices.feature); `user` null is
+ *  someone on another device the device does not know by name. */
+export function stepNoteWords(note: StepNote): string {
+  const name = note.user === null ? null : personName(note.user)
+  switch (note.kind) {
+    case 'waiting':
+      return name === null ? t('Your words wait for words held on another device') : t("Your words wait for {name}'s", { name })
+    case 'released':
+      return name === null ? t('Your words waited and are in the text now') : t("Your words waited for {name}'s and are in the text now", { name })
+    case 'other_waited':
+      return name === null ? t('Words from another device waited for yours and are in the text now') : t("{name}'s words waited for yours and are in the text now", { name })
+  }
+}
+
+/** A lock in the list of who is here: someone's, or this device's other window's (`own`, D3107). */
+export function lockWords(lock: { user: string | null; own: boolean }): string {
+  if (lock.own) return t('You have a lock on part of the text in another window')
+  return lock.user === null ? t('Someone on another device has a lock on part of the text') : t('{user} has a lock on part of the text', { user: personName(lock.user) })
 }
