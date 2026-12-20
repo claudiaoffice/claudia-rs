@@ -28,14 +28,14 @@ describe('the words of a composes window on a device', () => {
   })
 
   it('says why typing was refused, in the scenarios\' words, and when the text was loaded again', () => {
-    expect(textNoteWords({ kind: 'held', user: 'Ana' }, 'Ana')).toBe('You are typing here in another window')
-    expect(textNoteWords({ kind: 'held', user: 'Ben' }, 'Ana')).toBe('Ben is typing here')
-    expect(textNoteWords({ kind: 'held', user: '' }, 'Ana')).toBe('Someone without a name is typing here')
-    expect(textNoteWords({ kind: 'held', user: null }, 'Ana')).toBe('You are typing here in another window')
-    expect(textNoteWords({ kind: 'held', user: '' }, '')).toBe('Someone without a name is typing here')
-    expect(textNoteWords({ kind: 'reloaded' }, 'Ana')).toContain('loaded again')
-    expect(textNoteWords({ kind: 'stuck' }, 'Ana')).toContain('Reload the page')
-    expect(textNoteWords({ kind: 'dropped' }, 'Ana')).toContain('may be missing')
+    expect(textNoteWords({ kind: 'held', user: 'Ana', own: true })).toBe('You are typing here in another window')
+    expect(textNoteWords({ kind: 'held', user: 'Ana', own: false })).toBe('Ana is typing here') // a peer of the same name
+    expect(textNoteWords({ kind: 'held', user: 'Ben', own: false })).toBe('Ben is typing here')
+    expect(textNoteWords({ kind: 'held', user: '', own: false })).toBe('Someone without a name is typing here')
+    expect(textNoteWords({ kind: 'held', user: null, own: false })).toBe('Someone on another device is typing here')
+    expect(textNoteWords({ kind: 'reloaded' })).toContain('loaded again')
+    expect(textNoteWords({ kind: 'stuck' })).toContain('Reload the page')
+    expect(textNoteWords({ kind: 'dropped' })).toContain('may be missing')
   })
 
   it('says whose caret and whose held words they are, one\'s own other window as "you, in another window"', () => {
@@ -43,6 +43,8 @@ describe('the words of a composes window on a device', () => {
     const own = { kind: 'own' as const, color: '#e6194b' }
     expect(caretName(ana)).toBe('Ana')
     expect(caretName({ ...ana, user: '' })).toBe('Someone without a name')
+    expect(caretName({ ...ana, user: null })).toBe('Someone on another device')
+    expect(heldByWords({ ...ana, user: null })).toBe('Held by someone on another device')
     expect(caretName(own)).toBe('You, in another window')
     expect(heldByWords(ana)).toBe('Held by Ana')
     expect(heldByWords(own)).toBe('Held by you in another window')
@@ -58,7 +60,8 @@ describe('the words of a composes window on a device', () => {
   })
 
   it('lists a lock of one\'s own other window as one\'s own', () => {
-    expect(lockWords('Ben')).toBe('Ben has a lock on part of the text')
-    expect(lockWords(null)).toBe('You have a lock on part of the text in another window')
+    expect(lockWords({ user: 'Ben', own: false })).toBe('Ben has a lock on part of the text')
+    expect(lockWords({ user: 'Ana', own: true })).toBe('You have a lock on part of the text in another window')
+    expect(lockWords({ user: null, own: false })).toBe('Someone on another device has a lock on part of the text')
   })
 })

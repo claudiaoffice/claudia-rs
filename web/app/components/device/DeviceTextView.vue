@@ -21,7 +21,7 @@ const box = ref<HTMLElement | null>(null)
 
 const marks = computed(() => (state.me ? windowMarks(state.paragraphs, markSourcesOf(state, state.me)) : undefined))
 const paragraphs = computed(() => paragraphPieces(state.paragraphs, state.caretAt, state.markAt, marks.value))
-const note = computed(() => (state.note ? textNoteWords(state.note, state.me?.user ?? '') : ''))
+const note = computed(() => (state.note ? textNoteWords(state.note) : ''))
 
 watch(
   () => state.textReady,

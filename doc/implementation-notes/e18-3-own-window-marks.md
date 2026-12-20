@@ -22,9 +22,11 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 
 - **Sets, not events.** `held`, `people` and `previews` each carry the whole set the window is to show now; the web
   replaces what it holds, and a welcome empties all three (the device sends them again right after it when not empty).
-- **Who** (D3134). A `user` null, or this window's own name, is the device's other window: "You, in another window" on
-  its caret, "Held by you in another window" on its words. A nameless lock is someone else's, as two people without a
-  name cannot be told apart. The colour is the window's in the list of who is here.
+- **Who** (D3134). An item with `own_window` (D3107) is the device's other window: "You, in another window" on its
+  caret, "Held by you in another window" on its words; never decided from a name, as a peer may share it. A `user`
+  null is someone on another device whose name is not known (D3130). A `locked` refusal without `held_by` is the own
+  other window (D3120). `previews` items still name it by `user` null until #1054 adds `own_window` to them. The
+  colour is the window's in the list of who is here.
 - **Held words and refusing.** The mark covers `char_range`; `locksOf` refuses an edit from `after` through the end of
   `char_range` (D3107), so typing right after the character before the held words is refused before it is drawn, as
   the device would refuse it. Held words with no `char_range` mark nothing and refuse only typing after `after`.

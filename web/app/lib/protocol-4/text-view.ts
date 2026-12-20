@@ -142,7 +142,7 @@ export class TextView {
     if (!made) return false
     const holder = locksOf(this.state).find((lock) => touchesLock(this.drawn, made.edit, lock.char_ranges))
     if (holder) {
-      noteForAWhile(this.state, { kind: 'held', user: holder.user }, this.sleep) // D3120: refused before it is drawn
+      noteForAWhile(this.state, { kind: 'held', user: holder.user, own: holder.own }, this.sleep) // D3120: refused before it is drawn
       return false
     }
     this.nextSeq++
@@ -354,7 +354,8 @@ export class TextView {
     }
     if (code === 'locked' && error instanceof Refused) {
       this.takeBack(edit, removed) // D3120: the race, when the lock reached the window after the keystroke was drawn
-      noteForAWhile(this.state, { kind: 'held', user: error.heldBy }, this.sleep)
+      // `locked` leaves `held_by` out for the person's own other window (D3120)
+      noteForAWhile(this.state, { kind: 'held', user: error.heldBy, own: error.heldBy === null }, this.sleep)
     } else this.becomeOutOfStep() // `not_found` and the rest: the window's ids are wrong, so it asks for the text
     this.redraw()
     this.pump()

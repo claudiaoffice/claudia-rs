@@ -3,10 +3,10 @@
 // (`one-device.feature`); the others stay until the next key or click, as they tell of something lost.
 import type { User } from '../protocol-4.generated'
 
-/** What the window says next to its caret about the text: an edit refused where someone holds the words (`user`;
- *  null for this device's own other window, which the device names by no one, D3120), the text loaded again after it
+/** What the window says next to its caret about the text: an edit refused where someone holds the words (`own` for
+ *  this device's other window; `user` null for someone not known by name), the text loaded again after it
  *  went out of step, edits dropped as the socket went before they were answered, or a text that could not be loaded. */
-export type TextNote = { kind: 'held'; user: User | null } | { kind: 'reloaded' } | { kind: 'dropped' } | { kind: 'stuck' }
+export type TextNote = { kind: 'held'; user: User | null; own: boolean } | { kind: 'reloaded' } | { kind: 'dropped' } | { kind: 'stuck' }
 
 /** How long a note that goes by itself stays: "for a few seconds" (D3134); a look that needs the owner's eye. */
 export const NOTE_MS = 4000

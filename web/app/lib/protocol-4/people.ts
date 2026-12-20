@@ -17,15 +17,17 @@ export interface PeopleState {
   presence: Record<User, PersonPresence>
   /** What people type in the words they hold, until it becomes a step: the whole set the device sent last (D3133). */
   previews: Preview[]
-  /** The words others hold, as the device sent them last (D3107): a user null is this device's other window. */
+  /** The words others hold, as the device sent them last (D3107); `own_window` marks this device's other window. */
   held: HeldWords[]
   /** Where the device's other windows are, as it sent them last (D3107). */
   places: WindowPlace[]
 }
 
-/** Words someone locks, for the window to refuse typing in (D3120); `user` null is this device's other window. */
+/** Words someone locks, for the window to refuse typing in (D3120): `own` for this device's other window; `user` null
+ *  for someone whose name is not known here. */
 export interface Lock {
   user: User | null
+  own: boolean
   char_ranges: CharRange[]
 }
 
@@ -38,14 +40,14 @@ export function emptyPeople(): PeopleState {
  *  are refused from the character before them, as nothing may be typed right after it either (D3107); peers' locks
  *  come as locked presence until #1061. */
 export function locksOf(state: PeopleState): Lock[] {
-  const held = state.held.flatMap(({ user, after, char_range }) => {
+  const held = state.held.flatMap(({ user, own_window, after, char_range }) => {
     const from = after ?? char_range?.from
     const to = char_range?.to ?? after
-    return from && to ? [{ user, char_ranges: [{ from, to }] }] : []
+    return from && to ? [{ user, own: own_window, char_ranges: [{ from, to }] }] : []
   })
   const peers = Object.entries(state.presence)
     .filter(([, presence]) => presence.locked)
-    .map(([user, presence]) => ({ user, char_ranges: presence.regions.flatMap((region) => ('text' in region ? [region.text] : [])) }))
+    .map(([user, presence]) => ({ user, own: false, char_ranges: presence.regions.flatMap((region) => ('text' in region ? [region.text] : [])) }))
     .filter((lock) => lock.char_ranges.length > 0)
   return [...held, ...peers]
 }

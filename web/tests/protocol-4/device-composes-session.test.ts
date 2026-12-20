@@ -43,7 +43,7 @@ describe('a composes window on a claudia device', () => {
     const session = await d.open({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }], created: true })
     expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, locale: 'en' } })
     expect(session.state).toMatchObject({ status: 'open', doc: WELCOME.doc, me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
-    expect(locksOf(session.state)).toEqual([{ user: 'Ben', char_ranges: [QUICK.text] }])
+    expect(locksOf(session.state)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
   })
 
   it('throws a refusal of the protocol, or a close with 4426, as any other: nothing falls back to protocol 3', async () => {

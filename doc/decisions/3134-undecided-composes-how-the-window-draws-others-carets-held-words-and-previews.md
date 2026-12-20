@@ -14,9 +14,10 @@ superseded-by: []
 The composes window on a device draws what protocol 4 tells it of the others (`held`, `people`, D3107; `previews`,
 D3133; peers' locked presence until Taiga #1061) over its text, as follows.
 
-1. **Who.** A mark whose `user` is null, or this window's own name, is this device's own other window: its caret
-   reads "You, in another window", its held words "Held by you in another window". Anyone else's reads their name,
-   "Held by Ana". A person without a name cannot be told from another, so a nameless lock is someone else's.
+1. **Who.** A mark with `own_window` (D3107) is this device's own other window: its caret reads "You, in another
+   window", its held words "Held by you in another window". Anyone else's reads their name, "Held by Ana", or
+   "someone on another device" where `user` is null, as in `other_waited` (D3130). The window never decides it from a
+   name: a peer may share this window's name. A `locked` refusal without `held_by` is the own other window (D3120).
 2. **Held words** take composes' look for colleagues in the text (`TextEditor.vue`'s zone): a tint in the person's
    colour and a 2 px underline, with "Held by …" as title and `aria-description`. The mark covers `char_range`; typing
    is refused from `after` through the end of `char_range` (D3107), so the character before the held words is not
@@ -52,6 +53,10 @@ other window types. (c) The held note in the same slot as the waiting notes: the
 
 *Second opinion.* Fable agreed on each point and proposed the separate list for the step notes and the nearer-end
 click.
+
+*Changed on 2026-12-20, before agreement:* point 1 first read a `user` null, or this window's own name, as the own
+other window; #1047's review gave `held`, `people` and (with #1054) `previews` an explicit `own_window`, so that a
+null `user` means the same everywhere.
 
 *Reversal.* Each point is one function or one style rule: `caretName`, `heldByWords`, `stepNoteWords`
 (`window-words.ts`), `NOTE_MS` (`text-note.ts`), `markSourcesOf` (`mark-sources.ts`), the `.held`, `.selected-by` and

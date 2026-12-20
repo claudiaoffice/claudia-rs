@@ -21,32 +21,37 @@ describe('what the window marks, read from what the device told it (Taiga #1056)
     expect(markSourcesOf(state({ previews: [preview] }), ANA).previews[0]?.holder).toEqual({ kind: 'person', user: 'Ben', color: '#3cb44b' })
   })
 
-  it('takes a lock of this window\'s own name for its other window, and others\' for theirs', () => {
+  it('takes a peer\'s locked presence as theirs, even under this window\'s own name, as only own_window says otherwise', () => {
     const presence = { Ana: { regions: [{ text: RANGE }], locked: true }, Ben: { regions: [{ text: RANGE }], locked: true } }
     expect(markSourcesOf(state({ presence }), ANA).held).toEqual([
-      { holder: { kind: 'own', color: '#4363d8' }, char_range: RANGE },
+      { holder: { kind: 'person', user: 'Ana', color: '#4363d8' }, char_range: RANGE },
       { holder: { kind: 'person', user: 'Ben', color: '#3cb44b' }, char_range: RANGE },
     ])
   })
 
-  it('falls back to this window\'s colour, and to grey for someone not in the list', () => {
-    const presence = { Ana: { regions: [{ text: RANGE }], locked: true }, Cleo: { regions: [{ text: RANGE }], locked: true } }
-    const read = markSourcesOf({ ...emptyPeople(), presence }, ANA)
+  it('falls back to this window\'s colour for its other window, and to grey for someone not in the list', () => {
+    const held = [{ id: '~1', user: 'Ana', own_window: true, after: null, char_range: RANGE }]
+    const presence = { Cleo: { regions: [{ text: RANGE }], locked: true } }
+    const read = markSourcesOf({ ...emptyPeople(), held, presence }, ANA)
     expect(read.held.map((h) => h.holder.color)).toEqual(['#e6194b', 'var(--muted)'])
   })
 
-  it('takes a nameless lock for another nameless person, as it cannot tell', () => {
-    const presence = { '': { regions: [{ text: RANGE }], locked: true } }
-    expect(markSourcesOf(state({ presence }), { ...ANA, user: '' }).held[0]?.holder.kind).toBe('person')
-  })
-
   it('reads the held words, carets and selections of the device\'s other windows', () => {
-    const held = [{ id: '~1', user: null, after: [A, 1] as [string, number], char_range: RANGE }, { id: '~2', user: null, after: [A, 9] as [string, number], char_range: null }]
-    const places = [{ id: '2', user: null, caret: { after: [A, 3] as [string, number] }, selection: RANGE }, { id: '3', user: 'Ben', caret: null, selection: null }]
+    const held = [
+      { id: '~1', user: 'Ana', own_window: true, after: [A, 1] as [string, number], char_range: RANGE },
+      { id: '~2', user: 'Ana', own_window: true, after: [A, 9] as [string, number], char_range: null },
+    ]
+    const places = [
+      { id: '2', user: 'Ana', own_window: true, caret: { after: [A, 3] as [string, number] }, selection: RANGE },
+      { id: '3', user: null, own_window: false, caret: { after: [A, 4] as [string, number] }, selection: null },
+    ]
     const read = markSourcesOf(state({ held, places }), ANA)
     const own = { kind: 'own', color: '#4363d8' }
     expect(read.held).toEqual([{ holder: own, char_range: RANGE }])
-    expect(read.carets).toEqual([{ key: '2', holder: own, after: [A, 3] }])
+    expect(read.carets).toEqual([
+      { key: '2', holder: own, after: [A, 3] },
+      { key: '3', holder: { kind: 'person', user: null, color: 'var(--muted)' }, after: [A, 4] },
+    ])
     expect(read.selections).toEqual([{ holder: own, char_range: RANGE }])
   })
 })

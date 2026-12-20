@@ -138,7 +138,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     view.type('x')
     expect(drawn(state)).toEqual(['Hi '])
     expect(sentEdits(socket)).toHaveLength(0)
-    expect(state.note).toEqual({ kind: 'held', user: 'Ben' })
+    expect(state.note).toEqual({ kind: 'held', user: 'Ben', own: false })
   })
 
   it('says who holds the words for a few seconds, and a newer note stays its own time', async () => {
@@ -153,7 +153,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(state.note).toBeNull()
     view.type('x')
     await flush()
-    expect(state.note).toEqual({ kind: 'held', user: 'Ben' })
+    expect(state.note).toEqual({ kind: 'held', user: 'Ben', own: false })
   })
 
   it('keeps a note that is not about held words', async () => {
@@ -175,7 +175,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     await flush()
     expect(drawn(state)).toEqual(['Hi '])
     expect(state.caretAt).toBe(4)
-    expect(state.note).toEqual({ kind: 'held', user: 'Ben' })
+    expect(state.note).toEqual({ kind: 'held', user: 'Ben', own: false })
     expect(sentEdits(socket)).toHaveLength(1)
   })
 
@@ -303,7 +303,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     view.type('x')
     socket.refuse(sentEdits(socket)[0]!.id, 'locked', 'held')
     await flush()
-    expect(state.note).toEqual({ kind: 'held', user: null })
+    expect(state.note).toEqual({ kind: 'held', user: null, own: true })
   })
 
   it('cuts a long paste into requests the device takes, and stops a paste at a held place', async () => {

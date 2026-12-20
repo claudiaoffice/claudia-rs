@@ -6,8 +6,9 @@ import type { CharId, CharRange, User } from '../protocol-4.generated'
 import { isUnanswered, type DrawnCharacter, type DrawnParagraph } from './drawn-text'
 import { scalarsOf } from './text-units'
 
-/** Who a mark is of: a person, or this device's own other window ("you, in another window", D3120). */
-export type MarkHolder = { kind: 'person'; user: User; color: string } | { kind: 'own'; color: string }
+/** Who a mark is of: a person (`user` null when their name is not known here), or this device's own other window
+ *  ("you, in another window", D3120). */
+export type MarkHolder = { kind: 'person'; user: User | null; color: string } | { kind: 'own'; color: string }
 
 /** Words someone holds, by ids. */
 export interface HeldSource {
