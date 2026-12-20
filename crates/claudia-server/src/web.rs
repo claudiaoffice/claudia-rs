@@ -1,8 +1,10 @@
 //! The web server (D3080): the web build at `/`, and the one `WebSocket` route for documents, `/api/docs/{id}/ws`, the
 //! one of the Python server's two routes the transition plan keeps, whose windows `window` serves (Taiga #1042). With
-//! `--debug`, the debug route of the end-to-end tests too (Taiga #1049).
+//! `--debug`, the debug route of the end-to-end tests too (Taiga #1049). Every request is checked first for coming to
+//! the program's own address (Taiga #1195, D3101).
 
 mod debug_route;
+mod own_address;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -19,10 +21,11 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::documents::Documents;
 use crate::window::Windows;
 
-/// The routes: the documents' `WebSocket`s, each window served by `windows`, the debug route when `debug` gives the
-/// documents to read, and the web build in `web`, if given, for every other path. Without `debug`, nothing under `/debug` is served, so that no
-/// path of it is taken for the web client's page.
-pub(crate) fn router(web: Option<&Path>, windows: Windows, debug: Option<Arc<Documents>>) -> Router {
+/// The routes of the listener at `port`: the documents' `WebSocket`s, each window served by `windows`, the debug route
+/// when `debug` gives the documents to read, and the web build in `web`, if given, for every other path. Without
+/// `debug`, nothing under `/debug` is served, so that no path of it is taken for the web client's page. A request that
+/// does not come to the program's own address at `port` is refused, whatever its path.
+pub(crate) fn router(web: Option<&Path>, windows: Windows, debug: Option<Arc<Documents>>, port: u16) -> Router {
     let socket = move |upgrade: WebSocketUpgrade, AxumPath(id): AxumPath<String>| {
         let windows = windows.clone();
         async move { windows.open(upgrade, id) }
@@ -30,14 +33,15 @@ pub(crate) fn router(web: Option<&Path>, windows: Windows, debug: Option<Arc<Doc
     let router = Router::new()
         .route("/api/docs/{id}/ws", get(socket))
         .merge(debug_route::router(debug));
-    match web {
+    let router = match web {
         Some(folder) => {
             let page = ServeFile::new(folder.join("index.html"));
             let client = get(move |request: Request| client_page(page.clone(), request));
             router.fallback_service(ServeDir::new(folder).fallback(client))
         }
         None => router,
-    }
+    };
+    own_address::only_for_own_address(router, port)
 }
 
 /// A path of the web build that names no file: one of the web client's own, such as `/admin` or `/docs/x`, is
