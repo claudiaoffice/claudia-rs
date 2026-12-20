@@ -1,16 +1,25 @@
 // The pieces each drawn paragraph of a composes window is made of (Taiga #1055): stretches of text drawn alike, selected or not, and the
-// caret, each with where it starts in drawn characters, so that a click can be turned back into a place. Kept apart
+// caret, each with where it starts in drawn characters, so that a click can be turned back into a place. Others' marks
+// (#1056) cut it further: held words, others' carets, and previews drawn in place of the words they replace. Kept apart
 // from the component so it is tested.
 import { isUnanswered, type DrawnId, type DrawnParagraph } from './drawn-text'
+import type { MarkHolder, PreviewMark, WindowMarks } from './window-marks'
 
-/** Text drawn alike, or the caret (`caret`, with no text). `at` counts drawn characters from the start of the text up to
- *  the piece, paragraph breaks included. */
+/** Text drawn alike, the caret (`caret`, with no text), or someone else's caret (`peer`, with no text). `at` counts
+ *  drawn characters from the start of the text up to the piece, paragraph breaks included; except in a preview
+ *  (`preview`), whose text is not drawn characters: it stands in place of those from `at` up to `preview.end`. */
 export interface Piece {
   key: string
   at: number
   text: string
   selected: boolean
   caret: boolean
+  /** Who holds these words, when someone does. */
+  held?: MarkHolder
+  /** Whose caret this is, when it is someone else's. */
+  peer?: MarkHolder
+  /** Part of a preview, which replaces the drawn characters from `at` up to `end`. */
+  preview?: { end: number }
 }
 
 /** A paragraph as the component draws it: its pieces, where it ends, and whether it has no character. */
@@ -21,8 +30,10 @@ export interface ParagraphPieces {
   pieces: Piece[]
 }
 
-/** The pieces of every paragraph, with the caret at `caretAt` and the selection from there to `markAt`. */
-export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: number, markAt: number): ParagraphPieces[] {
+const NO_MARKS: WindowMarks = { held: [], previews: [], carets: [] }
+
+/** The pieces of every paragraph, with the caret at `caretAt`, the selection from there to `markAt`, and `marks`. */
+export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: number, markAt: number, marks: WindowMarks = NO_MARKS): ParagraphPieces[] {
   const from = Math.min(caretAt, markAt)
   const to = Math.max(caretAt, markAt)
   let start = 0
@@ -31,17 +42,67 @@ export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: 
     const end = first + paragraph.characters.length
     start = end
     const pieces: Piece[] = []
-    paragraph.characters.forEach((c, k) => {
-      const at = first + k
-      if (at === caretAt) pieces.push({ key: 'c', at, text: '', selected: false, caret: true })
-      const selected = at >= from && at < to
-      const last = pieces.at(-1)
-      if (last && !last.caret && last.selected === selected) last.text += c.ch
-      else pieces.push({ key: `t${at}`, at, text: c.ch, selected, caret: false })
-    })
-    if (caretAt === end && caretAt >= first) pieces.push({ key: 'c', at: end, text: '', selected: false, caret: true })
+    const placesBefore = (at: number) => {
+      for (const c of marks.carets) if (c.at === at) pieces.push({ key: `k${c.key}`, at, text: '', selected: false, caret: false, peer: c.holder })
+      if (at === caretAt) pieces.push(caretPiece(at))
+    }
+    for (let at = first; at <= end; at++) {
+      const preview = marks.previews.find((p) => p.at === at)
+      placesBefore(at)
+      if (preview) {
+        const skipped = Math.min(preview.replaced, end - at)
+        if (caretAt > at && caretAt < at + skipped) pieces.push(caretPiece(at))
+        pieces.push(...previewPieces(preview))
+        if (skipped > 0) {
+          at += skipped - 1
+          continue
+        }
+      }
+      if (at === end) break
+      const ch = paragraph.characters[at - first]!.ch
+      textInto(pieces, at, ch, at >= from && at < to, marks.held.find((h) => h.from <= at && at <= h.to)?.holder)
+    }
     return { key: keyOf(paragraph.id), end, empty: paragraph.characters.length === 0, pieces }
   })
+}
+
+function caretPiece(at: number): Piece {
+  return { key: 'c', at, text: '', selected: false, caret: true }
+}
+
+/** A drawn character joins the piece before it when it is drawn alike, else begins one. */
+function textInto(pieces: Piece[], at: number, ch: string, selected: boolean, held: MarkHolder | undefined) {
+  const last = pieces.at(-1)
+  if (last && !last.caret && !last.peer && !last.preview && last.selected === selected && sameHolder(last.held, held)) {
+    last.text += ch
+    return
+  }
+  pieces.push({ key: `t${at}`, at, text: ch, selected, caret: false, ...(held ? { held } : {}) })
+}
+
+/** A preview: its text before its typist's caret, the caret, its text after; empty parts left out. */
+function previewPieces(preview: PreviewMark): Piece[] {
+  const piece = (part: string, text: string, mark: Pick<Piece, 'held' | 'peer'>): Piece => ({
+    key: `p${preview.key}${part}`,
+    at: preview.at,
+    text,
+    selected: false,
+    caret: false,
+    ...mark,
+    preview: { end: preview.at + preview.replaced },
+  })
+  const before = preview.text.slice(0, preview.caret)
+  const after = preview.text.slice(preview.caret)
+  return [
+    ...(before ? [piece('0', before, { held: preview.holder })] : []),
+    piece('k', '', { peer: preview.holder }),
+    ...(after ? [piece('1', after, { held: preview.holder })] : []),
+  ]
+}
+
+function sameHolder(a: MarkHolder | undefined, b: MarkHolder | undefined): boolean {
+  if (!a || !b) return a === b
+  return a.kind === b.kind && (a.kind === 'own' || (b.kind === 'person' && a.user === b.user))
 }
 
 function keyOf(id: DrawnId): string {

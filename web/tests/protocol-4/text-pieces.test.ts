@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DrawnParagraph } from '~/lib/protocol-4/drawn-text'
 import { paragraphPieces } from '~/lib/protocol-4/text-pieces'
+import type { MarkHolder, WindowMarks } from '~/lib/protocol-4/window-marks'
 
 const A = 'a000000000000001'
 /** "¶Hi" and "¶" (empty), as drawn: the break at 0, H at 1, i at 2, the second break at 3. */
@@ -39,5 +40,63 @@ describe('the pieces a paragraph is drawn in', () => {
   it('gives every paragraph its own key, whether its break has an id or not', () => {
     const keys = paragraphPieces([...DRAWN, { id: { edit: 2, k: 0 }, characters: [] }], 1, 1).map((p) => p.key)
     expect(new Set(keys).size).toBe(3)
+  })
+})
+
+describe('the pieces of a paragraph with others\' marks', () => {
+  /** "¶The quick": the break at 0, T at 1 … k at 9. */
+  const TEXT: DrawnParagraph[] = [{ id: [A, 0], characters: [...'The quick'].map((ch, k) => ({ id: [A, 1 + k] as [string, number], ch })) }]
+  const ANA: MarkHolder = { kind: 'person', user: 'Ana', color: '#e6194b' }
+  const OWN: MarkHolder = { kind: 'own', color: '#3cb44b' }
+  const NONE: WindowMarks = { held: [], previews: [], carets: [] }
+
+  it('cuts the text where held words begin and end, saying who holds them', () => {
+    const [p] = paragraphPieces(TEXT, 1, 1, { ...NONE, held: [{ from: 5, to: 9, holder: ANA }] })
+    expect(p?.pieces.map((piece) => [piece.text, piece.held ?? null])).toEqual([
+      ['', null],
+      ['The ', null],
+      ['quick', ANA],
+    ])
+  })
+
+  it('keeps held words of two holders apart', () => {
+    const [p] = paragraphPieces(TEXT, 0, 0, { ...NONE, held: [{ from: 1, to: 3, holder: ANA }, { from: 4, to: 9, holder: OWN }] })
+    expect(p?.pieces.map((piece) => piece.text)).toEqual(['The', ' quick'])
+  })
+
+  it('draws others\' carets before their character, with who they are', () => {
+    const [p] = paragraphPieces(TEXT, 0, 0, { ...NONE, carets: [{ key: 'Ana', at: 4, holder: ANA }, { key: 'own', at: 10, holder: OWN }] })
+    expect(p?.pieces).toEqual([
+      { key: 't1', at: 1, text: 'The', selected: false, caret: false },
+      { key: 'kAna', at: 4, text: '', selected: false, caret: false, peer: ANA },
+      { key: 't4', at: 4, text: ' quick', selected: false, caret: false },
+      { key: 'kown', at: 10, text: '', selected: false, caret: false, peer: OWN },
+    ])
+  })
+
+  it('draws a preview in place of the words it replaces, with its typist\'s caret inside', () => {
+    const preview = { key: 'p', at: 5, replaced: 5, text: 'quick red', caret: 9, holder: OWN }
+    const [p] = paragraphPieces(TEXT, 10, 10, { held: [{ from: 5, to: 9, holder: OWN }], previews: [preview], carets: [{ key: 'gone', at: 7, holder: ANA }] })
+    expect(p?.pieces).toEqual([
+      { key: 't1', at: 1, text: 'The ', selected: false, caret: false },
+      { key: 'pp0', at: 5, text: 'quick red', selected: false, caret: false, held: OWN, preview: { end: 10 } },
+      { key: 'ppk', at: 5, text: '', selected: false, caret: false, peer: OWN, preview: { end: 10 } },
+      { key: 'c', at: 10, text: '', selected: false, caret: true },
+    ])
+  })
+
+  it('draws the window\'s own caret inside replaced words at the preview\'s start', () => {
+    const preview = { key: 'p', at: 5, replaced: 5, text: 'red', caret: 0, holder: ANA }
+    const [p] = paragraphPieces(TEXT, 7, 7, { ...NONE, previews: [preview] })
+    expect(p?.pieces.map((piece) => piece.key)).toEqual(['t1', 'c', 'ppk', 'pp1'])
+  })
+
+  it('draws a preview that replaces nothing where it goes, also at the end', () => {
+    const [p] = paragraphPieces(TEXT, 0, 0, { ...NONE, previews: [{ key: 'p', at: 10, replaced: 0, text: '!', caret: 1, holder: ANA }] })
+    expect(p?.pieces.map((piece) => [piece.key, piece.text, piece.preview?.end])).toEqual([
+      ['t1', 'The quick', undefined],
+      ['pp0', '!', 10],
+      ['ppk', '', 10],
+    ])
   })
 })
