@@ -151,3 +151,32 @@ fn claudia_without_a_data_folder_says_what_is_missing() {
     assert!(!output.status.success());
     assert!(String::from_utf8(output.stderr).unwrap().contains("--data"));
 }
+
+/// With `--until-input-closes`, the program stops cleanly once its standard input closes, on every system: the stop a
+/// program that started it can give it on Windows too (Taiga #1057, the device harness).
+#[test]
+fn claudia_stops_cleanly_once_its_input_closes() {
+    let scratch = Scratch::new("claudia-input");
+    let mut running = Running(
+        claudia(scratch.path(), "0")
+            .arg("--until-input-closes")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let says = log_lines(&mut running);
+    said(&says, "listening for devices").unwrap();
+    drop(running.0.stdin.take());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let ended = loop {
+        if let Some(status) = running.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "claudia still runs with its input closed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert!(ended.success(), "{ended}");
+}

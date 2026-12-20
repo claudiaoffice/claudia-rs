@@ -1,0 +1,19 @@
+{
+  "name": "claudia-device-harness",
+  "private": true,
+  "description": "End-to-end tests against real claudia programs and the web build, in TypeScript with Playwright Test (D3019)",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint --max-warnings 0 ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "eslint": "10.14.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

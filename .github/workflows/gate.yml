@@ -186,6 +186,7 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             layout/package-lock.json
+            tests/e2e/devices/package-lock.json
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0, as the Python core's CI
         with:
           python-version: "3.14"
@@ -212,6 +213,19 @@ jobs:
       - name: The device harness's tests
         working-directory: tests/e2e/devices
         run: ../../../${{ matrix.venv }}/python -m pytest -p no:cacheprovider
+      # The scenarios in TypeScript with Playwright Test (D3019): their own package, typed, linted, in Firefox and Chromium.
+      - name: Install the TypeScript harness
+        working-directory: tests/e2e/devices
+        run: npm ci
+      - name: Type-check and lint the TypeScript harness
+        working-directory: tests/e2e/devices
+        run: npm run typecheck && npm run lint
+      - name: Install Firefox and Chromium for Playwright Test
+        working-directory: tests/e2e/devices
+        run: npx playwright install --with-deps firefox chromium
+      - name: The scenarios (Playwright Test)
+        working-directory: tests/e2e/devices
+        run: npx playwright test
 
   # The layout library (D902): its types (ES2022 only, no DOM, no Node), its tests, which fetch the starter fonts
   # pinned by SHA-256 and read every PDF back with pdf.js, and its API documentation.

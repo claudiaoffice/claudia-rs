@@ -167,7 +167,11 @@ impl Program {
 /// As [`Program::start`]; when the port cannot be taken, or serving fails.
 pub fn run(line: CommandLine) -> Result<(), Error> {
     log_to_standard_error();
-    run_until(line, interrupted)
+    if line.until_input_closes {
+        run_until(line, interrupted_or_input_closed)
+    } else {
+        run_until(line, interrupted)
+    }
 }
 
 /// Runs the program `line` describes until the future `shutdown` makes completes; `shutdown` is called before the
@@ -252,8 +256,27 @@ fn interrupted() -> std::io::Result<Stop> {
     ))
 }
 
+/// Completes at the first Ctrl-C, as [`interrupted`], or once the standard input closes (`--until-input-closes`).
+fn interrupted_or_input_closed() -> std::io::Result<Stop> {
+    Ok(either_stop(interrupted()?, input_closed(std::io::stdin())))
+}
+
+/// Completes once `input` ends or fails. A thread of its own reads it, as no runtime can cancel a blocking read: the
+/// thread is not waited for when the program ends, so an input still open keeps nothing running.
+fn input_closed(mut input: impl std::io::Read + Send + 'static) -> Stop {
+    let (closed, when_closed) = tokio::sync::oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        // Whatever comes is passed over: only the end counts.
+        let _ = std::io::copy(&mut input, &mut std::io::sink());
+        let _ = closed.send(());
+    });
+    Box::pin(async move {
+        // An error means the thread ended without sending, which it does only as the input ended.
+        let _ = when_closed.await;
+    })
+}
+
 /// Completes when `one` or `other` does, whichever comes first.
-#[cfg(any(windows, test))]
 fn either_stop(one: Stop, other: Stop) -> Stop {
     Box::pin(async move {
         tokio::select! {
@@ -280,6 +303,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            until_input_closes: false,
         };
         let stopped = run_until(line, || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
@@ -310,6 +334,30 @@ mod tests {
         assert!(!completes_at_once(either_stop(pending(), pending())));
     }
 
+    /// An input that stays open until the sender it is made with is dropped, as a pipe from a program that runs on.
+    struct OpenInput(std::sync::mpsc::Receiver<()>);
+
+    impl std::io::Read for OpenInput {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            // Ends, as a closed pipe does, once the sender is gone.
+            let _ = self.0.recv();
+            Ok(0)
+        }
+    }
+
+    /// The stop of `--until-input-closes` completes once the input ends, and not while it is open.
+    #[test]
+    fn a_stop_on_the_input_completes_once_it_closes() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut stop = input_closed(OpenInput(receiver));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(stop.as_mut().poll(&mut context).is_pending());
+        drop(sender);
+        runtime.block_on(stop);
+        runtime.block_on(input_closed(std::io::empty()));
+    }
+
     #[test]
     fn a_warning_is_logged_only_for_an_address_others_can_reach() {
         assert!(!warn_when_others_reach(SocketAddr::from((Ipv4Addr::LOCALHOST, 8766))));
@@ -329,6 +377,7 @@ mod tests {
             listen: taken.local_addr().unwrap(),
             web: None,
             debug: false,
+            until_input_closes: false,
         };
         let refused = run_until(line, || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
@@ -347,6 +396,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            until_input_closes: false,
         };
         let refused = run_until(line, || Err(std::io::Error::other("no signals")));
         let _ = std::fs::remove_dir_all(&data);

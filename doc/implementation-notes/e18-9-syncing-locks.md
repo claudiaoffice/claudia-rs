@@ -79,6 +79,6 @@ and catch-up's parts are as full as the next entry lets them be (two). The two t
 ## Not built here
 
 - #1045's end-to-end test on real programs still shows the release on the recovering device only; the release on the
-  other device is shown headless (`tests/syncing/locks.rs`), as new end-to-end tests are TypeScript (D3019) and that
+  other device is shown headless (`tests/syncing/locks.rs`), as new end-to-end tests are TypeScript (the owner, 2026-12-20) and that
   test is Python. A TypeScript one can follow on #1057's harness once it is merged.
 - Presence and previews between devices, and the author's name in `OtherWaited`, are #1061.
