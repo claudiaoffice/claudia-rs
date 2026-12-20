@@ -58,6 +58,31 @@ Porting a module of the Python core follows the loop in the transition plan ("Th
 steps 1 to 6: rethink, fixtures, build test-first, couple to the Python tests, port the tests, mutation check, review.
 Mocks are needed only where the step changes the UI. Decision ids are reserved once per milestone, not per step.
 
+The loop runs one module at a time; the owner's part runs one concept at a time, before the loop starts:
+
+1. **Concept first.** Before an area that several modules share is built (presence, locks, syncing between devices,
+   the document frame), write its concept with the owner: one or two pages on the Taiga wiki, with a figure, the words
+   it uses, its rules and its open edge cases. The owner's sketch, where there is one, is where it starts. Short beats
+   complete: the kernel handbook is the example of the content, at a fraction of the length.
+2. **Architecture and seams.** At the start of a milestone, show the owner where its code goes and the seams and
+   protocols it adds or changes, as drafts, while they can still change. Keep the map of what is where up to date.
+3. **End-to-end scenarios.** The owner reviews the Playwright scenarios before they are built.
+
+## Where the owner comes in
+
+The owner's time goes to what only the owner can judge:
+
+- the concepts, and edge cases in the context of their concept;
+- the architecture: what is where, the seams and the protocols;
+- the end-to-end test designs;
+- trying every feature a person notices, as soon as it reaches the UI.
+
+Everything else the agent decides, records (decision log, implementation note, Taiga comment) and closes. A question
+to the owner names the concept section it extends; where no concept covers it yet, propose writing that concept
+instead of asking the detail. Every question carries: the concept's link, a small example of what a person sees (Ana
+and Ben, as in the kernel handbook), the options told by what changes for that person, and its weight. For a big or
+long-postponed question, say why it was postponed and what is at stake, and never offer "agree as built" for it.
+
 ## Definition of done
 
 Report on every point: done, or not applicable yet and why.
