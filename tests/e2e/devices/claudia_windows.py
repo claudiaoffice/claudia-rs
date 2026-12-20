@@ -23,10 +23,11 @@ LOAD_MILLISECONDS = 30_000
 #: How long a device may take to answer a window's request, in milliseconds.
 ANSWER_MILLISECONDS = 10_000
 
-#: Opens a window's WebSocket in the page, sends each frame and waits for the answer with its id, then closes:
-#: every frame that came, in order, then the close code. It runs in the browser, so the socket is a real browser's.
+#: Opens a window's WebSocket in the page, sends each frame and waits for the answer with its id, then closes unless
+#: told to keep it open: every frame that came, in order, then the close code (``null`` when kept open). It runs in the
+#: browser, so the socket is a real browser's.
 TALK = """
-async ([url, requests, waitMs]) => {
+async ([url, requests, waitMs, keepOpen]) => {
   const socket = new WebSocket(url)
   const came = []
   let wake = () => {}
@@ -41,6 +42,7 @@ async ([url, requests, waitMs]) => {
       await new Promise((woken) => { wake = woken; setTimeout(woken, 50) })
     }
   }
+  if (keepOpen) return { frames: came, code: null }
   socket.close(1000)
   return { frames: came, code: await closed }
 }
@@ -87,13 +89,16 @@ class HarnessWindow:
         assert answer is not None, f"{self.device.name} gave no answer for {path}"
         return answer.status
 
-    def talk(self, document: str, requests: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    def talk(
+        self, document: str, requests: list[dict[str, Any]], keep_open: bool = False
+    ) -> tuple[list[dict[str, Any]], int | None]:
         """Opens the window socket of ``document`` on the device from the page, sends ``requests`` one at a time, each
-        once the one before is answered, then closes it: every frame the device sent, and the close code. The page
-        must be on the device's origin, as the web client is: Chromium keeps other pages from reaching 127.0.0.1."""
+        once the one before is answered, then closes it, unless ``keep_open``, as a window still open when its device
+        is killed: every frame the device sent, and the close code (``None`` when kept open). The page must be on the
+        device's origin, as the web client is: Chromium keeps other pages from reaching 127.0.0.1."""
         assert self.page.url.startswith(self.device.url), f"load a page of {self.device.name} first"
         url = self.device.url.replace("http://", "ws://", 1) + f"/api/docs/{document}/ws"
-        talked = self.page.evaluate(TALK, [url, requests, ANSWER_MILLISECONDS])
+        talked = self.page.evaluate(TALK, [url, requests, ANSWER_MILLISECONDS, keep_open])
         return talked["frames"], talked["code"]
 
     def unexpected_console_errors(self) -> list[str]:

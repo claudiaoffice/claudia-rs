@@ -37,7 +37,8 @@ until the program restarts, built here as D3093. Q4: a window's text events come
   the list of openings not closed cleanly, opens `JsonLinesStore` and `Replica::open`. A failure takes the opening off
   again; it is logged without the document's id, the document host ends at once, and `documents` refuses the
   document, with the reason, until the program restarts (D3093). Crash recovery
-  (#1045) has its place marked in `DocumentHost::open`, between opening the replica and serving windows.
+  (#1045) runs in `DocumentHost::open`, between opening the replica and serving windows (D3095,
+  `e18-2-crash-recovery.md`).
 - **Start** (D3091). `Program::serve` calls `Documents::open_all` before it serves: one document host for each folder
   of `<data>/documents/` with a document's id for a name and a `document.jsonl` in it.
 - **Attaching.** One request, answered with the replica's version vector and followed by every event: nothing is

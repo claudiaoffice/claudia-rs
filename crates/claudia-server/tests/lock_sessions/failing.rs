@@ -20,7 +20,7 @@ use crate::failing_store::{FailingStore, Then};
 pub(super) const CARL: OpeningId = OpeningId::from_random(77);
 
 /// Carl's replica of "brown fox", which he made in two steps: the creating step, then the text.
-fn carl() -> (Replica, Dot) {
+pub(super) fn carl() -> (Replica, Dot) {
     let mut carl = Replica::new(CARL);
     carl.create(AuthorId(7), 0, Primitives::default(), &AllowAll).unwrap();
     let typed = Primitives(vec![Primitive::Insert {
@@ -50,9 +50,8 @@ pub(super) fn ana(scratch: &Scratch, store: FailingStore) -> (DocumentHost<Faili
     )
     .unwrap();
     let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
-    let mut host = DocumentHost::open(folder, |_| Ok(store))
-        .unwrap()
-        .with_settings(&Settings::load(&data).unwrap());
+    let settings = Settings::load(&data).unwrap();
+    let (mut host, _) = DocumentHost::open(folder, &settings, HostNow { wall_seconds: 0 }, |_| Ok(store)).unwrap();
     let (carl, text) = carl();
     for step in carl.history().steps() {
         let _ = host.receive(None, &SealedStep::seal(step), HostNow { wall_seconds: 0 });

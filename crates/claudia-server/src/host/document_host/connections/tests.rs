@@ -2,7 +2,7 @@ use claudia_core::replication::{AuthorId, Key, OpeningId, Primitive, Primitives,
 use claudia_core::storage::{MemoryStore, PARENTS_LIMIT};
 
 use super::*;
-use crate::program::DocumentFolder;
+use crate::program::{DocumentFolder, Settings};
 
 mod buffer_shares;
 mod one_output;
@@ -23,7 +23,11 @@ impl Scratch {
     }
 
     fn host(&self) -> DocumentHost<MemoryStore> {
-        DocumentHost::open(DocumentFolder::open(&self.0).unwrap(), |_| Ok(MemoryStore::default())).unwrap()
+        let folder = DocumentFolder::open(&self.0).unwrap();
+        let now = HostNow { wall_seconds: 0 };
+        DocumentHost::open(folder, &Settings::default(), now, |_| Ok(MemoryStore::default()))
+            .unwrap()
+            .0
     }
 }
 
