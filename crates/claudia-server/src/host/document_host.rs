@@ -231,23 +231,35 @@ where
         self.finish(output, now, ShownTextChange::Any { cause: None })
     }
 
-    /// The time is `now`: what is due by then is done, such as a session that is idle.
+    /// The time is `now`: what is due by then is done, such as a session that is idle, or a connection asked anew for
+    /// what the steps it brought, which wait, follow (Taiga #1201).
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         let mut output = sessions.tick(&mut parts, now);
         let acknowledged = self.own_acknowledgement_if_due(now);
         output.connections.extend(acknowledged);
+        let asked_anew = self.ask_anew_for_waiting(now);
+        output.connections.extend(asked_anew);
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
-    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, or this
-    /// device's acknowledgement after a release (D3162).
+    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, this
+    /// device's acknowledgement after a release (D3162), or asking anew for what steps that wait follow (Taiga #1201).
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
         let sessions = self.sessions.deadline(&self.replica);
         let acknowledgement = self.acknowledgements.deadline();
         let places = self.places_deadline();
-        sessions.into_iter().chain(acknowledgement).chain(places).min()
+        let asking = self
+            .buffer_shares
+            .deadline()
+            .map(|wall_seconds| HostNow { wall_seconds });
+        sessions
+            .into_iter()
+            .chain(acknowledgement)
+            .chain(places)
+            .chain(asking)
+            .min()
     }
 
     /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took

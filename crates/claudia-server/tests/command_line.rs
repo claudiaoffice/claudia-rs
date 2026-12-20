@@ -46,3 +46,13 @@ fn every_option_is_read() {
     assert_eq!(line.web, Some(PathBuf::from("web/.output/public")));
     assert!(line.debug);
 }
+
+#[test]
+fn the_clock_runs_true_unless_the_debug_route_sets_it_off() {
+    let line = CommandLine::try_parse_from(["claudia", "--data", "here"]).unwrap();
+    assert_eq!(line.debug_clock_offset, 0);
+    let line =
+        CommandLine::try_parse_from(["claudia", "--data", "here", "--debug", "--debug-clock-offset", "-30"]).unwrap();
+    assert_eq!(line.debug_clock_offset, -30);
+    assert!(CommandLine::try_parse_from(["claudia", "--data", "here", "--debug-clock-offset", "30"]).is_err());
+}

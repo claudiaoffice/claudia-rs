@@ -141,3 +141,11 @@ Proposed amendment, 2026-12-19 (Taiga #1028), not yet agreed by the owner: "live
 every connection of the document but all those that brought it, rather than "but the one it came from": a step that
 waited in the causal buffer may have come over several connections, the first that brought it and others whose copy was
 ignored while it waited, and none of them needs it back (D3166).
+
+Amended 2026-12-20 with the owner's agreement (Taiga #1201, option (a)): an end also asks anew when a step or lock entry
+that a connection brought has waited in the buffer for 2 s, and again every 2 s while one of that connection's still
+waits; it asks that connection and those that brought one of its steps again. So a step lost on a connection that stays
+up (pings keep it from going quiet) is sent again without a new connection. It asks only once the other end said caught
+up; before, a have follows each part of catch-up anyway. No byte changes: once an end has said caught up, it answers a
+have by sending everything the have lacks at once. A lost step that no later step follows is still made up for only at
+the next step or the next connection.

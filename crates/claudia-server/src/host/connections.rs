@@ -8,7 +8,7 @@ use claudia_core::replication::VersionVector;
 use claudia_core::storage::{SealedLock, SealedStep, Store};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{DocumentHost, HostOutput, PeerPlace, PresenceOutbox, now};
+use super::{DocumentHost, HostOutput, PeerPlace, PresenceOutbox, WallClock};
 
 /// How many events a connection's channel holds. A connection that lets more wait has fallen behind: it is dropped,
 /// and its dialler connects again and catches up (D3081).
@@ -221,9 +221,19 @@ pub(crate) struct ConnectionChannels {
     outboxes: BTreeMap<ConnectionKey, std::sync::Arc<PresenceOutbox>>,
     /// What detaching connections gave the windows, sent with the next output (Taiga #1061): their presence forgotten.
     detached: HostOutput,
+    /// The wall clock the core is told the time from.
+    clock: WallClock,
 }
 
 impl ConnectionChannels {
+    /// No connection yet, with the core told the time from `clock`.
+    pub(crate) fn reading(clock: WallClock) -> Self {
+        Self {
+            clock,
+            ..Self::default()
+        }
+    }
+
     /// Whether a step of a frame waits to be taken in.
     pub(crate) fn has_incoming(&self) -> bool {
         !self.incoming.is_empty()
@@ -244,12 +254,12 @@ impl ConnectionChannels {
         match request {
             ConnectionRequest::Receive(step) => {
                 // Refused only with a warning: no connection brought it.
-                let output = host.receive(None, &step, now()).unwrap_or_default();
+                let output = host.receive(None, &step, self.clock.now()).unwrap_or_default();
                 return self.send(host, output);
             }
             ConnectionRequest::Attach { events, answer } => {
                 self.drop_closed(host);
-                let (connection, have, output) = host.attach_connection(now());
+                let (connection, have, output) = host.attach_connection(self.clock.now());
                 self.events.insert(connection, events);
                 if answer.send((connection, have)).is_err() {
                     self.detach(host, connection);
@@ -283,7 +293,7 @@ impl ConnectionChannels {
                 locks,
                 answer,
             } if self.events.contains_key(&connection) => {
-                let taken = host.receive_locks(Some(connection), &locks, now());
+                let taken = host.receive_locks(Some(connection), &locks, self.clock.now());
                 let (answer_with, output) = match taken {
                     Ok(output) => (Ok(host.have()), output),
                     Err(refusal) => (Err(refusal), HostOutput::default()),
@@ -305,7 +315,7 @@ impl ConnectionChannels {
                 self.send_to_connections(host, events);
             }
             ConnectionRequest::CaughtUpReceived(connection) => {
-                let output = host.caught_up_received(connection, now());
+                let output = host.caught_up_received(connection, self.clock.now());
                 return self.send(host, output);
             }
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
@@ -325,14 +335,14 @@ impl ConnectionChannels {
         match request {
             // A connection detached already, as one dropped for falling behind, is not subscribed.
             PresenceRequest::Subscribe { connection, outbox } if self.events.contains_key(&connection) => {
-                for place in host.subscribe_places(connection, now()) {
+                for place in host.subscribe_places(connection, self.clock.now()) {
                     outbox.put(place);
                 }
                 self.outboxes.insert(connection, outbox);
                 HostOutput::default()
             }
             PresenceRequest::Came { connection, place } if self.events.contains_key(&connection) => {
-                host.peer_place(connection, &place, now())
+                host.peer_place(connection, &place, self.clock.now())
             }
             PresenceRequest::Subscribe { .. } | PresenceRequest::Came { .. } => HostOutput::default(),
         }
@@ -357,7 +367,7 @@ impl ConnectionChannels {
         let taken = frame
             .steps
             .pop_front()
-            .map(|step| host.receive(Some(connection), &step, now()));
+            .map(|step| host.receive(Some(connection), &step, self.clock.now()));
         let refused = matches!(taken, Some(Err(_)));
         if (refused || frame.steps.is_empty())
             && let Some(frame) = self.incoming.pop_front()
@@ -465,7 +475,7 @@ impl ConnectionChannels {
         self.events.remove(&connection);
         self.incoming.retain(|frame| frame.connection != connection);
         self.outboxes.remove(&connection);
-        let forgotten = host.forget_places_of(connection, now());
+        let forgotten = host.forget_places_of(connection, self.clock.now());
         self.detached.windows.extend(forgotten.windows);
         self.detached.connections.extend(forgotten.connections);
         self.detached.made.extend(forgotten.made);

@@ -21,7 +21,7 @@ use claudia_core::storage::Store;
 use super::{
     Attached, AttachedConnections, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, DocumentHost,
     HostEnd, HostOutput, HostRequests, HostTask, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest,
-    StepRefusal, WindowChannels, WindowRequest, close, open_core, serve_until_stopped,
+    StepRefusal, WallClock, WindowChannels, WindowRequest, close, open_core, serve_until_stopped,
 };
 use crate::Error;
 
@@ -161,6 +161,7 @@ pub(crate) async fn serve_first_replica<S: Store + Send + 'static>(
     within: Duration,
     open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
     mut requests: HostRequests,
+    clock: WallClock,
 ) -> HostEnd
 where
     S::Error: Send + Sync + 'static,
@@ -170,7 +171,7 @@ where
         // Nothing was opened: nothing to close. The windows waiting are let go with their answers.
         Waited::Stopping => return HostEnd::Closed,
     };
-    let mut task = match open_core(open).await {
+    let mut task = match open_core(open, clock).await {
         Ok(task) => task,
         Err(end) => return end,
     };

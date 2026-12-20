@@ -51,6 +51,8 @@ export class HarnessDevice {
   web: string | null = null
   /** The addresses of the other devices it dials (`--device`), at every start. */
   peers: string[] = []
+  /** How many seconds its wall clock is set ahead of the system's, or behind for a negative number (D3185). */
+  clockOffset = 0
   private process: ChildProcess | null = null
   private starts = 0
   /** What its program has said in this start so far, without colours. */
@@ -90,6 +92,7 @@ export class HarnessDevice {
     const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
     line.push('--listen', this.peerAddress ?? '127.0.0.1:0', '--author-name', this.author)
     for (const peer of this.peers) line.push('--device', peer)
+    if (this.clockOffset !== 0) line.push('--debug-clock-offset', String(this.clockOffset))
     if (this.web !== null) line.push('--web', this.web)
     this.starts += 1
     const log = createWriteStream(join(this.logs, `${this.name}-${String(this.starts)}.log`))

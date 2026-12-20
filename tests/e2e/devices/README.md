@@ -26,6 +26,10 @@ configured here.
 | `two-devices/*.spec.ts` | The `@core` scenarios of `doc/specs/p2p-cut/two-devices.feature`, one file per rule, one test per scenario (Taiga #1065) |
 | `harness/vms.ts`     | `Vms`, `VmDevice`: the two VMs of `tests/vm/` as the host reaches them, a tunnel to each page, and the cut and the mend (Taiga #1106) |
 | `two-vms/two-vms.spec.ts` | Two VMs, each running claudia, type in one document (Taiga #1106); run by `tests/vm/vms.sh check`, never in CI |
+| `harness/scripted-window.ts` | `ScriptedWindow`: a window on a device scripted over protocol 4 with no browser: a hello, `replace_text` a key at a time, `look`, and every event it was sent (Taiga #1064) |
+| `harness/faulty-link.ts` | `FaultyLink`: a relay between two devices that reads the peer protocol's frames, and drops, holds back or delays those of a kind, each way, or is cut and back (Taiga #1064) |
+| `harness/convergence.ts` | `startMesh`: two or three devices sharing a new document, each pair dialling through a `FaultyLink`; `converge`, which waits until they show one main (Taiga #1064) |
+| `convergence/*.spec.ts` | Convergence with real processes: three devices, late claims, faults, restarts, meeting after being apart (Taiga #1064); the project `processes`, with no browser |
 
 ## Running it
 
@@ -136,5 +140,15 @@ What each task of the cut adds here:
   other devices only for the documents it has when it starts; then Ben's dials hers through a `Network`, and each opens
   a window. `Network.break` stops passing bytes on the open connection and refuses new ones, so that each device learns
   of the break only by hearing nothing, as on a real network; `back` listens again on the same port. A test that kills
-  a device adds the errors its windows' browser logs while dialling it in vain to `HarnessWindow.expectedErrors`. How to run the two
-  devices by hand: `doc/notes/two-devices-by-hand.md`.
+  a device adds the errors its windows' browser logs while dialling it in vain to `HarnessWindow.expectedErrors`. How
+  to run the two devices by hand: `doc/notes/two-devices-by-hand.md`.
+- **#1064 (convergence with real processes), in TypeScript:** tests that need no browser, in the Playwright project
+  `processes`, which runs them once rather than once per browser and needs no web build. `startMesh` makes two or
+  three devices: Ana creates a document over protocol 4 and writes three paragraphs, her device stops, the others get
+  its file, and each later device dials each earlier one it is to dial through a `FaultyLink` of its own (`TRIANGLE`:
+  every pair; `CHAIN`: Ana and Cleo only through Ben). A `ScriptedWindow` types as the web client does, a key at a
+  time, each sent once the one before it is answered (D3120), and stops at a refusal, as a person told the words are
+  held. `FaultyLink` reads only the frames' lengths and kinds (D3165), never a message: `drop`, `hold` and `release`,
+  `delay` on either way, `cut` and `back` as `Network` does. `converge` reads every device's fingerprint until they
+  show the same main and paragraphs the test expects: a step made after a claim's release stays listed as pending for
+  good (P2P design, decision 25), so equal fingerprints, not an empty `pending`, are what converging means.

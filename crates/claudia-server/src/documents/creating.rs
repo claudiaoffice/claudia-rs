@@ -150,7 +150,7 @@ where
                 break id;
             }
         };
-        let time = (self.creating.clock)();
+        let time = self.clock.tells((self.creating.clock)());
         self.start(&mut documents, id, HostOpening::Create { id, time });
         Ok(id)
     }
