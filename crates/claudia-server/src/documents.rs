@@ -11,9 +11,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
-    self, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent, ConnectionKey,
-    ConnectionRequest, Have, HostEnd, HostRequests, MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox,
-    PresenceRequest, StepRefusal, WindowRequest,
+    self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
+    ConnectionKey, ConnectionRequest, Have, HostEnd, HostRequests, LockEntries, MainFingerprint, PRESENCE_REQUESTS,
+    PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -483,6 +483,44 @@ impl ConnectionSender {
         })
         .await?;
         answered.await.ok()
+    }
+
+    /// Takes in lock entries from the other end, sealed as they came: this end's have once they are taken in, or why
+    /// one was refused; `None` when the document host has ended.
+    pub(crate) async fn take_locks(
+        &self,
+        connection: ConnectionKey,
+        locks: LockEntries,
+    ) -> Option<Result<Have, StepRefusal>> {
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::Locks {
+            connection,
+            locks,
+            answer,
+        })
+        .await?;
+        answered.await.ok()
+    }
+
+    /// Catch-up's lock entries and acknowledgements for `theirs`, asked for after the last part of steps; `None` when
+    /// the document host has ended or cannot read its store.
+    pub(crate) async fn lock_catch_up(&self, theirs: Have) -> Option<(Vec<LockEntries>, Vec<Acknowledgement>)> {
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::LockCatchUp { theirs, answer }).await?;
+        answered.await.ok()
+    }
+
+    /// Hands the document host an acknowledgement from the other end; `None` when it has ended.
+    pub(crate) async fn acknowledgement(
+        &self,
+        connection: ConnectionKey,
+        acknowledgement: Acknowledgement,
+    ) -> Option<()> {
+        self.send(ConnectionRequest::Acknowledgement {
+            connection,
+            acknowledgement,
+        })
+        .await
     }
 
     /// Tells the document host that the other end said caught up; `None` when it has ended.

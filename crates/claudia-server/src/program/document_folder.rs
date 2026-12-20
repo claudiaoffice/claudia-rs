@@ -1,6 +1,6 @@
 //! What the program keeps beside a document's file (D3074, D3082, D3086): the author id, drawn once per author and
-//! document, and the list of the openings not closed cleanly, which crash recovery (Taiga #1045) releases; and where
-//! the document's file and its saved session are.
+//! document, the replica id, drawn once per device and document (D3162), and the list of the openings not closed
+//! cleanly, which crash recovery (Taiga #1045) releases; and where the document's file and its saved session are.
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +20,10 @@ pub(crate) const FILE: &str = "document.jsonl";
 /// The file of the saved session, beside the document's file and never in it (D3088).
 const SESSION: &str = "session";
 
+/// The file of the replica id, in a document's folder, beside the document's file and never in it, so that it stays
+/// behind when the file travels (D3162).
+const REPLICA: &str = "replica.toml";
+
 /// The file of the list of openings not closed cleanly, in a document's folder.
 const OPENINGS: &str = "openings.toml";
 
@@ -30,6 +34,8 @@ pub struct DocumentFolder {
     /// The document's id, which names the folder, when it was opened by its id (D3110).
     id: Option<DocumentId>,
     author: AuthorId,
+    /// The replica id, which keys this device's acknowledgements (D3162).
+    replica: [u8; 8],
     opening: OpeningId,
     /// The openings not closed cleanly, as the file lists them.
     list: Vec<OpeningId>,
@@ -58,10 +64,12 @@ impl DocumentFolder {
                 break opening;
             }
         };
+        let replica = replica(&folder.join(REPLICA), draw)?;
         Ok(Self {
             folder,
             id: None,
             author,
+            replica,
             opening,
             list,
         })
@@ -91,9 +99,10 @@ impl DocumentFolder {
         std::fs::create_dir(&folder).map_err(io_error(&folder))?;
         let made = durable::sync_folder(documents)
             .map_err(io_error(documents))
-            .and_then(|()| author(&folder.join(AUTHOR), draw));
-        let author = match made {
-            Ok(author) => author,
+            .and_then(|()| author(&folder.join(AUTHOR), draw))
+            .and_then(|author| Ok((author, replica(&folder.join(REPLICA), draw)?)));
+        let (author, replica) = match made {
+            Ok(made) => made,
             Err(error) => {
                 // Made by this call, so removed by it: no folder is left without a document (D3112).
                 if std::fs::remove_dir_all(&folder).is_err() {
@@ -107,6 +116,7 @@ impl DocumentFolder {
             folder,
             id: Some(id),
             author,
+            replica,
             opening: id.creating_step().opening,
             list: Vec::new(),
         })
@@ -132,6 +142,13 @@ impl DocumentFolder {
     #[must_use]
     pub fn author(&self) -> AuthorId {
         self.author
+    }
+
+    /// The replica id of this device's replica of the document, the same at every opening, which keys its
+    /// acknowledgements (D3162).
+    #[must_use]
+    pub fn replica(&self) -> [u8; 8] {
+        self.replica
     }
 
     /// This opening's id.
@@ -209,6 +226,13 @@ struct AuthorFile {
     author: String,
 }
 
+/// The replica file: the replica id as 16 hexadecimal digits.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplicaFile {
+    replica: String,
+}
+
 /// The openings file: the ids as 16 hexadecimal digits each.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -240,6 +264,21 @@ fn author(path: &Path, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<
         },
     )?;
     Ok(author)
+}
+
+/// The replica id kept at `path`, or a new one, kept there before it is returned.
+fn replica(path: &Path, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<[u8; 8], Error> {
+    if let Some(file) = versioned::read::<ReplicaFile>(path)? {
+        return Ok(hex(path, &file.replica)?.to_be_bytes());
+    }
+    let replica = draw()?.to_be_bytes();
+    versioned::write(
+        path,
+        &ReplicaFile {
+            replica: hex_of(replica),
+        },
+    )?;
+    Ok(replica)
 }
 
 /// An id as 16 hexadecimal digits, from its 8 bytes, the most significant first.
@@ -278,6 +317,24 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(crashed.opening(), OpeningId::from_random(5));
         assert_eq!(next.opening(), OpeningId::from_random(9));
+    }
+
+    /// The replica id is drawn once and kept beside the document's file, so that every opening of the device's
+    /// replica acknowledges as one replica (D3162).
+    #[test]
+    fn the_replica_id_is_drawn_once_and_kept() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-replica-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut draws = [7, 5, 11, 9].into_iter();
+        let mut draw = || Ok(draws.next().unwrap());
+        let first = DocumentFolder::open_drawing(folder.clone(), &mut draw).unwrap();
+        let second = DocumentFolder::open_drawing(folder.clone(), &mut draw).unwrap();
+        let kept = folder.join(REPLICA).exists();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(first.replica(), 11_u64.to_be_bytes());
+        assert_eq!(second.replica(), first.replica());
+        assert_ne!(second.opening(), first.opening());
+        assert!(kept);
     }
 
     #[test]

@@ -166,7 +166,7 @@ where
         };
         let mut output = HostOutput::default();
         if news {
-            output.connections = self.to_subscribed(place, Some(connection));
+            output.connections = self.place_to_subscribed(place, Some(connection));
         }
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
@@ -199,10 +199,10 @@ where
     /// changed or is due again, and its live session's preview when it changed.
     pub(super) fn share_places(&mut self, output: &mut HostOutput, now: HostNow) {
         if let Some(place) = self.own_presence_to_send(now.wall_seconds) {
-            output.connections.extend(self.to_subscribed(&place, None));
+            output.connections.extend(self.place_to_subscribed(&place, None));
         }
         if let Some(place) = self.own_preview_to_send(now.wall_seconds) {
-            output.connections.extend(self.to_subscribed(&place, None));
+            output.connections.extend(self.place_to_subscribed(&place, None));
         }
     }
 
@@ -628,7 +628,11 @@ where
     }
 
     /// `place` for every connection subscribed but `but`.
-    fn to_subscribed(&self, place: &PeerPlace, but: Option<ConnectionKey>) -> Vec<(ConnectionKey, ConnectionEvent)> {
+    fn place_to_subscribed(
+        &self,
+        place: &PeerPlace,
+        but: Option<ConnectionKey>,
+    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         self.places
             .subscribed
             .iter()

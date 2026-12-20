@@ -215,7 +215,7 @@ impl Device {
     }
 
     /// Ana's device takes in `entry` from another device.
-    pub(crate) fn receive_lock(&mut self, entry: LockEntry) -> Vec<Event> {
+    pub(crate) fn receive_lock(&mut self, entry: &LockEntry) -> Vec<Event> {
         let now = self.time();
         let output = self.host().receive_lock(entry, now);
         self.take(output)

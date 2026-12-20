@@ -439,7 +439,7 @@ fn bens_replica_with_claim(
         last: 4,
     }];
     let claim = ben.claim(AuthorId(20), time, &Branch::Main, holds).unwrap().clone();
-    host.receive_lock(claim.clone(), at(seen));
+    host.receive_lock(&claim, at(seen));
     (ben, claim)
 }
 
@@ -601,7 +601,7 @@ fn a_preview_goes_when_its_claim_ends_and_one_of_a_claim_ended_is_not_kept() {
     };
     host.peer_place(came_on, &preview(1), at(1));
     let release = ben.release(AuthorId(20), 2, claim.id).unwrap().clone();
-    host.receive_lock(release, at(2));
+    host.receive_lock(&release, at(2));
     assert_eq!(previews(&host.tick(at(2)), window.window), None, "gone already");
     let (later, _) = host.attach(at(2));
     assert_eq!(later.welcome.previews, []);
@@ -824,7 +824,7 @@ fn what_the_author_types_goes_to_the_connections_as_the_preview_of_their_claim_e
     let mut host = scratch.host();
     let (mut ben, claim) = bens_replica_with_claim(&mut host, 0, 0);
     let release = ben.release(AuthorId(20), 0, claim.id).unwrap().clone();
-    host.receive_lock(release, at(0));
+    host.receive_lock(&release, at(0));
     let (window, _) = host.attach(at(0));
     let ben = connection(&mut host);
     let own_opening = host.folder.opening();
