@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use claudia_core::replication::VersionVector;
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{SealedLock, SealedStep, Store};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{DocumentHost, HostOutput, PeerPlace, PresenceOutbox, now};
@@ -31,7 +31,29 @@ impl ConnectionKey {
 pub struct Have {
     /// The steps.
     pub steps: VersionVector,
-    /// The lock entries: empty in this build, which takes in no lock entry from other devices (Taiga #1060).
+    /// The lock entries, pruned ones included (D3032).
+    pub locks: VersionVector,
+}
+
+/// Lock entries for another device (D3162, D3167): live, or in catch-up once no step is lacking, with the floor when
+/// the other lacks what it counts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LockEntries {
+    /// The entries, sealed as stored, in the order kept.
+    pub entries: Vec<SealedLock>,
+    /// The sealed floor (D3066): none in the cut, which prunes nothing between devices (Taiga #1060, Q9).
+    pub floor: Option<Vec<u8>>,
+}
+
+/// What one replica of the document acknowledged (D3032, D3162): how far it has the steps and the lock entries. Kept
+/// and passed on as it came, never combined (D3167).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Acknowledgement {
+    /// The replica: a random number per device and document, kept beside the document's file (D3162).
+    pub replica: [u8; 8],
+    /// How far it has the steps.
+    pub steps: VersionVector,
+    /// How far it has the lock entries, pruned ones included.
     pub locks: VersionVector,
 }
 
@@ -81,6 +103,11 @@ pub enum ConnectionEvent {
     /// while another connection's copy waited (D3163): the other end's catch-up offers them again, as only what was
     /// delivered is in the version vectors.
     AskAnew(Have),
+    /// Lock entries delivered here, and so stored, in the order delivered, sealed as stored: made here or received
+    /// from any other connection (Taiga #1060).
+    Locks(LockEntries),
+    /// An acknowledgement, this device's own or one that came and was news, passed on as it came (D3162).
+    Acknowledgement(Acknowledgement),
     /// A presence or preview to send (D3162): it goes to the connection's [`PresenceOutbox`], never its channel, so that
     /// it never waits behind steps nor fills the channel.
     Place(PeerPlace),
@@ -126,6 +153,29 @@ pub(crate) enum ConnectionRequest {
         steps: Vec<SealedStep>,
         /// Where the answer goes.
         answer: oneshot::Sender<Result<Have, StepRefusal>>,
+    },
+    /// Take in lock entries from the other end; answered as [`ConnectionRequest::Steps`] is (Taiga #1060).
+    Locks {
+        /// The connection.
+        connection: ConnectionKey,
+        /// The entries, sealed as they came, and a floor.
+        locks: LockEntries,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<Have, StepRefusal>>,
+    },
+    /// Catch-up's lock entries and acknowledgements for `theirs`, after the last part of steps (D3162).
+    LockCatchUp {
+        /// What the other has.
+        theirs: Have,
+        /// Where they go; dropped when the store cannot be read.
+        answer: oneshot::Sender<(Vec<LockEntries>, Vec<Acknowledgement>)>,
+    },
+    /// An acknowledgement from the other end (D3162).
+    Acknowledgement {
+        /// The connection.
+        connection: ConnectionKey,
+        /// The acknowledgement, as it came.
+        acknowledgement: Acknowledgement,
     },
     /// The other end said caught up (D3162).
     CaughtUpReceived(ConnectionKey),
@@ -226,8 +276,37 @@ impl ConnectionChannels {
                 steps: steps.into(),
                 answer,
             }),
-            ConnectionRequest::Steps { .. } => {}
-            ConnectionRequest::CaughtUpReceived(connection) => host.caught_up_received(connection),
+            // Taken in at once: lock entries are small, and a frame of them is one part of catch-up at most.
+            ConnectionRequest::Locks {
+                connection,
+                locks,
+                answer,
+            } if self.events.contains_key(&connection) => {
+                let taken = host.receive_locks(Some(connection), &locks, now());
+                let (answer_with, output) = match taken {
+                    Ok(output) => (Ok(host.have()), output),
+                    Err(refusal) => (Err(refusal), HostOutput::default()),
+                };
+                let _ = answer.send(answer_with);
+                return self.send(host, output);
+            }
+            // From a connection the document host let go: dropped, which closes it.
+            ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } => {}
+            ConnectionRequest::LockCatchUp { theirs, answer } => {
+                // When the store cannot be read, the answer is dropped, which closes the connection.
+                let _ = host.lock_catch_up(&theirs).map(|caught_up| answer.send(caught_up));
+            }
+            ConnectionRequest::Acknowledgement {
+                connection,
+                acknowledgement,
+            } => {
+                let events = host.receive_acknowledgement(connection, acknowledgement);
+                self.send_to_connections(host, events);
+            }
+            ConnectionRequest::CaughtUpReceived(connection) => {
+                let events = host.caught_up_received(connection, now());
+                self.send_to_connections(host, events);
+            }
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
         HostOutput::default()

@@ -2,11 +2,15 @@ use claudia_core::replication::OpeningId;
 
 use super::*;
 
-fn step(counter: u64) -> Dot {
+fn dot(counter: u64) -> Dot {
     Dot {
         opening: OpeningId::from_random(5),
         counter,
     }
+}
+
+fn step(counter: u64) -> Waiting {
+    Waiting::Step(dot(counter))
 }
 
 const ANA: ConnectionKey = ConnectionKey(1);
@@ -40,11 +44,11 @@ fn a_step_delivered_counts_no_more_and_an_emptied_share_is_forgotten() {
     let mut shares = BufferShares::default();
     shares.brought(ANA, step(1), 10);
     shares.brought(ANA, step(2), 20);
-    shares.delivered(&[step(1), step(9)]);
+    shares.delivered([step(1), step(9)]);
     assert_eq!(shares.share_of(ANA), (1, 20));
     assert_eq!(shares.bringers(step(1)), []);
     assert_eq!(shares.bringers(step(2)), [ANA]);
-    shares.delivered(&[step(2)]);
+    shares.delivered([step(2)]);
     assert!(shares.shares.is_empty());
 }
 
@@ -61,7 +65,7 @@ fn taking_a_share_takes_only_its_own_steps_and_names_those_that_brought_one_agai
 
     let taken = shares.take(ANA);
 
-    assert_eq!(taken.steps, [step(1), step(2)]);
+    assert_eq!(taken.steps, [dot(1), dot(2)]);
     assert_eq!(
         taken.ask_anew,
         BTreeSet::from([BEN]),

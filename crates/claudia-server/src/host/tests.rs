@@ -124,11 +124,11 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_sen
         matches!(result.payload.0.as_slice(), [Primitive::Insert { after: Some(after), text, .. }] if *after == hi && text == "!"),
         "the \"!\" typed after \"Hi\": {result:?}"
     );
-    assert_eq!(
-        connection.try_recv(),
-        Err(TryRecvError::Empty),
-        "no lock entry goes out"
+    assert!(
+        matches!(connection.try_recv(), Ok(ConnectionEvent::Locks(locks)) if locks.entries.len() == 1),
+        "then its release (Taiga #1060)"
     );
+    assert_eq!(connection.try_recv(), Err(TryRecvError::Empty));
     // The window, closed, asks to be detached once more: nothing is made.
     task.serve_window(WindowRequest::Detach(window));
     assert!(task.windows.is_empty());
@@ -217,6 +217,53 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
             }],
         }
     );
+    let _ = std::fs::remove_dir_all(&path);
+}
+
+/// Lock entries from a connection the document host let go are not taken in: the answer is dropped, which closes it.
+#[test]
+fn lock_entries_from_a_connection_not_attached_are_not_taken_in() {
+    let path = std::env::temp_dir()
+        .join("claudia-server-unit")
+        .join(format!("{}-locks-not-attached", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    let mut replica = Replica::new(OpeningId::from_random(3));
+    let created = replica
+        .create(AuthorId(3), 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
+        .expect("an empty replica creates")
+        .clone();
+    let claim = replica
+        .claim(
+            AuthorId(3),
+            0,
+            &Branch::Main,
+            vec![claudia_core::replication::DotRange::of(created.id)],
+        )
+        .expect("nothing holds it")
+        .clone();
+    let mut store = MemoryStore::default();
+    store
+        .append(SealedStep::seal(&created))
+        .expect("a store in memory takes it");
+    let (host, _) = DocumentHost::open(
+        DocumentFolder::open(&path).expect("the folder opens"),
+        &Settings::default(),
+        HostNow { wall_seconds: 0 },
+        |_| Ok(store),
+    )
+    .expect("the document opens");
+    let mut task = HostTask::new(host);
+    let (answer, mut answered) = oneshot::channel();
+    task.serve_connection(ConnectionRequest::Locks {
+        connection: ConnectionKey(7),
+        locks: LockEntries {
+            entries: vec![SealedLock::seal(&claim)],
+            floor: None,
+        },
+        answer,
+    });
+    assert!(answered.try_recv().is_err(), "dropped");
+    assert!(!task.host.have().locks.contains(claim.id), "not taken in");
     let _ = std::fs::remove_dir_all(&path);
 }
 

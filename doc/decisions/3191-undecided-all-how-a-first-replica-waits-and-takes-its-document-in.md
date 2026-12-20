@@ -21,7 +21,8 @@ The readings the cut takes of D3190, where it leaves them open:
 - **Before the document comes**, the document host answers each connection as a replica that holds nothing: an empty
   have message, an empty last part of catch-up (which subscribes the connection to live steps), and caught up. It
   keeps each connection's first have message, whether it said caught up, and up to 64 presences and previews that
-  came, as the other end sends its presence before its steps (D3162). It serves no fingerprint and makes no step.
+  came, as the other end sends its presence before its steps (D3162). Lock entries that come before any step are not taken in, and the empty have it answers with says so; it
+  answers a lock catch-up with nothing. It serves no fingerprint and makes no step.
 - **The creating step first.** The first frame of steps must begin with the document's own creating step: a step whose
   dot is the id dialled for, with no parents, starting main (D3055, D3110). Anything else closes that connection
   "malformed", takes nothing in, and the first replica waits on for another connection.

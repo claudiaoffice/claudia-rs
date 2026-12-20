@@ -2,6 +2,12 @@
 //! another, from any device that has it; what comes first must be the document's own creating step (D3110); and an id
 //! that no device sends leaves nothing on the disk.
 
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
 use std::time::Duration;
 
 use claudia_core::replication::{Dot, OpeningId};
@@ -13,9 +19,9 @@ use claudia_server::program::{DataFolder, DocumentId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::{creating_step_of, listener};
 use crate::common::Scratch;
 use crate::devices::{Author, Device, creating_step};
+use crate::steps::{creating_step_of, listener};
 
 /// A document no device of these tests holds.
 const ELSEWHERE: DocumentId = DocumentId::of_creating_step(Dot {

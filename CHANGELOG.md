@@ -21,12 +21,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 - Peer protocol 0.1 (D3160–D3165, #1059): a document's devices connect over TCP, one connection per document. Each end
   sends the preamble `claudia\0` with the major and minor version (0, 1), then frames: a `u32` length, big-endian, a
-  byte naming the kind and the message in `postcard` 1. Built: hello (the creating step's dot, the program run id,
-  the step formats read), have message, steps (sealed as stored), caught up, ping, closing with its reason. Locks,
-  acknowledgements, presence and previews have their kind bytes and are passed over until #1060 and #1061; a have
-  message's lock version vector is empty until then. Of two connections between the same two programs for a document,
-  both keep the same one and the other closes "twice" (D3161). Limits: a frame 5 MiB, a sealed step 4 MiB, 1,024
-  parents, the hello within 5 s; a ping after 1 s without sending, closed after 3 s without a byte.
+  byte naming the kind and the message in `postcard` 1. Built: hello (the creating step's dot, the program run id, the
+  step formats read), have message, steps (sealed as stored), caught up, ping, closing with its reason. Presence and
+  previews have their kind bytes and are passed over until #1061. Of two connections between the same two programs for
+  a document, both keep the same one and the other closes "twice" (D3161). Limits: a frame 5 MiB, a sealed step 4 MiB,
+  1,024 parents, the hello within 5 s; a ping after 1 s without sending, closed after 3 s without a byte.
 - Limits on what other devices send (D3163, #1028): a connection whose steps waiting in the causal buffer reach 1,000
   or 16 MiB, or that closes, has them dropped; it is sent a have message again, also after caught up, and its catch-up
   offers them again (D3166). A step that waited is passed on to every connection but the one that brought it. No
@@ -38,8 +37,15 @@ the document file (CONTRIBUTING rule 5). Newest first.
   hellos logs `connected to another device document=… program_run=…`, in the span `device{address=…}` that names the
   other end's address, as do the connection's other lines.
 - What a device types goes to its connections: a lock session's result, and a step of its own, are sent live, sealed
-  as stored, also when closing the document ends the session (#1059 with #1044). Lock entries do not travel yet
-  (#1060).
+  as stored, also when closing the document ends the session (#1059 with #1044).
+- Lock entries and acknowledgements travel (D3167, #1060). Kind 4, locks: `{ entries: Vec<{ id, bytes }>, floor }`,
+  each entry sealed as stored; kind 6, acknowledgement: `{ replica: [u8; 8], steps, locks }`. Catch-up sends the lock
+  entries the other lacks and every acknowledgement kept after the last part of steps and before caught up; a have
+  message's lock version vector is that of the entries delivered. Claims and releases go live to every connection, and
+  entries that wait count in the buffer share. A device's acknowledgement is keyed by its replica id, 8 random bytes
+  kept in `<data>/documents/<id>/replica.toml` (format 1), sent after the other's caught up and after a release, at
+  most every 5 s, and passed on as it came; no floor is sent and nothing is pruned. Protocol 4's `waiting`,
+  `released` and `other_waited` now come from another device's claims.
 
 ### The claudia program
 

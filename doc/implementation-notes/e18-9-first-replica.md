@@ -61,9 +61,12 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
 - **Crash between the folder and the creating step.** Opening makes the file before the creating step is stored. A
   crash in between leaves a folder with an empty file: at the next start it opens as a document with no step, and its
   diallers fill it from the other devices. D3112's check passes it, as none of its openings is the id's.
-- **Lock entries with the floor** (#1029, #1060) are not part of this build: no lock entry travels until #1060 merges,
-  and with Q9 no floor exists between devices. When #1060 lands, its lock entries come after the steps of catch-up and
-  are taken in by the opened document host like any.
+- **Lock entries** (#1060). They come after the steps of catch-up, so the document has come by then, and the opened
+  document host takes them in like any. Lock entries sent before any step are answered with the empty have and not
+  taken in, so the other end offers them again; a lock catch-up asked of an awaiting first replica is empty, and an
+  acknowledgement that comes before the document is passed over (the other end acknowledges again).
+- **The floor** (#1029) is not tested here: #1060 passes over a floor that comes, as no device prunes in this version
+  (Q9), so there is no floor to take in yet.
 
 ## Where it differs from the design skeleton
 

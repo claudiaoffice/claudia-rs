@@ -199,7 +199,7 @@ fn a_step_from_a_connection_detached_counts_in_no_buffer_share() {
     host.receive(Some(connections[0]), &steps[2], NOW).unwrap();
 
     assert_eq!(host.buffer_shares.share_of(connections[0]), (0, 0));
-    assert_eq!(host.buffer_shares.bringers(steps[2].id), []);
+    assert_eq!(host.buffer_shares.bringers(Waiting::Step(steps[2].id)), []);
 }
 
 /// Steps a window makes (Taiga #1044) go to every connection subscribed, as from no connection.

@@ -246,7 +246,7 @@ fn a_lost_lock_leaves_the_words_shown_in_every_window_of_the_author() {
         )
         .1,
     );
-    let events = ana.receive_lock(carls);
+    let events = ana.receive_lock(&carls);
     assert!(matches!(
         told(&events, typing_window).as_slice(),
         [WindowEvent::Named { .. }, WindowEvent::Waiting { .. }]

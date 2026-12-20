@@ -278,8 +278,20 @@ impl Awaiting {
                 steps,
                 answer,
             } if self.connections.contains_key(&connection) => return self.first_frame(connection, steps, answer),
-            // From a connection that closed already: its answer is dropped.
-            ConnectionRequest::Steps { .. } => {}
+            // Lock entries need their steps, which have not come: none is taken in, which the empty have says, so the
+            // other end offers them again once the document came (D3162). A connection that stopped waiting has
+            // closed: its `Closed` follows.
+            ConnectionRequest::Locks { answer, .. } => {
+                let _ = answer.send(Ok(super::Have::default()));
+            }
+            // Nothing here: no lock entry and no acknowledgement to catch up. A connection that stopped waiting has
+            // closed: its `Closed` follows.
+            ConnectionRequest::LockCatchUp { answer, .. } => {
+                let _ = answer.send((Vec::new(), Vec::new()));
+            }
+            // From a connection that closed already, its answer dropped; or an acknowledgement, about steps this
+            // device does not have yet, which the other end makes again as it takes more in.
+            ConnectionRequest::Steps { .. } | ConnectionRequest::Acknowledgement { .. } => {}
             ConnectionRequest::CaughtUpReceived(connection) => {
                 if self.attached.has(connection) {
                     self.attached.caught_up_received(connection);
