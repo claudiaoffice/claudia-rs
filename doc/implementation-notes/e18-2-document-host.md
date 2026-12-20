@@ -28,7 +28,7 @@ until the program restarts, built here as D3093. Q4: a window's text events come
 | `AttachedWindow` | `host` | A window's side: its id, the version vector it was told, `next_event()`; dropping it detaches it |
 | `WindowEvent` | `host` | What goes to a window: only `StepsDeliveredInterim { steps }` for now, no text event, which #1053 replaces |
 | `WindowRequest`, `ConnectionRequest` | `host` | The two channels' requests (crate-private) |
-| `DataFolder::document_ids`, `check_document_id` | `program` | The documents in the data folder; the check of an id |
+| `DataFolder::document_ids`, `check_document_id` | `program` | The documents in the data folder; the check of an id (gone with #1127, `e18-2-typed-document-ids.md`) |
 | `Program::serve`, `Program::documents` | `program` | Opens every document, serves, then stops every document host |
 
 ## How it works

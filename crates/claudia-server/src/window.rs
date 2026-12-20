@@ -24,6 +24,7 @@ use tokio::sync::watch;
 
 use crate::documents::Documents;
 use crate::host::AttachedWindow;
+use crate::program::DocumentId;
 use close::Close;
 use handshake::HelloRefused;
 
@@ -145,8 +146,9 @@ where
         }
     }
 
-    /// Waits for the hello, then opens its document: creates one for `create`, else attaches to the document `id`.
-    /// Answers with the welcome.
+    /// Waits for the hello, then opens its document: creates one for `create`, else attaches to the document `id`,
+    /// which is parsed here only, so that a URL that names no document in its one form, capitals included, is refused
+    /// (D3110, D3114). Answers with the welcome.
     async fn hello(&self, socket: &mut WebSocket, id: &str) -> Result<AttachedWindow, NotOpened> {
         let refused = |close: Close, message: &str| {
             NotOpened::Refused(HelloRefused {
@@ -174,7 +176,10 @@ where
         let attached = if created {
             self.documents.create().await
         } else {
-            self.documents.attach_window(id).await
+            match id.parse::<DocumentId>() {
+                Ok(id) => self.documents.attach_window(id).await,
+                Err(not_a_document_id) => Err(not_a_document_id),
+            }
         };
         let mut window =
             attached.map_err(|error| NotOpened::Refused(handshake::not_opened(request.clone(), &error)))?;

@@ -8,14 +8,17 @@
 
 mod common;
 
-use claudia_core::replication::{AllowAll, Key, Primitive, Primitives, Replica, Sequence};
+use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence};
 use claudia_core::storage::Store;
 use claudia_document_file::JsonLinesStore;
-use claudia_server::program::{DataFolder, DocumentFolder};
+use claudia_server::program::{DataFolder, DocumentFolder, DocumentId};
 use common::Scratch;
 
 /// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
-const LETTER: &str = "000000000000004d-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
 
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {

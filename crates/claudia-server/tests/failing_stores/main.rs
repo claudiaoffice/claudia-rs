@@ -8,10 +8,12 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+};
 use claudia_core::storage::SealedStep;
 use claudia_server::host::{DocumentHost, HostNow, ShownTextOperation, WindowEvent, WindowId};
-use claudia_server::program::{DataFolder, DocumentFolder, Settings};
+use claudia_server::program::{DataFolder, DocumentFolder, DocumentId, Settings};
 use failing_store::FailingStore;
 
 #[path = "../empty_document/mod.rs"]
@@ -29,11 +31,20 @@ mod windows;
 /// The time the document host is told: none of these tests waits for one.
 const NOW: HostNow = HostNow { wall_seconds: 0 };
 /// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
-const LETTER: &str = "000000000000004d-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
 /// The document "memo", which is empty: named by an id no creating step here makes (D3110).
-const MEMO: &str = "00000000000000e0-1";
+const MEMO: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0xe0),
+    counter: 1,
+});
 /// The document "slow", which is empty (D3110).
-const SLOW: &str = "0000000000000510-1";
+const SLOW: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x510),
+    counter: 1,
+});
 
 /// A folder of its own for one test, deleted when the test ends.
 struct Scratch(std::path::PathBuf);

@@ -147,7 +147,7 @@ where
         Side::Listener => theirs.document,
     };
     let host = documents
-        .connect(&DocumentId::of_creating_step(document).to_string())
+        .connect(DocumentId::of_creating_step(document))
         .map_err(|error| {
             Ended::Closed(match error {
                 Error::Stopping => ClosingReason::Stopping,
@@ -190,10 +190,9 @@ fn hello<S: Store + Send + 'static>(documents: &Documents<S>, document: Dot) -> 
 where
     S::Error: Send + Sync + 'static,
 {
-    let id = DocumentId::of_creating_step(document).to_string();
     // Fails only when the system gives no random numbers.
     let program_run = documents
-        .program_run_id(&id)
+        .program_run_id(DocumentId::of_creating_step(document))
         .map_err(|_| Ended::Closed(ClosingReason::NotHere))?;
     Ok(Hello {
         document,

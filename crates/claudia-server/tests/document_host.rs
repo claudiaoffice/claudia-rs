@@ -10,18 +10,26 @@
 mod common;
 mod empty_document;
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+};
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::{ConnectionSender, Documents};
 use claudia_server::host::{AttachedWindow, ShownTextOperation, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone};
-use claudia_server::program::DataFolder;
+use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
 
 /// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
-const LETTER: &str = "000000000000004d-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
 /// The document "memo", which is empty: named by an id no creating step here makes (D3110).
-const MEMO: &str = "00000000000000e0-1";
+const MEMO: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0xe0),
+    counter: 1,
+});
 
 /// The documents of a data folder of the test's own, which holds the documents LETTER and MEMO.
 fn documents(scratch: &Scratch) -> Documents {
@@ -68,7 +76,7 @@ fn delivered(event: Option<WindowEvent>, step: &SealedStep) -> bool {
     })
 }
 
-fn connection(documents: &Documents, id: &str) -> ConnectionSender {
+fn connection(documents: &Documents, id: DocumentId) -> ConnectionSender {
     documents.connection(id).unwrap()
 }
 
@@ -185,10 +193,9 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
 
     let documents = documents(&scratch);
     documents.open_all().unwrap();
+    assert_eq!(documents.data().document_ids().unwrap(), [LETTER, MEMO]);
     assert!(documents.connection(LETTER).is_some());
     assert!(documents.connection(MEMO).is_some());
-    assert!(documents.connection("notes").is_none());
-    assert!(documents.connection("not one").is_none());
     let window = documents.attach_window(LETTER).await.unwrap();
     assert!(window.version_vector().contains(step.id));
 }
@@ -197,10 +204,14 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
 async fn a_window_on_an_id_with_no_document_is_refused_and_nothing_is_made() {
     let scratch = Scratch::new("unknown");
     let documents = documents(&scratch);
-    let refused = documents.attach_window("000000000000004e-1").await;
+    let unknown = DocumentId::of_creating_step(Dot {
+        opening: OpeningId::from_random(0x4e),
+        counter: 1,
+    });
+    let refused = documents.attach_window(unknown).await;
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
     assert!(!scratch.path().join("documents").join("000000000000004e-1").exists());
-    assert!(documents.connection("000000000000004e-1").is_none());
+    assert!(documents.connection(unknown).is_none());
 }
 
 #[tokio::test]
@@ -241,18 +252,6 @@ async fn documents_have_document_hosts_of_their_own() {
     assert!(delivered(next(&mut memo).await, &step));
     connection(&documents, LETTER).receive(step.clone()).await;
     assert!(delivered(next(&mut letter).await, &step));
-}
-
-#[tokio::test]
-async fn a_document_that_cannot_be_opened_is_said_to_the_window() {
-    let scratch = Scratch::new("refused");
-    let documents = documents(&scratch);
-    let refused = documents.attach_window("../elsewhere").await;
-    assert!(matches!(refused, Err(Error::NotADocumentId)), "{refused:?}");
-    assert!(matches!(
-        documents.program_run_id("../elsewhere"),
-        Err(Error::NotADocumentId)
-    ));
 }
 
 #[tokio::test]

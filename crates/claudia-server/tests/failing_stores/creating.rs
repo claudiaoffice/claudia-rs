@@ -35,7 +35,7 @@ async fn a_document_left_by_a_panic_as_it_was_created_is_refused() {
     });
     assert!(documents.create().await.is_err());
     let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
-    let refused = documents.attach_window(&id).await.unwrap_err();
+    let refused = documents.attach_window(id).await.unwrap_err();
     assert!(refused.to_string().contains("was not finished"), "{refused}");
     documents.stop().await;
 }
@@ -76,10 +76,10 @@ async fn a_document_whose_failed_create_could_not_be_removed_is_refused_at_the_n
     documents.stop().await;
     let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
     drop(documents);
-    let folder = scratch.0.join("data").join("documents").join(&id);
+    let folder = scratch.0.join("data").join("documents").join(id.to_string());
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
     let documents = Documents::new(DataFolder::lock(scratch.0.join("data")).unwrap());
-    let refused = documents.attach_window(&id).await.unwrap_err();
+    let refused = documents.attach_window(id).await.unwrap_err();
     assert!(refused.to_string().contains("was not finished"), "{refused}");
     documents.stop().await;
 }

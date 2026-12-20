@@ -4,12 +4,16 @@ mod common;
 mod empty_document;
 
 use clap::Parser;
+use claudia_core::replication::{Dot, OpeningId};
 use claudia_document_file::JsonLinesStore;
-use claudia_server::program::{CommandLine, DataFolder, Program};
+use claudia_server::program::{CommandLine, DataFolder, DocumentId, Program};
 use common::Scratch;
 
 /// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
-const LETTER: &str = "000000000000004d-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
 
 /// The program started on the data folder `scratch`, with `more` on its command line.
 #[expect(clippy::panic, reason = "a helper of the tests, where a panic is the failure wanted")]
@@ -52,7 +56,7 @@ async fn the_program_opens_its_documents_in_its_data_folder() {
         scratch
             .path()
             .join("documents")
-            .join(LETTER)
+            .join(LETTER.to_string())
             .join("document.jsonl")
             .exists()
     );
@@ -61,7 +65,7 @@ async fn the_program_opens_its_documents_in_its_data_folder() {
 #[tokio::test]
 async fn the_program_opens_every_document_at_its_start_and_closes_each_cleanly_at_its_stop() {
     let scratch = Scratch::new("program-start-stop");
-    let letter = scratch.path().join("documents").join(LETTER);
+    let letter = scratch.path().join("documents").join(LETTER.to_string());
     drop(JsonLinesStore::open(letter.join("document.jsonl"), letter.join("session")).unwrap());
     let program = start(&scratch, &[]);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

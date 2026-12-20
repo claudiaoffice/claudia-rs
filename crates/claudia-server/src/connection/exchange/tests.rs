@@ -13,7 +13,7 @@ use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split}
 use super::*;
 use crate::connection::kept::KeptConnections;
 use crate::connection::wire::Kind;
-use crate::program::DataFolder;
+use crate::program::{DataFolder, DocumentId};
 
 mod buffer_share;
 mod dialling_end;
@@ -21,7 +21,10 @@ mod twice;
 mod when_the_document_host_ends;
 
 /// The document of the tests, named by the dot of its creating step, which `steps_of_a_peer` makes.
-const LETTER: &str = "000000000000004d-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
 
 /// The dot of the creating step of [`LETTER`].
 fn letter() -> Dot {
@@ -53,7 +56,7 @@ impl Scratch {
 
     /// The documents of the folder, after the document [`LETTER`] was given `steps`.
     fn documents(&self, steps: &[SealedStep]) -> Documents {
-        let folder = self.0.join("documents").join(LETTER);
+        let folder = self.0.join("documents").join(LETTER.to_string());
         let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
         for step in steps {
             store.append(step.clone()).unwrap();

@@ -9,7 +9,7 @@ use axum::Router;
 use axum::extract::Path;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::routing::get;
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use futures_util::{SinkExt, StreamExt};
@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::Message;
 use super::Windows;
 use crate::documents::Documents;
 use crate::host::{RequestToken, TextEdit, WindowCharId, WindowEvent};
-use crate::program::DataFolder;
+use crate::program::{DataFolder, DocumentId};
 
 #[path = "../../tests/failing_store/mod.rs"]
 mod failing_store;
@@ -34,7 +34,10 @@ use failing_store::{FailingStore, Then};
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The document "letter", named by the creating step another device makes in these tests, its opening 77 (D3110).
-const LETTER: &str = "000000000000004d-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
 
 /// A socket buffer small enough that a window that reads nothing fills it at once.
 const SMALL_BUFFER: u32 = 4096;
@@ -219,7 +222,7 @@ fn steps_of_a_peer(more: usize, size: usize) -> Vec<SealedStep> {
 /// the steps of `steps_of_a_peer` after it can be.
 async fn letter(scratch: &Scratch, small: bool) -> Served<JsonLinesStore> {
     // An empty document's file, as the program finds one (D3086, D3087).
-    let folder = scratch.0.join("documents").join(LETTER);
+    let folder = scratch.0.join("documents").join(LETTER.to_string());
     let file = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session"));
     drop(file.unwrap_or_else(|error| panic!("{error}")));
     let served = serve(Documents::new(scratch.data()), small, |windows| windows);
@@ -366,7 +369,7 @@ async fn a_window_that_says_no_hello_in_time_is_closed_with_4408_whatever_it_pin
 async fn a_window_that_reads_nothing_ends_its_task_after_the_stop() {
     let scratch = Scratch::new("window-stops-unread");
     let served = letter(&scratch, true).await;
-    let mut slow = open(&served.address, LETTER, true).await;
+    let mut slow = open(&served.address, &LETTER.to_string(), true).await;
     say_hello(&mut slow, json!({})).await;
     frame(&mut slow).await;
     let connection = served.documents.connection(LETTER);
@@ -395,9 +398,9 @@ async fn the_events_another_windows_edit_made_are_waiting_once_the_edit_is_answe
     let scratch = Scratch::new("window-event-now");
     let documents = Documents::with_stores(scratch.data(), |_| Ok(FailingStore::default()));
     let typing = documents.create().await.unwrap_or_else(|error| panic!("{error}"));
-    let id = typing.document().to_string();
+    let id = typing.document();
     let mut other = documents
-        .attach_window(&id)
+        .attach_window(id)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     let text = typing.shown_text().await.unwrap_or_else(|| panic!("the text"));

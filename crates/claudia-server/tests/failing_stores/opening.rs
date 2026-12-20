@@ -54,8 +54,12 @@ static TRIED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_program_restarts() {
     let scratch = Scratch::new("no-store");
     let data = scratch.0.join("data");
-    std::fs::create_dir_all(data.join("documents").join(LETTER)).unwrap();
-    std::fs::write(data.join("documents").join(LETTER).join("document.jsonl"), "").unwrap();
+    std::fs::create_dir_all(data.join("documents").join(LETTER.to_string())).unwrap();
+    std::fs::write(
+        data.join("documents").join(LETTER.to_string()).join("document.jsonl"),
+        "",
+    )
+    .unwrap();
     let documents: Documents<FailingStore> = Documents::with_stores(DataFolder::lock(&data).unwrap(), |_| {
         TRIED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err(Error::Document("the disk is gone".into()))
@@ -100,7 +104,7 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
             .parent()
             .and_then(std::path::Path::file_name)
             .map(ToOwned::to_owned);
-        if document.as_deref() == Some(std::ffi::OsStr::new(SLOW)) {
+        if document.as_deref() == Some(std::ffi::OsStr::new(&SLOW.to_string())) {
             SLOW_OPENING.wait();
         }
         Ok(FailingStore::default())

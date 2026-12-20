@@ -33,7 +33,8 @@ pub enum Error {
         /// The data folder.
         path: PathBuf,
     },
-    /// A string that is not a document's id in its one form (D3110), which names no other folder.
+    /// A string that is not a document's id in its one form (D3110), which names no other folder: said only where an
+    /// id comes in as text.
     NotADocumentId,
     /// The document's file holds another document than the one its folder is named after (D3110).
     OtherDocument,
