@@ -5,6 +5,7 @@
 mod document;
 
 mod author_branch_view;
+mod built_on_hidden;
 mod hidden_characters;
 mod host_sessions;
 mod locked_text;

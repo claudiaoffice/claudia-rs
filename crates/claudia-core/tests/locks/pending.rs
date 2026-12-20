@@ -301,18 +301,28 @@ fn a_merge_that_touches_a_held_part_is_pending_as_a_whole() {
     assert_eq!(text(&ana), "helloX world");
 }
 
+/// A step made after a hidden one waits with it, though it touches nothing held (Taiga #1116): no head has a hidden
+/// step in its past, so no step made later counts as having seen what its author never saw applied.
 #[test]
-fn a_step_after_a_hidden_one_that_touches_nothing_held_shows() {
+fn a_step_after_a_hidden_one_waits_with_it_though_it_touches_nothing_held() {
     let (mut ana, mut ben, hers, his) = crossing();
     let primitives = set(&ben, 3);
     let elsewhere = make(&mut ben, HIM, primitives);
     receive(&mut ana, &his);
     receive(&mut ana, &elsewhere);
-    assert_eq!(colour_of(&ana), Some(&Value::Integer(3)));
+    assert_eq!(colour_of(&ana), None);
     assert_eq!(
         ana.main().pending(),
-        [(his.id, Pending::Hidden { claim: hers.id })].into()
+        [
+            (his.id, Pending::Hidden { claim: hers.id }),
+            (elsewhere.id, Pending::Hidden { claim: hers.id })
+        ]
+        .into()
     );
+    assert!(!ana.main().heads().contains(&elsewhere.last()), "no head");
+    release(&mut ana, HER, hers.id);
+    assert_eq!(colour_of(&ana), Some(&Value::Integer(3)), "it keeps its own stamp");
+    assert!(ana.main().heads().contains(&elsewhere.last()));
 }
 
 #[test]

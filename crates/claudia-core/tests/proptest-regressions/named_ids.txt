@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5ddae304ba39f350656ae05776ff151cfcb7bdff91bfed5a6cabf97acf8f7a88 # shrinks to events = [Claim { device: 2, start: 0, length: 1 }, Type { device: 1, position: 0, text: "a" }, Type { device: 1, position: 0, text: "a" }, Type { device: 0, position: 2871982307163308521, text: "a" }, Sync { from: 0, to: 0, seed: 0 }, Type { device: 0, position: 789513549931, text: "a" }, Sync { from: 2, to: 0, seed: 797353566883254864 }]
