@@ -91,8 +91,9 @@ test('A step lost on its way is made up for once the connection is dialled again
     const link = mesh.link(ben, ana)
     link.toDialling.drop('steps')
     await types(mesh, ana, 0, ' one')
+    // Her session's step goes out once her window closed: that frame is the one lost.
+    await expect.poll(() => link.toDialling.dropped.get('steps'), { message: 'a frame of steps is lost', timeout: 10_000 }).toBe(1)
     await types(mesh, ana, 1, ' two')
-    expect(link.toDialling.dropped.get('steps')).toBe(1)
     // A connection that stays up never asks for a lost step again (a limit, Taiga #1201): TCP loses
     // none, so only a new connection's catch-up brings it.
     await link.cut()
