@@ -21,7 +21,21 @@ export interface Piece {
   /** Whose caret this is, when it is someone else's. */
   peer?: MarkHolder
   /** Part of a preview, which replaces the drawn characters from `at` up to `end`. */
-  preview?: { end: number }
+  preview?: PreviewPlace
+}
+
+/** Where a piece of a preview is: the drawn characters the preview replaces end at `end`; `before` UTF-16 units of the
+ *  preview's text come before the piece, of `length` in all. */
+export interface PreviewPlace {
+  end: number
+  before: number
+  length: number
+}
+
+/** Where a click `units` UTF-16 units into a piece of a preview puts the caret: the nearer end of the words the preview
+ *  replaces, by where the click is in the whole preview (D3134). */
+export function clickedInPreview(at: number, preview: PreviewPlace, units: number): number {
+  return (preview.before + units) * 2 < preview.length ? at : preview.end
 }
 
 /** A paragraph as the component draws it: its pieces, where it ends, and whether it has no character. */
@@ -49,12 +63,12 @@ export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: 
       if (at === caretAt) pieces.push(caretPiece(at))
     }
     for (let at = first; at <= end; at++) {
-      const preview = marks.previews.find((p) => p.at === at)
+      const previews = marks.previews.filter((p) => p.at === at)
       placesBefore(at)
-      if (preview) {
-        const skipped = Math.min(preview.replaced, end - at)
+      if (previews.length > 0) {
+        const skipped = Math.min(Math.max(...previews.map((p) => p.replaced)), end - at)
         if (caretAt > at && caretAt < at + skipped) pieces.push(caretPiece(at))
-        pieces.push(...previewPieces(preview))
+        for (const preview of previews) pieces.push(...previewPieces(preview))
         if (skipped > 0) {
           at += skipped - 1
           continue
@@ -95,6 +109,8 @@ function textInto(pieces: Piece[], { at, ch, selected, held, selectedBy }: Drawn
 
 /** A preview: its text before its typist's caret, the caret, its text after; empty parts left out. */
 function previewPieces(preview: PreviewMark): Piece[] {
+  const before = preview.text.slice(0, preview.caret)
+  const after = preview.text.slice(preview.caret)
   const piece = (part: string, text: string, mark: Pick<Piece, 'held' | 'peer'>): Piece => ({
     key: `p${preview.key}${part}`,
     at: preview.at,
@@ -102,10 +118,8 @@ function previewPieces(preview: PreviewMark): Piece[] {
     selected: false,
     caret: false,
     ...mark,
-    preview: { end: preview.at + preview.replaced },
+    preview: { end: preview.at + preview.replaced, before: part === '0' ? 0 : before.length, length: preview.text.length },
   })
-  const before = preview.text.slice(0, preview.caret)
-  const after = preview.text.slice(preview.caret)
   return [
     ...(before ? [piece('0', before, { held: preview.holder })] : []),
     piece('k', '', { peer: preview.holder }),

@@ -3,7 +3,7 @@
 // in the drawn text, counted as the text view counts its caret (drawn characters from the start, paragraph breaks
 // included), so that the pieces the window draws need no ids. What the device sends, and how, is read elsewhere.
 import type { CharId, CharRange, User } from '../protocol-4.generated'
-import { anchorIndex, type DrawnCharacter, type DrawnParagraph } from './drawn-text'
+import { isUnanswered, type DrawnCharacter, type DrawnParagraph } from './drawn-text'
 import { scalarsOf } from './text-units'
 
 /** Who a mark is of: a person, or this device's own other window ("you, in another window", D3120). */
@@ -78,14 +78,18 @@ export interface WindowMarks {
 /** The marks of `sources` over the drawn paragraphs. */
 export function windowMarks(paragraphs: readonly DrawnParagraph[], sources: MarkSources): WindowMarks {
   const drawn: DrawnCharacter[] = paragraphs.flatMap((p) => [{ id: p.id, ch: '' }, ...p.characters])
-  const indexOf = (id: CharId) => anchorIndex(drawn, id) - 1
+  const places = new Map<string, number>()
+  drawn.forEach((c, k) => {
+    if (!isUnanswered(c.id)) places.set(JSON.stringify(c.id), k)
+  })
+  const indexOf = (id: CharId) => places.get(JSON.stringify(id)) ?? -1
   const spans = (from: readonly HeldSource[]) =>
     from.flatMap(({ holder, char_range }) => {
       const span = spanOf(indexOf, char_range)
       return span ? [{ ...span, holder }] : []
     })
   const previews = sources.previews.flatMap((source) => {
-    const mark = previewMark(drawn, indexOf, source)
+    const mark = previewMark(indexOf, source)
     return mark ? [mark] : []
   })
   const carets = sources.carets.flatMap(({ key, holder, after }) => {
@@ -101,7 +105,7 @@ function spanOf(indexOf: (id: CharId) => number, range: CharRange): { from: numb
   return from < 0 || to < from ? null : { from, to }
 }
 
-function previewMark(drawn: readonly DrawnCharacter[], indexOf: (id: CharId) => number, source: PreviewSource): PreviewMark | null {
+function previewMark(indexOf: (id: CharId) => number, source: PreviewSource): PreviewMark | null {
   let at: number
   let replaced = 0
   if (source.char_range) {
@@ -110,8 +114,8 @@ function previewMark(drawn: readonly DrawnCharacter[], indexOf: (id: CharId) => 
     at = span.from
     replaced = span.to - span.from + 1
   } else {
-    const after = anchorIndex(drawn, source.after)
-    if (after < 0) return null
+    const after = source.after === null ? 0 : indexOf(source.after) + 1
+    if (after < 1 && source.after !== null) return null
     at = Math.max(1, after) // the head of the text is the start of its first paragraph
   }
   const caret = scalarsOf(source.text).slice(0, source.caret).join('').length

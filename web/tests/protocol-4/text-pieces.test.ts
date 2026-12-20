@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DrawnParagraph } from '~/lib/protocol-4/drawn-text'
-import { paragraphPieces } from '~/lib/protocol-4/text-pieces'
+import { clickedInPreview, paragraphPieces } from '~/lib/protocol-4/text-pieces'
 import type { MarkHolder, WindowMarks } from '~/lib/protocol-4/window-marks'
 
 const A = 'a000000000000001'
@@ -79,8 +79,8 @@ describe('the pieces of a paragraph with others\' marks', () => {
     const [p] = paragraphPieces(TEXT, 10, 10, { ...NONE, held: [{ from: 5, to: 9, holder: OWN }], previews: [preview], carets: [{ key: 'gone', at: 7, holder: ANA }] })
     expect(p?.pieces).toEqual([
       { key: 't1', at: 1, text: 'The ', selected: false, caret: false },
-      { key: 'pp0', at: 5, text: 'quick red', selected: false, caret: false, held: OWN, preview: { end: 10 } },
-      { key: 'ppk', at: 5, text: '', selected: false, caret: false, peer: OWN, preview: { end: 10 } },
+      { key: 'pp0', at: 5, text: 'quick red', selected: false, caret: false, held: OWN, preview: { end: 10, before: 0, length: 9 } },
+      { key: 'ppk', at: 5, text: '', selected: false, caret: false, peer: OWN, preview: { end: 10, before: 9, length: 9 } },
       { key: 'c', at: 10, text: '', selected: false, caret: true },
     ])
   })
@@ -106,5 +106,23 @@ describe('the pieces of a paragraph with others\' marks', () => {
       ['The', ANA],
       [' quick', null],
     ])
+  })
+
+  it('draws two previews at one place, one after the other', () => {
+    const two = [
+      { key: 'a', at: 10, replaced: 0, text: '!', caret: 1, holder: ANA },
+      { key: 'b', at: 10, replaced: 0, text: '?', caret: 1, holder: OWN },
+    ]
+    const [p] = paragraphPieces(TEXT, 0, 0, { ...NONE, previews: two })
+    expect(p?.pieces.filter((piece) => piece.text).map((piece) => piece.text)).toEqual(['The quick', '!', '?'])
+  })
+
+  it('takes a click in a preview to the nearer end of the words it replaces, over the whole preview', () => {
+    const preview = { key: 'p', at: 5, replaced: 5, text: 'quick red', caret: 6, holder: ANA }
+    const [p] = paragraphPieces(TEXT, 0, 0, { ...NONE, previews: [preview] })
+    const after = p!.pieces.find((piece) => piece.key === 'pp1')!
+    expect(clickedInPreview(after.at, after.preview!, 0)).toBe(10) // right after the typist's caret: nearer the end
+    const before = p!.pieces.find((piece) => piece.key === 'pp0')!
+    expect(clickedInPreview(before.at, before.preview!, 2)).toBe(5)
   })
 })

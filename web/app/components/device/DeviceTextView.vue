@@ -7,7 +7,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
 import { caretName, heldByWords, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
-import { paragraphPieces, type Piece } from '~/lib/protocol-4/text-pieces'
+import { clickedInPreview, paragraphPieces, type Piece, type PreviewPlace } from '~/lib/protocol-4/text-pieces'
 import { markSourcesOf } from '~/lib/protocol-4/mark-sources'
 import { windowMarks } from '~/lib/protocol-4/window-marks'
 import { scalarsBeforeUnit } from '~/lib/protocol-4/text-units'
@@ -57,11 +57,18 @@ function clicked(event: MouseEvent): number | null {
   const piece = point?.node.parentElement?.closest<HTMLElement>('[data-at]')
   if (point && piece && point.node.nodeType === Node.TEXT_NODE) {
     const text = point.node.textContent ?? ''
-    if (piece.dataset.atEnd) return point.offset * 2 < text.length ? Number(piece.dataset.at) : Number(piece.dataset.atEnd)
+    const preview = previewOf(piece)
+    if (preview) return clickedInPreview(Number(piece.dataset.at), preview, point.offset)
     return Number(piece.dataset.at) + scalarsBeforeUnit(text, point.offset)
   }
   const paragraph = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-end]') : null
   return paragraph ? Number(paragraph.dataset.end) : null
+}
+
+/** The place in a preview a piece of it carries, when it is one. */
+function previewOf(piece: HTMLElement): PreviewPlace | null {
+  const { atEnd, previewBefore, previewLength } = piece.dataset
+  return atEnd ? { end: Number(atEnd), before: Number(previewBefore), length: Number(previewLength) } : null
 }
 
 function pointAt(x: number, y: number): { node: Node; offset: number } | null {
@@ -113,6 +120,8 @@ function pieceClass(piece: Piece) {
             :aria-description="piece.held ? heldByWords(piece.held) : undefined"
             :data-at="piece.at"
             :data-at-end="piece.preview?.end"
+            :data-preview-before="piece.preview?.before"
+            :data-preview-length="piece.preview?.length"
             :data-testid="piece.held ? 'device-held' : undefined"
             >{{ piece.text }}</span
           >
