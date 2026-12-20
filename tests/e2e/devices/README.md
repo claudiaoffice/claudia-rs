@@ -134,6 +134,5 @@ What each task of the cut adds here:
   other devices only for the documents it has when it starts; then Ben's dials hers through a `Network`, and each opens
   a window. `Network.break` stops passing bytes on the open connection and refuses new ones, so that each device learns
   of the break only by hearing nothing, as on a real network; `back` listens again on the same port. A test that kills
-  a device adds the errors its windows' browser logs while dialling it in vain to `HarnessWindow.expectedErrors`. A
-  scenario that needs a task not yet on main is `test.fixme`, with the task named above it. How to run the two devices
-  by hand: `doc/notes/two-devices-by-hand.md`.
+  a device adds the errors its windows' browser logs while dialling it in vain to `HarnessWindow.expectedErrors`. How to run the two
+  devices by hand: `doc/notes/two-devices-by-hand.md`.

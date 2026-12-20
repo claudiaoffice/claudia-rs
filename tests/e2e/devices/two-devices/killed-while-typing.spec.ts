@@ -8,8 +8,7 @@ const RED_FOX = 'The quick brown red fox jumps over the lazy dog'
 /** "Half a second after the last letter she typed". */
 const KILLED_AFTER_MS = 500
 
-// Waits for held words between devices (Taiga #1061) and a device apart (#1063): once it is on main, this is `test`.
-test.fixme("Ana's words typed before her device was killed appear on both devices after it is started again", async ({ two }) => {
+test("Ana's words typed before her device was killed appear on both devices after it is started again", async ({ two }) => {
   const { ana, anaWindow, benWindow } = two
   await anaWindow.caretAfter('brown')
   await anaWindow.type(' red')

@@ -4,8 +4,7 @@ Task #1065 of the first P2P cut: the `@core` scenarios of `doc/specs/p2p-cut/two
 owner on 2026-12-17 and 18) as Playwright Test specs on the TypeScript device harness (D3019), two real `claudia`
 programs and the web build's composes window on each; and `doc/notes/two-devices-by-hand.md`, which says how to run the
 two devices by hand on one machine or a LAN. It builds on #1060 (locks between devices), #1061 (presence and previews)
-and #1063 (offline and back): a scenario that needs one of them not yet on main is `test.fixme`, with the task named
-above it, until it is.
+and #1063 (offline and back).
 
 | Item | Where | What it is |
 | --- | --- | --- |

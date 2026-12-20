@@ -6,8 +6,7 @@ import { FAR_AWAY, FOX, WITHIN_5_SECONDS, WITHIN_A_SECOND, alsoWroteBy, breakNet
 
 const RED_FOX = 'The quick brown red fox jumps over the lazy dog'
 
-// Waits for offline and back (Taiga #1063): once it is on main, this is `test`.
-test.fixme('Both write while apart, and once the connection is back each keeps their own text and is told', async ({ two }) => {
+test('Both write while apart, and once the connection is back each keeps their own text and is told', async ({ two }) => {
   const { anaWindow, benWindow } = two
   await breakNetwork(two)
   await anaWindow.caretAfter('brown')

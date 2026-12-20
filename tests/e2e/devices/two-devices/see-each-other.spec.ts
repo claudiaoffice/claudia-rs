@@ -21,8 +21,7 @@ async function anaTypesRed(anaWindow: ComposesWindow, benWindow: ComposesWindow)
     .toBe(true)
 }
 
-// Waits for presence and previews between devices (Taiga #1061): once it is on main, this is `test`.
-test.fixme('Ana and Ben type in different paragraphs at once, and the text is the same on both', async ({ two }) => {
+test('Ana and Ben type in different paragraphs at once, and the text is the same on both', async ({ two }) => {
   const { anaWindow, benWindow } = two
   await anaWindow.caretAfter('brown')
   await benWindow.caretAfter('away')
@@ -32,16 +31,14 @@ test.fixme('Ana and Ben type in different paragraphs at once, and the text is th
   await bothKeep(two, typed)
 })
 
-// Waits for presence and previews between devices (Taiga #1061): once it is on main, this is `test`.
-test.fixme('Ben sees Ana\'s caret with her name, even when she does not type', async ({ two: { anaWindow, benWindow } }) => {
+test('Ben sees Ana\'s caret with her name, even when she does not type', async ({ two: { anaWindow, benWindow } }) => {
   await anaWindow.caretAfter('lazy')
   await expect
     .poll(() => benWindow.showsCaretAfter('Ana', 'lazy'), { message: "Ben's window draws Ana's caret after \"lazy\"", timeout: WITHIN_A_SECOND, intervals: POLL })
     .toBe(true)
 })
 
-// Waits for presence and previews between devices (Taiga #1061): once it is on main, this is `test`.
-test.fixme('Ben sees the words Ana holds, and her typing as she types', async ({ two: { anaWindow, benWindow } }) => {
+test('Ben sees the words Ana holds, and her typing as she types', async ({ two: { anaWindow, benWindow } }) => {
   await anaWindow.caretAfter('brown')
   await anaWindow.type(' red')
   const typed = Date.now()
@@ -52,8 +49,7 @@ test.fixme('Ben sees the words Ana holds, and her typing as she types', async ({
   await drawWithin([benWindow], [RED_FOX, FAR_AWAY], IDLE_SECONDS * 1000 - (Date.now() - typed))
 })
 
-// Waits for locks between devices (Taiga #1060) and the holder's name (#1061): once it is on main, this is `test`.
-test.fixme('A letter Ben types inside the words Ana holds never appears, and his window says why', async ({ two }) => {
+test('A letter Ben types inside the words Ana holds never appears, and his window says why', async ({ two }) => {
   const { anaWindow, benWindow } = two
   // Put there before Ana holds the words: a window draws its caret inside someone's preview at the preview's start,
   // so the arrow keys cannot find the place there.
@@ -67,8 +63,7 @@ test.fixme('A letter Ben types inside the words Ana holds never appears, and his
   for (const window of [anaWindow, benWindow]) expect(await window.paragraphs(), `${window.name} draws`).toEqual([RED_FOX, FAR_AWAY])
 })
 
-// Waits for presence and previews between devices (Taiga #1061): once it is on main, this is `test`.
-test.fixme('After Ana pauses longer than the idle time, Ben may type there', async ({ two }) => {
+test('After Ana pauses longer than the idle time, Ben may type there', async ({ two }) => {
   const { anaWindow, benWindow } = two
   await anaTypesRed(anaWindow, benWindow)
   await bothKeep(two, [RED_FOX, FAR_AWAY])
