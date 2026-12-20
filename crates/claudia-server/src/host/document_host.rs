@@ -183,7 +183,13 @@ where
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
         let (sessions, mut parts) = self.parts();
-        let (done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        let (mut done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        if let Err(EditRefusal::Locked {
+            holder: Holder::Person { opening, name },
+        }) = &mut done
+        {
+            *name = self.peer_name_of(*opening);
+        }
         let cause = Some((window, token));
         (done, self.finish(output, now, ShownTextChange::Any { cause }))
     }

@@ -171,7 +171,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     const { socket, state, view } = await opened()
     view.type('x')
     view.type('y')
-    socket.onmessage?.({ data: JSON.stringify({ id: sentEdits(socket)[0]!.id, ok: false, error: { code: 'locked', message: 'held', held_by: 'Ben' } }) })
+    socket.onmessage?.({ data: JSON.stringify({ id: sentEdits(socket)[0]!.id, ok: false, error: { code: 'locked', message: 'held', held_by: 'Ben', own_window: false } }) })
     await flush()
     expect(drawn(state)).toEqual(['Hi '])
     expect(state.caretAt).toBe(4)
@@ -298,12 +298,21 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(sentEdits(socket)).toHaveLength(0)
   })
 
-  it('says it is the person’s own other window when a `locked` refusal names no one (D3120)', async () => {
+  it('says it is the person’s own other window when a `locked` refusal says so (D3177)', async () => {
+    const { socket, state, view } = await opened()
+    view.type('x')
+    const id = sentEdits(socket)[0]!.id
+    socket.onmessage?.({ data: JSON.stringify({ id, ok: false, error: { code: 'locked', message: 'held', held_by: 'Ana', own_window: true } }) })
+    await flush()
+    expect(state.note).toEqual({ kind: 'held', user: 'Ana', own: true })
+  })
+
+  it('takes a `locked` refusal that names no one for someone not known here, not the own other window (D3177)', async () => {
     const { socket, state, view } = await opened()
     view.type('x')
     socket.refuse(sentEdits(socket)[0]!.id, 'locked', 'held')
     await flush()
-    expect(state.note).toEqual({ kind: 'held', user: null, own: true })
+    expect(state.note).toEqual({ kind: 'held', user: null, own: false })
   })
 
   it('cuts a long paste into requests the device takes, and stops a paste at a held place', async () => {

@@ -484,7 +484,10 @@ impl Sessions {
         }
         match error.why {
             TypingFailure::Make(MakeError::Held { claim }) => EditRefusal::Locked {
-                holder: Holder::Person { opening: claim.opening },
+                holder: Holder::Person {
+                    opening: claim.opening,
+                    name: None,
+                },
             },
             TypingFailure::Make(MakeError::Store(_)) => {
                 *parts.write_failed = true;

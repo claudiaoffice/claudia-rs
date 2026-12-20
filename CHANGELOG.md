@@ -7,6 +7,13 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Between devices
 
+- Presence and previews (D3162, D3175, D3176, #1061): each device sends its presence, keyed by its opening, and the
+  preview of its typing, keyed by its claim, with a growing number and a body of format 1 (D3175): the author's id,
+  name and colour, the branch and each window's caret and selection; a preview's place, text and caret. Only the
+  latest per key is sent, before any steps; news is passed on to the other connections, never stored. Presence is
+  resent every 2 s and forgotten 5 s after it last came or when every connection it came on has closed. Limits: 256
+  openings with presence, 64 previews whose claim is not here per connection, 64 KiB per body.
+
 - Peer protocol 0.1 (D3160–D3165, #1059): a document's devices connect over TCP, one connection per document. Each end
   sends the preamble `claudia\0` with the major and minor version (0, 1), then frames: a `u32` length, big-endian, a
   byte naming the kind and the message in `postcard` 1. Built: hello (the creating step's dot, the program run id,
@@ -98,6 +105,13 @@ the document file (CONTRIBUTING rule 5). Newest first.
   format is refused and the file left as it is. No migration: nothing was stored before.
 
 ### Protocol 4
+
+- Whose lock a refusal names (D3177, #1061): a `locked` error carries `own_window`, true for the device's author in
+  another window, and `held_by`, the holder's name: the author's for their own other window, another device's
+  person's from their presence, left out where they cannot be named. Before, `held_by` was always left out.
+- Other devices in `people`, `held` and `previews` (#1061): another device's carets come in `people`, its held words
+  in `held` and its previews in `previews`, with `own_window` false and `user` the name its presence carries, or null
+  until that has come. A caret's id is `<opening>.<window>`, a held words' and a preview's the claim's dot.
 
 - Presence between a device's own windows (D3107, #1047): new events `held { items }` and `people { items }`, each the
   window's whole set now, sent when it changed, `[]` for none. A `HeldWords` item is `{ id, user, own_window, after,

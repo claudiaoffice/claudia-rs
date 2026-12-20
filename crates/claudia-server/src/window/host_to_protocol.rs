@@ -193,24 +193,40 @@ pub(crate) fn cursor(done: &EditDone) -> Option<CharId> {
     done.caret.map(char_id)
 }
 
-/// Why an edit was refused, as protocol 4's error (D3128).
+/// Why an edit was refused, as protocol 4's error (D3128): a `locked` one says whether the holder is the device's author,
+/// named `author`, in another window, and names the holder when known (D3177).
 #[must_use]
-pub(crate) fn protocol_error(refusal: &EditRefusal) -> ProtocolError {
-    let (code, message) = match refusal {
-        EditRefusal::NotFound => (ErrorCode::NotFound, "A character of the edit is not here."),
+pub(crate) fn protocol_error(refusal: &EditRefusal, author: &str) -> ProtocolError {
+    let (code, message, held_by, own_window) = match refusal {
+        EditRefusal::NotFound => (ErrorCode::NotFound, "A character of the edit is not here.", None, None),
         EditRefusal::Locked {
             holder: Holder::OtherWindow,
-        } => (ErrorCode::Locked, "You are typing here in another window."),
-        // Their name comes with their presence (Taiga #1061): until then, `held_by` is left out.
+        } => (
+            ErrorCode::Locked,
+            "You are typing here in another window.",
+            Some(User(author.to_owned())),
+            Some(true),
+        ),
         EditRefusal::Locked {
-            holder: Holder::Person { .. },
-        } => (ErrorCode::Locked, "Someone else is typing here."),
-        EditRefusal::DocumentClosing => (ErrorCode::NotSaved, "The document could not be saved and closes."),
+            holder: Holder::Person { name, .. },
+        } => (
+            ErrorCode::Locked,
+            "Someone else is typing here.",
+            name.clone().map(User),
+            Some(false),
+        ),
+        EditRefusal::DocumentClosing => (
+            ErrorCode::NotSaved,
+            "The document could not be saved and closes.",
+            None,
+            None,
+        ),
     };
     ProtocolError {
         code,
         message: message.to_owned(),
-        held_by: None,
+        held_by,
+        own_window,
         retry_after: None,
     }
 }

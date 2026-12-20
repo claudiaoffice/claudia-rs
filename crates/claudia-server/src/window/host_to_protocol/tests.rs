@@ -227,19 +227,49 @@ fn the_text_a_window_is_shown_becomes_paragraphs_of_text_chunks() {
 }
 
 #[test]
-fn each_refusal_has_its_code_and_a_person_is_named_only_when_known() {
-    assert_eq!(protocol_error(&EditRefusal::NotFound).code, ErrorCode::NotFound);
-    assert_eq!(protocol_error(&EditRefusal::DocumentClosing).code, ErrorCode::NotSaved);
-    let other_window = protocol_error(&EditRefusal::Locked {
-        holder: Holder::OtherWindow,
-    });
+fn each_refusal_has_its_code_and_a_locked_one_says_whether_it_is_the_own_other_window_and_names_who_when_known() {
+    let not_found = protocol_error(&EditRefusal::NotFound, "Ana");
+    assert_eq!((not_found.code, not_found.own_window), (ErrorCode::NotFound, None));
+    assert_eq!(
+        protocol_error(&EditRefusal::DocumentClosing, "Ana").code,
+        ErrorCode::NotSaved
+    );
+    let other_window = protocol_error(
+        &EditRefusal::Locked {
+            holder: Holder::OtherWindow,
+        },
+        "Ana",
+    );
     assert_eq!(other_window.code, ErrorCode::Locked);
-    assert_eq!(other_window.held_by, None);
-    let person = protocol_error(&EditRefusal::Locked {
-        holder: Holder::Person { opening: OPENING },
-    });
+    assert_eq!(
+        (other_window.held_by, other_window.own_window),
+        (Some(User("Ana".to_owned())), Some(true))
+    );
+    let person = protocol_error(
+        &EditRefusal::Locked {
+            holder: Holder::Person {
+                opening: OPENING,
+                name: Some("Ben".to_owned()),
+            },
+        },
+        "Ana",
+    );
     assert_eq!(person.code, ErrorCode::Locked);
+    assert_eq!(
+        (person.held_by, person.own_window),
+        (Some(User("Ben".to_owned())), Some(false))
+    );
     assert_ne!(person.message, other_window.message);
+    let unnamed = protocol_error(
+        &EditRefusal::Locked {
+            holder: Holder::Person {
+                opening: OPENING,
+                name: None,
+            },
+        },
+        "Ana",
+    );
+    assert_eq!((unnamed.held_by, unnamed.own_window), (None, Some(false)));
 }
 
 #[test]

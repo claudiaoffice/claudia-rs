@@ -66,7 +66,7 @@ pub(super) async fn replace_text(
     let answer = window.replace_text(host_to_protocol::request_token(id), edit);
     let done = match awaiting(socket, window, answer).await? {
         Ok(done) => done,
-        Err(refusal) => return Ok(Err(host_to_protocol::protocol_error(&refusal))),
+        Err(refusal) => return Ok(Err(host_to_protocol::protocol_error(&refusal, &window.author_name()))),
     };
     let version = version_now(socket, window).await?;
     Ok(result(&Written {

@@ -47,7 +47,7 @@ undecided until the owner agrees.
 
 ## Open
 
-- Whose lock a `locked` refusal names (from #1056's review): a question to the owner on Taiga #1061.
+- Whose lock a `locked` refusal names: answered by the owner as D3177 and built.
 - The web's half (#1056): unknown people keyed by window id, colours by connection, drawing other devices' places.
 - Browser journeys of two devices: not run; covered headless by `syncing_steps`' presence tests, and the page object
   of `tests/e2e/devices/composes_window.py` (#1057) is there to build them on.

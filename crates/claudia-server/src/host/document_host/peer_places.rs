@@ -306,7 +306,7 @@ where
     }
 
     /// The name the presence of `opening` gives its author; `None` when it is not known here or empty.
-    fn peer_name_of(&self, opening: OpeningId) -> Option<String> {
+    pub(super) fn peer_name_of(&self, opening: OpeningId) -> Option<String> {
         let read = self.places.presences.get(&opening)?.read.as_ref()?;
         (!read.name.is_empty()).then(|| read.name.clone())
     }

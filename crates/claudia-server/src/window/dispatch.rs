@@ -19,6 +19,7 @@ pub(super) fn error(code: ErrorCode, message: impl Into<String>) -> ProtocolErro
         code,
         message: message.into(),
         held_by: None,
+        own_window: None,
         retry_after: None,
     }
 }
