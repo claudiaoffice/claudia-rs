@@ -247,7 +247,7 @@ pub(crate) enum HostEnd {
 /// When the core cannot be opened, it ends at
 /// once with the reason, and every request sent to it is dropped with its channels.
 pub(crate) async fn serve<S: Store + Send + 'static>(
-    open: impl FnOnce() -> Result<DocumentHost<S>, Error> + Send + 'static,
+    open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
     mut requests: HostRequests,
 ) -> HostEnd
 where
@@ -259,8 +259,8 @@ where
         Ok(opened) => opened,
         Err(error) => std::panic::resume_unwind(error.into_panic()),
     };
-    let host = match opened {
-        Ok(host) => host,
+    let (host, recovered) = match opened {
+        Ok(opened) => opened,
         Err(error) => {
             // Not the error itself, which names the document's file (§6).
             tracing::warn!("a document could not be opened");
@@ -272,7 +272,10 @@ where
         windows: std::collections::BTreeMap::new(),
         connections: ConnectionChannels::default(),
     };
-    loop {
+    // What recovering made has no window nor connection to go to yet; sent all the same, as any output is.
+    task.send(recovered);
+    // A store that failed while recovering closes the document before anything is served (D3093).
+    while !task.host.store_failed() {
         let deadline = task.host.deadline();
         tokio::select! {
             biased;
@@ -286,9 +289,6 @@ where
                 let output = task.host.tick(now());
                 task.send(output);
             }
-        }
-        if task.host.store_failed() {
-            break;
         }
         // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
         // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
@@ -450,7 +450,7 @@ where
 }
 
 /// The time now, for the document host's core, which reads no clock (D3081).
-fn now() -> HostNow {
+pub(crate) fn now() -> HostNow {
     let since_epoch = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();

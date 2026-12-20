@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+    AllowAll, AuthorId, Branch, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 
 use claudia_core::replication::Step;
-use claudia_core::storage::{MemoryStore, SealedStep};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep};
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::*;
-use crate::program::DocumentFolder;
+use crate::program::{DocumentFolder, Settings};
 
 fn insert(after: Option<Dot>, text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
@@ -36,8 +36,13 @@ fn on_hi(test: &str) -> (std::path::PathBuf, HostTask<MemoryStore>, Dot) {
         .expect("nothing holds it")
         .id;
     let store = replica.store().clone();
-    let host = DocumentHost::open(DocumentFolder::open(&path).expect("the folder opens"), |_| Ok(store))
-        .expect("the document opens");
+    let (host, _) = DocumentHost::open(
+        DocumentFolder::open(&path).expect("the folder opens"),
+        &Settings::default(),
+        HostNow { wall_seconds: 0 },
+        |_| Ok(store),
+    )
+    .expect("the document opens");
     let task = HostTask {
         host,
         windows: BTreeMap::new(),
@@ -174,8 +179,13 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
     let mut peer = Replica::new(OpeningId::from_random(9));
     peer.receive(created.clone(), &AllowAll).expect("the creating step");
     let store = replica.store().clone();
-    let host = DocumentHost::open(DocumentFolder::open(&path).expect("the folder opens"), |_| Ok(store))
-        .expect("the document opens");
+    let (host, _) = DocumentHost::open(
+        DocumentFolder::open(&path).expect("the folder opens"),
+        &Settings::default(),
+        HostNow { wall_seconds: 0 },
+        |_| Ok(store),
+    )
+    .expect("the document opens");
     let mut task = HostTask {
         host,
         windows: BTreeMap::new(),
@@ -218,4 +228,132 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
         }
     );
     let _ = std::fs::remove_dir_all(&path);
+}
+
+/// A store in memory whose lock entries cannot be written.
+#[derive(Debug)]
+struct LocksFail(MemoryStore);
+
+/// The failure of [`LocksFail`].
+#[derive(Debug)]
+struct LockFailed;
+
+impl std::fmt::Display for LockFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the lock entry could not be written")
+    }
+}
+
+impl std::error::Error for LockFailed {}
+
+/// What the store in memory, which cannot fail, gave.
+fn kept<T>(result: Result<T, std::convert::Infallible>) -> T {
+    match result {
+        Ok(value) => value,
+    }
+}
+
+impl Store for LocksFail {
+    type Error = LockFailed;
+
+    fn append(&mut self, step: SealedStep) -> Result<(), LockFailed> {
+        kept(self.0.append(step));
+        Ok(())
+    }
+    fn step(&self, id: Dot) -> Result<Option<SealedStep>, LockFailed> {
+        Ok(kept(self.0.step(id)))
+    }
+    fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, LockFailed> {
+        Ok(kept(self.0.missing_from(version_vector)))
+    }
+    fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), LockFailed> {
+        kept(self.0.put_blob(address, bytes));
+        Ok(())
+    }
+    fn blob(&self, address: &BlobAddress) -> Result<Option<Vec<u8>>, LockFailed> {
+        Ok(kept(self.0.blob(address)))
+    }
+    fn append_lock(&mut self, _entry: SealedLock) -> Result<(), LockFailed> {
+        Err(LockFailed)
+    }
+    fn locks(&self) -> Result<Vec<SealedLock>, LockFailed> {
+        Ok(kept(self.0.locks()))
+    }
+    fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), LockFailed> {
+        kept(self.0.prune_locks(pruned, floor));
+        Ok(())
+    }
+    fn lock_floor(&self) -> Result<Option<Vec<u8>>, LockFailed> {
+        Ok(kept(self.0.lock_floor()))
+    }
+    fn save_session(&mut self, sealed: &[u8]) -> Result<(), LockFailed> {
+        kept(self.0.save_session(sealed));
+        Ok(())
+    }
+    fn session(&self) -> Result<Option<Vec<u8>>, LockFailed> {
+        Ok(kept(self.0.session()))
+    }
+    fn clear_session(&mut self) -> Result<(), LockFailed> {
+        kept(self.0.clear_session());
+        Ok(())
+    }
+}
+
+/// A store that fails while recovering closes the document before anything is served (D3093, D3095): a window's
+/// request sent before the document host opened gets no answer, and both openings stay on the list.
+#[tokio::test]
+async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_anything() {
+    let path = std::env::temp_dir()
+        .join("claudia-server-unit")
+        .join(format!("{}-recovery-fails", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    // An opening that crashed in a lock session on "Hi": its session is saved, its claim stored.
+    let mut crashed = DocumentFolder::open(&path).expect("the folder opens");
+    crashed.add_this_opening().expect("the list is written");
+    let mut replica = Replica::new(crashed.opening());
+    let created = replica
+        .create(AuthorId(3), 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
+        .expect("an empty replica creates")
+        .id;
+    replica
+        .make(AuthorId(3), 0, insert(Some(created), "Hi"), &AllowAll)
+        .expect("nothing holds it");
+    replica
+        .begin_session(AuthorId(3), 0, &Branch::Main, Key::of_document("text"), 0..2, 2)
+        .expect("the session begins");
+    let store = LocksFail(replica.store().clone());
+    let (windows, windows_requests) = mpsc::unbounded_channel();
+    let (_connections, connections_requests) = mpsc::channel(1);
+    let (_stopping, stopping) = watch::channel(false);
+    let (answer, answered) = oneshot::channel();
+    windows
+        .send(WindowRequest::VersionVectorNow { answer })
+        .expect("the document host takes requests");
+    let folder = path.clone();
+    let open = move || {
+        DocumentHost::open(
+            DocumentFolder::open(folder)?,
+            &Settings::default(),
+            HostNow { wall_seconds: 0 },
+            |_| Ok(store),
+        )
+    };
+    let requests = HostRequests {
+        windows: windows_requests,
+        connections: connections_requests,
+        stopping,
+    };
+    // Bounded, so that a document host that serves after all fails the test rather than holding it up.
+    let end = tokio::time::timeout(std::time::Duration::from_secs(10), serve(open, requests)).await;
+    let listed = DocumentFolder::open(&path)
+        .expect("the folder opens")
+        .not_closed_cleanly()
+        .len();
+    let _ = std::fs::remove_dir_all(&path);
+    assert_eq!(end.ok(), Some(HostEnd::StoreFailed), "the document host ends at once");
+    assert!(answered.await.is_err(), "the window's request is dropped unanswered");
+    assert_eq!(
+        listed, 2,
+        "the crashed opening and the one that failed while recovering"
+    );
 }

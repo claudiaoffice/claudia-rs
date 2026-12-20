@@ -3,7 +3,8 @@ use claudia_core::storage::MemoryStore;
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::*;
-use crate::program::DocumentFolder;
+use crate::host::HostNow;
+use crate::program::{DocumentFolder, Settings};
 
 /// A folder of its own for one test, deleted when the test ends.
 struct Scratch(std::path::PathBuf);
@@ -18,7 +19,11 @@ impl Scratch {
     }
 
     fn host(&self) -> DocumentHost<MemoryStore> {
-        DocumentHost::open(DocumentFolder::open(&self.0).unwrap(), |_| Ok(MemoryStore::default())).unwrap()
+        let folder = DocumentFolder::open(&self.0).unwrap();
+        let now = HostNow { wall_seconds: 0 };
+        DocumentHost::open(folder, &Settings::default(), now, |_| Ok(MemoryStore::default()))
+            .unwrap()
+            .0
     }
 }
 

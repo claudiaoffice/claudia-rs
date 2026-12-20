@@ -8,7 +8,7 @@ use claudia_core::storage::Store;
 
 use super::{Documents, HostState, OpenStore};
 use crate::Error;
-use crate::host::{AttachedWindow, DocumentHost};
+use crate::host::{AttachedWindow, DocumentHost, HostNow, HostOutput};
 use crate::program::{DataFolder, DocumentId, random};
 
 /// Where new documents' ids come from, and when they are created: the system's, unless a test sets its own.
@@ -44,18 +44,20 @@ pub(super) enum HostOpening {
 }
 
 impl HostOpening {
-    /// Opens the document `id` of `data`, its store opened by `open_store`, as this says.
+    /// Opens the document `id` of `data`, its store opened by `open_store`, as this says, at `now`; and what
+    /// recovering on opening made (D3095).
     pub(super) fn open<S: Store>(
         self,
         data: &DataFolder,
         id: &str,
         open_store: OpenStore<S>,
-    ) -> Result<DocumentHost<S>, Error>
+        now: HostNow,
+    ) -> Result<(DocumentHost<S>, HostOutput), Error>
     where
         S::Error: Send + Sync + 'static,
     {
         match self {
-            Self::Existing => DocumentHost::open(data.open_document(id)?, open_store),
+            Self::Existing => DocumentHost::open(data.open_document(id)?, data.settings(), now, open_store),
             Self::Create { id, time } => create(data, id, open_store, time),
         }
     }
@@ -69,15 +71,16 @@ fn create<S: Store>(
     id: DocumentId,
     open_store: OpenStore<S>,
     time: u64,
-) -> Result<DocumentHost<S>, Error>
+) -> Result<(DocumentHost<S>, HostOutput), Error>
 where
     S::Error: Send + Sync + 'static,
 {
     let folder = data.create_document(id)?;
     let path = folder.path().to_owned();
-    let created = DocumentHost::open(folder, open_store).and_then(|mut host| {
+    let now = HostNow { wall_seconds: time };
+    let created = DocumentHost::open(folder, data.settings(), now, open_store).and_then(|(mut host, output)| {
         host.create(time)?;
-        Ok(host)
+        Ok((host, output))
     });
     if created.is_err() && std::fs::remove_dir_all(&path).is_err() {
         // Not the folder, which names the document (coding standards §6).

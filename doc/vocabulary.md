@@ -419,6 +419,12 @@ What one command to a document host gave (`HostOutput`): each window's events an
 The end of an opening in which no write to the store failed and every claim it made has a release; only a clean close
 takes the opening off the list of openings not closed cleanly (D3074, D3090).
 
+**Crash recovery**
+What a document host does as it opens, before it serves anything (`Replica::recover`): it ends the lock session a
+crash left saved, as a step of the new opening, releases every claim of the openings not closed cleanly, and takes
+them off the list (D3074, D3095).
+_not_: recovery key, the glossary's key that opens a sealed document.
+
 **Debug route**
 The routes under `/debug` the program serves only when started with `--debug`: each open document's fingerprint, for
 the end-to-end tests (D3101).
