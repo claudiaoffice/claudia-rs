@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+import { emptyPeople, type PeopleState } from '~/lib/protocol-4/people'
+import { markSourcesOf } from '~/lib/protocol-4/mark-sources'
+
+const A = 'a000000000000001'
+const ANA = { id: 1, user: 'Ana', role: 'owner' as const, color: '#e6194b' }
+const RANGE = { from: [A, 2] as [string, number], to: [A, 4] as [string, number] }
+
+function state(told: Partial<PeopleState>): PeopleState {
+  return { ...emptyPeople(), people: [{ id: 7, user: 'Ben', color: '#3cb44b' }, { id: 2, user: 'Ana', color: '#4363d8' }], ...told }
+}
+
+describe('what the window marks, read from what the device told it (Taiga #1056)', () => {
+  it('names a preview of this device\'s other window as one\'s own, in that window\'s colour', () => {
+    const preview = { id: '~1', user: null, after: null, char_range: RANGE, text: 'x', caret: 1 }
+    expect(markSourcesOf(state({ previews: [preview] }), ANA).previews).toEqual([{ ...preview, holder: { kind: 'own', color: '#4363d8' } }])
+  })
+
+  it('names a preview by another person with their name and colour', () => {
+    const preview = { id: 'p', user: 'Ben', after: null, char_range: RANGE, text: 'x', caret: 1 }
+    expect(markSourcesOf(state({ previews: [preview] }), ANA).previews[0]?.holder).toEqual({ kind: 'person', user: 'Ben', color: '#3cb44b' })
+  })
+
+  it('takes a lock of this window\'s own name for its other window, and others\' for theirs', () => {
+    const presence = { Ana: { regions: [{ text: RANGE }], locked: true }, Ben: { regions: [{ text: RANGE }], locked: true } }
+    expect(markSourcesOf(state({ presence }), ANA).held).toEqual([
+      { holder: { kind: 'own', color: '#4363d8' }, char_range: RANGE },
+      { holder: { kind: 'person', user: 'Ben', color: '#3cb44b' }, char_range: RANGE },
+    ])
+  })
+
+  it('falls back to this window\'s colour, and to grey for someone not in the list', () => {
+    const presence = { Ana: { regions: [{ text: RANGE }], locked: true }, Cleo: { regions: [{ text: RANGE }], locked: true } }
+    const read = markSourcesOf({ ...emptyPeople(), presence }, ANA)
+    expect(read.held.map((h) => h.holder.color)).toEqual(['#e6194b', 'var(--muted)'])
+  })
+
+  it('takes a nameless lock for another nameless person, as it cannot tell', () => {
+    const presence = { '': { regions: [{ text: RANGE }], locked: true } }
+    expect(markSourcesOf(state({ presence }), { ...ANA, user: '' }).held[0]?.holder.kind).toBe('person')
+  })
+})

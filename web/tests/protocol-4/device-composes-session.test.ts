@@ -101,6 +101,15 @@ describe('a composes window on a claudia device', () => {
     expect(heard).toEqual([WELCOME])
   })
 
+  it('keeps the notes on steps that wait, and lets them go in its own time', async () => {
+    const d = device()
+    const session = await d.open()
+    d.sockets[0]!.push('other_waited', { step: 'b7-12', user: 'Ben' })
+    expect(session.state.stepNotes).toEqual([{ kind: 'other_waited', step: 'b7-12', user: 'Ben' }])
+    await d.time.pass(4000)
+    expect(session.state.stepNotes).toEqual([])
+  })
+
   it('tells the device the App Language when the welcome speaks another', async () => {
     const d = device()
     const session = await d.open({ ...WELCOME, locale: 'de' })

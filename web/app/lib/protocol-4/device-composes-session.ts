@@ -8,6 +8,7 @@ import { emptyOtherDevices, OtherDevices, type OtherDevicesState } from './other
 import { emptyPeople, People, type PeopleState } from './people'
 import { DeviceLink, type DeviceLinkOptions, type DeviceLinkState } from './device-link'
 import { emptyTextView, TextView, type TextViewState } from './text-view'
+import { emptyPendingSteps, PendingSteps, type PendingStepsState } from './pending-steps'
 import { WindowClosed, type WindowSocket } from './window-socket'
 
 /** A part of the window that keeps what it needs from each welcome and listens on each new socket: people, other
@@ -25,7 +26,7 @@ export interface Me {
 }
 
 /** Everything a composes window on a device shows of its session: the parts of each module, and who it is. */
-export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState {
+export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState, PendingStepsState {
   app: 'composes'
   doc: string
   me: Me | null
@@ -48,6 +49,7 @@ function initialState(): ComposesWindowState {
     ...emptyPeople(),
     ...emptyOtherDevices(),
     ...emptyTextView(),
+    ...emptyPendingSteps(),
   }
 }
 
@@ -65,7 +67,8 @@ export class DeviceComposesSession {
   constructor(makeSocket: () => WindowSocket, options: DeviceLinkOptions & { features?: WindowFeature[] } = {}) {
     this.people = new People(this.state)
     this.text = new TextView(this.state, { sleep: options.sleep })
-    this.features = [this.people, new OtherDevices(this.state), this.text, ...(options.features ?? [])]
+    const steps = new PendingSteps(this.state, { sleep: options.sleep })
+    this.features = [this.people, new OtherDevices(this.state), this.text, steps, ...(options.features ?? [])]
     this.link = new DeviceLink(this.state, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
   }
 

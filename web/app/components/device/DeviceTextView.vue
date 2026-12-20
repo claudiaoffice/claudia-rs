@@ -2,11 +2,14 @@
 // The text of a composes window on a device (Taiga #1055): the paragraphs drawn with every edit not answered yet, the
 // caret and the selection, keys and clicks handed to the text view. The editor of the cut, as small as the typing
 // spike's: typing, Enter, Backspace, Delete, ←/→ with Shift, clicks and pasting. No mock exists for it yet; it takes the
-// document's plain text style. Others' carets, held words and previews are #1056's.
+// document's plain text style. Others' carets, held words and previews (#1056) take composes' looks for colleagues in
+// the text (`TextEditor.vue`: the zone and the caret with a name).
 import { computed, nextTick, ref, watch } from 'vue'
 import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
-import { textNoteWords } from '~/lib/protocol-4/window-words'
+import { caretName, heldByWords, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
 import { paragraphPieces, type Piece } from '~/lib/protocol-4/text-pieces'
+import { markSourcesOf } from '~/lib/protocol-4/mark-sources'
+import { windowMarks } from '~/lib/protocol-4/window-marks'
 import { scalarsBeforeUnit } from '~/lib/protocol-4/text-units'
 import { useI18n } from '~/lib/i18n'
 
@@ -16,7 +19,8 @@ const state = props.session.state
 const view = props.session.text
 const box = ref<HTMLElement | null>(null)
 
-const paragraphs = computed(() => paragraphPieces(state.paragraphs, state.caretAt, state.markAt))
+const marks = computed(() => (state.me ? windowMarks(state.paragraphs, markSourcesOf(state, state.me)) : undefined))
+const paragraphs = computed(() => paragraphPieces(state.paragraphs, state.caretAt, state.markAt, marks.value))
 const note = computed(() => (state.note ? textNoteWords(state.note, state.me?.user ?? '') : ''))
 
 watch(
@@ -46,12 +50,15 @@ function paste(event: ClipboardEvent) {
 }
 
 /** The place a click points at, in drawn characters from the start: inside a piece of text by the browser's caret
- *  position there (counted in UTF-16, turned into scalar values), else the end of the paragraph clicked. */
+ *  position there (counted in UTF-16, turned into scalar values), in a preview the nearer end of the words it replaces,
+ *  else the end of the paragraph clicked. */
 function clicked(event: MouseEvent): number | null {
   const point = pointAt(event.clientX, event.clientY)
   const piece = point?.node.parentElement?.closest<HTMLElement>('[data-at]')
   if (point && piece && point.node.nodeType === Node.TEXT_NODE) {
-    return Number(piece.dataset.at) + scalarsBeforeUnit(point.node.textContent ?? '', point.offset)
+    const text = point.node.textContent ?? ''
+    if (piece.dataset.atEnd) return point.offset * 2 < text.length ? Number(piece.dataset.at) : Number(piece.dataset.atEnd)
+    return Number(piece.dataset.at) + scalarsBeforeUnit(text, point.offset)
   }
   const paragraph = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-end]') : null
   return paragraph ? Number(paragraph.dataset.end) : null
@@ -73,7 +80,7 @@ function mousedown(event: MouseEvent) {
 }
 
 function pieceClass(piece: Piece) {
-  return { selected: piece.selected }
+  return { selected: piece.selected, held: piece.held }
 }
 </script>
 
@@ -95,12 +102,28 @@ function pieceClass(piece: Piece) {
       <p v-for="paragraph in paragraphs" :key="paragraph.key" :data-end="paragraph.end" data-testid="device-paragraph">
         <template v-for="piece in paragraph.pieces" :key="piece.key">
           <span v-if="piece.caret" class="caret" aria-hidden="true" data-testid="device-caret" />
-          <span v-else :class="pieceClass(piece)" :data-at="piece.at">{{ piece.text }}</span>
+          <span v-else-if="piece.peer" class="peer-caret" :style="{ '--c': piece.peer.color }" data-testid="device-peer-caret"
+            ><i aria-hidden="true" /><b>{{ caretName(piece.peer) }}</b></span
+          >
+          <span
+            v-else
+            :class="pieceClass(piece)"
+            :style="piece.held ? { '--c': piece.held.color } : undefined"
+            :title="piece.held ? heldByWords(piece.held) : undefined"
+            :aria-description="piece.held ? heldByWords(piece.held) : undefined"
+            :data-at="piece.at"
+            :data-at-end="piece.preview?.end"
+            :data-testid="piece.held ? 'device-held' : undefined"
+            >{{ piece.text }}</span
+          >
         </template>
         <br v-if="paragraph.empty">
       </p>
     </div>
     <p class="note" role="status" data-testid="device-text-note">{{ note }}</p>
+    <ul class="note steps" role="status" data-testid="device-step-notes">
+      <li v-for="stepNote in state.stepNotes" :key="`${stepNote.kind} ${stepNote.step}`">{{ stepNoteWords(stepNote) }}</li>
+    </ul>
   </section>
 </template>
 
@@ -111,7 +134,7 @@ function pieceClass(piece: Piece) {
 .text {
   max-width: 40em;
   min-height: 8em;
-  padding: 12px 16px;
+  padding: 24px 16px 12px; /* room for a name over a caret on the first line */
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--page);
@@ -144,5 +167,44 @@ function pieceClass(piece: Piece) {
   margin: 6px 0 0;
   font-size: 13px;
   color: var(--muted);
+}
+.steps {
+  padding: 0;
+  list-style: none;
+}
+/* colleagues in the text: composes' looks (TextEditor.vue), each in the person's colour */
+.held {
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  border-bottom: 2px solid var(--c);
+  border-radius: 2px;
+}
+.peer-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  vertical-align: baseline;
+  pointer-events: none;
+  user-select: none;
+}
+.peer-caret i {
+  position: absolute;
+  left: -1px;
+  top: -0.2em;
+  width: 2px;
+  height: 1.45em;
+  background: var(--c);
+  border-radius: 1px;
+}
+.peer-caret b {
+  position: absolute;
+  left: -1px;
+  top: -1.6em;
+  padding: 0 6px;
+  font: 600 11px/18px var(--font-ui);
+  color: #fff;
+  background: var(--c);
+  border-radius: 5px 5px 5px 0;
+  white-space: nowrap;
 }
 </style>
