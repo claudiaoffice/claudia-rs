@@ -245,11 +245,10 @@ impl ConnectionChannels {
                 self.outboxes.insert(connection, outbox);
                 HostOutput::default()
             }
-            PresenceRequest::Subscribe { .. } => HostOutput::default(),
             PresenceRequest::Came { connection, place } if self.events.contains_key(&connection) => {
-                host.peer_place(connection, place, now())
+                host.peer_place(connection, &place, now())
             }
-            PresenceRequest::Came { .. } => HostOutput::default(),
+            PresenceRequest::Subscribe { .. } | PresenceRequest::Came { .. } => HostOutput::default(),
         }
     }
 

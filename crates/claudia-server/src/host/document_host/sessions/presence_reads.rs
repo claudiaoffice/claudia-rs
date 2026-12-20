@@ -5,7 +5,7 @@ use claudia_core::replication::SessionChar;
 
 use super::Sessions;
 use crate::host::WindowId;
-use crate::host::document_host::{HeldWords, WindowCharId};
+use crate::host::document_host::{HeldBy, HeldWords, WindowCharId};
 
 impl Sessions {
     /// The words the live session holds, as the device's other windows are shown them (D3120); `None` when no session
@@ -15,8 +15,10 @@ impl Sessions {
         let live = self.typing.live()?;
         let stretch = live.stretch_ids();
         Some(HeldWords {
-            session: self.door.live_session(),
-            window,
+            holder: HeldBy::OwnWindow {
+                session: self.door.live_session(),
+                window,
+            },
             after: live.before_stretch(),
             stretch: stretch.first().copied().zip(stretch.last().copied()),
         })

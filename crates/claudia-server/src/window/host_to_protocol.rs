@@ -22,9 +22,9 @@ use claudia_protocol::text_methods::ReplaceText;
 use claudia_composes::TextAnchor;
 
 use crate::host::{
-    EditDone, EditRefusal, HeldWords, Holder, PeerWindow, PlaceWindow, PreviewId, ProvisionalId, ProvisionalName,
-    RequestToken, ShownChunk, ShownText, ShownTextOperation, TextEdit, TypingPreview, Typist, WindowCharId,
-    WindowPlace,
+    EditDone, EditRefusal, HeldBy, HeldWords, Holder, PeerWindow, PlaceWindow, PreviewId, ProvisionalId,
+    ProvisionalName, RequestToken, ShownChunk, ShownText, ShownTextOperation, TextEdit, TypingPreview, Typist,
+    WindowCharId, WindowPlace,
 };
 use crate::program::DotText;
 
@@ -241,18 +241,27 @@ pub(crate) fn released_event(step: Dot) -> ReleasedEvent {
 }
 
 /// `WindowEvent::Held` as protocol 4's `held` (D3107): each lock session of this device's other window named by its
-/// id series `~k`, as its preview is, held by the device's author named `author` in another window.
+/// id series `~k`, as its preview is, held by the device's author named `author` in another window; each of another
+/// device named by its claim's id, as its preview is, held by the author their presence names.
 #[must_use]
 pub(crate) fn held_event(held: &[HeldWords], author: &str) -> HeldEvent {
     HeldEvent {
         items: held
             .iter()
-            .map(|held| claudia_protocol::presence_events::HeldWords {
-                id: provisional_series(held.session).0,
-                user: Some(User(author.to_owned())),
-                own_window: true,
-                after: held.after.map(real_char_id),
-                char_range: held.stretch.map(|(first, last)| char_range(first, last)),
+            .map(|held| {
+                let (id, user, own_window) = match &held.holder {
+                    HeldBy::OwnWindow { session, .. } => {
+                        (provisional_series(*session).0, Some(User(author.to_owned())), true)
+                    }
+                    HeldBy::OtherDevice { claim, name } => (dot_id(*claim), name.clone().map(User), false),
+                };
+                claudia_protocol::presence_events::HeldWords {
+                    id,
+                    user,
+                    own_window,
+                    after: held.after.map(real_char_id),
+                    char_range: held.stretch.map(|(first, last)| char_range(first, last)),
+                }
             })
             .collect(),
     }

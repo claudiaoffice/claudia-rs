@@ -46,18 +46,35 @@ pub struct PeerWindow {
     pub name: Option<String>,
 }
 
-/// The words the device's live session holds, as its other windows are shown them (D3120): the held characters are
-/// `after` and every character from there to the last of `stretch`, as for a preview (D3107).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Words someone else holds, as the device's windows are shown them (D3120): the held characters are `after` and every
+/// character from there to the last of `stretch`, as for a preview (D3107).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldWords {
-    /// The lock session's number k, which names it to the windows (`~k`).
-    pub session: u64,
-    /// The window it belongs to: "her in another window" to the others.
-    pub window: WindowId,
+    /// Who holds them.
+    pub holder: HeldBy,
     /// The character right before the session stretch; `None` when it starts the text.
     pub after: Option<Dot>,
     /// The first and the last character of the session stretch, deleted ones included; `None` when it has none.
     pub stretch: Option<(Dot, Dot)>,
+}
+
+/// Who holds [`HeldWords`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeldBy {
+    /// The device's live session, which another of its windows types in: "her in another window" to the others.
+    OwnWindow {
+        /// The lock session's number k, which names it to the windows (`~k`).
+        session: u64,
+        /// The window it belongs to.
+        window: WindowId,
+    },
+    /// Another device's lock session (Taiga #1061).
+    OtherDevice {
+        /// Its claim, which names it to the windows, as its preview is named.
+        claim: Dot,
+        /// Its author's name, as their presence gives it; `None` when not known here: "another device" (D3130).
+        name: Option<String>,
+    },
 }
 
 /// What the document host keeps for presence: what each window told of where it is, what each window was last shown
@@ -145,7 +162,8 @@ where
     pub(super) fn presence_to_new(&mut self, window: WindowId) -> ShownPresence {
         let mut places = self.places();
         places.extend(self.peer_window_places());
-        let shown = presence_for(window, &places, self.sessions.held_words());
+        let held = self.held_words();
+        let shown = presence_for(window, &places, &held);
         self.presences.shown.insert(window, shown.clone());
         shown
     }
@@ -157,9 +175,9 @@ where
         self.resolve_told();
         let mut places = self.places();
         places.extend(self.peer_window_places());
-        let held = self.sessions.held_words();
+        let held = self.held_words();
         for window in self.windows.clone() {
-            let now = presence_for(window, &places, held);
+            let now = presence_for(window, &places, &held);
             let was = self.presences.shown.insert(window, now.clone()).unwrap_or_default();
             if now.people != was.people {
                 output.windows.push((window, WindowEvent::People(now.people)));
@@ -187,6 +205,13 @@ where
                 told.selection = resolve(first).zip(resolve(last));
             }
         }
+    }
+
+    /// Every stretch of words someone holds: the device's live session's, then other devices' on its branch.
+    fn held_words(&self) -> Vec<HeldWords> {
+        let mut held: Vec<HeldWords> = self.sessions.held_words().into_iter().collect();
+        held.extend(self.peer_held_words());
+        held
     }
 
     /// Every window's place that shows something, in the windows' order.
@@ -275,13 +300,17 @@ where
 
 /// What `window` should be shown of the others now: every other window's place, and the words the live session holds
 /// unless it is `window`'s (D3120: a window draws no mark for its own lock).
-fn presence_for(window: WindowId, places: &[WindowPlace], held: Option<HeldWords>) -> ShownPresence {
+fn presence_for(window: WindowId, places: &[WindowPlace], held: &[HeldWords]) -> ShownPresence {
     ShownPresence {
         people: places
             .iter()
             .filter(|place| place.window != PlaceWindow::Own(window))
             .cloned()
             .collect(),
-        held: held.into_iter().filter(|held| held.window != window).collect(),
+        held: held
+            .iter()
+            .filter(|held| !matches!(held.holder, HeldBy::OwnWindow { window: own, .. } if own == window))
+            .cloned()
+            .collect(),
     }
 }

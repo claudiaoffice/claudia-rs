@@ -5,7 +5,7 @@
 use claudia_composes::TextAnchor;
 use claudia_core::replication::Dot;
 use claudia_server::host::{
-    HeldWords, PlaceWindow, ProvisionalId, TextEdit, WindowCharId, WindowEvent, WindowId, WindowPlace,
+    HeldBy, HeldWords, PlaceWindow, ProvisionalId, TextEdit, WindowCharId, WindowEvent, WindowId, WindowPlace,
 };
 
 use super::device::{Device, Event};
@@ -39,8 +39,7 @@ fn dot(ana: &Device, words: &str) -> Dot {
 fn held_around_brown(ana: &Device, session: u64, window: WindowId) -> HeldWords {
     let the = dot(ana, "T");
     HeldWords {
-        session,
-        window,
+        holder: HeldBy::OwnWindow { session, window },
         after: Some(Dot {
             counter: the.counter - 1,
             ..the
@@ -119,8 +118,11 @@ fn taking_the_lock_over_moves_the_mark_to_the_other_window() {
         panic!("the first window is shown the second's words");
     };
     assert_eq!(
-        held.iter().map(|held| (held.session, held.window)).collect::<Vec<_>>(),
-        [(2, second)]
+        held.iter().map(|held| held.holder.clone()).collect::<Vec<_>>(),
+        [HeldBy::OwnWindow {
+            session: 2,
+            window: second
+        }]
     );
     assert_eq!(
         held.first().and_then(|held| held.stretch).map(|(_, last)| last),

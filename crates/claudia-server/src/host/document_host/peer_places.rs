@@ -43,6 +43,11 @@ pub(super) struct PeerPlaces {
     own_presence: Option<OwnSent>,
     /// This device's preview as last sent, by its claim.
     own_preview: Option<(Dot, OwnSent)>,
+    /// When each claim of another device that holds on main was first seen holding here, and when it was made on its
+    /// author's clock: its held words go the longest session time after the earlier (D3065, D3164).
+    claims_seen: BTreeMap<Dot, (u64, u64)>,
+    /// The time of the last finishing step, in seconds.
+    now: u64,
 }
 
 /// One of this device's own presences or previews, as last sent.
@@ -86,10 +91,18 @@ impl PeerPlaces {
             .values()
             .map(|presence| presence.came_at + PRESENCE_KEPT + 1);
         let previews = self.previews.values().map(|preview| preview.first_came + longest);
+        // Only a claim whose words are shown, by its preview, waits for a time; one whose words went already waits for
+        // nothing more: its release or the next command forgets it.
+        let claims = self
+            .claims_seen
+            .iter()
+            .filter(|(claim, _)| self.previews.contains_key(claim))
+            .map(|(_, &(seen, made))| seen.min(made) + longest)
+            .filter(|&ends| ends > self.now);
         let resend = (!self.subscribed.is_empty())
             .then(|| self.own_presence.as_ref().map(|own| own.at + PRESENCE_RESENT))
             .flatten();
-        forgetting.chain(previews).chain(resend).min()
+        forgetting.chain(previews).chain(claims).chain(resend).min()
     }
 }
 
@@ -136,8 +149,8 @@ where
     /// Takes in a presence or preview that came on `connection` at `now`: kept if its number is greater than the one
     /// kept of its key, and then passed on to every other connection subscribed; one of this device's own coming back
     /// is passed over.
-    pub fn peer_place(&mut self, connection: ConnectionKey, place: PeerPlace, now: HostNow) -> HostOutput {
-        let news = match &place {
+    pub fn peer_place(&mut self, connection: ConnectionKey, place: &PeerPlace, now: HostNow) -> HostOutput {
+        let news = match place {
             PeerPlace::Presence { opening, number, body } => {
                 self.presence_came(connection, *opening, *number, body, now)
             }
@@ -145,7 +158,7 @@ where
         };
         let mut output = HostOutput::default();
         if news {
-            output.connections = self.to_subscribed(&place, Some(connection));
+            output.connections = self.to_subscribed(place, Some(connection));
         }
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
@@ -234,6 +247,39 @@ where
                     char_range: read.char_range,
                     text: read.text.clone(),
                     caret: u64::from(read.caret),
+                })
+            })
+            .collect()
+    }
+
+    /// The words other devices hold on the device's branch, each by its claim's preview: only on main, where claims
+    /// are made (D3061), and only while the claim is younger than the longest session time on its author's clock
+    /// (D3065) and was first seen here less than that long ago (D3164). A claim whose preview is not here is not shown,
+    /// as its words cannot be placed without it.
+    pub(super) fn peer_held_words(&self) -> Vec<super::HeldWords> {
+        if *self.sessions.branch() != Branch::Main {
+            return Vec::new();
+        }
+        let longest = self.replica.lock_times().longest;
+        let now = self.places.now;
+        let opening = self.folder.opening();
+        self.replica
+            .claims(&Branch::Main)
+            .into_iter()
+            .filter(|claim| claim.id.opening != opening && now < claim.time + longest)
+            .filter(|claim| {
+                let seen = self.places.claims_seen.get(&claim.id);
+                seen.is_none_or(|&(seen, _)| now < seen + longest)
+            })
+            .filter_map(|claim| {
+                let read = self.places.previews.get(&claim.id)?.read.as_ref()?;
+                Some(super::HeldWords {
+                    holder: super::HeldBy::OtherDevice {
+                        claim: claim.id,
+                        name: self.peer_name_of(claim.id.opening),
+                    },
+                    after: read.after,
+                    stretch: read.char_range,
                 })
             })
             .collect()
@@ -362,6 +408,8 @@ where
     /// holds, is older than the longest session time, or came more than that long ago (D3162, D3164).
     pub(super) fn forget_due_places(&mut self, now: HostNow) {
         let now = now.wall_seconds;
+        self.places.now = now;
+        self.see_claims(now);
         self.places
             .presences
             .retain(|_, presence| now <= presence.came_at + PRESENCE_KEPT);
@@ -382,6 +430,24 @@ where
             .collect();
         for claim in ended {
             self.places.previews.remove(&claim);
+        }
+    }
+
+    /// Keeps when each claim of another device that holds on main was first seen holding, and forgets those that no
+    /// longer hold.
+    fn see_claims(&mut self, now: u64) {
+        let opening = self.folder.opening();
+        let holding: BTreeMap<Dot, u64> = self
+            .replica
+            .claims(&Branch::Main)
+            .into_iter()
+            .filter(|claim| claim.id.opening != opening)
+            .map(|claim| (claim.id, claim.time))
+            .collect();
+        let seen = &mut self.places.claims_seen;
+        seen.retain(|claim, _| holding.contains_key(claim));
+        for (claim, made) in holding {
+            seen.entry(claim).or_insert((now, made));
         }
     }
 
@@ -416,8 +482,11 @@ where
     /// This device's live session's preview, numbered anew, when it changed since it was last sent; `None` for a
     /// session that claimed nothing, as on an offline branch (D3061).
     fn own_preview_to_send(&mut self, now: u64) -> Option<PeerPlace> {
-        let claim = self.sessions.live_claim()?;
-        let live = self.sessions.live_text()?;
+        let (Some(claim), Some(live)) = (self.sessions.live_claim(), self.sessions.live_text()) else {
+            // Its session ended: a connection that subscribes later is not given its preview.
+            self.places.own_preview = None;
+            return None;
+        };
         let body = PreviewBody {
             after: live.before_stretch,
             char_range: live.stretch.first().copied().zip(live.stretch.last().copied()),

@@ -208,16 +208,16 @@ fn anothers_presence_is_shown_with_their_name_and_passed_on_to_the_other_connect
     let mut host = scratch.host();
     let (window, _) = host.attach(at(0));
     let (came_on, other) = (connection(&mut host), connection(&mut host));
-    let output = host.peer_place(came_on, bens_presence(2, PresenceBranch::Main), at(0));
+    let output = host.peer_place(came_on, &bens_presence(2, PresenceBranch::Main), at(0));
     assert_eq!(people(&output, window.window), [vec![bens_place()]]);
     assert_eq!(sent_to(&output, other), [bens_presence(2, PresenceBranch::Main)]);
     assert_eq!(sent_to(&output, came_on), [], "never back where it came from");
-    let older = host.peer_place(other, bens_presence(1, PresenceBranch::Main), at(0));
+    let older = host.peer_place(other, &bens_presence(1, PresenceBranch::Main), at(0));
     assert_eq!(
         (sent_to(&older, came_on), people(&older, window.window)),
         (vec![], vec![])
     );
-    let same = host.peer_place(other, bens_presence(2, PresenceBranch::Main), at(0));
+    let same = host.peer_place(other, &bens_presence(2, PresenceBranch::Main), at(0));
     assert_eq!(
         sent_to(&same, came_on),
         [],
@@ -232,7 +232,7 @@ fn a_device_just_subscribed_is_given_every_presence_known_and_the_authors_own() 
     let scratch = Scratch::new("known");
     let mut host = scratch.host();
     let came_on = connection(&mut host);
-    host.peer_place(came_on, bens_presence(4, PresenceBranch::Main), at(0));
+    host.peer_place(came_on, &bens_presence(4, PresenceBranch::Main), at(0));
     let (later, _) = host.attach_connection();
     let known = host.subscribe_places(later, at(0));
     assert_eq!(known.len(), 2);
@@ -246,8 +246,8 @@ fn anothers_presence_is_forgotten_5_seconds_after_it_last_came() {
     let mut host = scratch.host();
     let (window, _) = host.attach(at(0));
     let came_on = connection(&mut host);
-    host.peer_place(came_on, bens_presence(1, PresenceBranch::Main), at(0));
-    host.peer_place(came_on, bens_presence(2, PresenceBranch::Main), at(3));
+    host.peer_place(came_on, &bens_presence(1, PresenceBranch::Main), at(0));
+    host.peer_place(came_on, &bens_presence(2, PresenceBranch::Main), at(3));
     assert_eq!(
         people(&host.tick(at(3 + PRESENCE_KEPT)), window.window),
         Vec::<Vec<_>>::new()
@@ -263,8 +263,8 @@ fn must_not_break_anothers_presence_goes_at_once_when_every_connection_it_came_o
     let mut host = scratch.host();
     let (window, _) = host.attach(at(0));
     let (first, second) = (connection(&mut host), connection(&mut host));
-    host.peer_place(first, bens_presence(1, PresenceBranch::Main), at(0));
-    host.peer_place(second, bens_presence(1, PresenceBranch::Main), at(0));
+    host.peer_place(first, &bens_presence(1, PresenceBranch::Main), at(0));
+    host.peer_place(second, &bens_presence(1, PresenceBranch::Main), at(0));
     assert_eq!(
         people(&host.forget_places_of(first, at(0)), window.window),
         Vec::<Vec<_>>::new()
@@ -280,7 +280,11 @@ fn presence_on_another_branch_or_naming_a_character_not_here_is_not_shown() {
     let mut host = scratch.host();
     let (window, _) = host.attach(at(0));
     let came_on = connection(&mut host);
-    let offline = host.peer_place(came_on, bens_presence(1, PresenceBranch::Started(bens_claim(1))), at(0));
+    let offline = host.peer_place(
+        came_on,
+        &bens_presence(1, PresenceBranch::Started(bens_claim(1))),
+        at(0),
+    );
     assert_eq!(people(&offline, window.window), Vec::<Vec<_>>::new());
     let body = PresenceBody {
         author: AuthorId(20),
@@ -298,7 +302,7 @@ fn presence_on_another_branch_or_naming_a_character_not_here_is_not_shown() {
         number: 2,
         body: body.encode(),
     };
-    let output = host.peer_place(came_on, elsewhere, at(0));
+    let output = host.peer_place(came_on, &elsewhere, at(0));
     assert_eq!(people(&output, window.window), Vec::<Vec<_>>::new());
 }
 
@@ -313,19 +317,19 @@ fn presence_of_this_opening_or_of_bytes_that_are_no_body_is_not_kept_and_one_of_
         number: 99,
         body: vec![1],
     };
-    assert_eq!(sent_to(&host.peer_place(came_on, own, at(0)), other), []);
+    assert_eq!(sent_to(&host.peer_place(came_on, &own, at(0)), other), []);
     let malformed = PeerPlace::Presence {
         opening: BEN,
         number: 1,
         body: vec![1, 0xff],
     };
-    assert_eq!(sent_to(&host.peer_place(came_on, malformed, at(0)), other), []);
+    assert_eq!(sent_to(&host.peer_place(came_on, &malformed, at(0)), other), []);
     let later = PeerPlace::Presence {
         opening: BEN,
         number: 1,
         body: vec![2, 0xff],
     };
-    let output = host.peer_place(came_on, later.clone(), at(0));
+    let output = host.peer_place(came_on, &later.clone(), at(0));
     assert_eq!(sent_to(&output, other), [later]);
     assert_eq!(people(&output, window.window), Vec::<Vec<_>>::new());
 }
@@ -341,9 +345,9 @@ fn presence_of_more_than_256_openings_is_not_kept() {
         body: vec![2],
     };
     for opening in 0..u64::try_from(PRESENCE_OPENINGS).unwrap() {
-        host.peer_place(came_on, presence(1000 + opening), at(0));
+        host.peer_place(came_on, &presence(1000 + opening), at(0));
     }
-    assert_eq!(sent_to(&host.peer_place(came_on, presence(1), at(0)), other), []);
+    assert_eq!(sent_to(&host.peer_place(came_on, &presence(1), at(0)), other), []);
 }
 
 #[test]
@@ -352,8 +356,8 @@ fn anothers_preview_is_shown_named_by_its_claim_and_typed_by_the_author_their_pr
     let mut host = scratch.host();
     let (window, _) = host.attach(at(0));
     let (came_on, other) = (connection(&mut host), connection(&mut host));
-    host.peer_place(came_on, bens_presence(1, PresenceBranch::Main), at(0));
-    let output = host.peer_place(came_on, bens_preview(3, 1, "red"), at(0));
+    host.peer_place(came_on, &bens_presence(1, PresenceBranch::Main), at(0));
+    let output = host.peer_place(came_on, &bens_preview(3, 1, "red"), at(0));
     assert_eq!(sent_to(&output, other), [bens_preview(3, 1, "red")]);
     assert_eq!(
         previews(&output, window.window),
@@ -366,7 +370,7 @@ fn anothers_preview_is_shown_named_by_its_claim_and_typed_by_the_author_their_pr
             caret: 1,
         }])
     );
-    let older = host.peer_place(came_on, bens_preview(3, 1, "re"), at(0));
+    let older = host.peer_place(came_on, &bens_preview(3, 1, "re"), at(0));
     assert_eq!(
         (sent_to(&older, other), previews(&older, window.window)),
         (vec![], None)
@@ -379,7 +383,7 @@ fn a_preview_whose_claim_is_not_here_stays_the_longest_session_time_also_when_it
     let mut host = scratch.host();
     let (window, _) = host.attach(at(0));
     let came_on = connection(&mut host);
-    host.peer_place(came_on, bens_preview(3, 1, "red"), at(0));
+    host.peer_place(came_on, &bens_preview(3, 1, "red"), at(0));
     assert_eq!(previews(&host.forget_places_of(came_on, at(1)), window.window), None);
     let longest = host.replica.lock_times().longest;
     assert_eq!(host.deadline(), Some(at(longest)));
@@ -393,12 +397,84 @@ fn a_connection_brings_at_most_64_previews_whose_claim_is_not_here() {
     let mut host = scratch.host();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
     for counter in 0..u64::try_from(PREVIEWS_WAITING).unwrap() {
-        host.peer_place(came_on, bens_preview(100 + counter, 1, "a"), at(0));
+        host.peer_place(came_on, &bens_preview(100 + counter, 1, "a"), at(0));
     }
     assert_eq!(
-        sent_to(&host.peer_place(came_on, bens_preview(1, 1, "a"), at(0)), other),
+        sent_to(&host.peer_place(came_on, &bens_preview(1, 1, "a"), at(0)), other),
         []
     );
-    let from_other = host.peer_place(other, bens_preview(1, 1, "a"), at(0));
+    let from_other = host.peer_place(other, &bens_preview(1, 1, "a"), at(0));
     assert_eq!(sent_to(&from_other, came_on), [bens_preview(1, 1, "a")]);
+}
+
+/// Ben's replica with the document's creating step, which Ana's document host takes in, and his claim of what the
+/// creating step put in, made at `time`.
+fn bens_claim_taken_in(host: &mut DocumentHost<MemoryStore>, time: u64) -> claudia_core::replication::LockEntry {
+    use claudia_core::replication::{AllowAll, DotRange, Key, Primitive, Primitives, Replica};
+    use claudia_core::storage::SealedStep;
+    let mut ben = Replica::new(BEN);
+    let typing = Primitives(vec![Primitive::Insert {
+        sequence: Key::of_document("text"),
+        after: None,
+        text: "\u{2029}fox".to_owned(),
+    }]);
+    let creating = SealedStep::seal(ben.create(AuthorId(20), time, typing, &AllowAll).unwrap());
+    host.receive(None, &creating, at(time)).unwrap();
+    let holds = vec![DotRange {
+        opening: BEN,
+        first: 2,
+        last: 4,
+    }];
+    let claim = ben.claim(AuthorId(20), time, &Branch::Main, holds).unwrap().clone();
+    host.receive_lock(claim.clone(), at(time));
+    claim
+}
+
+/// The `held` events `window` is sent in `output`.
+fn held(output: &HostOutput, window: WindowId) -> Vec<Vec<crate::host::HeldWords>> {
+    output
+        .windows
+        .iter()
+        .filter(|(to, _)| *to == window)
+        .filter_map(|(_, event)| match event {
+            WindowEvent::Held(held) => Some(held.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_words_another_device_holds_are_shown_held_by_its_author_as_its_preview_places_them_until_the_longest_time() {
+    let scratch = Scratch::new("held");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(0));
+    let came_on = connection(&mut host);
+    let claim = bens_claim_taken_in(&mut host, 10);
+    host.peer_place(came_on, &bens_presence(1, PresenceBranch::Main), at(10));
+    let preview = PeerPlace::Preview {
+        claim: claim.id,
+        number: 1,
+        body: PreviewBody {
+            after: Some(bens_claim(1)),
+            char_range: Some((bens_claim(2), bens_claim(4))),
+            text: "fax".to_owned(),
+            caret: 2,
+        }
+        .encode(),
+    };
+    let output = host.peer_place(came_on, &preview, at(10));
+    let bens_words = crate::host::HeldWords {
+        holder: crate::host::HeldBy::OtherDevice {
+            claim: claim.id,
+            name: Some("Ben".to_owned()),
+        },
+        after: Some(bens_claim(1)),
+        stretch: Some((bens_claim(2), bens_claim(4))),
+    };
+    assert_eq!(held(&output, window.window), [vec![bens_words]]);
+    let longest = host.replica.lock_times().longest;
+    assert_eq!(host.deadline().map(|due| due.wall_seconds), Some(10 + PRESENCE_RESENT));
+    host.peer_place(came_on, &bens_presence(2, PresenceBranch::Main), at(longest + 9));
+    assert_eq!(held(&host.tick(at(longest + 9)), window.window), Vec::<Vec<_>>::new());
+    assert_eq!(held(&host.tick(at(longest + 10)), window.window), [vec![]]);
 }

@@ -23,7 +23,7 @@ pub use connections::{
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
-    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldWords, Holder, HostClosed,
+    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldBy, HeldWords, Holder, HostClosed,
     HostNow, HostOutput, MadeHere, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerWindow,
     PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText,
     ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
@@ -268,12 +268,11 @@ pub(crate) enum HostEnd {
 }
 
 /// Runs a document host: opens its core with `open`, serves the windows' requests first, then the connections'
-/// presence and previews, then the connections' other requests (D3162), and
-/// stays open, with or without windows, until the program stops (D3091), or until a write to its store fails
-/// (D3093). It closes the core before its channels, so
-/// that a sender that sees the channels closed knows the store is closed. It opens the core on a blocking thread.
-/// When the core cannot be opened, it ends at
-/// once with the reason, and every request sent to it is dropped with its channels.
+/// presence and previews, then the connections' other requests (D3162), and stays open, with or without windows, until
+/// the program stops (D3091), or until a write to its store fails (D3093). It closes the core before its channels, so
+/// that a sender that sees the channels closed knows the store is closed. It opens the core on a blocking thread. When
+/// the core cannot be opened, it ends at once with the reason, and every request sent to it is dropped with its
+/// channels.
 pub(crate) async fn serve<S: Store + Send + 'static>(
     open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
     mut requests: HostRequests,
@@ -302,6 +301,16 @@ where
     };
     // What recovering made has no window nor connection to go to yet; sent all the same, as any output is.
     task.send(recovered);
+    serve_until_stopped(&mut task, &mut requests).await;
+    close(task, requests)
+}
+
+/// Serves `task`'s requests, the windows' first, then the connections' presence, then their other requests (D3162),
+/// until the program stops or a write to the store fails (D3093).
+async fn serve_until_stopped<S: Store>(task: &mut HostTask<S>, requests: &mut HostRequests)
+where
+    S::Error: Send + Sync + 'static,
+{
     // A store that failed while recovering closes the document before anything is served (D3093).
     while !task.host.store_failed() {
         let deadline = task.host.deadline();
@@ -323,6 +332,13 @@ where
         // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
         tokio::task::yield_now().await;
     }
+}
+
+/// Closes `task`'s core, then its channels, and says how the document host ended.
+fn close<S: Store>(task: HostTask<S>, requests: HostRequests) -> HostEnd
+where
+    S::Error: Send + Sync + 'static,
+{
     // Closing ends the live session, which writes: a failure then closes the document as any other (D3093), and what
     // it made goes where all else made here goes.
     let HostTask {

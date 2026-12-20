@@ -19,7 +19,7 @@ mod shown_text;
 mod windows_shown;
 
 use presence::Presences;
-pub use presence::{HeldWords, PeerWindow, PlaceWindow, WindowPlace};
+pub use presence::{HeldBy, HeldWords, PeerWindow, PlaceWindow, WindowPlace};
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
