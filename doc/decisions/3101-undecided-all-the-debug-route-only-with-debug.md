@@ -25,6 +25,11 @@ flag's help says it is not for a person's own documents. The program listens on 
 reachable from another computer. It does not check the `Host` header, though, so a web page in a browser on the same
 computer could read it through DNS rebinding; that is a reason more for the flag's warning. Whether the program checks
 the `Host` header, for this route and the windows' sockets, is left to the owner.
+The owner decided on 2026-12-20 (decisions walk-through) that it checks both on every request, not only this route
+(Taiga #1195): a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` of its own listener is refused,
+403, and so is a `WebSocket` whose `Origin` names another page than the program's own, `http://` and one of those
+names. A `WebSocket` that names no `Origin` is let through, as a browser always names one. A refusal is logged with
+its kind only, never the path, which names a document, nor the headers (coding standards §6).
 *Rejected:* a channel of its own for the debug route: more plumbing in the document host for a read the windows'
 channel serves as well, before the connections. Fable's second opinion (2026-12-18) found that a document host that
 could not open its document, waiting only for an attach, would have dropped a fingerprint asked first and then never
