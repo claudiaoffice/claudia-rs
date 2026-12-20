@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use crate::command_event::CommandEvent;
 use crate::composes::{Done, PageSetup, Proposal};
 use crate::empty::Empty;
+use crate::presence_events::{HeldEvent, PeopleEvent};
 use crate::session::{Branch, ChatMessage, Checkpoint, LogEntry, Person, UndoState};
 use crate::session_events::{
     ConnectedEvent, EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, OtherWaitedEvent, ReleasedEvent,
@@ -151,6 +152,9 @@ protocol_table! {
         named: NamedEvent;
         connected: ConnectedEvent;
         other_waited: OtherWaitedEvent;
+        // Presence between the device's own windows (Taiga #1047, D3107)
+        held: HeldEvent;
+        people: PeopleEvent;
     }
 }
 
@@ -230,8 +234,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_has_the_16_events_of_m2_and_m3_and_the_3_of_the_p2p_cut_each_once() {
-        assert_eq!(EVENTS.len(), 19);
+    fn the_table_has_the_16_events_of_m2_and_m3_and_the_5_of_the_p2p_cut_each_once() {
+        assert_eq!(EVENTS.len(), 21);
         assert_eq!(EVENTS.iter().collect::<HashSet<_>>().len(), EVENTS.len());
         for dropped in ["branch", "split", "join", "restore_proposed", "stale"] {
             assert!(!EVENTS.contains(&dropped), "{dropped} is not an event of protocol 4");
