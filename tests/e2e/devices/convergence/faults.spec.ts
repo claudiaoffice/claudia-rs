@@ -84,21 +84,20 @@ test('Two devices converge when steps arrive before the claims they were typed u
   }
 })
 
-test('A step lost on its way is made up for once the connection is dialled again', async ({ devices }) => {
+test('A step lost on its way on a connection that stays up is asked for again', async ({ devices }) => {
   const mesh = await startMesh(devices, 2, [[1, 0]])
   const [ana, ben] = devicesOf(mesh)
   try {
     const link = mesh.link(ben, ana)
+    const dialled = link.dialled
     link.toDialling.drop('steps')
     await types(mesh, ana, 0, ' one')
     // Her session's step goes out once her window closed: that frame is the one lost.
     await expect.poll(() => link.toDialling.dropped.get('steps'), { message: 'a frame of steps is lost', timeout: 10_000 }).toBe(1)
     await types(mesh, ana, 1, ' two')
-    // A connection that stays up never asks for a lost step again (a limit, Taiga #1201): TCP loses
-    // none, so only a new connection's catch-up brings it.
-    await link.cut()
-    await link.back()
+    // Her next step waits at Ben's for the lost one, so his device asks her anew (Taiga #1201).
     await converge(mesh, are([`${FIRST} one`, `${SECOND} two`, THIRD]))
+    expect(link.dialled, 'the same connection brought it').toBe(dialled)
   } finally {
     await mesh.down()
   }

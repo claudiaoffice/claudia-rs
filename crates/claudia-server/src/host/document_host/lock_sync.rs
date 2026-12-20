@@ -68,7 +68,7 @@ where
         let delivered = self.receive_lock_entries(entries);
         self.buffer_shares
             .delivered(delivered.iter().copied().map(Waiting::Lock));
-        let asked_anew = self.keep_locks_waiting(from, &came);
+        let asked_anew = self.keep_locks_waiting(from, &came, now);
         let (brought, had_waited): (Vec<Dot>, Vec<Dot>) = delivered
             .iter()
             .partition(|id| came.iter().any(|(came, ..)| came == *id));
@@ -86,12 +86,13 @@ where
     }
 
     /// Keeps, in `from`'s buffer share, each lock entry that `came` (its id, its sealed bytes and whether it was
-    /// waiting already) and waits now; says which connections are asked anew when the share is full. A connection
+    /// waiting already) and waits from `now`; says which connections are asked anew when the share is full. A connection
     /// detached, or none, has no share.
     fn keep_locks_waiting(
         &mut self,
         from: Option<ConnectionKey>,
         came: &[(Dot, usize, bool)],
+        now: HostNow,
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let Some(from) = from.filter(|&from| self.is_attached(from)) else {
             return Vec::new();
@@ -99,7 +100,7 @@ where
         let mut asked_anew = Vec::new();
         for &(id, bytes, waited) in came {
             if self.replica.is_lock_waiting(id) {
-                asked_anew.extend(self.keep_waiting(from, Waiting::Lock(id), bytes, waited));
+                asked_anew.extend(self.keep_waiting(from, Waiting::Lock(id), bytes, waited, now));
             }
         }
         asked_anew

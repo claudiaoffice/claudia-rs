@@ -221,3 +221,31 @@ fn steps_from_no_connection_go_to_every_connection_subscribed() {
         [(connections[1], passed)]
     );
 }
+
+/// Taiga #1201: a step lost on a connection that stays up is asked for again by the connection that brought the step
+/// that waits for it, 2 s after it began to wait and again while it waits; once it came, nothing is asked.
+#[test]
+fn a_connection_whose_step_waits_is_asked_anew_after_2_seconds_and_again_while_it_waits() {
+    let scratch = Scratch::new("waits-asked-anew");
+    let steps = sealed(&steps_of_a_peer(&["lost", "after"]));
+    let (mut host, connections) = subscribed(&scratch, &steps, 2);
+    let [ana, _ben] = <[_; 2]>::try_from(connections).unwrap();
+    let at = |wall_seconds| HostNow { wall_seconds };
+    assert_eq!(host.deadline(), None, "nothing waits");
+    host.receive(Some(ana), &steps[2], at(10)).unwrap();
+    assert_eq!(host.deadline(), Some(at(12)));
+
+    assert_eq!(asked_anew(&host.tick(at(11))), [], "not before it waited 2 s");
+    let events = host.tick(at(12));
+    assert_eq!(
+        events.connections,
+        [(ana, ConnectionEvent::AskAnew(have_of(&steps[..1])))],
+        "only the connection that brought what waits, with what is here"
+    );
+    assert_eq!(asked_anew(&host.tick(at(13))), []);
+    assert_eq!(asked_anew(&host.tick(at(14))), [ana], "again while it waits");
+
+    host.receive(Some(ana), &steps[1], at(15)).unwrap();
+    assert_eq!(host.deadline(), None, "nothing waits once the lost step came");
+    assert_eq!(asked_anew(&host.tick(at(20))), []);
+}
