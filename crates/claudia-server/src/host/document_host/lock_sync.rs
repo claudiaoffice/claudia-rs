@@ -41,12 +41,21 @@ where
         if locks.floor.is_some() {
             tracing::warn!("a lock floor from another device is passed over: no device prunes in this version");
         }
-        let delivered = self.receive_lock_entries(entries);
-        let (brought, waited): (Vec<Dot>, Vec<Dot>) = delivered
+        // Each entry's id, its sealed bytes as they came, and whether it was waiting already.
+        let came: Vec<(Dot, usize, bool)> = entries
             .iter()
-            .partition(|id| locks.entries.iter().any(|entry| entry.id == **id));
+            .zip(&locks.entries)
+            .map(|(entry, sealed)| (entry.id, sealed.bytes.len(), self.replica.is_lock_waiting(entry.id)))
+            .collect();
+        let delivered = self.receive_lock_entries(entries);
+        self.buffer_shares.delivered(&delivered);
+        let asked_anew = self.keep_locks_waiting(from, &came);
+        let (brought, had_waited): (Vec<Dot>, Vec<Dot>) = delivered
+            .iter()
+            .partition(|id| came.iter().any(|(came, ..)| came == *id));
         let mut connections = self.locks_to_subscribed(from, &brought);
-        connections.extend(self.locks_to_subscribed(None, &waited));
+        connections.extend(self.locks_to_subscribed(None, &had_waited));
+        connections.extend(asked_anew);
         if self.delivered_a_release(&delivered) && self.acknowledgements.release_taken_in(now) {
             connections.extend(self.send_own_acknowledgement(now));
         }
@@ -55,6 +64,26 @@ where
             ..HostOutput::default()
         };
         Ok(self.finish(output, now, ShownTextChange::Any { cause: None }))
+    }
+
+    /// Keeps, in `from`'s buffer share, each lock entry that `came` (its id, its sealed bytes and whether it was
+    /// waiting already) and waits now; says which connections are asked anew when the share is full. A connection
+    /// detached, or none, has no share.
+    fn keep_locks_waiting(
+        &mut self,
+        from: Option<ConnectionKey>,
+        came: &[(Dot, usize, bool)],
+    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        let Some(from) = from.filter(|&from| self.is_attached(from)) else {
+            return Vec::new();
+        };
+        let mut asked_anew = Vec::new();
+        for &(id, bytes, waited) in came {
+            if self.replica.is_lock_waiting(id) {
+                asked_anew.extend(self.keep_waiting(from, id, bytes, waited));
+            }
+        }
+        asked_anew
     }
 
     /// Takes in a claim or release from no connection, as one that came from a device not connected now would be:

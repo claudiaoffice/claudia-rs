@@ -258,3 +258,66 @@ fn an_acknowledgement_that_says_more_is_kept_and_passed_on_as_it_came() {
     let (_, known) = host.lock_catch_up(&host.have()).unwrap();
     assert_eq!(known, [theirs]);
 }
+
+/// Another device's sealed creating step, and `count` lock entries after it: claims on it and their releases, in turn.
+fn peer_entries(count: usize) -> (SealedStep, Vec<SealedLock>) {
+    let mut other = Replica::new(OpeningId::from_random(77));
+    let author = AuthorId(7);
+    let creating = other
+        .create(author, 0, Primitives::default(), &AllowAll)
+        .unwrap()
+        .clone();
+    let mut sealed = Vec::new();
+    while sealed.len() < count {
+        let claim = other
+            .claim(author, 0, &Branch::Main, vec![DotRange::of(creating.id)])
+            .unwrap()
+            .clone();
+        let release = other.release(author, 0, claim.id).unwrap().clone();
+        sealed.extend([SealedLock::seal(&claim), SealedLock::seal(&release)]);
+    }
+    sealed.truncate(count);
+    (SealedStep::seal(&creating), sealed)
+}
+
+/// Lock entries count in the same buffer share as steps (D3163): once a connection's share is full with entries that
+/// wait for their steps, they are dropped and asked for again.
+#[test]
+fn lock_entries_that_wait_fill_the_buffer_share_and_are_dropped_and_asked_anew() {
+    let scratch = Scratch::new("share");
+    let (_, sealed) = peer_entries(crate::host::BUFFER_SHARE_STEPS);
+    let (mut host, keys) = scratch.host(&[], 2);
+    let (last, waiting) = sealed.split_last().unwrap();
+    for entry in waiting {
+        let output = host.receive_locks(Some(keys[0]), &entries(&[entry]), NOW).unwrap();
+        assert_eq!(output.connections, []);
+    }
+    assert_eq!(host.buffer_shares.share_of(keys[0]).0, waiting.len());
+    assert_eq!(host.replica.locks_buffered(), waiting.len());
+    let output = host.receive_locks(Some(keys[0]), &entries(&[last]), NOW).unwrap();
+    assert!(
+        matches!(output.connections.as_slice(), [(key, ConnectionEvent::AskAnew(_))] if *key == keys[0]),
+        "{:?}",
+        output.connections
+    );
+    assert_eq!(host.replica.locks_buffered(), 0, "dropped");
+    assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0));
+}
+
+/// Entries that waited and are delivered by their step count no more in the share; one brought again by another
+/// connection is asked of it anew when the share is dropped.
+#[test]
+fn lock_entries_delivered_by_their_step_leave_the_share_and_one_brought_again_is_asked_anew() {
+    let scratch = Scratch::new("share-delivered");
+    let (creating, sealed) = peer_entries(2);
+    let (mut host, keys) = scratch.host(&[], 2);
+    host.receive_locks(Some(keys[0]), &entries(&[&sealed[0], &sealed[1]]), NOW)
+        .unwrap();
+    host.receive_locks(Some(keys[1]), &entries(&[&sealed[0]]), NOW).unwrap();
+    assert_eq!(host.buffer_shares.share_of(keys[0]).0, 2);
+    assert_eq!(host.buffer_shares.share_of(keys[1]).0, 0, "brought again: counted once");
+    assert_eq!(host.buffer_shares.bringers(sealed[0].id), [keys[0], keys[1]]);
+    host.receive(Some(keys[1]), &creating, NOW).unwrap();
+    assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0), "delivered");
+    assert_eq!(host.replica.locks_buffered(), 0);
+}

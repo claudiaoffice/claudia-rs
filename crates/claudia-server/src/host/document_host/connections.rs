@@ -105,6 +105,11 @@ where
         self.send_own_acknowledgement(now)
     }
 
+    /// Whether `connection` is attached.
+    pub(super) fn is_attached(&self, connection: ConnectionKey) -> bool {
+        self.connections.attached.contains_key(&connection)
+    }
+
     /// Whether the other end of `connection` said caught up.
     #[must_use]
     pub fn has_caught_up_received(&self, connection: ConnectionKey) -> bool {
@@ -126,22 +131,23 @@ where
         self.connections.attached.len()
     }
 
-    /// Detaches `connection`: it is sent nothing more, and the steps it brought that still wait in the causal buffer
-    /// are dropped (D3163). Returns what goes to the other connections: a have to send, for those that brought one of
+    /// Detaches `connection`: it is sent nothing more, and the steps and lock entries it brought that still wait are
+    /// dropped (D3163). Returns what goes to the other connections: a have to send, for those that brought one of
     /// the steps dropped again. One not attached is passed over.
     pub fn detach_connection(&mut self, connection: ConnectionKey) -> Vec<(ConnectionKey, ConnectionEvent)> {
         self.connections.attached.remove(&connection);
         self.drop_buffer_share(connection)
     }
 
-    /// Drops the steps `connection` brought that wait in the causal buffer, and says which connections are asked
-    /// anew for them: those attached that brought one again.
+    /// Drops the steps and lock entries `connection` brought that wait, and says which connections are asked anew for
+    /// them: those attached that brought one again.
     fn drop_buffer_share(&mut self, connection: ConnectionKey) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let taken = self.buffer_shares.take(connection);
         if taken.steps.is_empty() {
             return Vec::new();
         }
         self.replica.drop_waiting(&taken.steps);
+        self.replica.drop_waiting_locks(&taken.steps);
         self.ask_anew(taken.ask_anew)
     }
 
@@ -236,8 +242,8 @@ where
         self.buffer_shares.delivered(&delivered);
         // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
-            Some(from) if self.connections.attached.contains_key(&from) && self.replica.is_waiting(sealed.id) => {
-                self.keep_waiting(from, sealed, waited)
+            Some(from) if self.is_attached(from) && self.replica.is_waiting(sealed.id) => {
+                self.keep_waiting(from, sealed.id, sealed.bytes.len(), waited)
             }
             _ => Vec::new(),
         };
@@ -247,6 +253,7 @@ where
         connections.extend(asked_anew);
         // Lock entries that waited for these steps are delivered with them, and go on too (Taiga #1060).
         let locks_delivered = self.locks_delivered_since(&locks_before);
+        self.buffer_shares.delivered(&locks_delivered);
         connections.extend(self.locks_to_subscribed(None, &locks_delivered));
         if self.delivered_a_release(&locks_delivered) && self.acknowledgements.release_taken_in(now) {
             connections.extend(self.send_own_acknowledgement(now));
@@ -259,19 +266,21 @@ where
         Ok(output)
     }
 
-    /// Keeps that `from` brought `sealed`, which waits in the causal buffer, and was waiting already if `waited`; drops
-    /// `from`'s buffer share once it is full, and says which connections are asked anew.
-    fn keep_waiting(
+    /// Keeps that `from` brought the step or lock entry `id` of `bytes` sealed bytes, which waits in the causal buffer
+    /// or the lock stream's, and was waiting already if `waited`; drops `from`'s buffer share once it is full, and says
+    /// which connections are asked anew. Steps and lock entries count in the same share (D3163, Taiga #1060).
+    pub(super) fn keep_waiting(
         &mut self,
         from: ConnectionKey,
-        sealed: &SealedStep,
+        id: Dot,
+        bytes: usize,
         waited: bool,
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         if waited {
-            self.buffer_shares.brought_again(from, sealed.id);
+            self.buffer_shares.brought_again(from, id);
             return Vec::new();
         }
-        if !self.buffer_shares.brought(from, sealed.id, sealed.bytes.len()) {
+        if !self.buffer_shares.brought(from, id, bytes) {
             return Vec::new();
         }
         // Not the connection's address: said at info, as an honest peer fills its share only when what its steps
