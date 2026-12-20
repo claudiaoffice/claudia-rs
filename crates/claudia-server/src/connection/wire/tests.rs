@@ -215,6 +215,24 @@ fn a_sealed_step_larger_than_the_limit_is_refused() {
 }
 
 #[test]
+fn a_sealed_lock_entry_larger_than_the_limit_is_refused() {
+    let entries = |length| LockEntries {
+        entries: vec![claudia_core::storage::SealedLock {
+            id: dot(5, 1),
+            bytes: vec![1; length],
+        }],
+        floor: None,
+    };
+    let largest = entries(SEALED_LIMIT);
+    let frame = encode(&Message::Locks(largest.clone()));
+    assert_eq!(read(&frame), Ok(Some(Received::Message(Message::Locks(largest)))));
+    assert_eq!(
+        read(&encode(&Message::Locks(entries(SEALED_LIMIT + 1)))),
+        Err(WireError::Limit)
+    );
+}
+
+#[test]
 fn a_frame_whose_message_does_not_fill_it_or_does_not_fit_it_is_malformed() {
     for bytes in [
         &[0, 0, 0, 0][..],
