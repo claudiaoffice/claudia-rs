@@ -13,7 +13,7 @@ it, current, and supersedes D3086 in part; D3111–D3114 are undecided until the
 | Item | Where | What it is |
 | --- | --- | --- |
 | `DocumentId` | `program::document_id` | The creating step's dot; `Display` and `FromStr` are the one writer and the one parser (D3110) |
-| `DataFolder::check_document_id` | `program` | Now the strict parse: every `&str` entry point (`attach_window`, `connection`, `program_run_id`, the debug route) refuses another form |
+| `DataFolder::check_document_id` | `program` | Now the strict parse: every `&str` entry point (`attach_window`, `connection`, `program_run_id`, the debug route) refuses another form; gone with #1127, which parses ids at the edges only (`e18-2-typed-document-ids.md`) |
 | `DataFolder::create_document`, `DocumentFolder::create` | `program` | The new document's folder, made with an exclusive create, its author drawn, for the creating opening (crate-private) |
 | `Documents::create` | `documents::creating` | Draws the id, starts the document host that creates the document, attaches the window that asked (D3112) |
 | `DocumentHost::create` | `host::document_host::creating` | The creating step: the first paragraph break of `text` (D3111) |
@@ -78,7 +78,7 @@ it, current, and supersedes D3086 in part; D3111–D3114 are undecided until the
   should refuse a creating step whose dot is not the id it asked for, as opening does. `program_run_id(id)` makes an
   entry for any well-formed id, so a remote hello can grow the map; it should check that the document is here first.
 - **#1042, #1048:** the window's URL may lowercase what a person typed, and redirect to the canonical id (D3114,
-  undecided).
+  undecided). The owner changed D3114 on 2026-12-19: capitals are refused, with no lowercasing; #1127 tests it.
 - **#1053:** `Welcome::paragraphs` stands in for the skeleton's `text: ShownText`.
 - **#1044:** the text's key is `creating::text()`; #1044's `TEXT` constant can use it.
 
