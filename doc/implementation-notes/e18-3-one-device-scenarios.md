@@ -19,15 +19,17 @@ Taiga #1057 (story E18.3), branch `claude/project-thread-cdatgr`. The 20 scenari
   Main has a lock session's text only once the session ends, so this also waits for the idle time.
 - **"The idle time passes".** Waited for by what it does: the device makes the session's step, or the other window's
   marks go. Nothing sleeps for a fixed time, but for the typing pace in the longest-time scenario.
-- **"Before the idle time has passed".** Shown by the held words still being marked when the window shows the text,
-  and by the device's main not having it yet.
+- **"Before the idle time has passed".** Shown by the held words still being marked when the window shows the text:
+  the marks go when the session ends.
 - **"Has just typed".** Every letter has been answered by the device (`settle`) and the other window marks the held
-  words. Without it, a letter typed in the other window can reach the device between two letters of this one, and
+  words. `settle` counts a window settled only when four reads in a row, 25 ms apart, find no request waiting, since
+  the next edit goes out a moment after the answer before it; it fails when a socket closed with requests open. Without it, a letter typed in the other window can reach the device between two letters of this one, and
   the lock goes back and forth, which is the extended rule's race, not these scenarios.
 - **A caret put in the other window's held words** is put there before they are held: inside a preview the window draws
   its own caret at the preview's start, so the arrow keys cannot find the place there.
-- **"At once"** (closing the typing window): the second window shows the text unmarked within the idle time of the
-  close, and a letter typed there at once is taken.
+- **"At once"** (closing the typing window): the window is closed half the idle time after the last letter, and the
+  second window must show the text unmarked within 0.7 s of the close, before the idle time could have ended the
+  lock; a letter typed there then is taken.
 - **The race** (`@extended`): one letter is pressed in each window right after the other. Whichever reaches the device
   first, the test checks the outcome the scenario allows: one letter in both windows and on the device, and the note in
   the window whose letter vanished.
@@ -48,8 +50,12 @@ Taiga #1057 (story E18.3), branch `claude/project-thread-cdatgr`. The 20 scenari
 - "Without a gap" in the longest-time scenario is sampled once per letter, about every 150 ms; a shorter gap would not
   be seen.
 
+- The scenarios that act before the idle time ends (2 s, as the background says) rely on the window and the device
+  answering within it. When they do not, the test fails at its wait for the held words, with what it saw, not at
+  random later. Three runs side by side on four cores passed.
+
 ## Use before delivery (2026-12-20)
 
 The tests are the journey: a real `claudia` (debug build of this branch's `main`) serving `web/.output/public`, two
-Chromium pages, keys pressed one by one. The device harness ran whole three times in a row: 41 passed each time, about
-75 s a run, the 20 scenarios among them.
+Chromium pages, keys pressed one by one. The device harness ran whole five times in a row (41 passed each time, about
+80 s a run, the 20 scenarios among them), and the two-window files three times side by side.

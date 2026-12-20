@@ -30,6 +30,8 @@ SCENARIO_SETTINGS = (
 )
 #: How long a window or the device may take to show what a test waits for, when no lock time is involved.
 SHOW_SECONDS = 10.0
+#: How many reads in a row, 25 ms apart, find no request of a window waiting before it counts as settled.
+QUIET_READS = 4
 #: How long a test waits for the idle time to pass and the device to make the session's step.
 IDLE_PASSED_SECONDS = IDLE_SECONDS + SHOW_SECONDS
 #: The note a window shows next to its caret when a letter is refused in words its other window holds.
@@ -128,29 +130,41 @@ def _wait_for_text(window: HarnessWindow) -> None:
 
 
 class AnsweredRequests:
-    """The requests a page sends over its document's window socket, and which of them the device has answered: every
-    socket the page opens from the moment this is made, the earlier ones forgotten once closed."""
+    """The requests a page sends over its document's window sockets, and which of them the device has answered, per
+    socket, from the moment this is made; and the requests a socket closed with no answer, which were lost."""
 
     def __init__(self, page: Page) -> None:
-        self.unanswered: set[int] = set()
+        self.unanswered: dict[WebSocket, set[int]] = {}
+        self.lost: list[int] = []
         page.on("websocket", self._follow)
 
     def _follow(self, socket: WebSocket) -> None:
         if not socket.url.endswith("/ws"):
             return
-        socket.on("framesent", self._sent)
-        socket.on("framereceived", self._received)
-        socket.on("close", lambda _: self.unanswered.clear())
+        waiting: set[int] = set()
+        self.unanswered[socket] = waiting
+        socket.on("framesent", lambda frame: self._sent(waiting, frame))
+        socket.on("framereceived", lambda frame: self._received(waiting, frame))
+        socket.on("close", lambda _: self._closed(socket))
 
-    def _sent(self, frame: str | bytes) -> None:
+    @staticmethod
+    def _sent(waiting: set[int], frame: str | bytes) -> None:
         request = json.loads(frame)
         if "id" in request:
-            self.unanswered.add(request["id"])
+            waiting.add(request["id"])
 
-    def _received(self, frame: str | bytes) -> None:
+    @staticmethod
+    def _received(waiting: set[int], frame: str | bytes) -> None:
         answer = json.loads(frame)
         if "ok" in answer:
-            self.unanswered.discard(answer.get("id"))
+            waiting.discard(answer.get("id"))
+
+    def _closed(self, socket: WebSocket) -> None:
+        self.lost += sorted(self.unanswered.pop(socket))
+
+    def count(self) -> int:
+        """How many requests of the open sockets wait for their answer."""
+        return sum(len(waiting) for waiting in self.unanswered.values())
 
 
 def open_two_windows(
@@ -203,14 +217,19 @@ class ComposesWindow:
 
     def settle(self) -> None:
         """Waits until the device has answered every request the window sent, as it has a moment after a person stops
-        typing: a key press is drawn at once, but sent only once the edit before it is answered (D3120)."""
-        page, unanswered = self.window.page, self.requests.unanswered
+        typing: a key press is drawn at once, but sent only once the edit before it is answered (D3120). The next edit
+        goes out a moment after the answer before it comes, so no request may wait on several reads in a row. Fails
+        when a socket closed with requests unanswered."""
+        page, requests = self.window.page, self.requests
+        quiet = [0]
 
-        def left() -> int:
-            page.wait_for_timeout(10)  # Playwright's synchronous API takes in the page's events only within its calls
-            return len(unanswered)
+        def reads_quiet() -> int:
+            page.wait_for_timeout(25)  # Playwright's synchronous API takes in the page's events only within its calls
+            quiet[0] = quiet[0] + 1 if requests.count() == 0 else 0
+            return quiet[0]
 
-        eventually(left, lambda count: count == 0, f"{self.name}'s unanswered requests", SHOW_SECONDS)
+        eventually(reads_quiet, lambda reads: reads >= QUIET_READS, f"{self.name}'s requests answered", SHOW_SECONDS)
+        assert not requests.lost, f"{self.name}'s socket closed before the device answered requests {requests.lost}"
 
     def close(self) -> None:
         """Closes the window, as a person closes its tab."""

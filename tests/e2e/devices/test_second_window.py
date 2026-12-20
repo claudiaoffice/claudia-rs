@@ -22,7 +22,6 @@ from composes_window import (
     TYPING_ELSEWHERE,
     ComposesWindow,
     eventually,
-    kept_paragraphs,
     open_two_windows,
     start_scenario_device,
     text_reads,
@@ -31,6 +30,8 @@ from composes_window import (
 Windows = Callable[[HarnessDevice], HarnessWindow]
 FOX = "The quick brown fox jumps over the lazy dog"
 RED_FOX = "The quick brown red fox jumps over the lazy dog"
+#: How soon after the window closes its lock is gone "at once": well within the half of the idle time left.
+AT_ONCE_SECONDS = IDLE_SECONDS * 0.35
 #: How long the note next to the caret may stay: "a few seconds".
 NOTE_SECONDS = 10.0
 
@@ -66,14 +67,13 @@ def test_the_second_window_marks_the_words_ana_holds_in_the_first_and_shows_them
     first, second = two
     first.caret_after("brown")
     first.type(" red")
-    # Shown while still held, so before the idle time has passed and the session's step was made.
+    # Shown while the words are still held, so before the idle time has passed: the marks go when the session ends.
     eventually(
         lambda: (second.paragraphs(), second.marks_held_around("brown red")),
         lambda seen: seen == ([RED_FOX], True),
         "her second window shows the held words as she types",
         SHOW_SECONDS,
     )
-    assert kept_paragraphs(ana, first.doc) == [FOX], "the idle time has not passed yet"
     assert not first.marks_held()
 
 
@@ -161,6 +161,9 @@ def test_closing_the_window_ana_types_in_keeps_her_text_and_ends_the_lock_at_onc
     first, second = two
     second.caret_after("quick")
     type_red(first, second)
+    # Closed half the idle time after her last letter, so that a lock ended by the idle time would go only about that
+    # long after the close, and one ended by the close goes well before.
+    first.window.page.wait_for_timeout(IDLE_SECONDS * 500)
     first.close()
     closed = time.monotonic()
     eventually(
@@ -169,7 +172,7 @@ def test_closing_the_window_ana_types_in_keeps_her_text_and_ends_the_lock_at_onc
         "her second window shows her text without a mark",
         SHOW_SECONDS,
     )
-    assert time.monotonic() - closed < IDLE_SECONDS, "the lock ended at once, not after the idle time"
+    assert time.monotonic() - closed < AT_ONCE_SECONDS, "the lock ended at once, not after the idle time"
     second.type("x")
     text_reads(ana, [second], ["The quickx brown red fox jumps over the lazy dog"])
 
