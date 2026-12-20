@@ -30,6 +30,7 @@ pub use settings::Settings;
 use crate::Error;
 use crate::connection::Connections;
 use crate::documents::Documents;
+use crate::host::WallClock;
 use crate::window::Windows;
 
 /// A started program: its data folder locked, its settings read.
@@ -57,7 +58,7 @@ impl Program {
             data.name_the_author(name);
         }
         let author_name = data.settings().author_name().to_owned();
-        let mut documents = Documents::new(data);
+        let mut documents = Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset));
         // A window's hello for a document not here fetches it from the devices dialled (the design skeleton's Q6).
         if !line.devices.is_empty() {
             documents = documents.with_first_replicas(crate::host::FIRST_REPLICA_WITHIN);
@@ -315,6 +316,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            debug_clock_offset: 0,
             until_input_closes: false,
         };
         let stopped = run_until(line, || Ok(Box::pin(std::future::ready(()))));
@@ -335,6 +337,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            debug_clock_offset: 0,
             until_input_closes: false,
         };
         let program = Program::start(line).unwrap();
@@ -414,6 +417,7 @@ mod tests {
             listen: taken.local_addr().unwrap(),
             web: None,
             debug: false,
+            debug_clock_offset: 0,
             until_input_closes: false,
         };
         let refused = run_until(line, || Ok(Box::pin(std::future::ready(()))));
@@ -433,6 +437,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            debug_clock_offset: 0,
             until_input_closes: false,
         };
         let refused = run_until(line, || Err(std::io::Error::other("no signals")));

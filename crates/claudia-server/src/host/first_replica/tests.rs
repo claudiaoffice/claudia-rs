@@ -9,7 +9,7 @@ use tokio::task::JoinHandle;
 
 use super::*;
 use crate::host::{
-    CONNECTION_REQUESTS, DocumentHost, HostEnd, HostNow, HostOutput, WindowRequest, serve_first_replica,
+    CONNECTION_REQUESTS, DocumentHost, HostEnd, HostNow, HostOutput, WallClock, WindowRequest, serve_first_replica,
     window_channels,
 };
 use crate::program::{DocumentFolder, Settings};
@@ -70,7 +70,13 @@ impl Running {
             presence: presence_requests,
             stopping: stopped,
         };
-        let task = tokio::spawn(serve_first_replica(creating.id, within, open, requests));
+        let task = tokio::spawn(serve_first_replica(
+            creating.id,
+            within,
+            open,
+            requests,
+            WallClock::SYSTEM,
+        ));
         Self {
             windows,
             connections,

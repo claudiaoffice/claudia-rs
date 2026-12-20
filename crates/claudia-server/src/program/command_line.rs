@@ -37,6 +37,16 @@ pub struct CommandLine {
     /// #1049, D3101). It answers with the documents' content: never for a data folder of a person's own documents.
     #[arg(long)]
     pub debug: bool,
+    /// Sets the wall clock of every document this many seconds ahead of the system's, or behind it when negative: for
+    /// the end-to-end tests of devices whose clocks differ (D3185, Taiga #1064). Only with `--debug`.
+    #[arg(
+        long,
+        value_name = "SECONDS",
+        default_value_t = 0,
+        allow_negative_numbers = true,
+        requires = "debug"
+    )]
+    pub debug_clock_offset: i64,
     /// Stops as at Ctrl-C once the standard input closes as well: for a program that starts `claudia` and stops it,
     /// such as the end-to-end tests, on every system. Windows lets one program send another no Ctrl-C, and a test that
     /// is killed itself closes the input of the programs it started.

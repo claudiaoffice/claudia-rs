@@ -14,7 +14,7 @@ use crate::Error;
 use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
     ConnectionKey, ConnectionRequest, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries, MainFingerprint,
-    PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WindowRequest,
+    PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -54,6 +54,8 @@ pub struct Documents<S = JsonLinesStore> {
     /// Who is told each document opened in this run (Taiga #1132). Locked only while `known` is, so that no document
     /// is told twice or missed.
     opened: Mutex<Vec<mpsc::UnboundedSender<DocumentId>>>,
+    /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
+    clock: WallClock,
     /// How long a window of a first replica waits for its welcome (Taiga #1062); `None` when a window's hello for a
     /// document not here is refused at once, as when no other device is dialled.
     first_replicas: Option<Duration>,
@@ -142,7 +144,16 @@ where
             creating: creating::Sources::default(),
             opened: Mutex::new(Vec::new()),
             first_replicas: None,
+            clock: WallClock::SYSTEM,
         }
+    }
+
+    /// These documents, their hosts on `clock`: the system's clock set off, for the end-to-end tests of skewed clocks
+    /// (D3185, Taiga #1064).
+    #[must_use]
+    pub fn with_wall_clock(mut self, clock: WallClock) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// The data folder, locked for this program.
@@ -365,7 +376,8 @@ where
         let (state, watched) = watch::channel(HostState::Running);
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
-        let open = move || opening.open(&data, id, open_store, host::now());
+        let clock = self.clock;
+        let open = move || opening.open(&data, id, open_store, clock.now());
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
@@ -374,9 +386,15 @@ where
         };
         let task = if let HostOpening::FirstReplica = opening {
             let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
-            tokio::spawn(host::serve_first_replica(id.creating_step(), within, open, requests))
+            tokio::spawn(host::serve_first_replica(
+                id.creating_step(),
+                within,
+                open,
+                requests,
+                clock,
+            ))
         } else {
-            tokio::spawn(host::serve(open, requests))
+            tokio::spawn(host::serve(open, requests, clock))
         };
         tokio::spawn(async move {
             // A panic stays in its document (coding standards §6): its windows' channels are closed with it, and the
