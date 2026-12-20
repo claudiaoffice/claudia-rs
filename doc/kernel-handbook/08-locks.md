@@ -157,9 +157,17 @@ too: the desktop's view leaves it out until its own claim is released
 
 **What is marked.** `hidden_step_of` names the hidden step a character waits with: the step that typed it, revived
 it (Ben's undo of a delete, `an_authors_hidden_revive_marks_what_it_shows`) or brought it in (a merge,
-`an_authors_hidden_merge_brings_in_what_it_had_seen`). A character in the view that the branch lacks is not always the
-author's: Carl's step typed after one of Ben's hidden characters shows with them, unmarked. And a hidden delete leaves
-nothing to mark: those characters are simply gone from the author's view.
+`an_authors_hidden_merge_brings_in_what_it_had_seen`). A hidden delete leaves nothing to mark: those characters are
+simply gone from the author's view.
+
+**A step made on top of a hidden step waits with it** (Taiga #1116). Ana claims "lo wo"; Ben, not knowing it, types
+"X" after "hello"; Carl receives the "X" before the claim and types "Y" after it. When the claim reaches Carl, the
+"X" is hidden, and the "Y" names it. The "Y" touches nothing Ana holds, yet it is hidden with the "X", behind her
+claim, on every replica: pending, no head, and nothing is built on it until the release. Carl's view shows "XY", both
+marked as waiting with his step, since his window drew them; Ben's view shows his "X" only. After the release both
+show everywhere, and only the "X" counts as made after it
+(`must_not_break_a_step_made_on_a_hidden_step_waits_with_it_on_every_replica` in `tests/locks/built_on_hidden.rs`). A step that had seen the "X" but names nothing of it, such as a set elsewhere,
+does not wait (`a_step_after_a_hidden_one_that_touches_nothing_held_shows`).
 
 **Building on it waits.** The branch does not hold a shown hidden step, so the author cannot undo it yet
 (`UndoError::Held`), nor type next to or delete one of its characters (`MakeError::NotFound`, Taiga #1115).

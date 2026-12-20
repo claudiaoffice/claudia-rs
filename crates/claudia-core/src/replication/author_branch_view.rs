@@ -23,8 +23,9 @@ pub struct HiddenStep {
 /// that hides only this author's steps changes no text here. Registers are not given, since a hidden set stands at a
 /// timestamp known only at the release.
 ///
-/// A character here that the branch lacks is not always the author's: another author's step that typed after one of
-/// the hidden characters is shown with them. [`AuthorBranchView::hidden_step_of`] says which are the author's.
+/// A character here that the branch lacks is not always the author's: a step of the author made on top of another
+/// author's hidden step shows that step with it, and both wait (Taiga #1116). [`AuthorBranchView::hidden_step_of`]
+/// says which of the author's steps each waits with.
 #[derive(Debug, Clone)]
 pub struct AuthorBranchView<'a> {
     content: Cow<'a, Content>,

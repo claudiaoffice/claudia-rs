@@ -149,7 +149,8 @@ fn a_result_after_a_hidden_character_before_its_stretch_goes_after_the_one_befor
     assert_eq!(text(&ben), text(&ana));
 }
 
-/// A revive names what it revives: of a character a claim hid, it waits until the release.
+/// A delete names what it deletes: made on a character a claim then hid, it waits with it (Taiga #1116), and so does
+/// its undo, until the release.
 #[test]
 fn undoing_a_delete_of_a_character_a_claim_hid_waits_for_the_release() {
     let (mut ana, mut ben, x) = carl_types_x(10);
@@ -167,7 +168,7 @@ fn undoing_a_delete_of_a_character_a_claim_hid_waits_for_the_release() {
     receive_lock(&mut ana, &his);
     assert_eq!(
         ana.undo(HER, 1, &Branch::Main, &AllowAll).map(|undone| undone.step.id),
-        Err(UndoError::NotFound { id: x.id })
+        Err(UndoError::Held { claim: his.id })
     );
     receive(&mut ben, &x);
     release(&mut ben, HIM, his.id);
