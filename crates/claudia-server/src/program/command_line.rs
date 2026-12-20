@@ -37,4 +37,9 @@ pub struct CommandLine {
     /// #1049, D3101). It answers with the documents' content: never for a data folder of a person's own documents.
     #[arg(long)]
     pub debug: bool,
+    /// Stops as at Ctrl-C once the standard input closes as well: for a program that starts `claudia` and stops it,
+    /// such as the end-to-end tests, on every system. Windows lets one program send another no Ctrl-C, and a test that
+    /// is killed itself closes the input of the programs it started.
+    #[arg(long)]
+    pub until_input_closes: bool,
 }

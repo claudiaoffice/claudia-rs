@@ -37,3 +37,7 @@ __pycache__/
 # Python tool caches (Ruff, mypy)
 .ruff_cache/
 .mypy_cache/
+
+# What Playwright Test writes in the device harness (D3019)
+tests/e2e/devices/test-results/
+tests/e2e/devices/playwright-report/
