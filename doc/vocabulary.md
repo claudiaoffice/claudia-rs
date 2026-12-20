@@ -291,6 +291,18 @@ A lock session that claims nothing: while the device is apart, on its offline br
 What a live session holds: the character before its session stretch and every character from there to the last of
 it, deleted ones included (D3068). An edit of another window that touches them is refused (D3102).
 
+**Held words**
+The held characters of a lock session as another window is shown them (`HeldWords`): the character before the session
+stretch and the stretch's first and last, keyed by the session's number, and protocol 4's `held` item; the window that
+types is never shown its own (D3120, D3107).
+_not_: held characters, what the host refuses edits by, of which these are the window's picture.
+
+**Window place**
+Where one window is, as the device's other windows are shown it (`WindowPlace`): its caret, as its last `look` told it,
+and its selection, as its last `presence` told it, by dots only; protocol 4's `people` item (D3107).
+_not_: presence (glossary), where each user is, which window places are this device's part of; caret, the place a
+window types at, of which this is the others' picture.
+
 **Attempt**
 A step about to be made, as its locks are checked where it is made: who makes it, when, on which branch, and what it
 touches. A claim refuses an attempt it holds a part of (P2P design, decision 25).
