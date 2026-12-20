@@ -6,6 +6,7 @@ mod data_folder;
 mod document_folder;
 mod document_id;
 mod durable;
+mod place;
 pub(crate) mod random;
 mod settings;
 mod versioned;
@@ -23,6 +24,7 @@ pub use data_folder::DataFolder;
 pub use document_folder::DocumentFolder;
 pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
+pub use place::{ApartBranch, AuthorPlace, PlaceBranch};
 pub use settings::Settings;
 
 use crate::Error;
