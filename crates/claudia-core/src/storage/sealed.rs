@@ -12,8 +12,9 @@ pub const STEP_FORMAT: u8 = 1;
 
 /// The version of the encoding of the saved lock session, its first byte; a format of its own, local to the device, so
 /// that it can change without the steps' (D3126). Format 1 was the steps' format, before a session's new characters
-/// had local numbers; 2 has them. An older one is told apart from a newer one ([`UnsealError::OlderFormat`]).
-pub const SESSION_FORMAT: u8 = 2;
+/// had local numbers; 2 has them; 3 keeps each undo and redo unit as the changes that take the locked text back, not as
+/// a copy of it (D3079). An older one is told apart from a newer one ([`UnsealError::OlderFormat`]).
+pub const SESSION_FORMAT: u8 = 3;
 
 /// A step as storage and peers hold it: its id, in the clear so that it can be found, and its sealed bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -30,6 +30,11 @@ impl Slot {
         !matches!(self, Self::Kept { removed: true, .. })
     }
 
+    /// Whether it is the kept character `id`.
+    pub(super) fn names(&self, id: Dot) -> bool {
+        matches!(*self, Self::Kept { id: kept, .. } if kept == id)
+    }
+
     /// Whether `character` names it.
     pub(super) fn is(&self, character: SessionChar) -> bool {
         match (self, character) {
@@ -44,6 +49,26 @@ impl Slot {
         match *self {
             Self::Kept { id, .. } => SessionChar::Dot(id),
             Self::New { local, .. } => SessionChar::Local(local),
+        }
+    }
+
+    /// Whether `here` keeps it: a new character always, a kept one, removed or not, when `here` accepts its id.
+    pub(super) fn kept_by(&self, here: &impl Fn(Dot) -> bool) -> bool {
+        match *self {
+            Self::Kept { id, .. } => here(id),
+            Self::New { .. } => true,
+        }
+    }
+
+    /// What is left of it once deleted: a kept character marked removed, nothing of a new one.
+    pub(super) fn deleted(self) -> Option<Self> {
+        match self {
+            Self::Kept { id, character, .. } => Some(Self::Kept {
+                id,
+                character,
+                removed: true,
+            }),
+            Self::New { .. } => None,
         }
     }
 
