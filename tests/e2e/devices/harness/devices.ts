@@ -2,7 +2,7 @@
 // it says in its log, stopped by closing its standard input (`--until-input-closes`, on every system), killed, started
 // again on the same ports, and read over the debug route for its fingerprint (D3100, D3101).
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { once } from 'node:events'
 
@@ -49,8 +49,12 @@ export class HarnessDevice {
   peerAddress: string | null = null
   /** The web build it serves, at every start. */
   web: string | null = null
+  /** The addresses of the other devices it dials (`--device`), at every start. */
+  peers: string[] = []
   private process: ChildProcess | null = null
   private starts = 0
+  /** What its program has said in this start so far, without colours. */
+  private said = ''
 
   constructor(
     readonly name: string,
@@ -71,16 +75,31 @@ export class HarnessDevice {
     writeFileSync(join(this.data, 'settings.toml'), settings)
   }
 
+  /** Copies the file of the document `doc` from `other`'s data folder into its own, before it starts, as a person
+   *  copies a claudia file: the program makes the rest of the document's folder (D3074, D3086). */
+  copyDocumentFrom(other: HarnessDevice, doc: string): void {
+    if (this.process) throw new Error(`${this.name} runs: copy a document before it starts`)
+    const folder = join(this.data, 'documents', doc)
+    mkdirSync(folder, { recursive: true })
+    copyFileSync(join(other.data, 'documents', doc, 'document.jsonl'), join(folder, 'document.jsonl'))
+  }
+
   /** Starts its program and returns once it says where it listens: on any free ports the first time, the same after. */
   async start(): Promise<void> {
     if (this.process) throw new Error(`${this.name} runs already`)
     const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
     line.push('--listen', this.peerAddress ?? '127.0.0.1:0', '--author-name', this.author)
+    for (const peer of this.peers) line.push('--device', peer)
     if (this.web !== null) line.push('--web', this.web)
     this.starts += 1
     const log = createWriteStream(join(this.logs, `${this.name}-${String(this.starts)}.log`))
     const child = spawn(claudiaBinary(), line, { stdio: ['pipe', 'ignore', 'pipe'] })
     this.process = child
+    this.said = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk: string) => {
+      this.said += chunk.replace(COLOURS, '')
+    })
     child.once('exit', () => {
       if (this.process === child) this.process = null
     })
@@ -105,6 +124,15 @@ export class HarnessDevice {
     const ended = once(child, 'exit')
     child.kill('SIGKILL')
     await withTimeout(ended, STOP_MS, `${this.name} did not end when killed`)
+  }
+
+  /** Waits until its program has said a line that `pattern` matches in this start, as the log comes. */
+  async says(pattern: RegExp, ms = START_MS): Promise<void> {
+    const started = Date.now()
+    while (!this.said.split('\n').some((line) => pattern.test(line))) {
+      if (Date.now() - started > ms) throw new Error(`${this.name} did not say ${String(pattern)} within ${String(ms)} ms`)
+      await new Promise((later) => setTimeout(later, 25))
+    }
   }
 
   /** Whether its program runs. */
