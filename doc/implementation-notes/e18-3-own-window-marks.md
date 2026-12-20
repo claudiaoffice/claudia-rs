@@ -10,7 +10,7 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 | Item | File (`web/app/lib/protocol-4/` unless said) | What |
 | --- | --- | --- |
 | `PeopleState.held`, `.places`, `.previews`; `locksOf` | `people.ts` | The three sets as the device sent them last; locks refused from `after` through the held words |
-| `MarkHolder`, `MarkSources`, `WindowMarks`, `windowMarks` | `window-marks.ts` | Held words, previews, carets and selections, from ids to drawn places |
+| `MarkUser`, `MarkSources`, `WindowMarks`, `windowMarks` | `window-marks.ts` | Held words, previews, carets and selections, from ids to drawn places |
 | `markSourcesOf` | `mark-sources.ts` | The one place that reads the marks from the state, and names who each is of |
 | `Piece.held`, `.selectedBy`, `.peer`, `.preview` | `text-pieces.ts` | The paragraphs cut at the marks; a preview drawn in place of the words it replaces |
 | `TextNote`, `NOTE_MS`, `noteForAWhile` | `text-note.ts` | The note next to the caret, moved out of `text-view.ts`; the held note goes after 4 s |
@@ -23,7 +23,7 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 - **Sets, not events.** `held`, `people` and `previews` each carry the whole set the window is to show now; the web
   replaces what it holds, and a welcome empties all three (the device sends them again right after it when not empty).
 - **Who** (D3134). An item with `own_window` (D3107) is the device's other window: "You, in another window" on its
-  caret, "Held by you in another window" on its words; never decided from a name, as a peer may share it. A `user`
+  caret, "Held by her in another window" on its words; never decided from a name, as a peer may share it. A `user`
   null is someone on another device whose name is not known (D3130). A `locked` refusal without `held_by` is the own
   other window (D3120). Previews carry `own_window` too (D3133). The colour is the window's in the list of who is
   here.
@@ -38,14 +38,15 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 - **Carets and selections** of the other windows come from `people`: a caret right after its character (the head of the
   text is the start of the first paragraph), a selection in the zone's tint. While the other window types, its caret
   is the preview's: `people` names a caret on a provisional id by none, and one on a real id at or inside the words a
-  preview of the same holder replaces is not drawn (#1047), as `people` and `previews` share no id.
+  preview of the same mark user replaces is not drawn (D3107), as `people` and `previews` share no id.
 - **Peers' locks** still come as locked presence until #1061; `markSourcesOf` and `locksOf` read them beside `held`.
 - **Notes.** The held note is set with `noteForAWhile` and cleared after `NOTE_MS` unless a newer note replaced it;
   the other text notes stay until the next key or click. `PendingSteps` keeps a note while a step waits and, once it is
   `released` or another's `other_waited`, one for `NOTE_MS`. It forgets them at a welcome, as a release may have come
   while the window was away. Time is an injected `sleep`, the session's own.
 - **Looks** are composes' for colleagues in the text (`TextEditor.vue`'s zone and caret with a name), copied into
-  `DeviceTextView.vue`'s styles. Held words carry their holder as `title` and `aria-description`, not as hidden text in
+  `DeviceTextView.vue`'s styles. Held words carry who holds them, and words in another's selection whose it is, as `title` and
+  `aria-description`, not as hidden text in
   the text box.
 
 ## Needs the owner's eye (no mock in `design/`)
@@ -71,7 +72,7 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 `web/tests/protocol-4/`, against the scripted device:
 
 - `window-marks.test.ts`: held words, previews (UTF-16 caret, no `char_range`, the head, not drawn), carets, selections.
-- `text-pieces.test.ts`: pieces cut at held words of two holders, others' carets, a preview with its caret, the own caret
+- `text-pieces.test.ts`: pieces cut at held words of two users, others' carets, a preview with its caret, the own caret
   inside a preview, a preview at the end, a selection.
 - `mark-sources.test.ts`: who each mark is of, its colour, and the held words, carets and selections of `held`/`people`.
 - `people.test.ts`: `[must not break: E18.3]` the held words and places as sets, refused from `after`; previews as a set;
@@ -88,7 +89,7 @@ pages, keys pressed one by one, in **Chromium** and in **Firefox**, the same in 
 
 - The first window created a document and typed "The quick brown fox jumps"; past the idle time the second showed it.
 - The first moved its caret back and typed " red": the second showed "The quick brown red fox jumps" at once, as a
-  preview, marked "Held by you in another window", with the caret "You, in another window" after "red"; the first
+  preview, marked "Held by her in another window", with the caret "You, in another window" after "red"; the first
   showed no mark.
 - "x" typed in the held words of the second did not appear in either window; the second said "You are typing here in
   another window", and the note was gone four seconds later.

@@ -15,7 +15,7 @@ The composes window on a device draws what protocol 4 tells it of the others (`h
 D3133; peers' locked presence until Taiga #1061) over its text, as follows.
 
 1. **Who.** A mark with `own_window` (D3107) is this device's own other window: its caret reads "You, in another
-   window", its held words "Held by you in another window". Anyone else's reads their name, "Held by Ana", or
+   window", its held words "Held by her in another window". Anyone else's reads their name, "Held by Ana", or
    "someone on another device" where `user` is null, as in `other_waited` (D3130). The window never decides it from a
    name: a peer may share this window's name. A `locked` refusal without `held_by` is the own other window (D3120).
 2. **Held words** take composes' look for colleagues in the text (`TextEditor.vue`'s zone): a tint in the person's

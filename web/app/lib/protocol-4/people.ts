@@ -38,7 +38,7 @@ export function emptyPeople(): PeopleState {
 
 /** Every lock on the text: the one place the window reads them from, whatever the device sends them as. Held words
  *  are refused from the character before them, as nothing may be typed right after it either (D3107); peers' locks
- *  come as locked presence until #1061. */
+ *  come as locked presence until the device sends theirs as held words too. */
 export function locksOf(state: PeopleState): Lock[] {
   const held = state.held.flatMap(({ user, own_window, after, char_range }) => {
     const from = after ?? char_range?.from

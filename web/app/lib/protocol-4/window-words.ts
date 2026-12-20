@@ -5,7 +5,7 @@ import { translate as t } from '../i18n'
 import type { AlsoWrote, OtherDevicesState } from './other-devices'
 import type { WindowStatus } from './device-link'
 import type { TextNote } from './text-note'
-import type { MarkHolder } from './window-marks'
+import type { MarkUser } from './window-marks'
 import type { StepNote } from './pending-steps'
 
 /** The bar while the device is connected to no other device (D3164). */
@@ -62,17 +62,24 @@ export function textNoteWords(note: TextNote): string {
   }
 }
 
-/** The name on someone's caret in the text (Taiga #1056: always shown with their name); the device's own other window
+/** The name on someone's caret in the text (D3134: always shown with their name); the device's own other window
  *  is "you, in another window", as the notes say it (D3134). A look that needs the owner's eye: no scenario names this caret. */
-export function caretName(holder: MarkHolder): string {
-  if (holder.kind === 'own') return t('You, in another window')
-  return holder.user === null ? t('Someone on another device') : personName(holder.user)
+export function caretName(by: MarkUser): string {
+  if (by.kind === 'own') return t('You, in another window')
+  return by.user === null ? t('Someone on another device') : personName(by.user)
 }
 
-/** What held words are marked as: "held by Ana", or "held by her in another window" as the window says it to her. */
-export function heldByWords(holder: MarkHolder): string {
-  if (holder.kind === 'own') return t('Held by you in another window')
-  return holder.user === null ? t('Held by someone on another device') : t('Held by {name}', { name: personName(holder.user) })
+/** What held words are marked as: "held by Ana", or the owner's words for one's own other window, "held by her in
+ *  another window" (D3134; a wording the owner may revisit, as the window speaks to her). */
+export function heldByWords(by: MarkUser): string {
+  if (by.kind === 'own') return t('Held by her in another window')
+  return by.user === null ? t('Held by someone on another device') : t('Held by {name}', { name: personName(by.user) })
+}
+
+/** What words in someone else's selection are described as, said as held words are, as a cue that is not colour. */
+export function selectedByWords(by: MarkUser): string {
+  if (by.kind === 'own') return t('Selected by her in another window')
+  return by.user === null ? t('Selected by someone on another device') : t('Selected by {name}', { name: personName(by.user) })
 }
 
 /** The note on a step that waits behind someone's words, or waited and went in (two-devices.feature); `user` null is

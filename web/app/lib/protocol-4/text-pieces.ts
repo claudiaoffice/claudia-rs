@@ -1,9 +1,9 @@
 // The pieces each drawn paragraph of a composes window is made of (Taiga #1055): stretches of text drawn alike, selected or not, and the
 // caret, each with where it starts in drawn characters, so that a click can be turned back into a place. Others' marks
-// (#1056) cut it further: held words, others' carets, and previews drawn in place of the words they replace. Kept apart
+// (D3134) cut it further: held words, others' carets, and previews drawn in place of the words they replace. Kept apart
 // from the component so it is tested.
 import { isUnanswered, type DrawnId, type DrawnParagraph } from './drawn-text'
-import { sameHolder, type MarkHolder, type PreviewMark, type WindowMarks } from './window-marks'
+import { sameMarkUser, type MarkUser, type PreviewMark, type WindowMarks } from './window-marks'
 
 /** Text drawn alike, the caret (`caret`, with no text), or someone else's caret (`peer`, with no text). `at` counts
  *  drawn characters from the start of the text up to the piece, paragraph breaks included; except in a preview
@@ -15,11 +15,11 @@ export interface Piece {
   selected: boolean
   caret: boolean
   /** Who holds these words, when someone does. */
-  held?: MarkHolder
+  held?: MarkUser
   /** Whose selection these words are in, when someone else's. */
-  selectedBy?: MarkHolder
+  selectedBy?: MarkUser
   /** Whose caret this is, when it is someone else's. */
-  peer?: MarkHolder
+  peer?: MarkUser
   /** Part of a preview, which replaces the drawn characters from `at` up to `end`. */
   preview?: PreviewPlace
 }
@@ -59,7 +59,7 @@ export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: 
     start = end
     const pieces: Piece[] = []
     const placesBefore = (at: number) => {
-      for (const c of marks.carets) if (c.at === at) pieces.push({ key: `k${c.key}`, at, text: '', selected: false, caret: false, peer: c.holder })
+      for (const c of marks.carets) if (c.at === at) pieces.push({ key: `k${c.key}`, at, text: '', selected: false, caret: false, peer: c.by })
       if (at === caretAt) pieces.push(caretPiece(at))
     }
     for (let at = first; at <= end; at++) {
@@ -76,7 +76,7 @@ export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: 
       }
       if (at === end) break
       const ch = paragraph.characters[at - first]!.ch
-      const over = (spans: WindowMarks['held']) => spans.find((h) => h.from <= at && at <= h.to)?.holder
+      const over = (spans: WindowMarks['held']) => spans.find((h) => h.from <= at && at <= h.to)?.by
       textInto(pieces, { at, ch, selected: at >= from && at < to, held: over(marks.held), selectedBy: over(marks.selections) })
     }
     return { key: keyOf(paragraph.id), end, empty: paragraph.characters.length === 0, pieces }
@@ -92,15 +92,15 @@ interface DrawnPlace {
   at: number
   ch: string
   selected: boolean
-  held: MarkHolder | undefined
-  selectedBy: MarkHolder | undefined
+  held: MarkUser | undefined
+  selectedBy: MarkUser | undefined
 }
 
 /** A drawn character joins the piece before it when it is drawn alike, else begins one. */
 function textInto(pieces: Piece[], { at, ch, selected, held, selectedBy }: DrawnPlace) {
   const last = pieces.at(-1)
   const alike = last && !last.caret && !last.peer && !last.preview && last.selected === selected
-  if (alike && sameHolder(last.held, held) && sameHolder(last.selectedBy, selectedBy)) {
+  if (alike && sameMarkUser(last.held, held) && sameMarkUser(last.selectedBy, selectedBy)) {
     last.text += ch
     return
   }
@@ -121,9 +121,9 @@ function previewPieces(preview: PreviewMark): Piece[] {
     preview: { end: preview.at + preview.replaced, before: part === '0' ? 0 : before.length, length: preview.text.length },
   })
   return [
-    ...(before ? [piece('0', before, { held: preview.holder })] : []),
-    piece('k', '', { peer: preview.holder }),
-    ...(after ? [piece('1', after, { held: preview.holder })] : []),
+    ...(before ? [piece('0', before, { held: preview.by })] : []),
+    piece('k', '', { peer: preview.by }),
+    ...(after ? [piece('1', after, { held: preview.by })] : []),
   ]
 }
 

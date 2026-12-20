@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alsoWroteNote, caretName, heldByWords, indicatorWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
+import { alsoWroteNote, caretName, heldByWords, indicatorWords, selectedByWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
 
 describe('the words of a composes window on a device', () => {
   it('says the scenarios\' sentences for the bar and the note', () => {
@@ -39,15 +39,18 @@ describe('the words of a composes window on a device', () => {
   })
 
   it('says whose caret and whose held words they are, one\'s own other window as "you, in another window"', () => {
-    const ana = { kind: 'person' as const, user: 'Ana', color: '#e6194b' }
+    const ana = { kind: 'user' as const, user: 'Ana', color: '#e6194b' }
     const own = { kind: 'own' as const, color: '#e6194b' }
     expect(caretName(ana)).toBe('Ana')
     expect(caretName({ ...ana, user: '' })).toBe('Someone without a name')
     expect(caretName({ ...ana, user: null })).toBe('Someone on another device')
     expect(heldByWords({ ...ana, user: null })).toBe('Held by someone on another device')
+    expect(selectedByWords(ana)).toBe('Selected by Ana')
+    expect(selectedByWords(own)).toBe('Selected by her in another window')
+    expect(selectedByWords({ ...ana, user: null })).toBe('Selected by someone on another device')
     expect(caretName(own)).toBe('You, in another window')
     expect(heldByWords(ana)).toBe('Held by Ana')
-    expect(heldByWords(own)).toBe('Held by you in another window')
+    expect(heldByWords(own)).toBe('Held by her in another window')
   })
 
   it('says that a step waits, and that it went in, to both people', () => {

@@ -500,11 +500,12 @@ characters before it, so that a click is turned back into a place; and a preview
 replaces.
 _not_: text chunk, consecutive ids of one id series; nor run (glossary).
 
-**Window mark**, **mark holder**
-What a composes window draws over its text of the others (`WindowMarks`, Taiga #1056, D3134): held words, previews
-(glossary), carets and selections, placed by drawn characters; each of a mark holder (`MarkHolder`), a person or this
-device's own other window. Read from what the device sent by `markSourcesOf`.
-_not_: a word style (glossary), which changes how words look in the document.
+**Window mark**, **mark user**
+What a composes window draws over its text of the others (`WindowMarks`, D3134): held words, previews (glossary),
+carets and selections, placed by drawn characters; each by a mark user (`MarkUser`), a user (glossary) or this device's
+own other window. Read from what the device sent by `markSourcesOf`.
+_not_: a word style (glossary), which changes how words look in the document; nor holder (glossary), where an object
+is; nor person (glossary), the human behind users.
 
 **Step note**
 A note in a composes window on a pending step (glossary) of its own or of someone it waited for (`StepNote`, kept by the

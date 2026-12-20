@@ -1,4 +1,4 @@
-// The note a composes window shows next to its caret about the text (Taiga #1055, #1056): who holds the words where
+// The note a composes window shows next to its caret about the text (D3120, D3134): who holds the words where
 // typing was refused, or what was lost. The note that someone holds the words goes after a few seconds
 // (`one-device.feature`); the others stay until the next key or click, as they tell of something lost.
 import type { User } from '../protocol-4.generated'

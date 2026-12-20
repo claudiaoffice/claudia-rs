@@ -6,7 +6,7 @@
 // the text (`TextEditor.vue`: the zone and the caret with a name).
 import { computed, nextTick, ref, watch } from 'vue'
 import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
-import { caretName, heldByWords, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
+import { caretName, heldByWords, selectedByWords, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
 import { clickedInPreview, paragraphPieces, type Piece, type PreviewPlace } from '~/lib/protocol-4/text-pieces'
 import { markSourcesOf } from '~/lib/protocol-4/mark-sources'
 import { windowMarks } from '~/lib/protocol-4/window-marks'
@@ -86,6 +86,12 @@ function mousedown(event: MouseEvent) {
   event.preventDefault()
 }
 
+/** What a piece's mark says, for its title and its description: who holds it, else whose selection it is in. */
+function markWords(piece: Piece): string | undefined {
+  if (piece.held) return heldByWords(piece.held)
+  return piece.selectedBy ? selectedByWords(piece.selectedBy) : undefined
+}
+
 function pieceClass(piece: Piece) {
   return { selected: piece.selected, held: piece.held, 'selected-by': piece.selectedBy }
 }
@@ -110,14 +116,14 @@ function pieceClass(piece: Piece) {
         <template v-for="piece in paragraph.pieces" :key="piece.key">
           <span v-if="piece.caret" class="caret" aria-hidden="true" data-testid="device-caret" />
           <span v-else-if="piece.peer" class="peer-caret" :style="{ '--c': piece.peer.color }" data-testid="device-peer-caret"
-            ><i aria-hidden="true" /><b>{{ caretName(piece.peer) }}</b></span
+            ><i aria-hidden="true" /><b aria-hidden="true">{{ caretName(piece.peer) }}</b></span
           >
           <span
             v-else
             :class="pieceClass(piece)"
             :style="piece.held || piece.selectedBy ? { '--c': (piece.held ?? piece.selectedBy)!.color } : undefined"
-            :title="piece.held ? heldByWords(piece.held) : undefined"
-            :aria-description="piece.held ? heldByWords(piece.held) : undefined"
+            :title="markWords(piece)"
+            :aria-description="markWords(piece)"
             :data-at="piece.at"
             :data-at-end="piece.preview?.end"
             :data-preview-before="piece.preview?.before"
@@ -182,9 +188,10 @@ function pieceClass(piece: Piece) {
   list-style: none;
 }
 /* colleagues in the text: composes' looks (TextEditor.vue), each in the person's colour; a selection is the zone's
-   tint alone, a look that needs the owner's eye */
+   tint with a dashed underline, a look that needs the owner's eye */
 .selected-by {
   background: color-mix(in srgb, var(--c) 14%, transparent);
+  border-bottom: 1px dashed var(--c); /* a cue that is not colour alone (WCAG 1.4.1) */
 }
 .held {
   background: color-mix(in srgb, var(--c) 14%, transparent);
