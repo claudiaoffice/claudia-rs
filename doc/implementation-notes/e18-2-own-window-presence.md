@@ -40,10 +40,11 @@ It proposes D3107, undecided until the owner agrees it.
 
 - `tests/lock_sessions/presence.rs`: the second window is shown the held words and the first none; typing on tells
   nothing new; the mark goes at the idle time, moves with a take-over, goes when the typing window closes; a window
-  attached meanwhile is welcomed with it; places from `look` and `presence`, a caret at the head; a provisional caret and
-  selection shown once named; an id not found forgotten.
+  attached meanwhile is welcomed with it; places from `look` and `presence`, a caret at the head; a provisional caret
+  and selection shown once named; an id not found forgotten; closing the document host tells no window.
 - `tests/lock_sessions/lost_and_apart.rs`: the late claim, `Waiting` then `Released` once Carl releases, to the window
-  that typed only, once; nothing to a window that left.
+  that typed only, once; nothing to a window that left; going apart lets nothing through on main, as each waiting
+  result is checked on the branch it waits on.
 - `tests/window_presence.rs`: through the program and its WebSocket, `held` to the other window only, `held` right
   after a later window's welcome, and `people` with a caret then a selection.
 

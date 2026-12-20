@@ -1,6 +1,6 @@
 //! Presence as each window holds it (Taiga #1047, D3107): the words others hold and where the other windows are, each
-//! event the window's whole set now, sent when it changed, as `previews` is (D3133). An item names this device's own
-//! other window with `user` null.
+//! event the window's whole set now, sent when it changed, as `previews` is (Taiga #1054). An item names this
+//! device's own other window with `user` null.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

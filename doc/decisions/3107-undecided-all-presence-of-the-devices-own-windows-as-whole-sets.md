@@ -12,7 +12,7 @@ superseded-by: []
 # D3107 · Presence between a device's own windows goes out as whole sets: protocol 4's held and people
 
 Protocol 4 gains two events, each the window's whole set now, sent when it changed, `[]` for none, as `previews` is
-(D3133):
+(#1054's decision on previews, on its branch `e18-3-typing-previews` until it merges):
 
 - `held { items: HeldWords[] }`, every stretch of words someone else holds now. `HeldWords { id, user, after,
   char_range }`: `id` names them as the preview of what is typed there does, `~k` for this device's lock session k;
@@ -36,8 +36,8 @@ for the text (the design skeleton's Q4). The host's welcome carries them, so att
 
 **Notes.** The first proposal (Fable, 2026-12-20) kept protocol 4's shapes: one `ephemeral` presence per author with
 `locked: true` for held words, which the web already read. It was dropped once #1054 made previews a whole set of their
-own (D3133): with previews keyed by `id` and locks keyed by the sender's name, the web would join two differently keyed
-sources, and an unlocked presence deletes a preview, a race between channels. Keyed by name, a device's own windows also
+own: with previews keyed by `id` and locks keyed by the sender's name, the web would join two differently keyed sources,
+and an unlocked presence deletes a preview, a race between channels. Keyed by name, a device's own windows also
 share one key, so two other windows overwrite each other in a third, and a window's caret and its held words collide.
 `user: null` says "own other window" instead of the web inferring it from a sender equal to its own name.
 
