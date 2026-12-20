@@ -12,7 +12,7 @@ device killed and restarted, a claim that arrives late, offline work met again, 
 | `FaultyLink`, `Way` | `harness/faulty-link.ts` | A relay that reads the peer protocol's frames by length and kind only, and on each way drops, holds back or delays a kind; `cut` and `back` as `Network` |
 | `startMesh`, `Mesh`, `converge`, `TRIANGLE`, `CHAIN` | `harness/convergence.ts` | Devices sharing a new document, each pair dialling through a link of its own; waiting until they show one main |
 | `HarnessDevice.clockOffset` | `harness/devices.ts` | Starts the device with `--debug-clock-offset` |
-| `WallClock`, `--debug-clock-offset` | `crates/claudia-server/src/host/wall_clock.rs`, `program/command_line.rs` | The document hosts' wall clock, set off for the tests (D3185, undecided) |
+| `WallClock`, `--debug-clock-offset` | `crates/claudia-server/src/host/wall_clock.rs`, `program/command_line.rs` | The document hosts' wall clock, set off for the tests (D3185) |
 | `convergence/*.spec.ts` | `tests/e2e/devices/` | 18 tests: three devices, late claims, faults, restarts, meeting, skewed clocks |
 
 ## What converging means

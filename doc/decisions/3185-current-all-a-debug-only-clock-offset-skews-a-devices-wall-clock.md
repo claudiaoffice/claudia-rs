@@ -1,7 +1,7 @@
 ---
 id: D3185
 title: "A debug-only clock offset sets a device's wall clock off, for the tests of skewed clocks"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-20
 round: "E18.9 Convergence with real processes (Taiga #1064)"
@@ -29,5 +29,4 @@ author's wall clock and a device holds it until that time plus the longest time 
 - (b) libfaketime on Linux, preloaded into the program with an offset. No change to claudia; but the skew tests run on
   Linux only, and test the preload as much as the program.
 
-**Notes.** Proposed by the thread of #1064 with (a) recommended; the owner's choice was asked on 2026-12-20 and is
-still open. Taiga #1064.
+**Notes.** Proposed by the thread of #1064 with (a) recommended; the owner chose (a) on 2026-12-20. Taiga #1064.
