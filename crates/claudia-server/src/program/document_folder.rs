@@ -1,6 +1,6 @@
 //! What the program keeps beside a document's file (D3074, D3082, D3086): the author id, drawn once per author and
-//! document, the replica id, drawn once per device and document (D3162), and the list of the openings not closed cleanly, which crash recovery (Taiga #1045) releases; and where
-//! the document's file and its saved session are.
+//! document, the replica id, drawn once per device and document (D3162), and the list of the openings not closed
+//! cleanly, which crash recovery (Taiga #1045) releases; and where the document's file and its saved session are.
 
 use std::path::{Path, PathBuf};
 

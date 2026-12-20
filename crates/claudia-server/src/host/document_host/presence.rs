@@ -1,9 +1,8 @@
-//! Presence between the device's own windows (D3107, D3120): where each window's caret and selection are, the words
-//! the device's live session holds, the author's results that wait behind another device's claim, and the steps of other
-//! authors that wait behind this device's claim (the design skeleton's §2.5). After each
-//! command the finishing step works out what each window should be shown of the others and tells it what changed, as
-//! a whole (D3107), so that one comparison covers every cause: a `look`, a `presence`, an edit, the idle time, a
-//! window that leaves.
+//! Presence between the device's own windows (D3107, D3120): where each window's caret and selection are, the words the
+//! device's live session holds, the author's results that wait behind another device's claim, and the steps of other
+//! authors that wait behind this device's claim (the design skeleton's §2.5). After each command the finishing step
+//! works out what each window should be shown of the others and tells it what changed, as a whole (D3107), so that one
+//! comparison covers every cause: a `look`, a `presence`, an edit, the idle time, a window that leaves.
 
 use std::collections::{BTreeMap, BTreeSet};
 

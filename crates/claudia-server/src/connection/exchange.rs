@@ -328,8 +328,8 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         }
     }
 
-    /// Sends catch-up's lock entries `theirs` lacks, in parts, and every acknowledgement known, after the last part of steps and
-    /// before caught up (D3162, D3167).
+    /// Sends catch-up's lock entries `theirs` lacks, in parts, and every acknowledgement known, after the last part of
+    /// steps and before caught up (D3162, D3167).
     async fn send_lock_catch_up(&mut self, theirs: Have) -> Result<(), Ended> {
         let caught_up = self.host.lock_catch_up(theirs).await;
         let (parts, acknowledgements) = caught_up.ok_or_else(|| self.host_gone())?;
