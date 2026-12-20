@@ -19,7 +19,7 @@ use claudia_core::replication::{
 };
 use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
-use claudia_server::connection::{Connections, KeptCounts};
+use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{AttachedWindow, MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
 use claudia_server::program::{DataFolder, DocumentId};
@@ -200,7 +200,8 @@ impl Device {
 
     fn connect_on(&mut self, listener: TcpListener, dials: &[SocketAddr]) {
         let dials: Vec<String> = dials.iter().map(ToString::to_string).collect();
-        self.connections = Some(Connections::start(Arc::clone(&self.documents), listener, &dials).unwrap());
+        self.connections =
+            Some(Connections::start(Arc::clone(&self.documents), listener, ListenerCaps::default(), &dials).unwrap());
     }
 
     /// How many connections the device met and keeps, from now on (D3161).

@@ -11,6 +11,7 @@ use claudia_document_file::JsonLinesStore;
 use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split};
 
 use super::*;
+use crate::connection::caps::{Admissions, ListenerCaps};
 use crate::connection::kept::KeptConnections;
 use crate::program::{DataFolder, DocumentId};
 
@@ -38,6 +39,14 @@ fn memo() -> Dot {
     Dot {
         opening: OpeningId::from_random(0x4e),
         counter: 1,
+    }
+}
+
+/// The listening end, admitted under caps of its own.
+fn listener() -> Side {
+    let admissions = Admissions::new(ListenerCaps::default());
+    Side::Listener {
+        in_hello: admissions.admit().unwrap().in_hello,
     }
 }
 
@@ -199,7 +208,7 @@ fn listening_kept(
 ) -> (Scripted, tokio::task::JoinHandle<Ended>) {
     let (ours, theirs) = duplex(1 << 20);
     let (reader, writer) = split(ours);
-    let ended = tokio::spawn(async move { run(reader, writer, &documents, Side::Listener, &kept).await });
+    let ended = tokio::spawn(async move { run(reader, writer, &documents, listener(), &kept).await });
     let (reader, writer) = split(theirs);
     let scripted = Scripted {
         incoming: Incoming::new(reader),
@@ -386,7 +395,7 @@ async fn an_end_that_reached_itself_closes_self() {
     let kept = KeptConnections::new();
     let (dialled, listened) = tokio::join!(
         run(reader, writer, &documents, Side::Dialler { document: letter() }, &kept),
-        run(their_reader, their_writer, &documents, Side::Listener, &kept),
+        run(their_reader, their_writer, &documents, listener(), &kept),
     );
     assert_eq!(dialled, Ended::Closed(ClosingReason::ReachedItself));
     assert_eq!(listened, Ended::Closed(ClosingReason::ReachedItself));

@@ -33,6 +33,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
   document created while the program runs too, without a restart (#1132). A connection kept after the
   hellos logs `connected to another device document=… program_run=…`, in the span `device{address=…}` that names the
   other end's address, as do the connection's other lines.
+- The listener for devices holds at most 64 connections, 8 of them in their hello (D3186, #1131); both are settings
+  in `[listener_for_devices]` of the settings file, `open` and `in_hello`. A connection over either is sent the
+  preamble and the closing "limit", and dropped; the log says `a connection from another device was refused` with
+  its address and the cap. No message or byte changed.
 - What a device types goes to its connections: a lock session's result, and a step of its own, are sent live, sealed
   as stored, also when closing the document ends the session (#1059 with #1044).
 - Lock entries and acknowledgements travel (D3167, #1060). Kind 4, locks: `{ entries: Vec<{ id, bytes }>, floor }`,

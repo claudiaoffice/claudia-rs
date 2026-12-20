@@ -1,5 +1,5 @@
-//! The settings file, `<data>/settings.toml` (D3085): the lock times and the radius of a lock (D3028, D3069), and
-//! the author's name. Written with the defaults when it is missing; a value left out takes its default.
+//! The settings file, `<data>/settings.toml` (D3085): the lock times and the radius of a lock (D3028, D3069), the
+//! author's name, and the caps on the listener for devices (D3186). Written with the defaults when it is missing; a value left out takes its default.
 
 use std::path::Path;
 
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::versioned;
 use crate::Error;
+use crate::connection::ListenerCaps;
 
 /// The settings file's name in the data folder.
 const FILE: &str = "settings.toml";
@@ -20,6 +21,7 @@ pub struct Settings {
     /// given none. Never logged (coding standards §6).
     author_name: String,
     locks: Locks,
+    listener_for_devices: CapsSetting,
 }
 
 /// How locks behave: the times of D3069 in whole seconds, and the radius of D3028.
@@ -46,11 +48,52 @@ impl Default for Locks {
     }
 }
 
+/// The caps on the listener for devices (D3186), read only when they would let a connection in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "ListenerForDevices", into = "ListenerForDevices")]
+struct CapsSetting(ListenerCaps);
+
+/// How many connections the listener for devices holds at once, as the file gives them (D3186).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ListenerForDevices {
+    /// How many may be open.
+    open: usize,
+    /// How many of them may still be in their hello.
+    in_hello: usize,
+}
+
+impl Default for ListenerForDevices {
+    fn default() -> Self {
+        CapsSetting::default().into()
+    }
+}
+
+impl From<CapsSetting> for ListenerForDevices {
+    fn from(CapsSetting(caps): CapsSetting) -> Self {
+        Self {
+            open: caps.open(),
+            in_hello: caps.in_hello(),
+        }
+    }
+}
+
+impl TryFrom<ListenerForDevices> for CapsSetting {
+    type Error = &'static str;
+
+    fn try_from(ListenerForDevices { open, in_hello }: ListenerForDevices) -> Result<Self, Self::Error> {
+        ListenerCaps::new(open, in_hello)
+            .map(Self)
+            .ok_or("the caps on the listener for devices must be above zero, and no more in their hello than open")
+    }
+}
+
 impl std::fmt::Debug for Settings {
     /// Leaves the author's name out, so that it reaches no log (coding standards §6).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Settings")
             .field("locks", &self.locks)
+            .field("listener_for_devices", &self.listener_for_devices)
             .finish_non_exhaustive()
     }
 }
@@ -61,7 +104,8 @@ impl Settings {
     /// # Errors
     ///
     /// When the file cannot be read or written, is of a newer format, is not what this program writes, names a
-    /// setting it does not know, or gives times that cannot work: none zero, and idle no longer than longest.
+    /// setting it does not know, gives times that cannot work: none zero, and idle no longer than longest; or caps
+    /// on the listener for devices that would refuse every connection: either zero, or more in their hello than open.
     pub fn load(data: &Path) -> Result<Self, Error> {
         let path = data.join(FILE);
         let Some(settings) = versioned::read::<Self>(&path)? else {
@@ -92,6 +136,12 @@ impl Settings {
             longest: self.locks.longest,
             pause: self.locks.pause,
         }
+    }
+
+    /// The caps on the connections other devices open on the listener for devices (D3186).
+    #[must_use]
+    pub fn listener_caps(&self) -> ListenerCaps {
+        self.listener_for_devices.0
     }
 
     /// How many words on each side of the cursor a lock takes.

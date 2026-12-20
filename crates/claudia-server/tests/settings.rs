@@ -1,9 +1,11 @@
-//! The settings file, `<data>/settings.toml`: the lock times and radius (D3028, D3069) and the author's name.
+//! The settings file, `<data>/settings.toml`: the lock times and radius (D3028, D3069), the author's name, and the
+//! caps on the listener for devices (D3186).
 
 mod common;
 
 use claudia_core::replication::LockTimes;
 use claudia_server::Error;
+use claudia_server::connection::ListenerCaps;
 use claudia_server::program::Settings;
 use common::Scratch;
 
@@ -23,10 +25,12 @@ fn a_missing_file_is_written_with_the_defaults() {
     assert_eq!(settings.lock_times(), LockTimes::default());
     assert_eq!(settings.radius(), 5);
     assert_eq!(settings.author_name(), "");
+    assert_eq!(settings.listener_caps(), ListenerCaps::default());
     let written = std::fs::read_to_string(scratch.path().join("settings.toml")).unwrap();
     assert_eq!(
         written,
-        "format = 1\nauthor_name = \"\"\n\n[locks]\nidle = 5\nlongest = 120\npause = 2\nradius = 5\n"
+        "format = 1\nauthor_name = \"\"\n\n[locks]\nidle = 5\nlongest = 120\npause = 2\nradius = 5\n\n\
+         [listener_for_devices]\nopen = 64\nin_hello = 8\n"
     );
     assert_eq!(Settings::load(scratch.path()).unwrap(), settings);
 }
@@ -86,6 +90,42 @@ fn times_that_cannot_work_are_refused() {
         write(&scratch, &format!("format = 1\n[locks]\n{locks}\n")).unwrap();
         let error = Settings::load(scratch.path()).unwrap_err();
         assert!(matches!(error, Error::Corrupt { .. }), "{locks}: {error}");
+    }
+}
+
+#[test]
+fn the_caps_on_the_listener_for_devices_are_read() {
+    let scratch = Scratch::new("settings-caps");
+    write(
+        &scratch,
+        "format = 1\n[listener_for_devices]\nopen = 100\nin_hello = 100\n",
+    )
+    .unwrap();
+    let caps = Settings::load(scratch.path()).unwrap().listener_caps();
+    assert_eq!((caps.open(), caps.in_hello()), (100, 100));
+}
+
+#[test]
+fn a_cap_left_out_is_the_default() {
+    let scratch = Scratch::new("settings-caps-partial");
+    write(&scratch, "format = 1\n[listener_for_devices]\nopen = 10\n").unwrap();
+    let caps = Settings::load(scratch.path()).unwrap().listener_caps();
+    assert_eq!((caps.open(), caps.in_hello()), (10, 8));
+}
+
+#[test]
+fn caps_that_would_refuse_every_connection_are_refused() {
+    for caps in [
+        "open = 0",
+        "in_hello = 0",
+        "open = 4\nin_hello = 5",
+        "open = -1",
+        "openn = 4",
+    ] {
+        let scratch = Scratch::new("settings-caps-invalid");
+        write(&scratch, &format!("format = 1\n[listener_for_devices]\n{caps}\n")).unwrap();
+        let error = Settings::load(scratch.path()).unwrap_err();
+        assert!(matches!(error, Error::Corrupt { .. }), "{caps}: {error}");
     }
 }
 

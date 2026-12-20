@@ -1,5 +1,5 @@
-//! The listener and the diallers (D3161, D3164): the listener takes every connection another device opens and routes
-//! it by the document its hello names; one dialler per document and device address keeps one connection open,
+//! The listener and the diallers (D3161, D3164): the listener takes every connection another device opens under its
+//! caps (D3186) and routes it by the document its hello names; one dialler per document and device address keeps one connection open,
 //! dialling again when it closes: at once, after a random wait of up to a quarter of a second, then every second with
 //! a random quarter either way, each attempt giving up after a second; 30 s after a closing that will not change soon;
 //! never again after reaching itself.
@@ -16,10 +16,11 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tracing::Instrument;
 
+use super::caps::{Admissions, CapReached, ListenerCaps};
 use super::exchange::{Side, run};
 use super::kept::{KeptConnections, KeptCounts};
 use super::link::Ended;
-use super::wire::ClosingReason;
+use super::wire::{ClosingReason, Message, PREAMBLE, encode};
 use crate::Error;
 use crate::documents::Documents;
 use crate::program::DocumentId;
@@ -49,14 +50,19 @@ pub struct Connections {
 }
 
 impl Connections {
-    /// Takes the connections other devices open on `listener`, and dials each of `devices`, addresses as
-    /// `host:port`, for every document opened in this run, and for each one opened from now on, as one created while
-    /// the program runs (Taiga #1132).
+    /// Takes the connections other devices open on `listener`, as many as `caps` allows (D3186), and dials each of
+    /// `devices`, addresses as `host:port`, for every document opened in this run, and for each one opened from now
+    /// on, as one created while the program runs (Taiga #1132).
     ///
     /// # Errors
     ///
     /// When the listener's address cannot be read.
-    pub fn start<S>(documents: Arc<Documents<S>>, listener: TcpListener, devices: &[String]) -> Result<Self, Error>
+    pub fn start<S>(
+        documents: Arc<Documents<S>>,
+        listener: TcpListener,
+        caps: ListenerCaps,
+        devices: &[String],
+    ) -> Result<Self, Error>
     where
         S: Store + Send + Sync + 'static,
         S::Error: Send + Sync + 'static,
@@ -71,7 +77,7 @@ impl Connections {
             opened,
             devices.to_vec(),
         ));
-        tasks.spawn(listen(documents, Arc::clone(&kept), listener));
+        tasks.spawn(listen(documents, Arc::clone(&kept), listener, caps));
         Ok(Self {
             address,
             kept,
@@ -92,14 +98,16 @@ impl Connections {
     }
 }
 
-/// Takes every connection that comes on `listener`, each in a task of its own, until it is dropped.
-async fn listen<S>(documents: Arc<Documents<S>>, kept: Arc<KeptConnections>, listener: TcpListener)
+/// Takes every connection that comes on `listener`, each in a task of its own, until it is dropped; refuses one over
+/// `caps` (D3186).
+async fn listen<S>(documents: Arc<Documents<S>>, kept: Arc<KeptConnections>, listener: TcpListener, caps: ListenerCaps)
 where
     S: Store + Send + Sync + 'static,
     S::Error: Send + Sync + 'static,
 {
     // Dropped with the listener's task, which closes every connection it took.
     let mut connections = JoinSet::new();
+    let admissions = Admissions::new(caps);
     loop {
         while connections.try_join_next().is_some() {}
         let stream = match listener.accept().await {
@@ -111,13 +119,46 @@ where
                 continue;
             }
         };
+        let admitted = match admissions.admit() {
+            Ok(admitted) => admitted,
+            Err(cap) => {
+                refuse(&stream, cap, caps);
+                continue;
+            }
+        };
         let documents = Arc::clone(&documents);
         let kept = Arc::clone(&kept);
         connections.spawn(async move {
-            let ended = connect(stream, &documents, Side::Listener, &kept).await;
+            let side = Side::Listener {
+                in_hello: admitted.in_hello,
+            };
+            let ended = connect(stream, &documents, side, &kept).await;
             tracing::info!(?ended, "a connection another device opened has ended");
+            // Open until here.
+            drop(admitted.open);
         });
     }
+}
+
+/// Refuses the connection on `stream`, over `cap` of `caps`, and says so in the log (D3186): sends the preamble and
+/// the closing "limit", so that a dialler waits its longest before it dials again (D3164), as far as the system takes
+/// them at once, and drops the connection. Nothing waits on the other end.
+fn refuse(stream: &TcpStream, cap: CapReached, caps: ListenerCaps) {
+    let address = stream
+        .peer_addr()
+        .map_or_else(|_| String::new(), |address| address.to_string());
+    match cap {
+        CapReached::Open => {
+            tracing::warn!(%address, cap = caps.open(), "a connection from another device was refused: as many as the cap are open");
+        }
+        CapReached::InHello => {
+            tracing::warn!(%address, cap = caps.in_hello(), "a connection from another device was refused: as many as the cap are in their hello");
+        }
+    }
+    let mut refusal = PREAMBLE.to_vec();
+    refusal.extend(encode(&Message::Closing(ClosingReason::Limit)));
+    // Whatever the system does not take at once is lost: the other end then sees the connection break.
+    let _ = stream.try_write(&refusal);
 }
 
 /// Starts a dialler to each of `devices` for every document `opened` tells, until it is dropped, which drops them too.

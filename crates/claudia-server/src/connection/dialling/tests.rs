@@ -6,6 +6,8 @@ use claudia_document_file::JsonLinesStore;
 use super::*;
 use crate::program::{DataFolder, DocumentId};
 
+mod capped;
+
 /// The document of the tests, named by the dot of its creating step.
 const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
     opening: OpeningId::from_random(0x4d),
@@ -51,7 +53,12 @@ async fn a_dialler_that_reaches_its_own_listener_stops() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let kept = KeptConnections::new();
-    tokio::spawn(listen(Arc::clone(&documents), Arc::clone(&kept), listener));
+    tokio::spawn(listen(
+        Arc::clone(&documents),
+        Arc::clone(&kept),
+        listener,
+        ListenerCaps::default(),
+    ));
     let dialled = timeout(Duration::from_secs(10), dial(documents, kept, letter(), address)).await;
     assert!(dialled.is_ok(), "the dialler went on dialling itself");
 }
@@ -130,6 +137,7 @@ async fn a_dialler_whose_connection_closed_twice_dials_again_once_a_kept_one_end
         Arc::clone(&devices[listener_end]),
         KeptConnections::new(),
         listener,
+        ListenerCaps::default(),
     ));
     let kept = KeptConnections::new();
     let mut counts = kept.counts();

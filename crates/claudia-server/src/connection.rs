@@ -3,11 +3,13 @@
 
 pub mod wire;
 
+mod caps;
 mod dialling;
 mod exchange;
 mod kept;
 mod link;
 
+pub use caps::ListenerCaps;
 pub use dialling::Connections;
 pub use exchange::HELLO_WITHIN;
 pub use kept::KeptCounts;
