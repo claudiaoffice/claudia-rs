@@ -160,14 +160,16 @@ it (Ben's undo of a delete, `an_authors_hidden_revive_marks_what_it_shows`) or b
 `an_authors_hidden_merge_brings_in_what_it_had_seen`). A hidden delete leaves nothing to mark: those characters are
 simply gone from the author's view.
 
-**A step made on top of a hidden step waits with it** (Taiga #1116). Ana claims "lo wo"; Ben, not knowing it, types
-"X" after "hello"; Carl receives the "X" before the claim and types "Y" after it. When the claim reaches Carl, the
-"X" is hidden, and the "Y" names it. The "Y" touches nothing Ana holds, yet it is hidden with the "X", behind her
-claim, on every replica: pending, no head, and nothing is built on it until the release. Carl's view shows "XY", both
-marked as waiting with his step, since his window drew them; Ben's view shows his "X" only. After the release both
-show everywhere, and only the "X" counts as made after it
-(`must_not_break_a_step_made_on_a_hidden_step_waits_with_it_on_every_replica` in `tests/locks/built_on_hidden.rs`). A step that had seen the "X" but names nothing of it, such as a set elsewhere,
-does not wait (`a_step_after_a_hidden_one_that_touches_nothing_held_shows`).
+**A step made on top of a hidden step waits with it** (Taiga #1116; proposed, D3063). Ana claims "lo wo"; Ben, not
+knowing it, types "X" after "hello"; Carl receives the "X" before the claim and types "Y" after it. When the claim
+reaches Carl, the "X" is hidden. The "Y" touches nothing Ana holds, yet it has the "X" among its parents, so it is
+hidden with it, behind her claim, on every replica: pending, no head, and nothing is built on it until the release.
+Carl's view shows "XY", both marked as waiting with his step, since his window drew them; Ben's view shows his "X"
+only. After the release both show everywhere, and only the "X" counts as made after it
+(`must_not_break_a_step_made_on_a_hidden_step_waits_with_it_on_every_replica` in `tests/locks/built_on_hidden.rs`).
+A step with the "X" in its past waits even when it names nothing of it, such as a set elsewhere
+(`a_step_after_a_hidden_one_waits_with_it_though_it_touches_nothing_held`): no head then has a hidden step in its
+past, so a removal made later never counts as having seen what its author never saw applied.
 
 **Building on it waits.** The branch does not hold a shown hidden step, so the author cannot undo it yet
 (`UndoError::Held`), nor type next to or delete one of its characters (`MakeError::NotFound`, Taiga #1115).

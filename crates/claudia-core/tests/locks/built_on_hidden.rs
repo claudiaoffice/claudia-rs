@@ -172,3 +172,36 @@ fn building_on_it_waits_for_the_release() {
     make(&mut carl, CARL_AUTHOR, after(&y, "Z"));
     assert_eq!(text(&carl), "helloXYZ world");
 }
+
+/// Carl types "A" at the start after receiving the "X", then "Y" after the "X": his "A" waits too, since the "X" is in
+/// its past, and so the "Y" made on it waits whether or not the walk finds the "X" behind it.
+#[test]
+fn every_step_made_after_a_hidden_step_waits_with_it() {
+    let (mut ana, mut ben, typed) = hello_world();
+    let holds = stretch(&ana, 3, 7);
+    let hers = claim(&mut ana, HER, holds);
+    let primitives = typing(&ben, Some(4), "X");
+    let x = make(&mut ben, HIM, primitives);
+    let mut carl = crate::document::replica(CARL);
+    receive(&mut carl, &typed);
+    receive(&mut carl, &x);
+    let primitives = typing(&carl, None, "A");
+    let a = make(&mut carl, CARL_AUTHOR, primitives);
+    let primitives = typing(&carl, Some(6), "Y");
+    let y = make(&mut carl, CARL_AUTHOR, primitives);
+    assert_eq!(y.parents, vec![a.last()], "made on the A alone");
+    receive_lock(&mut carl, &hers);
+    assert_eq!(text(&carl), "hello world");
+    assert_eq!(carl.main().pending().len(), 3, "the X, the A and the Y wait");
+    assert_eq!(shown(&mut carl, CARL_AUTHOR), "AhelloXY world");
+    let view = carl.author_branch_view(&Branch::Main, CARL_AUTHOR);
+    assert_eq!(view.hidden_steps().keys().copied().collect::<Vec<_>>(), [a.id, y.id]);
+    assert_eq!(
+        view.hidden_step_of(x.id),
+        Some(a.id),
+        "the smaller id of the steps it waits with"
+    );
+    let released = release(&mut ana, HER, hers.id);
+    receive_lock(&mut carl, &released);
+    assert_eq!(text(&carl), "AhelloXY world");
+}
