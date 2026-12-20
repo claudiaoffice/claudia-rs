@@ -1,6 +1,6 @@
 //! Syncing steps between devices, headless (Taiga #1059): two and three devices in one process, connected over real
 //! sockets on 127.0.0.1, converge, online and after one was disconnected; one that rejoins gets exactly what it
-//! lacks (D3160–D3164).
+//! lacks (D3160–D3164); and presence and previews between them (Taiga #1061).
 
 #![expect(
     clippy::unwrap_used,
@@ -10,6 +10,8 @@
 
 mod common;
 mod devices;
+#[path = "syncing_steps/presence_and_previews.rs"]
+mod presence_and_previews;
 
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::SealedStep;

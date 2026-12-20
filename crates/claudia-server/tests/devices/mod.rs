@@ -20,7 +20,7 @@ use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::connection::{Connections, KeptCounts};
 use claudia_server::documents::Documents;
-use claudia_server::host::{MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
+use claudia_server::host::{AttachedWindow, MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
 
@@ -104,6 +104,13 @@ impl Device {
     /// As [`start`](Self::start), listening on `listener`, so that devices can dial each other.
     pub(crate) fn start_on(name: &str, written: &[SealedStep], listener: TcpListener, dials: &[SocketAddr]) -> Self {
         let scratch = Scratch::new(&format!("{}-{name}", this_test()));
+        // The device's author is named after the device, which their presence carries (D3162).
+        std::fs::create_dir_all(scratch.path()).unwrap();
+        std::fs::write(
+            scratch.path().join("settings.toml"),
+            format!("format = 1\nauthor_name = \"{name}\"\n"),
+        )
+        .unwrap();
         let folder = scratch.path().join("documents").join(DOCUMENT.to_string());
         let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
         for step in std::iter::once(creating_step()).chain(written.iter().cloned()) {
@@ -140,6 +147,11 @@ impl Device {
     /// Closes every connection of the device, as when its network goes; its document stays open.
     pub(crate) fn disconnect(&mut self) {
         self.connections = None;
+    }
+
+    /// A window attached to the device's document.
+    pub(crate) async fn window(&self) -> AttachedWindow {
+        self.documents.attach_window(DOCUMENT).await.unwrap()
     }
 
     /// The address the other devices dial.
