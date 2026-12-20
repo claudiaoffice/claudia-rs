@@ -40,6 +40,11 @@ async fn must_not_break_a_device_whose_connection_goes_is_apart_after_the_grace_
         (false, false),
         "not connected, not apart yet"
     );
+    assert!(
+        gone.elapsed() < Duration::from_millis(900),
+        "at once: {:?}",
+        gone.elapsed()
+    );
     assert_eq!(
         next_connected(&mut window).await,
         (false, true),

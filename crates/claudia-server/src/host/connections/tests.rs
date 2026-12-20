@@ -218,3 +218,25 @@ fn a_frame_from_a_connection_dropped_for_falling_behind_is_not_taken_in() {
     assert!(answered.try_recv().is_err(), "its answer is dropped");
     assert_eq!(host.waiting_steps(), 0);
 }
+
+/// D3164: the last connection caught up closes: each window is told at once that the device is not connected.
+#[test]
+fn the_windows_are_told_at_once_when_the_last_connection_caught_up_closes() {
+    let scratch = Scratch::new("closed-told");
+    let mut host = scratch.host();
+    let (attached, _) = host.attach(HostNow { wall_seconds: 0 });
+    let mut channels = ConnectionChannels::default();
+    let (connection, _receiver) = subscribed(&mut channels, &mut host, 8);
+    let caught_up = channels.serve(&mut host, ConnectionRequest::CaughtUpReceived(connection));
+    let connected = WindowEvent::Connected {
+        connected: true,
+        apart: false,
+    };
+    assert!(caught_up.windows.contains(&(attached.window, connected)));
+    let closed = channels.serve(&mut host, ConnectionRequest::Closed(connection));
+    let gone = WindowEvent::Connected {
+        connected: false,
+        apart: false,
+    };
+    assert_eq!(closed.windows, [(attached.window, gone)]);
+}

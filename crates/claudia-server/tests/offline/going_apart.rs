@@ -161,3 +161,32 @@ fn the_windows_are_told_when_the_device_is_no_longer_apart_on_a_second_connectio
     pair.link();
     assert_eq!(pair.ana.take_told().last(), Some(&connected(true, false)));
 }
+
+/// Killed while apart a second time: the offline branch found again is the new one, not the one of the first absence,
+/// merged since, nor a step typed on main.
+#[test]
+fn a_device_killed_while_apart_again_finds_the_new_offline_branch() {
+    let mut pair = Pair::met("killed-again", &[DOG]);
+    pair.types_after(Who::Ana, "quick", " very");
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.link();
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    pair.types_live(Who::Ana, "lazy", " old");
+    pair.kill_and_start_again(Who::Ana);
+    pair.types_after(Who::Ana, "jumps", " high");
+    assert_eq!(
+        pair.text(Who::Ana),
+        "The quick very brown red fox jumps high over the lazy old dog"
+    );
+}
+
+/// A connection that goes before it caught up changes nothing the windows show: the device was not connected by it.
+#[test]
+fn a_connection_gone_before_it_caught_up_tells_the_windows_nothing() {
+    let mut pair = Pair::met("never-caught-up", &[DOG]);
+    assert_eq!(pair.ana.attached_and_gone(), []);
+}

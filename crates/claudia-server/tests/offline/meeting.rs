@@ -296,3 +296,52 @@ fn work_on_main_is_not_noted_to_an_author_on_main() {
     assert_eq!(pair.text(Who::Ben), both);
     assert_eq!(pair.ana.host().branches().others, []);
 }
+
+/// A second meeting after a first where only Ana wrote: her merged offline branch is on both devices, and the note of
+/// the second, where both wrote, names Ben's new branch, never hers from before.
+#[test]
+fn the_note_names_the_branch_written_in_this_absence_not_one_both_had() {
+    let mut pair = apart("second-meeting");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.link();
+    assert_eq!(pair.ana.place().branch, PlaceBranch::Main, "merged");
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.ana.take_told();
+    pair.link();
+    let ben_branch = kept(&pair.ben.place().branch);
+    assert_eq!(
+        wrote_apart(&pair.ana.take_told()),
+        [&WindowEvent::OtherWroteApart(OtherWrote {
+            branch: ben_branch,
+            author_name: None,
+            on_main: false,
+        })]
+    );
+}
+
+/// Ana's words recovered on main after a kill, then more typed apart on her offline branch: Ben's note names her
+/// offline branch, where she works, not main.
+#[test]
+fn the_note_names_the_others_offline_branch_before_main() {
+    let mut pair = Pair::met("offline-before-main", &[DOG]);
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.unlink();
+    pair.kill_and_start_again(Who::Ana);
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.ben.take_told();
+    pair.link();
+    let ana_branch = kept(&pair.ana.place().branch);
+    let told = pair.ben.take_told();
+    let [WindowEvent::OtherWroteApart(anas)] = wrote_apart(&told)[..] else {
+        panic!("{told:?}");
+    };
+    assert_eq!(anas.branch, ana_branch);
+    assert!(!anas.on_main);
+}

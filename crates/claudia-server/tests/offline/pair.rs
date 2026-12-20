@@ -321,6 +321,13 @@ impl Side {
         self.keep_told(output.windows);
     }
 
+    /// A connection of another end attaches and goes before it caught up: what the window is told.
+    pub(crate) fn attached_and_gone(&mut self) -> Vec<WindowEvent> {
+        let (key, _) = self.host().attach_connection();
+        let output = self.host().detach_connection(key);
+        output.windows.into_iter().map(|(_, event)| event).collect()
+    }
+
     /// The author's place, as the document's folder keeps it.
     pub(crate) fn place(&self) -> AuthorPlace {
         DocumentFolder::open(self.scratch.path().join("document"))
