@@ -1,5 +1,6 @@
 //! Presence between the device's own windows (D3107, D3120): where each window's caret and selection are, the words
-//! the device's live session holds, and the author's results that wait behind another device's claim. After each
+//! the device's live session holds, the author's results that wait behind another device's claim, and the steps of other
+//! authors that wait behind this device's claim (the design skeleton's §2.5). After each
 //! command the finishing step works out what each window should be shown of the others and tells it what changed, as
 //! a whole (D3107), so that one comparison covers every cause: a `look`, a `presence`, an edit, the idle time, a
 //! window that leaves.
@@ -41,12 +42,14 @@ pub struct HeldWords {
 }
 
 /// What the document host keeps for presence: what each window told of where it is, what each window was last shown
-/// of the others, and which window each waiting result is to be told about, with the branch it waits on.
+/// of the others, which window each waiting result is to be told about, with the branch it waits on, and each step of
+/// another author that waits behind this device's claim, with the branch it waits on.
 #[derive(Debug, Default)]
 pub(super) struct Presences {
     told: BTreeMap<WindowId, ToldPlace>,
     shown: BTreeMap<WindowId, ShownPresence>,
     waiting: BTreeMap<Dot, (WindowId, Branch)>,
+    others_waiting: BTreeMap<Dot, Branch>,
 }
 
 /// Where a window told it is, by the ids it named: provisional ones become dots once `named` gave them (D3120), so
@@ -129,8 +132,9 @@ where
     }
 
     /// The presence step of the finishing step (D3094): each window is told what changed in what it is shown of the
-    /// others, its people and then its held words; and each window whose result waited is told once it is let
-    /// through, before the results `output` tells wait from now on are kept.
+    /// others, its people and then its held words; each window whose result waited is told once it is let through,
+    /// before the results `output` tells wait from now on are kept; and every window is told of each other author's
+    /// step let through that had waited behind this device's claim.
     pub(super) fn tell_presence(&mut self, output: &mut HostOutput) {
         self.resolve_told();
         let places = self.places();
@@ -146,6 +150,7 @@ where
             }
         }
         self.tell_released(output);
+        self.tell_other_waited(output);
     }
 
     /// Each provisional id a window told of where it is, as the sessions resolve it now: a dot once `named` gave it,
@@ -226,6 +231,42 @@ where
             }
         }
     }
+
+    /// Tells every window of each step of another author that waited behind this device's claim and is let through
+    /// now, its claim released (the design skeleton's §2.5: the winner of the race is told, protocol 4's
+    /// `other_waited`); then keeps each such step that waits now, on the branch the device types on. The author's
+    /// name is the presence's, which this build does not have (Taiga #1061).
+    fn tell_other_waited(&mut self, output: &mut HostOutput) {
+        let own = self.replica.history().opening();
+        let let_through: Vec<Dot> = self
+            .presences
+            .others_waiting
+            .iter()
+            .filter(|&(step, branch)| !self.replica.branch(branch).pending().get(step).is_some_and(is_hidden))
+            .map(|(&step, _)| step)
+            .collect();
+        for step in let_through {
+            self.presences.others_waiting.remove(&step);
+            for &window in &self.windows {
+                let told = WindowEvent::OtherWaited {
+                    step,
+                    author_name: None,
+                };
+                output.windows.push((window, told));
+            }
+        }
+        let branch = self.sessions.branch().clone();
+        for (step, pending) in self.replica.branch(&branch).pending() {
+            if step.opening != own && matches!(pending, Pending::Hidden { claim } if claim.opening == own) {
+                self.presences.others_waiting.insert(step, branch.clone());
+            }
+        }
+    }
+}
+
+/// Whether a pending step is hidden still, its claim not released.
+fn is_hidden(pending: &Pending) -> bool {
+    matches!(pending, Pending::Hidden { .. })
 }
 
 /// What `window` should be shown of the others now: every other window's place, and the words the live session holds
