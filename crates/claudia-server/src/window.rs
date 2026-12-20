@@ -23,7 +23,7 @@ use claudia_protocol::handshake::Hello;
 use tokio::sync::watch;
 
 use crate::documents::Documents;
-use crate::host::AttachedWindow;
+use crate::host::{AttachedWindow, WindowEvent};
 use close::Close;
 use handshake::HelloRefused;
 
@@ -180,6 +180,11 @@ where
         let welcome = welcome::welcome(&window, &self.author_name, locale, created);
         // A window gone before its welcome is detached as this returns.
         let _ = send(socket, frames::answer(&request, &welcome)).await;
+        // The previews it is to show come right after, as its first `previews` (D3133); none: nothing to replace.
+        let previews = window.welcome().previews.clone();
+        if !previews.is_empty() {
+            let _ = dispatch::event(socket, WindowEvent::Previews(previews)).await;
+        }
         Ok(window)
     }
 }

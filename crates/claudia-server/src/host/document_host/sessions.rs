@@ -79,14 +79,16 @@ impl Sessions {
         self.typing.branch()
     }
 
-    /// The text `typing` names its live session, if any: the window it belongs to, the character before its stretch,
-    /// the kept characters of the stretch, visible or not, and its locked text in order, each character as the window
-    /// names it (D3075, D3120).
+    /// The text `typing` names its live session, if any: the window it belongs to, which session it is, its caret, the
+    /// character before its stretch, the kept characters of the stretch, visible or not, and its locked text in order,
+    /// each character as the window names it (D3075, D3120).
     pub(super) fn live_text(&self) -> Option<LiveText> {
         let window = self.typing_window?;
         let live = self.typing.live()?;
         Some(LiveText {
             window,
+            session: self.door.live_session(),
+            cursor: live.cursor(),
             before_stretch: live.before_stretch(),
             stretch: live.stretch_ids(),
             locked_text: live

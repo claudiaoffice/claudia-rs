@@ -58,6 +58,11 @@ impl ProvisionalIdDoor {
         self.begun += 1;
     }
 
+    /// k of the live session: the last begun.
+    pub(super) fn live_session(&self) -> u64 {
+        self.begun
+    }
+
     /// `character` as the window of the live session names it.
     pub(super) fn name(&self, character: SessionChar) -> WindowCharId {
         match character {

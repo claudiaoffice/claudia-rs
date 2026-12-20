@@ -5,6 +5,7 @@ use claudia_core::replication::{AuthorId, Branch, Dot, DotRange, OpeningId};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, ShownText, WindowId};
+use crate::host::TypingPreview;
 
 /// What a window is told as it attaches: the text, who is on the document and the locks on it, and whether the
 /// device is connected.
@@ -20,6 +21,9 @@ pub struct Welcome {
     /// The locks on main now, every claim neither released nor lost. To a window that has just attached each is
     /// someone else's: another device's, or a lock session of one of this device's other windows.
     pub locks: Vec<TextLock>,
+    /// The previews the window is to show now (D3133), which it shows from now on: the live session's, typed in
+    /// another window of the device. The window is sent them as its first `previews` event.
+    pub previews: Vec<TypingPreview>,
     /// Whether one of the document's connections has caught up (D3164): never yet, until connections are built
     /// (Taiga #1059, #1063).
     pub connected: bool,
@@ -57,6 +61,7 @@ where
     pub(super) fn welcome(&mut self, window: WindowId) -> Welcome {
         let author = self.folder.author();
         let text = self.shown_to_new(window);
+        let previews = self.previews.welcome(window);
         let present = vec![PresentAuthor {
             author,
             opening: self.folder.opening(),
@@ -76,6 +81,7 @@ where
             text,
             present,
             locks,
+            previews,
             connected: false,
             apart: false,
         }

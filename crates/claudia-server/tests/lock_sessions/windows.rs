@@ -200,6 +200,11 @@ fn ctrl_z_with_nothing_left_to_undo_in_the_session_ends_it() {
     let (mut ana, first, second) = red_typed("undo", &[DOG]);
     assert!(ana.undo(second).is_empty(), "not the other window's session");
     let undone = ana.undo(first);
+    // The other window sees the preview without " red" (Taiga #1054); what follows is the first window's.
+    let undone: Vec<Event> = undone
+        .into_iter()
+        .filter(|event| !matches!(event, Event::Window(to, WindowEvent::Previews(_)) if *to == second))
+        .collect();
     assert!(
         matches!(undone.as_slice(), [Event::Window(to, WindowEvent::Text { cause: None, operations })]
             if *to == first && matches!(operations.as_slice(), [ShownTextOperation::Delete { .. }])),

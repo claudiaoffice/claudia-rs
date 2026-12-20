@@ -9,6 +9,7 @@ use claudia_core::replication::{Dot, OpeningId};
 use claudia_protocol::command_event::RequestId;
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
 use claudia_protocol::ids::{BranchId, StepId, StyleId, User};
+use claudia_protocol::previews::{Preview, PreviewsEvent};
 use claudia_protocol::session::{Branch, BranchKind};
 use claudia_protocol::session_events::{ConnectedEvent, OfflineBranchEvent, OtherWaitedEvent, WaitingEvent};
 use claudia_protocol::text::{CharId, CharRange, ParagraphId, TextChunk, TextParagraph};
@@ -16,8 +17,8 @@ use claudia_protocol::text_events::{NamedEvent, ProvisionalSeries, TextEvent, Te
 use claudia_protocol::text_methods::ReplaceText;
 
 use crate::host::{
-    EditDone, EditRefusal, Holder, ProvisionalId, ProvisionalName, RequestToken, ShownChunk, ShownText,
-    ShownTextOperation, TextEdit, WindowCharId,
+    EditDone, EditRefusal, Holder, PreviewId, ProvisionalId, ProvisionalName, RequestToken, ShownChunk, ShownText,
+    ShownTextOperation, TextEdit, TypingPreview, WindowCharId,
 };
 use crate::program::DotText;
 
@@ -122,6 +123,31 @@ pub(crate) fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent
                 from: counter(name.from),
                 to: char_id(WindowCharId::Real(name.to)),
                 count: counter(name.count),
+            })
+            .collect(),
+    }
+}
+
+/// `WindowEvent::Previews` as protocol 4's `previews` (D3133). A preview of this device's session `~k` is named by its
+/// id series and typed by nobody named: the device's own other window.
+#[must_use]
+pub(crate) fn previews_event(previews: &[TypingPreview]) -> PreviewsEvent {
+    PreviewsEvent {
+        items: previews
+            .iter()
+            .map(|preview| Preview {
+                id: match preview.id {
+                    PreviewId::Session(session) => provisional_series(session).0,
+                },
+                user: None,
+                after: preview.after.map(|dot| char_id(WindowCharId::Real(dot))),
+                char_range: preview.char_range.map(|(first, last)| CharRange {
+                    from: char_id(WindowCharId::Real(first)),
+                    to: char_id(WindowCharId::Real(last)),
+                }),
+                text: preview.text.clone(),
+                // A stretch is a few words of one paragraph: its caret never nears 32 bits.
+                caret: u32::try_from(preview.caret).unwrap_or(u32::MAX),
             })
             .collect(),
     }

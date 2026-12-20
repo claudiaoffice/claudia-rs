@@ -10,6 +10,7 @@ mod failing_store;
 mod device;
 mod failing;
 mod lost_and_apart;
+mod previews;
 mod recovery;
 mod recovery_failing;
 mod saving;

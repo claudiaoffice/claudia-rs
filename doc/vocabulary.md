@@ -391,6 +391,17 @@ paragraph break put in, or ranges of characters deleted (D3011, D3127).
 What the live session's window should show of it (`LiveText`): the character before the stretch, the stretch's kept
 characters, and its locked text in order, each character as the window names it (D3075, D3120).
 
+**Typing preview**
+What a window is shown of a lock session it does not type in (`TypingPreview`, protocol 4's `Preview`): the session's
+text in place of its stretch's kept characters, right after the character before them, and where its caret stands in
+it (D3120, D3133). The preview (glossary) as one window is sent it; a window is sent all of its typing previews as one
+set, `WindowEvent::Previews`.
+_not_: layout preview, the web's preview of a layout change.
+
+**Preview id**
+What names a typing preview while it lasts (`PreviewId`): this device's lock session `~k`, or another device's claim
+(Taiga #1061). Protocol 4 sends it as an opaque string (D3133).
+
 **Request token**
 How the document host names a window's request (`RequestToken`): protocol 4's request id as its JSON text, so that `7`
 and `"7"` stay apart; echoed as the cause of the text event the request made (D3011).

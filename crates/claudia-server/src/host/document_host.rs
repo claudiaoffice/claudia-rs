@@ -11,6 +11,7 @@ use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
+mod previews;
 mod selections;
 mod sessions;
 mod shown_text;
@@ -74,6 +75,8 @@ pub struct DocumentHost<S> {
     selections: BTreeMap<WindowId, (WindowCharId, WindowCharId)>,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
+    /// The previews of lock sessions, and the set each window was sent (Taiga #1054, D3133).
+    previews: previews::Previews,
     /// The connections to other devices attached (Taiga #1059).
     connections: connections::AttachedConnections,
     /// Which connection brought each step that waits in the causal buffer (D3163).
@@ -125,6 +128,7 @@ where
             write_failed: false,
             selections: BTreeMap::new(),
             shown: WindowsShown::default(),
+            previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
         };
@@ -154,6 +158,7 @@ where
         self.windows.remove(&window);
         self.selections.remove(&window);
         self.forget_shown(window);
+        self.previews.forget(window);
         let (sessions, mut parts) = self.parts();
         let output = sessions.detach(&mut parts, window, now);
         self.finish(output, now, ShownTextChange::Any { cause: None })
@@ -228,12 +233,16 @@ where
     }
 
     /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took
-    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); refreshes each
-    /// window's shown text (the design skeleton's Q4), after the renames `output` tells; and routes what this device
-    /// made to the connections, after what the command passed on itself. Returns the command's whole output.
+    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); sends each window
+    /// the previews it is to show, if they changed (D3133), before its text, so that at a release the preview goes
+    /// before the real text comes and the window never draws both; refreshes each window's shown text (the design
+    /// skeleton's Q4), after the renames `output` tells; and routes what this device made to the connections, after
+    /// what the command passed on itself. Returns the command's whole output.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.previews.own(self.sessions.live_text().as_ref());
+        self.previews.refresh(&mut output.windows);
         match change {
             ShownTextChange::Any { cause } => self.refresh(&mut output, cause),
             ShownTextChange::OnlyByWhatIsMade if renames_or_made(&output) => self.refresh(&mut output, None),
@@ -270,8 +279,9 @@ where
     /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns what ending
     /// the session made, and whether a write to the store failed in this opening, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
-        // Every window is let go: none is told what the ending changes in its text.
+        // Every window is let go: none is told what the ending changes in its text or its previews.
         self.shown = WindowsShown::default();
+        self.previews = previews::Previews::default();
         let (sessions, mut parts) = self.parts();
         let output = sessions.close(&mut parts, now);
         let output = self.finish(output, now, ShownTextChange::OnlyByWhatIsMade);

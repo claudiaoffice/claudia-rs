@@ -52,6 +52,10 @@ pub enum WindowEvent {
         /// Its author's name, from their presence; `None` when not known here.
         author_name: Option<String>,
     },
+    /// Every preview the window is to show now, which replaces the set it was sent before (D3133): what others type
+    /// in lock sessions, outside the history. Sent when the set changes; at a release, before the text event that
+    /// brings the real characters. Protocol 4's `previews`.
+    Previews(Vec<TypingPreview>),
     /// After both devices wrote while apart: the other's branch stays apart (Taiga #1099, the design skeleton's Q3 and
     /// Q7). Protocol 4's `offline_branch`, the branch labelled with their name; sent by Taiga #1063.
     OtherWroteApart {
@@ -75,4 +79,29 @@ pub enum WindowGone {
     Refused,
     /// The program stops.
     Stopping,
+}
+
+/// What a window is shown of a lock session it does not type in (D3120, D3133): `text` in place of the characters from
+/// one end of `char_range` to the other, right after `after`. Built from the session's preview, its stretch's ids,
+/// the character before its stretch and its caret; characters typed and deleted again are not in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypingPreview {
+    /// Names the preview while it lasts.
+    pub id: PreviewId,
+    /// The character right before the words held; `None` at the head of the text.
+    pub after: Option<Dot>,
+    /// The first and the last of the words held that were there before, in the order of the text, the ones the
+    /// typist deleted included; `None` when there is none.
+    pub char_range: Option<(Dot, Dot)>,
+    /// What the words held read now.
+    pub text: String,
+    /// How many characters of `text` come before the typist's caret, in Unicode scalar values (D3123).
+    pub caret: u64,
+}
+
+/// What names a preview while it lasts (D3133). Previews of other devices, named by their claim, are Taiga #1061's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PreviewId {
+    /// This device's lock session k, `~k` (D3120), which another of its windows types in.
+    Session(u64),
 }

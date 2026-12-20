@@ -28,7 +28,7 @@ pub use document_host::{
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };
-pub use window_event::{RequestToken, WindowEvent, WindowGone};
+pub use window_event::{PreviewId, RequestToken, TypingPreview, WindowEvent, WindowGone};
 
 pub(crate) use attached_window::{WindowChannels, attached_window, window_channels};
 

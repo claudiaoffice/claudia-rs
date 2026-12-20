@@ -85,6 +85,10 @@ pub enum MadeHere {
 pub(in crate::host::document_host) struct LiveText {
     /// The window the session belongs to.
     pub(in crate::host::document_host) window: WindowId,
+    /// k of `~k`: which session of this opening it is (D3120).
+    pub(in crate::host::document_host) session: u64,
+    /// How many characters of the locked text come before the caret.
+    pub(in crate::host::document_host) cursor: usize,
     /// The character before the stretch; `None` at the head of the text.
     pub(in crate::host::document_host) before_stretch: Option<Dot>,
     /// The kept characters of the stretch, in the branch's text until the session ends.

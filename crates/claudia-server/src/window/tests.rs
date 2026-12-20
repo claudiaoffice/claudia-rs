@@ -415,3 +415,31 @@ async fn the_events_another_windows_edit_made_are_waiting_once_the_edit_is_answe
         "the other window's text event is there by the answer"
     );
 }
+
+/// D3133: a window that says hello while another types in a lock session is welcomed, then sent the session's preview
+/// as its first `previews`, so that it draws what is typed from the start.
+#[tokio::test]
+async fn a_window_welcomed_while_another_types_is_sent_the_preview_right_after_its_welcome() {
+    let scratch = Scratch::new("window-welcome-preview");
+    let served = serve(Documents::new(scratch.data()), false, |windows| windows);
+    let mut typing = hello(&served.address, "new", json!({"create": true})).await;
+    let (doc, paragraph) = created(&mut typing).await;
+    send(
+        &mut typing,
+        json!({"id": 3, "method": "replace_text", "params": {"after": paragraph, "text": "Hi"}}),
+    )
+    .await;
+    while frame(&mut typing).await["id"] != json!(3) {}
+    let mut late = hello(&served.address, &doc, json!({})).await;
+    assert_eq!(frame(&mut late).await["id"], json!(1), "the welcome first");
+    let previews = frame(&mut late).await;
+    assert_eq!(previews["event"], json!("previews"), "{previews}");
+    assert_eq!(
+        (
+            previews["data"]["items"][0]["text"].clone(),
+            previews["data"]["items"][0]["caret"].clone(),
+            previews["data"]["items"][0]["user"].clone(),
+        ),
+        (json!("Hi"), json!(2), json!(null))
+    );
+}
