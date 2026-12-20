@@ -19,9 +19,9 @@ one:
 | 1 | hello | `{ document: Dot, program_run: [u8; 8], step_formats: Vec<u8> }` |
 | 2 | have | `{ steps: VersionVector, locks: VersionVector }` |
 | 3 | steps | `Vec<{ id: Dot, bytes: Vec<u8> }>`, each the sealed step as its store keeps it |
-| 4 | locks | Taiga #1060's |
+| 4 | locks | `{ entries: Vec<{ id: Dot, bytes: Vec<u8> }>, floor: Option<Vec<u8>> }` (D3167) |
 | 5 | caught up | nothing |
-| 6 | acknowledgement | Taiga #1060's |
+| 6 | acknowledgement | `{ replica: [u8; 8], steps: VersionVector, locks: VersionVector }` (D3167) |
 | 7 | presence | Taiga #1061's |
 | 8 | preview | Taiga #1061's |
 | 9 | ping | nothing |
@@ -44,9 +44,9 @@ sending (D3164). Until the hello came, a frame may be at most 4 KiB, a hello bei
 no device cannot make the other keep a frame of 5 MiB before it said what it is; a longer one is "limit". Both must
 come within 5 s (D3163), else "limit".
 
-**Kinds not built yet.** Until Taiga #1060 and #1061, a device reads frames of kinds 4, 6, 7 and 8 as known kinds it
-does not take in, logs them and goes on, as with a kind it does not know (D3160); it sends none. Its have message's lock
-version vector is empty, which reads as lacking every lock entry: harmless while no lock entry travels.
+**Kinds not built yet.** Until Taiga #1061, a device reads frames of kinds 7 and 8 as known kinds it does not take in,
+logs them and goes on, as with a kind it does not know (D3160); it sends none. Kinds 4 and 6 are built by Taiga #1060
+(D3167).
 
 **Notes.** Proposed by Taiga #1059; undecided until the owner agrees. A test pins the bytes of every kind built
 (`connection::wire`'s tests), as D3160 asks; #1060 and #1061 pin theirs when they fix their bodies.
