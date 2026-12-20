@@ -1,6 +1,8 @@
 //! The document host of a first replica, driven over its channels as `documents` and the connections drive it.
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica, VersionVector,
+};
 use claudia_core::storage::{MemoryStore, SealedStep};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -205,6 +207,11 @@ async fn a_first_replica_holds_nothing_until_its_creating_step_comes_and_then_ta
         .send(ConnectionRequest::Receive(typed.clone()))
         .await
         .unwrap();
+    // Its caught up, which came before the document, was told at the hand-over: this device acknowledged.
+    let Some(ConnectionEvent::Acknowledgement(acknowledgement)) = events.recv().await else {
+        panic!("the caught up before the document is acknowledged at the hand-over");
+    };
+    assert_eq!(acknowledgement.steps, VersionVector::default());
     assert_eq!(events.recv().await, Some(ConnectionEvent::Steps(vec![typed])));
     host.stopping.send_replace(true);
     assert_eq!((&mut host.task).await.unwrap(), HostEnd::Closed);

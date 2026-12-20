@@ -64,7 +64,7 @@ fn waiting_for_carls_step(
     let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
     let window = host.attach(HostNow { wall_seconds: 100 }).0.window;
     let mut subscribed = || {
-        let (connection, _) = host.attach_connection();
+        let (connection, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
         host.catch_up(connection, &host.have(), 0).unwrap();
         connection
     };
@@ -115,10 +115,16 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
     assert!(
         matches!(
             told.as_slice(),
-            [WindowEvent::Named { .. }, WindowEvent::Waiting { .. }, WindowEvent::Text { cause: None, operations }]
-                if matches!(operations.as_slice(), [ShownTextOperation::Insert { chunk, .. }] if chunk.text == "!")
+            [
+                WindowEvent::Named { .. },
+                WindowEvent::Waiting { .. },
+                WindowEvent::Text { cause: None, operations },
+                WindowEvent::Held(held),
+            ] if matches!(operations.as_slice(), [ShownTextOperation::Insert { chunk, .. }] if chunk.text == "!")
+                && held.len() == 1
         ),
-        "named and waiting for the session that lost, then Carl's \"!\": {told:?}"
+        "named and waiting for the session that lost, then Carl's \"!\", then the words his claim holds, drawn \
+         with no preview of his (D3176): {told:?}"
     );
     let Some(MadeHere::Step(result)) = output.made.first() else {
         panic!("the lost session's result is made: {output:?}");
@@ -166,7 +172,7 @@ fn typed_with_a_connection(scratch: &Scratch) -> (DocumentHost<MemoryStore>, Con
         .unwrap()
         .clone();
     let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
-    let (connection, _) = host.attach_connection();
+    let (connection, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
     host.catch_up(connection, &host.have(), 0).unwrap();
     let window = host.attach(HostNow { wall_seconds: 1 }).0.window;
     let typed = edit(&mut host, window, nth(created.id, 2), "!", 1);

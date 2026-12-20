@@ -217,6 +217,7 @@ impl Awaiting {
             | WindowRequest::ShownTextNow { .. }
             | WindowRequest::VersionVectorNow { .. }
             | WindowRequest::Select { .. }
+            | WindowRequest::Branches { .. }
             | WindowRequest::DebugFingerprint { .. } => {}
         }
     }
@@ -346,11 +347,16 @@ impl Awaiting {
     {
         // Under the keys they had, and keys go on after every one given before, also to connections closed since,
         // whose `Closed` may still come (D3191).
-        task.host.take_over_connections(self.attached);
+        let caught_up = task.host.take_over_connections(self.attached);
         let mut outboxes = Vec::new();
         for (key, channels) in self.connections {
             task.connections.adopt(key, channels.events);
             outboxes.extend(channels.outbox.map(|outbox| (key, outbox)));
+        }
+        // A caught up that came before the document is told now, as if it came at the hand-over: this device
+        // acknowledges, is connected, and counts the document met (Taiga #1063).
+        for connection in caught_up {
+            task.serve_connection(ConnectionRequest::CaughtUpReceived(connection));
         }
         for (connection, outbox) in outboxes {
             task.serve_presence(PresenceRequest::Subscribe { connection, outbox });

@@ -27,7 +27,8 @@ The readings the cut takes of D3190, where it leaves them open:
   dot is the id dialled for, with no parents, starting main (D3055, D3110). Anything else closes that connection
   "malformed", takes nothing in, and the first replica waits on for another connection.
 - **The document comes.** With that frame the folder is made and the document opened empty (D3090), every connection
-  is taken over as it stands, under the key it had, keys going on after every one given before, the presences kept are handed in, and the
+  is taken over as it stands, under the key it had, keys going on after every one given before, a caught up said before is told again, as if
+  said then, so that the device acknowledges and counts the document met (#1063), the presences kept are handed in, and the
   frame is taken in step by step as any other. A folder whose opening fails is removed again, as for a create.
 - **When a window is welcomed.** Once the document has come, a connection has said caught up, and no frame of steps
   waits to be taken in. A caught up said by a device that had nothing yet counts too: what comes later from it comes

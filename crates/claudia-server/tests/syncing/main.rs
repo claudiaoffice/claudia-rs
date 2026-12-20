@@ -7,6 +7,7 @@ mod common;
 #[path = "../devices/mod.rs"]
 mod devices;
 
+mod apart;
 mod first_replica;
 mod locks;
 mod presence_and_previews;

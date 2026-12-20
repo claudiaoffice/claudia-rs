@@ -39,7 +39,9 @@ pub use peer_bodies::{
     author_colour,
 };
 pub use presence_outbox::{PeerPlace, PresenceOutbox};
-pub use window_event::{PreviewId, RequestToken, TypingPreview, Typist, WindowEvent, WindowGone};
+pub use window_event::{
+    KnownBranches, OtherWrote, PreviewId, RequestToken, TypingPreview, Typist, WindowEvent, WindowGone,
+};
 
 pub(crate) use attached_window::{WindowChannels, attached_window, window_channels};
 
@@ -120,6 +122,11 @@ pub(crate) enum WindowRequest {
         window: WindowId,
         /// Where the text goes.
         answer: oneshot::Sender<ShownText>,
+    },
+    /// The branches a window lists (protocol 4's `branches`, Taiga #1063).
+    Branches {
+        /// Where they go.
+        answer: oneshot::Sender<KnownBranches>,
     },
     /// What the replica has now: the `version` of protocol 4's answers (Taiga #1042).
     VersionVectorNow {
@@ -320,14 +327,17 @@ where
 }
 
 /// Serves `task`'s requests, the windows' first, then the connections' presence, then their other requests (D3162),
+/// the times due and the grace before going apart (Taiga #1063),
 /// until the program stops or a write to the store fails (D3093).
 async fn serve_until_stopped<S: Store>(task: &mut HostTask<S>, requests: &mut HostRequests)
 where
     S::Error: Send + Sync + 'static,
 {
     // A store that failed while recovering closes the document before anything is served (D3093).
+    let mut grace = Grace::default();
     while !task.host.store_failed() {
         let deadline = task.host.deadline();
+        grace.keep(task.host.waits_to_go_apart());
         tokio::select! {
             biased;
             // Fails when the program's documents are gone, which stops the document host as well.
@@ -345,6 +355,10 @@ where
                 if let Some(waiting) = &mut task.waiting {
                     waiting.refuse_due();
                 }
+            }
+            () = grace.over() => {
+                let output = task.host.grace_over(now());
+                task.send(output);
             }
         }
         task.welcome_if_caught_up();
@@ -459,6 +473,10 @@ where
                     let _ = answer.send(text);
                 }
             }
+            WindowRequest::Branches { answer } => {
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(self.host.branches());
+            }
             WindowRequest::VersionVectorNow { answer } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.version_vector().clone());
@@ -538,6 +556,37 @@ where
             channels.let_go(why);
         }
         self.host.detach(window, now())
+    }
+}
+
+/// How long a device that met another waits, with no connection of the document caught up, before it counts itself
+/// apart (the design skeleton's Q1, the owner, 2026-12-18): a blip between two connections does not fork the text.
+pub const APART_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The grace before the device counts itself apart, on the monotonic clock: running while the document host waits to
+/// go apart, from the moment it began to.
+#[derive(Debug, Default)]
+struct Grace {
+    ends: Option<tokio::time::Instant>,
+}
+
+impl Grace {
+    /// Starts the grace when the document host `waits` and it is not running; stops it when it no longer waits.
+    fn keep(&mut self, waits: bool) {
+        if !waits {
+            self.ends = None;
+        } else if self.ends.is_none() {
+            self.ends = Some(tokio::time::Instant::now() + APART_GRACE);
+        }
+    }
+
+    /// Completes when the grace is over; never while it is not running. Over, it stops.
+    async fn over(&mut self) {
+        let Some(ends) = self.ends else {
+            return std::future::pending().await;
+        };
+        tokio::time::sleep_until(ends).await;
+        self.ends = None;
     }
 }
 

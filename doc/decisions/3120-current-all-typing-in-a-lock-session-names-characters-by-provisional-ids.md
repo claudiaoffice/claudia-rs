@@ -296,3 +296,6 @@ section and in "What it changes", "`begin_session` told to claim nothing" was to
 `begin_unclaimed_session`. The owner: "begin_session should get its flag … begin_session and begin_unclaimed_session
 should really fold into begin_session." So the text above stands: one `begin_session`, told whether to claim (see D3077).
 The code change is Taiga #1184.
+
+Amended in part, 2026-12-20, by D3182 (the owner's answer to the design skeleton's Q3, 2026-12-18): "both wrote" is
+decided on the two first haves of the connection, not on the history at the other's `caught up`. What stands: the rest.

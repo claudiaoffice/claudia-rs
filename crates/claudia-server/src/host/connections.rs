@@ -249,11 +249,12 @@ impl ConnectionChannels {
             }
             ConnectionRequest::Attach { events, answer } => {
                 self.drop_closed(host);
-                let (connection, have) = host.attach_connection();
+                let (connection, have, output) = host.attach_connection(now());
                 self.events.insert(connection, events);
                 if answer.send((connection, have)).is_err() {
                     self.detach(host, connection);
                 }
+                return self.send(host, output);
             }
             ConnectionRequest::FirstHave { connection, theirs } => host.keep_first_have(connection, theirs),
             ConnectionRequest::CatchUp {
@@ -304,8 +305,8 @@ impl ConnectionChannels {
                 self.send_to_connections(host, events);
             }
             ConnectionRequest::CaughtUpReceived(connection) => {
-                let events = host.caught_up_received(connection, now());
-                self.send_to_connections(host, events);
+                let output = host.caught_up_received(connection, now());
+                return self.send(host, output);
             }
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
@@ -468,7 +469,9 @@ impl ConnectionChannels {
         self.detached.windows.extend(forgotten.windows);
         self.detached.connections.extend(forgotten.connections);
         self.detached.made.extend(forgotten.made);
-        for (other, event) in host.detach_connection(connection) {
+        let detached = host.detach_connection(connection);
+        self.detached.windows.extend(detached.windows);
+        for (other, event) in detached.connections {
             let sent = self
                 .events
                 .get(&other)

@@ -70,7 +70,11 @@ fn a_session_whose_claim_lost_ends_at_once_and_its_result_waits() {
             .any(|event| matches!(event, Event::Made(MadeHere::Step(made)) if made.id == *step)),
         "the result is made all the same"
     );
-    assert_eq!(ana.deadline(), None, "the session ended");
+    assert_eq!(
+        ana.deadline(),
+        Some(120),
+        "the session ended: only the words Carl holds wait, for his claim's longest time (D3176)"
+    );
     let edit = TextEdit {
         after: Some(brown),
         remove: None,
@@ -258,7 +262,11 @@ fn a_lost_session_with_nothing_left_in_it_ends_and_nothing_waits() {
             .any(|event| matches!(event, Event::Made(MadeHere::Step(_)))),
         "no result: {events:?}"
     );
-    assert_eq!(ana.deadline(), None, "the session ended");
+    assert_eq!(
+        ana.deadline(),
+        Some(120),
+        "the session ended: only the words Carl holds wait, for his claim's longest time (D3176)"
+    );
 }
 
 /// Carl claims "brown" after a claim and a release of his own, so his stamp is larger than Ana's first claim: it
@@ -291,7 +299,13 @@ fn going_apart_ends_the_session_on_the_offline_branch_and_later_sessions_claim_n
     let events = ana.device_apart();
     assert!(matches!(
         told(&events, window).as_slice(),
-        [WindowEvent::Named { session: 1, .. }]
+        [
+            WindowEvent::Named { session: 1, .. },
+            WindowEvent::Connected {
+                connected: false,
+                apart: true
+            }
+        ]
     ));
     assert!(matches!(locks(&events).as_slice(), [release] if matches!(release.kind, LockKind::Release { .. })));
     let Some(Event::Made(MadeHere::Step(result))) = events

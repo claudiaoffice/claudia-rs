@@ -39,7 +39,9 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
   document stays refused until the program restarts (D3093). Then `Awaiting::hand_over` gives the new document host
   the awaiting one's `AttachedConnections` whole (`take_over_connections`): every connection keeps its key and how it
   stood, this end's first have message was the empty one, as the replica's is, and keys go on after every key given
-  while awaiting, so that a late `Closed` of a connection closed meanwhile detaches nothing else. It gives the thin
+  while awaiting, so that a late `Closed` of a connection closed meanwhile detaches nothing else. A connection that
+  said caught up while awaiting is taken over as not caught up and told again (`ConnectionRequest::CaughtUpReceived`),
+  so that the device acknowledges, is connected and counts the document met, as #1063's offline and back needs. It gives the thin
   task each connection's channel (`ConnectionChannels::adopt`), subscribes their outboxes, hands in the presences
   kept, and passes the frame on to be taken in step by step as any other. From here on it is an ordinary document host.
 - **Welcoming the windows.** A first replica's windows wait (`HostTask::waiting`) until the document has come, a

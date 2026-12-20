@@ -3,7 +3,7 @@ use claudia_core::storage::MemoryStore;
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::*;
-use crate::host::HostNow;
+use crate::host::{HostNow, WindowEvent};
 use crate::program::{DocumentFolder, Settings};
 
 /// A folder of its own for one test, deleted when the test ends.
@@ -217,4 +217,32 @@ fn a_frame_from_a_connection_dropped_for_falling_behind_is_not_taken_in() {
     assert!(!channels.has_incoming(), "its frame is not taken in");
     assert!(answered.try_recv().is_err(), "its answer is dropped");
     assert_eq!(host.waiting_steps(), 0);
+}
+
+/// D3164: the last connection caught up closes: each window is told at once that the device is not connected.
+#[test]
+fn the_windows_are_told_at_once_when_the_last_connection_caught_up_closes() {
+    let scratch = Scratch::new("closed-told");
+    let mut host = scratch.host();
+    let (attached, _) = host.attach(HostNow { wall_seconds: 0 });
+    let mut channels = ConnectionChannels::default();
+    let (connection, _receiver) = subscribed(&mut channels, &mut host, 8);
+    let caught_up = channels.serve(&mut host, ConnectionRequest::CaughtUpReceived(connection));
+    let connected = WindowEvent::Connected {
+        connected: true,
+        apart: false,
+    };
+    assert!(caught_up.windows.contains(&(attached.window, connected)));
+    let closed = channels.serve(&mut host, ConnectionRequest::Closed(connection));
+    let sent = channels.send(&mut host, closed);
+    let gone = WindowEvent::Connected {
+        connected: false,
+        apart: false,
+    };
+    let told: Vec<_> = sent
+        .windows
+        .iter()
+        .filter(|(_, event)| matches!(event, WindowEvent::Connected { .. }))
+        .collect();
+    assert_eq!(told, [&(attached.window, gone)]);
 }

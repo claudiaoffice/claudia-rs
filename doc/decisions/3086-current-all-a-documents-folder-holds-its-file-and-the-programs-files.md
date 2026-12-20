@@ -48,3 +48,6 @@ became the file `document.jsonl` and the `session` beside it (D3087, D3088, Taig
 
 Superseded in part, 2026-12-19, by D3110: gone is "its form is Taiga #1046's"; `<id>` is the creating step's dot as
 16 lowercase hexadecimal digits, `-`, and the counter in lowercase hexadecimal. What stands: everything else.
+
+Amended, 2026-12-20, by D3183 (the owner's answer to the design skeleton's Q5, 2026-12-18): the folder also holds
+`place.toml`, where the author works.
