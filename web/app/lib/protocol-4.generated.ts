@@ -2461,9 +2461,13 @@ export interface HeldWords {
    */
   id: string
   /**
-   * Who holds them; none: this device's author in another window, "her in another window".
+   * Who holds them; none when their name is not known here: "another device" (D3130).
    */
   user: User | null
+  /**
+   * Whether this device's author holds them in another window, "her in another window": `user` is then her name.
+   */
+  own_window: boolean
   /**
    * The character right before the words held; none: they begin the text.
    */
@@ -2498,9 +2502,13 @@ export interface WindowPlace {
    */
   id: string
   /**
-   * Whose it is; none: this device's author's.
+   * Whose it is; none when their name is not known here: "another device" (D3130).
    */
   user: User | null
+  /**
+   * Whether it is another window of this device's author: `user` is then her name.
+   */
+  own_window: boolean
   /**
    * Its caret; none when it is not shown.
    */

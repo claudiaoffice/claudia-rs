@@ -91,5 +91,6 @@ pub(crate) fn attached_window(
         events,
         gone,
         requests,
+        author_name: std::sync::Arc::from(""),
     }
 }

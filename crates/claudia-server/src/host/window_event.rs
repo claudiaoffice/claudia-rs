@@ -43,7 +43,7 @@ pub enum WindowEvent {
         step: Dot,
     },
     /// Where the device's other windows are, every one that shows a caret or a selection, as a whole: what the window
-    /// is shown from now on (Taiga #1047, D3107). Protocol 4's `people`.
+    /// is shown from now on (D3107). Protocol 4's `people`.
     People(Vec<WindowPlace>),
     /// The words the device's other window holds, as a whole, none when the live session is the window's own (D3120,
     /// D3107). Protocol 4's `held`.

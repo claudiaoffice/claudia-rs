@@ -1,4 +1,4 @@
-//! What the device's presence reads of its lock sessions (Taiga #1047): the words the live session holds, and a
+//! What the device's presence reads of its lock sessions (D3107): the words the live session holds, and a
 //! character a window named, as the sessions resolve it.
 
 use claudia_core::replication::SessionChar;

@@ -1,4 +1,4 @@
-//! Presence between the device's own windows (Taiga #1047): where each window's caret and selection are, the words
+//! Presence between the device's own windows (D3107, D3120): where each window's caret and selection are, the words
 //! the device's live session holds, and the author's results that wait behind another device's claim. After each
 //! command the finishing step works out what each window should be shown of the others and tells it what changed, as
 //! a whole (D3107), so that one comparison covers every cause: a `look`, a `presence`, an edit, the idle time, a
@@ -49,8 +49,8 @@ pub(super) struct Presences {
     waiting: BTreeMap<Dot, (WindowId, Branch)>,
 }
 
-/// Where a window told it is, by the ids it named: provisional ones become dots once `named` gave them (Taiga #1042's
-/// review), so that a selection does not go stale.
+/// Where a window told it is, by the ids it named: provisional ones become dots once `named` gave them (D3120), so
+/// that a selection does not go stale.
 #[derive(Debug, Default, Clone, Copy)]
 struct ToldPlace {
     caret: Option<ToldCaret>,

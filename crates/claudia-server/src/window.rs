@@ -134,7 +134,7 @@ where
                 biased;
                 () = stopped(stopping) => return Some(Close::GoingAway),
                 event = window.next_event() => match event {
-                    Some(event) => dispatch::event(socket, event).await,
+                    Some(event) => dispatch::event(socket, &window.author_name(), event).await,
                     None => return Some(Close::of(window.why_gone().await)),
                 },
                 message = socket.recv() => dispatch::message(socket, window, message).await,
@@ -176,13 +176,15 @@ where
         } else {
             self.documents.attach_window(id).await
         };
-        let window = attached.map_err(|error| NotOpened::Refused(handshake::not_opened(request.clone(), &error)))?;
+        let mut window =
+            attached.map_err(|error| NotOpened::Refused(handshake::not_opened(request.clone(), &error)))?;
+        window.name_author(Arc::clone(&self.author_name));
         let welcome = welcome::welcome(&window, &self.author_name, locale, created);
         // A window gone before its welcome is detached as this returns.
         let _ = send(socket, frames::answer(&request, &welcome)).await;
         // Protocol 4's welcome has no place for them: what the window is shown of the others follows it (D3107).
         for event in welcome::presence_events(&window) {
-            let _ = dispatch::event(socket, event).await;
+            let _ = dispatch::event(socket, &self.author_name, event).await;
         }
         Ok(window)
     }
