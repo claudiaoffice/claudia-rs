@@ -478,3 +478,45 @@ fn the_words_another_device_holds_are_shown_held_by_its_author_as_its_preview_pl
     assert_eq!(held(&host.tick(at(longest + 9)), window.window), Vec::<Vec<_>>::new());
     assert_eq!(held(&host.tick(at(longest + 10)), window.window), [vec![]]);
 }
+
+#[test]
+fn a_preview_that_names_characters_not_here_is_shown_once_they_come() {
+    let scratch = Scratch::new("preview-not-here");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(0));
+    let came_on = connection(&mut host);
+    let preview = PeerPlace::Preview {
+        claim: bens_claim(9),
+        number: 1,
+        body: PreviewBody {
+            after: Some(bens_claim(1)),
+            char_range: Some((bens_claim(2), bens_claim(4))),
+            text: "fax".to_owned(),
+            caret: 2,
+        }
+        .encode(),
+    };
+    assert_eq!(
+        previews(&host.peer_place(came_on, &preview, at(1)), window.window),
+        None
+    );
+    bens_claim_taken_in(&mut host, 1);
+    let (later, _) = host.attach(at(1));
+    let shown = &later.welcome.previews;
+    assert_eq!(
+        shown.iter().map(|preview| preview.text.as_str()).collect::<Vec<_>>(),
+        ["fax"]
+    );
+}
+
+/// A device whose author is on a branch not started yet sends no presence, and so waits for no time to send it again.
+#[test]
+fn a_device_apart_on_a_branch_not_started_sends_no_presence_and_waits_for_no_resend() {
+    let scratch = Scratch::new("apart");
+    let mut host = scratch.host();
+    bens_claim_taken_in(&mut host, 0);
+    let ben = connection(&mut host);
+    host.device_apart(at(1));
+    assert_eq!(sent_to(&host.tick(at(5)), ben), []);
+    assert!(host.deadline().is_none_or(|due| due > at(5)), "{:?}", host.deadline());
+}

@@ -294,3 +294,53 @@ fn a_counter_past_32_bits_is_clamped() {
         wire("3f9a0c1d2e4b5a69", u32::MAX)
     );
 }
+
+#[test]
+fn another_devices_window_preview_and_held_words_are_named_apart_from_the_devices_own_with_their_authors_name() {
+    let series = "3f9a0c1d2e4b5a69";
+    let place = WindowPlace {
+        window: PlaceWindow::OtherDevice(PeerWindow {
+            opening: OPENING,
+            window: 2,
+            name: Some("Ben".to_owned()),
+        }),
+        caret: Some(TextAnchor::After(dot(4))),
+        selection: None,
+    };
+    let unnamed = WindowPlace {
+        window: PlaceWindow::OtherDevice(PeerWindow {
+            opening: OPENING,
+            window: 3,
+            name: None,
+        }),
+        ..place.clone()
+    };
+    let people = people_event(&[place, unnamed], "Ana");
+    assert_eq!(people.items[0].id, format!("{series}.2"));
+    assert_eq!(people.items[0].user, Some(User("Ben".to_owned())));
+    assert!(!people.items[0].own_window);
+    assert_eq!(people.items[1].user, None, "another device, not named");
+    let preview = TypingPreview {
+        id: PreviewId::Claim(dot(9)),
+        typist: Typist::OtherDevice(Some("Ben".to_owned())),
+        after: None,
+        char_range: None,
+        text: "red".to_owned(),
+        caret: 3,
+    };
+    let previews = previews_event(&[preview], "Ana");
+    assert_eq!(previews.items[0].id, format!("{series}-9"));
+    assert_eq!(previews.items[0].user, Some(User("Ben".to_owned())));
+    assert!(!previews.items[0].own_window);
+    let held = HeldWords {
+        holder: HeldBy::OtherDevice {
+            claim: dot(9),
+            name: None,
+        },
+        after: Some(dot(1)),
+        stretch: Some((dot(2), dot(4))),
+    };
+    let held = held_event(&[held], "Ana");
+    assert_eq!(held.items[0].id, format!("{series}-9"), "named as its preview is");
+    assert_eq!((held.items[0].user.clone(), held.items[0].own_window), (None, false));
+}

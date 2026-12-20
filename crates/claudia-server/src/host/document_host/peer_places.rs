@@ -230,7 +230,8 @@ where
             .collect()
     }
 
-    /// The previews of other devices the device's windows are to show: only on main, where claims are made (D3061).
+    /// The previews of other devices the device's windows are to show: only on main, where claims are made (D3061),
+    /// and only once every character a preview names is here, as it often comes before its claim's steps (D3162).
     pub(super) fn peer_previews(&self) -> Vec<TypingPreview> {
         if *self.sessions.branch() != Branch::Main {
             return Vec::new();
@@ -239,7 +240,7 @@ where
             .previews
             .iter()
             .filter_map(|(&claim, preview)| {
-                let read = preview.read.as_ref()?;
+                let read = preview.read.as_ref().filter(|read| self.places_here(read))?;
                 Some(TypingPreview {
                     id: PreviewId::Claim(claim),
                     typist: Typist::OtherDevice(self.peer_name_of(claim.opening)),
@@ -272,7 +273,8 @@ where
                 seen.is_none_or(|&(seen, _)| now < seen + longest)
             })
             .filter_map(|claim| {
-                let read = self.places.previews.get(&claim.id)?.read.as_ref()?;
+                let preview = self.places.previews.get(&claim.id)?;
+                let read = preview.read.as_ref().filter(|read| self.places_here(read))?;
                 Some(super::HeldWords {
                     holder: super::HeldBy::OtherDevice {
                         claim: claim.id,
@@ -291,6 +293,16 @@ where
         self.places
             .deadline(longest)
             .map(|wall_seconds| HostNow { wall_seconds })
+    }
+
+    /// Whether every character `preview` names is here.
+    fn places_here(&self, preview: &PreviewBody) -> bool {
+        let here = self.replica.history().version_vector();
+        let (first, last) = preview.char_range.unzip();
+        [preview.after, first, last]
+            .into_iter()
+            .flatten()
+            .all(|dot| here.contains(dot))
     }
 
     /// The name the presence of `opening` gives its author; `None` when it is not known here or empty.
@@ -457,7 +469,12 @@ where
         if self.places.subscribed.is_empty() {
             return None;
         }
-        let body = self.own_presence_body()?.encode();
+        let Some(body) = self.own_presence_body() else {
+            // Nothing to send again until the author is on a branch others can be on.
+            self.places.own_presence = None;
+            return None;
+        };
+        let body = body.encode();
         let due = self
             .places
             .own_presence
