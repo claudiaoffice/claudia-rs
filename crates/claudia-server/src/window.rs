@@ -24,6 +24,7 @@ use tokio::sync::watch;
 
 use crate::documents::Documents;
 use crate::host::AttachedWindow;
+use crate::program::DocumentId;
 use close::Close;
 use handshake::HelloRefused;
 
@@ -175,9 +176,9 @@ where
         let attached = if created {
             self.documents.create().await
         } else {
-            match id.parse() {
+            match id.parse::<DocumentId>() {
                 Ok(id) => self.documents.attach_window(id).await,
-                Err(not_an_id) => Err(not_an_id),
+                Err(not_a_document_id) => Err(not_a_document_id),
             }
         };
         let window = attached.map_err(|error| NotOpened::Refused(handshake::not_opened(request.clone(), &error)))?;

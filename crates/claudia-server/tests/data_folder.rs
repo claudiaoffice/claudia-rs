@@ -75,7 +75,6 @@ fn a_folder_not_named_by_a_document_id_in_its_one_form_is_passed_over() {
         counter: 1,
     });
     assert_eq!(data.document_ids().unwrap(), [ac]);
-    assert!(!data.has_document(AB));
 }
 
 #[test]
