@@ -71,6 +71,14 @@ exclude_re = [
     # `<` only when both program run ids are the same, which is an end that reached itself, closed "self" before any
     # connection is kept. See doc/implementation-notes/e18-9-syncing-steps.md.
     "replace < with <= in new_one_kept",
+    # What each joined step brings in is recorded for lifted steps only (Taiga #1116): recording it for every joined
+    # step too, as `||` would, adds entries `into_shown` never reads, and a step is shown with itself anyway; only
+    # memory changes. See doc/implementation-notes/e18-4-built-on-hidden.md.
+    "replace && with \\|\\| in BranchView::mark_brought",
+    # The walk back from a lifted step goes through held-back steps only: a branch is closed under parents, so no shown
+    # step has a held-back step in its past, and walking on through shown steps too finds nothing more; only time
+    # changes. See doc/implementation-notes/e18-4-built-on-hidden.md.
+    "delete ! in BranchView::held_back_before",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job
