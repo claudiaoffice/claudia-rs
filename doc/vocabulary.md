@@ -552,6 +552,11 @@ The web tests' stand-in for a device's window socket (`web/tests/protocol-4/scri
 window sends, and a test answers, refuses, pushes events and closes, frame by frame (D3117).
 _not_: harness device, a real `claudia` program.
 
+**VM device**
+The `claudia` program in one of the two VMs of `tests/vm/`, as a test on the host reaches its page through an SSH
+tunnel (`tests/e2e/devices/harness/vms.ts`, Taiga #1106). The VM's service starts and stops it, never the test.
+_not_: harness device, which the test itself starts, stops and kills.
+
 ## Between devices
 
 **Peer protocol**

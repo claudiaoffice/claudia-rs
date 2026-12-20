@@ -2,20 +2,23 @@
 # Prepares a VM once, as root, when Vagrant makes it: the Xfce desktop, which logs in by itself and opens Firefox on
 # claudia; Firefox and Google Chrome; the toolchains that build claudia; and claudia's service (Taiga #1133).
 #
-# Usage (Vagrant runs it): system.sh OWN_ADDRESS OTHER_ADDRESS
+# Usage (Vagrant runs it): system.sh OWN_ADDRESS OTHER_ADDRESS PAGE_PORT AUTHOR
 set -euo pipefail
 
 # This VM's address on the private network, which the other device dials, and the other VM's, which this one dials.
 readonly own_address=$1
 readonly other_address=$2
+# The port the window's page is served on, local to the VM: 8765 in A and 8775 in B, so that the host can reach both.
+readonly browser_port=$3
+# Whose device this is: Ana's in A, Ben's in B, as the other VM's windows name the author of its carets and held words.
+readonly author=$4
 
 readonly user=vagrant
 readonly home=/home/$user
 readonly keyrings=/etc/apt/keyrings
 export DEBIAN_FRONTEND=noninteractive
 
-# The browser's port, local to the VM, and the port other devices connect to: claudia's defaults.
-readonly browser_port=8765
+# The port other devices connect to: claudia's default.
 readonly device_port=8766
 # claudia's page in the window; `app` picks the app the start page creates and lists documents of, composes first.
 readonly page="http://127.0.0.1:$browser_port/?app=composes"
@@ -125,7 +128,7 @@ ConditionPathExists=$home/claudia-src/target/debug/claudia
 
 [Service]
 User=$user
-ExecStart=$home/claudia-src/target/debug/claudia --data $home/claudia-data --web $home/claudia-src/web/.output/public --port $browser_port --listen $own_address:$device_port --device $other_address:$device_port
+ExecStart=$home/claudia-src/target/debug/claudia --data $home/claudia-data --web $home/claudia-src/web/.output/public --port $browser_port --listen $own_address:$device_port --device $other_address:$device_port --author-name $author
 KillSignal=SIGINT
 TimeoutStopSec=20
 # The private address may come up after the service starts, and claudia stops when it cannot listen there.

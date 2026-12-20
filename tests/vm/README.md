@@ -5,13 +5,15 @@ own claudia. The two claudias are two devices, connected over a private network 
 restore (Taiga #1133). This is where sync between two computers is tried by hand, and where #1106's check runs: this
 README is its setup note.
 
-| VM | Address on the private network | claudia listens for devices at | and dials   |
-| -- | ------------------------------ | ------------------------------ | ----------- |
-| A  | 192.168.56.11                  | 192.168.56.11:8766             | B's address |
-| B  | 192.168.56.12                  | 192.168.56.12:8766             | A's address |
+| VM | Address on the private network | claudia listens for devices at | and dials   | serves its page at      | as the device of |
+| -- | ------------------------------ | ------------------------------ | ----------- | ----------------------- | ---------------- |
+| A  | 192.168.56.11                  | 192.168.56.11:8766             | B's address | `http://127.0.0.1:8765` | Ana              |
+| B  | 192.168.56.12                  | 192.168.56.12:8766             | A's address | `http://127.0.0.1:8775` | Ben              |
 
-In each VM, claudia serves its page at `http://127.0.0.1:8765`, reachable from inside that VM only, and keeps its
-documents in `/home/vagrant/claudia-data`.
+Each page is reachable from inside its VM only, or from the host through an SSH tunnel to the same port, as `check`
+opens: claudia answers only a request for its own address (D3101), so the two pages are on ports of their own. Each
+claudia keeps its documents in `/home/vagrant/claudia-data`, and names its author Ana or Ben (`--author-name`), as the
+other's window shows on her or his caret and held words.
 
 ## What to install
 
@@ -41,6 +43,7 @@ tests/vm/vms.sh up
 | `cut`           | Drops all traffic between the two VMs; each window stays connected to its own claudia. A restart of a VM mends     |
 | `mend`          | Lets the traffic through again                                                                                     |
 | `logs a`, `logs b` | Follows claudia's log in A or in B; Ctrl-C ends it                                                              |
+| `check [ARGS]`  | Runs #1106's check from the host (below); ARGS go to Playwright, such as `--project firefox` or `--headed`         |
 | `down`          | Shuts both VMs down; `up` starts them again                                                                        |
 | `destroy`       | Deletes both VMs and their disks                                                                                   |
 
@@ -56,9 +59,9 @@ again and builds only what changed.
 which accepts Mozilla's Terms of Use for the VM's user, so their dialog does not cover claudia's page at the first
 start (the owner, 2026-12-19). Firefox's `about:policies` shows it.
 
-**Chrome** is installed beside Firefox: Applications menu, Internet, Google Chrome, then open `http://127.0.0.1:8765`.
-The window opens on `http://127.0.0.1:8765/?app=composes`: `app` picks the app the start page creates documents
-in. Until the web UI speaks to claudia (#1042), the start page shows computes' words whatever it says.
+**Chrome** is installed beside Firefox: Applications menu, Internet, Google Chrome, then open the VM's page
+(`http://127.0.0.1:8765` in A, `8775` in B). The window opens on that page with `?app=composes`: `app` picks the app
+the start page creates documents in.
 
 **Signing in by hand** (a locked screen, a terminal on the console): the user is `vagrant`, password `vagrant`, as
 in every Vagrant box. The VMs are reachable only from this machine.
@@ -74,8 +77,8 @@ in every Vagrant box. The VMs are reachable only from this machine.
   leaving out build outputs and installed packages, builds `claudia` (debug, the pinned toolchain) and the web build
   there, and restarts the service. Nothing is built in the shared checkout, so the host's `target/` and
   `web/.output` and the other VM's are never touched.
-- The service runs `claudia --data /home/vagrant/claudia-data --web …/web/.output/public --listen <own>:8766
-  --device <other>:8766`, stops it with SIGINT so that every document closes cleanly, and appends its log to
+- The service runs `claudia --data /home/vagrant/claudia-data --web …/web/.output/public --port <page port>
+  --listen <own>:8766 --device <other>:8766 --author-name <Ana or Ben>`, stops it with SIGINT so that every document closes cleanly, and appends its log to
   `/var/log/claudia/claudia.log`. claudia warns at start that others who reach its address can read and change the
   documents (D3160): here only the two VMs and this machine reach it.
 - `cut` and `mend` run `provision/network.sh` in each VM: an nftables table of its own that drops every packet from
@@ -89,10 +92,12 @@ other side answers for the documents it has (D3161). With no document, nothing c
 (the owner, 2026-12-19, A14).
 
 1. `tests/vm/vms.sh up`, and wait for both windows to show claudia's page.
-2. Create a document in A's window. *Not possible yet: the windows' connection to claudia, #1042, is not built, so a
-   window cannot create a document or type. `copy-doc` becomes useful then.*
-3. `tests/vm/vms.sh copy-doc` copies its file to B, which opens it when it starts. Until a second device can get its
-   first replica from another (#1062), this is how B gets the document; `copy-doc` goes when #1062 lands.
+2. In A's window, give any name for the document, `Ana` as the user and any password (none is checked), and create
+   the document. Its id is the window's heading, such as `6be3e01544e66a0e-1`. Write a line or two.
+3. `tests/vm/vms.sh copy-doc` copies its file to B and restarts both claudias. In B's window, give the id as the
+   document's name and `Ben` as the user, and open it; in A's window, open it again the same way. B could also open
+   the document by its id without the copy, getting its first replica from A (#1062), but then typing in both windows
+   at once does not reach the other (#1202), so copy it until that is fixed.
 4. The two claudias connect for that document: both logs say `connected to another device`. Type in one window and
    see it in the other.
 5. `tests/vm/vms.sh cut`: within about 3 seconds both logs say the connection ended for want of traffic
@@ -112,6 +117,26 @@ between 192.168.56.11 and 192.168.56.12:8766 (or the other way round) in either 
 ```bash
 cd tests/vm && vagrant ssh a -c "ss -tn '( sport = :8766 or dport = :8766 )'"
 ```
+
+## #1106's check
+
+`tests/vm/vms.sh check` runs `tests/e2e/devices/two-vms/two-vms.spec.ts` on the host, in Firefox and then Chromium:
+Ana creates a document in a window on A, B is given its file, both type at once and see each other's words, carets
+and held words; then the network is cut, and both windows must say "Not connected to other devices" within 5 seconds;
+Ben types while apart, the network is mended, and within 5 seconds both are connected again and draw what he wrote.
+Each run takes under a minute and leaves its document in both VMs.
+
+It needs VMs made with this checkout's `Vagrantfile`: B serves its page on 8775 and both claudias name their
+author since #1106, and both are set when a VM is made. VMs made before that need `tests/vm/vms.sh destroy`, then
+`up`. It needs, on the host, Node 22 or later and Playwright's browsers, once, from `tests/e2e/devices`:
+
+```bash
+npm ci && npx playwright install firefox chromium
+```
+
+The check opens an SSH tunnel from the host's ports 8765 and 8775 to each VM's page, so nothing else on the host may
+listen on those ports, such as a claudia of the host's own. `tests/vm/vms.sh check --project firefox --headed` runs
+it in one browser, with its windows shown.
 
 ## When something goes wrong
 

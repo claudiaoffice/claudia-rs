@@ -20,10 +20,12 @@ usage: vms.sh VERB
 
   up               make or start both VMs, build claudia in each, open each VM's window on its claudia
   rebuild          build again from the checkout as it is now, and restart claudia in both
-  copy-doc [ID]    copy a document from A to B and restart B; ID may be left out when A has one document
+  copy-doc [ID]    copy a document from A to B, restarting both; ID may be left out when A has one document
   cut              drop all traffic between the two VMs
   mend             let it through again
   logs a|b         follow claudia's log in A or B (Ctrl-C ends)
+  check [ARGS]     run #1106's check from the host: windows on both claudias, typing, a cut and a mend; ARGS go to
+                   Playwright, such as --project firefox or --headed
   down             shut both VMs down, keeping them
   destroy          delete both VMs
 
@@ -135,6 +137,18 @@ copy_doc() {
   echo "copied document $id from A to B; claudia starts again in both"
 }
 
+# Runs Taiga #1106's check (tests/e2e/devices/two-vms/) from the host, which reaches each VM's claudia through an SSH
+# tunnel with Vagrant's settings, and cuts and mends the network itself. Further arguments go to Playwright.
+check() {
+  read_ssh_settings a b
+  local harness
+  harness=$(cd "$VAGRANT_CWD/../e2e/devices" && pwd)
+  if [[ ! -d $harness/node_modules ]]; then
+    (cd "$harness" && npm ci --no-audit --no-fund)
+  fi
+  (cd "$harness" && CLAUDIA_VMS_SSH_CONFIG=$ssh_config npx playwright test --config playwright.vms.config.ts "$@")
+}
+
 main() {
   local verb=${1:-}
   [[ $# -gt 0 ]] && shift
@@ -145,6 +159,7 @@ main() {
     cut) cut ;;
     mend) mend ;;
     logs) logs "$@" ;;
+    check) check "$@" ;;
     down) vagrant halt ;;
     destroy) vagrant destroy --force ;;
     *) usage ;;

@@ -24,6 +24,8 @@ configured here.
 | `harness/network.ts` | `Network`: a relay between two devices that a test breaks, as a cable pulled out, and brings back (Taiga #1065) |
 | `harness/two-devices.ts` | The fixture `two`: Ana's and Ben's devices connected through a `Network`, each with a window on the document "cut" with the background's two paragraphs |
 | `two-devices/*.spec.ts` | The `@core` scenarios of `doc/specs/p2p-cut/two-devices.feature`, one file per rule, one test per scenario (Taiga #1065) |
+| `harness/vms.ts`     | `Vms`, `VmDevice`: the two VMs of `tests/vm/` as the host reaches them, a tunnel to each page, and the cut and the mend (Taiga #1106) |
+| `two-vms/two-vms.spec.ts` | Two VMs, each running claudia, type in one document (Taiga #1106); run by `tests/vm/vms.sh check`, never in CI |
 
 ## Running it
 
