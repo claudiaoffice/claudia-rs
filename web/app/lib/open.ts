@@ -79,9 +79,11 @@ export async function fetchDocsListing(origin: string, fetchImpl: typeof fetch =
  * The server says so itself and always has. Reading it only off the first listed document — as this page did —
  * means an empty server looks like whatever the fallback is, which is how three servers started side by side all
  * greeted their visitors as computes. The document stays as a second source for an older server that does not say.
+ * `addressed`, the app the page's address names (`appOfAddress`), is the third, for a claudia device, which lists
+ * nothing (Taiga #1203).
  */
-export function appOfServer(said: ServerListing | null | undefined): string {
-  return said?.app || said?.documents?.[0]?.app || 'claudia'
+export function appOfServer(said: ServerListing | null | undefined, addressed = ''): string {
+  return said?.app || said?.documents?.[0]?.app || addressed || 'claudia'
 }
 
 /** The app that the address names (`?app=composes`, as `./start.sh composes` opens it, D433), or '' when it names none

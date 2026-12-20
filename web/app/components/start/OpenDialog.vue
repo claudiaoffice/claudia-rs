@@ -94,7 +94,7 @@ const shownApp = computed(() => windowApp.value ?? appFilter.value)
 /** The server serves one app and says so; a listed document is the fallback (see `appOfServer`). */
 const app = computed(() =>
   windowApp.value ??
-  (isSuite.value ? docApp.value || appFilter.value || 'claudia' : appOfServer({ app: serverApp.value, documents: documents.value })),
+  (isSuite.value ? docApp.value || appFilter.value || 'claudia' : appOfServer({ app: serverApp.value, documents: documents.value }, appOfAddress(location.search))),
 )
 /** The tag the lists are narrowed to ('' for all): a chip sets it, choosing it again or "all tags" clears it. */
 const tagFilter = ref('')

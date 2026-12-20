@@ -126,6 +126,16 @@ describe('appOfServer', () => {
   it('falls back to a listed document for a server that does not say so', () => {
     expect(appOfServer({ documents: [{ app: 'composes' }] })).toBe('composes')
   })
+  // A claudia device lists no documents at /api/docs (#1138), so the address is all that names its app: the start
+  // page at ?app=composes greeted everybody as computes (Taiga #1203).
+  it('takes the app the address names when neither the server nor a document says one', () => {
+    expect(appOfServer(null, 'composes')).toBe('composes')
+    expect(appOfServer({ app: '', documents: [] }, 'creates')).toBe('creates')
+  })
+  it('believes the server and its documents before the address', () => {
+    expect(appOfServer({ app: 'creates', documents: [] }, 'composes')).toBe('creates')
+    expect(appOfServer({ documents: [{ app: 'computes' }] }, 'composes')).toBe('computes')
+  })
   it('is claudia in general when nothing says anything', () => {
     expect(appOfServer({ app: '', documents: [] })).toBe('claudia')
     expect(appOfServer(null)).toBe('claudia')
