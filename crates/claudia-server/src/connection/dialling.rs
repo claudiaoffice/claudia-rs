@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use claudia_core::replication::Dot;
 use claudia_core::storage::Store;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tracing::Instrument;
@@ -38,6 +39,12 @@ pub(super) const DIAL_AT_ONCE_WITHIN: Duration = Duration::from_millis(250);
 /// A dialler waits this long after a closing that will not change soon: "limit", "malformed", "not here", "step
 /// format", or another version (D3164).
 pub(super) const WAIT_AFTER_REFUSAL: Duration = Duration::from_secs(30);
+
+/// How many refused connections the listener sends the closing "limit" at once (D3186).
+const REFUSING_AT_ONCE: usize = 8;
+
+/// A refused connection is dropped this long after it was taken, at the latest (D3186).
+const REFUSAL_WITHIN: Duration = Duration::from_secs(1);
 
 /// The connections of a program's documents to other devices: its listener and its diallers. Dropping it closes
 /// every connection and stops dialling.
@@ -108,6 +115,7 @@ where
     // Dropped with the listener's task, which closes every connection it took.
     let mut connections = JoinSet::new();
     let admissions = Admissions::new(caps);
+    let refusing = Arc::new(Semaphore::new(REFUSING_AT_ONCE));
     loop {
         while connections.try_join_next().is_some() {}
         let stream = match listener.accept().await {
@@ -122,7 +130,14 @@ where
         let admitted = match admissions.admit() {
             Ok(admitted) => admitted,
             Err(cap) => {
-                refuse(&stream, cap, caps);
+                log_refusal(&stream, cap, caps);
+                // Over this many at once, a connection is dropped without the closing.
+                if let Ok(room) = Arc::clone(&refusing).try_acquire_owned() {
+                    connections.spawn(async move {
+                        refuse(stream).await;
+                        drop(room);
+                    });
+                }
                 continue;
             }
         };
@@ -140,10 +155,8 @@ where
     }
 }
 
-/// Refuses the connection on `stream`, over `cap` of `caps`, and says so in the log (D3186): sends the preamble and
-/// the closing "limit", so that a dialler waits its longest before it dials again (D3164), as far as the system takes
-/// them at once, and drops the connection. Nothing waits on the other end.
-fn refuse(stream: &TcpStream, cap: CapReached, caps: ListenerCaps) {
+/// Says in the log that the connection on `stream` was refused, over `cap` of `caps` (D3186).
+fn log_refusal(stream: &TcpStream, cap: CapReached, caps: ListenerCaps) {
     let address = stream
         .peer_addr()
         .map_or_else(|_| String::new(), |address| address.to_string());
@@ -155,10 +168,23 @@ fn refuse(stream: &TcpStream, cap: CapReached, caps: ListenerCaps) {
             tracing::warn!(%address, cap = caps.in_hello(), "a connection from another device was refused: as many as the cap are in their hello");
         }
     }
+}
+
+/// Refuses the connection on `stream` (D3186): sends the preamble and the closing "limit", so that a dialler waits its
+/// longest before it dials again (D3164), and reads what the other end sends until it closes, all within
+/// [`REFUSAL_WITHIN`]. Dropping a connection with bytes unread resets it, and the other end may lose the closing.
+async fn refuse(mut stream: TcpStream) {
     let mut refusal = PREAMBLE.to_vec();
     refusal.extend(encode(&Message::Closing(ClosingReason::Limit)));
-    // Whatever the system does not take at once is lost: the other end then sees the connection break.
-    let _ = stream.try_write(&refusal);
+    let refused = async {
+        stream.write_all(&refusal).await?;
+        stream.shutdown().await?;
+        let mut unread = [0; 1024];
+        while stream.read(&mut unread).await? > 0 {}
+        Ok::<_, std::io::Error>(())
+    };
+    // Whatever went wrong, the connection is dropped all the same.
+    let _ = timeout(REFUSAL_WITHIN, refused).await;
 }
 
 /// Starts a dialler to each of `devices` for every document `opened` tells, until it is dropped, which drops them too.

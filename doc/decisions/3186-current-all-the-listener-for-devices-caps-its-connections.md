@@ -26,11 +26,12 @@ open = 64
 in_hello = 8
 ```
 
-**A connection over a cap** is refused: the listener sends the preamble and the closing "limit", as far as the system
-takes them at once, drops the connection, and logs a warning with the other end's address, the cap it reached and its
-number. It never waits on the other end, and a refused connection takes no room. An honest dialler that reads the
-closing waits its longest, 30 s, before it dials again (D3164); one that sees only the connection break dials again
-within a second.
+**A connection over a cap** is refused: the listener logs a warning with the other end's address, the cap it reached
+and its number; sends the preamble and the closing "limit"; and reads what the other end sends until it closes, so
+that the closing is not lost to a reset, which dropping a connection with bytes unread causes. A refused connection
+takes no room under the caps, and is dropped within 1 s whatever the other end does. At most 8 are refused this way at
+once; past that, a connection is dropped at once, without the closing. An honest dialler that reads the closing waits
+its longest, 30 s, before it dials again (D3164); one that sees only the connection break dials again within a second.
 
 **Notes.** Agreed with the owner on 2026-12-20 in the decisions walk-through (Taiga #1131): "the caps are settings in
 the program's settings file, defaulting to 64 open connections and 8 still in their hello; the excess is refused and
@@ -38,6 +39,8 @@ logged." Each connection was limited before, 4 KiB before the hello and 5 s to s
 not: anyone who reaches the listener could hold as many as they liked. It was left in #1059 because the default address
 is loopback, so only programs on the same machine reach it, and limits per peer wait for known peers (M9). Caps per
 listener, not per address, are what can be known before a peer proves who it is; one address can hold every place
-until then. The caps are each device's own, so changing them needs no new protocol version. Every refusal is logged,
-so a flood of connections floods the log too: accepted while the listener is reached from the same machine only, to be
-revisited with known peers.
+until then. The caps are each device's own, so changing them needs no new protocol version. Two costs are accepted while the listener is reached from the same machine
+only, to be revisited with known peers: every refusal is logged, so a flood of connections floods the log too; and 8
+connections that never say hello, opened again every 5 s, keep every honest dialler out, each told "limit" and so
+waiting 30 s. The 8 refused at once and the 1 s are the program's own, not settings: they only bound what a refusal
+costs.

@@ -2,7 +2,7 @@
 //! closing "limit", and a connection gives its room back as it leaves its hello and as it closes.
 
 use claudia_core::storage::STEP_FORMAT;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
 use super::*;
@@ -116,4 +116,26 @@ async fn must_not_break_a_connection_over_the_cap_on_open_ones_is_refused_until_
         }
     };
     timeout(Duration::from_secs(10), admitted).await.unwrap();
+}
+
+/// A refused connection that stays open holds the listener a second at most; past `REFUSING_AT_ONCE` of them at once,
+/// one is dropped without a word.
+#[tokio::test]
+async fn refused_connections_past_those_refused_at_once_are_dropped_without_the_closing() {
+    let scratch = Scratch::new("cap-refusing");
+    let (address, _counts) = listening(&scratch, ListenerCaps::new(1, 1).unwrap()).await;
+    let _admitted = Other::open(&address).await;
+    let mut refused = Vec::new();
+    for _ in 0..REFUSING_AT_ONCE {
+        let mut other = Other::open(&address).await;
+        assert_eq!(other.answer().await, refusal());
+        refused.push(other);
+    }
+    let mut dropped = TcpStream::connect(&address).await.unwrap();
+    let mut bytes = Vec::new();
+    let read = timeout(Duration::from_secs(10), dropped.read_to_end(&mut bytes))
+        .await
+        .unwrap();
+    // Dropped: its end, or a reset, and no byte.
+    assert!(read.is_err() || bytes.is_empty(), "{bytes:?}");
 }
