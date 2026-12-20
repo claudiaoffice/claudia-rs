@@ -93,17 +93,33 @@ where
     }
 
     /// Keeps that the other end of `connection` said caught up, at `now`: its catch-up is taken in, so this device's
-    /// acknowledgement goes to every connection subscribed (D3162).
-    pub fn caught_up_received(
-        &mut self,
-        connection: ConnectionKey,
-        now: HostNow,
-    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
+    /// acknowledgement goes to every connection subscribed (D3162). The device is connected (D3164), the document has
+    /// met another device, and the first connection to catch up after the device was apart decides on its first haves
+    /// (Taiga #1063).
+    pub fn caught_up_received(&mut self, connection: ConnectionKey, now: HostNow) -> HostOutput {
+        let was_connected = self.connected();
         let Some(attached) = self.connections.attached.get_mut(&connection) else {
-            return Vec::new();
+            return HostOutput::default();
         };
         attached.caught_up_received = true;
-        self.send_own_acknowledgement(now)
+        let mut output = HostOutput {
+            connections: self.send_own_acknowledgement(now),
+            ..HostOutput::default()
+        };
+        let met = self.met(connection, was_connected, now);
+        output.windows.extend(met.windows);
+        output.connections.extend(met.connections);
+        output.made.extend(met.made);
+        self.finish(output, now, ShownTextChange::Any { cause: None })
+    }
+
+    /// Whether one of the document's connections is caught up: the device is connected (D3164).
+    #[must_use]
+    pub fn connected(&self) -> bool {
+        self.connections
+            .attached
+            .values()
+            .any(|attached| attached.caught_up_received)
     }
 
     /// Whether `connection` is attached.
@@ -134,10 +150,19 @@ where
 
     /// Detaches `connection`: it is sent nothing more, and the steps and lock entries it brought that still wait are
     /// dropped (D3163). Returns what goes to the other connections: a have to send, for those that brought one of
-    /// the steps dropped again. One not attached is passed over.
-    pub fn detach_connection(&mut self, connection: ConnectionKey) -> Vec<(ConnectionKey, ConnectionEvent)> {
+    /// the steps dropped again; and, when it was the last connection caught up, `connected` for each window, not
+    /// connected (D3164). One not attached is passed over.
+    pub fn detach_connection(&mut self, connection: ConnectionKey) -> HostOutput {
+        let was_connected = self.connected();
         self.connections.attached.remove(&connection);
-        self.drop_buffer_share(connection)
+        let mut output = HostOutput {
+            connections: self.drop_buffer_share(connection),
+            ..HostOutput::default()
+        };
+        if was_connected && !self.connected() {
+            self.tell_connected(&mut output);
+        }
+        output
     }
 
     /// Drops the steps and lock entries `connection` brought that wait, and says which connections are asked anew for

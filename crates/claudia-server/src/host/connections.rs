@@ -8,7 +8,7 @@ use claudia_core::replication::VersionVector;
 use claudia_core::storage::{SealedLock, SealedStep, Store};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{DocumentHost, HostOutput, now};
+use super::{DocumentHost, HostOutput, WindowEvent, WindowId, now};
 
 /// How many events a connection's channel holds. A connection that lets more wait has fallen behind: it is dropped,
 /// and its dialler connects again and catches up (D3081).
@@ -193,6 +193,9 @@ struct IncomingSteps {
 pub(crate) struct ConnectionChannels {
     events: BTreeMap<ConnectionKey, mpsc::Sender<ConnectionEvent>>,
     incoming: VecDeque<IncomingSteps>,
+    /// What detaching connections told the windows, such as that the device is no longer connected (D3164), until it
+    /// goes out with the rest of the output.
+    told: Vec<(WindowId, WindowEvent)>,
 }
 
 impl ConnectionChannels {
@@ -270,12 +273,15 @@ impl ConnectionChannels {
                 self.send_to_connections(host, events);
             }
             ConnectionRequest::CaughtUpReceived(connection) => {
-                let events = host.caught_up_received(connection, now());
-                self.send_to_connections(host, events);
+                let output = host.caught_up_received(connection, now());
+                return self.send(host, output);
             }
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
-        HostOutput::default()
+        HostOutput {
+            windows: std::mem::take(&mut self.told),
+            ..HostOutput::default()
+        }
     }
 
     /// Takes in the next step of the first frame waiting, sends each connection its events, and returns the rest of
@@ -323,6 +329,7 @@ impl ConnectionChannels {
     {
         let connections = std::mem::take(&mut output.connections);
         self.send_to_connections(host, connections);
+        output.windows.append(&mut self.told);
         output
     }
 
@@ -383,7 +390,9 @@ impl ConnectionChannels {
     {
         self.events.remove(&connection);
         self.incoming.retain(|frame| frame.connection != connection);
-        for (other, event) in host.detach_connection(connection) {
+        let detached = host.detach_connection(connection);
+        self.told.extend(detached.windows);
+        for (other, event) in detached.connections {
             let sent = self
                 .events
                 .get(&other)

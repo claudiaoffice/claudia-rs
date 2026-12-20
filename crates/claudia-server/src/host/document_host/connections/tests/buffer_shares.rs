@@ -151,9 +151,12 @@ fn a_connection_that_closes_drops_what_it_brought_that_waits_and_asks_anew_those
 
     let asked = host.detach_connection(ana);
 
-    assert_eq!(asked, [(ben, ConnectionEvent::AskAnew(have_of(&steps[..1])))]);
+    assert_eq!(
+        asked.connections,
+        [(ben, ConnectionEvent::AskAnew(have_of(&steps[..1])))]
+    );
     assert!(!host.replica.is_waiting(steps[2].id));
-    assert_eq!(host.detach_connection(cem), [], "nothing of it waited");
+    assert_eq!(host.detach_connection(cem).connections, [], "nothing of it waited");
     let events = host.receive(Some(ben), &steps[1], NOW).unwrap();
     assert_eq!(events.connections, [], "the step dropped is not released");
 }
@@ -164,7 +167,7 @@ fn a_step_from_no_connection_that_waits_counts_in_no_buffer_share() {
     let steps = sealed(&steps_of_a_peer(&["a", "b"]));
     let (mut host, connections) = subscribed(&scratch, &steps, 1);
     host.receive(None, &steps[2], NOW).unwrap();
-    assert_eq!(host.detach_connection(connections[0]), []);
+    assert_eq!(host.detach_connection(connections[0]).connections, []);
     assert!(host.replica.is_waiting(steps[2].id));
 }
 

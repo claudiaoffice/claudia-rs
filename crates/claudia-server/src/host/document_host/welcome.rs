@@ -29,10 +29,9 @@ pub struct Welcome {
     /// The previews the window is to show now (D3133), which it shows from now on: the live session's, typed in
     /// another window of the device. The window is sent them as its first `previews` event.
     pub previews: Vec<TypingPreview>,
-    /// Whether one of the document's connections has caught up (D3164): never yet, until connections are built
-    /// (Taiga #1059, #1063).
+    /// Whether one of the document's connections has caught up (D3164).
     pub connected: bool,
-    /// Whether the device counts itself apart (the design skeleton's Q1, D3129): never yet, until Taiga #1063.
+    /// Whether the device counts itself apart (the design skeleton's Q1, D3129).
     pub apart: bool,
 }
 
@@ -90,8 +89,8 @@ where
             people: shown.people,
             held: shown.held,
             previews,
-            connected: false,
-            apart: false,
+            connected: self.connected(),
+            apart: self.is_apart(),
         }
     }
 }

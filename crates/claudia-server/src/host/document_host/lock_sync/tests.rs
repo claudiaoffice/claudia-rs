@@ -212,7 +212,7 @@ fn a_release_taken_in_makes_its_own_acknowledgement_go_out_at_most_every_five_se
     let soon = HostNow { wall_seconds: 102 };
     let caught_up = host.caught_up_received(keys[1], soon);
     assert_eq!(
-        acknowledgements_to(&caught_up, keys[1]).len(),
+        acknowledgements_to(&caught_up.connections, keys[1]).len(),
         1,
         "after taking in a catch-up, always"
     );
