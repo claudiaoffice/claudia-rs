@@ -324,6 +324,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            until_input_closes: false,
         };
         let program = Program::start(line).unwrap();
         let named = (
