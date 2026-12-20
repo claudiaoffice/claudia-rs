@@ -3,7 +3,7 @@
 // (#1056) cut it further: held words, others' carets, and previews drawn in place of the words they replace. Kept apart
 // from the component so it is tested.
 import { isUnanswered, type DrawnId, type DrawnParagraph } from './drawn-text'
-import type { MarkHolder, PreviewMark, WindowMarks } from './window-marks'
+import { sameHolder, type MarkHolder, type PreviewMark, type WindowMarks } from './window-marks'
 
 /** Text drawn alike, the caret (`caret`, with no text), or someone else's caret (`peer`, with no text). `at` counts
  *  drawn characters from the start of the text up to the piece, paragraph breaks included; except in a preview
@@ -125,11 +125,6 @@ function previewPieces(preview: PreviewMark): Piece[] {
     piece('k', '', { peer: preview.holder }),
     ...(after ? [piece('1', after, { held: preview.holder })] : []),
   ]
-}
-
-function sameHolder(a: MarkHolder | undefined, b: MarkHolder | undefined): boolean {
-  if (!a || !b) return a === b
-  return a.kind === b.kind && (a.kind === 'own' || (b.kind === 'person' && a.user === b.user))
 }
 
 function keyOf(id: DrawnId): string {

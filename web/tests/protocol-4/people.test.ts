@@ -88,6 +88,16 @@ describe('who is on the document, from protocol 4', () => {
     expect(state).toMatchObject({ held: [], places: [] })
   })
 
+  it('refuses where the other window holds words and where a peer locks them, both at once', async () => {
+    const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
+    socket.push('held', { items: [{ id: '~1', user: null, after: null, char_range: BROWN.text }] })
+    expect(locksOf(state)).toEqual([
+      { user: null, char_ranges: [BROWN.text] },
+      { user: 'Ben', char_ranges: [QUICK.text] },
+    ])
+  })
+
   it('refuses from the first held word when they begin the text', async () => {
     const { socket, state } = await welcomed()
     socket.push('held', { items: [{ id: '~1', user: null, after: null, char_range: BROWN.text }] })

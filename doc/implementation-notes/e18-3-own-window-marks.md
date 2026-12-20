@@ -35,7 +35,8 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
   preview's start.
 - **Carets and selections** of the other windows come from `people`: a caret right after its character (the head of the
   text is the start of the first paragraph), a selection in the zone's tint. While the other window types, its caret
-  is the preview's.
+  is the preview's: `people` names a caret on a provisional id by none, and one on a real id at or inside the words a
+  preview of the same holder replaces is not drawn (#1047), as `people` and `previews` share no id.
 - **Peers' locks** still come as locked presence until #1061; `markSourcesOf` and `locksOf` read them beside `held`.
 - **Notes.** The held note is set with `noteForAWhile` and cleared after `NOTE_MS` unless a newer note replaced it;
   the other text notes stay until the next key or click. `PendingSteps` keeps a note while a step waits and, once it is
@@ -95,5 +96,6 @@ pages, keys pressed one by one, in **Chromium** and in **Firefox**, the same in 
 ## What could not be run
 
 - `waiting`, `released` and `other_waited` on a device: between two windows of one device no step waits; they are
-  tested on the scripted device only, for #1060.
+  tested on the scripted device only, for #1060. To mark a pending step's words, #1047 points at the `named` event that
+  comes right before `waiting`: its ids are the step's characters.
 - Selections on a device: the windows sent none in the check (the keyboard selection of the text view was not used).

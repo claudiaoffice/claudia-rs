@@ -83,4 +83,19 @@ describe('the marks a window draws over its text', () => {
     })
     expect(marks.selections).toEqual([{ from: 2, to: 3, holder: { kind: 'person', ...ANA } }])
   })
+
+  it('shows the preview\'s caret, not the same window\'s caret beside or inside the words it replaces', () => {
+    const own = { kind: 'own' as const, color: '#fff' }
+    const marks = windowMarks(DRAWN, {
+      ...NONE,
+      previews: [{ id: '~1', holder: own, after: [A, 4], char_range: { from: [A, 5], to: [A, 9] }, text: 'quick', caret: 5 }],
+      carets: [
+        { key: 'at end', holder: own, after: [A, 9] },
+        { key: 'before', holder: own, after: [A, 4] },
+        { key: 'elsewhere', holder: own, after: [A, 21] },
+        { key: 'Ana', holder: { kind: 'person', ...ANA }, after: [A, 9] },
+      ],
+    })
+    expect(marks.carets.map((c) => c.key)).toEqual(['elsewhere', 'Ana'])
+  })
 })

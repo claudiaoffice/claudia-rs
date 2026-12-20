@@ -94,9 +94,17 @@ export function windowMarks(paragraphs: readonly DrawnParagraph[], sources: Mark
   })
   const carets = sources.carets.flatMap(({ key, holder, after }) => {
     const at = after === null ? 1 : indexOf(after) + 1 // the head of the text is the start of its first paragraph
-    return at > 0 ? [{ key, at, holder }] : []
+    // A window typing in its held words is shown by its preview's caret (#1047): one on a real id there is not drawn.
+    const typing = previews.some((p) => sameHolder(p.holder, holder) && p.at <= at && at <= p.at + p.replaced)
+    return at > 0 && !typing ? [{ key, at, holder }] : []
   })
   return { held: spans(sources.held), previews, carets, selections: spans(sources.selections) }
+}
+
+/** Whether two marks are of the same holder. */
+export function sameHolder(a: MarkHolder | undefined, b: MarkHolder | undefined): boolean {
+  if (!a || !b) return a === b
+  return a.kind === b.kind && (a.kind === 'own' || (b.kind === 'person' && a.user === b.user))
 }
 
 function spanOf(indexOf: (id: CharId) => number, range: CharRange): { from: number; to: number } | null {
