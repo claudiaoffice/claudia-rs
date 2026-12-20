@@ -176,10 +176,11 @@ where
     ///
     /// # Errors
     ///
-    /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until the program restarts; [`Error::NoSuchDocument`] when the data folder
-    /// has no document `id`, for which nothing is made; [`Error::StoreFailed`] when a write to its store
-    /// failed in this run (D3093); [`Error::DocumentHostEnded`] when the document host ended before it answered, and
-    /// a new one did too, as when it panics as it opens; [`Error::Stopping`] once the program stops.
+    /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
+    /// the program restarts; [`Error::NoSuchDocument`] when the data folder has no document `id`, for which nothing is
+    /// made; [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
+    /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
+    /// [`Error::Stopping`] once the program stops.
     pub async fn attach_window(&self, id: DocumentId) -> Result<AttachedWindow, Error> {
         self.attach(id, true).await
     }

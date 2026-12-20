@@ -1,6 +1,6 @@
-use claudia_core::replication::{Dot, OpeningId};
 use std::path::PathBuf;
 
+use claudia_core::replication::{Dot, OpeningId};
 use claudia_document_file::JsonLinesStore;
 
 use super::*;
