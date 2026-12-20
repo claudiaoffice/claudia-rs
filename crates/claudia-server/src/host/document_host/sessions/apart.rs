@@ -12,7 +12,7 @@ impl Sessions {
     /// The device has gone apart onto `offline` (D3120, "Apart"): the live session is saved onto it, then ended there,
     /// its claim released where it was; later sessions go on `offline` and claim nothing. `offline` is `From(H)`, H
     /// being [`Sessions::offline_heads`], or the branch the author is kept on. Storing that the device is apart, before
-    /// this, is the document host's (step 1 of D3120's order). Apart already, it does nothing.
+    /// this, is the document host's (step 1 of D3120's order), as is going apart only once.
     pub(in crate::host::document_host) fn go_apart<S: Store>(
         &mut self,
         parts: &mut HostParts<'_, S>,
@@ -20,9 +20,6 @@ impl Sessions {
         now: HostNow,
     ) -> HostOutput {
         let mut output = HostOutput::default();
-        if !self.typing.claims() {
-            return output;
-        }
         match self
             .typing
             .go_apart(parts.replica, offline, now.wall_seconds, &AllowAll)

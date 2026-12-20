@@ -308,6 +308,13 @@ impl Side {
         std::fs::write(self.scratch.path().join("document").join("place.toml"), text).unwrap();
     }
 
+    /// Puts a folder in place of the place file, so that it cannot be written.
+    pub(crate) fn block_place(&self) {
+        let place = self.scratch.path().join("document").join("place.toml");
+        let _ = std::fs::remove_file(&place);
+        std::fs::create_dir_all(place.join("blocked")).unwrap();
+    }
+
     /// The place file as it is.
     pub(crate) fn place_text(&self) -> String {
         std::fs::read_to_string(self.scratch.path().join("document").join("place.toml")).unwrap()

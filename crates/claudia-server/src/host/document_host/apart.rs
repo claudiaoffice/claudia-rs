@@ -310,9 +310,6 @@ where
     /// Stores `place` and keeps it; when it cannot be stored, the document closes (D3093), said, and the place stays
     /// as it was. Returns whether it was stored.
     fn keep_place(&mut self, place: AuthorPlace) -> bool {
-        if place == self.place {
-            return true;
-        }
         if let Err(error) = self.folder.keep_place(&place) {
             // Not the error, which names the document's folder (coding standards §6).
             drop(error);

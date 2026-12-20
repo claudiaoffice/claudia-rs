@@ -190,3 +190,29 @@ fn a_connection_gone_before_it_caught_up_tells_the_windows_nothing() {
     let mut pair = Pair::met("never-caught-up", &[DOG]);
     assert_eq!(pair.ana.attached_and_gone(), []);
 }
+
+/// Must not break: E18.9. The key risk of D3120's order: a device that went apart without storing it would forget its
+/// branch at a kill. When the place cannot be stored, the document closes, as when its store fails, and nothing moves.
+#[test]
+fn must_not_break_a_place_that_cannot_be_stored_closes_the_document_before_going_apart() {
+    let mut pair = Pair::met("blocked", &[DOG]);
+    pair.unlink();
+    pair.ana.block_place();
+    pair.grace_over(Who::Ana);
+    assert!(pair.ana.host().store_failed());
+    assert!(!pair.ana.host().is_apart());
+}
+
+/// While apart, `branches` names the offline branch as the author's own once its first step is made.
+#[test]
+fn branches_name_the_offline_branch_while_apart() {
+    let mut pair = Pair::met("branches-apart", &[DOG]);
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    assert_eq!(pair.ana.host().branches().own, None, "not started");
+    pair.types_after(Who::Ana, "brown", " red");
+    let Some(ApartBranch::FromMain { started, .. }) = pair.ana.place().apart else {
+        panic!("{:?}", pair.ana.place());
+    };
+    assert_eq!(pair.ana.host().branches().own, started);
+}

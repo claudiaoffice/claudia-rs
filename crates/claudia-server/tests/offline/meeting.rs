@@ -345,3 +345,14 @@ fn the_note_names_the_others_offline_branch_before_main() {
     assert_eq!(anas.branch, ana_branch);
     assert!(!anas.on_main);
 }
+
+/// A place that cannot be stored at the meeting closes the document: the device decides nothing it could forget.
+#[test]
+fn a_place_that_cannot_be_stored_at_the_meeting_closes_the_document() {
+    let mut pair = apart("blocked-meeting");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.ana.block_place();
+    pair.link();
+    assert!(pair.ana.host().store_failed());
+    assert!(pair.ana.host().is_apart());
+}
