@@ -3,6 +3,7 @@
 // (D3134) cut it further: held words, others' carets, and previews drawn in place of the words they replace. Kept apart
 // from the component so it is tested.
 import { isUnanswered, type DrawnId, type DrawnParagraph } from './drawn-text'
+import { scalarsBeforeUnit } from './text-units'
 import { sameMarkUser, type MarkUser, type PreviewMark, type WindowMarks } from './window-marks'
 
 /** Text drawn alike, the caret (`caret`, with no text), or someone else's caret (`peer`, with no text). `at` counts
@@ -32,6 +33,22 @@ export interface PreviewPlace {
   end: number
   before: number
   length: number
+}
+
+/** What a drawn piece carries for clicks, as its `data-*` attributes: where it starts and, in a preview, its place. */
+export interface PieceData {
+  at?: string
+  atEnd?: string
+  previewBefore?: string
+  previewLength?: string
+}
+
+/** Where a click `units` UTF-16 units into the text of the piece that carries `data` puts the caret, in drawn
+ *  characters from the start (D3123: the browser counts UTF-16, the text scalar values). */
+export function clickedPlace(data: PieceData, text: string, units: number): number {
+  const at = Number(data.at)
+  if (data.atEnd === undefined) return at + scalarsBeforeUnit(text, units)
+  return clickedInPreview(at, { end: Number(data.atEnd), before: Number(data.previewBefore), length: Number(data.previewLength) }, units)
 }
 
 /** Where a click `units` UTF-16 units into a piece of a preview puts the caret: the nearer end of the words the preview

@@ -82,7 +82,19 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 - `text-view.test.ts`: the held note for four seconds, a newer note keeps its own time, other notes stay.
 - `pending-steps.test.ts`: `[must not break: E18.3]` waiting, then released for a few seconds; `other_waited`; a release
   never heard to wait; a welcome.
+- `pending-steps.test.ts` also: `[must not break: E18.3]` a pending step's words from the `named` before `waiting`
+  until `released`; none after a `text` between them; a welcome.
+- `device-text-view.test.ts`: `[must not break: E18.3]` the component rendered as markup in Node: the preview in place
+  of the held words with its `data-preview-*` and "Held by her in another window", the caret's name hidden from
+  readers; a click into the preview through the rendered attributes (`clickedPlace`); pending words and the polite
+  list of step notes; a selection said as "Selected by Ben".
 - `device-composes-session.test.ts`, `window-words.test.ts`.
+
+## Dependencies
+
+- `@vitejs/plugin-vue` 6.0.10, a dev dependency, MIT, already installed with Nuxt (the same version): vitest compiles
+  `.vue` files with it, so a component is rendered to markup by `vue/server-renderer` in Node. No DOM library is added;
+  the tests still never mount a component (`vitest.config.ts`).
 
 ## Use before delivery (2026-12-20, this branch with #1047's and #1054's host merged, at 8abb432a)
 

@@ -7,10 +7,9 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
 import { caretName, heldByWords, pendingWordsFor, selectedByWords, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
-import { clickedInPreview, paragraphPieces, type Piece, type PreviewPlace } from '~/lib/protocol-4/text-pieces'
+import { clickedPlace, paragraphPieces, type Piece } from '~/lib/protocol-4/text-pieces'
 import { markSourcesOf } from '~/lib/protocol-4/mark-sources'
 import { windowMarks } from '~/lib/protocol-4/window-marks'
-import { scalarsBeforeUnit } from '~/lib/protocol-4/text-units'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
@@ -55,20 +54,9 @@ function paste(event: ClipboardEvent) {
 function clicked(event: MouseEvent): number | null {
   const point = pointAt(event.clientX, event.clientY)
   const piece = point?.node.parentElement?.closest<HTMLElement>('[data-at]')
-  if (point && piece && point.node.nodeType === Node.TEXT_NODE) {
-    const text = point.node.textContent ?? ''
-    const preview = previewOf(piece)
-    if (preview) return clickedInPreview(Number(piece.dataset.at), preview, point.offset)
-    return Number(piece.dataset.at) + scalarsBeforeUnit(text, point.offset)
-  }
+  if (point && piece && point.node.nodeType === Node.TEXT_NODE) return clickedPlace(piece.dataset, point.node.textContent ?? '', point.offset)
   const paragraph = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-end]') : null
   return paragraph ? Number(paragraph.dataset.end) : null
-}
-
-/** The place in a preview a piece of it carries, when it is one. */
-function previewOf(piece: HTMLElement): PreviewPlace | null {
-  const { atEnd, previewBefore, previewLength } = piece.dataset
-  return atEnd ? { end: Number(atEnd), before: Number(previewBefore), length: Number(previewLength) } : null
 }
 
 function pointAt(x: number, y: number): { node: Node; offset: number } | null {
