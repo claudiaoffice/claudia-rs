@@ -74,18 +74,19 @@ pub(super) async fn awaiting<T>(
     window: &mut AttachedWindow,
     answer: impl Future<Output = T>,
 ) -> Result<T, Gone> {
+    let author = window.author_name();
     let mut answer = std::pin::pin!(answer);
     loop {
         tokio::select! {
             biased;
             event = window.next_event() => match event {
-                Some(event) => self::event(socket, event).await?,
+                Some(event) => self::event(socket, &author, event).await?,
                 // The document host has ended: the answer comes at once, and the window then sees its events end.
                 None => return Ok(answer.await),
             },
             done = &mut answer => {
                 while let Some(event) = window.event_now() {
-                    self::event(socket, event).await?;
+                    self::event(socket, &author, event).await?;
                 }
                 return Ok(done);
             }
@@ -93,13 +94,13 @@ pub(super) async fn awaiting<T>(
     }
 }
 
-/// Sends `event` to the window as protocol 4 says it.
-pub(super) async fn event(socket: &mut WebSocket, event: WindowEvent) -> Result<(), Gone> {
-    send(socket, event_frame(event)).await
+/// Sends `event` to the window as protocol 4 says it, the device's author named `author` (D3107).
+pub(super) async fn event(socket: &mut WebSocket, author: &str, event: WindowEvent) -> Result<(), Gone> {
+    send(socket, event_frame(event, author)).await
 }
 
 /// `event` as the frame of protocol 4's event.
-fn event_frame(event: WindowEvent) -> String {
+fn event_frame(event: WindowEvent, author: &str) -> String {
     match event {
         WindowEvent::Text { cause, operations } => {
             frames::event("text", &host_to_protocol::text_event_batch(cause.as_ref(), &operations))
@@ -112,13 +113,15 @@ fn event_frame(event: WindowEvent) -> String {
         }
         WindowEvent::Waiting { step } => frames::event("waiting", &host_to_protocol::waiting_event(step)),
         WindowEvent::Released { step } => frames::event("released", &host_to_protocol::released_event(step)),
-        WindowEvent::People(places) => frames::event("people", &host_to_protocol::people_event(&places)),
-        WindowEvent::Held(held) => frames::event("held", &host_to_protocol::held_event(&held)),
+        WindowEvent::People(places) => frames::event("people", &host_to_protocol::people_event(&places, author)),
+        WindowEvent::Held(held) => frames::event("held", &host_to_protocol::held_event(&held, author)),
         WindowEvent::OtherWaited { step, author_name } => frames::event(
             "other_waited",
             &host_to_protocol::other_waited_event(step, author_name.as_deref()),
         ),
-        WindowEvent::Previews(previews) => frames::event("previews", &host_to_protocol::previews_event(&previews)),
+        WindowEvent::Previews(previews) => {
+            frames::event("previews", &host_to_protocol::previews_event(&previews, author))
+        }
         WindowEvent::OtherWroteApart { branch, author_name } => frames::event(
             "offline_branch",
             &host_to_protocol::offline_branch_event(branch, author_name.as_deref()),
@@ -156,7 +159,7 @@ mod tests {
     use super::*;
 
     fn frame(event: WindowEvent) -> Value {
-        serde_json::from_str(&event_frame(event)).unwrap_or_default()
+        serde_json::from_str(&event_frame(event, "Ana")).unwrap_or_default()
     }
 
     #[test]
@@ -204,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn previews_go_as_one_set_named_by_the_session_and_typed_by_the_own_other_window() {
+    fn previews_go_as_one_set_named_by_the_session_and_typed_by_the_author_in_another_window() {
         let opening = OpeningId::from_random(0x4d);
         let dot = |counter| Dot { opening, counter };
         let preview = TypingPreview {
@@ -223,9 +226,9 @@ mod tests {
         assert_eq!(
             frame(WindowEvent::Previews(vec![preview, empty])),
             json!({"event": "previews", "data": {"items": [
-                {"id": "~3", "user": null, "after": null,
+                {"id": "~3", "user": "Ana", "own_window": true, "after": null,
                  "char_range": {"from": [series, 2], "to": [series, 5]}, "text": "Thüs", "caret": 3},
-                {"id": "~3", "user": null, "after": [series, 1], "char_range": null, "text": "Thüs", "caret": 3},
+                {"id": "~3", "user": "Ana", "own_window": true, "after": [series, 1], "char_range": null, "text": "Thüs", "caret": 3},
             ]}})
         );
         assert_eq!(

@@ -86,7 +86,7 @@ fn a_session_whose_claim_lost_ends_at_once_and_its_result_waits() {
 }
 
 /// The late claim (D3012): Ana's result waits behind Carl's claim, which beat hers, and once Carl releases it, the
-/// result is let through, and her window is told so (Taiga #1047, protocol 4's `released`).
+/// result is let through, and her window is told so (protocol 4's `released`).
 #[test]
 fn a_result_that_waited_is_told_released_when_the_claim_it_waited_behind_ends() {
     let mut ana = Device::new("released", &[DOG]);
@@ -116,6 +116,35 @@ fn a_result_that_waited_is_told_released_when_the_claim_it_waited_behind_ends() 
     assert!(
         !told(&ana.tick(112), window).contains(&WindowEvent::Released { step }),
         "told once"
+    );
+}
+
+/// A release stamped later than the result that waited lets it through all the same: the result is then made after the
+/// release (`Pending::After`), not hidden behind the claim any more.
+#[test]
+fn a_result_is_told_released_when_the_release_is_stamped_after_it() {
+    let mut ana = Device::new("released-later", &[DOG]);
+    let window = ana.attach();
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "s");
+    ana.tick(110);
+    let mut carl = carl(&ana);
+    let holds = word(&ana, "brown");
+    let carls = claim(&mut carl, ana.now, holds);
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let Some(WindowEvent::Waiting { step }) = told(&ana.receive_lock(carls.clone()), window).pop() else {
+        panic!("the result waits");
+    };
+    let lazy = claim(&mut carl, ana.now, word(&ana, "lazy"));
+    let lazy_released = carl.release(AuthorId(3), ana.now, lazy.id).unwrap().clone();
+    ana.receive_lock(lazy);
+    ana.receive_lock(lazy_released);
+    let release = carl.release(AuthorId(3), ana.now, carls.id).unwrap().clone();
+    let events = ana.receive_lock(release);
+    assert!(
+        told(&events, window).contains(&WindowEvent::Released { step }),
+        "{events:?}"
     );
 }
 

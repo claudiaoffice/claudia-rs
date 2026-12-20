@@ -1,4 +1,4 @@
-//! Presence between two windows of one device, through the program (Taiga #1047, D3107): protocol 4's `held` and
+//! Presence between two windows of one device, through the program (D3107): protocol 4's `held` and
 //! `people`, each the window's whole set, and a window that types sees no mark of its own lock (D3120).
 
 #![expect(
@@ -62,7 +62,8 @@ async fn the_other_window_is_sent_the_held_words_and_the_one_that_types_is_not()
         held,
         &json!({"items": [{
             "id": "~1",
-            "user": null,
+            "user": "Ana",
+            "own_window": true,
             "after": id(i.counter - 2),
             "char_range": {"from": id(i.counter - 1), "to": id(i.counter)},
         }]}),
@@ -102,8 +103,8 @@ async fn the_other_window_is_sent_where_a_window_looks_and_what_it_selects() {
     assert_eq!(
         people,
         [
-            &json!({"items": [{"id": first_id, "user": null, "caret": caret, "selection": null}]}),
-            &json!({"items": [{"id": first_id, "user": null, "caret": caret, "selection": selection}]}),
+            &json!({"items": [{"id": first_id, "user": "Ana", "own_window": true, "caret": caret, "selection": null}]}),
+            &json!({"items": [{"id": first_id, "user": "Ana", "own_window": true, "caret": caret, "selection": selection}]}),
         ]
     );
 }

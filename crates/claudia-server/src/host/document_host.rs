@@ -73,7 +73,7 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The device's lock sessions in the document's text (Taiga #1044).
     sessions: Sessions,
-    /// Where each window is, and what each is shown of the others (Taiga #1047).
+    /// Where each window is, and what each is shown of the others (D3107).
     presences: Presences,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
@@ -239,7 +239,7 @@ where
     /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); takes the previews
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
-    /// renames `output` tells; tells each window what changed in what it is shown of the others (Taiga #1047); sends
+    /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
     /// each window the previews that came or changed, after the text and the held words they may hold, as at a
     /// hand-over; and routes what this device made to the connections, after what the command passed on itself.
     /// Returns the command's whole output.

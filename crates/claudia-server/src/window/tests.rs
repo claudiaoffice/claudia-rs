@@ -447,7 +447,8 @@ async fn a_window_welcomed_while_another_types_is_sent_the_preview_right_after_i
             previews["data"]["items"][0]["text"].clone(),
             previews["data"]["items"][0]["caret"].clone(),
             previews["data"]["items"][0]["user"].clone(),
+            previews["data"]["items"][0]["own_window"].clone(),
         ),
-        (json!("Hi"), json!(2), json!(null))
+        (json!("Hi"), json!(2), json!("Ana"), json!(true))
     );
 }

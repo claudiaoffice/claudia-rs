@@ -134,9 +134,9 @@ pub(crate) fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent
 }
 
 /// `WindowEvent::Previews` as protocol 4's `previews` (D3133). A preview of this device's session `~k` is named by its
-/// id series and typed by nobody named: the device's own other window.
+/// id series, and typed in another window of the device by its author, named `author`.
 #[must_use]
-pub(crate) fn previews_event(previews: &[TypingPreview]) -> PreviewsEvent {
+pub(crate) fn previews_event(previews: &[TypingPreview], author: &str) -> PreviewsEvent {
     PreviewsEvent {
         items: previews
             .iter()
@@ -144,7 +144,7 @@ pub(crate) fn previews_event(previews: &[TypingPreview]) -> PreviewsEvent {
                 id: match preview.id {
                     PreviewId::Session(session) => provisional_series(session).0,
                 },
-                user: None,
+                user: Some(User(author.to_owned())),
                 own_window: true,
                 after: preview.after.map(|dot| char_id(WindowCharId::Real(dot))),
                 char_range: preview.char_range.map(|(first, last)| CharRange {
@@ -235,15 +235,16 @@ pub(crate) fn released_event(step: Dot) -> ReleasedEvent {
 }
 
 /// `WindowEvent::Held` as protocol 4's `held` (D3107): each lock session of this device's other window named by its
-/// id series `~k`, as its preview is, and held by no user, "her in another window".
+/// id series `~k`, as its preview is, held by the device's author named `author` in another window.
 #[must_use]
-pub(crate) fn held_event(held: &[HeldWords]) -> HeldEvent {
+pub(crate) fn held_event(held: &[HeldWords], author: &str) -> HeldEvent {
     HeldEvent {
         items: held
             .iter()
             .map(|held| claudia_protocol::presence_events::HeldWords {
                 id: provisional_series(held.session).0,
-                user: None,
+                user: Some(User(author.to_owned())),
+                own_window: true,
                 after: held.after.map(real_char_id),
                 char_range: held.stretch.map(|(first, last)| char_range(first, last)),
             })
@@ -252,15 +253,16 @@ pub(crate) fn held_event(held: &[HeldWords]) -> HeldEvent {
 }
 
 /// `WindowEvent::People` as protocol 4's `people` (D3107): each of this device's other windows named by its
-/// connection's id, and by no user.
+/// connection's id, the device's author's, named `author`.
 #[must_use]
-pub(crate) fn people_event(places: &[WindowPlace]) -> PeopleEvent {
+pub(crate) fn people_event(places: &[WindowPlace], author: &str) -> PeopleEvent {
     PeopleEvent {
         items: places
             .iter()
             .map(|place| claudia_protocol::presence_events::WindowPlace {
                 id: super::welcome::connection_id(place.window).0.to_string(),
-                user: None,
+                user: Some(User(author.to_owned())),
+                own_window: true,
                 caret: place.caret.map(|caret| CaretPlace {
                     after: match caret {
                         TextAnchor::Start => None,

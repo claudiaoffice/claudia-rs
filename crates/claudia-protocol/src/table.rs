@@ -153,7 +153,7 @@ protocol_table! {
         named: NamedEvent;
         connected: ConnectedEvent;
         other_waited: OtherWaitedEvent;
-        // Presence between the device's own windows (Taiga #1047, D3107)
+        // Presence between the device's own windows (D3107)
         held: HeldEvent;
         people: PeopleEvent;
         // The previews of lock sessions, as one set (D3133)

@@ -139,9 +139,22 @@ pub struct AttachedWindow {
     events: mpsc::Receiver<WindowEvent>,
     gone: oneshot::Receiver<WindowGone>,
     requests: mpsc::UnboundedSender<WindowRequest>,
+    /// The name of the device's author, as the window task names them: empty until it says (D3107).
+    author_name: std::sync::Arc<str>,
 }
 
 impl AttachedWindow {
+    /// Names the device's author `name`, whose own windows' presence the window is shown under it (D3107).
+    pub(crate) fn name_author(&mut self, name: std::sync::Arc<str>) {
+        self.author_name = name;
+    }
+
+    /// The name of the device's author, empty until [`AttachedWindow::name_author`] said it.
+    #[must_use]
+    pub(crate) fn author_name(&self) -> std::sync::Arc<str> {
+        std::sync::Arc::clone(&self.author_name)
+    }
+
     /// The window's id in its document host.
     #[must_use]
     pub fn id(&self) -> WindowId {
