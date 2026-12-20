@@ -695,9 +695,16 @@ fn the_places_wait_for_a_presence_to_be_forgotten_a_preview_or_claim_to_end_and_
             body: vec![],
             at: 40,
         }),
+        now: 40,
         ..PeerPlaces::default()
     };
     assert_eq!(resending.deadline(100), Some(40 + PRESENCE_RESENT));
+    let set_back = PeerPlaces { now: 30, ..resending };
+    assert_eq!(
+        set_back.deadline(100),
+        Some(30 + PRESENCE_RESENT),
+        "the clock went back"
+    );
 }
 
 /// Ben's preview of his claim of what the creating step put in, numbered `number`.
@@ -1143,4 +1150,32 @@ fn the_windows_of_two_devices_keep_their_numbers_as_each_ones_presence_comes() {
             ("Carl".to_owned(), FIRST_PEER_WINDOW_ID + 1)
         ]
     );
+}
+
+#[test]
+fn the_authors_presence_is_sent_again_at_once_when_the_clock_was_set_back() {
+    let scratch = Scratch::new("clock-back");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(100));
+    let ben = connection(&mut host);
+    host.look(window.window, None, at(100));
+    assert_eq!(sent_to(&host.tick(at(101)), ben), [], "not due yet");
+    assert_eq!(sent_to(&host.tick(at(50)), ben).len(), 1, "the clock went back");
+    assert_eq!(host.deadline(), Some(at(50 + PRESENCE_RESENT)));
+    assert_eq!(sent_to(&host.tick(at(51)), ben), [], "due again from the new time");
+}
+
+#[test]
+fn a_presence_colour_that_is_not_rrggbb_is_replaced_by_the_authors_own() {
+    let body = |colour: &str| PresenceBody {
+        author: AuthorId(20),
+        name: "Ben".to_owned(),
+        colour: colour.to_owned(),
+        branch: PresenceBranch::Main,
+        windows: vec![],
+    };
+    assert_eq!(shown_colour(&body("#A0b1C2")), "#A0b1C2");
+    for colour in ["red", "#a0b1c", "#a0b1c2d", "url(x)", "#a0b1cg", "a0b1c2d"] {
+        assert_eq!(shown_colour(&body(colour)), author_colour(AuthorId(20)), "{colour}");
+    }
 }

@@ -41,7 +41,13 @@ their presence carries. It writes D3175 (the bodies, format 1), D3176 (when what
 ## Assumptions
 
 - Times are the wall clock in whole seconds that the document host is told (`HostNow`); the skeleton's monotonic half
-  of `HostNow` is not built yet. So "5 s" is between 5 and 6 s, and a clock set back holds presence longer.
+  of `HostNow` is not built yet. So "5 s" is between 5 and 6 s, and a clock set back holds presence longer; it also
+  makes the device's own presence due at once, so that it is not held back until the clock is there again.
+- A presence's colour reaches the windows only as `#rrggbb` (D3175); any other is replaced by the colour this device
+  picks by the author's id.
+- Any device may send presence for any opening, with any number, as it may send any step: the connection is
+  unauthenticated in the first cut (`doc/notes/p2p-cut-plan.md`). A number of `u64::MAX` would hold that opening's
+  presence until it is forgotten.
 - Until #1060 takes lock entries in from other devices, another device's claim is never here: its preview stays the
   longest time after it came, also after its session ended, and no held words of another device show between real
   devices. With #1060 both follow the claim and its release.

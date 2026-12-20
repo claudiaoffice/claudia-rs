@@ -110,8 +110,13 @@ impl PeerPlaces {
             .values()
             .map(|&(seen, made)| seen.min(made) + longest)
             .filter(|&ends| ends > self.now);
+        // A clock set back since the presence went out makes it due from now on, not once the clock is back there.
         let resend = (!self.subscribed.is_empty())
-            .then(|| self.own_presence.as_ref().map(|own| own.at + PRESENCE_RESENT))
+            .then(|| {
+                self.own_presence
+                    .as_ref()
+                    .map(|own| own.at.min(self.now) + PRESENCE_RESENT)
+            })
             .flatten();
         forgetting.chain(previews).chain(claims).chain(resend).min()
     }
@@ -446,7 +451,7 @@ where
                 read.windows.iter().map(move |place| super::PeerPerson {
                     id: self.peer_window_id(opening, place.window),
                     name: read.name.clone(),
-                    colour: read.colour.clone(),
+                    colour: shown_colour(read),
                 })
             })
             .collect();
@@ -573,6 +578,7 @@ where
     /// This device's presence, numbered anew, when it changed since it was last sent or is due again; `None` while no
     /// connection is subscribed, or while the device's author is on a branch not started yet, where nobody else can be.
     fn own_presence_to_send(&mut self, now: u64) -> Option<PeerPlace> {
+        self.places.now = now;
         if self.places.subscribed.is_empty() {
             return None;
         }
@@ -586,7 +592,7 @@ where
             .places
             .own_presence
             .as_ref()
-            .is_none_or(|sent| sent.body != body || now >= sent.at + PRESENCE_RESENT);
+            .is_none_or(|sent| sent.body != body || now >= sent.at + PRESENCE_RESENT || now < sent.at);
         if !due {
             return None;
         }
@@ -681,6 +687,19 @@ enum ClaimState {
     Ended,
     /// It has not come yet.
     NotHere,
+}
+
+/// The colour `read`'s author is drawn in: the one their presence gives, when it is `#rrggbb`, as D3175 has it;
+/// otherwise the one this device picks by their id, as nothing else that came from another device reaches a window's
+/// styles.
+fn shown_colour(read: &PresenceBody) -> String {
+    let colour = read.colour.as_bytes();
+    let is_hex = colour.len() == 7 && colour[0] == b'#' && colour[1..].iter().all(u8::is_ascii_hexdigit);
+    if is_hex {
+        read.colour.clone()
+    } else {
+        author_colour(read.author).to_owned()
+    }
 }
 
 /// Whether presence on `theirs` is shown to an author on `ours` (D3061).
