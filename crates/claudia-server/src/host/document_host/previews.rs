@@ -68,6 +68,20 @@ impl Previews {
         set
     }
 
+    /// Adds to `output`, for each window welcomed, the set it was last sent without the previews that went, if any did.
+    /// Sent before the window's text event, so that a preview goes before the real text comes (D3133); the previews
+    /// that came or changed are sent after it, by [`Previews::refresh`], since a new one may hold characters only that
+    /// text event brings, as at a hand-over.
+    pub(super) fn retire(&mut self, output: &mut Vec<(WindowId, WindowEvent)>) {
+        for (&window, sent) in &mut self.sent {
+            let before = sent.len();
+            sent.retain(|preview| self.latest.contains_key(&preview.id));
+            if sent.len() != before {
+                output.push((window, WindowEvent::Previews(sent.clone())));
+            }
+        }
+    }
+
     /// Adds to `output` the set of each window welcomed whose set changed since it was last sent.
     pub(super) fn refresh(&mut self, output: &mut Vec<(WindowId, WindowEvent)>) {
         let windows: Vec<WindowId> = self.sent.keys().copied().collect();

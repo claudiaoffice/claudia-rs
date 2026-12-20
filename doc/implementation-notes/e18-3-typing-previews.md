@@ -11,7 +11,7 @@ D3094's one `HostOutput` per command.
 | `PreviewsEvent { items }`, `Preview` | `claudia-protocol` (`previews.rs`) | Protocol 4's `previews`: every preview the window is to show now (D3133) |
 | `PreviewData`, `Ephemeral::Preview` | `claudia-protocol` | Gone: replaced by `previews` (D3133) |
 | `WindowEvent::Previews(Vec<TypingPreview>)`, `TypingPreview`, `PreviewId` | `host` (`window_event.rs`) | The host's preview, and the set a window is sent |
-| `Previews` (`offer`, `own`, `welcome`, `refresh`, `forget`) | `document_host/previews.rs` | The newest preview per id by its number, and the set each window was sent |
+| `Previews` (`offer`, `own`, `welcome`, `retire`, `refresh`, `forget`) | `document_host/previews.rs` | The newest preview per id by its number, and the set each window was sent |
 | `LiveText.session`, `LiveText.cursor`; `ProvisionalIdDoor::live_session` | `document_host/sessions` | k of the live session and its caret, for the preview |
 | `Welcome.previews` | `host` (`document_host/welcome.rs`) | The previews of a window attached while a session lives |
 | `previews_event` | `window/host_to_protocol.rs` | `TypingPreview` as protocol 4's `Preview` |
@@ -30,11 +30,13 @@ D3094's one `HostOutput` per command.
   preview only if its number is greater than the one kept, so one arriving late is ignored. That is the door #1061's
   peer previews (`Preview { claim, number, body }`, D3162) come in by. The number is not on the wire: the window's
   WebSocket is ordered (D3133).
-- **Each window's set.** In the finishing step (D3094), after settling and before the text refresh, the host takes
-  in the live session's preview and sends each welcomed window its set if it changed since it was last sent. The
-  typing window is never sent its own session's preview. A preview that holds no character that was there before and
-  reads nothing shows nothing, and is left out. At a release the set without the preview comes before the text event
-  with the real characters, in one output, so a window never draws both.
+- **Each window's set.** In the finishing step (D3094), after settling, the host takes in the live session's preview.
+  Before the text refresh it sends each welcomed window its last set without the previews that went (`retire`). After
+  the text refresh it sends the set again if a preview came or changed (`refresh`). The typing window is never sent its
+  own session's preview. A preview that holds no character that was there before and reads nothing shows nothing, and
+  is left out. At a release the set without the preview comes before the text event with the real characters, so a
+  window never draws both. At a hand-over the new session's preview comes after the text event that brings the old
+  one's result, which the new stretch holds.
 - **When it goes.** A session that ends for any reason (idle, Enter, a caret moved out, Ctrl-Z with nothing left, a
   lost claim, apart, the typing window leaving, a hand-over at the longest time) is no longer live, so its preview is
   forgotten and the other windows are sent the set without it. A hand-over begins session k+1 at once, and its
@@ -63,7 +65,7 @@ D3094's one `HostOutput` per command.
 - `crates/claudia-server/tests/lock_sessions/previews.rs`: a second window draws the typing live and the real text at
   the release, the preview gone before the text event (the must-not-break test); deleted characters never reach it;
   kept characters deleted stay in the range; the caret in scalar values; a window welcomed mid-session; the typing
-  window leaving; typing in an empty paragraph, with no range. `WindowMirror::drawn` draws each preview over the text
+  window leaving; typing in an empty paragraph, with no range; the order at a hand-over. `WindowMirror::drawn` draws each preview over the text
   the window holds, as the web does.
 - `document_host/previews/tests.rs`: late and repeated previews ignored, sets sent only on change and never to the
   typing window, the own session numbered and forgotten, empty previews left out.

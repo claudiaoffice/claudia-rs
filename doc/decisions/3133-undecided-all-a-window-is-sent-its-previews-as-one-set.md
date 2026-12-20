@@ -13,10 +13,12 @@ superseded-by: []
 
 Protocol 4 sends a window its previews in one event of its own, `previews { items: Preview[] }`: every preview the
 window is to show now, which replaces the set it showed. A preview not among them is gone; `[]` says none is left. The
-event goes when the set changes: after a keystroke of a lock session, when a session begins, and when it ends. At a
-release, `previews` without the session's preview comes right before the `text` event that brings the real characters,
-in the same output, so the window goes from the preview back to the text it holds and then to the result, never
-drawing both.
+event goes when the set changes: after a keystroke of a lock session, when a session begins, and when it ends. Within
+one output, a preview that went is taken out before the `text` event and one that came or changed is sent after it.
+So at a release, `previews` without the session's preview comes right before the `text` event that brings the real
+characters: the window goes from the preview back to the text it holds and then to the result, never drawing both.
+At a hand-over, the new session's preview, which holds the old one's result, comes after the text event that brings
+that result, so it never names a character the window does not hold yet.
 
 ```ts
 type PreviewsEvent = { items: Preview[] }

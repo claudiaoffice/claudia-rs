@@ -244,3 +244,68 @@ fn typing_at_the_head_of_an_empty_paragraph_previews_after_its_break_with_no_ran
     assert_eq!(preview.char_range, None);
     assert_eq!(other.drawn(), format!("{DOG}¶Hi"));
 }
+
+/// At the longest time the session is handed over: session 1's preview goes before its result comes as real text, and
+/// session 2's preview, which holds that result, comes after it, so the other window never places a preview over
+/// characters it does not hold yet (D3133).
+#[test]
+fn at_a_hand_over_the_old_preview_goes_before_the_result_and_the_new_one_comes_after() {
+    let (mut ana, mut typing, mut other) = two_windows("previews-hand-over");
+    let mut caret = Some(ana.after("dog"));
+    let mut typed = String::new();
+    let mut handed_over = false;
+    for second in 100..113 {
+        let events = ana.tick(second);
+        typing.apply(&events);
+        other.apply(&events);
+        if let Some(names) = events.iter().find_map(|event| match event {
+            Event::Window(to, WindowEvent::Named { names, .. }) if *to == typing.window() => Some(names),
+            _ => None,
+        }) {
+            let Some(WindowCharId::Provisional(ProvisionalId { local, .. })) = caret else {
+                panic!("the caret was typed in the session");
+            };
+            let name = names
+                .iter()
+                .find(|name| name.from <= local && local < name.from + name.count)
+                .unwrap();
+            caret = Some(WindowCharId::Real(claudia_core::replication::Dot {
+                counter: name.to.counter + local - name.from,
+                ..name.to
+            }));
+            let order: Vec<String> = events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Window(to, WindowEvent::Previews(set)) if *to == other.window() => Some(format!(
+                        "{:?}",
+                        set.iter().map(|preview| preview.id).collect::<Vec<_>>()
+                    )),
+                    Event::Window(to, WindowEvent::Text { .. }) if *to == other.window() => Some("text".to_owned()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(order, ["[]", "text", "[Session(2)]"]);
+            handed_over = true;
+        }
+        assert_eq!(other.drawn(), format!("{DOG}{typed}"), "at second {second}");
+        let letter = char::from(b'a' + u8::try_from(second % 26).unwrap()).to_string();
+        let (done, events) = ana.edit(
+            typing.window(),
+            TextEdit {
+                after: caret,
+                remove: None,
+                text: letter.clone(),
+            },
+        );
+        caret = done.unwrap().caret;
+        typing.apply(&events);
+        other.apply(&events);
+        typed.push_str(&letter);
+        assert_eq!(
+            other.drawn(),
+            format!("{DOG}{typed}"),
+            "after typing at second {second}"
+        );
+    }
+    assert!(handed_over);
+}
