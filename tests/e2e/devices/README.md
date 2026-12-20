@@ -14,6 +14,7 @@ configured here.
 | `conftest.py`        | The fixtures `devices`, `browser` and `windows`; a test that fails shows every device's log     |
 | `test_devices.py`    | The harness's own tests                                                                         |
 | `test_window_socket.py` | A window's WebSocket on a real device (Taiga #1042): create, type, look, close codes       |
+| `test_crash_recovery.py` | A device killed in a lock session shows what was typed on both devices once started again (Taiga #1045) |
 
 ## Running it
 

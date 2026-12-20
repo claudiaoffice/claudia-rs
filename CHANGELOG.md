@@ -99,6 +99,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Protocol 4
 
+- Previews as one set (D3133, #1054): the new event `previews { items: Preview[] }` gives every preview the window is
+  to show now and replaces the set it showed; `[]` = none. A `Preview` is `id` (opaque), `user` (null: the device's
+  own other window), `after`, `char_range` (now nullable), `text` and `caret` (Unicode scalar values). It replaces
+  `PreviewData` and the ephemeral kind `preview`, which are gone. The typing window is not sent its own session's
+  preview. At a release `previews` comes before the `text` event with the real characters. The ephemeral kind `typing`
+  is typed as `{ on: boolean }`.
 - For the first P2P cut (#1053): characters typed in a lock session have provisional ids, `["~k", n]` (D3120). The
   event `named { series, ids }` tells the typing window what they became; a provisional id the core cannot resolve is
   `not_found`. `replace_text`'s `after` may be null, for the head of the text, and its answer's `cursor` is then null

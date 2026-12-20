@@ -5,17 +5,17 @@ use claudia_core::storage::{MemoryStore, Store};
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::host::DocumentHost;
-use claudia_server::program::DataFolder;
+use claudia_server::program::{DataFolder, Settings};
 
 use super::failing_store::{FailingStore, kept};
-use super::{LETTER, SLOW, Scratch, data_with_documents, empty_document, shows, steps_of_a_peer};
+use super::{LETTER, NOW, SLOW, Scratch, data_with_documents, empty_document, shows, steps_of_a_peer};
 
 #[test]
 fn the_opening_is_on_the_list_before_the_store_is_opened() {
     let scratch = Scratch::new("listed-first");
     let mut opening = None;
     let mut listed_then = Vec::new();
-    let _host = DocumentHost::open(scratch.folder(), |folder| {
+    let _host = DocumentHost::open(scratch.folder(), &Settings::default(), NOW, |folder| {
         opening = Some(folder.opening());
         listed_then = scratch.listed();
         Ok(FailingStore::default())
@@ -28,7 +28,9 @@ fn the_opening_is_on_the_list_before_the_store_is_opened() {
 #[test]
 fn a_store_that_cannot_be_opened_leaves_the_list_as_it_was() {
     let scratch = Scratch::new("store-refused");
-    let refused = DocumentHost::<FailingStore>::open(scratch.folder(), |_| Err(Error::NotADocumentId));
+    let refused = DocumentHost::<FailingStore>::open(scratch.folder(), &Settings::default(), NOW, |_| {
+        Err(Error::NotADocumentId)
+    });
     assert!(matches!(refused, Err(Error::NotADocumentId)));
     assert_eq!(scratch.listed(), []);
 }
@@ -40,7 +42,7 @@ fn a_replica_that_cannot_be_opened_is_said_and_leaves_the_list_as_it_was() {
     // A step stored without the steps it follows cannot be replayed.
     let second = steps_of_a_peer(&["hello"]).pop().unwrap();
     kept(store.append(second));
-    let refused = DocumentHost::open(scratch.folder(), |_| Ok(store));
+    let refused = DocumentHost::open(scratch.folder(), &Settings::default(), NOW, |_| Ok(store));
     assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
     assert_eq!(scratch.listed(), []);
 }
