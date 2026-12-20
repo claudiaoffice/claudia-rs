@@ -227,19 +227,49 @@ fn the_text_a_window_is_shown_becomes_paragraphs_of_text_chunks() {
 }
 
 #[test]
-fn each_refusal_has_its_code_and_a_person_is_named_only_when_known() {
-    assert_eq!(protocol_error(&EditRefusal::NotFound).code, ErrorCode::NotFound);
-    assert_eq!(protocol_error(&EditRefusal::DocumentClosing).code, ErrorCode::NotSaved);
-    let other_window = protocol_error(&EditRefusal::Locked {
-        holder: Holder::OtherWindow,
-    });
+fn each_refusal_has_its_code_and_a_locked_one_says_whether_it_is_the_own_other_window_and_names_who_when_known() {
+    let not_found = protocol_error(&EditRefusal::NotFound, "Ana");
+    assert_eq!((not_found.code, not_found.own_window), (ErrorCode::NotFound, None));
+    assert_eq!(
+        protocol_error(&EditRefusal::DocumentClosing, "Ana").code,
+        ErrorCode::NotSaved
+    );
+    let other_window = protocol_error(
+        &EditRefusal::Locked {
+            holder: Holder::OtherWindow,
+        },
+        "Ana",
+    );
     assert_eq!(other_window.code, ErrorCode::Locked);
-    assert_eq!(other_window.held_by, None);
-    let person = protocol_error(&EditRefusal::Locked {
-        holder: Holder::Person { opening: OPENING },
-    });
+    assert_eq!(
+        (other_window.held_by, other_window.own_window),
+        (Some(User("Ana".to_owned())), Some(true))
+    );
+    let person = protocol_error(
+        &EditRefusal::Locked {
+            holder: Holder::Person {
+                opening: OPENING,
+                name: Some("Ben".to_owned()),
+            },
+        },
+        "Ana",
+    );
     assert_eq!(person.code, ErrorCode::Locked);
+    assert_eq!(
+        (person.held_by, person.own_window),
+        (Some(User("Ben".to_owned())), Some(false))
+    );
     assert_ne!(person.message, other_window.message);
+    let unnamed = protocol_error(
+        &EditRefusal::Locked {
+            holder: Holder::Person {
+                opening: OPENING,
+                name: None,
+            },
+        },
+        "Ana",
+    );
+    assert_eq!((unnamed.held_by, unnamed.own_window), (None, Some(false)));
 }
 
 #[test]
@@ -292,5 +322,81 @@ fn a_counter_past_32_bits_is_clamped() {
     assert_eq!(
         char_id(real(u64::from(u32::MAX) + 1)),
         wire("3f9a0c1d2e4b5a69", u32::MAX)
+    );
+}
+
+#[test]
+fn another_devices_window_preview_and_held_words_are_named_apart_from_the_devices_own_with_their_authors_name() {
+    let series = "3f9a0c1d2e4b5a69";
+    let place = WindowPlace {
+        window: PlaceWindow::OtherDevice(PeerWindow {
+            opening: OPENING,
+            window: 2,
+            id: 0x8000_0000,
+            name: Some("Ben".to_owned()),
+        }),
+        caret: Some(TextAnchor::After(dot(4))),
+        selection: None,
+    };
+    let unnamed = WindowPlace {
+        window: PlaceWindow::OtherDevice(PeerWindow {
+            opening: OPENING,
+            window: 3,
+            id: 0x8000_0001,
+            name: None,
+        }),
+        ..place.clone()
+    };
+    let people = people_event(&[place, unnamed], "Ana");
+    assert_eq!(people.items[0].id, "2147483648", "the number the device names it by");
+    assert_eq!(people.items[0].user, Some(User("Ben".to_owned())));
+    assert!(!people.items[0].own_window);
+    assert_eq!(people.items[1].user, None, "another device, not named");
+    let preview = TypingPreview {
+        id: PreviewId::Claim(dot(9)),
+        typist: Typist::OtherDevice(Some("Ben".to_owned())),
+        after: None,
+        char_range: None,
+        text: "red".to_owned(),
+        caret: 3,
+    };
+    let previews = previews_event(&[preview], "Ana");
+    assert_eq!(previews.items[0].id, format!("{series}-9"));
+    assert_eq!(previews.items[0].user, Some(User("Ben".to_owned())));
+    assert!(!previews.items[0].own_window);
+    let held = HeldWords {
+        holder: HeldBy::OtherDevice {
+            claim: dot(9),
+            name: None,
+        },
+        after: Some(dot(1)),
+        stretch: Some((dot(2), dot(4))),
+    };
+    let held = held_event(&[held], "Ana");
+    assert_eq!(held.items[0].id, format!("{series}-9"), "named as its preview is");
+    assert_eq!((held.items[0].user.clone(), held.items[0].own_window), (None, false));
+}
+
+#[test]
+fn a_window_of_another_device_joins_and_leaves_by_the_number_the_device_names_it_by() {
+    let person = crate::host::PeerPerson {
+        id: 0x8000_0000,
+        name: "Ben".to_owned(),
+        colour: "#2f7ec4".to_owned(),
+    };
+    assert_eq!(
+        peer_person(&person),
+        claudia_protocol::session::Person {
+            id: claudia_protocol::ids::ConnectionId(0x8000_0000),
+            user: User("Ben".to_owned()),
+            color: "#2f7ec4".to_owned(),
+        }
+    );
+    assert_eq!(
+        left_event(&person),
+        claudia_protocol::session_events::LeftEvent {
+            id: claudia_protocol::ids::ConnectionId(0x8000_0000),
+            user: User("Ben".to_owned()),
+        }
     );
 }

@@ -2573,9 +2573,15 @@ export interface ProtocolError {
    */
   message: string
   /**
-   * With `locked`: who holds the part; left out when it is the person's own other window (D3120).
+   * With `locked`: who holds the part, when their name is known here: this device's author for their own other
+   * window, else the name another device's presence gives (D3177).
    */
   held_by?: User | null
+  /**
+   * With `locked`: whether the part is held in another window of this device, by its author (D3177): a client tells
+   * "you, in another window" by this alone, never by `held_by` being left out, as for `held` and `previews`.
+   */
+  own_window?: boolean | null
   /**
    * With `too_many_tries`: the whole seconds to wait.
    */

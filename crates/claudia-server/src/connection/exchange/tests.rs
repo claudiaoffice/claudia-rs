@@ -141,7 +141,8 @@ impl Scripted {
     async fn message(&mut self) -> Message {
         loop {
             match self.read().await {
-                Received::Message(Message::Ping) => {}
+                // Presence and previews come first and on every change (D3162): the tests of them read them.
+                Received::Message(Message::Ping | Message::Presence { .. } | Message::Preview { .. }) => {}
                 Received::Message(message) => return message,
                 other => panic!("not a message: {other:?}"),
             }
@@ -414,20 +415,49 @@ async fn a_second_hello_is_malformed_and_a_closing_ends_the_connection() {
     assert_eq!(ended.await.unwrap(), Ended::ClosedByOther(ClosingReason::Stopping));
 }
 
-/// Locks and acknowledgements are Taiga #1060's, presence and previews #1061's: this build passes their frames over
-/// and the connection goes on, as with a kind it does not know.
+/// Locks and acknowledgements are Taiga #1060's: this build passes their frames over and the connection goes on, as
+/// with a kind it does not know.
 #[tokio::test]
 async fn the_kinds_not_built_yet_and_unknown_kinds_are_passed_over_and_the_connection_goes_on() {
     let scratch = Scratch::new("not-built");
     let steps = steps_of_a_peer(1);
     let (mut other, _ended) = listening(scratch.documents(&steps));
     other.met().await;
-    for kind in [Kind::Locks, Kind::Acknowledgement, Kind::Presence, Kind::Preview] {
+    for kind in [Kind::Locks, Kind::Acknowledgement] {
         other.writer.write_all(&[0, 0, 0, 2, kind as u8, 0]).await.unwrap();
     }
     other.writer.write_all(&[0, 0, 0, 1, 99]).await.unwrap();
     other.write(&Message::Ping).await;
     other.write(&Message::Have(Have::default())).await;
+    assert_eq!(other.message().await, Message::Steps(steps));
+}
+
+/// A presence over the limit is not kept, and the connection stays (D3163); the device's own presence goes before
+/// catch-up (D3162).
+#[tokio::test]
+async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch_up() {
+    let scratch = Scratch::new("presence-limit");
+    let steps = steps_of_a_peer(1);
+    let (mut other, _ended) = listening(scratch.documents(&steps));
+    other.met().await;
+    other
+        .write(&Message::Presence {
+            opening: OpeningId::from_random(5),
+            number: 1,
+            body: vec![1; crate::host::BODY_LIMIT + 1],
+        })
+        .await;
+    other.write(&Message::Have(Have::default())).await;
+    let first = loop {
+        match other.read().await {
+            Received::Message(Message::Ping) => {}
+            received => break received,
+        }
+    };
+    assert!(
+        matches!(first, Received::Message(Message::Presence { .. })),
+        "{first:?}"
+    );
     assert_eq!(other.message().await, Message::Steps(steps));
 }
 

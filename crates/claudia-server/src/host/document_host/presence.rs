@@ -7,37 +7,88 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_composes::TextAnchor;
-use claudia_core::replication::{Branch, Dot, Pending, SessionChar};
+use claudia_core::replication::{Branch, Dot, OpeningId, Pending, SessionChar};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostOutput, ShownTextChange, WindowCharId};
-use crate::host::{WindowEvent, WindowId};
+use crate::host::{PresenceCaret, WindowEvent, WindowId};
 
-/// Where one of the device's windows is, as its other windows are shown it: by dots only, since a provisional id
-/// never leaves the window that typed it (D3120). A caret in the live session is shown once `named` gives its dot;
-/// until then the preview places it (the design skeleton's §2.3).
+/// Where a window is, as the device's windows are shown it: by dots only, since a provisional id never leaves the
+/// window that typed it (D3120). A caret in a live session is shown once `named` gives its dot; until then the preview
+/// places it (the design skeleton's §2.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowPlace {
-    /// The window.
-    pub window: WindowId,
+    /// The window: one of the device's own, or one of another device.
+    pub window: PlaceWindow,
     /// Its caret, as its last `look` told it; `None` when not known or not shown.
     pub caret: Option<TextAnchor>,
     /// Its selection, from one character to the other, as protocol 4's `presence` told it.
     pub selection: Option<(Dot, Dot)>,
 }
 
-/// The words the device's live session holds, as its other windows are shown them (D3120): the held characters are
-/// `after` and every character from there to the last of `stretch`, as for a preview (D3107).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whose window a [`WindowPlace`] is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceWindow {
+    /// Another window of the device, its author's.
+    Own(WindowId),
+    /// A window of another device, as its presence names it (D3162).
+    OtherDevice(PeerWindow),
+}
+
+/// A window of another device, as its presence names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerWindow {
+    /// The opening its presence is of.
+    pub opening: OpeningId,
+    /// Its number in that device.
+    pub window: u64,
+    /// The number this device names it by to its windows, as their connection ids name its own windows (D3178).
+    pub id: u32,
+    /// Its author's name; `None` when they gave none: "another device" (D3130).
+    pub name: Option<String>,
+}
+
+/// A window of another device, as "Who is here" lists it: by the number this device names it by, and its author's name
+/// and colour as its presence gives them (D3178).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PeerPerson {
+    /// The number this device names the window by, as in [`PeerWindow::id`].
+    pub id: u32,
+    /// Its author's name, empty when they gave none.
+    pub name: String,
+    /// Its author's colour.
+    pub colour: String,
+}
+
+/// Words someone else holds, as the device's windows are shown them (D3120): the held characters are `after` and every
+/// character from there to the last of `stretch`, as for a preview (D3107).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldWords {
-    /// The lock session's number k, which names it to the windows (`~k`).
-    pub session: u64,
-    /// The window it belongs to: "her in another window" to the others.
-    pub window: WindowId,
+    /// Who holds them.
+    pub holder: HeldBy,
     /// The character right before the session stretch; `None` when it starts the text.
     pub after: Option<Dot>,
     /// The first and the last character of the session stretch, deleted ones included; `None` when it has none.
     pub stretch: Option<(Dot, Dot)>,
+}
+
+/// Who holds [`HeldWords`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeldBy {
+    /// The device's live session, which another of its windows types in: "her in another window" to the others.
+    OwnWindow {
+        /// The lock session's number k, which names it to the windows (`~k`).
+        session: u64,
+        /// The window it belongs to.
+        window: WindowId,
+    },
+    /// Another device's lock session (Taiga #1061).
+    OtherDevice {
+        /// Its claim, which names it to the windows, as its preview is named.
+        claim: Dot,
+        /// Its author's name, as their presence gives it; `None` when not known here: "another device" (D3130).
+        name: Option<String>,
+    },
 }
 
 /// What the document host keeps for presence: what each window told of where it is, what each window was last shown
@@ -73,6 +124,8 @@ pub(super) struct ShownPresence {
     pub(super) people: Vec<WindowPlace>,
     /// The words the device's other window holds.
     pub(super) held: Vec<HeldWords>,
+    /// The windows of other devices it lists in "Who is here" (D3178).
+    pub(super) listed: Vec<PeerPerson>,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -123,21 +176,34 @@ where
 
     /// What `window`, attaching now, is shown of the others, which it holds from now on.
     pub(super) fn presence_to_new(&mut self, window: WindowId) -> ShownPresence {
-        let shown = presence_for(window, &self.places(), self.sessions.held_words());
+        let mut places = self.places();
+        places.extend(self.peer_window_places());
+        let held = self.held_words();
+        let mut shown = presence_for(window, &places, &held);
+        shown.listed = self.peer_people();
         self.presences.shown.insert(window, shown.clone());
         shown
     }
 
     /// The presence step of the finishing step (D3094): each window is told what changed in what it is shown of the
-    /// others, its people and then its held words; and each window whose result waited is told once it is let
-    /// through, before the results `output` tells wait from now on are kept.
+    /// others, who of other devices left and joined (D3178), its people and then its held words; and each window whose
+    /// result waited is told once it is let through, before the results `output` tells wait from now on are kept.
     pub(super) fn tell_presence(&mut self, output: &mut HostOutput) {
         self.resolve_told();
-        let places = self.places();
-        let held = self.sessions.held_words();
+        let mut places = self.places();
+        places.extend(self.peer_window_places());
+        let held = self.held_words();
+        let listed = self.peer_people();
         for window in self.windows.clone() {
-            let now = presence_for(window, &places, held);
+            let mut now = presence_for(window, &places, &held);
+            now.listed.clone_from(&listed);
             let was = self.presences.shown.insert(window, now.clone()).unwrap_or_default();
+            for person in was.listed.iter().filter(|person| !now.listed.contains(person)) {
+                output.windows.push((window, WindowEvent::Left(person.clone())));
+            }
+            for person in now.listed.iter().filter(|person| !was.listed.contains(person)) {
+                output.windows.push((window, WindowEvent::Joined(person.clone())));
+            }
             if now.people != was.people {
                 output.windows.push((window, WindowEvent::People(now.people)));
             }
@@ -166,13 +232,20 @@ where
         }
     }
 
+    /// Every stretch of words someone holds: the device's live session's, then other devices' on its branch.
+    fn held_words(&self) -> Vec<HeldWords> {
+        let mut held: Vec<HeldWords> = self.sessions.held_words().into_iter().collect();
+        held.extend(self.peer_held_words());
+        held
+    }
+
     /// Every window's place that shows something, in the windows' order.
     fn places(&self) -> Vec<WindowPlace> {
         self.presences
             .told
             .iter()
             .map(|(&window, told)| WindowPlace {
-                window,
+                window: PlaceWindow::Own(window),
                 caret: match told.caret {
                     Some(ToldCaret::Start) => Some(TextAnchor::Start),
                     Some(ToldCaret::After(WindowCharId::Real(dot))) => Some(TextAnchor::After(dot)),
@@ -185,6 +258,31 @@ where
             })
             .filter(|place| place.caret.is_some() || place.selection.is_some())
             .collect()
+    }
+
+    /// Where each of the device's windows is, as other devices are shown it (D3162), every window attached, also one
+    /// that shows no caret, as "Who is here" lists it (D3178): a caret in the live session, whose claim is
+    /// `live_claim`, goes out as in that claim's preview, since a provisional id never leaves the device (D3120); a
+    /// caret or selection that names a provisional id of a session that ended without naming it is left out.
+    pub(super) fn own_peer_places(&self, live_claim: Option<Dot>) -> Vec<crate::host::PeerWindowPlace> {
+        let untold = ToldPlace::default();
+        let places = self.windows.iter().map(|&window| {
+            let told = self.presences.told.get(&window).unwrap_or(&untold);
+            let caret = match told.caret {
+                Some(ToldCaret::Start) => Some(PresenceCaret::Start),
+                Some(ToldCaret::After(WindowCharId::Real(dot))) => Some(PresenceCaret::After(dot)),
+                Some(ToldCaret::After(WindowCharId::Provisional(_))) => {
+                    live_claim.map(|claim| PresenceCaret::InPreview { claim })
+                }
+                None => None,
+            };
+            let selection = match told.selection {
+                Some((WindowCharId::Real(first), WindowCharId::Real(last))) => Some((first, last)),
+                _ => None,
+            };
+            (window.number(), caret, selection)
+        });
+        super::peer_places::to_peer_places(places)
     }
 
     /// Tells each window whose result waited, and is no longer pending on the branch it waited on, that it was let
@@ -230,9 +328,18 @@ where
 
 /// What `window` should be shown of the others now: every other window's place, and the words the live session holds
 /// unless it is `window`'s (D3120: a window draws no mark for its own lock).
-fn presence_for(window: WindowId, places: &[WindowPlace], held: Option<HeldWords>) -> ShownPresence {
+fn presence_for(window: WindowId, places: &[WindowPlace], held: &[HeldWords]) -> ShownPresence {
     ShownPresence {
-        people: places.iter().filter(|place| place.window != window).cloned().collect(),
-        held: held.into_iter().filter(|held| held.window != window).collect(),
+        people: places
+            .iter()
+            .filter(|place| place.window != PlaceWindow::Own(window))
+            .cloned()
+            .collect(),
+        held: held
+            .iter()
+            .filter(|held| !matches!(held.holder, HeldBy::OwnWindow { window: own, .. } if own == window))
+            .cloned()
+            .collect(),
+        listed: Vec::new(),
     }
 }

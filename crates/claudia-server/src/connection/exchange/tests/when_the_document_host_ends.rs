@@ -9,7 +9,12 @@ async fn a_connection_whose_document_host_ended_before_it_attached_closes_stoppi
     let (ours, _theirs) = duplex(64);
     let (reader, _writer) = split(ours);
     let (queue, _queued) = mpsc::channel(4);
-    let attached = Exchange::attach(ConnectionSender::of(requests), Incoming::new(reader), queue).await;
+    let attached = Exchange::attach(
+        ConnectionSender::of(requests, mpsc::channel(4).0),
+        Incoming::new(reader),
+        queue,
+    )
+    .await;
     assert_eq!(attached.err(), Some(Ended::Closed(ClosingReason::Stopping)));
 }
 
@@ -34,7 +39,12 @@ async fn a_connection_that_ends_tells_its_document_host() {
     let (reader, _writer) = split(ours);
     let (queue, _queued) = mpsc::channel(4);
     let attaching = tokio::spawn(async move {
-        let attached = Exchange::attach(ConnectionSender::of(requests), Incoming::new(reader), queue).await;
+        let attached = Exchange::attach(
+            ConnectionSender::of(requests, mpsc::channel(4).0),
+            Incoming::new(reader),
+            queue,
+        )
+        .await;
         attached.is_ok()
     });
     let Some(crate::host::ConnectionRequest::Attach { answer, .. }) = served.recv().await else {

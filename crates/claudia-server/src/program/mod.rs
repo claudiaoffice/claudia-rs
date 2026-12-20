@@ -48,10 +48,13 @@ impl Program {
     ///
     /// As [`DataFolder::lock`].
     pub fn start(line: CommandLine) -> Result<Self, Error> {
-        let data = DataFolder::lock(line.data)?;
-        let author_name = line
-            .author_name
-            .unwrap_or_else(|| data.settings().author_name().to_owned());
+        let mut data = DataFolder::lock(line.data)?;
+        // The name the command line gives goes to every document, whose presence carries it to other devices
+        // (D3161), as well as to the windows.
+        if let Some(name) = line.author_name {
+            data.name_the_author(name);
+        }
+        let author_name = data.settings().author_name().to_owned();
         Ok(Self {
             documents: Arc::new(Documents::new(data)),
             author_name,
@@ -306,6 +309,31 @@ mod tests {
         let stopped = run_until(line, || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
         assert!(stopped.is_ok());
+    }
+
+    /// The author's name on the command line is the one each document's presence carries, not the settings' name.
+    #[test]
+    fn the_author_named_on_the_command_line_is_the_documents_author_too() {
+        let data = std::env::temp_dir().join(format!("claudia-server-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let line = CommandLine {
+            data: data.clone(),
+            port: 0,
+            author_name: Some("Ana".to_owned()),
+            devices: Vec::new(),
+            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+            web: None,
+            debug: false,
+            until_input_closes: false,
+        };
+        let program = Program::start(line).unwrap();
+        let named = (
+            program.author_name().to_owned(),
+            program.data().settings().author_name().to_owned(),
+        );
+        drop(program);
+        let _ = std::fs::remove_dir_all(&data);
+        assert_eq!(named, ("Ana".to_owned(), "Ana".to_owned()));
     }
 
     /// The handler of Ctrl-C can be put in place, on every system. It stays in this test's process, which nextest
