@@ -920,7 +920,10 @@ fn a_window_of_another_device_joins_who_is_here_with_its_authors_name_and_colour
     let (window, _) = host.attach(at(0));
     let came_on = connection(&mut host);
     let first = FIRST_PEER_WINDOW_ID;
-    assert_eq!(first, 0x8000_0000, "2^31, far above the numbers of the device's own windows");
+    assert_eq!(
+        first, 0x8000_0000,
+        "2^31, far above the numbers of the device's own windows"
+    );
     let came = host.peer_place(came_on, &bens_presence_with_windows(1, &[0, 4]), at(0));
     assert_eq!(
         joins_and_leaves(&came, window.window),
@@ -1053,5 +1056,91 @@ fn deleted_characters_a_claim_holds_take_no_place_in_its_words_but_where_they_st
         host.held_in_the_text(&[range(4, 4)]),
         Some((Some(bens_claim(3)), None)),
         "nothing shows: after the \"o\""
+    );
+}
+
+#[test]
+fn held_words_follow_the_preview_when_its_characters_are_here_and_the_text_when_they_are_not() {
+    let scratch = Scratch::new("held-preview-or-text");
+    let mut host = scratch.host();
+    let came_on = connection(&mut host);
+    let claim = bens_claim_taken_in(&mut host, 0);
+    let preview = |number, after, char_range| PeerPlace::Preview {
+        claim: claim.id,
+        number,
+        body: PreviewBody {
+            after: Some(after),
+            char_range: Some(char_range),
+            text: "fa".to_owned(),
+            caret: 2,
+        }
+        .encode(),
+    };
+    let placed = |host: &mut DocumentHost<MemoryStore>| {
+        let held = host.attach(at(0)).0.welcome.held;
+        held.iter()
+            .map(|words| (words.after, words.stretch))
+            .collect::<Vec<_>>()
+    };
+    host.peer_place(
+        came_on,
+        &preview(1, bens_claim(1), (bens_claim(2), bens_claim(3))),
+        at(0),
+    );
+    assert_eq!(
+        placed(&mut host),
+        [(Some(bens_claim(1)), Some((bens_claim(2), bens_claim(3))))],
+        "by the preview"
+    );
+    host.peer_place(
+        came_on,
+        &preview(2, bens_claim(40), (bens_claim(41), bens_claim(42))),
+        at(0),
+    );
+    assert_eq!(
+        placed(&mut host),
+        [(Some(bens_claim(1)), Some((bens_claim(2), bens_claim(4))))],
+        "by the text, as the preview names characters not here"
+    );
+}
+
+#[test]
+fn the_windows_of_two_devices_keep_their_numbers_as_each_ones_presence_comes() {
+    let scratch = Scratch::new("joined-two");
+    let mut host = scratch.host();
+    let came_on = connection(&mut host);
+    host.peer_place(came_on, &bens_presence_with_windows(1, &[0]), at(0));
+    let carl = OpeningId::from_random(0xca7);
+    let carls = PeerPlace::Presence {
+        opening: carl,
+        number: 1,
+        body: PresenceBody {
+            author: AuthorId(30),
+            name: "Carl".to_owned(),
+            colour: author_colour(AuthorId(30)).to_owned(),
+            branch: PresenceBranch::Main,
+            windows: vec![PeerWindowPlace {
+                window: 5,
+                caret: None,
+                selection: None,
+            }],
+        }
+        .encode(),
+    };
+    host.peer_place(came_on, &carls, at(0));
+    let ids: Vec<(String, u32)> = host
+        .attach(at(0))
+        .0
+        .welcome
+        .peers
+        .iter()
+        .map(|person| (person.name.clone(), person.id))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("Ben".to_owned(), FIRST_PEER_WINDOW_ID),
+            ("Carl".to_owned(), FIRST_PEER_WINDOW_ID + 1)
+        ]
     );
 }
