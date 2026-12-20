@@ -1,6 +1,8 @@
 # The device harness
 
-End-to-end tests of the first P2P cut against real `claudia` programs (Taiga #1049): each device is a program of its
+End-to-end tests of the first P2P cut against real `claudia` programs (Taiga #1049). New tests are TypeScript with
+Playwright Test (D3019), a package of its own here; the Python files are the earlier tests, kept to check our work,
+and nothing new is added to them. Each device is a program of its
 own, with its data folder, its port and its log; a test starts two or three, stops, kills and starts them again,
 opens browser windows on them, and compares what each shows of a document by its fingerprint (D3100). It is the Rust
 program's counterpart of `../live.py`, which starts the Python server, and imports nothing of that server: this
@@ -15,8 +17,10 @@ configured here.
 | `test_devices.py`    | The harness's own tests                                                                         |
 | `test_window_socket.py` | A window's WebSocket on a real device (Taiga #1042): create, type, look, close codes       |
 | `test_crash_recovery.py` | A device killed in a lock session shows what was typed on both devices once started again (Taiga #1045) |
-| `composes_window.py` | `ComposesWindow`: the web build's composes window on a device, driven by key presses and read by its `data-testid`s; `start_scenario_device`, `text_reads`, `eventually` |
-| `test_typing_is_kept.py`, `test_paragraphs.py`, `test_second_window.py`, `test_lock_within_paragraph.py`, `test_same_place_race.py` | The scenarios of `doc/specs/p2p-cut/one-device.feature`, one file per rule, one test per scenario (Taiga #1057) |
+| `harness/devices.ts` | TypeScript (D3019): `HarnessDevice`, `HarnessDevices`, started with `--until-input-closes` and stopped by closing their input |
+| `harness/fixtures.ts` | The Playwright Test fixtures `devices` and `openWindow`; console errors fail a test, a failing test gets every log |
+| `harness/composes-window.ts` | `ComposesWindow`: the web build's composes window on a device, driven by key presses and read by its `data-testid`s; `startScenarioDevice`, `textReads` |
+| `one-device/*.spec.ts` | The scenarios of `doc/specs/p2p-cut/one-device.feature`, one file per rule, one test per scenario (Taiga #1057) |
 
 ## Running it
 
@@ -46,6 +50,15 @@ cd tests\e2e\devices; uv run --no-project --python 3.14 --with-requirements requ
 `$CLAUDIA_BINARY` names another `claudia` program, `$CLAUDIA_WEB` another web build, `$CLAUDIA_CHROMIUM` a Chromium
 that is already there. Playwright's own Chromium comes with `playwright install chromium` (on Linux,
 `playwright install --with-deps chromium` adds the system's libraries it needs).
+
+The TypeScript tests (D3019), from `tests/e2e/devices`, after the two builds above, on every system:
+
+```bash
+npm ci && npx playwright install firefox chromium && npx playwright test
+```
+
+`npm run typecheck` and `npm run lint` are what CI checks besides. `$CLAUDIA_FIREFOX` and `$CLAUDIA_CHROMIUM` name
+browsers already there; `--project chromium` runs one browser only.
 
 ## How a device runs
 
@@ -105,10 +118,10 @@ What each task of the cut adds here:
   typing into it, beside `load`; the smoke test then opens the seeded document in every window.
 - **#1063 (offline and back):** `author_place` in the debug route's answer, and a comparison of each device's place
   beside `same_main`.
-- **#1057 (the scenarios), built:** `composes_window.py` and a file of tests per rule of `one-device.feature`, each
-  test named after its scenario. A window opens or creates its document through the start page, presses every key
+- **#1057 (the scenarios), built, in TypeScript (D3019):** `harness/` and a spec file per rule of
+  `one-device.feature` in `one-device/`, each test named after its scenario. A window opens or creates its document through the start page, presses every key
   (the text view takes no inserted text), moves its caret with the arrow keys and is read by its `data-testid`s.
   `ComposesWindow.settle` waits until the device has answered every request of the window: a key press is drawn at
   once but sent only once the edit before it is answered (D3120), so a test that types in the other window or
-  closes this one before then races the letters still on their way. `text_reads` waits until every window draws the
+  closes this one before then races the letters still on their way. `textReads` waits until every window draws the
   paragraphs and the device keeps them on main, which it does once the lock session ends.
