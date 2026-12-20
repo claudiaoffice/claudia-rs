@@ -23,6 +23,10 @@ devices decide when they meet again (D3182, D3180), and how the also-wrote note 
 - **Started.** After each command, the finishing step stores the offline branch's first step once the typing made it.
   After a restart the place is read once recovery is done; an apart place with no `started` looks for the author's
   step that starts a branch on exactly `from`, which recovery may have made from the saved session.
+- **The first have.** While apart, a connection that attaches ends the live session before it takes this end's first
+  have: a session's words are in no step until it ends, so a have taken before would miss them, and two people who
+  typed just before the connection came back would each count as not having written (found with #1065's browser
+  scenario "both wrote while apart").
 - **The meeting.** On the first `caught up` after the device was apart, the live session ends; "both wrote" is
   `!ours.includes(theirs) && !theirs.includes(ours)` on the two first haves' step vectors. Not both: the place says
   `merging` the offline branch, the typing goes back to main claiming, and `merge_if_waiting` makes the merge step,
