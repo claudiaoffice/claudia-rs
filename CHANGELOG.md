@@ -33,6 +33,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
   kept in `<data>/documents/<id>/replica.toml` (format 1), sent after the other's caught up and after a release, at
   most every 5 s, and passed on as it came; no floor is sent and nothing is pruned. Protocol 4's `waiting`,
   `released` and `other_waited` now come from another device's claims.
+- Offline and back (D3180–D3184, #1063). A device whose document met another counts itself apart 1 s after its last
+  caught-up connection went, and types on an offline branch whose sessions claim nothing. When a connection catches
+  up again the two ends decide on its two first have messages: if only one wrote while apart, its offline branch is
+  merged into main; if both wrote, each stays on its branch, unmerged, and is told. No message or byte changed.
+  `<data>/documents/<id>/place.toml` (format 1) keeps where the author works: their branch, whether the device is
+  apart and from where, whether the document ever met another device, and the branches others wrote while apart.
 
 ### The claudia program
 
@@ -45,7 +51,7 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `/api/docs/{id}/ws` (#1042), which speaks protocol 4: the `hello` within 5 s (another or no protocol refused with
   4426 before anything else; the password ignored, the welcome's `user` the device's author, `create: true` making a
   new document whose id the welcome's `doc` names, D3105); the methods `ping`, `replace_text`, `look`, `presence`,
-  `paragraphs` and `snapshot`, every other method of protocol 4 refused with `not_in_this_build`, an unknown one with
+  `paragraphs`, `snapshot` and `branches` (#1063), every other method of protocol 4 refused with `not_in_this_build`, an unknown one with
   `unknown_method`, the events a request caused before its answer (D3106); and the close codes of D3104: 4400 a bad
   hello, 4404 no such document, 4408 no hello in time, 4426 another protocol, 4512 the document host ended, 4513 the
   document closed until claudia restarts, 1011 a window that fell behind, 1001 claudia stops.
@@ -105,6 +111,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Protocol 4
 
+- Offline and back (D3184, #1063): the welcome's `connected` and `apart`, and the `connected` event, now say what the
+  device knows (D3164, D3181). `offline_branch` is sent when both devices wrote while apart; its branch is of kind
+  `main`, by main's own id, when the other wrote on main. `branches` is served: `main`, active unless the author is on
+  a branch of their own, that branch active, then each branch others wrote while apart, as `offline_branch` names it;
+  a window asks for it after each welcome, so that its notes survive a reload. No schema changed.
 - Presence between a device's own windows (D3107, #1047): new events `held { items }` and `people { items }`, each the
   window's whole set now, sent when it changed, `[]` for none. A `HeldWords` item is `{ id, user, own_window, after,
   char_range }`, its id `~k` as the preview of that session's; a window is never sent its own lock. A `WindowPlace`
