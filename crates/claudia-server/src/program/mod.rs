@@ -150,7 +150,10 @@ impl Program {
         };
         let started = self.documents.open_all().and_then(|()| {
             devices
-                .map(|devices| Connections::start(Arc::clone(&self.documents), devices, &self.devices))
+                .map(|devices| {
+                    let caps = self.documents.data().settings().listener_caps();
+                    Connections::start(Arc::clone(&self.documents), devices, caps, &self.devices)
+                })
                 .transpose()
         });
         let (served, connections) = match started {

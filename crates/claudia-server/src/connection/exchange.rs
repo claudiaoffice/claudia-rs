@@ -13,6 +13,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use super::caps::InHello;
 use super::kept::{Keeping, KeptConnections};
 use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
 use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAMBLE, Received, encode};
@@ -31,7 +32,7 @@ pub const HELLO_WITHIN: Duration = Duration::from_secs(5);
 const WRITES_WAITING: usize = 16;
 
 /// Which end of the connection this is.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub(super) enum Side {
     /// The end that dialled, for the document it names.
     Dialler {
@@ -39,7 +40,11 @@ pub(super) enum Side {
         document: Dot,
     },
     /// The end whose listener the other dialled: the other's hello names the document (D3161).
-    Listener,
+    Listener {
+        /// The connection's room among those in their hello under the listener's cap, given back as the hellos end
+        /// (D3186).
+        in_hello: InHello,
+    },
 }
 
 /// Runs the connection whose bytes come from `reader` and go to `writer`, until it ends, and says how. Steps go to
@@ -84,11 +89,11 @@ where
     S: Store + Send + 'static,
     S::Error: Send + Sync + 'static,
 {
+    let dialled_here = matches!(side, Side::Dialler { .. });
     let met = match timeout(HELLO_WITHIN, hellos(&mut incoming, &queue, documents, side)).await {
         Ok(met) => met,
         Err(_) => Err(Ended::Closed(ClosingReason::Limit)),
     };
-    let dialled_here = matches!(side, Side::Dialler { .. });
     let ended = match met {
         Ok(met) => match kept.keep(met.document, met.ours, met.theirs, dialled_here) {
             None => Ended::Closed(ClosingReason::Twice),
@@ -127,8 +132,13 @@ where
     S: Store + Send + 'static,
     S::Error: Send + Sync + 'static,
 {
+    // A listener's room among those in their hello is given back as this returns, however it returns (D3186).
+    let (dialled, _in_hello) = match side {
+        Side::Dialler { document } => (Some(document), None),
+        Side::Listener { in_hello } => (None, Some(in_hello)),
+    };
     send(queue, PREAMBLE.to_vec()).await?;
-    if let Side::Dialler { document } = side {
+    if let Some(document) = dialled {
         send(queue, encode(&Message::Hello(hello(documents, document)?))).await?;
     }
     if incoming.preamble().await?.major != MAJOR {
@@ -143,12 +153,12 @@ where
             _ => return Err(Ended::Closed(ClosingReason::Malformed)),
         }
     };
-    let document = match side {
-        Side::Dialler { document } if theirs.document != document => {
+    let document = match dialled {
+        Some(document) if theirs.document != document => {
             return Err(Ended::Closed(ClosingReason::Malformed));
         }
-        Side::Dialler { document } => document,
-        Side::Listener => theirs.document,
+        Some(document) => document,
+        None => theirs.document,
     };
     let host = documents
         .connect(DocumentId::of_creating_step(document))
@@ -159,7 +169,7 @@ where
             })
         })?;
     let ours = hello(documents, document)?;
-    if let Side::Listener = side {
+    if dialled.is_none() {
         send(queue, encode(&Message::Hello(ours.clone()))).await?;
     }
     if theirs.program_run == ours.program_run {

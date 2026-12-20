@@ -622,3 +622,8 @@ The task that keeps a connection for one document to one device address open, di
 The listener other devices connect to, on an address of its own, `127.0.0.1:8766` unless the command line names one
 with `--listen` (D3160).
 _not_: the browser's port, where windows connect.
+
+**Caps on the listener for devices**
+How many connections the listener for devices holds at once: open, and of those still **in their hello**, from being
+taken until the hellos are done (`ListenerCaps`, D3186). A connection over either is refused "limit". Each connection
+takes a unit of **room** under each cap, which it gives back as it leaves its hello and as it closes (`Admissions`).

@@ -82,6 +82,14 @@ exclude_re = [
     # step has a held-back step in its past, and walking on through shown steps too finds nothing more; only time
     # changes. See doc/implementation-notes/e18-4-built-on-hidden.md.
     "delete ! in BranchView::held_back_before",
+    # The warning for a connection the listener refused (D3186, Taiga #1131): no test captures `tracing` output yet.
+    # Goes away with a test that reads the log. See doc/implementation-notes/e18-9-listener-caps.md.
+    "replace log_refusal with \\(\\)",
+    # A refusal reads what the other end sends until it closes, so that a reset does not take the closing (D3186):
+    # reading less or longer changes only whether a reset may come, and how long the refusal holds its room, within
+    # 1 s; neither shows on loopback without the wall clock in a test (coding standards §2). See
+    # doc/implementation-notes/e18-9-listener-caps.md.
+    "replace > with (==|<|>=) in refuse",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job
