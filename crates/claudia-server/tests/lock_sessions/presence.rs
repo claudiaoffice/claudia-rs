@@ -216,3 +216,15 @@ fn a_selection_of_an_id_not_found_is_not_shown() {
         "an id that names nothing is forgotten"
     );
 }
+
+#[test]
+fn closing_the_document_host_tells_no_window() {
+    let (mut ana, first, _, _) = red_typed("held-close-host", &[DOG]);
+    let dog = ana.after("dog");
+    ana.select(first, Some((dog, dog)));
+    let events = ana.close();
+    assert!(
+        !events.iter().any(|event| matches!(event, Event::Window(..))),
+        "each window is let go: {events:?}"
+    );
+}

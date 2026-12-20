@@ -281,8 +281,10 @@ where
     /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns what ending
     /// the session made, and whether a write to the store failed in this opening, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
-        // Every window is let go: none is told what the ending changes in its text.
+        // Every window is let go: none is told what the ending changes in its text, or in what it is shown of the
+        // others.
         self.shown = WindowsShown::default();
+        self.forget_windows();
         let (sessions, mut parts) = self.parts();
         let output = sessions.close(&mut parts, now);
         let output = self.finish(output, now, ShownTextChange::OnlyByWhatIsMade);
