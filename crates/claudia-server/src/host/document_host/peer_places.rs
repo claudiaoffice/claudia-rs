@@ -255,23 +255,17 @@ where
 
     /// The words other devices hold on the device's branch, each by its claim's preview: only on main, where claims
     /// are made (D3061), and only while the claim is younger than the longest session time on its author's clock
-    /// (D3065) and was first seen here less than that long ago (D3164). A claim whose preview is not here is not shown,
-    /// as its words cannot be placed without it.
+    /// (D3065) and was first seen here less than that long ago (D3164): [`Self::forget_due_places`] forgets its
+    /// preview then. A claim whose preview is not here is not shown, as its words cannot be placed without it.
     pub(super) fn peer_held_words(&self) -> Vec<super::HeldWords> {
         if *self.sessions.branch() != Branch::Main {
             return Vec::new();
         }
-        let longest = self.replica.lock_times().longest;
-        let now = self.places.now;
         let opening = self.folder.opening();
         self.replica
             .claims(&Branch::Main)
             .into_iter()
-            .filter(|claim| claim.id.opening != opening && now < claim.time + longest)
-            .filter(|claim| {
-                let seen = self.places.claims_seen.get(&claim.id);
-                seen.is_none_or(|&(seen, _)| now < seen + longest)
-            })
+            .filter(|claim| claim.id.opening != opening)
             .filter_map(|claim| {
                 let preview = self.places.previews.get(&claim.id)?;
                 let read = preview.read.as_ref().filter(|read| self.places_here(read))?;
@@ -432,6 +426,11 @@ where
             .iter()
             .filter(|&(&claim, preview)| {
                 now >= preview.first_came + longest
+                    || self
+                        .places
+                        .claims_seen
+                        .get(&claim)
+                        .is_some_and(|&(seen, _)| now >= seen + longest)
                     || match self.claim_state(claim) {
                         ClaimState::Holds { time } => now >= time + longest,
                         ClaimState::Ended => true,

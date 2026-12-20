@@ -220,4 +220,9 @@ mod tests {
         assert_eq!(author_colour(AuthorId(5)), "#3d9a4f");
         assert_eq!(author_colour(AuthorId(u64::MAX)), "#d6477a");
     }
+
+    #[test]
+    fn a_body_may_take_64_kib() {
+        assert_eq!(BODY_LIMIT, 65_536, "D3163");
+    }
 }

@@ -3,7 +3,7 @@ use claudia_core::replication::AuthorId;
 use claudia_core::storage::MemoryStore;
 
 use super::*;
-use crate::host::{PeerWindow, PlaceWindow, WindowCharId, WindowEvent, WindowId, WindowPlace};
+use crate::host::{PeerWindow, PlaceWindow, RequestToken, TextEdit, WindowCharId, WindowEvent, WindowId, WindowPlace};
 use crate::program::{DocumentFolder, Settings};
 
 /// Ben's device, as another device: its opening.
@@ -408,10 +408,11 @@ fn a_connection_brings_at_most_64_previews_whose_claim_is_not_here() {
 }
 
 /// Ben's replica with the document's creating step, which Ana's document host takes in, and his claim of what the
-/// creating step put in, made at `time`, which she takes in too.
+/// creating step put in, made at `time` on his clock, which she takes in at `seen` on hers.
 fn bens_replica_with_claim(
     host: &mut DocumentHost<MemoryStore>,
     time: u64,
+    seen: u64,
 ) -> (claudia_core::replication::Replica, claudia_core::replication::LockEntry) {
     use claudia_core::replication::{AllowAll, DotRange, Key, Primitive, Primitives, Replica};
     use claudia_core::storage::SealedStep;
@@ -422,20 +423,20 @@ fn bens_replica_with_claim(
         text: "\u{2029}fox".to_owned(),
     }]);
     let creating = SealedStep::seal(ben.create(AuthorId(20), time, typing, &AllowAll).unwrap());
-    host.receive(None, &creating, at(time)).unwrap();
+    host.receive(None, &creating, at(seen)).unwrap();
     let holds = vec![DotRange {
         opening: BEN,
         first: 2,
         last: 4,
     }];
     let claim = ben.claim(AuthorId(20), time, &Branch::Main, holds).unwrap().clone();
-    host.receive_lock(claim.clone(), at(time));
+    host.receive_lock(claim.clone(), at(seen));
     (ben, claim)
 }
 
 /// Ben's claim, as [`bens_replica_with_claim`] makes it.
 fn bens_claim_taken_in(host: &mut DocumentHost<MemoryStore>, time: u64) -> claudia_core::replication::LockEntry {
-    bens_replica_with_claim(host, time).1
+    bens_replica_with_claim(host, time, time).1
 }
 
 /// The `held` events `window` is sent in `output`.
@@ -577,7 +578,7 @@ fn a_preview_goes_when_its_claim_ends_and_one_of_a_claim_ended_is_not_kept() {
     let mut host = scratch.host();
     let (window, _) = host.attach(at(0));
     let (came_on, other) = (connection(&mut host), connection(&mut host));
-    let (mut ben, claim) = bens_replica_with_claim(&mut host, 1);
+    let (mut ben, claim) = bens_replica_with_claim(&mut host, 1, 1);
     let preview = |number| PeerPlace::Preview {
         claim: claim.id,
         number,
@@ -621,4 +622,237 @@ fn the_authors_presence_names_a_windows_caret_and_selection_by_the_characters_th
             selection: Some((bens_claim(2), bens_claim(3))),
         }]
     );
+}
+
+/// What [`PeerPlaces::deadline`] waits for, each alone, with a longest session time of 100 s.
+#[test]
+fn the_places_wait_for_a_presence_to_be_forgotten_a_preview_or_claim_to_end_and_the_next_resend() {
+    let presence = PeerPresence {
+        number: 1,
+        body: vec![],
+        read: None,
+        came_at: 10,
+        came_on: BTreeSet::new(),
+    };
+    let forgetting = PeerPlaces {
+        presences: BTreeMap::from([(BEN, presence)]),
+        ..PeerPlaces::default()
+    };
+    assert_eq!(forgetting.deadline(100), Some(10 + PRESENCE_KEPT + 1));
+
+    let scratch = Scratch::new("deadline");
+    let (ben, _) = scratch.host().attach_connection();
+    let preview = PeerPreview {
+        number: 1,
+        body: vec![],
+        read: None,
+        first_came: 30,
+        came_on: ben,
+    };
+    let mut previewed = PeerPlaces {
+        previews: BTreeMap::from([(bens_claim(1), preview)]),
+        ..PeerPlaces::default()
+    };
+    assert_eq!(previewed.deadline(100), Some(130), "the preview's longest time");
+    previewed.claims_seen = BTreeMap::from([(bens_claim(1), (25, 20))]);
+    previewed.now = 50;
+    assert_eq!(
+        previewed.deadline(100),
+        Some(120),
+        "the claim's, from the earlier of made and seen"
+    );
+    previewed.claims_seen = BTreeMap::from([(bens_claim(1), (20, 25))]);
+    assert_eq!(
+        previewed.deadline(100),
+        Some(120),
+        "the claim's, from the earlier of made and seen"
+    );
+    previewed.now = 120;
+    assert_eq!(
+        previewed.deadline(100),
+        Some(130),
+        "a claim's time that is now waits no more"
+    );
+
+    let resending = PeerPlaces {
+        subscribed: BTreeSet::from([ben]),
+        own_presence: Some(OwnSent {
+            number: 1,
+            body: vec![],
+            at: 40,
+        }),
+        ..PeerPlaces::default()
+    };
+    assert_eq!(resending.deadline(100), Some(40 + PRESENCE_RESENT));
+}
+
+/// Ben's preview of his claim of what the creating step put in, numbered `number`.
+fn bens_held_preview(claim: Dot, number: u64, text: &str) -> PeerPlace {
+    PeerPlace::Preview {
+        claim,
+        number,
+        body: PreviewBody {
+            after: Some(bens_claim(1)),
+            char_range: Some((bens_claim(2), bens_claim(4))),
+            text: text.to_owned(),
+            caret: 2,
+        }
+        .encode(),
+    }
+}
+
+#[test]
+fn a_caret_on_a_character_here_is_shown_and_a_selection_one_of_whose_ends_is_not_here_is_not() {
+    let scratch = Scratch::new("caret-here");
+    let mut host = scratch.host();
+    bens_claim_taken_in(&mut host, 0);
+    let (window, _) = host.attach(at(0));
+    let came_on = connection(&mut host);
+    let body = PresenceBody {
+        author: AuthorId(20),
+        name: "Ben".to_owned(),
+        colour: author_colour(AuthorId(20)).to_owned(),
+        branch: PresenceBranch::Main,
+        windows: vec![PeerWindowPlace {
+            window: 0,
+            caret: Some(PresenceCaret::After(bens_claim(2))),
+            selection: Some((bens_claim(2), bens_claim(40))),
+        }],
+    };
+    let presence = PeerPlace::Presence {
+        opening: BEN,
+        number: 1,
+        body: body.encode(),
+    };
+    let output = host.peer_place(came_on, &presence, at(0));
+    assert_eq!(
+        people(&output, window.window),
+        [vec![WindowPlace {
+            caret: Some(TextAnchor::After(bens_claim(2))),
+            ..bens_place()
+        }]]
+    );
+}
+
+#[test]
+fn a_newer_preview_takes_the_place_of_the_one_before() {
+    let scratch = Scratch::new("preview-newer");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(0));
+    let (came_on, other) = (connection(&mut host), connection(&mut host));
+    host.peer_place(came_on, &bens_preview(3, 1, "re"), at(0));
+    let output = host.peer_place(came_on, &bens_preview(3, 2, "red"), at(0));
+    assert_eq!(sent_to(&output, other), [bens_preview(3, 2, "red")]);
+    let shown = previews(&output, window.window).expect("previews");
+    assert_eq!(
+        shown.iter().map(|preview| preview.text.as_str()).collect::<Vec<_>>(),
+        ["red"]
+    );
+}
+
+/// The texts of the previews a window attached at `now`, after the host's tick then, is shown, and the number of held
+/// words it is shown.
+fn shown_to_a_new_window(host: &mut DocumentHost<MemoryStore>, now: u64) -> (Vec<String>, usize) {
+    host.tick(at(now));
+    let (window, _) = host.attach(at(now));
+    let texts = window
+        .welcome
+        .previews
+        .iter()
+        .map(|preview| preview.text.clone())
+        .collect();
+    (texts, window.welcome.held.len())
+}
+
+#[test]
+fn held_words_and_their_preview_go_the_longest_time_after_the_claim_was_made_when_that_was_before_it_was_seen() {
+    let scratch = Scratch::new("held-made");
+    let mut host = scratch.host();
+    let came_on = connection(&mut host);
+    let (_, claim) = bens_replica_with_claim(&mut host, 0, 10);
+    host.peer_place(came_on, &bens_held_preview(claim.id, 1, "fax"), at(10));
+    let longest = host.replica.lock_times().longest;
+    assert_eq!(shown_to_a_new_window(&mut host, 10), (vec!["fax".to_owned()], 1));
+    assert_eq!(
+        shown_to_a_new_window(&mut host, longest - 1),
+        (vec!["fax".to_owned()], 1)
+    );
+    assert_eq!(shown_to_a_new_window(&mut host, longest), (vec![], 0));
+}
+
+#[test]
+fn held_words_and_their_preview_go_the_longest_time_after_the_claim_was_first_seen_when_that_was_before_it_was_made() {
+    let scratch = Scratch::new("held-seen");
+    let mut host = scratch.host();
+    let came_on = connection(&mut host);
+    let (_, claim) = bens_replica_with_claim(&mut host, 20, 10);
+    host.peer_place(came_on, &bens_held_preview(claim.id, 1, "fax"), at(15));
+    let longest = host.replica.lock_times().longest;
+    assert_eq!(
+        shown_to_a_new_window(&mut host, longest + 9),
+        (vec!["fax".to_owned()], 1)
+    );
+    assert_eq!(shown_to_a_new_window(&mut host, longest + 10), (vec![], 0));
+}
+
+/// The previews of this device's own in `places`: their claim and text.
+fn own_previews(places: &[PeerPlace]) -> Vec<(Dot, String)> {
+    places
+        .iter()
+        .filter_map(|place| match place {
+            PeerPlace::Preview { claim, body, .. } => match PreviewBody::decode(body) {
+                ReadBody::Read(read) => Some((*claim, read.text)),
+                other => panic!("a preview body of this format, not {other:?}"),
+            },
+            PeerPlace::Presence { .. } => None,
+        })
+        .collect()
+}
+
+#[test]
+fn what_the_author_types_goes_to_the_connections_as_the_preview_of_their_claim_each_time_it_changes() {
+    let scratch = Scratch::new("own-preview");
+    let mut host = scratch.host();
+    let (mut ben, claim) = bens_replica_with_claim(&mut host, 0, 0);
+    let release = ben.release(AuthorId(20), 0, claim.id).unwrap().clone();
+    host.receive_lock(release, at(0));
+    let (window, _) = host.attach(at(0));
+    let ben = connection(&mut host);
+    let own_opening = host.folder.opening();
+    let mut typed = |text: &str, token: &str| {
+        let edit = TextEdit {
+            after: Some(WindowCharId::Real(bens_claim(4))),
+            remove: None,
+            text: text.to_owned(),
+        };
+        let (done, output) = host.replace_text(window.window, RequestToken(token.to_owned()), edit, at(1));
+        assert!(done.is_ok(), "{done:?}");
+        own_previews(&sent_to(&output, ben))
+    };
+    let first = typed("s", "1");
+    let [(own_claim, _)] = first.as_slice() else {
+        panic!("one preview, not {first:?}");
+    };
+    assert_eq!(own_claim.opening, own_opening);
+    let second = typed("e", "2");
+    assert_eq!(second.iter().map(|(claim, _)| claim).collect::<Vec<_>>(), [own_claim]);
+    assert_ne!(first[0].1, second[0].1, "the text changed");
+    drop(typed);
+    let ticked = host.tick(at(1));
+    assert_eq!(own_previews(&sent_to(&ticked, ben)), [], "nothing changed");
+}
+
+#[test]
+fn presence_is_on_this_devices_branch_when_both_are_on_main_or_on_the_same_started_branch() {
+    assert!(on_branch(PresenceBranch::Main, &Branch::Main));
+    assert!(on_branch(
+        PresenceBranch::Started(bens_claim(1)),
+        &Branch::Id(bens_claim(1))
+    ));
+    assert!(!on_branch(
+        PresenceBranch::Started(bens_claim(1)),
+        &Branch::Id(bens_claim(2))
+    ));
+    assert!(!on_branch(PresenceBranch::Started(bens_claim(1)), &Branch::Main));
+    assert!(!on_branch(PresenceBranch::Main, &Branch::Id(bens_claim(1))));
 }
