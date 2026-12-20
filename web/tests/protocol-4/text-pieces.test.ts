@@ -48,7 +48,7 @@ describe('the pieces of a paragraph with others\' marks', () => {
   const TEXT: DrawnParagraph[] = [{ id: [A, 0], characters: [...'The quick'].map((ch, k) => ({ id: [A, 1 + k] as [string, number], ch })) }]
   const ANA: MarkUser = { kind: 'user', user: 'Ana', color: '#e6194b' }
   const OWN: MarkUser = { kind: 'own', color: '#3cb44b' }
-  const NONE: WindowMarks = { held: [], previews: [], carets: [], selections: [] }
+  const NONE: WindowMarks = { held: [], previews: [], carets: [], selections: [], pending: [] }
 
   it('cuts the text where held words begin and end, saying who holds them', () => {
     const [p] = paragraphPieces(TEXT, 1, 1, { ...NONE, held: [{ from: 5, to: 9, by: ANA }] })
@@ -124,5 +124,13 @@ describe('the pieces of a paragraph with others\' marks', () => {
     expect(clickedInPreview(after.at, after.preview!, 0)).toBe(10) // right after the typist's caret: nearer the end
     const before = p!.pieces.find((piece) => piece.key === 'pp0')!
     expect(clickedInPreview(before.at, before.preview!, 2)).toBe(5)
+  })
+
+  it('cuts the text where a pending step\'s words begin and end', () => {
+    const [p] = paragraphPieces(TEXT, 0, 0, { ...NONE, pending: [{ from: 5, to: 9, by: ANA }] })
+    expect(p?.pieces.map((piece) => [piece.text, piece.pending ?? null])).toEqual([
+      ['The ', null],
+      ['quick', ANA],
+    ])
   })
 })

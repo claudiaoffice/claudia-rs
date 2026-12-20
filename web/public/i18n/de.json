@@ -2717,6 +2717,8 @@
   "View": "Ansicht",
   "View of the style": "Ansicht des Formats",
   "Waiting for a name": "Wartet auf einen Namen",
+  "Waiting for words held on another device": "Wartet auf Wörter, die auf einem anderen Gerät gehalten werden",
+  "Waiting for {name}'s words": "Wartet auf die Wörter von {name}",
   "Waiting on {names}.": "Wartet auf {names}.",
   "Waiting: {font} is being got for another document on this server": "Wartet: {font} wird gerade für ein anderes Dokument auf diesem Server geholt",
   "Want to change it by hand?": "Von Hand ändern?",

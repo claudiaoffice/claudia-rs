@@ -65,4 +65,12 @@ describe('what the window marks, read from what the device told it (D3134)', () 
     ])
     expect(read.selections).toEqual([{ by: own, char_range: RANGE }])
   })
+
+  it('reads the words of a pending step with whose words it waits for', () => {
+    const pendingWords = [{ step: 's', user: 'Ben', char_range: RANGE }, { step: 't', user: null, char_range: RANGE }]
+    expect(markSourcesOf({ ...state({}), pendingWords }, ANA).pending).toEqual([
+      { by: { kind: 'user', user: 'Ben', color: '#3cb44b' }, char_range: RANGE },
+      { by: { kind: 'user', user: null, color: 'var(--muted)' }, char_range: RANGE },
+    ])
+  })
 })

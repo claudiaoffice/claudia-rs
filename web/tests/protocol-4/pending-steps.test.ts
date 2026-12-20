@@ -16,7 +16,7 @@ async function welcomed(state: PendingStepsState = reactive(emptyPendingSteps())
   return { socket, state, time }
 }
 
-describe('the notes on steps that wait behind someone\'s words (Taiga #1056)', () => {
+describe('the notes on steps that wait behind someone\'s words (D3134)', () => {
   it('[must not break: E18.3] tells the author while a step waits, then for a few seconds that it went in', async () => {
     const { socket, state, time } = await welcomed()
     socket.push('waiting', { step: 'a3-30', region: null, held_by: 'Ben' })
@@ -48,5 +48,34 @@ describe('the notes on steps that wait behind someone\'s words (Taiga #1056)', (
     first.socket.push('waiting', { step: 'a3-30', region: null, held_by: 'Ben' })
     await welcomed(first.state)
     expect(first.state.stepNotes).toEqual([])
+  })
+
+  it('[must not break: E18.3] marks the words of a step that waits, as the named before it gave them, until it is released', async () => {
+    const { socket, state } = await welcomed()
+    socket.push('named', { series: '~3', ids: [{ from: 1, to: ['a3', 30], count: 4 }, { from: 6, to: ['a3', 40], count: 2 }] })
+    socket.push('waiting', { step: 'a3-30', region: null, held_by: 'Ben' })
+    expect(state.pendingWords).toEqual([
+      { step: 'a3-30', user: 'Ben', char_range: { from: ['a3', 30], to: ['a3', 33] } },
+      { step: 'a3-30', user: 'Ben', char_range: { from: ['a3', 40], to: ['a3', 41] } },
+    ])
+    socket.push('released', { step: 'a3-30' })
+    expect(state.pendingWords).toEqual([])
+  })
+
+  it('marks no words for a step whose named came before other text, as they may not be its own', async () => {
+    const { socket, state } = await welcomed()
+    socket.push('named', { series: '~3', ids: [{ from: 1, to: ['a3', 30], count: 4 }] })
+    socket.push('text', { operations: [] })
+    socket.push('waiting', { step: 'a3-34', region: null, held_by: 'Ben' })
+    expect(state.pendingWords).toEqual([])
+    expect(state.stepNotes).toHaveLength(1)
+  })
+
+  it('forgets the marked words with a new welcome', async () => {
+    const first = await welcomed()
+    first.socket.push('named', { series: '~3', ids: [{ from: 1, to: ['a3', 30], count: 1 }] })
+    first.socket.push('waiting', { step: 'a3-30', region: null, held_by: null })
+    await welcomed(first.state)
+    expect(first.state.pendingWords).toEqual([])
   })
 })

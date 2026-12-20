@@ -6,7 +6,7 @@
 // the text (`TextEditor.vue`: the zone and the caret with a name).
 import { computed, nextTick, ref, watch } from 'vue'
 import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
-import { caretName, heldByWords, selectedByWords, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
+import { caretName, heldByWords, pendingWordsFor, selectedByWords, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
 import { clickedInPreview, paragraphPieces, type Piece, type PreviewPlace } from '~/lib/protocol-4/text-pieces'
 import { markSourcesOf } from '~/lib/protocol-4/mark-sources'
 import { windowMarks } from '~/lib/protocol-4/window-marks'
@@ -86,14 +86,16 @@ function mousedown(event: MouseEvent) {
   event.preventDefault()
 }
 
-/** What a piece's mark says, for its title and its description: who holds it, else whose selection it is in. */
+/** What a piece's mark says, for its title and its description: who holds it, whose words it waits for, else whose
+ *  selection it is in. */
 function markWords(piece: Piece): string | undefined {
   if (piece.held) return heldByWords(piece.held)
+  if (piece.pending) return pendingWordsFor(piece.pending)
   return piece.selectedBy ? selectedByWords(piece.selectedBy) : undefined
 }
 
 function pieceClass(piece: Piece) {
-  return { selected: piece.selected, held: piece.held, 'selected-by': piece.selectedBy }
+  return { selected: piece.selected, held: piece.held, 'selected-by': piece.selectedBy, pending: piece.pending }
 }
 </script>
 
@@ -128,7 +130,7 @@ function pieceClass(piece: Piece) {
             :data-at-end="piece.preview?.end"
             :data-preview-before="piece.preview?.before"
             :data-preview-length="piece.preview?.length"
-            :data-testid="piece.held ? 'device-held' : undefined"
+            :data-testid="piece.held ? 'device-held' : piece.pending ? 'device-pending' : undefined"
             >{{ piece.text }}</span
           >
         </template>
@@ -197,6 +199,12 @@ function pieceClass(piece: Piece) {
   background: color-mix(in srgb, var(--c) 14%, transparent);
   border-bottom: 2px solid var(--c);
   border-radius: 2px;
+}
+/* the words of a pending step: a dotted underline, the plainest mark that is not colour; needs the owner's eye */
+.pending {
+  text-decoration: underline dotted var(--muted);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 .peer-caret {
   position: relative;

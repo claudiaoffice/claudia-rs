@@ -82,6 +82,12 @@ export function selectedByWords(by: MarkUser): string {
   return by.user === null ? t('Selected by someone on another device') : t('Selected by {name}', { name: personName(by.user) })
 }
 
+/** What the words of a pending step are described as: whose words they wait for (D3134). */
+export function pendingWordsFor(by: MarkUser): string {
+  if (by.kind === 'own' || by.user !== null) return t("Waiting for {name}'s words", { name: caretName(by) })
+  return t('Waiting for words held on another device')
+}
+
 /** The note on a step that waits behind someone's words, or waited and went in (two-devices.feature); `user` null is
  *  someone on another device the device does not know by name. */
 export function stepNoteWords(note: StepNote): string {

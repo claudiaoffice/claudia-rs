@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alsoWroteNote, caretName, heldByWords, indicatorWords, selectedByWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
+import { alsoWroteNote, caretName, heldByWords, indicatorWords, pendingWordsFor, selectedByWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
 
 describe('the words of a composes window on a device', () => {
   it('says the scenarios\' sentences for the bar and the note', () => {
@@ -46,6 +46,8 @@ describe('the words of a composes window on a device', () => {
     expect(caretName({ ...ana, user: null })).toBe('Someone on another device')
     expect(heldByWords({ ...ana, user: null })).toBe('Held by someone on another device')
     expect(selectedByWords(ana)).toBe('Selected by Ana')
+    expect(pendingWordsFor(ana)).toBe("Waiting for Ana's words")
+    expect(pendingWordsFor({ ...ana, user: null })).toBe('Waiting for words held on another device')
     expect(selectedByWords(own)).toBe('Selected by her in another window')
     expect(selectedByWords({ ...ana, user: null })).toBe('Selected by someone on another device')
     expect(caretName(own)).toBe('You, in another window')

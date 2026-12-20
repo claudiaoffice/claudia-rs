@@ -18,6 +18,8 @@ export interface Piece {
   held?: MarkUser
   /** Whose selection these words are in, when someone else's. */
   selectedBy?: MarkUser
+  /** Whose words these words of a pending step wait for, when they are such. */
+  pending?: MarkUser
   /** Whose caret this is, when it is someone else's. */
   peer?: MarkUser
   /** Part of a preview, which replaces the drawn characters from `at` up to `end`. */
@@ -46,7 +48,7 @@ export interface ParagraphPieces {
   pieces: Piece[]
 }
 
-const NO_MARKS: WindowMarks = { held: [], previews: [], carets: [], selections: [] }
+const NO_MARKS: WindowMarks = { held: [], previews: [], carets: [], selections: [], pending: [] }
 
 /** The pieces of every paragraph, with the caret at `caretAt`, the selection from there to `markAt`, and `marks`. */
 export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: number, markAt: number, marks: WindowMarks = NO_MARKS): ParagraphPieces[] {
@@ -77,7 +79,7 @@ export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: 
       if (at === end) break
       const ch = paragraph.characters[at - first]!.ch
       const over = (spans: WindowMarks['held']) => spans.find((h) => h.from <= at && at <= h.to)?.by
-      textInto(pieces, { at, ch, selected: at >= from && at < to, held: over(marks.held), selectedBy: over(marks.selections) })
+      textInto(pieces, { at, ch, selected: at >= from && at < to, held: over(marks.held), selectedBy: over(marks.selections), pending: over(marks.pending) })
     }
     return { key: keyOf(paragraph.id), end, empty: paragraph.characters.length === 0, pieces }
   })
@@ -94,17 +96,19 @@ interface DrawnPlace {
   selected: boolean
   held: MarkUser | undefined
   selectedBy: MarkUser | undefined
+  pending: MarkUser | undefined
 }
 
 /** A drawn character joins the piece before it when it is drawn alike, else begins one. */
-function textInto(pieces: Piece[], { at, ch, selected, held, selectedBy }: DrawnPlace) {
+function textInto(pieces: Piece[], { at, ch, selected, held, selectedBy, pending }: DrawnPlace) {
   const last = pieces.at(-1)
   const alike = last && !last.caret && !last.peer && !last.preview && last.selected === selected
-  if (alike && sameMarkUser(last.held, held) && sameMarkUser(last.selectedBy, selectedBy)) {
+  if (alike && sameMarkUser(last.held, held) && sameMarkUser(last.selectedBy, selectedBy) && sameMarkUser(last.pending, pending)) {
     last.text += ch
     return
   }
-  pieces.push({ key: `t${at}`, at, text: ch, selected, caret: false, ...(held ? { held } : {}), ...(selectedBy ? { selectedBy } : {}) })
+  const marked = { ...(held ? { held } : {}), ...(selectedBy ? { selectedBy } : {}), ...(pending ? { pending } : {}) }
+  pieces.push({ key: `t${at}`, at, text: ch, selected, caret: false, ...marked })
 }
 
 /** A preview: its text before its typist's caret, the caret, its text after; empty parts left out. */

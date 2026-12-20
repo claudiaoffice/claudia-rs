@@ -8,7 +8,7 @@ const DRAWN: DrawnParagraph[] = [
   { id: [A, 0], characters: [...'The quick'].map((ch, k) => ({ id: [A, 1 + k] as [string, number], ch })) },
   { id: [A, 20], characters: [...'Far'].map((ch, k) => ({ id: [A, 21 + k] as [string, number], ch })) },
 ]
-const NONE: MarkSources = { held: [], previews: [], carets: [], selections: [] }
+const NONE: MarkSources = { held: [], previews: [], carets: [], selections: [], pending: [] }
 const ANA = { user: 'Ana', color: '#e6194b' }
 
 describe('the marks a window draws over its text', () => {
@@ -97,5 +97,10 @@ describe('the marks a window draws over its text', () => {
       ],
     })
     expect(marks.carets.map((c) => c.key)).toEqual(['elsewhere', 'Ana'])
+  })
+
+  it('marks the words of a pending step by drawn place, with whose words it waits for', () => {
+    const marks = windowMarks(DRAWN, { ...NONE, pending: [{ by: { kind: 'user', ...ANA }, char_range: { from: [A, 21], to: [A, 23] } }] })
+    expect(marks.pending).toEqual([{ from: 11, to: 13, by: { kind: 'user', ...ANA } }])
   })
 })

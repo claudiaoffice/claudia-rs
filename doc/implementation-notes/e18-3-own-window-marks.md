@@ -24,8 +24,8 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
   replaces what it holds, and a welcome empties all three (the device sends them again right after it when not empty).
 - **Who** (D3134). An item with `own_window` (D3107) is the device's other window: "You, in another window" on its
   caret, "Held by her in another window" on its words; never decided from a name, as a peer may share it. A `user`
-  null is someone on another device whose name is not known (D3130). A `locked` refusal without `held_by` is the own
-  other window (D3120). Previews carry `own_window` too (D3133). The colour is the window's in the list of who is
+  null is someone on another device whose name is not known (D3130). A stopgap until #1061: a `locked` refusal without
+  `held_by` is taken for the own other window, as the device leaves `held_by` out for any claimant today. Previews carry `own_window` too (D3133). The colour is the window's in the list of who is
   here.
 - **Held words and refusing.** The mark covers `char_range`; `locksOf` refuses an edit from `after` through the end of
   `char_range` (D3107), so typing right after the character before the held words is refused before it is drawn, as
@@ -44,10 +44,12 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
   the other text notes stay until the next key or click. `PendingSteps` keeps a note while a step waits and, once it is
   `released` or another's `other_waited`, one for `NOTE_MS`. It forgets them at a welcome, as a release may have come
   while the window was away. Time is an injected `sleep`, the session's own.
+- **Pending words.** `PendingSteps` keeps the ranges of the last `named` (cleared by a `text` after it) and gives them
+  to the step of the `waiting` that follows; the words stay marked, "Waiting for Ben's words", until `released`.
 - **Looks** are composes' for colleagues in the text (`TextEditor.vue`'s zone and caret with a name), copied into
-  `DeviceTextView.vue`'s styles. Held words carry who holds them, and words in another's selection whose it is, as `title` and
-  `aria-description`, not as hidden text in
-  the text box.
+  `DeviceTextView.vue`'s styles. Held words, pending words and words in another's selection say whose they are as
+  `title` and `aria-description`, not as hidden text in the text box; the name on another window's caret is hidden
+  from screen readers there, and a selection has a dashed underline besides its tint (WCAG 1.4.1).
 
 ## Needs the owner's eye (no mock in `design/`)
 
@@ -55,7 +57,7 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 - A selection drawn as the zone's tint without its underline.
 - The step notes' words and their place: a plain list under the text note.
 - Four seconds for the notes that go by themselves.
-- Pending steps are not marked in the text (D3134 says why), only noted.
+- The dotted underline of a pending step's words.
 - The lock list under "Who is here": "You have a lock on part of the text in another window".
 
 ## Assumptions
@@ -99,6 +101,5 @@ pages, keys pressed one by one, in **Chromium** and in **Firefox**, the same in 
 ## What could not be run
 
 - `waiting`, `released` and `other_waited` on a device: between two windows of one device no step waits; they are
-  tested on the scripted device only, for #1060. To mark a pending step's words, #1047 points at the `named` event that
-  comes right before `waiting`: its ids are the step's characters.
+  tested on the scripted device only, for #1060.
 - Selections on a device: the windows sent none in the check (the keyboard selection of the text view was not used).

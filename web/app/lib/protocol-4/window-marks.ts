@@ -41,6 +41,8 @@ export interface MarkSources {
   carets: CaretSource[]
   /** Others' selections, placed as held words are. */
   selections: HeldSource[]
+  /** The words of this window's pending steps, each `by` the user whose words it waits for. */
+  pending: HeldSource[]
 }
 
 /** Held words, from the drawn character `from` to `to`, both included. */
@@ -74,6 +76,8 @@ export interface WindowMarks {
   carets: CaretMark[]
   /** Others' selections, as held words are placed. */
   selections: HeldMark[]
+  /** The words of this window's pending steps, as held words are placed. */
+  pending: HeldMark[]
 }
 
 /** The marks of `sources` over the drawn paragraphs. */
@@ -99,7 +103,7 @@ export function windowMarks(paragraphs: readonly DrawnParagraph[], sources: Mark
     const typing = previews.some((p) => sameMarkUser(p.by, by) && p.at <= at && at <= p.at + p.replaced)
     return at > 0 && !typing ? [{ key, at, by }] : []
   })
-  return { held: spans(sources.held), previews, carets, selections: spans(sources.selections) }
+  return { held: spans(sources.held), previews, carets, selections: spans(sources.selections), pending: spans(sources.pending) }
 }
 
 /** Whether two marks are of the same user, or both of the own other window. */

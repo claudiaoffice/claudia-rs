@@ -5,6 +5,7 @@
 // (D3107, D3133, D3134); a `user` null is someone on another device whose name is not known (D3130).
 import type { User } from '../protocol-4.generated'
 import { locksOf, type PeopleState } from './people'
+import type { PendingWords } from './pending-steps'
 import type { MarkUser, MarkSources } from './window-marks'
 
 /** The colour of someone not in the list of who is here. */
@@ -17,7 +18,7 @@ export interface MarkingWindow {
 }
 
 /** The marks of `state` as this window draws them. */
-export function markSourcesOf(state: PeopleState, me: MarkingWindow): MarkSources {
+export function markSourcesOf(state: PeopleState & { pendingWords?: PendingWords[] }, me: MarkingWindow): MarkSources {
   const by = (user: User | null, own: boolean, connection?: string) => markUserOf(state, me, { user, own, connection })
   const held = state.held.flatMap((words) => (words.char_range ? [{ by: by(words.user, words.own_window), char_range: words.char_range }] : []))
   const peers = locksOf({ ...state, held: [] }).flatMap((lock) => lock.char_ranges.map((char_range) => ({ by: by(lock.user, lock.own), char_range })))
@@ -27,6 +28,7 @@ export function markSourcesOf(state: PeopleState, me: MarkingWindow): MarkSource
     previews: state.previews.map((preview) => ({ ...preview, by: by(preview.user, preview.own_window) })),
     carets: places.flatMap((place) => (place.caret ? [{ key: place.id, by: by(place.user, place.own_window, place.id), after: place.caret.after }] : [])),
     selections: places.flatMap((place) => (place.selection ? [{ by: by(place.user, place.own_window, place.id), char_range: place.selection }] : [])),
+    pending: (state.pendingWords ?? []).map((words) => ({ by: by(words.user, false), char_range: words.char_range })),
   }
 }
 
