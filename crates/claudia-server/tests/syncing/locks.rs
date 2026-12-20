@@ -1,0 +1,265 @@
+//! Syncing locks between devices, headless (Taiga #1060): a part held on one device is refused on the other; a step
+//! made without the claim waits on both and shows on both at the release; a lost lock across devices; and the
+//! acknowledgements, passed on and kept, with nothing pruned (P2P design decision 25, D3162, Q9 of the design
+//! skeleton).
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+use std::time::Duration;
+
+use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::storage::SealedStep;
+use claudia_server::connection::wire::{Message, encode};
+use claudia_server::host::{
+    AttachedWindow, EditRefusal, Have, Holder, MainFingerprint, RequestToken, TextEdit, WindowCharId, WindowEvent,
+};
+use tokio::io::AsyncWriteExt;
+
+use crate::devices::scripted::Scripted;
+use crate::devices::{Author, Device};
+
+/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
+const WITHIN: Duration = Duration::from_secs(20);
+
+/// The text both devices start with: twelve words, so that a claim at its end leaves its first words free.
+const WORDS: &str = "one two three four five six seven eight nine ten eleven twelve";
+
+/// The text written by Ana on no device, and the dot of its last character.
+fn written() -> (Vec<SealedStep>, Dot) {
+    let words = Author::new(10).types(WORDS, 1);
+    let first = words[0].id;
+    let length = u64::try_from(WORDS.chars().count()).unwrap();
+    let last = Dot {
+        counter: first.counter + length - 1,
+        ..first
+    };
+    (words, last)
+}
+
+/// `text` typed by `window` after the character `after`.
+async fn type_after(window: &AttachedWindow, after: Dot, text: &str) -> Result<(), EditRefusal> {
+    let edit = TextEdit {
+        after: Some(WindowCharId::Real(after)),
+        remove: None,
+        text: text.to_owned(),
+    };
+    window
+        .replace_text(RequestToken("1".to_owned()), edit)
+        .await
+        .map(|_| ())
+}
+
+/// Completes once `device` has a step that went out after everything `from` made so far: what `from` sends to a
+/// connection goes in the order made, so `device` has taken in every lock entry `from` made before it.
+async fn passed_on(from: &Device, device: &Device, marker: &mut Author) {
+    let step = marker.types("x", 1);
+    from.types(&step).await;
+    device.has(&step).await;
+}
+
+/// The text of the mains of `a` and `b`, once they are the same and the text holds every one of `shown`.
+async fn settled(a: &Device, b: &Device, shown: &[&str]) -> String {
+    let waiting = async {
+        loop {
+            let (main, other) = (a.main().await, b.main().await);
+            if main == other && shown.iter().all(|words| text(&main).contains(words)) {
+                return text(&main);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, waiting).await.unwrap()
+}
+
+/// Completes once `device`'s main has `step` pending, hidden until its claim is released.
+async fn pending_on(device: &Device, step: Dot) {
+    let waiting = async {
+        while !device.main().await.pending.contains(&step) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, waiting).await.unwrap();
+}
+
+/// The next event of `window` that `wanted` picks.
+async fn told(window: &mut AttachedWindow, wanted: impl Fn(&WindowEvent) -> bool) -> WindowEvent {
+    let waiting = async {
+        loop {
+            let event = window.next_event().await.unwrap();
+            if wanted(&event) {
+                return event;
+            }
+        }
+    };
+    tokio::time::timeout(WITHIN, waiting).await.unwrap()
+}
+
+/// The text of `main`, paragraph breaks left out.
+fn text(main: &MainFingerprint) -> String {
+    main.texts[0]
+        .text
+        .replace(claudia_core::replication::PARAGRAPH_BREAK, "")
+}
+
+/// Must not break: E18.10. The key risk of syncing locks: what one device holds, the other refuses, until the release
+/// reaches it (P2P design decision 25).
+#[tokio::test]
+async fn must_not_break_a_part_held_on_one_device_is_refused_on_the_other_until_the_release() {
+    let (words, end) = written();
+    let mut marker = Author::new(40);
+    let a = Device::start("a", &words, &[]).await;
+    let b = Device::start("b", &words, &[a.address()]).await;
+    passed_on(&a, &b, &mut marker).await;
+    let anas = a.window().await;
+    type_after(&anas, end, " red").await.unwrap();
+    passed_on(&a, &b, &mut marker).await;
+    let bens = b.window().await;
+    let refused = type_after(&bens, end, "!").await;
+    assert!(
+        matches!(
+            refused,
+            Err(EditRefusal::Locked {
+                holder: Holder::Person { .. }
+            })
+        ),
+        "{refused:?}"
+    );
+    drop(anas);
+    let after_release = async {
+        while type_after(&bens, end, "!").await.is_err() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, after_release).await.unwrap();
+    drop(bens);
+    settled(&a, &b, &["!", " red"]).await;
+}
+
+/// The late claim (D3012): a step made without having seen the claim waits on both devices, and both show it at the
+/// release; the claimant's windows are told it waited (the design skeleton's §2.5).
+#[tokio::test]
+async fn a_step_made_without_the_claim_waits_on_both_devices_and_shows_on_both_at_the_release() {
+    let (words, end) = written();
+    let mut marker = Author::new(40);
+    let a = Device::start("a", &words, &[]).await;
+    let b = Device::start("b", &words, &[a.address()]).await;
+    passed_on(&a, &b, &mut marker).await;
+    let (anas, mut anas_other) = (a.window().await, a.window().await);
+    type_after(&anas, end, " red").await.unwrap();
+    passed_on(&a, &b, &mut marker).await;
+    let mut carl = Author::new(30);
+    carl.receives(&words);
+    let late = carl.types_after(end, " old");
+    b.types(std::slice::from_ref(&late)).await;
+    pending_on(&b, late.id).await;
+    pending_on(&a, late.id).await;
+    assert!(!text(&a.main().await).contains("old"), "hidden until the release");
+    drop(anas);
+    let waited = told(&mut anas_other, |event| {
+        matches!(event, WindowEvent::OtherWaited { .. })
+    })
+    .await;
+    assert_eq!(
+        waited,
+        WindowEvent::OtherWaited {
+            step: late.id,
+            author_name: None
+        }
+    );
+    settled(&a, &b, &[" old", " red"]).await;
+}
+
+/// A lost lock across devices (D3062): two devices apart claim the same words; when they meet, the smaller stamp wins,
+/// the loser's session ends at once and its result waits, and at the winner's release both show both results and the
+/// winner's other window is told the loser's waited.
+#[tokio::test]
+async fn a_claim_that_lost_to_another_devices_waits_for_its_release_on_both() {
+    let (words, end) = written();
+    let a = Device::start("a", &words, &[]).await;
+    let mut b = Device::start("b", &words, &[]).await;
+    let (anas, anas_other) = (a.window().await, a.window().await);
+    let (bens, bens_other) = (b.window().await, b.window().await);
+    type_after(&anas, end, " red").await.unwrap();
+    type_after(&bens, end, " old").await.unwrap();
+    let (mut anas, mut bens) = (anas, bens);
+    b.connect(&[a.address()]).await;
+    let is_waiting = |event: &WindowEvent| matches!(event, WindowEvent::Waiting { .. });
+    let (lost, mut winners_other) = tokio::select! {
+        event = told(&mut anas, is_waiting) => (event, bens_other),
+        event = told(&mut bens, is_waiting) => (event, anas_other),
+    };
+    let WindowEvent::Waiting { step } = lost else {
+        panic!("waiting");
+    };
+    drop((anas, bens));
+    let waited = told(&mut winners_other, |event| {
+        matches!(event, WindowEvent::OtherWaited { .. })
+    })
+    .await;
+    assert_eq!(
+        waited,
+        WindowEvent::OtherWaited {
+            step,
+            author_name: None
+        }
+    );
+    settled(&a, &b, &[" old", " red"]).await;
+}
+
+/// Acknowledgements are passed on as they came and kept, and the cut prunes nothing (D3162, Q9 of the design
+/// skeleton): a device that joins later gets every step, both lock entries and the acknowledgement of each device.
+#[tokio::test]
+async fn acknowledgements_are_passed_on_and_kept_and_nothing_is_pruned() {
+    let (words, end) = written();
+    let mut marker = Author::new(40);
+    let a = Device::start("a", &words, &[]).await;
+    let b = Device::start("b", &words, &[a.address()]).await;
+    passed_on(&a, &b, &mut marker).await;
+    let anas = a.window().await;
+    type_after(&anas, end, " red").await.unwrap();
+    drop(anas);
+    let joining = async {
+        loop {
+            let (steps, locks, acknowledgements) = catch_up(&a).await;
+            if acknowledgements.len() == 2 {
+                return (steps, locks, acknowledgements);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let (steps, locks, acknowledgements) = tokio::time::timeout(WITHIN, joining).await.unwrap();
+    assert!(steps.contains(&words[0].id), "nothing is pruned: {steps:?}");
+    assert_eq!(steps.len(), 3, "the words, the marker and Ana's result: {steps:?}");
+    assert_eq!(locks, 2, "the claim and its release");
+    assert_ne!(
+        acknowledgements[0], acknowledgements[1],
+        "one of each device: the other's passed on as it came"
+    );
+}
+
+/// What a device that has only the creating step gets from `device` as it catches up: the ids of the steps, how many
+/// lock entries, and the replica of each acknowledgement.
+async fn catch_up(device: &Device) -> (Vec<Dot>, usize, Vec<[u8; 8]>) {
+    let mut joining = Scripted::dial(device).await;
+    assert!(matches!(joining.message().await, Message::Hello(_)));
+    assert!(matches!(joining.message().await, Message::Have(_)));
+    let have = Have {
+        steps: crate::steps::have_of(&[]),
+        locks: VersionVector::default(),
+    };
+    joining.stream.write_all(&encode(&Message::Have(have))).await.unwrap();
+    let (mut steps, mut locks, mut acknowledgements) = (Vec::new(), 0, Vec::new());
+    loop {
+        match joining.message().await {
+            Message::Steps(part) => steps.extend(part.iter().map(|step| step.id)),
+            Message::Locks(entries) => locks += entries.entries.len(),
+            Message::Acknowledgement(acknowledgement) => acknowledgements.push(acknowledgement.replica),
+            Message::CaughtUp => return (steps, locks, acknowledgements),
+            other => panic!("not of a catch-up: {other:?}"),
+        }
+    }
+}

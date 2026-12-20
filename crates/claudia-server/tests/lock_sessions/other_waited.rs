@@ -53,8 +53,12 @@ fn every_window_is_told_once_when_another_authors_step_waited_behind_the_claim_a
         step: carls.id,
         author_name: None,
     };
-    assert_eq!(other_waited(&events, window), [told.clone()], "{events:?}");
-    assert_eq!(other_waited(&events, other), [told], "every window of the winner's device");
+    assert_eq!(other_waited(&events, window), std::slice::from_ref(&told), "{events:?}");
+    assert_eq!(
+        other_waited(&events, other),
+        [told],
+        "every window of the winner's device"
+    );
     assert_eq!(other_waited(&ana.tick(ana.now + 1), window), [], "told once");
 }
 
@@ -69,4 +73,21 @@ fn a_step_that_did_not_wait_is_not_told() {
     let mut events = ana.receive_step(&carls);
     events.extend(ana.tick(ana.now + 3));
     assert_eq!(other_waited(&events, window), [], "{events:?}");
+}
+
+/// The loser's result can reach the winner after the winner's release: it waited all the same, and is told.
+#[test]
+fn a_step_that_comes_after_the_release_of_the_claim_it_waited_behind_is_told() {
+    let mut ana = Device::new("other-waited-late", &[DOG]);
+    let window = ana.attach();
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let carls = carls_step(&ana, brown, " old");
+    let mut events = ana.tick(ana.now + 3);
+    events.extend(ana.receive_step(&carls));
+    let told = WindowEvent::OtherWaited {
+        step: carls.id,
+        author_name: None,
+    };
+    assert_eq!(other_waited(&events, window), [told], "{events:?}");
 }

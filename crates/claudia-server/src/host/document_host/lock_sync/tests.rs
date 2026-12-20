@@ -164,7 +164,7 @@ fn bytes_that_are_no_lock_entry_are_refused_and_nothing_is_taken_in() {
         host.receive_locks(Some(keys[0]), &entries(&[&peer.claim, &broken]), NOW),
         Err(StepRefusal::Malformed)
     );
-    assert!(host.replica.lock_entries().is_empty());
+    assert_eq!(host.replica.lock_entries().len(), 0);
 }
 
 /// Catch-up sends the lock entries the other lacks, in the order kept, and every acknowledgement known (D3162).

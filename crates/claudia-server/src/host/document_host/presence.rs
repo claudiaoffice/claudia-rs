@@ -43,13 +43,13 @@ pub struct HeldWords {
 
 /// What the document host keeps for presence: what each window told of where it is, what each window was last shown
 /// of the others, which window each waiting result is to be told about, with the branch it waits on, and each step of
-/// another author that waits behind this device's claim, with the branch it waits on.
+/// another author let through at this device's release that the windows were told of.
 #[derive(Debug, Default)]
 pub(super) struct Presences {
     told: BTreeMap<WindowId, ToldPlace>,
     shown: BTreeMap<WindowId, ShownPresence>,
     waiting: BTreeMap<Dot, (WindowId, Branch)>,
-    others_waiting: BTreeMap<Dot, Branch>,
+    others_told: BTreeSet<Dot>,
 }
 
 /// Where a window told it is, by the ids it named: provisional ones become dots once `named` gave them (D3120), so
@@ -232,21 +232,18 @@ where
         }
     }
 
-    /// Tells every window of each step of another author that waited behind this device's claim and is let through
-    /// now, its claim released (the design skeleton's §2.5: the winner of the race is told, protocol 4's
-    /// `other_waited`); then keeps each such step that waits now, on the branch the device types on. The author's
-    /// name is the presence's, which this build does not have (Taiga #1061).
+    /// Tells every window, once, of each step of another author that waited behind this device's claim and is let
+    /// through now, its claim released: once seen hidden, or come after the release (the design skeleton's §2.5: the
+    /// winner of the race is told, protocol 4's `other_waited`). Every opening claims anew, so a claim of this
+    /// opening is of this run. The author's name is the presence's, which this build does not have (Taiga #1061).
     fn tell_other_waited(&mut self, output: &mut HostOutput) {
         let own = self.replica.history().opening();
-        let let_through: Vec<Dot> = self
-            .presences
-            .others_waiting
-            .iter()
-            .filter(|&(step, branch)| !self.replica.branch(branch).pending().get(step).is_some_and(is_hidden))
-            .map(|(&step, _)| step)
-            .collect();
-        for step in let_through {
-            self.presences.others_waiting.remove(&step);
+        let branch = self.sessions.branch().clone();
+        for (step, pending) in self.replica.branch(&branch).pending() {
+            let waited_on_own = matches!(pending, Pending::After { claim, .. } if claim.opening == own);
+            if step.opening == own || !waited_on_own || !self.presences.others_told.insert(step) {
+                continue;
+            }
             for &window in &self.windows {
                 let told = WindowEvent::OtherWaited {
                     step,
@@ -255,18 +252,7 @@ where
                 output.windows.push((window, told));
             }
         }
-        let branch = self.sessions.branch().clone();
-        for (step, pending) in self.replica.branch(&branch).pending() {
-            if step.opening != own && matches!(pending, Pending::Hidden { claim } if claim.opening == own) {
-                self.presences.others_waiting.insert(step, branch.clone());
-            }
-        }
     }
-}
-
-/// Whether a pending step is hidden still, its claim not released.
-fn is_hidden(pending: &Pending) -> bool {
-    matches!(pending, Pending::Hidden { .. })
 }
 
 /// What `window` should be shown of the others now: every other window's place, and the words the live session holds

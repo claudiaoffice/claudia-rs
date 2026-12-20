@@ -20,11 +20,13 @@ use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::connection::{Connections, KeptCounts};
 use claudia_server::documents::Documents;
-use claudia_server::host::{MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
+use claudia_server::host::{AttachedWindow, MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
 
 use crate::common::Scratch;
+
+pub(crate) mod scripted;
 
 /// The document every device has, named by the dot of its creating step (D3161), which [`creating_step`] makes.
 pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
@@ -84,6 +86,24 @@ impl Author {
             })
             .collect()
     }
+
+    /// Takes in `steps`, as when the author has read them.
+    pub(crate) fn receives(&mut self, steps: &[SealedStep]) {
+        for step in steps {
+            self.replica.receive(step.unseal().unwrap(), &AllowAll).unwrap();
+        }
+    }
+
+    /// A step that types `text` after the character `after`, sealed: made without any lock entry, as by an author
+    /// who had seen none.
+    pub(crate) fn types_after(&mut self, after: Dot, text: &str) -> SealedStep {
+        let typing = Primitives(vec![Primitive::Insert {
+            sequence: Key::of_document("text"),
+            after: Some(after),
+            text: text.to_owned(),
+        }]);
+        SealedStep::seal(self.replica.make(self.author, 0, typing, &AllowAll).unwrap())
+    }
 }
 
 /// One device: its data folder, its documents and, while it is connected, its connections.
@@ -110,6 +130,12 @@ impl Device {
             store.append(step).unwrap();
         }
         drop(store);
+        // The task runs on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
+        std::fs::write(
+            scratch.path().join("settings.toml"),
+            "format = 1\n[locks]\nidle = 3600\nlongest = 3600\n",
+        )
+        .unwrap();
         let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
         documents.open_all().unwrap();
         let mut device = Self {
@@ -153,6 +179,11 @@ impl Device {
         for step in steps {
             assert!(host.receive(step.clone()).await);
         }
+    }
+
+    /// A window attached to the document, as when its author opens it on this device.
+    pub(crate) async fn window(&self) -> AttachedWindow {
+        self.documents.attach_window(DOCUMENT).await.unwrap()
     }
 
     /// Completes once the device has delivered, and so stored, every one of `steps`.

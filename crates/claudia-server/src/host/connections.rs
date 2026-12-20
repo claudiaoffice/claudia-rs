@@ -242,7 +242,6 @@ impl ConnectionChannels {
                 steps: steps.into(),
                 answer,
             }),
-            ConnectionRequest::Steps { .. } => {}
             // Taken in at once: lock entries are small, and a frame of them is one part of catch-up at most.
             ConnectionRequest::Locks {
                 connection,
@@ -257,7 +256,8 @@ impl ConnectionChannels {
                 let _ = answer.send(answer_with);
                 return self.send(host, output);
             }
-            ConnectionRequest::Locks { .. } => {}
+            // From a connection the document host let go: dropped, which closes it.
+            ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } => {}
             ConnectionRequest::LockCatchUp { theirs, answer } => {
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.lock_catch_up(&theirs).map(|caught_up| answer.send(caught_up));
