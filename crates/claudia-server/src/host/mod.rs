@@ -24,8 +24,8 @@ pub use connections::{
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
-    AdoptedConnection, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldBy, HeldWords,
-    Holder, HostClosed, HostNow, HostOutput, MadeHere, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT,
+    AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldBy,
+    HeldWords, Holder, HostClosed, HostNow, HostOutput, MadeHere, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT,
     PREVIEWS_WAITING, PeerPerson, PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk,
     ShownParagraph, ShownText, ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
 };

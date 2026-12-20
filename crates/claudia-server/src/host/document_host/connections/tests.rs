@@ -302,22 +302,19 @@ fn a_connection_detached_is_sent_nothing_more() {
     assert_eq!(host.receive(None, &steps[0], NOW).unwrap().connections, []);
 }
 
-/// Taiga #1062: a connection a first replica took before its document came keeps its key, and no key given then, also
-/// to a connection closed since, is given again.
+/// Taiga #1062: the connections a first replica attached before its document came keep their keys and how they stood,
+/// and no key given then, also to a connection closed since, is given again.
 #[test]
-fn an_adopted_connection_keeps_its_key_and_no_key_given_before_is_given_again() {
-    let scratch = Scratch::new("adopted");
+fn connections_taken_over_keep_their_keys_and_no_key_given_before_is_given_again() {
+    let scratch = Scratch::new("taken-over");
     let mut host = scratch.host();
-    let adopted = AdoptedConnection {
-        subscribed: true,
-        caught_up_received: true,
-        ..AdoptedConnection::default()
-    };
-    host.adopt_connection(ConnectionKey(1), adopted);
-    // Keys 0 to 2 were given before; 0 and 2 closed meanwhile.
-    host.give_keys_from(ConnectionKey(3));
-    assert!(host.has_caught_up_received(ConnectionKey(1)));
-    assert_eq!(host.first_haves(ConnectionKey(1)), None);
+    let mut awaiting = AttachedConnections::default();
+    let keys: Vec<ConnectionKey> = (0..3).map(|_| awaiting.attach(Have::default())).collect();
+    awaiting.caught_up_received(keys[1]);
+    awaiting.detach(keys[2]);
+    host.take_over_connections(awaiting);
+    assert!(host.has_caught_up_received(keys[1]));
+    assert_eq!(host.attached_connections(), 2);
     let (next, _) = host.attach_connection();
     assert_eq!(next, ConnectionKey(3));
 }

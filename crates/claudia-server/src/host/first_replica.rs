@@ -19,9 +19,9 @@ use tokio::time::Instant;
 use claudia_core::storage::Store;
 
 use super::{
-    AdoptedConnection, Attached, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, DocumentHost, HostEnd,
-    HostOutput, HostRequests, HostTask, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal,
-    WindowChannels, WindowRequest, close, open_core, serve_until_stopped,
+    Attached, AttachedConnections, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, DocumentHost,
+    HostEnd, HostOutput, HostRequests, HostTask, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest,
+    StepRefusal, WindowChannels, WindowRequest, close, open_core, serve_until_stopped,
 };
 use crate::Error;
 
@@ -125,8 +125,9 @@ pub(super) struct FirstFrame {
 pub(super) struct Awaiting {
     /// The document: its creating step's dot (D3110).
     document: Dot,
-    /// The key the next connection attached gets.
-    next: u64,
+    /// The connections attached, kept as the document host keeps them, which takes them over.
+    attached: AttachedConnections,
+    /// Each one's channel of events, and its outbox once it subscribed to presence.
     connections: BTreeMap<ConnectionKey, AwaitingConnection>,
     /// The presence and previews that came, in their order, at most [`PRESENCE_REQUESTS`]: handed to the document
     /// host once it opens, as the other end sends its presence before its steps (D3162).
@@ -134,13 +135,12 @@ pub(super) struct Awaiting {
     windows: WaitingWindows,
 }
 
-/// What a first replica's document host keeps of one connection before its document came.
+/// The channels of one connection of a first replica's document host before its document came.
 #[derive(Debug)]
 struct AwaitingConnection {
     events: mpsc::Sender<ConnectionEvent>,
     /// Where its presence and previews wait to be sent, once it subscribed.
     outbox: Option<Arc<PresenceOutbox>>,
-    adopted: AdoptedConnection,
 }
 
 /// How waiting for the document ended.
@@ -184,7 +184,7 @@ where
 async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut HostRequests) -> Waited {
     let mut awaiting = Awaiting {
         document,
-        next: 0,
+        attached: AttachedConnections::default(),
         connections: BTreeMap::new(),
         places: Vec::new(),
         windows: WaitingWindows::new(within),
@@ -248,28 +248,28 @@ impl Awaiting {
             }
             ConnectionRequest::Attach { events, answer } => {
                 // Those that ended without their `Closed` reaching here, as when the channel was full.
-                self.connections.retain(|_, attached| !attached.events.is_closed());
-                let key = ConnectionKey(self.next);
-                self.next += 1;
+                let closed: Vec<ConnectionKey> = (self.connections.iter())
+                    .filter(|(_, channels)| channels.events.is_closed())
+                    .map(|(&key, _)| key)
+                    .collect();
+                for key in closed {
+                    self.detach(key);
+                }
+                // This end has nothing: its first have is the empty one, as the replica opened empty has.
+                let key = self.attached.attach(super::Have::default());
                 if answer.send((key, super::Have::default())).is_ok() {
-                    let attached = AwaitingConnection {
-                        events,
-                        outbox: None,
-                        adopted: AdoptedConnection::default(),
-                    };
-                    self.connections.insert(key, attached);
+                    self.connections
+                        .insert(key, AwaitingConnection { events, outbox: None });
+                } else {
+                    self.detach(key);
                 }
             }
             ConnectionRequest::FirstHave { connection, theirs } => {
-                if let Some(attached) = self.connections.get_mut(&connection) {
-                    attached.adopted.theirs.get_or_insert(theirs);
-                }
+                self.attached.keep_first_have(connection, theirs);
             }
             ConnectionRequest::CatchUp { connection, answer, .. } => {
                 // Nothing here is lacking: the last part, empty, subscribes the connection to every step delivered.
-                if let Some(attached) = self.connections.get_mut(&connection) {
-                    attached.adopted.subscribed = true;
-                }
+                self.attached.subscribe(connection);
                 // A connection that stopped waiting has closed: its `Closed` follows.
                 let _ = answer.send(CatchUpPart::LastSteps(Vec::new()));
             }
@@ -281,17 +281,21 @@ impl Awaiting {
             // From a connection that closed already: its answer is dropped.
             ConnectionRequest::Steps { .. } => {}
             ConnectionRequest::CaughtUpReceived(connection) => {
-                if let Some(attached) = self.connections.get_mut(&connection) {
-                    attached.adopted.caught_up_received = true;
+                if self.attached.has(connection) {
+                    self.attached.caught_up_received(connection);
                     self.windows.caught_up();
                 }
             }
-            ConnectionRequest::Closed(connection) => {
-                self.connections.remove(&connection);
-                self.places.retain(|(from, _)| *from != connection);
-            }
+            ConnectionRequest::Closed(connection) => self.detach(connection),
         }
         None
+    }
+
+    /// Forgets `connection`, and the presence and previews it brought.
+    fn detach(&mut self, connection: ConnectionKey) {
+        self.attached.detach(connection);
+        self.connections.remove(&connection);
+        self.places.retain(|(from, _)| *from != connection);
     }
 
     /// `steps` from `connection` as the first frame, when they begin with the document's creating step; refused as
@@ -328,13 +332,13 @@ impl Awaiting {
     where
         S::Error: Send + Sync + 'static,
     {
-        // Keys go on after every key given before the document came, also to connections closed since (D3191).
-        task.host.give_keys_from(ConnectionKey(self.next));
+        // Under the keys they had, and keys go on after every one given before, also to connections closed since,
+        // whose `Closed` may still come (D3191).
+        task.host.take_over_connections(self.attached);
         let mut outboxes = Vec::new();
-        for (key, attached) in self.connections {
-            task.host.adopt_connection(key, attached.adopted);
-            task.connections.adopt(key, attached.events);
-            outboxes.extend(attached.outbox.map(|outbox| (key, outbox)));
+        for (key, channels) in self.connections {
+            task.connections.adopt(key, channels.events);
+            outboxes.extend(channels.outbox.map(|outbox| (key, outbox)));
         }
         for (connection, outbox) in outboxes {
             task.serve_presence(PresenceRequest::Subscribe { connection, outbox });

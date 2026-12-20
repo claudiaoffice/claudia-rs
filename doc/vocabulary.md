@@ -615,10 +615,6 @@ A first replica's document host before the document's creating step came from an
 or replica, answers connections as a replica that holds nothing, and lets its windows wait (`Awaiting`, Taiga #1062,
 D3190).
 
-**Adopted connection**
-A connection an awaiting first replica took, which the document host takes over under the same connection key once
-the document came, with its first have messages and whether it is subscribed or caught up (`AdoptedConnection`).
-
 **Dialler**
 The task that keeps a connection for one document to one device address open, dialling again when it closes (D3164).
 

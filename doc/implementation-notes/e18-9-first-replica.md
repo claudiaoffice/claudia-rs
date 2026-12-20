@@ -14,7 +14,7 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
 | `HostOpening::FirstReplica` | `documents::creating` | Makes the folder and opens the document empty, once its creating step came |
 | `serve_first_replica` | `host::first_replica` | The document host of a first replica: awaiting, then served as any document host |
 | `Awaiting`, `WaitingWindows`, `FIRST_REPLICA_WITHIN` | `host::first_replica` | The document host before the document came, the windows that wait (10 s each) |
-| `DocumentHost::adopt_connection`, `give_keys_from`, `AdoptedConnection` | `host::document_host::connections` | Takes over a connection the awaiting first replica attached, under its key |
+| `AttachedConnections`, `DocumentHost::take_over_connections` | `host::document_host::connections` | The connections' bookkeeping (keys, first have messages, subscribed, caught up), which the awaiting first replica keeps as the document host does and hands over whole |
 | `ConnectionChannels::adopt` | `host::connections` | The same, for the thin task's channel of events |
 
 ## How it works
@@ -36,11 +36,12 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
 - **The document comes.** With that frame, `HostOpening::FirstReplica` makes the folder (`DataFolder::create_document`)
   and opens the document as any document opens (D3090): the opening is listed, the store made, the replica opened
   empty. A failure removes the folder again, as a failed create does (`in_a_new_folder`, shared with #1046), and the
-  document stays refused until the program restarts (D3093). Then `Awaiting::hand_over` gives the new task every
-  connection under the key it had (`adopt_connection`, and keys go on after every key given while awaiting,
-  `give_keys_from`, so that a late `Closed` of a connection closed meanwhile detaches nothing else; this end's first have message was the empty one, as the
-  replica's is), subscribes their outboxes, hands in the presences kept, and passes the frame on to be taken in step by
-  step as any other. From here on it is an ordinary document host.
+  document stays refused until the program restarts (D3093). Then `Awaiting::hand_over` gives the new document host
+  the awaiting one's `AttachedConnections` whole (`take_over_connections`): every connection keeps its key and how it
+  stood, this end's first have message was the empty one, as the replica's is, and keys go on after every key given
+  while awaiting, so that a late `Closed` of a connection closed meanwhile detaches nothing else. It gives the thin
+  task each connection's channel (`ConnectionChannels::adopt`), subscribes their outboxes, hands in the presences
+  kept, and passes the frame on to be taken in step by step as any other. From here on it is an ordinary document host.
 - **Welcoming the windows.** A first replica's windows wait (`HostTask::waiting`) until the document has come, a
   connection has said caught up, and no frame of steps waits to be taken in; then each waiting attach is served in the
   order they came, and later windows attach at once. A window that waited 10 s is refused with `NoSuchDocument`, which
@@ -80,7 +81,7 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
     are the same.
   - A window for an id no device sends is refused after its time, with nothing on the disk (paused clock).
   - A program that starts no first replicas refuses such a window at once.
-  - `host::document_host::connections::tests`: an adopted connection keeps its key and how it stood; no key given while
-    awaiting is given again.
+  - `host::document_host::connections::tests`: connections taken over keep their keys and how they stood; no key given
+    while awaiting is given again.
   - A peer that sends another document's creating step first is closed "malformed", and nothing is made.
 - Gate as root: two permission tests fail as they do on main (root ignores file permissions).
