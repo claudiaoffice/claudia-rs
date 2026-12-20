@@ -39,4 +39,14 @@ describe('what the window marks, read from what the device told it (Taiga #1056)
     const presence = { '': { regions: [{ text: RANGE }], locked: true } }
     expect(markSourcesOf(state({ presence }), { ...ANA, user: '' }).held[0]?.holder.kind).toBe('person')
   })
+
+  it('reads the held words, carets and selections of the device\'s other windows', () => {
+    const held = [{ id: '~1', user: null, after: [A, 1] as [string, number], char_range: RANGE }, { id: '~2', user: null, after: [A, 9] as [string, number], char_range: null }]
+    const places = [{ id: '2', user: null, caret: { after: [A, 3] as [string, number] }, selection: RANGE }, { id: '3', user: 'Ben', caret: null, selection: null }]
+    const read = markSourcesOf(state({ held, places }), ANA)
+    const own = { kind: 'own', color: '#4363d8' }
+    expect(read.held).toEqual([{ holder: own, char_range: RANGE }])
+    expect(read.carets).toEqual([{ key: '2', holder: own, after: [A, 3] }])
+    expect(read.selections).toEqual([{ holder: own, char_range: RANGE }])
+  })
 })

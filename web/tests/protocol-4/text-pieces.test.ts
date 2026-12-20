@@ -48,7 +48,7 @@ describe('the pieces of a paragraph with others\' marks', () => {
   const TEXT: DrawnParagraph[] = [{ id: [A, 0], characters: [...'The quick'].map((ch, k) => ({ id: [A, 1 + k] as [string, number], ch })) }]
   const ANA: MarkHolder = { kind: 'person', user: 'Ana', color: '#e6194b' }
   const OWN: MarkHolder = { kind: 'own', color: '#3cb44b' }
-  const NONE: WindowMarks = { held: [], previews: [], carets: [] }
+  const NONE: WindowMarks = { held: [], previews: [], carets: [], selections: [] }
 
   it('cuts the text where held words begin and end, saying who holds them', () => {
     const [p] = paragraphPieces(TEXT, 1, 1, { ...NONE, held: [{ from: 5, to: 9, holder: ANA }] })
@@ -76,7 +76,7 @@ describe('the pieces of a paragraph with others\' marks', () => {
 
   it('draws a preview in place of the words it replaces, with its typist\'s caret inside', () => {
     const preview = { key: 'p', at: 5, replaced: 5, text: 'quick red', caret: 9, holder: OWN }
-    const [p] = paragraphPieces(TEXT, 10, 10, { held: [{ from: 5, to: 9, holder: OWN }], previews: [preview], carets: [{ key: 'gone', at: 7, holder: ANA }] })
+    const [p] = paragraphPieces(TEXT, 10, 10, { ...NONE, held: [{ from: 5, to: 9, holder: OWN }], previews: [preview], carets: [{ key: 'gone', at: 7, holder: ANA }] })
     expect(p?.pieces).toEqual([
       { key: 't1', at: 1, text: 'The ', selected: false, caret: false },
       { key: 'pp0', at: 5, text: 'quick red', selected: false, caret: false, held: OWN, preview: { end: 10 } },
@@ -97,6 +97,14 @@ describe('the pieces of a paragraph with others\' marks', () => {
       ['t1', 'The quick', undefined],
       ['pp0', '!', 10],
       ['ppk', '', 10],
+    ])
+  })
+
+  it('cuts the text where someone else\'s selection begins and ends', () => {
+    const [p] = paragraphPieces(TEXT, 0, 0, { ...NONE, selections: [{ from: 1, to: 3, holder: ANA }] })
+    expect(p?.pieces.map((piece) => [piece.text, piece.selectedBy ?? null])).toEqual([
+      ['The', ANA],
+      [' quick', null],
     ])
   })
 })

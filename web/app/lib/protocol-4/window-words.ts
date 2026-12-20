@@ -87,3 +87,8 @@ export function stepNoteWords(note: StepNote): string {
       return name === null ? t('Words from another device waited for yours and are in the text now') : t("{name}'s words waited for yours and are in the text now", { name })
   }
 }
+
+/** A lock in the list of who is here: someone's, or this device's other window's (`user` null, D3107). */
+export function lockWords(user: string | null): string {
+  return user === null ? t('You have a lock on part of the text in another window') : t('{user} has a lock on part of the text', { user: personName(user) })
+}

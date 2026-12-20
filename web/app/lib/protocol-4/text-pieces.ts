@@ -16,6 +16,8 @@ export interface Piece {
   caret: boolean
   /** Who holds these words, when someone does. */
   held?: MarkHolder
+  /** Whose selection these words are in, when someone else's. */
+  selectedBy?: MarkHolder
   /** Whose caret this is, when it is someone else's. */
   peer?: MarkHolder
   /** Part of a preview, which replaces the drawn characters from `at` up to `end`. */
@@ -30,7 +32,7 @@ export interface ParagraphPieces {
   pieces: Piece[]
 }
 
-const NO_MARKS: WindowMarks = { held: [], previews: [], carets: [] }
+const NO_MARKS: WindowMarks = { held: [], previews: [], carets: [], selections: [] }
 
 /** The pieces of every paragraph, with the caret at `caretAt`, the selection from there to `markAt`, and `marks`. */
 export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: number, markAt: number, marks: WindowMarks = NO_MARKS): ParagraphPieces[] {
@@ -60,7 +62,8 @@ export function paragraphPieces(paragraphs: readonly DrawnParagraph[], caretAt: 
       }
       if (at === end) break
       const ch = paragraph.characters[at - first]!.ch
-      textInto(pieces, at, ch, at >= from && at < to, marks.held.find((h) => h.from <= at && at <= h.to)?.holder)
+      const over = (spans: WindowMarks['held']) => spans.find((h) => h.from <= at && at <= h.to)?.holder
+      textInto(pieces, { at, ch, selected: at >= from && at < to, held: over(marks.held), selectedBy: over(marks.selections) })
     }
     return { key: keyOf(paragraph.id), end, empty: paragraph.characters.length === 0, pieces }
   })
@@ -70,14 +73,24 @@ function caretPiece(at: number): Piece {
   return { key: 'c', at, text: '', selected: false, caret: true }
 }
 
+/** A drawn character, and how it is drawn. */
+interface DrawnPlace {
+  at: number
+  ch: string
+  selected: boolean
+  held: MarkHolder | undefined
+  selectedBy: MarkHolder | undefined
+}
+
 /** A drawn character joins the piece before it when it is drawn alike, else begins one. */
-function textInto(pieces: Piece[], at: number, ch: string, selected: boolean, held: MarkHolder | undefined) {
+function textInto(pieces: Piece[], { at, ch, selected, held, selectedBy }: DrawnPlace) {
   const last = pieces.at(-1)
-  if (last && !last.caret && !last.peer && !last.preview && last.selected === selected && sameHolder(last.held, held)) {
+  const alike = last && !last.caret && !last.peer && !last.preview && last.selected === selected
+  if (alike && sameHolder(last.held, held) && sameHolder(last.selectedBy, selectedBy)) {
     last.text += ch
     return
   }
-  pieces.push({ key: `t${at}`, at, text: ch, selected, caret: false, ...(held ? { held } : {}) })
+  pieces.push({ key: `t${at}`, at, text: ch, selected, caret: false, ...(held ? { held } : {}), ...(selectedBy ? { selectedBy } : {}) })
 }
 
 /** A preview: its text before its typist's caret, the caret, its text after; empty parts left out. */

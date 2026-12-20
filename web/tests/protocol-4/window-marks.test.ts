@@ -8,7 +8,7 @@ const DRAWN: DrawnParagraph[] = [
   { id: [A, 0], characters: [...'The quick'].map((ch, k) => ({ id: [A, 1 + k] as [string, number], ch })) },
   { id: [A, 20], characters: [...'Far'].map((ch, k) => ({ id: [A, 21 + k] as [string, number], ch })) },
 ]
-const NONE: MarkSources = { held: [], previews: [], carets: [] }
+const NONE: MarkSources = { held: [], previews: [], carets: [], selections: [] }
 const ANA = { user: 'Ana', color: '#e6194b' }
 
 describe('the marks a window draws over its text', () => {
@@ -66,5 +66,21 @@ describe('the marks a window draws over its text', () => {
       { key: 'Ana', at: 4, holder: { kind: 'person', ...ANA } },
       { key: 'own', at: 11, holder: { kind: 'own', color: '#fff' } },
     ])
+  })
+
+  it('puts a caret at the head of the text at the start of the first paragraph', () => {
+    const marks = windowMarks(DRAWN, { ...NONE, carets: [{ key: 'Ana', holder: { kind: 'person', ...ANA }, after: null }] })
+    expect(marks.carets).toEqual([{ key: 'Ana', at: 1, holder: { kind: 'person', ...ANA } }])
+  })
+
+  it('marks someone else\'s selection by drawn place, and none it does not draw', () => {
+    const marks = windowMarks(DRAWN, {
+      ...NONE,
+      selections: [
+        { holder: { kind: 'person', ...ANA }, char_range: { from: [A, 2], to: [A, 3] } },
+        { holder: { kind: 'person', ...ANA }, char_range: { from: ['b', 1], to: [A, 3] } },
+      ],
+    })
+    expect(marks.selections).toEqual([{ from: 2, to: 3, holder: { kind: 'person', ...ANA } }])
   })
 })

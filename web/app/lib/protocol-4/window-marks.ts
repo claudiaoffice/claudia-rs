@@ -26,11 +26,11 @@ export interface PreviewSource {
   caret: number
 }
 
-/** Someone's caret, right after the character `after`. */
+/** Someone's caret, right after the character `after`; null: at the head of the text. */
 export interface CaretSource {
   key: string
   holder: MarkHolder
-  after: CharId
+  after: CharId | null
 }
 
 /** Everything the window marks, by ids. */
@@ -38,6 +38,8 @@ export interface MarkSources {
   held: HeldSource[]
   previews: PreviewSource[]
   carets: CaretSource[]
+  /** Others' selections, by the words they hold: drawn as held words are, by drawn place. */
+  selections: HeldSource[]
 }
 
 /** Held words, from the drawn character `from` to `to`, both included. */
@@ -69,25 +71,28 @@ export interface WindowMarks {
   held: HeldMark[]
   previews: PreviewMark[]
   carets: CaretMark[]
+  /** Others' selections, as held words are placed. */
+  selections: HeldMark[]
 }
 
 /** The marks of `sources` over the drawn paragraphs. */
 export function windowMarks(paragraphs: readonly DrawnParagraph[], sources: MarkSources): WindowMarks {
   const drawn: DrawnCharacter[] = paragraphs.flatMap((p) => [{ id: p.id, ch: '' }, ...p.characters])
   const indexOf = (id: CharId) => anchorIndex(drawn, id) - 1
-  const held = sources.held.flatMap(({ holder, char_range }) => {
-    const span = spanOf(indexOf, char_range)
-    return span ? [{ ...span, holder }] : []
-  })
+  const spans = (from: readonly HeldSource[]) =>
+    from.flatMap(({ holder, char_range }) => {
+      const span = spanOf(indexOf, char_range)
+      return span ? [{ ...span, holder }] : []
+    })
   const previews = sources.previews.flatMap((source) => {
     const mark = previewMark(drawn, indexOf, source)
     return mark ? [mark] : []
   })
   const carets = sources.carets.flatMap(({ key, holder, after }) => {
-    const at = indexOf(after) + 1
+    const at = after === null ? 1 : indexOf(after) + 1 // the head of the text is the start of its first paragraph
     return at > 0 ? [{ key, at, holder }] : []
   })
-  return { held, previews, carets }
+  return { held: spans(sources.held), previews, carets, selections: spans(sources.selections) }
 }
 
 function spanOf(indexOf: (id: CharId) => number, range: CharRange): { from: number; to: number } | null {

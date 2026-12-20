@@ -69,6 +69,31 @@ describe('who is on the document, from protocol 4', () => {
     expect(state.previews).toEqual([])
   })
 
+  it('[must not break: E18.3] keeps the held words and the other windows the device sends as sets, and refuses from the character before the held words', async () => {
+    const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
+    const own = { id: '~1', user: null, after: ['a3', 10] as [string, number], char_range: BROWN.text }
+    const emptied = { id: '~2', user: 'Ben', after: ['a3', 20] as [string, number], char_range: null }
+    const head = { id: '~3', user: 'Ben', after: null, char_range: null }
+    socket.push('held', { items: [own, emptied, head] })
+    expect(state.held).toEqual([own, emptied, head])
+    expect(locksOf(state)).toEqual([
+      { user: null, char_ranges: [{ from: ['a3', 10], to: ['a3', 15] }] },
+      { user: 'Ben', char_ranges: [{ from: ['a3', 20], to: ['a3', 20] }] },
+    ])
+    const place = { id: '2', user: null, caret: { after: null }, selection: null }
+    socket.push('people', { items: [place] })
+    expect(state.places).toEqual([place])
+    socket.push('held', { items: [] })
+    socket.push('people', { items: [] })
+    expect(state).toMatchObject({ held: [], places: [] })
+  })
+
+  it('refuses from the first held word when they begin the text', async () => {
+    const { socket, state } = await welcomed()
+    socket.push('held', { items: [{ id: '~1', user: null, after: null, char_range: BROWN.text }] })
+    expect(locksOf(state)).toEqual([{ user: null, char_ranges: [BROWN.text] }])
+  })
+
   it('counts only text in a lock, and no lock that holds no text', async () => {
     const { state } = await welcomed({ ...WELCOME, presence: [{ user: 'Ben', regions: [{ style: 's1' }], locked: true }] })
     expect(locksOf(state)).toEqual([])
@@ -88,6 +113,8 @@ describe('who is on the document, from protocol 4', () => {
     again.open()
     again.answer(1, WELCOME)
     first.socket.push('previews', { items: [{ id: 'p', user: 'Ben', after: null, char_range: null, text: 'x', caret: 1 }] })
+    first.socket.push('held', { items: [{ id: '~1', user: null, after: null, char_range: BROWN.text }] })
+    first.socket.push('people', { items: [{ id: '2', user: null, caret: null, selection: BROWN.text }] })
     first.people.welcome(await answer, window)
     expect(first.state).toEqual(emptyPeople())
   })

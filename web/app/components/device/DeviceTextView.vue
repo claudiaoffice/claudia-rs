@@ -80,7 +80,7 @@ function mousedown(event: MouseEvent) {
 }
 
 function pieceClass(piece: Piece) {
-  return { selected: piece.selected, held: piece.held }
+  return { selected: piece.selected, held: piece.held, 'selected-by': piece.selectedBy }
 }
 </script>
 
@@ -108,7 +108,7 @@ function pieceClass(piece: Piece) {
           <span
             v-else
             :class="pieceClass(piece)"
-            :style="piece.held ? { '--c': piece.held.color } : undefined"
+            :style="piece.held || piece.selectedBy ? { '--c': (piece.held ?? piece.selectedBy)!.color } : undefined"
             :title="piece.held ? heldByWords(piece.held) : undefined"
             :aria-description="piece.held ? heldByWords(piece.held) : undefined"
             :data-at="piece.at"
@@ -172,7 +172,11 @@ function pieceClass(piece: Piece) {
   padding: 0;
   list-style: none;
 }
-/* colleagues in the text: composes' looks (TextEditor.vue), each in the person's colour */
+/* colleagues in the text: composes' looks (TextEditor.vue), each in the person's colour; a selection is the zone's
+   tint alone, a look that needs the owner's eye */
+.selected-by {
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+}
 .held {
   background: color-mix(in srgb, var(--c) 14%, transparent);
   border-bottom: 2px solid var(--c);

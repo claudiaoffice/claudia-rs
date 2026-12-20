@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alsoWroteNote, caretName, heldByWords, indicatorWords, lostDeviceBar, myName, notConnectedBar, personName, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
+import { alsoWroteNote, caretName, heldByWords, indicatorWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
 
 describe('the words of a composes window on a device', () => {
   it('says the scenarios\' sentences for the bar and the note', () => {
@@ -55,5 +55,10 @@ describe('the words of a composes window on a device', () => {
     expect(stepNoteWords({ kind: 'released', step: 's', user: null })).toBe('Your words waited and are in the text now')
     expect(stepNoteWords({ kind: 'other_waited', step: 's', user: 'Ben' })).toBe("Ben's words waited for yours and are in the text now")
     expect(stepNoteWords({ kind: 'other_waited', step: 's', user: null })).toBe('Words from another device waited for yours and are in the text now')
+  })
+
+  it('lists a lock of one\'s own other window as one\'s own', () => {
+    expect(lockWords('Ben')).toBe('Ben has a lock on part of the text')
+    expect(lockWords(null)).toBe('You have a lock on part of the text in another window')
   })
 })
