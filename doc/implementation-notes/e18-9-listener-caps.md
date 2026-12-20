@@ -38,7 +38,7 @@ excess is refused and logged. Written up as D3186.
 ## Mutation testing
 
 `cargo mutants --in-diff` on the changed lines, with the crate's unit tests and `tests/settings.rs`: 24 mutants, 14
-caught, 5 unviable, 5 missed, each with its reason:
+caught, 5 unviable, 5 missed, each with its reason; the last two are excluded in `.cargo/mutants.toml`:
 
 - `Program::serve_connected` replaced by `Ok(())`: only one line of it changed; `tests/program.rs`, left out of the
   run as it is slow, serves through it.
