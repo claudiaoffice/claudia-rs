@@ -57,13 +57,13 @@ describe('who is on the document, from protocol 4', () => {
     expect(state.presence).toEqual({})
   })
 
-  it('keeps the preview of locked words until the lock goes', async () => {
+  it('shows the previews the device last sent, each set replacing the one before (D3133)', async () => {
     const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
-    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: true } })
-    socket.push('ephemeral', { sender: 'Ben', kind: 'preview', data: { after: ['a3', 9], char_range: QUICK.text, text: 'quickx', caret: 6 } })
-    expect(state.previews).toEqual({ Ben: { after: ['a3', 9], char_range: QUICK.text, text: 'quickx', caret: 6 } })
-    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [QUICK], locked: false } })
-    expect(state.previews).toEqual({})
+    const preview = { id: '~1', user: null, after: ['a3', 9], char_range: QUICK.text, text: 'quickx', caret: 6 }
+    socket.push('previews', { items: [preview] })
+    expect(state.previews).toEqual([preview])
+    socket.push('previews', { items: [] })
+    expect(state.previews).toEqual([])
   })
 
   it('counts only text in a lock, and no lock that holds no text', async () => {

@@ -1,6 +1,6 @@
 // Who is on the document with this window, where they are, and what they lock (Taiga #1048; design skeleton §2.3):
 // kept from the welcome and protocol 4's events. Drawing carets, locks and previews is #1056's; this keeps what it draws.
-import type { CharRange, ConnectionId, Person, PreviewData, Region, User, Welcome } from '../protocol-4.generated'
+import type { CharRange, ConnectionId, Person, Preview, Region, User, Welcome } from '../protocol-4.generated'
 import type { WindowSocket } from './window-socket'
 
 /** Where a person is, and whether they lock it (protocol 4's `presence`). */
@@ -15,8 +15,9 @@ export interface PeopleState {
   people: Person[]
   /** Where each person is, by name; nobody who shows nothing. */
   presence: Record<User, PersonPresence>
-  /** What each person who locks words types there, by name, until it becomes a step. */
-  previews: Record<User, PreviewData>
+  /** What others type in words they hold, until it becomes a step: the device's last `previews`, which replaces the
+   *  set before it (D3133). */
+  previews: Preview[]
 }
 
 /** Words someone locks, for the window to mark and to refuse typing in (D3120). */
@@ -27,7 +28,7 @@ export interface Lock {
 
 /** Nobody here yet: the state before the first welcome. */
 export function emptyPeople(): PeopleState {
-  return { people: [], presence: {}, previews: {} }
+  return { people: [], presence: {}, previews: [] }
 }
 
 /** Every lock on the text: the one place the window reads them from, whatever the device sends them as. */
@@ -39,7 +40,7 @@ export function locksOf(state: PeopleState): Lock[] {
 }
 
 /** Keeps who is on the document, where each person is, their locks and previews, from each welcome and the events
- *  `joined`, `left` and `ephemeral`; and tells the device where this window is. */
+ *  `joined`, `left`, `ephemeral` and `previews`; and tells the device where this window is. */
 export class People {
   private socket: WindowSocket | null = null
 
@@ -51,13 +52,15 @@ export class People {
     this.socket = socket
     s.people = welcome.people.map((person) => ({ ...person }))
     s.presence = {}
-    s.previews = {}
+    s.previews = []
     for (const entry of welcome.presence) this.presenceOf(entry.user, entry)
     socket.on('joined', (person) => this.joined(person))
     socket.on('left', ({ id, user }) => this.left(id, user))
     socket.on('ephemeral', (event) => {
       if (event.kind === 'presence') this.presenceOf(event.sender, event.data)
-      else if (event.kind === 'preview') this.preview(event.sender, event.data)
+    })
+    socket.on('previews', ({ items }) => {
+      s.previews = items.map((item) => ({ ...item }))
     })
   }
 
@@ -75,21 +78,14 @@ export class People {
     s.people = s.people.filter((p) => p.id !== id)
     if (s.people.some((p) => p.user === user)) return // another of their windows is still here
     delete s.presence[user]
-    delete s.previews[user]
   }
 
   private presenceOf(user: User, entry: PersonPresence) {
     const s = this.state
     if (entry.regions.length === 0) {
       delete s.presence[user]
-      delete s.previews[user]
       return
     }
     s.presence[user] = { regions: [...entry.regions], locked: entry.locked }
-    if (!entry.locked) delete s.previews[user] // a preview lives only while its words are locked
-  }
-
-  private preview(user: User, preview: PreviewData) {
-    this.state.previews[user] = { ...preview }
   }
 }
