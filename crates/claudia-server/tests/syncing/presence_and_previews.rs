@@ -1,0 +1,134 @@
+//! Presence and previews between devices, headless (Taiga #1061, D3162): someone on another device is seen like
+//! someone in another window of the same device, with the name their presence carries.
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+use std::time::Duration;
+
+use claudia_composes::TextAnchor;
+use claudia_server::host::{
+    AttachedWindow, PlaceWindow, PreviewId, RequestToken, TextEdit, Typist, WindowEvent, WindowPlace,
+};
+
+use crate::devices::{Device, creating_step};
+use crate::steps::agree;
+
+/// How long a window waits for what another device sent: far more than the 1 s the scenarios allow, so that a slow
+/// machine does not fail the test, and far less than the 5 s after which presence is forgotten.
+const SEEN_WITHIN: Duration = Duration::from_secs(4);
+
+/// Two devices connected and caught up: `a` listens, `b` dials it.
+async fn two_devices() -> (Device, Device) {
+    let a = Device::start("ana", &[], &[]).await;
+    let b = Device::start("ben", &[], &[a.address()]).await;
+    agree(&[&a, &b], &[creating_step()]).await;
+    (a, b)
+}
+
+/// The next `people` event of `window` whose places `wanted` accepts; fails after [`SEEN_WITHIN`].
+async fn people_until(window: &mut AttachedWindow, wanted: impl Fn(&[WindowPlace]) -> bool) -> Vec<WindowPlace> {
+    let waiting = async {
+        loop {
+            match window.next_event().await {
+                Some(WindowEvent::People(places)) if wanted(&places) => return places,
+                Some(_) => {}
+                None => panic!("the window was let go"),
+            }
+        }
+    };
+    tokio::time::timeout(SEEN_WITHIN, waiting).await.unwrap()
+}
+
+/// The places of other devices' windows among `places`, with their author's name.
+fn others(places: &[WindowPlace]) -> Vec<(Option<String>, Option<TextAnchor>)> {
+    places
+        .iter()
+        .filter_map(|place| match &place.window {
+            PlaceWindow::OtherDevice(window) => Some((window.name.clone(), place.caret)),
+            PlaceWindow::Own(_) => None,
+        })
+        .collect()
+}
+
+/// Must not break: E18.9. The key risk of presence between devices: someone on another device is seen where their
+/// caret is, with their name, and their caret goes when they leave or their device goes (D3162, D3164).
+#[tokio::test]
+async fn must_not_break_a_caret_on_one_device_is_seen_on_the_other_with_its_authors_name_and_goes_with_it() {
+    let (mut a, b) = two_devices().await;
+    let mut bens = b.window().await;
+    let anas = a.window().await;
+    anas.look(None);
+    let seen = people_until(&mut bens, |places| !others(places).is_empty()).await;
+    assert_eq!(others(&seen), [(Some("ana".to_owned()), Some(TextAnchor::Start))]);
+    drop(anas);
+    people_until(&mut bens, |places| others(places).is_empty()).await;
+    let anas = a.window().await;
+    anas.look(None);
+    people_until(&mut bens, |places| !others(places).is_empty()).await;
+    a.disconnect();
+    people_until(&mut bens, |places| others(places).is_empty()).await;
+}
+
+#[tokio::test]
+async fn what_someone_types_on_one_device_is_previewed_on_the_other_under_their_name() {
+    let (a, b) = two_devices().await;
+    let mut bens = b.window().await;
+    let anas = a.window().await;
+    let edit = TextEdit {
+        after: None,
+        remove: None,
+        text: "red".to_owned(),
+    };
+    anas.replace_text(RequestToken("1".to_owned()), edit).await.unwrap();
+    let waiting = async {
+        loop {
+            match bens.next_event().await {
+                Some(WindowEvent::Previews(previews)) if !previews.is_empty() => return previews,
+                Some(_) => {}
+                None => panic!("the window was let go"),
+            }
+        }
+    };
+    let previews = tokio::time::timeout(SEEN_WITHIN, waiting).await.unwrap();
+    let [preview] = previews.as_slice() else {
+        panic!("one preview, not {previews:?}");
+    };
+    assert!(matches!(preview.id, PreviewId::Claim(_)));
+    assert_eq!(preview.typist, Typist::OtherDevice(Some("ana".to_owned())));
+    assert_eq!((preview.text.as_str(), preview.caret), ("red", 3));
+}
+
+/// The next `joined` or `left` event of `window`; fails after [`SEEN_WITHIN`].
+async fn next_join_or_leave(window: &mut AttachedWindow) -> WindowEvent {
+    let waiting = async {
+        loop {
+            match window.next_event().await {
+                Some(event @ (WindowEvent::Joined(_) | WindowEvent::Left(_))) => return event,
+                Some(_) => {}
+                None => panic!("the window was let go"),
+            }
+        }
+    };
+    tokio::time::timeout(SEEN_WITHIN, waiting).await.unwrap()
+}
+
+/// "Who is here" lists someone's window on another device by the name their presence carries, and lets it go with
+/// their device (D3178).
+#[tokio::test]
+async fn someones_window_on_another_device_is_listed_under_their_name_until_their_device_goes() {
+    let (mut a, b) = two_devices().await;
+    let mut bens = b.window().await;
+    let _anas = a.window().await;
+    let WindowEvent::Joined(ana) = next_join_or_leave(&mut bens).await else {
+        panic!("Ana's window joins first");
+    };
+    assert_eq!(ana.name, "ana");
+    let later = b.window().await;
+    assert_eq!(later.welcome().peers, std::slice::from_ref(&ana));
+    a.disconnect();
+    assert_eq!(next_join_or_leave(&mut bens).await, WindowEvent::Left(ana));
+}

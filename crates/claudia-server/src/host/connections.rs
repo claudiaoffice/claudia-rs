@@ -8,7 +8,7 @@ use claudia_core::replication::VersionVector;
 use claudia_core::storage::{SealedLock, SealedStep, Store};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{DocumentHost, HostOutput, WindowEvent, WindowId, now};
+use super::{DocumentHost, HostOutput, PeerPlace, PresenceOutbox, now};
 
 /// How many events a connection's channel holds. A connection that lets more wait has fallen behind: it is dropped,
 /// and its dialler connects again and catches up (D3081).
@@ -108,6 +108,9 @@ pub enum ConnectionEvent {
     Locks(LockEntries),
     /// An acknowledgement, this device's own or one that came and was news, passed on as it came (D3162).
     Acknowledgement(Acknowledgement),
+    /// A presence or preview to send (D3162): it goes to the connection's [`PresenceOutbox`], never its channel, so that
+    /// it never waits behind steps nor fills the channel.
+    Place(PeerPlace),
 }
 
 /// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
@@ -180,6 +183,27 @@ pub(crate) enum ConnectionRequest {
     Closed(ConnectionKey),
 }
 
+/// What a connection to another device asks of a document host about presence and previews (D3162), on a channel of
+/// their own, which the document host serves after the windows' and before the connections' (Taiga #1061).
+#[derive(Debug)]
+pub(crate) enum PresenceRequest {
+    /// Send the connection, from now on, the presence and previews that are news here, through `outbox`; it is first
+    /// given every one known.
+    Subscribe {
+        /// The connection.
+        connection: ConnectionKey,
+        /// Where its presence and previews wait to be sent.
+        outbox: std::sync::Arc<PresenceOutbox>,
+    },
+    /// A presence or preview the other end sent.
+    Came {
+        /// The connection.
+        connection: ConnectionKey,
+        /// What came.
+        place: PeerPlace,
+    },
+}
+
 /// A frame of steps from a connection that a document host is taking in.
 #[derive(Debug)]
 struct IncomingSteps {
@@ -193,9 +217,10 @@ struct IncomingSteps {
 pub(crate) struct ConnectionChannels {
     events: BTreeMap<ConnectionKey, mpsc::Sender<ConnectionEvent>>,
     incoming: VecDeque<IncomingSteps>,
-    /// What detaching connections told the windows, such as that the device is no longer connected (D3164), until it
-    /// goes out with the rest of the output.
-    told: Vec<(WindowId, WindowEvent)>,
+    /// Each subscribed connection's presence and previews that wait to be sent (D3162).
+    outboxes: BTreeMap<ConnectionKey, std::sync::Arc<PresenceOutbox>>,
+    /// What detaching connections gave the windows, sent with the next output (Taiga #1061): their presence forgotten.
+    detached: HostOutput,
 }
 
 impl ConnectionChannels {
@@ -279,14 +304,31 @@ impl ConnectionChannels {
             }
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
-        self.told_windows()
+        HostOutput::default()
     }
 
-    /// What detaching connections told the windows since it was last asked, as an output of its own.
-    fn told_windows(&mut self) -> HostOutput {
-        HostOutput {
-            windows: std::mem::take(&mut self.told),
-            ..HostOutput::default()
+    /// Serves `request`, about presence and previews, and returns what the document host gave, to send (D3094).
+    pub(crate) fn serve_presence<S: Store>(
+        &mut self,
+        host: &mut DocumentHost<S>,
+        request: PresenceRequest,
+    ) -> HostOutput
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        match request {
+            // A connection detached already, as one dropped for falling behind, is not subscribed.
+            PresenceRequest::Subscribe { connection, outbox } if self.events.contains_key(&connection) => {
+                for place in host.subscribe_places(connection, now()) {
+                    outbox.put(place);
+                }
+                self.outboxes.insert(connection, outbox);
+                HostOutput::default()
+            }
+            PresenceRequest::Came { connection, place } if self.events.contains_key(&connection) => {
+                host.peer_place(connection, &place, now())
+            }
+            PresenceRequest::Subscribe { .. } | PresenceRequest::Came { .. } => HostOutput::default(),
         }
     }
 
@@ -335,7 +377,16 @@ impl ConnectionChannels {
     {
         let connections = std::mem::take(&mut output.connections);
         self.send_to_connections(host, connections);
-        output.windows.append(&mut self.told);
+        // What detaching connections gave goes after what the command gave; detaching one may detach another.
+        loop {
+            let detached = std::mem::take(&mut self.detached);
+            if detached == HostOutput::default() {
+                break;
+            }
+            output.windows.extend(detached.windows);
+            output.made.extend(detached.made);
+            self.send_to_connections(host, detached.connections);
+        }
         output
     }
 
@@ -349,6 +400,13 @@ impl ConnectionChannels {
         S::Error: Send + Sync + 'static,
     {
         for (connection, event) in events {
+            if let ConnectionEvent::Place(place) = event {
+                // A connection not subscribed yet is given every place known when it subscribes.
+                if let Some(outbox) = self.outboxes.get(&connection) {
+                    outbox.put(place);
+                }
+                continue;
+            }
             let sent = self
                 .events
                 .get(&connection)
@@ -363,7 +421,11 @@ impl ConnectionChannels {
     /// behind or is gone misses them, and catches them up when it next connects.
     pub(crate) fn send_last(&self, events: Vec<(ConnectionKey, ConnectionEvent)>) {
         for (connection, event) in events {
-            if let Some(channel) = self.events.get(&connection) {
+            if let ConnectionEvent::Place(place) = event {
+                if let Some(outbox) = self.outboxes.get(&connection) {
+                    outbox.put(place);
+                }
+            } else if let Some(channel) = self.events.get(&connection) {
                 let _ = channel.try_send(event);
             }
         }
@@ -396,8 +458,13 @@ impl ConnectionChannels {
     {
         self.events.remove(&connection);
         self.incoming.retain(|frame| frame.connection != connection);
+        self.outboxes.remove(&connection);
+        let forgotten = host.forget_places_of(connection, now());
+        self.detached.windows.extend(forgotten.windows);
+        self.detached.connections.extend(forgotten.connections);
+        self.detached.made.extend(forgotten.made);
         let detached = host.detach_connection(connection);
-        self.told.extend(detached.windows);
+        self.detached.windows.extend(detached.windows);
         for (other, event) in detached.connections {
             let sent = self
                 .events

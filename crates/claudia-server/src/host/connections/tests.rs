@@ -3,7 +3,7 @@ use claudia_core::storage::MemoryStore;
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::*;
-use crate::host::HostNow;
+use crate::host::{HostNow, WindowEvent};
 use crate::program::{DocumentFolder, Settings};
 
 /// A folder of its own for one test, deleted when the test ends.
@@ -234,9 +234,15 @@ fn the_windows_are_told_at_once_when_the_last_connection_caught_up_closes() {
     };
     assert!(caught_up.windows.contains(&(attached.window, connected)));
     let closed = channels.serve(&mut host, ConnectionRequest::Closed(connection));
+    let sent = channels.send(&mut host, closed);
     let gone = WindowEvent::Connected {
         connected: false,
         apart: false,
     };
-    assert_eq!(closed.windows, [(attached.window, gone)]);
+    let told: Vec<_> = sent
+        .windows
+        .iter()
+        .filter(|(_, event)| matches!(event, WindowEvent::Connected { .. }))
+        .collect();
+    assert_eq!(told, [&(attached.window, gone)]);
 }

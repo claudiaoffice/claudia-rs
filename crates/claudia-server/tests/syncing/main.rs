@@ -8,4 +8,5 @@ mod devices;
 
 mod apart;
 mod locks;
+mod presence_and_previews;
 mod steps;

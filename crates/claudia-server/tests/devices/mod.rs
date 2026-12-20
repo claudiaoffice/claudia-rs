@@ -130,10 +130,11 @@ impl Device {
             store.append(step).unwrap();
         }
         drop(store);
-        // The task runs on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
+        // The device's author is named after the device, which their presence carries (D3162). The task runs
+        // on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
         std::fs::write(
             scratch.path().join("settings.toml"),
-            "format = 1\n[locks]\nidle = 3600\nlongest = 3600\n",
+            format!("format = 1\nauthor_name = \"{name}\"\n[locks]\nidle = 3600\nlongest = 3600\n"),
         )
         .unwrap();
         Self::open(scratch, listener, dials)
@@ -189,6 +190,11 @@ impl Device {
         self.connections = None;
     }
 
+    /// A window attached to the device's document.
+    pub(crate) async fn window(&self) -> AttachedWindow {
+        self.documents.attach_window(DOCUMENT).await.unwrap()
+    }
+
     /// The address the other devices dial.
     pub(crate) fn address(&self) -> SocketAddr {
         self.connections.as_ref().unwrap().address()
@@ -200,11 +206,6 @@ impl Device {
         for step in steps {
             assert!(host.receive(step.clone()).await);
         }
-    }
-
-    /// A window attached to the document, as when its author opens it on this device.
-    pub(crate) async fn window(&self) -> AttachedWindow {
-        self.documents.attach_window(DOCUMENT).await.unwrap()
     }
 
     /// Completes once the device has delivered, and so stored, every one of `steps`.

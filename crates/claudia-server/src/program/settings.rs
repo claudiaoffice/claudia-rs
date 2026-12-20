@@ -105,4 +105,9 @@ impl Settings {
     pub fn author_name(&self) -> &str {
         &self.author_name
     }
+
+    /// Names the author `name` in place of the name these settings were read with.
+    pub(crate) fn name_the_author(&mut self, name: String) {
+        self.author_name = name;
+    }
 }

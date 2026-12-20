@@ -1,5 +1,6 @@
 //! One connection, from its first byte to its end (D3161, D3162): the preamble and the hellos, within
-//! [`HELLO_WITHIN`]; then each end's have, catch-up in parts, one per have, caught up, and live steps. It hands the
+//! [`HELLO_WITHIN`]; then each end's have, the presence and previews known, catch-up in parts, one per have, caught
+//! up, and live steps, presence and previews always sent before any step that waits (D3162). It hands the
 //! document host the other end's first have (Taiga #1063) and the other's caught up, and decides nothing about being
 //! connected. It never unseals (D3160).
 
@@ -18,7 +19,8 @@ use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAM
 use crate::Error;
 use crate::documents::{ConnectionSender, Documents};
 use crate::host::{
-    CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
+    BODY_LIMIT, CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, PeerPlace,
+    PresenceOutbox, StepRefusal,
 };
 use crate::program::DocumentId;
 
@@ -219,6 +221,11 @@ struct Exchange<R> {
     sent_caught_up: bool,
     /// Whether the other end sent caught up: from then on, this end sends no have after its steps.
     caught_up_received: bool,
+    /// The presence and previews that wait to be sent: sent once the other's first have came, and from then on
+    /// before any step (D3162).
+    outbox: Arc<PresenceOutbox>,
+    /// Whether the other's first have came.
+    first_have_came: bool,
 }
 
 impl<R> Drop for Exchange<R> {
@@ -237,8 +244,8 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         let Some((connection, have, events)) = host.attach().await else {
             return Err(Ended::Closed(ClosingReason::Stopping));
         };
-        send(&queue, encode(&Message::Have(have))).await?;
-        Ok(Self {
+        let outbox = Arc::new(PresenceOutbox::default());
+        let exchange = Self {
             host,
             connection,
             events,
@@ -246,7 +253,14 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             queue,
             sent_caught_up: false,
             caught_up_received: false,
-        })
+            outbox: Arc::clone(&outbox),
+            first_have_came: false,
+        };
+        // Presence is served before the connection's requests, so the outbox is filled before the first have is
+        // taken in. A document host that ended is noticed at the next request.
+        let _ = exchange.host.subscribe_places(connection, outbox).await;
+        send(&exchange.queue, encode(&Message::Have(have))).await?;
+        Ok(exchange)
     }
 
     /// Takes in what comes and passes on what the document host sends, until the connection ends, or another
@@ -254,7 +268,9 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     async fn run(mut self, mut keeping: Keeping) -> Ended {
         loop {
             let went = tokio::select! {
+                biased;
                 () = keeping.replaced() => Err(Ended::Closed(ClosingReason::Twice)),
+                () = self.outbox.put_in(), if self.first_have_came => self.send_places().await,
                 received = self.incoming.next() => match received {
                     Ok(received) => self.take(received).await,
                     Err(ended) => Err(ended),
@@ -282,14 +298,15 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
                 let told = self.host.caught_up_received(self.connection).await;
                 told.ok_or_else(|| self.host_gone())
             }
+            Received::Message(Message::Presence { opening, number, body }) => {
+                self.place_came(PeerPlace::Presence { opening, number, body }).await
+            }
+            Received::Message(Message::Preview { claim, number, body }) => {
+                self.place_came(PeerPlace::Preview { claim, number, body }).await
+            }
             Received::Message(Message::Ping) => Ok(()),
             Received::Message(Message::Closing(reason)) => Err(Ended::ClosedByOther(reason)),
             Received::Message(Message::Hello(_)) => Err(Ended::Closed(ClosingReason::Malformed)),
-            Received::NotBuilt(kind) => {
-                // Presence and previews are Taiga #1061's.
-                tracing::debug!(?kind, "a kind this build does not take in yet was passed over");
-                Ok(())
-            }
             Received::Unknown(kind) => {
                 // Not above debug: a peer could fill the log with them.
                 tracing::debug!(kind, "a frame of a kind this version does not know was passed over");
@@ -304,6 +321,9 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     async fn catch_up(&mut self, theirs: Have) -> Result<(), Ended> {
         let first = self.host.keep_first_have(self.connection, theirs.clone()).await;
         first.ok_or_else(|| self.host_gone())?;
+        // On the first have, the presence and previews known go before catch-up (D3162).
+        self.first_have_came = true;
+        self.send_places().await?;
         let mut sent = 0;
         loop {
             let part = self.host.catch_up(self.connection, theirs.clone(), sent).await;
@@ -385,13 +405,40 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             Some(ConnectionEvent::Acknowledgement(acknowledgement)) => {
                 send(&self.queue, encode(&Message::Acknowledgement(acknowledgement))).await
             }
+            // The document host puts places in the outbox, never on the channel; one that came is sent as it is.
+            Some(ConnectionEvent::Place(place)) => send(&self.queue, encode(&message_of(place))).await,
             None => Err(self.host_gone()),
         }
     }
 
-    /// Sends `steps` in frames of a catch-up part's size at most, or one larger step alone.
+    /// Hands the document host a presence or preview that came: one whose body is over [`BODY_LIMIT`] is not kept,
+    /// and the connection stays (D3163). A document host that ended is noticed at the next request.
+    async fn place_came(&mut self, place: PeerPlace) -> Result<(), Ended> {
+        let (PeerPlace::Presence { body, .. } | PeerPlace::Preview { body, .. }) = &place;
+        if body.len() > BODY_LIMIT {
+            tracing::debug!(bytes = body.len(), "a presence or preview over the limit was not kept");
+            return Ok(());
+        }
+        let _ = self.host.place_came(self.connection, place).await;
+        Ok(())
+    }
+
+    /// Sends the presence and previews that wait in the outbox, once the other's first have came (D3162).
+    async fn send_places(&mut self) -> Result<(), Ended> {
+        if !self.first_have_came {
+            return Ok(());
+        }
+        for place in self.outbox.take() {
+            send(&self.queue, encode(&message_of(place))).await?;
+        }
+        Ok(())
+    }
+
+    /// Sends `steps` in frames of a catch-up part's size at most, or one larger step alone, each after the presence
+    /// and previews that wait (D3162).
     async fn send_steps(&mut self, steps: Vec<SealedStep>) -> Result<(), Ended> {
         for frame in frames_of(steps) {
+            self.send_places().await?;
             send(&self.queue, encode(&Message::Steps(frame))).await?;
         }
         Ok(())
@@ -405,6 +452,14 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         } else {
             Ended::Dropped
         }
+    }
+}
+
+/// `place` as the message it goes in.
+fn message_of(place: PeerPlace) -> Message {
+    match place {
+        PeerPlace::Presence { opening, number, body } => Message::Presence { opening, number, body },
+        PeerPlace::Preview { claim, number, body } => Message::Preview { claim, number, body },
     }
 }
 

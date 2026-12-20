@@ -169,6 +169,7 @@ impl Pair {
                 connections: side.host().receive_acknowledgement(key, acknowledgement),
                 ..HostOutput::default()
             },
+            ConnectionEvent::Place(place) => side.host().peer_place(key, &place, now),
             ConnectionEvent::AskAnew(_) => HostOutput::default(),
         };
         self.route(who, output);

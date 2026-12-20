@@ -456,7 +456,7 @@ type Welcome = {
   user: User; role: Role; doc: string; app: 'composes' | 'computes' | 'creates'
   branch: BranchId; version: Version                     // was line and revision (D3010)
   id: ConnectionId; color: string; locale: string
-  people: Person[]; presence: Presence[]; checkpoints: Checkpoint[]
+  people: Person[]; presence: Presence[]; checkpoints: Checkpoint[]   // people: other windows, other devices' too (D3178)
   limits: { max_text: number }
   created: boolean                                       // this hello made the document: show the recovery key
   connected: boolean                                     // a connection of the document caught up (D3164); the first P2P cut
@@ -476,7 +476,9 @@ type ErrorCode =
   | 'unsupported_protocol' | 'not_saved' | 'restarted' | 'held'
 type ProtocolError = {
   code: ErrorCode; message: string
-  held_by?: User                     // with locked: who holds it; left out for the person's own other window (D3120)
+  held_by?: User                     // with locked: who holds it, the author's name for their own other window;
+                                     // left out where the holder cannot be named here (D3177)
+  own_window?: boolean               // with locked: the device's author holds it in another window (D3177)
   retry_after?: number               // with too_many_tries: whole seconds
 }
 ```
@@ -518,7 +520,7 @@ type CommandEvent = {                // a step was applied, by anyone; viewers g
 type HistoryEvent = UndoState & { author: User | null }      // to that author only
 type CheckpointEvent = Checkpoint
 type ChatEvent = ChatMessage                                 // a private one only to its sender and recipient
-type JoinedEvent = Person
+type JoinedEvent = Person                                    // also a window of another device on this branch (D3178)
 type LeftEvent = { id: ConnectionId; user: User }
 type SwitchedEvent = { user: User; from: BranchId; to: BranchId }   // to every window; the one that switched snapshots again
 type RebuiltEvent = {}                                       // the state was rebuilt (a redaction): snapshot again

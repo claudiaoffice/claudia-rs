@@ -9,6 +9,8 @@ mod attached_window;
 mod connections;
 mod document_host;
 mod main_fingerprint;
+mod peer_bodies;
+mod presence_outbox;
 mod window_event;
 
 use claudia_core::replication::VersionVector;
@@ -19,16 +21,24 @@ pub use connections::{
     Acknowledgement, CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries,
     PART_BYTES, PART_STEPS, StepRefusal,
 };
-pub(crate) use connections::{ConnectionChannels, ConnectionRequest};
+pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
-    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldWords, Holder, HostClosed,
-    HostNow, HostOutput, MadeHere, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph,
-    ShownText, ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
+    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldBy, HeldWords, Holder, HostClosed,
+    HostNow, HostOutput, MadeHere, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson,
+    PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText,
+    ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
 };
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };
-pub use window_event::{KnownBranches, OtherWrote, PreviewId, RequestToken, TypingPreview, WindowEvent, WindowGone};
+pub use peer_bodies::{
+    BODY_FORMAT, BODY_LIMIT, PeerWindowPlace, PresenceBody, PresenceBranch, PresenceCaret, PreviewBody, ReadBody,
+    author_colour,
+};
+pub use presence_outbox::{PeerPlace, PresenceOutbox};
+pub use window_event::{
+    KnownBranches, OtherWrote, PreviewId, RequestToken, TypingPreview, Typist, WindowEvent, WindowGone,
+};
 
 pub(crate) use attached_window::{WindowChannels, attached_window, window_channels};
 
@@ -41,6 +51,10 @@ pub const WINDOW_EVENTS: usize = 64;
 
 /// How many requests of connections wait for the document host before a connection waits to send (D3092).
 pub(crate) const CONNECTION_REQUESTS: usize = 64;
+
+/// How many presences and previews that came wait for the document host before a connection waits to hand it more
+/// (Taiga #1061).
+pub(crate) const PRESENCE_REQUESTS: usize = 64;
 
 /// A window's id in its document host, given when it attaches and never given twice there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -243,6 +257,8 @@ pub(crate) struct HostRequests {
     pub(crate) windows: mpsc::UnboundedReceiver<WindowRequest>,
     /// The connections' requests.
     pub(crate) connections: mpsc::Receiver<ConnectionRequest>,
+    /// The connections' presence and previews, served after the windows and before the connections (D3162).
+    pub(crate) presence: mpsc::Receiver<PresenceRequest>,
     /// Set when the program stops, or gone with the program's documents: the document host closes (D3091).
     pub(crate) stopping: watch::Receiver<bool>,
 }
@@ -258,12 +274,12 @@ pub(crate) enum HostEnd {
     StoreFailed,
 }
 
-/// Runs a document host: opens its core with `open`, serves the windows' requests before the connections', and
-/// stays open, with or without windows, until the program stops (D3091), or until a write to its store fails
-/// (D3093). It closes the core before its channels, so
-/// that a sender that sees the channels closed knows the store is closed. It opens the core on a blocking thread.
-/// When the core cannot be opened, it ends at
-/// once with the reason, and every request sent to it is dropped with its channels.
+/// Runs a document host: opens its core with `open`, serves the windows' requests first, then the connections'
+/// presence and previews, then the connections' other requests (D3162), and stays open, with or without windows, until
+/// the program stops (D3091), or until a write to its store fails (D3093). It closes the core before its channels, so
+/// that a sender that sees the channels closed knows the store is closed. It opens the core on a blocking thread. When
+/// the core cannot be opened, it ends at once with the reason, and every request sent to it is dropped with its
+/// channels.
 pub(crate) async fn serve<S: Store + Send + 'static>(
     open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
     mut requests: HostRequests,
@@ -292,8 +308,51 @@ where
     };
     // What recovering made has no window nor connection to go to yet; sent all the same, as any output is.
     task.send(recovered);
+    serve_until_stopped(&mut task, &mut requests).await;
+    close(task, requests)
+}
+
+/// Serves `task`'s requests, the windows' first, then the connections' presence, then their other requests (D3162),
+/// the times due and the grace before going apart (Taiga #1063),
+/// until the program stops or a write to the store fails (D3093).
+async fn serve_until_stopped<S: Store>(task: &mut HostTask<S>, requests: &mut HostRequests)
+where
+    S::Error: Send + Sync + 'static,
+{
     // A store that failed while recovering closes the document before anything is served (D3093).
-    task.serve_until_stopped(&mut requests).await;
+    let mut grace = Grace::default();
+    while !task.host.store_failed() {
+        let deadline = task.host.deadline();
+        grace.keep(task.host.waits_to_go_apart());
+        tokio::select! {
+            biased;
+            // Fails when the program's documents are gone, which stops the document host as well.
+            _ = requests.stopping.wait_for(|stopping| *stopping) => break,
+            Some(request) = requests.windows.recv() => task.serve_window(request),
+            Some(request) = requests.presence.recv() => task.serve_presence(request),
+            // A frame of steps is taken in one by one, windows served between (D3162).
+            () = std::future::ready(()), if task.connections.has_incoming() => task.take_one_step(),
+            Some(request) = requests.connections.recv() => task.serve_connection(request),
+            () = wake_at(deadline) => {
+                let output = task.host.tick(now());
+                task.send(output);
+            }
+            () = grace.over() => {
+                let output = task.host.grace_over(now());
+                task.send(output);
+            }
+        }
+        // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
+        // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Closes `task`'s core, then its channels, and says how the document host ended.
+fn close<S: Store>(task: HostTask<S>, requests: HostRequests) -> HostEnd
+where
+    S::Error: Send + Sync + 'static,
+{
     // Closing ends the live session, which writes: a failure then closes the document as any other (D3093), and what
     // it made goes where all else made here goes.
     let HostTask {
@@ -340,36 +399,6 @@ impl<S: Store> HostTask<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Serves the windows' requests before the connections', the times due and the grace before going apart, until
-    /// the program stops or a write to the store fails (D3091, D3093).
-    async fn serve_until_stopped(&mut self, requests: &mut HostRequests) {
-        let mut grace = Grace::default();
-        while !self.host.store_failed() {
-            let deadline = self.host.deadline();
-            grace.keep(self.host.waits_to_go_apart());
-            tokio::select! {
-                biased;
-                // Fails when the program's documents are gone, which stops the document host as well.
-                _ = requests.stopping.wait_for(|stopping| *stopping) => break,
-                Some(request) = requests.windows.recv() => self.serve_window(request),
-                // A frame of steps is taken in one by one, windows served between (D3162).
-                () = std::future::ready(()), if self.connections.has_incoming() => self.take_one_step(),
-                Some(request) = requests.connections.recv() => self.serve_connection(request),
-                () = wake_at(deadline) => {
-                    let output = self.host.tick(now());
-                    self.send(output);
-                }
-                () = grace.over() => {
-                    let output = self.host.grace_over(now());
-                    self.send(output);
-                }
-            }
-            // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
-            // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
-            tokio::task::yield_now().await;
-        }
-    }
-
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
             WindowRequest::Attach { channels, answer } => {
@@ -427,6 +456,11 @@ where
 
     fn serve_connection(&mut self, request: ConnectionRequest) {
         let output = self.connections.serve(&mut self.host, request);
+        self.send(output);
+    }
+
+    fn serve_presence(&mut self, request: PresenceRequest) {
+        let output = self.connections.serve_presence(&mut self.host, request);
         self.send(output);
     }
 

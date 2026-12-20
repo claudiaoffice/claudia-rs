@@ -58,9 +58,14 @@ pub struct ProtocolError {
     pub code: ErrorCode,
     /// What happened, for people.
     pub message: String,
-    /// With `locked`: who holds the part; left out when it is the person's own other window (D3120).
+    /// With `locked`: who holds the part, when their name is known here: this device's author for their own other
+    /// window, else the name another device's presence gives (D3177).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<User>,
+    /// With `locked`: whether the part is held in another window of this device, by its author (D3177): a client tells
+    /// "you, in another window" by this alone, never by `held_by` being left out, as for `held` and `previews`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_window: Option<bool>,
     /// With `too_many_tries`: the whole seconds to wait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_after: Option<u32>,
@@ -88,9 +93,10 @@ mod tests {
             code: ErrorCode::Locked,
             message: "Ana is typing here".to_owned(),
             held_by: Some(User("Ana".to_owned())),
+            own_window: Some(false),
             retry_after: None,
         };
-        let wire = json!({"code": "locked", "message": "Ana is typing here", "held_by": "Ana"});
+        let wire = json!({"code": "locked", "message": "Ana is typing here", "held_by": "Ana", "own_window": false});
         assert_eq!(serde_json::to_value(&error).unwrap(), wire);
         let later = json!({"code": "locked", "message": "m", "held_by": "Ana", "region": {}});
         assert_eq!(

@@ -4056,7 +4056,7 @@
           "type": "string"
         },
         "held_by": {
-          "description": "With `locked`: who holds the part; left out when it is the person's own other window (D3120).",
+          "description": "With `locked`: who holds the part, when their name is known here: this device's author for their own other\nwindow, else the name another device's presence gives (D3177).",
           "anyOf": [
             {
               "$ref": "#/definitions/User"
@@ -4064,6 +4064,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "own_window": {
+          "description": "With `locked`: whether the part is held in another window of this device, by its author (D3177): a client tells\n\"you, in another window\" by this alone, never by `held_by` being left out, as for `held` and `previews`.",
+          "type": [
+            "boolean",
+            "null"
           ]
         },
         "retry_after": {

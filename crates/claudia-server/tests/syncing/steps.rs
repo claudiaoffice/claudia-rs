@@ -1,6 +1,6 @@
 //! Syncing steps between devices, headless (Taiga #1059): two and three devices in one process, connected over real
 //! sockets on 127.0.0.1, converge, online and after one was disconnected; one that rejoins gets exactly what it
-//! lacks (D3160–D3164).
+//! lacks (D3160–D3164); and presence and previews between them (Taiga #1061).
 
 #![expect(
     clippy::unwrap_used,
@@ -17,7 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 /// Completes once every one of `devices` has every one of `steps`, and checks that their mains are the same.
-async fn agree(devices: &[&Device], steps: &[SealedStep]) {
+pub(crate) async fn agree(devices: &[&Device], steps: &[SealedStep]) {
     for device in devices {
         device.has(steps).await;
     }
@@ -148,7 +148,7 @@ pub(crate) fn have_of(steps: &[SealedStep]) -> VersionVector {
 }
 
 /// Must not break: E18.9. The key risk of rejoining: a device that comes back gets exactly the steps it lacks, over a
-/// real socket, in the order stored, and then caught up (D3162).
+/// real socket, in the order stored, after the presence known, and then caught up (D3162).
 #[tokio::test]
 async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
     let (mut ana, mut ben) = (Author::new(10), Author::new(20));
@@ -167,6 +167,8 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
         })))
         .await
         .unwrap();
+    // The device's author's presence goes before catch-up (D3162).
+    assert!(matches!(rejoining.message().await, Message::Presence { .. }));
     let Message::Steps(lacked) = rejoining.message().await else {
         panic!("the steps it lacks");
     };
