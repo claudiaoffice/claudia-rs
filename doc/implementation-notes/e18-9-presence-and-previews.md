@@ -3,8 +3,8 @@
 Task #1061 of the first P2P cut, after D3162–D3164, the design skeleton's §2.3, §3.4, §3.5 and its paragraph on #1061,
 and the task's description as changed with the owner on 2026-12-18. Someone on another device is seen like someone in
 another window of the same device: where their caret and selection are, what they hold, what they type, with the name
-their presence carries. It proposes D3175 (the bodies, format 1) and D3176 (when what another device shows goes),
-undecided until the owner agrees.
+their presence carries. It writes D3175 (the bodies, format 1), D3176 (when what another device shows goes), D3177
+(whose lock a refusal names) and D3178 (Who is here lists other devices), all agreed by the owner on 2026-12-20.
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ undecided until the owner agrees.
 - Until #1060 takes lock entries in from other devices, another device's claim is never here: its preview stays the
   longest time after it came, also after its session ended, and no held words of another device show between real
   devices. With #1060 both follow the claim and its release.
-- A claim whose preview is not here is not drawn (D3176).
+- A claim whose preview is not here is drawn from the characters it holds, in the order of main's text (D3176).
 
 ## Open
 

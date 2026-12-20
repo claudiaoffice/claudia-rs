@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{Branch, Dot, OpeningId};
+use claudia_core::replication::{Branch, Dot, DotRange, OpeningId};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
@@ -54,6 +54,10 @@ pub(super) struct PeerPlaces {
     next_window_id: u32,
 }
 
+/// Where held words stand: the character right before them, `None` at the head of the text, and the first and the
+/// last of them that show, `None` when none shows.
+type HeldPlace = (Option<Dot>, Option<(Dot, Dot)>);
+
 /// The first number a window of another device is named by: far above the numbers of this device's own windows, which
 /// count from 0 (D3178).
 const FIRST_PEER_WINDOW_ID: u32 = 1 << 31;
@@ -99,13 +103,12 @@ impl PeerPlaces {
             .values()
             .map(|presence| presence.came_at + PRESENCE_KEPT + 1);
         let previews = self.previews.values().map(|preview| preview.first_came + longest);
-        // Only a claim whose words are shown, by its preview, waits for a time; one whose words went already waits for
-        // nothing more: its release or the next command forgets it.
+        // A claim whose words are shown waits for their time (D3176); one whose words went already waits for nothing
+        // more: its release or the next command forgets it.
         let claims = self
             .claims_seen
-            .iter()
-            .filter(|(claim, _)| self.previews.contains_key(claim))
-            .map(|(_, &(seen, made))| seen.min(made) + longest)
+            .values()
+            .map(|&(seen, made)| seen.min(made) + longest)
             .filter(|&ends| ends > self.now);
         let resend = (!self.subscribed.is_empty())
             .then(|| self.own_presence.as_ref().map(|own| own.at + PRESENCE_RESENT))
@@ -271,24 +274,56 @@ where
         if *self.sessions.branch() != Branch::Main {
             return Vec::new();
         }
+        let longest = self.replica.lock_times().longest;
+        let now = self.places.now;
         let opening = self.folder.opening();
         self.replica
             .claims(&Branch::Main)
             .into_iter()
-            .filter(|claim| claim.id.opening != opening)
+            .filter(|claim| claim.id.opening != opening && now < claim.time + longest)
+            .filter(|claim| {
+                let seen = self.places.claims_seen.get(&claim.id);
+                seen.is_none_or(|&(seen, _)| now < seen + longest)
+            })
             .filter_map(|claim| {
-                let preview = self.places.previews.get(&claim.id)?;
-                let read = preview.read.as_ref().filter(|read| self.places_here(read))?;
+                let preview = self.places.previews.get(&claim.id);
+                let (after, stretch) = match preview.and_then(|preview| preview.read.as_ref()) {
+                    Some(read) if self.places_here(read) => (read.after, read.char_range),
+                    _ => self.held_in_the_text(claim.holds())?,
+                };
                 Some(super::HeldWords {
                     holder: super::HeldBy::OtherDevice {
                         claim: claim.id,
                         name: self.peer_name_of(claim.id.opening),
                     },
-                    after: read.after,
-                    stretch: read.char_range,
+                    after,
+                    stretch,
                 })
             })
             .collect()
+    }
+
+    /// Where the characters `holds` stand in main's text, for a claim whose preview is not here (D3176): the first and
+    /// the last of them that show, and the character that shows before the first of them, deleted ones included, in
+    /// the text's order. No stretch when none of them shows; `after` is then the character that shows before where they
+    /// stand, `None` at the head of the text. `None` when none of them is in the text, which leaves nothing to draw.
+    fn held_in_the_text(&self, holds: &[DotRange]) -> Option<HeldPlace> {
+        let text = self.replica.content().text(&super::creating::text())?;
+        let held = |dot: Dot| holds.iter().any(|range| range.overlaps(DotRange::of(dot)));
+        let mut after = None;
+        let mut first_held = false;
+        let mut stretch: Option<(Dot, Dot)> = None;
+        for element in text.elements() {
+            if held(element.dot) {
+                first_held = true;
+                if element.is_visible() {
+                    stretch = Some(stretch.map_or((element.dot, element.dot), |(first, _)| (first, element.dot)));
+                }
+            } else if !first_held && element.is_visible() {
+                after = Some(element.dot);
+            }
+        }
+        first_held.then_some((after, stretch))
     }
 
     /// The deadline of presence and previews: when one is to be forgotten or this device's presence sent again.

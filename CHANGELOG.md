@@ -12,7 +12,9 @@ the document file (CONTRIBUTING rule 5). Newest first.
   name and colour, the branch and each window's caret and selection; a preview's place, text and caret. Only the
   latest per key is sent, before any steps; news is passed on to the other connections, never stored. Presence is
   resent every 2 s and forgotten 5 s after it last came or when every connection it came on has closed. Limits: 256
-  openings with presence, 64 previews whose claim is not here per connection, 64 KiB per body.
+  openings with presence, 64 previews whose claim is not here per connection, 64 KiB per body. Another device's held
+  words show while its claim holds on main, placed by its preview, or by the characters it holds in the text's order
+  while its preview is not here (D3176).
 
 - Peer protocol 0.1 (D3160–D3165, #1059): a document's devices connect over TCP, one connection per document. Each end
   sends the preamble `claudia\0` with the major and minor version (0, 1), then frames: a `u32` length, big-endian, a

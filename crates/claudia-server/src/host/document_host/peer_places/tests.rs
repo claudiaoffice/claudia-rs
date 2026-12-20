@@ -489,7 +489,12 @@ fn the_words_another_device_holds_are_shown_held_by_its_author_as_its_preview_pl
         after: Some(bens_claim(1)),
         stretch: Some((bens_claim(2), bens_claim(4))),
     };
-    assert_eq!(held(&output, window.window), [vec![bens_words]]);
+    assert_eq!(
+        held(&output, window.window),
+        Vec::<Vec<_>>::new(),
+        "shown already from the text, where the preview places them too"
+    );
+    assert_eq!(host.attach(at(10)).0.welcome.held, [bens_words]);
     let longest = host.replica.lock_times().longest;
     assert_eq!(host.deadline().map(|due| due.wall_seconds), Some(10 + PRESENCE_RESENT));
     host.peer_place(came_on, &bens_presence(2, PresenceBranch::Main), at(longest + 9));
@@ -915,6 +920,7 @@ fn a_window_of_another_device_joins_who_is_here_with_its_authors_name_and_colour
     let (window, _) = host.attach(at(0));
     let came_on = connection(&mut host);
     let first = FIRST_PEER_WINDOW_ID;
+    assert_eq!(first, 0x8000_0000, "2^31, far above the numbers of the device's own windows");
     let came = host.peer_place(came_on, &bens_presence_with_windows(1, &[0, 4]), at(0));
     assert_eq!(
         joins_and_leaves(&came, window.window),
@@ -962,4 +968,90 @@ fn a_window_of_another_device_on_another_branch_is_not_listed_and_its_numbers_go
     assert_eq!(host.places.window_ids.len(), 1);
     host.forget_places_of(came_on, at(0));
     assert!(host.places.window_ids.is_empty());
+}
+
+#[test]
+fn the_words_another_device_holds_are_shown_from_the_text_while_its_preview_is_not_here_until_the_longest_time() {
+    let scratch = Scratch::new("held-no-preview");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(0));
+    let (mut ben, claim) = bens_replica_with_claim(&mut host, 0, 0);
+    let unnamed = crate::host::HeldWords {
+        holder: crate::host::HeldBy::OtherDevice {
+            claim: claim.id,
+            name: None,
+        },
+        after: Some(bens_claim(1)),
+        stretch: Some((bens_claim(2), bens_claim(4))),
+    };
+    assert_eq!(shown_to_a_new_window(&mut host, 0), (vec![], 1));
+    assert_eq!(host.attach(at(0)).0.welcome.held, [unnamed]);
+    let longest = host.replica.lock_times().longest;
+    assert_eq!(host.deadline(), Some(at(longest)), "the claim's longest time");
+    assert_eq!(held(&host.tick(at(longest - 1)), window.window), Vec::<Vec<_>>::new());
+    assert_eq!(held(&host.tick(at(longest)), window.window), [vec![]]);
+    let _ = ben.release(AuthorId(20), longest, claim.id);
+}
+
+#[test]
+fn the_words_of_a_claim_with_no_preview_are_placed_by_the_held_characters_that_show() {
+    let scratch = Scratch::new("held-in-text");
+    let host = scratch.host();
+    let holds = |first, last| {
+        vec![claudia_core::replication::DotRange {
+            opening: BEN,
+            first,
+            last,
+        }]
+    };
+    assert_eq!(host.held_in_the_text(&holds(2, 4)), None, "no text yet");
+    let mut host = host;
+    bens_claim_taken_in(&mut host, 0);
+    assert_eq!(
+        host.held_in_the_text(&holds(1, 2)),
+        Some((None, Some((bens_claim(1), bens_claim(2))))),
+        "at the head of the text"
+    );
+    assert_eq!(
+        host.held_in_the_text(&holds(3, 3)),
+        Some((Some(bens_claim(2)), Some((bens_claim(3), bens_claim(3)))))
+    );
+    assert_eq!(host.held_in_the_text(&holds(40, 41)), None, "not in the text");
+}
+
+#[test]
+fn deleted_characters_a_claim_holds_take_no_place_in_its_words_but_where_they_stand() {
+    use claudia_core::replication::{AllowAll, DotRange, Key, Primitive, Primitives, Replica};
+    use claudia_core::storage::SealedStep;
+    let scratch = Scratch::new("held-deleted");
+    let mut host = scratch.host();
+    let mut ben = Replica::new(BEN);
+    let typing = Primitives(vec![Primitive::Insert {
+        sequence: Key::of_document("text"),
+        after: None,
+        text: "\u{2029}fox".to_owned(),
+    }]);
+    let creating = SealedStep::seal(ben.create(AuthorId(20), 0, typing, &AllowAll).unwrap());
+    host.receive(None, &creating, at(0)).unwrap();
+    let range = |first, last| DotRange {
+        opening: BEN,
+        first,
+        last,
+    };
+    let deleting = Primitives(vec![Primitive::Delete {
+        sequence: Key::of_document("text"),
+        ranges: vec![range(2, 2), range(4, 4)],
+    }]);
+    let deleted = SealedStep::seal(ben.make(AuthorId(20), 0, deleting, &AllowAll).unwrap());
+    host.receive(None, &deleted, at(0)).unwrap();
+    assert_eq!(
+        host.held_in_the_text(&[range(2, 4)]),
+        Some((Some(bens_claim(1)), Some((bens_claim(3), bens_claim(3))))),
+        "only the \"o\" shows"
+    );
+    assert_eq!(
+        host.held_in_the_text(&[range(4, 4)]),
+        Some((Some(bens_claim(3)), None)),
+        "nothing shows: after the \"o\""
+    );
 }
