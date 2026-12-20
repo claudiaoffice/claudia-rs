@@ -197,3 +197,31 @@ async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
         [&PREAMBLE[..], &encode(&Message::Closing(ClosingReason::NotHere))].concat()
     );
 }
+
+/// Must not break: E18.9. The key risk of diallers for documents opened while the program runs: a document created on
+/// a running device reaches the devices it dials without a restart (Taiga #1132). The other device holds a copy of the
+/// new document's file, as receiving a first replica is Taiga #1062, and has no dialler of its own for it.
+#[tokio::test]
+async fn must_not_break_a_document_created_while_the_program_runs_reaches_the_devices_it_dials() {
+    // Bound and not yet taking connections: the creating device's dialler waits for its answer meanwhile.
+    let b_listener = listener().await;
+    let a = Device::start("a", &[], &[b_listener.local_addr().unwrap()]).await;
+    let (created, file) = a.create().await;
+    let creating = creating_step_of(created, &file);
+    let b = Device::start_holding("b", &[], &[(created, file)], b_listener, &[]);
+    let typed = Author::of(&creating, 10).types("a", 3);
+    a.types_into(created, &typed).await;
+    b.has_in(created, &typed).await;
+}
+
+/// The creating step of the document `id`, read from a copy of its `file`.
+fn creating_step_of(id: claudia_server::program::DocumentId, file: &std::path::Path) -> SealedStep {
+    let scratch = crate::common::Scratch::new("creating-step-of");
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    let copy = scratch.path().join("document.jsonl");
+    std::fs::copy(file, &copy).unwrap();
+    let store = claudia_document_file::JsonLinesStore::open(&copy, scratch.path().join("session")).unwrap();
+    claudia_core::storage::Store::step(&store, id.creating_step())
+        .unwrap()
+        .unwrap()
+}

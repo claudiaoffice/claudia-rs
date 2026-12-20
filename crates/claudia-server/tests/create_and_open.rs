@@ -290,3 +290,33 @@ async fn a_create_overtaken_by_the_stop_is_told_the_program_stops() {
     assert_eq!(window.welcome().text, new_document(&window));
     documents.stop().await;
 }
+
+/// Those who watch the documents opened are told every one opened before they watched and each one opened afterwards,
+/// created too, once each, however many windows attach (Taiga #1132).
+#[tokio::test]
+async fn the_documents_opened_are_each_told_once_those_created_while_the_program_runs_too() {
+    let scratch = Scratch::new("opened");
+    let existing = created_and_stopped(&scratch).await;
+    let documents = documents(&scratch);
+    documents.open_all().unwrap();
+    let mut opened = documents.opened();
+    let created = documents.create().await.unwrap().document();
+    documents.attach_window(existing).await.unwrap();
+    documents.attach_window(created).await.unwrap();
+    let mut later = documents.opened();
+    documents.stop().await;
+    drop(documents);
+    let mut told = Vec::new();
+    while let Some(id) = opened.recv().await {
+        told.push(id);
+    }
+    assert_eq!(told, [existing, created]);
+    let mut told_later = Vec::new();
+    while let Some(id) = later.recv().await {
+        told_later.push(id);
+    }
+    told_later.sort();
+    let mut both = [existing, created];
+    both.sort();
+    assert_eq!(told_later, both);
+}
