@@ -6,7 +6,7 @@ use claudia_protocol::handshake::{App, Limits, PROTOCOL, ProtocolVersion, Welcom
 use claudia_protocol::ids::{BranchId, ConnectionId, Role, User, Version};
 use claudia_protocol::session::Person;
 
-use crate::host::{AttachedWindow, WindowId};
+use crate::host::{AttachedWindow, WindowEvent, WindowId};
 
 /// The most characters one request may put in, as protocol 3 allowed (its `limits`).
 pub(super) const MAX_TEXT: u32 = 32_767;
@@ -55,6 +55,15 @@ pub(super) fn welcome(window: &AttachedWindow, author_name: &str, locale: Option
         connected: host.connected,
         apart: host.apart,
     }
+}
+
+/// What `window` is shown of the device's other windows as it attaches, as the events that follow its welcome: where
+/// they are, then the words they hold, each only when there is any (D3107), as the window starts from none.
+pub(super) fn presence_events(window: &AttachedWindow) -> Vec<WindowEvent> {
+    let host = window.welcome();
+    let people = (!host.people.is_empty()).then(|| WindowEvent::People(host.people.clone()));
+    let held = (!host.held.is_empty()).then(|| WindowEvent::Held(host.held.clone()));
+    people.into_iter().chain(held).collect()
 }
 
 /// Main, the one branch a window works on in the cut (offline branches are #1063's).

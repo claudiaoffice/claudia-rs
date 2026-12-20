@@ -180,6 +180,10 @@ where
         let welcome = welcome::welcome(&window, &self.author_name, locale, created);
         // A window gone before its welcome is detached as this returns.
         let _ = send(socket, frames::answer(&request, &welcome)).await;
+        // Protocol 4's welcome has no place for them: what the window is shown of the others follows it (D3107).
+        for event in welcome::presence_events(&window) {
+            let _ = dispatch::event(socket, event).await;
+        }
         Ok(window)
     }
 }

@@ -111,6 +111,9 @@ fn event_frame(event: WindowEvent) -> String {
             frames::event("connected", &host_to_protocol::connected_event(connected, apart))
         }
         WindowEvent::Waiting { step } => frames::event("waiting", &host_to_protocol::waiting_event(step)),
+        WindowEvent::Released { step } => frames::event("released", &host_to_protocol::released_event(step)),
+        WindowEvent::People(places) => frames::event("people", &host_to_protocol::people_event(&places)),
+        WindowEvent::Held(held) => frames::event("held", &host_to_protocol::held_event(&held)),
         WindowEvent::OtherWaited { step, author_name } => frames::event(
             "other_waited",
             &host_to_protocol::other_waited_event(step, author_name.as_deref()),
@@ -168,6 +171,19 @@ mod tests {
             json!({"event": "connected", "data": {"connected": true, "apart": false}})
         );
         assert_eq!(frame(WindowEvent::Waiting { step })["event"], json!("waiting"));
+        let released = frame(WindowEvent::Released { step });
+        assert_eq!(
+            (released["event"].clone(), released["data"]["step"].clone()),
+            (json!("released"), json!(host_to_protocol::dot_id(step)))
+        );
+        assert_eq!(
+            frame(WindowEvent::Held(Vec::new())),
+            json!({"event": "held", "data": {"items": []}})
+        );
+        assert_eq!(
+            frame(WindowEvent::People(Vec::new())),
+            json!({"event": "people", "data": {"items": []}})
+        );
         let waited = frame(WindowEvent::OtherWaited {
             step,
             author_name: Some("Ben".to_owned()),
