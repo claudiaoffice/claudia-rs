@@ -1,7 +1,7 @@
 ---
 id: D3167
 title: "Lock entries and acknowledgements between devices: their bodies, when they go, and the replica id"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-20
 round: "E18.9 Syncing locks between devices, for the first P2P cut (Taiga #1060)"
@@ -40,7 +40,7 @@ Taiga #1060:
   hidden until the release or come after it (`Pending::After`), is told once to every window as `OtherWaited` (the
   design skeleton's §2.5); its author's name is the presence's, `None` until Taiga #1061.
 
-**Notes.** Proposed by Taiga #1060; undecided until the owner agrees. A test pins the bytes of kinds 4 and 6
+**Notes.** Proposed by Taiga #1060; agreed by the owner as written on 2026-12-20. A test pins the bytes of kinds 4 and 6
 (`connection::wire`'s tests).
 
 *Why the replica id is not the opening.* Every start of the program opens the document anew with a fresh opening id,
