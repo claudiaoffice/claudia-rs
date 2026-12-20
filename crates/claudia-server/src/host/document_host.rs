@@ -245,7 +245,8 @@ where
     }
 
     /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took
-    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); takes the previews
+    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); forgets the
+    /// presence and previews of other devices that are due (D3162); takes the previews
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
     /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
@@ -255,6 +256,7 @@ where
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.forget_due_places(now);
         self.previews.own(self.sessions.live_text().as_ref());
         self.previews.peers(self.peer_previews());
         self.previews.retire(&mut output.windows);

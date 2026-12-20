@@ -239,7 +239,7 @@ impl ConnectionChannels {
         match request {
             // A connection detached already, as one dropped for falling behind, is not subscribed.
             PresenceRequest::Subscribe { connection, outbox } if self.events.contains_key(&connection) => {
-                for place in host.subscribe_places(connection) {
+                for place in host.subscribe_places(connection, now()) {
                     outbox.put(place);
                 }
                 self.outboxes.insert(connection, outbox);

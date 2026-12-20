@@ -197,7 +197,7 @@ fn have_of(steps: &[SealedStep]) -> VersionVector {
 }
 
 /// Must not break: E18.9. The key risk of rejoining: a device that comes back gets exactly the steps it lacks, over a
-/// real socket, in the order stored, and then caught up (D3162).
+/// real socket, in the order stored, after the presence known, and then caught up (D3162).
 #[tokio::test]
 async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
     let (mut ana, mut ben) = (Author::new(10), Author::new(20));
@@ -216,6 +216,8 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
         })))
         .await
         .unwrap();
+    // The device's author's presence goes before catch-up (D3162).
+    assert!(matches!(rejoining.message().await, Message::Presence { .. }));
     let Message::Steps(lacked) = rejoining.message().await else {
         panic!("the steps it lacks");
     };

@@ -141,7 +141,8 @@ impl Scripted {
     async fn message(&mut self) -> Message {
         loop {
             match self.read().await {
-                Received::Message(Message::Ping) => {}
+                // Presence and previews come first and on every change (D3162): the tests of them read them.
+                Received::Message(Message::Ping | Message::Presence { .. } | Message::Preview { .. }) => {}
                 Received::Message(message) => return message,
                 other => panic!("not a message: {other:?}"),
             }
@@ -414,15 +415,15 @@ async fn a_second_hello_is_malformed_and_a_closing_ends_the_connection() {
     assert_eq!(ended.await.unwrap(), Ended::ClosedByOther(ClosingReason::Stopping));
 }
 
-/// Locks and acknowledgements are Taiga #1060's, presence and previews #1061's: this build passes their frames over
-/// and the connection goes on, as with a kind it does not know.
+/// Locks and acknowledgements are Taiga #1060's: this build passes their frames over and the connection goes on, as
+/// with a kind it does not know.
 #[tokio::test]
 async fn the_kinds_not_built_yet_and_unknown_kinds_are_passed_over_and_the_connection_goes_on() {
     let scratch = Scratch::new("not-built");
     let steps = steps_of_a_peer(1);
     let (mut other, _ended) = listening(scratch.documents(&steps));
     other.met().await;
-    for kind in [Kind::Locks, Kind::Acknowledgement, Kind::Presence, Kind::Preview] {
+    for kind in [Kind::Locks, Kind::Acknowledgement] {
         other.writer.write_all(&[0, 0, 0, 2, kind as u8, 0]).await.unwrap();
     }
     other.writer.write_all(&[0, 0, 0, 1, 99]).await.unwrap();

@@ -98,11 +98,14 @@ where
     S::Error: Send + Sync + 'static,
 {
     /// Subscribes `connection` to presence and previews: it is sent from now on every one this device makes or takes
-    /// in that is news. Returns what it is sent first: every presence and preview known here, this device's own
-    /// among them.
-    pub fn subscribe_places(&mut self, connection: ConnectionKey) -> Vec<PeerPlace> {
-        let places = &mut self.places;
-        places.subscribed.insert(connection);
+    /// in that is news. Returns what it is sent first, at `now`: every presence and preview known here, this device's
+    /// own among them, made now if it was never sent.
+    pub fn subscribe_places(&mut self, connection: ConnectionKey, now: HostNow) -> Vec<PeerPlace> {
+        self.places.subscribed.insert(connection);
+        if self.places.own_presence.is_none() {
+            let _ = self.own_presence_to_send(now.wall_seconds);
+        }
+        let places = &self.places;
         let own_presence = places.own_presence.iter().map(|own| PeerPlace::Presence {
             opening: self.folder.opening(),
             number: own.number,
@@ -170,11 +173,9 @@ where
             .map(|read| read.name.clone())
     }
 
-    /// The presence step of the finishing step (D3094): forgets what is due at `now`, and sends the connections
-    /// subscribed this device's presence when it changed or is due again, and its live session's preview when it
-    /// changed.
+    /// The last step of the finishing step (D3094): sends the connections subscribed this device's presence when it
+    /// changed or is due again, and its live session's preview when it changed.
     pub(super) fn share_places(&mut self, output: &mut HostOutput, now: HostNow) {
-        self.forget_due_places(now);
         if let Some(place) = self.own_presence_to_send(now.wall_seconds) {
             output.connections.extend(self.to_subscribed(&place, None));
         }
@@ -359,7 +360,7 @@ where
 
     /// Forgets the presence that last came more than [`PRESENCE_KEPT`] ago, and the previews whose claim no longer
     /// holds, is older than the longest session time, or came more than that long ago (D3162, D3164).
-    fn forget_due_places(&mut self, now: HostNow) {
+    pub(super) fn forget_due_places(&mut self, now: HostNow) {
         let now = now.wall_seconds;
         self.places
             .presences

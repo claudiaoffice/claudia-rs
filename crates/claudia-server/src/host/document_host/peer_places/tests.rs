@@ -44,7 +44,7 @@ fn at(wall_seconds: u64) -> HostNow {
 /// A connection attached and subscribed to presence.
 fn connection(host: &mut DocumentHost<MemoryStore>) -> ConnectionKey {
     let (connection, _) = host.attach_connection();
-    host.subscribe_places(connection);
+    host.subscribe_places(connection, at(0));
     connection
 }
 
@@ -152,9 +152,9 @@ fn presence_body(place: &PeerPlace) -> PresenceBody {
 fn a_windows_caret_goes_to_the_connections_in_the_authors_presence_numbered_anew_at_each_change() {
     let scratch = Scratch::new("own");
     let mut host = scratch.host();
-    let ben = connection(&mut host);
-    let (window, attached) = host.attach(at(0));
-    let first = sent_to(&attached, ben);
+    let (window, _) = host.attach(at(0));
+    let (ben, _) = host.attach_connection();
+    let first = host.subscribe_places(ben, at(0));
     assert_eq!(first.len(), 1, "the author is present with no places");
     assert_eq!(presence_body(&first[0]).windows, []);
     let looked = host.look(window.window, None, at(0));
@@ -193,8 +193,8 @@ fn the_authors_presence_is_sent_again_every_2_seconds_while_a_connection_is_subs
         None,
         "nothing to send while no connection is subscribed"
     );
-    let ben = connection(&mut host);
-    let first = sent_to(&host.tick(at(10)), ben);
+    let (ben, _) = host.attach_connection();
+    let first = host.subscribe_places(ben, at(10));
     assert_eq!(host.deadline(), Some(at(10 + PRESENCE_RESENT)));
     assert_eq!(sent_to(&host.tick(at(11)), ben), []);
     let again = sent_to(&host.tick(at(12)), ben);
@@ -234,7 +234,7 @@ fn a_device_just_subscribed_is_given_every_presence_known_and_the_authors_own() 
     let came_on = connection(&mut host);
     host.peer_place(came_on, bens_presence(4, PresenceBranch::Main), at(0));
     let (later, _) = host.attach_connection();
-    let known = host.subscribe_places(later);
+    let known = host.subscribe_places(later, at(0));
     assert_eq!(known.len(), 2);
     assert_eq!(presence_body(&known[0]).name, "Ana");
     assert_eq!(known[1], bens_presence(4, PresenceBranch::Main));
