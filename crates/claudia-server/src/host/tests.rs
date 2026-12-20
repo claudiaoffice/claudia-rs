@@ -130,11 +130,11 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_sen
         matches!(result.payload.0.as_slice(), [Primitive::Insert { after: Some(after), text, .. }] if *after == hi && text == "!"),
         "the \"!\" typed after \"Hi\": {result:?}"
     );
-    assert_eq!(
-        connection.try_recv(),
-        Err(TryRecvError::Empty),
-        "no lock entry goes out"
+    assert!(
+        matches!(connection.try_recv(), Ok(ConnectionEvent::Locks(locks)) if locks.entries.len() == 1),
+        "then its release (Taiga #1060)"
     );
+    assert_eq!(connection.try_recv(), Err(TryRecvError::Empty));
     // The window, closed, asks to be detached once more: nothing is made.
     task.serve_window(WindowRequest::Detach(window));
     assert!(task.windows.is_empty());

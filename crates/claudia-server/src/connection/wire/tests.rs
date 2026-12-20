@@ -144,16 +144,11 @@ fn a_have_carries_both_version_vectors() {
     assert_eq!(reader.frame(), Ok(Some(Received::Message(Message::Have(have)))));
 }
 
-/// Locks and acknowledgements are Taiga #1060's, presence and previews #1061's: this build reads their frames as
-/// kinds it does not take in yet, which the connection passes over.
+/// Presence and previews are Taiga #1061's: this build reads their frames as kinds it does not take in yet, which the
+/// connection passes over.
 #[test]
 fn the_kinds_not_built_yet_are_read_as_such() {
-    for (byte, kind) in [
-        (4, Kind::Locks),
-        (6, Kind::Acknowledgement),
-        (7, Kind::Presence),
-        (8, Kind::Preview),
-    ] {
+    for (byte, kind) in [(7, Kind::Presence), (8, Kind::Preview)] {
         assert_eq!(read(&[0, 0, 0, 2, byte, 0]), Ok(Some(Received::NotBuilt(kind))));
     }
 }

@@ -442,7 +442,7 @@ fn at_the_longest_time_with_carls_claim_beaten(
         last: text.counter + 4,
     };
     let carls = carl.claim(AuthorId(7), 1, &Branch::Main, vec![brown]).unwrap().clone();
-    assert_eq!(host.receive_lock(carls, at(1)).windows, [], "Ana's claim beats Carl's");
+    assert_eq!(host.receive_lock(&carls, at(1)).windows, [], "Ana's claim beats Carl's");
     let caret = host
         .replace_text(window, token(), typing(caret, "Y"), at(1))
         .0

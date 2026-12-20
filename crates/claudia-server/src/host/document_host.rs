@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
+use claudia_core::replication::{AllowAll, Dot, LockKind, Replica};
 use claudia_core::storage::Store;
 
 use super::{Attached, MainFingerprint, RequestToken, WindowId};
@@ -83,6 +83,8 @@ pub struct DocumentHost<S> {
     connections: connections::AttachedConnections,
     /// Which connection brought each step that waits in the causal buffer (D3163).
     buffer_shares: buffer_shares::BufferShares,
+    /// The acknowledgements known, this device's own among them once sent (D3162).
+    acknowledgements: acknowledgements::Acknowledgements,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -133,6 +135,7 @@ where
             previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
+            acknowledgements: acknowledgements::Acknowledgements::default(),
         };
         let output = host.recover(now);
         Ok((host, output))
@@ -208,24 +211,22 @@ where
     /// The time is `now`: what is due by then is done, such as a session that is idle.
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        let output = sessions.tick(&mut parts, now);
+        let mut output = sessions.tick(&mut parts, now);
+        let acknowledged = self.own_acknowledgement_if_due(now);
+        output.connections.extend(acknowledged);
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
-    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time.
+    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, or this
+    /// device's acknowledgement after a release (D3162).
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
-        self.sessions.deadline(&self.replica)
-    }
-
-    /// Takes in a claim or release from another device, for Taiga #1060, and ends the live session if its claim lost
-    /// (D3062).
-    pub fn receive_lock(&mut self, entry: LockEntry, now: HostNow) -> HostOutput {
-        if self.replica.receive_lock(entry).is_err() {
-            tracing::warn!("a lock entry from another device could not be stored; the document closes");
-            self.write_failed = true;
-        }
-        self.finish(HostOutput::default(), now, ShownTextChange::Any { cause: None })
+        let session = self.sessions.deadline(&self.replica);
+        let acknowledgement = self.acknowledgements.deadline();
+        session
+            .into_iter()
+            .chain(acknowledgement)
+            .min_by_key(|due| due.wall_seconds)
     }
 
     /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
@@ -346,9 +347,11 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
     }
 }
 
+mod acknowledgements;
 mod buffer_shares;
 mod connections;
 mod creating;
+mod lock_sync;
 mod recovery;
 #[cfg(test)]
 mod tests;

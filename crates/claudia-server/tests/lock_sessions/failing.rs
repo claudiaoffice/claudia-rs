@@ -210,7 +210,7 @@ fn a_lost_claim_whose_ending_cannot_be_written_closes_the_document() {
             .0
             .is_ok()
     );
-    let _ = host.receive_lock(carls, at(3));
+    let _ = host.receive_lock(&carls, at(3));
     assert!(host.store_failed());
     assert!(closing(&mut host, window));
 }
@@ -242,6 +242,6 @@ fn a_lock_entry_from_another_device_that_cannot_be_stored_closes_the_document() 
         last: text.counter + 8,
     };
     let carls = carl.claim(AuthorId(7), 0, &Branch::Main, vec![fox]).unwrap().clone();
-    let _ = host.receive_lock(carls, at(0));
+    let _ = host.receive_lock(&carls, at(0));
     assert!(host.store_failed());
 }

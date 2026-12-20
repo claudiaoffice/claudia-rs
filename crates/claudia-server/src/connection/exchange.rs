@@ -17,7 +17,9 @@ use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
 use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAMBLE, Received, encode};
 use crate::Error;
 use crate::documents::{ConnectionSender, Documents};
-use crate::host::{CatchUpPart, ConnectionEvent, ConnectionKey, Have, PART_BYTES, PART_STEPS, StepRefusal};
+use crate::host::{
+    CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
+};
 use crate::program::DocumentId;
 
 /// The preamble and the hello must come within this long of the connection opening (D3163).
@@ -270,6 +272,11 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         match received {
             Received::Message(Message::Have(theirs)) => self.catch_up(theirs).await,
             Received::Message(Message::Steps(steps)) => self.take_steps(steps).await,
+            Received::Message(Message::Locks(locks)) => self.take_locks(locks).await,
+            Received::Message(Message::Acknowledgement(acknowledgement)) => {
+                let told = self.host.acknowledgement(self.connection, acknowledgement).await;
+                told.ok_or_else(|| self.host_gone())
+            }
             Received::Message(Message::CaughtUp) => {
                 self.caught_up_received = true;
                 let told = self.host.caught_up_received(self.connection).await;
@@ -279,7 +286,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             Received::Message(Message::Closing(reason)) => Err(Ended::ClosedByOther(reason)),
             Received::Message(Message::Hello(_)) => Err(Ended::Closed(ClosingReason::Malformed)),
             Received::NotBuilt(kind) => {
-                // Locks and acknowledgements are Taiga #1060's, presence and previews #1061's.
+                // Presence and previews are Taiga #1061's.
                 tracing::debug!(?kind, "a kind this build does not take in yet was passed over");
                 Ok(())
             }
@@ -310,6 +317,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
                 }
                 CatchUpPart::LastSteps(steps) => {
                     self.send_steps(steps).await?;
+                    self.send_lock_catch_up(theirs).await?;
                     if !self.sent_caught_up {
                         self.sent_caught_up = true;
                         send(&self.queue, encode(&Message::CaughtUp)).await?;
@@ -318,6 +326,36 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
                 }
             }
         }
+    }
+
+    /// Sends catch-up's lock entries `theirs` lacks and every acknowledgement known, after the last part of steps and
+    /// before caught up (D3162, D3167).
+    async fn send_lock_catch_up(&mut self, theirs: Have) -> Result<(), Ended> {
+        let caught_up = self.host.lock_catch_up(theirs).await;
+        let (locks, acknowledgements) = caught_up.ok_or_else(|| self.host_gone())?;
+        if !locks.entries.is_empty() || locks.floor.is_some() {
+            send(&self.queue, encode(&Message::Locks(locks))).await?;
+        }
+        for acknowledgement in acknowledgements {
+            send(&self.queue, encode(&Message::Acknowledgement(acknowledgement))).await?;
+        }
+        Ok(())
+    }
+
+    /// Hands the document host the lock entries that came; before the other said caught up, sends this end's have
+    /// once they are taken in, as for steps (D3162).
+    async fn take_locks(&mut self, locks: LockEntries) -> Result<(), Ended> {
+        let taken = self.host.take_locks(self.connection, locks).await;
+        let have = taken.ok_or_else(|| self.host_gone())?.map_err(|refusal| {
+            Ended::Closed(match refusal {
+                StepRefusal::Malformed => ClosingReason::Malformed,
+                StepRefusal::Limit => ClosingReason::Limit,
+            })
+        })?;
+        if self.caught_up_received {
+            return Ok(());
+        }
+        send(&self.queue, encode(&Message::Have(have))).await
     }
 
     /// Hands the document host the steps that came; before the other said caught up, sends this end's have once
@@ -343,6 +381,10 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             // Sent also before the other said caught up, when a have follows each frame anyway: then the other sends
             // a part more, whose steps are here already or wait again.
             Some(ConnectionEvent::AskAnew(have)) => send(&self.queue, encode(&Message::Have(have))).await,
+            Some(ConnectionEvent::Locks(locks)) => send(&self.queue, encode(&Message::Locks(locks))).await,
+            Some(ConnectionEvent::Acknowledgement(acknowledgement)) => {
+                send(&self.queue, encode(&Message::Acknowledgement(acknowledgement))).await
+            }
             None => Err(self.host_gone()),
         }
     }
