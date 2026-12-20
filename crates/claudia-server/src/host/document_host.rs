@@ -11,6 +11,7 @@ use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
+mod peer_places;
 mod presence;
 mod previews;
 mod sessions;
@@ -18,7 +19,7 @@ mod shown_text;
 mod windows_shown;
 
 use presence::Presences;
-pub use presence::{HeldWords, WindowPlace};
+pub use presence::{HeldBy, HeldWords, PeerPerson, PeerWindow, PlaceWindow, WindowPlace};
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
@@ -85,6 +86,10 @@ pub struct DocumentHost<S> {
     buffer_shares: buffer_shares::BufferShares,
     /// The acknowledgements known, this device's own among them once sent (D3162).
     acknowledgements: acknowledgements::Acknowledgements,
+    /// Presence and previews between devices (Taiga #1061).
+    places: peer_places::PeerPlaces,
+    /// The name of the device's author, from the settings, which its presence gives the others (D3162).
+    author_name: String,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -136,6 +141,8 @@ where
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
             acknowledgements: acknowledgements::Acknowledgements::default(),
+            places: peer_places::PeerPlaces::default(),
+            author_name: settings.author_name().to_owned(),
         };
         let output = host.recover(now);
         Ok((host, output))
@@ -179,7 +186,13 @@ where
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
         let (sessions, mut parts) = self.parts();
-        let (done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        let (mut done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        if let Err(EditRefusal::Locked {
+            holder: Holder::Person { opening, name },
+        }) = &mut done
+        {
+            *name = self.peer_name_of(*opening);
+        }
         let cause = Some((window, token));
         (done, self.finish(output, now, ShownTextChange::Any { cause }))
     }
@@ -221,12 +234,10 @@ where
     /// device's acknowledgement after a release (D3162).
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
-        let session = self.sessions.deadline(&self.replica);
+        let sessions = self.sessions.deadline(&self.replica);
         let acknowledgement = self.acknowledgements.deadline();
-        session
-            .into_iter()
-            .chain(acknowledgement)
-            .min_by_key(|due| due.wall_seconds)
+        let places = self.places_deadline();
+        sessions.into_iter().chain(acknowledgement).chain(places).min()
     }
 
     /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
@@ -237,17 +248,20 @@ where
     }
 
     /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took
-    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); takes the previews
+    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); forgets the
+    /// presence and previews of other devices that are due (D3162); takes the previews
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
     /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
     /// each window the previews that came or changed, after the text and the held words they may hold, as at a
-    /// hand-over; and routes what this device made to the connections, after what the command passed on itself.
-    /// Returns the command's whole output.
+    /// hand-over; and routes what this device made to the connections, after what the command passed on itself, and
+    /// then its presence and preview when they changed or are due (D3162). Returns the command's whole output.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.forget_due_places(now);
         self.previews.own(self.sessions.live_text().as_ref());
+        self.previews.peers(self.peer_previews());
         self.previews.retire(&mut output.windows);
         match change {
             ShownTextChange::Any { cause } => self.refresh(&mut output, cause),
@@ -258,6 +272,7 @@ where
         self.previews.refresh(&mut output.windows);
         let made = self.made_to_connections(&output.made);
         output.connections.extend(made);
+        self.share_places(&mut output, now);
         output
     }
 
@@ -358,4 +373,5 @@ mod tests;
 mod welcome;
 
 pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
+pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
 pub use welcome::{PresentAuthor, TextLock, Welcome};

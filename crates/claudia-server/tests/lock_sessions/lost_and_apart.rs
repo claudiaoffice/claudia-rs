@@ -79,7 +79,10 @@ fn a_session_whose_claim_lost_ends_at_once_and_its_result_waits() {
     assert_eq!(
         ana.edit(window, edit).0,
         Err(EditRefusal::Locked {
-            holder: Holder::Person { opening: CARL }
+            holder: Holder::Person {
+                opening: CARL,
+                name: None
+            }
         }),
         "a letter typed there is refused"
     );

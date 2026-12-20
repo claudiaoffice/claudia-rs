@@ -49,10 +49,12 @@ pub enum EditRefusal {
 /// Who holds the characters an edit touches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Holder {
-    /// The claimant of another opening: another device, or this one before a crash. Their name is #1061's.
+    /// The claimant of another opening: another device, or this one before a crash.
     Person {
         /// The claimant's opening.
         opening: OpeningId,
+        /// Their name, as their opening's presence gives it; `None` when not known here (D3177).
+        name: Option<String>,
     },
     /// This device's live session, which another of its windows types in (D3120).
     OtherWindow,

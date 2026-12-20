@@ -11,6 +11,7 @@ fn dot(counter: u64) -> Dot {
 fn preview(session: u64, text: &str) -> TypingPreview {
     TypingPreview {
         id: PreviewId::Session(session),
+        typist: Typist::OwnWindow,
         after: Some(dot(1)),
         char_range: Some((dot(2), dot(4))),
         text: text.to_owned(),

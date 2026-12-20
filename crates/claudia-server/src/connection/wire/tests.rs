@@ -144,13 +144,38 @@ fn a_have_carries_both_version_vectors() {
     assert_eq!(reader.frame(), Ok(Some(Received::Message(Message::Have(have)))));
 }
 
-/// Presence and previews are Taiga #1061's: this build reads their frames as kinds it does not take in yet, which the
-/// connection passes over.
 #[test]
-fn the_kinds_not_built_yet_are_read_as_such() {
-    for (byte, kind) in [(7, Kind::Presence), (8, Kind::Preview)] {
-        assert_eq!(read(&[0, 0, 0, 2, byte, 0]), Ok(Some(Received::NotBuilt(kind))));
-    }
+fn presence_and_previews_travel_with_their_key_and_number_in_the_clear_and_their_body_as_given() {
+    let presence = Message::Presence {
+        opening: OpeningId::from_random(0x77),
+        number: 3,
+        body: vec![1, 2, 3],
+    };
+    let frame = encode(&presence);
+    assert_eq!(frame[4], 7);
+    // The opening's 8 bytes, the number and the body's length, each a varint, then the body (D3165).
+    assert_eq!(&frame[5..], &[0x77, 3, 3, 1, 2, 3]);
+    assert_eq!(read(&frame), Ok(Some(Received::Message(presence))));
+    let preview = Message::Preview {
+        claim: dot(0x0b, 2),
+        number: 300,
+        body: Vec::new(),
+    };
+    let frame = encode(&preview);
+    assert_eq!(frame[4], 8);
+    assert_eq!(read(&frame), Ok(Some(Received::Message(preview))));
+}
+
+#[test]
+fn a_presence_with_bytes_after_its_body_is_malformed() {
+    let mut frame = encode(&Message::Presence {
+        opening: OpeningId::from_random(1),
+        number: 1,
+        body: Vec::new(),
+    });
+    frame.push(0);
+    frame[3] += 1;
+    assert_eq!(read(&frame), Err(WireError::Malformed));
 }
 
 #[test]

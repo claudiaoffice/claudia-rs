@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::sessions::LiveText;
-use crate::host::{PreviewId, TypingPreview, WindowEvent, WindowId};
+use crate::host::{PreviewId, TypingPreview, Typist, WindowEvent, WindowId};
 
 /// The previews kept, and what each window was sent.
 #[derive(Debug, Default)]
@@ -58,6 +58,22 @@ impl Previews {
             None => 1,
         };
         self.offer(number, Some(window), preview);
+    }
+
+    /// Takes in the previews of other devices' claims as they stand now, in place of those kept before (D3162): the
+    /// document host keeps their numbers itself.
+    pub(super) fn peers(&mut self, previews: Vec<TypingPreview>) {
+        self.latest.retain(|id, _| !matches!(id, PreviewId::Claim(_)));
+        for preview in previews {
+            self.latest.insert(
+                preview.id,
+                Numbered {
+                    number: 0,
+                    typed_in: None,
+                    preview,
+                },
+            );
+        }
     }
 
     /// The set `window` is to show now, which it is taken to show from now on: a window just attached is welcomed with
@@ -128,6 +144,7 @@ impl Previews {
 fn preview_of(live: &LiveText) -> TypingPreview {
     TypingPreview {
         id: PreviewId::Session(live.session),
+        typist: Typist::OwnWindow,
         after: live.before_stretch,
         char_range: live
             .stretch

@@ -2,7 +2,7 @@
 
 use claudia_core::replication::Dot;
 
-use super::{HeldWords, ProvisionalName, ShownTextOperation, WindowPlace};
+use super::{HeldWords, PeerPerson, ProvisionalName, ShownTextOperation, WindowPlace};
 
 /// A window's request as it names it: protocol 4's request `id`, which the window keeps as its JSON text (`7`, or
 /// `"7"`, told apart), and the document host echoes as the `cause` of the events it caused (D3011). The document host
@@ -45,6 +45,12 @@ pub enum WindowEvent {
     /// Where the device's other windows are, every one that shows a caret or a selection, as a whole: what the window
     /// is shown from now on (D3107). Protocol 4's `people`.
     People(Vec<WindowPlace>),
+    /// A window of another device came on the device's branch, with its author's name and colour (D3178). Protocol 4's
+    /// `joined`.
+    Joined(PeerPerson),
+    /// A window of another device went: its presence was forgotten or left the device's branch, or it closed
+    /// (D3178). Protocol 4's `left`.
+    Left(PeerPerson),
     /// The words the device's other window holds, as a whole, none when the live session is the window's own (D3120,
     /// D3107). Protocol 4's `held`.
     Held(Vec<HeldWords>),
@@ -100,6 +106,8 @@ pub enum WindowGone {
 pub struct TypingPreview {
     /// Names the preview while it lasts.
     pub id: PreviewId,
+    /// Who types.
+    pub typist: Typist,
     /// The character right before the words held; `None` at the head of the text.
     pub after: Option<Dot>,
     /// The first and the last of the words held that were there before, in the order of the text, the ones the
@@ -116,4 +124,16 @@ pub struct TypingPreview {
 pub enum PreviewId {
     /// This device's lock session k, `~k` (D3120), which another of its windows types in.
     Session(u64),
+    /// The lock session of another device whose claim this is.
+    Claim(Dot),
+}
+
+/// Who types in the words a preview shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Typist {
+    /// The device's author, in another of its windows (D3133).
+    OwnWindow,
+    /// The author of another device, by the name their presence gives; `None` when it is not known here: "another
+    /// device" (D3130).
+    OtherDevice(Option<String>),
 }

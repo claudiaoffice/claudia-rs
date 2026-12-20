@@ -289,6 +289,8 @@ async fn catch_up(device: &Device) -> (Vec<Dot>, usize, Vec<[u8; 8]>) {
             Message::Locks(entries) => locks += entries.entries.len(),
             Message::Acknowledgement(acknowledgement) => acknowledgements.push(acknowledgement.replica),
             Message::CaughtUp => return (steps, locks, acknowledgements),
+            // The device's presence and previews may come at any time.
+            Message::Presence { .. } | Message::Preview { .. } => {}
             other => panic!("not of a catch-up: {other:?}"),
         }
     }

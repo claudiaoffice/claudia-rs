@@ -7,4 +7,5 @@ mod common;
 mod devices;
 
 mod locks;
+mod presence_and_previews;
 mod steps;

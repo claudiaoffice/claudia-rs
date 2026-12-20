@@ -375,6 +375,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
     let store = LocksFail(replica.store().clone());
     let (windows, windows_requests) = mpsc::unbounded_channel();
     let (_connections, connections_requests) = mpsc::channel(1);
+    let (_presence, presence_requests) = mpsc::channel(1);
     let (_stopping, stopping) = watch::channel(false);
     let (answer, answered) = oneshot::channel();
     windows
@@ -392,6 +393,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
     let requests = HostRequests {
         windows: windows_requests,
         connections: connections_requests,
+        presence: presence_requests,
         stopping,
     };
     // Bounded, so that a document host that serves after all fails the test rather than holding it up.
