@@ -351,3 +351,58 @@ async fn a_window_waits_for_a_caught_up_from_a_connection_attached_here() {
         .unwrap();
     assert!(waiting.await.unwrap().unwrap().version_vector.contains(creating.id));
 }
+
+/// D3191: lock entries and a lock catch-up before the document are answered as by a replica that holds nothing; a
+/// window that attaches once the document came, with no connection caught up yet, waits too, and is refused after its
+/// time, the document host going on.
+#[tokio::test(start_paused = true)]
+async fn a_window_after_the_document_came_waits_for_a_caught_up_and_is_refused_after_its_time() {
+    let creating = creating_step();
+    let host = Running::start("after", &creating, Duration::from_secs(10));
+    // A connection that stopped waiting for its attach is forgotten; an outbox of no connection is passed over.
+    let (events, _) = mpsc::channel(8);
+    let (answer, _) = oneshot::channel();
+    host.connections
+        .send(ConnectionRequest::Attach { events, answer })
+        .await
+        .unwrap();
+    let outbox = Arc::new(PresenceOutbox::default());
+    host.presence
+        .send(PresenceRequest::Subscribe {
+            connection: ConnectionKey(9),
+            outbox,
+        })
+        .await
+        .unwrap();
+    let (connection, _, _events) = host.attach().await;
+    assert_eq!(
+        connection,
+        ConnectionKey(1),
+        "the key of the one forgotten is not given again"
+    );
+    let (answer, entries) = oneshot::channel();
+    host.connections
+        .send(ConnectionRequest::Locks {
+            connection,
+            locks: super::super::LockEntries::default(),
+            answer,
+        })
+        .await
+        .unwrap();
+    assert_eq!(entries.await.unwrap(), Ok(super::super::Have::default()));
+    host.steps(connection, vec![creating.clone()]).await.unwrap().unwrap();
+    let refused = host.window().await.unwrap();
+    assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
+    host.connections
+        .send(ConnectionRequest::CaughtUpReceived(connection))
+        .await
+        .unwrap();
+    assert!(
+        host.window()
+            .await
+            .unwrap()
+            .unwrap()
+            .version_vector
+            .contains(creating.id)
+    );
+}
