@@ -28,7 +28,7 @@ pub use document_host::{
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };
-pub use window_event::{PreviewId, RequestToken, TypingPreview, WindowEvent, WindowGone};
+pub use window_event::{KnownBranches, OtherWrote, PreviewId, RequestToken, TypingPreview, WindowEvent, WindowGone};
 
 pub(crate) use attached_window::{WindowChannels, attached_window, window_channels};
 
@@ -105,6 +105,11 @@ pub(crate) enum WindowRequest {
         window: WindowId,
         /// Where the text goes.
         answer: oneshot::Sender<ShownText>,
+    },
+    /// The branches a window lists (protocol 4's `branches`, Taiga #1063).
+    Branches {
+        /// Where they go.
+        answer: oneshot::Sender<KnownBranches>,
     },
     /// What the replica has now: the `version` of protocol 4's answers (Taiga #1042).
     VersionVectorNow {
@@ -400,6 +405,10 @@ where
                 if let Some(text) = text {
                     let _ = answer.send(text);
                 }
+            }
+            WindowRequest::Branches { answer } => {
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(self.host.branches());
             }
             WindowRequest::VersionVectorNow { answer } => {
                 // A window that stopped waiting is gone: its detach follows.

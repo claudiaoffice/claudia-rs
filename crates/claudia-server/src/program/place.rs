@@ -22,6 +22,18 @@ pub struct AuthorPlace {
     /// Whether a connection of this document ever caught up here, or it came as a first replica (Q1): a document that
     /// met no other device cannot be on one, so it never counts itself apart.
     pub has_met: bool,
+    /// The branches other devices wrote while apart, told at a meeting where both wrote (#1099, the design skeleton's
+    /// Q7), in the order told: kept so that the note survives a reload and a restart (the owner, 2026-12-20).
+    pub others: Vec<OtherBranch>,
+}
+
+/// A branch another device wrote while apart, which main does not have here (#1099).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherBranch {
+    /// The branch, by the dot that starts it; main's when the other wrote on main.
+    pub branch: Dot,
+    /// Its author's name, from their presence, when it was known; else "another device".
+    pub author_name: Option<String>,
 }
 
 /// Where the author's work goes when the device is not apart.
@@ -73,6 +85,17 @@ struct PlaceFile {
     has_met: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     apart: Option<ApartFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    others: Vec<OtherFile>,
+}
+
+/// The place file's table of another device's branch.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OtherFile {
+    branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 /// The place file's table of where the device is apart.
@@ -117,10 +140,21 @@ impl AuthorPlace {
                 started: started.as_deref().map(dot).transpose()?,
             }),
         };
+        let others = file
+            .others
+            .iter()
+            .map(|other| {
+                Ok(OtherBranch {
+                    branch: dot(&other.branch)?,
+                    author_name: other.name.clone(),
+                })
+            })
+            .collect::<Result<_, Error>>()?;
         Ok(Self {
             branch,
             apart,
             has_met: file.has_met,
+            others,
         })
     }
 
@@ -144,6 +178,14 @@ impl AuthorPlace {
             merging,
             has_met: self.has_met,
             apart,
+            others: self
+                .others
+                .iter()
+                .map(|other| OtherFile {
+                    branch: text(&other.branch),
+                    name: other.author_name.clone(),
+                })
+                .collect(),
         };
         super::versioned::write(path, &file)
     }

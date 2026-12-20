@@ -1,5 +1,5 @@
-//! The methods of the first P2P cut (Taiga #1042): `ping`, `replace_text`, `look`, `presence`, `paragraphs` and
-//! `snapshot`, each with protocol 4's parameters, checks, answer and errors. A method's answer is its result or its
+//! The methods of the first P2P cut (Taiga #1042): `ping`, `replace_text`, `look`, `presence`, `paragraphs`,
+//! `snapshot` and `branches` (Taiga #1063), each with protocol 4's parameters, checks, answer and errors. A method's answer is its result or its
 //! refusal; [`Gone`] when the window went while it was served.
 
 use axum::extract::ws::WebSocket;
@@ -113,6 +113,16 @@ pub(super) fn presence(window: &AttachedWindow, params: Value) -> Answer {
         .map_err(|BadCharId| bad_char_id())?;
     window.select(selection);
     result(&Empty {})
+}
+
+/// `branches` (Taiga #1063): main, the author's own branch, and each branch another device wrote while apart, which
+/// a window asks for after each welcome so that its notes survive a reload (the owner, 2026-12-20).
+pub(super) async fn branches(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Answer, Gone> {
+    let known = window.branches();
+    let Some(known) = awaiting(socket, window, known).await? else {
+        return Ok(Err(error(ErrorCode::Restarted, "the document closed; connect again")));
+    };
+    Ok(result(&host_to_protocol::branches(&known, &window.author_name())))
 }
 
 /// `paragraphs`: the text the window is shown, its live session ended first, so that it names no provisional id

@@ -220,6 +220,19 @@ async fn paragraphs_end_the_live_session_first_and_name_only_real_ids() {
     );
 }
 
+/// `branches` on a device that never met another: main alone, where the window works (Taiga #1063).
+#[tokio::test]
+async fn branches_list_main_active_on_a_lone_device() {
+    let (_scratch, _stop, mut window, _) = letter("window-branches").await;
+    window.request(2, "branches", json!({})).await;
+    let answer = window.frame().await;
+    assert_eq!(
+        answer["result"],
+        json!([{"id": "main", "kind": "main", "label": "main", "active": true, "forked_from": null, "head": null}]),
+        "{answer}"
+    );
+}
+
 #[tokio::test]
 async fn snapshot_is_composes_state_with_the_text() {
     let (_scratch, _stop, mut window, _) = letter("window-snapshot").await;

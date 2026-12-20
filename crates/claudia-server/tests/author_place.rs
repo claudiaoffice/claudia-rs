@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_server::Error;
-use claudia_server::program::{ApartBranch, AuthorPlace, DocumentFolder, PlaceBranch};
+use claudia_server::program::{ApartBranch, AuthorPlace, DocumentFolder, OtherBranch, PlaceBranch};
 use common::Scratch;
 
 fn dot(opening: u64, counter: u64) -> Dot {
@@ -29,6 +29,7 @@ fn a_new_folder_is_on_main_not_apart_and_has_met_no_one() {
             branch: PlaceBranch::Main,
             apart: None,
             has_met: false,
+            others: Vec::new(),
         }
     );
 }
@@ -46,6 +47,7 @@ fn must_not_break_a_place_kept_is_read_again_after_a_restart() {
             started: Some(dot(5, 1)),
         }),
         has_met: true,
+        others: Vec::new(),
     };
     folder.keep_place(&apart).unwrap();
     drop(folder);
@@ -62,11 +64,22 @@ fn every_place_reads_back_as_it_was_kept() {
             branch: PlaceBranch::Kept { branch: dot(5, 1) },
             apart: Some(ApartBranch::OnKept),
             has_met: true,
+            others: vec![
+                OtherBranch {
+                    branch: dot(6, 2),
+                    author_name: Some("Ben".to_owned()),
+                },
+                OtherBranch {
+                    branch: dot(7, 1),
+                    author_name: None,
+                },
+            ],
         },
         AuthorPlace {
             branch: PlaceBranch::Merging { offline: dot(5, 1) },
             apart: None,
             has_met: true,
+            ..AuthorPlace::default()
         },
         AuthorPlace {
             branch: PlaceBranch::Main,
@@ -75,11 +88,13 @@ fn every_place_reads_back_as_it_was_kept() {
                 started: None,
             }),
             has_met: true,
+            ..AuthorPlace::default()
         },
         AuthorPlace {
             branch: PlaceBranch::Main,
             apart: None,
             has_met: true,
+            ..AuthorPlace::default()
         },
     ];
     for place in places {
@@ -100,6 +115,7 @@ fn the_place_file_names_its_format_and_writes_dots_as_ids_do() {
             },
             apart: None,
             has_met: true,
+            ..AuthorPlace::default()
         })
         .unwrap();
     let text = std::fs::read_to_string(scratch.path().join("place.toml")).unwrap();

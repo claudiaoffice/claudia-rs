@@ -2,7 +2,7 @@
 //! 2026-12-17): on the two first haves of the link, both wrote when each holds a step the other lacks. Then each stays
 //! on its branch, unmerged, and is told of the other's; otherwise each merges its own offline branch into main.
 
-use claudia_server::host::WindowEvent;
+use claudia_server::host::{KnownBranches, OtherWrote, WindowEvent};
 use claudia_server::program::{ApartBranch, PlaceBranch};
 
 use crate::pair::{Pair, Who};
@@ -22,7 +22,7 @@ fn apart(test: &str) -> Pair {
 
 fn wrote_apart(told: &[WindowEvent]) -> Vec<&WindowEvent> {
     told.iter()
-        .filter(|event| matches!(event, WindowEvent::OtherWroteApart { .. }))
+        .filter(|event| matches!(event, WindowEvent::OtherWroteApart(_)))
         .collect()
 }
 
@@ -62,17 +62,19 @@ fn must_not_break_when_both_wrote_each_keeps_their_own_text_and_is_told() {
     let ben_branch = kept(&pair.ben.place().branch);
     assert_eq!(
         wrote_apart(&pair.ana.take_told()),
-        [&WindowEvent::OtherWroteApart {
+        [&WindowEvent::OtherWroteApart(OtherWrote {
             branch: ben_branch,
-            author_name: None
-        }]
+            author_name: None,
+            on_main: false,
+        })]
     );
     assert_eq!(
         wrote_apart(&pair.ben.take_told()),
-        [&WindowEvent::OtherWroteApart {
+        [&WindowEvent::OtherWroteApart(OtherWrote {
             branch: ana_branch,
-            author_name: None
-        }]
+            author_name: None,
+            on_main: false,
+        })]
     );
     assert_eq!(pair.ana.place().apart, None);
     // Connected again, each on their own branch: Ana's typing claims again, and goes on her branch.
@@ -176,10 +178,11 @@ fn when_one_wrote_on_main_and_the_other_apart_both_are_told_and_nobody_merges() 
     assert_eq!(pair.ana.place().branch, PlaceBranch::Main);
     assert_eq!(wrote_apart(&pair.ana.take_told()).len(), 1);
     let told = pair.ben.take_told();
-    let [WindowEvent::OtherWroteApart { branch, .. }] = wrote_apart(&told)[..] else {
+    let [WindowEvent::OtherWroteApart(anas)] = wrote_apart(&told)[..] else {
         panic!("{told:?}");
     };
-    assert_eq!(*branch, crate::pair::MAIN, "Ana's words are on main");
+    assert_eq!(anas.branch, crate::pair::MAIN, "Ana's words are on main");
+    assert!(anas.on_main, "a note of kind main");
 }
 
 /// The merge waits while a claim on main touches what it brings in (D3065), and is made at the claim's release.
@@ -203,4 +206,45 @@ fn the_merge_waits_for_a_claim_on_main_and_is_made_at_its_release() {
     let both = "The quick very brown red fox jumps over the lazy dog";
     assert_eq!(pair.text(Who::Ana), both);
     assert_eq!(pair.text(Who::Ben), both);
+}
+
+/// Must not break: E18.9. The key risk of the note: told once, as the devices meet, it would be lost at a reload or a
+/// restart, and the person never learn of the other's work (the owner, 2026-12-20). `branches` lists it, from the place.
+#[test]
+fn must_not_break_the_others_branch_is_listed_after_a_restart() {
+    let mut pair = apart("listed");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    let ana_branch = kept(&pair.ana.place().branch);
+    let ben_branch = kept(&pair.ben.place().branch);
+    pair.kill_and_start_again(Who::Ana);
+    assert_eq!(
+        pair.ana.host().branches(),
+        KnownBranches {
+            own: Some(ana_branch),
+            others: vec![OtherWrote {
+                branch: ben_branch,
+                author_name: None,
+                on_main: false,
+            }],
+        }
+    );
+}
+
+/// On main, with nobody else's work apart, `branches` lists main alone.
+#[test]
+fn on_main_branches_list_nothing_else() {
+    let mut pair = apart("main-only");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    for who in [Who::Ana, Who::Ben] {
+        assert_eq!(
+            pair.side(who).host().branches(),
+            KnownBranches {
+                own: None,
+                others: Vec::new()
+            }
+        );
+    }
 }

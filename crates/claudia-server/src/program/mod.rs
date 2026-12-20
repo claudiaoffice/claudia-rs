@@ -24,7 +24,7 @@ pub use data_folder::DataFolder;
 pub use document_folder::DocumentFolder;
 pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
-pub use place::{ApartBranch, AuthorPlace, PlaceBranch};
+pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 pub use settings::Settings;
 
 use crate::Error;

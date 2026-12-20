@@ -8,9 +8,9 @@ use claudia_core::replication::{AllowAll, Branch, Dot, MakeError, Primitives, Ve
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
-use crate::host::WindowEvent;
 use crate::host::connections::{ConnectionKey, FirstHaves};
-use crate::program::{ApartBranch, AuthorPlace, PlaceBranch};
+use crate::host::{KnownBranches, OtherWrote, WindowEvent};
+use crate::program::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 
 impl<S: Store> DocumentHost<S>
 where
@@ -110,10 +110,14 @@ where
                 place.branch = PlaceBranch::Kept { branch: started };
             }
             if let Some(theirs) = self.others_branch(&first) {
-                let told = WindowEvent::OtherWroteApart {
+                let other = OtherBranch {
                     branch: theirs,
                     author_name: None,
                 };
+                if !place.others.contains(&other) {
+                    place.others.push(other.clone());
+                }
+                let told = WindowEvent::OtherWroteApart(self.other_wrote(&other));
                 self.tell_windows(output, &told);
             }
         } else if let Some(offline) = started {
@@ -147,6 +151,30 @@ where
             .copied()
             .find(|&branch| Some(branch) != main)
             .or_else(|| branches.first().copied())
+    }
+
+    /// What `branches` lists (Taiga #1063): the author's own branch, and the branches others wrote while apart, as the
+    /// place keeps them, so that they survive a reload and a restart (the owner, 2026-12-20).
+    #[must_use]
+    pub fn branches(&self) -> KnownBranches {
+        let own = match (&self.place.apart, &self.place.branch) {
+            (Some(ApartBranch::FromMain { started, .. }), _) => *started,
+            (_, PlaceBranch::Kept { branch }) => Some(*branch),
+            (_, PlaceBranch::Main | PlaceBranch::Merging { .. }) => None,
+        };
+        KnownBranches {
+            own,
+            others: self.place.others.iter().map(|other| self.other_wrote(other)).collect(),
+        }
+    }
+
+    /// `other` as its note names it: of kind main when it is main's (the owner, 2026-12-20).
+    fn other_wrote(&self, other: &OtherBranch) -> OtherWrote {
+        OtherWrote {
+            branch: other.branch,
+            author_name: other.author_name.clone(),
+            on_main: self.replica.history().creating_step() == Some(other.branch),
+        }
     }
 
     /// Merges the author's offline branch into main while the place says it waits to (D3027 as amended): one step,

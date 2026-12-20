@@ -278,13 +278,80 @@ fn the_notes_name_the_other_or_another_device() {
     assert_eq!(waited.step.0, "3f9a0c1d2e4b5a69-4");
     assert_eq!(waited.user.map(|user| user.0), Some("Ben".to_owned()));
     assert_eq!(other_waited_event(dot(4), None).user, None);
-    let branch = offline_branch_event(dot(9), Some("Ben")).branch;
+    let bens = OtherWrote {
+        branch: dot(9),
+        author_name: Some("Ben".to_owned()),
+        on_main: false,
+    };
+    let branch = offline_branch_event(&bens).branch;
     assert_eq!(branch.id.0, "3f9a0c1d2e4b5a69-9");
-    assert_eq!(branch.kind, claudia_protocol::session::BranchKind::Offline);
+    assert_eq!(branch.kind, BranchKind::Offline);
     assert_eq!(branch.label, "Ben");
     assert!(!branch.active);
     assert_eq!((branch.forked_from, branch.head), (None, None));
-    assert_eq!(offline_branch_event(dot(9), None).branch.label, ANOTHER_DEVICE);
+    let unnamed = OtherWrote {
+        author_name: None,
+        ..bens
+    };
+    assert_eq!(offline_branch_event(&unnamed).branch.label, ANOTHER_DEVICE);
+}
+
+/// When the other wrote on main, the note's kind is main (the owner, 2026-12-20), by main's own id, never `main`.
+#[test]
+fn a_note_of_work_on_main_is_of_kind_main_by_mains_own_id() {
+    let anas = OtherWrote {
+        branch: dot(1),
+        author_name: Some("Ana".to_owned()),
+        on_main: true,
+    };
+    let branch = offline_branch_event(&anas).branch;
+    assert_eq!(branch.kind, BranchKind::Main);
+    assert_eq!(branch.id.0, "3f9a0c1d2e4b5a69-1");
+    assert_eq!(branch.label, "Ana");
+    assert!(!branch.active);
+}
+
+/// `branches` lists main, the author's own branch active when they are on one, and each other device's branch as its
+/// note names it (the owner, 2026-12-20).
+#[test]
+fn branches_list_main_the_own_branch_and_the_others_notes() {
+    let on_main = branches(
+        &KnownBranches {
+            own: None,
+            others: Vec::new(),
+        },
+        "Ana",
+    );
+    assert_eq!(on_main.len(), 1);
+    assert_eq!(
+        (on_main[0].id.0.as_str(), on_main[0].kind, on_main[0].active),
+        ("main", BranchKind::Main, true)
+    );
+    assert_eq!(on_main[0].label, MAIN_LABEL);
+    let bens = OtherWrote {
+        branch: dot(9),
+        author_name: None,
+        on_main: false,
+    };
+    let kept = branches(
+        &KnownBranches {
+            own: Some(dot(5)),
+            others: vec![bens.clone()],
+        },
+        "Ana",
+    );
+    assert_eq!(kept.len(), 3);
+    assert!(!kept[0].active, "main is not where she works");
+    assert_eq!(
+        (
+            kept[1].id.0.as_str(),
+            kept[1].kind,
+            kept[1].label.as_str(),
+            kept[1].active
+        ),
+        ("3f9a0c1d2e4b5a69-5", BranchKind::Offline, "Ana", true)
+    );
+    assert_eq!(kept[2], offline_branch_event(&bens).branch);
 }
 
 #[test]

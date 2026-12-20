@@ -22,8 +22,8 @@ use claudia_protocol::text_methods::ReplaceText;
 use claudia_composes::TextAnchor;
 
 use crate::host::{
-    EditDone, EditRefusal, HeldWords, Holder, PreviewId, ProvisionalId, ProvisionalName, RequestToken, ShownChunk,
-    ShownText, ShownTextOperation, TextEdit, TypingPreview, WindowCharId, WindowPlace,
+    EditDone, EditRefusal, HeldWords, Holder, KnownBranches, OtherWrote, PreviewId, ProvisionalId, ProvisionalName,
+    RequestToken, ShownChunk, ShownText, ShownTextOperation, TextEdit, TypingPreview, WindowCharId, WindowPlace,
 };
 use crate::program::DotText;
 
@@ -306,20 +306,60 @@ pub(crate) fn other_waited_event(step: Dot, author_name: Option<&str>) -> OtherW
 /// What a note names another device's author by whose name is not known here (the design skeleton's Q7).
 pub(crate) const ANOTHER_DEVICE: &str = "another device";
 
-/// `WindowEvent::OtherWroteApart` as protocol 4's `offline_branch` (Q7, D3130): the other's branch, labelled with
-/// their name; where it forked and its last step are not known here.
+/// What `branches` labels main with.
+pub(crate) const MAIN_LABEL: &str = "main";
+
+/// `WindowEvent::OtherWroteApart` as protocol 4's `offline_branch` (Q7, D3130).
 #[must_use]
-pub(crate) fn offline_branch_event(branch: Dot, author_name: Option<&str>) -> OfflineBranchEvent {
+pub(crate) fn offline_branch_event(other: &OtherWrote) -> OfflineBranchEvent {
     OfflineBranchEvent {
-        branch: Branch {
-            id: BranchId(dot_id(branch)),
-            kind: BranchKind::Offline,
-            label: author_name.unwrap_or(ANOTHER_DEVICE).to_owned(),
-            active: false,
-            forked_from: None,
-            head: None,
-        },
+        branch: other_branch(other),
     }
+}
+
+/// Another device's branch written while apart, as the note names it (Q7, D3130): by its own id, labelled with their
+/// name, not active; of kind main when they wrote on main (the owner, 2026-12-20), so that it is never taken for the
+/// window's own main, which is `main`. Where it forked and its last step are not known here.
+fn other_branch(other: &OtherWrote) -> Branch {
+    Branch {
+        id: BranchId(dot_id(other.branch)),
+        kind: if other.on_main {
+            BranchKind::Main
+        } else {
+            BranchKind::Offline
+        },
+        label: other.author_name.as_deref().unwrap_or(ANOTHER_DEVICE).to_owned(),
+        active: false,
+        forked_from: None,
+        head: None,
+    }
+}
+
+/// Protocol 4's `branches` (Taiga #1063): main, `main`, active unless the author works on a branch of their own; that
+/// branch, labelled with `author_name`, active; then each branch another device wrote while apart, as its note names
+/// it, so that a window that asks after each welcome keeps its notes (the owner, 2026-12-20).
+#[must_use]
+pub(crate) fn branches(known: &KnownBranches, author_name: &str) -> Vec<Branch> {
+    let main = Branch {
+        id: super::welcome::main_branch(),
+        kind: BranchKind::Main,
+        label: MAIN_LABEL.to_owned(),
+        active: known.own.is_none(),
+        forked_from: None,
+        head: None,
+    };
+    let own = known.own.map(|own| Branch {
+        id: BranchId(dot_id(own)),
+        kind: BranchKind::Offline,
+        label: author_name.to_owned(),
+        active: true,
+        forked_from: None,
+        head: None,
+    });
+    std::iter::once(main)
+        .chain(own)
+        .chain(known.others.iter().map(other_branch))
+        .collect()
 }
 
 fn text_event(operation: &ShownTextOperation) -> TextEvent {

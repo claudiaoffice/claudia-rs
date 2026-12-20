@@ -58,6 +58,7 @@ async fn request(socket: &mut WebSocket, window: &mut AttachedWindow, frame: &st
         "presence" => methods::presence(window, params),
         "paragraphs" => methods::paragraphs(socket, window).await?,
         "snapshot" => methods::snapshot(socket, window).await?,
+        "branches" => methods::branches(socket, window).await?,
         other => Err(refusal(other)),
     };
     let frame = match answer {
@@ -122,10 +123,9 @@ fn event_frame(event: WindowEvent, author: &str) -> String {
         WindowEvent::Previews(previews) => {
             frames::event("previews", &host_to_protocol::previews_event(&previews, author))
         }
-        WindowEvent::OtherWroteApart { branch, author_name } => frames::event(
-            "offline_branch",
-            &host_to_protocol::offline_branch_event(branch, author_name.as_deref()),
-        ),
+        WindowEvent::OtherWroteApart(other) => {
+            frames::event("offline_branch", &host_to_protocol::offline_branch_event(&other))
+        }
     }
 }
 
@@ -198,10 +198,11 @@ mod tests {
             (waited["event"].clone(), waited["data"]["user"].clone()),
             (json!("other_waited"), json!("Ben"))
         );
-        let apart = frame(WindowEvent::OtherWroteApart {
+        let apart = frame(WindowEvent::OtherWroteApart(crate::host::OtherWrote {
             branch: step,
             author_name: Some("Ben".to_owned()),
-        });
+            on_main: false,
+        }));
         assert_eq!(apart["event"], json!("offline_branch"));
         assert_eq!(apart["data"]["branch"]["label"], json!("Ben"));
     }
