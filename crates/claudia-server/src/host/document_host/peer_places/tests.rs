@@ -3,7 +3,7 @@ use claudia_core::replication::AuthorId;
 use claudia_core::storage::MemoryStore;
 
 use super::*;
-use crate::host::{PeerWindow, PlaceWindow, WindowEvent, WindowId, WindowPlace};
+use crate::host::{PeerWindow, PlaceWindow, WindowCharId, WindowEvent, WindowId, WindowPlace};
 use crate::program::{DocumentFolder, Settings};
 
 /// Ben's device, as another device: its opening.
@@ -408,8 +408,11 @@ fn a_connection_brings_at_most_64_previews_whose_claim_is_not_here() {
 }
 
 /// Ben's replica with the document's creating step, which Ana's document host takes in, and his claim of what the
-/// creating step put in, made at `time`.
-fn bens_claim_taken_in(host: &mut DocumentHost<MemoryStore>, time: u64) -> claudia_core::replication::LockEntry {
+/// creating step put in, made at `time`, which she takes in too.
+fn bens_replica_with_claim(
+    host: &mut DocumentHost<MemoryStore>,
+    time: u64,
+) -> (claudia_core::replication::Replica, claudia_core::replication::LockEntry) {
     use claudia_core::replication::{AllowAll, DotRange, Key, Primitive, Primitives, Replica};
     use claudia_core::storage::SealedStep;
     let mut ben = Replica::new(BEN);
@@ -427,7 +430,12 @@ fn bens_claim_taken_in(host: &mut DocumentHost<MemoryStore>, time: u64) -> claud
     }];
     let claim = ben.claim(AuthorId(20), time, &Branch::Main, holds).unwrap().clone();
     host.receive_lock(claim.clone(), at(time));
-    claim
+    (ben, claim)
+}
+
+/// Ben's claim, as [`bens_replica_with_claim`] makes it.
+fn bens_claim_taken_in(host: &mut DocumentHost<MemoryStore>, time: u64) -> claudia_core::replication::LockEntry {
+    bens_replica_with_claim(host, time).1
 }
 
 /// The `held` events `window` is sent in `output`.
@@ -519,4 +527,98 @@ fn a_device_apart_on_a_branch_not_started_sends_no_presence_and_waits_for_no_res
     host.device_apart(at(1));
     assert_eq!(sent_to(&host.tick(at(5)), ben), []);
     assert!(host.deadline().is_none_or(|due| due > at(5)), "{:?}", host.deadline());
+}
+
+#[test]
+fn a_device_just_subscribed_is_given_every_preview_known() {
+    let scratch = Scratch::new("subscribe-previews");
+    let mut host = scratch.host();
+    let came_on = connection(&mut host);
+    host.peer_place(came_on, &bens_preview(3, 1, "red"), at(0));
+    let (later, _) = host.attach_connection();
+    let known = host.subscribe_places(later, at(0));
+    assert!(known.contains(&bens_preview(3, 1, "red")), "{known:?}");
+}
+
+#[test]
+fn a_preview_of_this_opening_or_of_bytes_that_are_no_body_is_not_kept_and_one_of_another_format_is_passed_on_only() {
+    let scratch = Scratch::new("preview-bodies");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(0));
+    let (came_on, other) = (connection(&mut host), connection(&mut host));
+    let own = PeerPlace::Preview {
+        claim: Dot {
+            opening: host.folder.opening(),
+            counter: 1,
+        },
+        number: 99,
+        body: vec![1],
+    };
+    assert_eq!(sent_to(&host.peer_place(came_on, &own, at(0)), other), []);
+    let malformed = PeerPlace::Preview {
+        claim: bens_claim(3),
+        number: 1,
+        body: vec![1, 0xff],
+    };
+    assert_eq!(sent_to(&host.peer_place(came_on, &malformed, at(0)), other), []);
+    let later = PeerPlace::Preview {
+        claim: bens_claim(3),
+        number: 1,
+        body: vec![2, 0xff],
+    };
+    let output = host.peer_place(came_on, &later.clone(), at(0));
+    assert_eq!(sent_to(&output, other), [later]);
+    assert_eq!(previews(&output, window.window), None);
+}
+
+#[test]
+fn a_preview_goes_when_its_claim_ends_and_one_of_a_claim_ended_is_not_kept() {
+    let scratch = Scratch::new("preview-ended");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(0));
+    let (came_on, other) = (connection(&mut host), connection(&mut host));
+    let (mut ben, claim) = bens_replica_with_claim(&mut host, 1);
+    let preview = |number| PeerPlace::Preview {
+        claim: claim.id,
+        number,
+        body: PreviewBody {
+            after: Some(bens_claim(1)),
+            char_range: Some((bens_claim(2), bens_claim(4))),
+            text: "fax".to_owned(),
+            caret: 2,
+        }
+        .encode(),
+    };
+    host.peer_place(came_on, &preview(1), at(1));
+    let release = ben.release(AuthorId(20), 2, claim.id).unwrap().clone();
+    host.receive_lock(release, at(2));
+    assert_eq!(previews(&host.tick(at(2)), window.window), None, "gone already");
+    let (later, _) = host.attach(at(2));
+    assert_eq!(later.welcome.previews, []);
+    assert_eq!(sent_to(&host.peer_place(came_on, &preview(2), at(2)), other), []);
+}
+
+#[test]
+fn the_authors_presence_names_a_windows_caret_and_selection_by_the_characters_they_stand_at() {
+    let scratch = Scratch::new("own-real");
+    let mut host = scratch.host();
+    bens_claim_taken_in(&mut host, 0);
+    let (window, _) = host.attach(at(0));
+    let ben = connection(&mut host);
+    host.look(window.window, Some(WindowCharId::Real(bens_claim(2))), at(0));
+    let selected = host.select(
+        window.window,
+        Some((WindowCharId::Real(bens_claim(2)), WindowCharId::Real(bens_claim(3)))),
+        at(0),
+    );
+    let sent = sent_to(&selected, ben);
+    let body = presence_body(sent.last().expect("a presence"));
+    assert_eq!(
+        body.windows,
+        [PeerWindowPlace {
+            window: window.window.number(),
+            caret: Some(PresenceCaret::After(bens_claim(2))),
+            selection: Some((bens_claim(2), bens_claim(3))),
+        }]
+    );
 }
