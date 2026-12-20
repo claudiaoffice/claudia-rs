@@ -144,8 +144,7 @@ where
             }
         };
         let time = (self.creating.clock)();
-        let host = self.start(id, HostOpening::Create { id, time });
-        self.keep(&mut documents, id, host);
+        self.start(&mut documents, id, HostOpening::Create { id, time });
         Ok(id)
     }
 }
