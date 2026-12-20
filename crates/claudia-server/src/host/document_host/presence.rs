@@ -4,10 +4,10 @@
 //! a whole (D3107), so that one comparison covers every cause: a `look`, a `presence`, an edit, the idle time, a
 //! window that leaves.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_composes::TextAnchor;
-use claudia_core::replication::{Branch, Dot, SessionChar};
+use claudia_core::replication::{Branch, Dot, Pending, SessionChar};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostOutput, ShownTextChange, WindowCharId};
@@ -117,6 +117,8 @@ where
     pub(super) fn forget_presence(&mut self, window: WindowId) {
         self.presences.told.remove(&window);
         self.presences.shown.remove(&window);
+        // Its waiting results are told to nobody once let through.
+        self.presences.waiting.retain(|_, (waiting, _)| *waiting != window);
     }
 
     /// What `window`, attaching now, is shown of the others, which it holds from now on.
@@ -189,23 +191,33 @@ where
     /// through (protocol 4's `released`); then keeps each result `output` tells a window waits (D3012), on the branch
     /// the device types on, so that going apart lets nothing through on main.
     fn tell_released(&mut self, output: &mut HostOutput) {
-        let waiting: Vec<(Dot, WindowId, Branch)> = self
+        let branches: BTreeSet<Branch> = self
+            .presences
+            .waiting
+            .values()
+            .map(|(_, branch)| branch.clone())
+            .collect();
+        let mut hidden = BTreeSet::new();
+        for branch in branches {
+            let pending = self.replica.branch(&branch).pending();
+            // Once its claim is released, a result counts as made after the release (`Pending::After`): let through.
+            hidden.extend(
+                pending
+                    .into_iter()
+                    .filter(|(_, pending)| matches!(pending, Pending::Hidden { .. }))
+                    .map(|(step, _)| (step, branch.clone())),
+            );
+        }
+        let released: Vec<(Dot, WindowId)> = self
             .presences
             .waiting
             .iter()
-            .map(|(&step, (window, branch))| (step, *window, branch.clone()))
+            .filter(|&(&step, (_, branch))| !hidden.contains(&(step, branch.clone())))
+            .map(|(&step, &(window, _))| (step, window))
             .collect();
-        let mut released = Vec::new();
-        for (step, window, branch) in waiting {
-            if !self.replica.branch(&branch).pending().contains_key(&step) {
-                released.push((step, window));
-            }
-        }
         for (step, window) in released {
             self.presences.waiting.remove(&step);
-            if self.windows.contains(&window) {
-                output.windows.push((window, WindowEvent::Released { step }));
-            }
+            output.windows.push((window, WindowEvent::Released { step }));
         }
         for (window, event) in &output.windows {
             if let WindowEvent::Waiting { step } = event {
