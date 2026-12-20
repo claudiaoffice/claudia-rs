@@ -131,6 +131,7 @@ export class FaultyLink {
   readonly toDialled = new Way()
   /** What the link does to the frames the dialled device sends back. */
   readonly toDialling = new Way()
+  private taken = 0
   private server: Server | null = null
   private port: number | null = null
   private readonly passing = new Set<Passed>()
@@ -148,6 +149,11 @@ export class FaultyLink {
   /** How many connections the link passes now. */
   get connections(): number {
     return this.passing.size
+  }
+
+  /** How many connections the link took since it was brought up first, so that a test sees whether a device dialled again. */
+  get connectionsTaken(): number {
+    return this.taken
   }
 
   /** Listens, on any free port the first time and on the same port after a cut. */
@@ -201,6 +207,7 @@ export class FaultyLink {
     const [host, port] = this.target.split(':')
     const to = createConnection({ host, port: Number(port) })
     const passed = { from, to }
+    this.taken += 1
     this.passing.add(passed)
     for (const [socket, other, way] of [
       [from, to, this.toDialled],
