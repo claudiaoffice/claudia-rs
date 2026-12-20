@@ -21,6 +21,9 @@ configured here.
 | `harness/fixtures.ts` | The Playwright Test fixtures `devices` and `openWindow`; console errors fail a test, a failing test gets every log |
 | `harness/composes-window.ts` | `ComposesWindow`: the web build's composes window on a device, driven by key presses and read by its `data-testid`s; `startScenarioDevice`, `textReads` |
 | `one-device/*.spec.ts` | The scenarios of `doc/specs/p2p-cut/one-device.feature`, one file per rule, one test per scenario (Taiga #1057) |
+| `harness/network.ts` | `Network`: a relay between two devices that a test breaks, as a cable pulled out, and brings back (Taiga #1065) |
+| `harness/two-devices.ts` | The fixture `two`: Ana's and Ben's devices connected through a `Network`, each with a window on the document "cut" with the background's two paragraphs |
+| `two-devices/*.spec.ts` | The `@core` scenarios of `doc/specs/p2p-cut/two-devices.feature`, one file per rule, one test per scenario (Taiga #1065) |
 
 ## Running it
 
@@ -125,3 +128,12 @@ What each task of the cut adds here:
   once but sent only once the edit before it is answered (D3120), so a test that types in the other window or
   closes this one before then races the letters still on their way. `textReads` waits until every window draws the
   paragraphs and the device keeps them on main, which it does once the lock session ends.
+- **#1065 (the two-device scenario), in TypeScript:** `HarnessDevice.peers` (`--device`), `copyDocumentFrom` and
+  `says`, which waits for a line of the log as it comes. The fixture `two` makes the background: Ana creates the
+  document and writes the two paragraphs alone, her device is stopped and its file copied to Ben's, as a device dials
+  other devices only for the documents it has when it starts; then Ben's dials hers through a `Network`, and each opens
+  a window. `Network.break` stops passing bytes on the open connection and refuses new ones, so that each device learns
+  of the break only by hearing nothing, as on a real network; `back` listens again on the same port. A test that kills
+  a device adds the errors its windows' browser logs while dialling it in vain to `HarnessWindow.expectedErrors`. A
+  scenario that needs a task not yet on main is `test.fixme`, with the task named above it. How to run the two devices
+  by hand: `doc/notes/two-devices-by-hand.md`.
