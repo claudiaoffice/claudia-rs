@@ -2,6 +2,9 @@
 # its reason.
 
 exclude_re = [
+    # The meeting ends the live session before it moves the typing (`apart.rs`, Taiga #1063): `come_back` then ends no
+    # session and makes nothing, so dropping what it gave changes nothing. Goes away if `come_back` makes anything.
+    "replace absorb with \\(\\)",
     # A character stands once in what a window holds, so no two shared characters have one place there: `<` and `<=`
     # in the search for the longest run in the same order (`compare.rs`, Taiga #1053) never differ.
     "replace < with <= in kept",

@@ -76,12 +76,30 @@ pub enum WindowEvent {
     Previews(Vec<TypingPreview>),
     /// After both devices wrote while apart: the other's branch stays apart (Taiga #1099, the design skeleton's Q3 and
     /// Q7). Protocol 4's `offline_branch`, the branch labelled with their name; sent by Taiga #1063.
-    OtherWroteApart {
-        /// The other's branch, by the dot that starts it.
-        branch: Dot,
-        /// Their name, from their presence; `None` when not known here: "another device".
-        author_name: Option<String>,
-    },
+    OtherWroteApart(OtherWrote),
+}
+
+/// A branch another device wrote while apart, which main does not have here (#1099): the note names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherWrote {
+    /// The branch, by the dot that starts it; main's when the other wrote on main.
+    pub branch: Dot,
+    /// Their name, from their presence; `None` when not known here: "another device".
+    pub author_name: Option<String>,
+    /// Whether the other wrote on main, which this device's author is not on: the note's kind is then main (the
+    /// owner, 2026-12-20).
+    pub on_main: bool,
+}
+
+/// What protocol 4's `branches` lists (Taiga #1063): the branch the author works on, and the branches others wrote
+/// while apart, whose notes survive a reload as the window asks for them after each welcome (the owner, 2026-12-20).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownBranches {
+    /// The author's own branch, by the dot that starts it: kept after both wrote, or offline while apart once
+    /// started; `None` on main.
+    pub own: Option<Dot>,
+    /// The branches others wrote while apart, in the order told.
+    pub others: Vec<OtherWrote>,
 }
 
 /// Why a document host let an attached window go, told to the window as its channel of events closes, so that the

@@ -4,16 +4,17 @@
 //! of it, at Ctrl-Z with nothing left to undo in it, when its claim lost, and when the device goes apart; at the longest
 //! time it is handed over. Every edit taken in is saved before it is answered, by `TextTyping`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use claudia_composes::{ReplaceTextCommand, TextTyping, TypingEnding, TypingError, TypingFailure, TypingOutcome};
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, EndedSession, Key, LockEntry, MakeError, Primitives, Replica, SessionChar, Step,
+    AllowAll, AuthorId, Branch, EndedSession, Key, LockEntry, MakeError, Primitives, Replica, SessionChar, Step,
 };
 use claudia_core::storage::Store;
 
 use super::super::{WindowEvent, WindowId};
 
+mod apart;
 mod host_types;
 mod presence_reads;
 mod provisional_id_door;
@@ -360,45 +361,6 @@ impl Sessions {
                 self.failed(parts, output, *error);
             }
         }
-    }
-
-    /// The device has gone apart (D3120, "Apart"): the live session is saved onto the offline branch `From(H)`, H
-    /// being main's heads and this author's own steps pending on main, then ended there, its claim released on main;
-    /// later sessions go on the offline branch and claim nothing. When a device counts as apart, and storing that it is
-    /// with H before this (step 1 of D3120's order), are Taiga #1063's.
-    pub(super) fn device_apart<S: Store>(&mut self, parts: &mut HostParts<'_, S>, now: HostNow) -> HostOutput {
-        let mut output = HostOutput::default();
-        // Apart already: the typing is on its offline branch, and claims nothing.
-        if !self.typing.claims() {
-            return output;
-        }
-        let offline = Branch::From(self.offline_heads(parts.replica));
-        match self
-            .typing
-            .go_apart(parts.replica, offline, now.wall_seconds, &AllowAll)
-        {
-            Ok(ending) => self.ending(parts, &mut output, ending),
-            Err(error) => {
-                self.failed(parts, &mut output, *error);
-            }
-        }
-        output
-    }
-
-    /// Main's heads, with the last dot of each of this author's steps pending on main, so that the offline branch
-    /// shows them (D3120).
-    pub(super) fn offline_heads<S: Store>(&self, replica: &mut Replica<S>) -> BTreeSet<Dot> {
-        let pending: BTreeMap<_, _> = replica.main().pending();
-        let mut heads = replica.main().heads().clone();
-        heads.extend(
-            replica
-                .history()
-                .steps()
-                .iter()
-                .filter(|step| step.author == self.author && pending.contains_key(&step.id))
-                .map(Step::last),
-        );
-        heads
     }
 
     /// The document host closes: the live session ends, its claim released, so that the opening closes cleanly.

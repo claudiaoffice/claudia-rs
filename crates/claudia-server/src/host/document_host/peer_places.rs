@@ -175,6 +175,7 @@ where
         let mut output = HostOutput::default();
         if news {
             output.connections = self.place_to_subscribed(place, Some(connection));
+            self.name_others(&mut output);
         }
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }

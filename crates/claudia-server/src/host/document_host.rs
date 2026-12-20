@@ -9,7 +9,7 @@ use claudia_core::storage::Store;
 
 use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
-use crate::program::{DocumentFolder, Settings};
+use crate::program::{AuthorPlace, DocumentFolder, Settings};
 
 mod peer_places;
 mod presence;
@@ -86,6 +86,8 @@ pub struct DocumentHost<S> {
     buffer_shares: buffer_shares::BufferShares,
     /// The acknowledgements known, this device's own among them once sent (D3162).
     acknowledgements: acknowledgements::Acknowledgements,
+    /// Where the device's author works, as the document's folder keeps it (Taiga #1063).
+    place: AuthorPlace,
     /// Presence and previews between devices (Taiga #1061).
     places: peer_places::PeerPlaces,
     /// The name of the device's author, from the settings, which its presence gives the others (D3162).
@@ -115,13 +117,16 @@ where
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
     ) -> Result<(Self, HostOutput), Error> {
         folder.add_this_opening()?;
-        let replica = open_store(&folder)
-            .and_then(|store| {
-                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
-            })
-            .and_then(|replica| creating::named_by_its_folder(&folder, replica));
-        let mut replica = match replica {
-            Ok(replica) => replica,
+        // Read before the store opens, so that a place this build cannot read keeps the document closed and is never
+        // written over (D3183), as for the folder's other files.
+        let opened = folder.place().and_then(|place| {
+            let store = open_store(&folder)?;
+            let replica =
+                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))?;
+            Ok((place, creating::named_by_its_folder(&folder, replica)?))
+        });
+        let (place, mut replica) = match opened {
+            Ok(opened) => opened,
             Err(error) => {
                 take_off_the_list(&mut folder);
                 return Err(error);
@@ -141,10 +146,15 @@ where
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
             acknowledgements: acknowledgements::Acknowledgements::default(),
+            place: AuthorPlace::default(),
             places: peer_places::PeerPlaces::default(),
             author_name: settings.author_name().to_owned(),
         };
-        let output = host.recover(now);
+        let mut output = host.recover(now);
+        let resumed = host.resume_place(place, now);
+        output.windows.extend(resumed.windows);
+        output.connections.extend(resumed.connections);
+        output.made.extend(resumed.made);
         Ok((host, output))
     }
 
@@ -240,13 +250,6 @@ where
         sessions.into_iter().chain(acknowledgement).chain(places).min()
     }
 
-    /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
-    pub fn device_apart(&mut self, now: HostNow) -> HostOutput {
-        let (sessions, mut parts) = self.parts();
-        let output = sessions.device_apart(&mut parts, now);
-        self.finish(output, now, ShownTextChange::Any { cause: None })
-    }
-
     /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took
     /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); forgets the
     /// presence and previews of other devices that are due (D3162); takes the previews
@@ -259,6 +262,8 @@ where
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.keep_started();
+        self.merge_if_waiting(now, &mut output);
         self.forget_due_places(now);
         self.previews.own(self.sessions.live_text().as_ref());
         self.previews.peers(self.peer_previews());
@@ -363,6 +368,7 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
 }
 
 mod acknowledgements;
+mod apart;
 mod buffer_shares;
 mod connections;
 mod creating;

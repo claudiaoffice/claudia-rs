@@ -1,12 +1,14 @@
 //! What the program keeps beside a document's file (D3074, D3082, D3086): the author id, drawn once per author and
 //! document, the replica id, drawn once per device and document (D3162), and the list of the openings not closed
-//! cleanly, which crash recovery (Taiga #1045) releases; and where the document's file and its saved session are.
+//! cleanly, which crash recovery (Taiga #1045) releases; where the author works (Taiga #1063); and where the document's
+//! file and its saved session are.
 
 use std::path::{Path, PathBuf};
 
 use claudia_core::replication::{AuthorId, OpeningId};
 use serde::{Deserialize, Serialize};
 
+use super::place::{AuthorPlace, PLACE};
 use super::{DocumentId, durable, random, versioned};
 use crate::Error;
 use crate::error::io_error;
@@ -206,6 +208,26 @@ impl DocumentFolder {
     #[must_use]
     pub fn session(&self) -> PathBuf {
         self.folder.join(SESSION)
+    }
+
+    /// Where this device's author works in the document (Taiga #1063), as `place.toml` keeps it: on main, not apart,
+    /// having met no one, when there is no such file.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read, is of a newer format, or is not what this program writes.
+    pub fn place(&self) -> Result<AuthorPlace, Error> {
+        AuthorPlace::read(&self.folder.join(PLACE))
+    }
+
+    /// Keeps `place` as where this device's author works, on the disk before it returns (D3120: that the device is
+    /// apart is stored before its live session is ended).
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written; it then keeps what it held.
+    pub fn keep_place(&mut self, place: &AuthorPlace) -> Result<(), Error> {
+        place.write(&self.folder.join(PLACE))
     }
 
     /// Writes `list` as the list, and keeps it once it is on the disk.

@@ -299,7 +299,13 @@ fn going_apart_ends_the_session_on_the_offline_branch_and_later_sessions_claim_n
     let events = ana.device_apart();
     assert!(matches!(
         told(&events, window).as_slice(),
-        [WindowEvent::Named { session: 1, .. }]
+        [
+            WindowEvent::Named { session: 1, .. },
+            WindowEvent::Connected {
+                connected: false,
+                apart: true
+            }
+        ]
     ));
     assert!(matches!(locks(&events).as_slice(), [release] if matches!(release.kind, LockKind::Release { .. })));
     let Some(Event::Made(MadeHere::Step(result))) = events
