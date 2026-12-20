@@ -60,6 +60,9 @@ export class Network {
       // What comes now is lost, as on a pulled cable.
       passed.from.on('data', () => undefined)
       passed.to.on('data', () => undefined)
+      // Unpiped, a socket stays paused: it would never see its device close it, and the server never closes.
+      passed.from.resume()
+      passed.to.resume()
       this.quiet.add(passed)
     }
     this.passing.clear()
