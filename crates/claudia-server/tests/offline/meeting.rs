@@ -103,6 +103,19 @@ fn must_not_break_words_of_live_sessions_count_as_written_apart() {
     assert_eq!(wrote_apart(&pair.ben.take_told()).len(), 1);
 }
 
+/// The live session ends as the connection attaches, and its branch is kept at once: a device killed before the
+/// meeting starts again on it.
+#[test]
+fn the_branch_of_a_session_ended_as_a_connection_attaches_is_kept_at_once() {
+    let mut pair = apart("live-kept");
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.link_until_caught_up();
+    let Some(ApartBranch::FromMain { started, .. }) = pair.ana.place().apart else {
+        panic!("{:?}", pair.ana.place());
+    };
+    assert!(started.is_some(), "{:?}", pair.ana.place());
+}
+
 #[expect(clippy::panic, reason = "a helper of the tests, where a panic is the failure wanted")]
 fn kept(branch: &PlaceBranch) -> claudia_core::replication::Dot {
     match branch {
