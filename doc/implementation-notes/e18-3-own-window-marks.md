@@ -92,9 +92,13 @@ between-devices half takes #1061 (peers' presence and previews) and #1060 (pendi
 
 ## Dependencies
 
-- `@vitejs/plugin-vue` 6.0.10, a dev dependency, MIT, already installed with Nuxt (the same version): vitest compiles
-  `.vue` files with it, so a component is rendered to markup by `vue/server-renderer` in Node. No DOM library is added;
-  the tests still never mount a component (`vitest.config.ts`).
+- `@vitejs/plugin-vue` 6.0.10, a dev dependency of `web/`. *Why:* vitest compiles `.vue` files with it, so the
+  component test renders `DeviceTextView.vue` to markup with `vue/server-renderer` in Node (no DOM is mounted, as
+  `vitest.config.ts` keeps it). *Alternative:* `@vue/test-utils` with `happy-dom` or `jsdom`, two new packages and a DOM
+  the project's tests have kept out; or no component test, which the review refused. *Maintained:* it is Vue's own
+  plugin for Vite, released by the Vue team, and Nuxt already installs this very version (the lock file had it), so
+  it adds no new code to the install. *Licence:* MIT, which fits the GPL-3.0 of claudia's web UI; it is used in tests
+  only and is not shipped in the build.
 
 ## Use before delivery (2026-12-20, this branch with #1047's and #1054's host merged, at 8abb432a)
 
