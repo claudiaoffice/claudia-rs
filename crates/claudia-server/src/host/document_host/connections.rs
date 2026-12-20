@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use claudia_core::replication::{AllowAll, Dot, ReceiveError, VersionVector};
 use claudia_core::storage::{OverLimit, SealedStep, Store};
 
-use super::{DocumentHost, HostNow, HostOutput, MadeHere};
+use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, PART_BYTES, PART_STEPS, StepRefusal,
 };
@@ -170,9 +170,9 @@ where
     /// connection never unseals (D3160), at `now`, and says in one output what goes to which window and connection
     /// (D3094): the steps the kernel delivered, and so stored, only (D3050), as each window's text event, and to every
     /// connection subscribed but the one that brought each. It settles too: a live session whose claim lost to one
-    /// these steps delivered ends (D3102), its window told `named` and `waiting`, its result in `made`. When the store
-    /// fails part way, the steps delivered before still go out, the opening no longer closes cleanly, and the document
-    /// closes (D3093).
+    /// these steps delivered ends (D3102), its window told `named` and `waiting`, its result in `made` and to every
+    /// connection subscribed, after the steps passed on. When the store fails part way, the steps delivered before
+    /// still go out, the opening no longer closes cleanly, and the document closes (D3093).
     ///
     /// A step that waits in the causal buffer counts in the buffer share of the connection that brought it first; one
     /// from no connection counts in none. When a connection's buffer share is full, what it brought that waits is
@@ -226,14 +226,14 @@ where
             _ => Vec::new(),
         };
         let steps = self.sealed_as_stored(&delivered, &bringers, sealed);
-        // The finishing step, in D3094's order: what came may have delivered a claim that waited for it, and made the
-        // live session's claim lose (D3102); then each window's text event (the skeleton's Q4); then the connections.
-        let mut output = HostOutput::default();
-        let (sessions, mut parts) = self.parts();
-        sessions.settle(&mut parts, &mut output, now);
-        self.refresh(&mut output, None);
-        output.connections = self.to_connections_brought(&steps);
-        output.connections.extend(asked_anew);
+        // What the step delivered goes on to the other connections; then the finishing step (D3094).
+        let mut connections = self.to_connections_brought(&steps);
+        connections.extend(asked_anew);
+        let output = HostOutput {
+            connections,
+            ..HostOutput::default()
+        };
+        let output = self.finish(output, now, ShownTextChange::Any { cause: None });
         Ok(output)
     }
 
@@ -265,7 +265,7 @@ where
     /// `steps` for every connection subscribed but `from`, in the order they attached. Steps a window makes are
     /// passed on through it too (Taiga #1044).
     #[must_use]
-    pub fn to_connections(
+    pub(super) fn to_connections(
         &self,
         steps: &[SealedStep],
         from: Option<ConnectionKey>,
@@ -301,7 +301,7 @@ where
     /// What goes to which connection for what this device made: each step, sealed as the store keeps it (D3160), to
     /// every connection subscribed, as it was stored before it was delivered (D3050). Its lock entries reach no
     /// connection until Taiga #1060 sends them. A step the store cannot give is said and left out, as when passing on.
-    pub fn made_to_connections(&self, made: &[MadeHere]) -> Vec<(ConnectionKey, ConnectionEvent)> {
+    pub(super) fn made_to_connections(&self, made: &[MadeHere]) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let sealed: Vec<SealedStep> = made
             .iter()
             .filter_map(|item| match item {

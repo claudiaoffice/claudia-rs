@@ -7,13 +7,13 @@ use claudia_server::documents::Documents;
 use claudia_server::host::WindowGone;
 
 use super::failing_store::{FailingStore, Then};
-use super::{LETTER, MEMO, Scratch, data_with_documents, opened, received, shows, steps_of_a_peer};
+use super::{LETTER, MEMO, NOW, Scratch, data_with_documents, opened, received, shows, steps_of_a_peer};
 
 #[test]
 fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
     let scratch = Scratch::new("part-way");
     let mut host = opened(&scratch, FailingStore::after(2, Then::Fail));
-    let window = host.attach().window;
+    let window = host.attach(NOW).0.window;
     let steps = steps_of_a_peer(&["a", "b"]);
     // The last two wait for the creating step; its arrival delivers it and the next, then the store fails.
     assert_eq!(received(&mut host, &steps[2].clone()), []);
@@ -29,14 +29,14 @@ fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
 fn a_step_that_cannot_be_unsealed_is_refused_and_passed_on_to_nobody() {
     let scratch = Scratch::new("unsealed");
     let mut host = opened(&scratch, FailingStore::default());
-    host.attach();
+    let _ = host.attach(NOW);
     let creating = steps_of_a_peer(&[]).remove(0);
     let damaged = SealedStep {
         id: creating.id,
         bytes: vec![1, 0xff, 0xff],
     };
     assert_eq!(received(&mut host, &damaged), []);
-    assert!(!host.attach().version_vector.contains(creating.id));
+    assert!(!host.attach(NOW).0.version_vector.contains(creating.id));
     // The step itself, sealed as it was made, is taken in after.
     assert_ne!(received(&mut host, &creating), []);
 }
@@ -45,7 +45,7 @@ fn a_step_that_cannot_be_unsealed_is_refused_and_passed_on_to_nobody() {
 fn a_sealed_step_whose_bytes_are_another_steps_is_refused_and_passed_on_to_nobody() {
     let scratch = Scratch::new("other-id");
     let mut host = opened(&scratch, FailingStore::default());
-    host.attach();
+    let _ = host.attach(NOW);
     let steps = steps_of_a_peer(&["a"]);
     received(&mut host, &steps[0]);
     // Named as the creating step, it holds the next one: a peer could pass it off as either.
@@ -54,14 +54,14 @@ fn a_sealed_step_whose_bytes_are_another_steps_is_refused_and_passed_on_to_nobod
         bytes: steps[1].bytes.clone(),
     };
     assert_eq!(received(&mut host, &passed_off), []);
-    assert!(!host.attach().version_vector.contains(steps[1].id));
+    assert!(!host.attach(NOW).0.version_vector.contains(steps[1].id));
 }
 
 #[test]
 fn a_step_delivered_before_is_passed_on_to_nobody() {
     let scratch = Scratch::new("twice");
     let mut host = opened(&scratch, FailingStore::default());
-    host.attach();
+    let _ = host.attach(NOW);
     let step = steps_of_a_peer(&[]).remove(0);
     received(&mut host, &step.clone());
     assert_eq!(received(&mut host, &step), []);

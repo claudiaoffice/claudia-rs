@@ -47,22 +47,24 @@ owner agrees their text.
 - **Ends.** At the idle time; at `Detach` of its window; at a `look` of its window out of it (neither a character of the
   locked text nor the one before the stretch); at Ctrl-Z in its window with nothing left to undo in it; when its claim
   lost; when the device goes apart; at `close`, so that the opening closes cleanly.
-- **A lost claim** (D3062). Checked after every request that may have made the claim lose: a lock entry received
-  (`receive_lock`, for #1060), steps received (the task calls `settle` after each connection's request, as steps may
-  deliver lock entries that waited for them), an edit that began a session, and a session hand-over, since a claim can be
-  born lost. The window then gets `named`, and `waiting { step }` if the result is pending.
+- **A lost claim** (D3062). Checked at the end of every command, in the core's finishing step (D3094), so after
+  everything that may make the claim lose: a lock entry received (`receive_lock`, for #1060), steps received, as they
+  may deliver lock entries that waited for them, an edit that began a session, and a session hand-over, at a tick or
+  inside a `look` or a Ctrl-Z, since a claim can be born lost. The window then gets `named`, and `waiting { step }` if
+  the result is pending.
 - **Apart** (D3120, D3077). `device_apart` computes H, main's heads plus the last dot of each of this author's steps
   pending on main, and calls `TextTyping::go_apart(From(H))`: an unfinished ending is finished first; the live session
   is saved onto `From(H)` with its claim; it ends there (result on the offline branch, release on main); later sessions
   are on the offline branch and claim nothing. `TextTyping` names the branch by its first step once made.
 - **Saving** (Q19). `TextTyping` saves the session before every edit returns, and the host answers only after it; the
   answer goes after the events, on the one channel.
-- **What a request gives** (`HostOutput`): the windows' events in order, and the steps and lock entries made here in
-  the order made (result, release, claim, step of its own). Steps made here also go to every window as the interim
-  `StepsDeliveredInterim`. In the task, everything made leaves in one place, `made_here` in `host/mod.rs`: what a
-  request made, what detaching a window that fell behind made (`HostTask::deliver` gathers it), and what closing made
-  (`HostClosed`). Since #1059, its steps go to every connection subscribed, sealed as stored
-  (`DocumentHost::made_to_connections`), and closing's in `HostClosed::connections`; #1060's lock entries go there too.
+- **What a command gives** (`HostOutput`): the windows' events in order, the connections' events, and a record of
+  the steps and lock entries made here in the order made (result, release, claim, step of its own). Steps made here
+  also went to every window as the interim `StepsDeliveredInterim`, which #1053 replaced with text events. The core
+  routes what it made in each command's finishing step (D3094, `e18-2-host-output.md`): what a command made, what
+  detaching a window that fell behind made, and what closing made (`HostClosed::output`). Its steps go to every
+  connection subscribed, sealed as stored (`DocumentHost::made_to_connections`, #1059); #1060's lock entries will go
+  the same way.
 - **A failed store** (D3093). An edit is not taken in once a write failed; a take-over whose ending fails answers
   `DocumentClosing` at once, and nothing more is made. A window the document host detached is answered
   `DocumentClosing` too, and begins no session.

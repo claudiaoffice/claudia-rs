@@ -58,3 +58,7 @@ Amended 2026-12-19 with the owner's agreement to the name (Taiga #1124), wording
 protocol 4's `Span` became `CharRange`, so the preview's span became its character range (D3136).
 
 Agreed by the owner on 2026-12-19, as written (decisions review).
+
+Superseded in part, 2026-12-19, by D3079: the saved session's format is 3, which keeps each session unit as slot
+splices, and a session of format 2 is refused as older, as one of format 1 is. What stands: the saved session has a
+format of its own, apart from the steps', and an older one stays in the store.

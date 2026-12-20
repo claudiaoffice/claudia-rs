@@ -1,7 +1,7 @@
 //! D3094: one `receive` gives, in one output, the step delivered, each window's text event, the end of a live session
 //! whose claim the step made lose, and the step passed on to the other connections.
 
-use claudia_core::replication::{Branch, DotRange, PARAGRAPH_BREAK};
+use claudia_core::replication::{Branch, DotRange, LockKind, PARAGRAPH_BREAK};
 
 use super::*;
 use crate::host::{MadeHere, RequestToken, ShownTextOperation, TextEdit, WindowCharId, WindowEvent, WindowId};
@@ -62,7 +62,7 @@ fn waiting_for_carls_step(
         .unwrap()
         .clone();
     let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
-    let window = host.attach().window;
+    let window = host.attach(HostNow { wall_seconds: 100 }).0.window;
     let mut subscribed = || {
         let (connection, _) = host.attach_connection();
         host.catch_up(connection, &host.have(), 0).unwrap();
@@ -120,9 +120,74 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
         ),
         "named and waiting for the session that lost, then Carl's \"!\": {told:?}"
     );
-    assert!(
-        matches!(output.made.first(), Some(MadeHere::Step(_))),
-        "the lost session's result is made"
+    let Some(MadeHere::Step(result)) = output.made.first() else {
+        panic!("the lost session's result is made: {output:?}");
+    };
+    let result = SealedStep::seal(result);
+    assert_eq!(
+        output.connections,
+        [
+            (ben, ConnectionEvent::Steps(vec![sealed_step])),
+            (ana, ConnectionEvent::Steps(vec![result.clone()])),
+            (ben, ConnectionEvent::Steps(vec![result])),
+        ],
+        "Carl's step to Ben, who did not bring it; then the lost session's result to both, after it"
     );
-    assert_eq!(output.connections, [(ben, ConnectionEvent::Steps(vec![sealed_step]))]);
+}
+
+/// A document host on "Hi", with a connection subscribed, and a window that typed "!" after it at the time 1, which
+/// begins its live session; and the window's id.
+fn typed_with_a_connection(scratch: &Scratch) -> (DocumentHost<MemoryStore>, ConnectionKey, WindowId) {
+    let mut peer = Replica::new(OpeningId::from_random(77));
+    let created = peer
+        .create(AuthorId(7), 0, insert(None, &format!("{PARAGRAPH_BREAK}Hi")), &AllowAll)
+        .unwrap()
+        .clone();
+    let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
+    let (connection, _) = host.attach_connection();
+    host.catch_up(connection, &host.have(), 0).unwrap();
+    let window = host.attach(HostNow { wall_seconds: 1 }).0.window;
+    let typed = edit(&mut host, window, nth(created.id, 2), "!", 1);
+    assert_eq!(typed.connections, [], "nothing is made while the session is live");
+    (host, connection, window)
+}
+
+/// The result `made` holds first, as sealed as a connection is sent it, and whether a release follows it.
+fn result_and_release(made: &[MadeHere]) -> (SealedStep, bool) {
+    let [MadeHere::Step(result), rest @ ..] = made else {
+        panic!("the session's result first: {made:?}");
+    };
+    let released = matches!(rest, [MadeHere::Lock(release)] if matches!(release.kind, LockKind::Release { .. }));
+    (SealedStep::seal(result), released)
+}
+
+/// D3094, Taiga #1059: the result of a lock session, made here, goes to every connection subscribed in the output of
+/// the command that ended it, sealed as stored; the release it made goes to none (Taiga #1060 sends those).
+#[test]
+fn what_a_command_makes_goes_to_the_connections_in_its_output() {
+    let scratch = Scratch::new("command-routes");
+    let (mut host, connection, window) = typed_with_a_connection(&scratch);
+    let detached = host.detach(window, HostNow { wall_seconds: 2 });
+    let (result, released) = result_and_release(&detached.made);
+    assert!(released, "and its release: {:?}", detached.made);
+    assert_eq!(
+        detached.connections,
+        [(connection, ConnectionEvent::Steps(vec![result]))]
+    );
+}
+
+/// D3094, Taiga #1059: closing ends the live session, and its result goes to the connections in the closing's output;
+/// no window is told, as each is let go.
+#[test]
+fn what_closing_makes_goes_to_the_connections_in_its_output() {
+    let scratch = Scratch::new("closing-routes");
+    let (host, connection, _window) = typed_with_a_connection(&scratch);
+    let closed = host.close(HostNow { wall_seconds: 2 });
+    let (result, released) = result_and_release(&closed.output.made);
+    assert!(released, "and its release: {:?}", closed.output.made);
+    assert_eq!(
+        closed.output.connections,
+        [(connection, ConnectionEvent::Steps(vec![result]))]
+    );
+    assert_eq!(closed.output.windows, []);
 }

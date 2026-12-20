@@ -108,7 +108,6 @@ impl Sessions {
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
         let mut output = HostOutput::default();
         let done = self.edit(parts, &mut output, window, edit, now);
-        self.settle(parts, &mut output, now);
         (done, output)
     }
 
@@ -289,7 +288,6 @@ impl Sessions {
         let mut output = HostOutput::default();
         // A failure closes the document (D3093).
         let _due_or_failed = self.due(parts, &mut output, now);
-        self.settle(parts, &mut output, now);
         output
     }
 
