@@ -472,9 +472,20 @@ _not_: text anchor, the text model's, which names real characters only and stays
 
 **Piece**, **paragraph pieces**
 What the composes window draws one paragraph from (`Piece`, `ParagraphPieces`): stretches of its characters drawn alike,
-selected or not, and the caret, each with the number of drawn characters before it, so that a click is turned back into
-a place.
+selected or not, held or in someone else's selection, the caret and others' carets, each with the number of drawn
+characters before it, so that a click is turned back into a place; and a preview's text, in place of the characters it
+replaces.
 _not_: text chunk, consecutive ids of one id series; nor run (glossary).
+
+**Window mark**, **mark holder**
+What a composes window draws over its text of the others (`WindowMarks`, Taiga #1056, D3134): held words, previews
+(glossary), carets and selections, placed by drawn characters; each of a mark holder (`MarkHolder`), a person or this
+device's own other window. Read from what the device sent by `markSourcesOf`.
+_not_: a word style (glossary), which changes how words look in the document.
+
+**Step note**
+A note in a composes window on a pending step (glossary) of its own or of someone it waited for (`StepNote`, kept by the
+feature module `PendingSteps`): while it waits, and for a few seconds once it went in (D3134).
 
 **Drawn text**
 What a composes window draws: the window text with every unanswered edit applied on top, in order (`DrawnCharacter`,

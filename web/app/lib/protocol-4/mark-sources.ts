@@ -2,7 +2,7 @@
 // held words and where the other windows are (D3107), and peers' locks as locked presence until #1061, each with who it
 // is of. The one place that reads them, so that a shape the device sends differently
 // changes this file only. A user null, or this window's own name, is this device's other window ("her in another
-// window", D3120); a person without a name cannot be told from another, so a nameless lock is someone else's.
+// window", D3120); a person without a name cannot be told from another, so a nameless lock is someone else's (D3134).
 import type { User } from '../protocol-4.generated'
 import { locksOf, type PeopleState } from './people'
 import type { MarkHolder, MarkSources } from './window-marks'

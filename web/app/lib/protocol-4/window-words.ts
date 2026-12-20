@@ -64,7 +64,7 @@ export function textNoteWords(note: TextNote, me: string): string {
 }
 
 /** The name on someone's caret in the text (Taiga #1056: always shown with their name); the device's own other window
- *  is "you, in another window", as the notes say it. A look that needs the owner's eye: no scenario names this caret. */
+ *  is "you, in another window", as the notes say it (D3134). A look that needs the owner's eye: no scenario names this caret. */
 export function caretName(holder: MarkHolder): string {
   return holder.kind === 'own' ? t('You, in another window') : personName(holder.user)
 }

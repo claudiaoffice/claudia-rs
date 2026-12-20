@@ -8,7 +8,7 @@ import type { User } from '../protocol-4.generated'
  *  went out of step, edits dropped as the socket went before they were answered, or a text that could not be loaded. */
 export type TextNote = { kind: 'held'; user: User | null } | { kind: 'reloaded' } | { kind: 'dropped' } | { kind: 'stuck' }
 
-/** How long a note that goes by itself stays: "for a few seconds"; a look that needs the owner's eye (#1056). */
+/** How long a note that goes by itself stays: "for a few seconds" (D3134); a look that needs the owner's eye. */
 export const NOTE_MS = 4000
 
 /** Waits `ms`; tests move the time by hand instead (coding standards §2). */

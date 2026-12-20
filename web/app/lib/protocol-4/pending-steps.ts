@@ -1,7 +1,7 @@
 // The notes on steps that wait behind someone's words (Taiga #1056, design skeleton §2.5, D3012): while a step of this
 // window waits, that it waits and for whom; once it went in, a short note to its author, and one to the person whose
 // words it waited for. Between two windows of one device no step waits (the device refuses with `locked`), so this
-// shows only across devices; the words themselves are not marked, as `waiting` does not say which they are.
+// shows only across devices; the words themselves are not marked, as `waiting` does not say which they are (D3134).
 import type { StepId, User, Welcome } from '../protocol-4.generated'
 import { clockSleep, NOTE_MS, type Sleep } from './text-note'
 import type { WindowSocket } from './window-socket'

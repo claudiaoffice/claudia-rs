@@ -1,0 +1,58 @@
+---
+id: D3134
+title: "How the composes window draws others' carets, held words, previews and pending steps"
+status: undecided
+applies-to: composes
+date: 2026-12-20
+round: "E18.3 composes: text, the window's marks on one device (#1056)"
+supersedes: []
+superseded-by: []
+---
+
+# D3134 · How the composes window draws others' carets, held words, previews and pending steps
+
+The composes window on a device draws what protocol 4 tells it of the others (`held`, `people`, D3107; `previews`,
+D3133; peers' locked presence until Taiga #1061) over its text, as follows.
+
+1. **Who.** A mark whose `user` is null, or this window's own name, is this device's own other window: its caret
+   reads "You, in another window", its held words "Held by you in another window". Anyone else's reads their name,
+   "Held by Ana". A person without a name cannot be told from another, so a nameless lock is someone else's.
+2. **Held words** take composes' look for colleagues in the text (`TextEditor.vue`'s zone): a tint in the person's
+   colour and a 2 px underline, with "Held by …" as title and `aria-description`. The mark covers `char_range`; typing
+   is refused from `after` through the end of `char_range` (D3107), so the character before the held words is not
+   marked, but nothing can be typed right after it.
+3. **Carets** take composes' caret with a name; a caret at the head of the text stands at the start of the first
+   paragraph. A **selection** is the zone's tint alone.
+4. **A preview** is drawn in place of the drawn characters of its `char_range` (or right after `after` when it has
+   none), in the held look, with its typist's caret inside at `caret` (scalar values, turned into UTF-16). A preview
+   whose characters the window does not draw is not drawn: the window draws its own text. A click inside a preview
+   puts the caret at the nearer end of the words it replaces; the window's own caret inside them is drawn at the
+   preview's start.
+5. **The note** "Ana is typing here" or "You are typing here in another window" stays four seconds; a newer note is
+   not cleared by an older one's time. The other notes (text loaded again, typing dropped, text not loaded) stay until
+   the next key or click, as they tell of something lost.
+6. **Pending steps** (glossary) are not marked in the text. While one waits, a note says for whom ("Your words wait for
+   Ben's"); once it went in, the author and the one it waited for each see a note for four seconds. These notes are a
+   polite list of their own under the text note, so the next key does not take them away.
+
+**Notes.**
+
+*Why.* The scenarios (`one-device.feature`, `two-devices.feature`) and the owner's answers in Taiga #1056 say what is
+shown, not how it looks; `design/` has no mock for it. The rule is to reuse composes' looks where they fit and to keep
+the rest plain and in one place: the looks are in `DeviceTextView.vue`'s styles, the words in `window-words.ts`.
+
+*Not marking a pending step's words.* `waiting` names the step and what it waits for, not which characters are the step's, and
+between two windows of one device no step waits (the device refuses with `locked`). Guessing the characters from the
+step's id series would mark the wrong ones if the device allots ids otherwise. Marking them waits for the two-devices
+half and a `waiting` that says its characters.
+
+*Rejected.* (a) The own other window's caret under the person's own name: it reads like a second person in the same
+colour. (b) No caret for one's own other window: inside held words the preview's caret is the only sign of where the
+other window types. (c) The held note in the same slot as the waiting notes: the next key clears that slot.
+
+*Second opinion.* Fable agreed on each point and proposed the separate list for the step notes and the nearer-end
+click.
+
+*Reversal.* Each point is one function or one style rule: `caretName`, `heldByWords`, `stepNoteWords`
+(`window-words.ts`), `NOTE_MS` (`text-note.ts`), `markSourcesOf` (`mark-sources.ts`), the `.held`, `.selected-by` and
+`.peer-caret` rules.
