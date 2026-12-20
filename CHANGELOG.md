@@ -7,6 +7,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Between devices
 
+- A first replica (D3190, D3191, #1062): a program started with `--device` answers a window's `hello` for a document
+  it does not have by fetching it from the devices it dials. The welcome waits until a connection has caught up, up to
+  10 s, and is otherwise refused with `not_found`; nothing is made on the disk until the document's creating step has
+  come, which must be the first step another device sends it. Without `--device`, such a `hello` is refused at once,
+  as before. No message or byte of the peer protocol changed.
 - Presence and previews (D3162, D3175, D3176, #1061): each device sends its presence, keyed by its opening, and the
   preview of its typing, keyed by its claim, with a growing number and a body of format 1 (D3175): the author's id,
   name and colour, the branch and each window's caret and selection; a preview's place, text and caret. Only the

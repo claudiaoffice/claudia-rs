@@ -229,6 +229,12 @@ impl ConnectionChannels {
         !self.incoming.is_empty()
     }
 
+    /// Takes over `connection`'s channel of events, which a first replica's document host took before the document
+    /// came (Taiga #1062); the document host core adopts the connection beside it.
+    pub(crate) fn adopt(&mut self, connection: ConnectionKey, events: mpsc::Sender<ConnectionEvent>) {
+        self.events.insert(connection, events);
+    }
+
     /// Serves `request`, sends each connection its events, and returns the rest of what the document host gave: the
     /// windows' events (D3094).
     pub(crate) fn serve<S: Store>(&mut self, host: &mut DocumentHost<S>, request: ConnectionRequest) -> HostOutput

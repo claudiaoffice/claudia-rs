@@ -1,6 +1,7 @@
 //! Syncing steps between devices, headless (Taiga #1059): two and three devices in one process, connected over real
 //! sockets on 127.0.0.1, converge, online and after one was disconnected; one that rejoins gets exactly what it
-//! lacks (D3160–D3164); and presence and previews between them (Taiga #1061).
+//! lacks (D3160–D3164); presence and previews between them (Taiga #1061); and a document one device has reaching
+//! the others as first replicas (Taiga #1062).
 
 #![expect(
     clippy::unwrap_used,
@@ -92,7 +93,7 @@ async fn two_devices_that_dial_each_other_keep_one_connection_and_converge() {
     agree(&[&a, &b], &[offline.concat(), online.concat()].concat()).await;
 }
 
-async fn listener() -> tokio::net::TcpListener {
+pub(crate) async fn listener() -> tokio::net::TcpListener {
     tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()
 }
 
@@ -215,7 +216,7 @@ async fn must_not_break_a_document_created_while_the_program_runs_reaches_the_de
 }
 
 /// The creating step of the document `id`, read from a copy of its `file`.
-fn creating_step_of(id: claudia_server::program::DocumentId, file: &std::path::Path) -> SealedStep {
+pub(crate) fn creating_step_of(id: claudia_server::program::DocumentId, file: &std::path::Path) -> SealedStep {
     let scratch = crate::common::Scratch::new("creating-step-of");
     std::fs::create_dir_all(scratch.path()).unwrap();
     let copy = scratch.path().join("document.jsonl");

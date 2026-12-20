@@ -14,12 +14,69 @@ use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
 };
 
-/// The connections attached to a document host.
+/// The connections attached to a document host, and those a first replica's document host attached before its
+/// document came, which the document host takes over as they stand (Taiga #1062, D3191).
 #[derive(Debug, Default)]
-pub(super) struct AttachedConnections {
-    /// The key the next connection attached gets: keys are never given twice in one document host.
+pub struct AttachedConnections {
+    /// The key the next connection attached gets: keys are never given twice in one document host, nor before it in
+    /// the first replica's that handed it its connections.
     next: u64,
     attached: BTreeMap<ConnectionKey, Attached>,
+}
+
+impl AttachedConnections {
+    /// Attaches a connection, not yet subscribed, to which this end's first have is `ours`: its key.
+    pub(crate) fn attach(&mut self, ours: Have) -> ConnectionKey {
+        let key = ConnectionKey(self.next);
+        self.next += 1;
+        let attached = Attached {
+            ours,
+            theirs: None,
+            subscribed: false,
+            caught_up_received: false,
+        };
+        self.attached.insert(key, attached);
+        key
+    }
+
+    /// Whether `connection` is attached.
+    pub(crate) fn has(&self, connection: ConnectionKey) -> bool {
+        self.attached.contains_key(&connection)
+    }
+
+    /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.
+    pub(crate) fn keep_first_have(&mut self, connection: ConnectionKey, theirs: Have) {
+        if let Some(attached) = self.attached.get_mut(&connection) {
+            attached.theirs.get_or_insert(theirs);
+        }
+    }
+
+    /// Subscribes `connection` to every step delivered, as with the last part of catch-up.
+    pub(crate) fn subscribe(&mut self, connection: ConnectionKey) {
+        if let Some(attached) = self.attached.get_mut(&connection) {
+            attached.subscribed = true;
+        }
+    }
+
+    /// Keeps that the other end of `connection` said caught up.
+    pub(crate) fn caught_up_received(&mut self, connection: ConnectionKey) {
+        if let Some(attached) = self.attached.get_mut(&connection) {
+            attached.caught_up_received = true;
+        }
+    }
+
+    /// The connections whose other end said caught up, which are kept as not caught up from now on.
+    fn take_caught_up(&mut self) -> Vec<ConnectionKey> {
+        self.attached
+            .iter_mut()
+            .filter_map(|(&key, attached)| std::mem::take(&mut attached.caught_up_received).then_some(key))
+            .collect()
+    }
+
+    /// Forgets `connection`; one not attached is passed over.
+    pub(crate) fn detach(&mut self, connection: ConnectionKey) {
+        self.attached.remove(&connection);
+    }
 }
 
 /// What a document host keeps of one connection.
@@ -62,27 +119,24 @@ where
     /// and the meeting, which decides on the first haves, sees them (Taiga #1063).
     pub fn attach_connection(&mut self, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
         let output = self.end_live_while_apart(now);
-        let connections = &mut self.connections;
-        let key = ConnectionKey(connections.next);
-        connections.next += 1;
         let have = self.have();
-        self.connections.attached.insert(
-            key,
-            Attached {
-                ours: have.clone(),
-                theirs: None,
-                subscribed: false,
-                caught_up_received: false,
-            },
-        );
-        (key, have, output)
+        (self.connections.attach(have.clone()), have, output)
+    }
+
+    /// Takes over `connections`, which a first replica's document host attached before its document came (Taiga
+    /// #1062, D3191), each under its key and as it stands, its first have the empty one, which this replica, opened
+    /// empty, has too. Called before any connection attaches here. Returns the connections whose other end said caught
+    /// up before: they are taken over as not caught up, and the caller tells [`DocumentHost::caught_up_received`] of
+    /// each, so that this device acknowledges and counts the document met, as for a caught up that comes later.
+    pub fn take_over_connections(&mut self, mut connections: AttachedConnections) -> Vec<ConnectionKey> {
+        let caught_up = connections.take_caught_up();
+        self.connections = connections;
+        caught_up
     }
 
     /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.
     pub fn keep_first_have(&mut self, connection: ConnectionKey, theirs: Have) {
-        if let Some(attached) = self.connections.attached.get_mut(&connection) {
-            attached.theirs.get_or_insert(theirs);
-        }
+        self.connections.keep_first_have(connection, theirs);
     }
 
     /// The two first haves of `connection`, once the other's came (Taiga #1063).
@@ -101,10 +155,10 @@ where
     /// (Taiga #1063).
     pub fn caught_up_received(&mut self, connection: ConnectionKey, now: HostNow) -> HostOutput {
         let was_connected = self.connected();
-        let Some(attached) = self.connections.attached.get_mut(&connection) else {
+        if !self.connections.has(connection) {
             return HostOutput::default();
-        };
-        attached.caught_up_received = true;
+        }
+        self.connections.caught_up_received(connection);
         let mut output = HostOutput {
             connections: self.send_own_acknowledgement(now),
             ..HostOutput::default()
@@ -127,7 +181,7 @@ where
 
     /// Whether `connection` is attached.
     pub(super) fn is_attached(&self, connection: ConnectionKey) -> bool {
-        self.connections.attached.contains_key(&connection)
+        self.connections.has(connection)
     }
 
     /// Whether the other end of `connection` said caught up.
@@ -157,7 +211,7 @@ where
     /// connected (D3164). One not attached is passed over.
     pub fn detach_connection(&mut self, connection: ConnectionKey) -> HostOutput {
         let was_connected = self.connected();
-        self.connections.attached.remove(&connection);
+        self.connections.detach(connection);
         let mut output = HostOutput {
             connections: self.drop_buffer_share(connection),
             ..HostOutput::default()
@@ -210,9 +264,7 @@ where
         if rest.peek().is_some() {
             return Ok(CatchUpPart::Steps(part));
         }
-        if let Some(attached) = self.connections.attached.get_mut(&connection) {
-            attached.subscribed = true;
-        }
+        self.connections.subscribe(connection);
         Ok(CatchUpPart::LastSteps(part))
     }
 

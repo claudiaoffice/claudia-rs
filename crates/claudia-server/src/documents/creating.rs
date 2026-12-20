@@ -41,6 +41,9 @@ pub(super) enum HostOpening {
         /// When it is created.
         time: u64,
     },
+    /// The document is another device's, and its creating step has come from there (Taiga #1062): its folder is made,
+    /// and its replica opened empty, to take the step in.
+    FirstReplica,
 }
 
 impl HostOpening {
@@ -58,35 +61,39 @@ impl HostOpening {
     {
         match self {
             Self::Existing => DocumentHost::open(data.open_document(id)?, data.settings(), now, open_store),
-            Self::Create { id, time } => create(data, id, open_store, time),
+            Self::Create { id, time } => {
+                let now = HostNow { wall_seconds: time };
+                in_a_new_folder(data, id, open_store, now, |host| host.create(time))
+            }
+            Self::FirstReplica => in_a_new_folder(data, id, open_store, now, |_| Ok(())),
         }
     }
 }
 
-/// Makes the folder of the new document `id` in `data`, opens it as any document opens (D3090), and makes its creating
-/// step. When that fails, the folder just made goes again, so that no folder is left with no document in it; one the
-/// call did not make is never touched.
-fn create<S: Store>(
+/// Makes the folder of the new document `id` in `data`, opens it as any document opens (D3090) at `now`, and makes
+/// in it what `make` makes. When that fails, the folder just made goes again, so that no folder is left with no
+/// document in it; one the call did not make is never touched.
+fn in_a_new_folder<S: Store>(
     data: &DataFolder,
     id: DocumentId,
     open_store: OpenStore<S>,
-    time: u64,
+    now: HostNow,
+    make: impl FnOnce(&mut DocumentHost<S>) -> Result<(), Error>,
 ) -> Result<(DocumentHost<S>, HostOutput), Error>
 where
     S::Error: Send + Sync + 'static,
 {
     let folder = data.create_document(id)?;
     let path = folder.path().to_owned();
-    let now = HostNow { wall_seconds: time };
-    let created = DocumentHost::open(folder, data.settings(), now, open_store).and_then(|(mut host, output)| {
-        host.create(time)?;
+    let opened = DocumentHost::open(folder, data.settings(), now, open_store).and_then(|(mut host, output)| {
+        make(&mut host)?;
         Ok((host, output))
     });
-    if created.is_err() && std::fs::remove_dir_all(&path).is_err() {
+    if opened.is_err() && std::fs::remove_dir_all(&path).is_err() {
         // Not the folder, which names the document (coding standards §6).
-        tracing::warn!("the folder of a document that could not be created could not be removed");
+        tracing::warn!("the folder of a document that could not be made could not be removed");
     }
-    created
+    opened
 }
 
 impl<S: Store + Send + 'static> Documents<S>

@@ -57,8 +57,13 @@ impl Program {
             data.name_the_author(name);
         }
         let author_name = data.settings().author_name().to_owned();
+        let mut documents = Documents::new(data);
+        // A window's hello for a document not here fetches it from the devices dialled (the design skeleton's Q6).
+        if !line.devices.is_empty() {
+            documents = documents.with_first_replicas(crate::host::FIRST_REPLICA_WITHIN);
+        }
         Ok(Self {
-            documents: Arc::new(Documents::new(data)),
+            documents: Arc::new(documents),
             author_name,
             devices: line.devices,
             listen: line.listen,
