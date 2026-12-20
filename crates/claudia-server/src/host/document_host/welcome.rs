@@ -20,7 +20,7 @@ pub struct Welcome {
     /// The locks on main now, every claim neither released nor lost. To a window that has just attached each is
     /// someone else's: another device's, or a lock session of one of this device's other windows.
     pub locks: Vec<TextLock>,
-    /// Where the device's other windows are (Taiga #1047), which the window holds from now on.
+    /// Where the device's other windows are (D3107), which the window holds from now on.
     pub people: Vec<WindowPlace>,
     /// The words the device's live session holds, unless it is this window's (D3120): none for a window just attached,
     /// which types in no session yet.

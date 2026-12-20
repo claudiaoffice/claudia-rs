@@ -26,13 +26,16 @@ It proposes D3107, undecided until the owner agrees it.
   time, a lost lock and a window that leaves are all covered, with no code of their own.
 - **Held words** are the live session's character before its stretch and the first and last of its stretch, as a
   preview places them, keyed by the session's number k (`~k` on the wire, the id of #1054's preview of it). The window
-  they belong to is named, so that the host can leave it out, and `user` is null on the wire: "her in another window".
+  they belong to is named, so that the host can leave it out; on the wire the item is `own_window: true` with the
+  author's name as `user`: "her in another window".
 - **Places** hold real ids only. What a window told is kept by the ids it named; after each command each provisional
   id is resolved at the provisional id door: once `named` gave its dot it is kept as that dot, while it is of the
   window's live session it is kept and not shown, and when it names nothing here it is forgotten (#1042's review).
   A window shows a place when its caret or its selection is known.
-- **Released.** Each `Waiting` the finishing step sends is kept with its window; after each command, a result no
-  longer pending on the typing's branch is told `Released` to that window, if it is still attached, once.
+- **Released.** Each `Waiting` the finishing step sends is kept with its window and the branch it waits on; after each
+  command, a result no longer hidden behind its claim there (absent from the pending steps, or `Pending::After`, made
+  after the release) is told `Released` to that window, once. The pending steps are read once per branch per command;
+  a window that leaves takes its waiting results with it.
 - **Refusal by what an edit touches** was built by #1044 (`TextTyping::touches_live_session`): the test "Backspace
   joins a paragraph whose end is held in the other window" is in `tests/lock_sessions/windows.rs`.
 
@@ -50,11 +53,18 @@ It proposes D3107, undecided until the owner agrees it.
 
 ## Assumptions
 
-- A device has one author, so every place and held stretch is the device's author's: `user` is always null until
-  #1061 brings peers' presence. Their locks still come as `ephemeral` presence `locked: true` meanwhile.
+- A device has one author, so every place and held stretch is the device's author's: every item is `own_window:
+  true` until #1061 brings peers' presence. The host does not know the author's name, which the command line may
+  set: the window task names it to its `AttachedWindow`, and the window fills `user` from it. Peers' locks still come
+  as `ephemeral` presence `locked: true` meanwhile.
 - `people` is built although Fable advised leaving it for #1061: #1047's description asks for it (D3107's notes).
 - `people` changes when a window's real caret moves, so a window that moves its caret with the arrow keys sends the
   others an event per move; a provisional caret, the usual one while typing, sends none.
+
+## The done-when
+
+"Two windows on one device see each other's presence and locks live" is met at the device and its WebSocket
+(`tests/window_presence.rs`), and in a browser with #1056, which draws `held` and `people`.
 
 ## Not done
 

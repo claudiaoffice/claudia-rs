@@ -3631,7 +3631,7 @@
           "type": "string"
         },
         "user": {
-          "description": "Who holds them; none: this device's author in another window, \"her in another window\".",
+          "description": "Who holds them; none when their name is not known here: \"another device\" (D3130).",
           "anyOf": [
             {
               "$ref": "#/definitions/User"
@@ -3640,6 +3640,10 @@
               "type": "null"
             }
           ]
+        },
+        "own_window": {
+          "description": "Whether this device's author holds them in another window, \"her in another window\": `user` is then her name.",
+          "type": "boolean"
         },
         "after": {
           "description": "The character right before the words held; none: they begin the text.",
@@ -3668,6 +3672,7 @@
       "required": [
         "id",
         "user",
+        "own_window",
         "after",
         "char_range"
       ]
@@ -3698,7 +3703,7 @@
           "type": "string"
         },
         "user": {
-          "description": "Whose it is; none: this device's author's.",
+          "description": "Whose it is; none when their name is not known here: \"another device\" (D3130).",
           "anyOf": [
             {
               "$ref": "#/definitions/User"
@@ -3707,6 +3712,10 @@
               "type": "null"
             }
           ]
+        },
+        "own_window": {
+          "description": "Whether it is another window of this device's author: `user` is then her name.",
+          "type": "boolean"
         },
         "caret": {
           "description": "Its caret; none when it is not shown.",
@@ -3735,6 +3744,7 @@
       "required": [
         "id",
         "user",
+        "own_window",
         "caret",
         "selection"
       ]

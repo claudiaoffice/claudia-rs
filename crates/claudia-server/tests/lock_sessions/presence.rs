@@ -1,4 +1,4 @@
-//! Presence between the device's own windows (Taiga #1047): each window is shown the words the device's other window
+//! Presence between the device's own windows (D3107): each window is shown the words the device's other window
 //! holds, never its own (D3120), and where the other windows' carets and selections are; the author of a result that
 //! waits behind another device's claim is told when it is let through.
 
@@ -180,7 +180,7 @@ fn a_caret_at_the_head_of_the_text_is_shown_there() {
 }
 
 /// A caret in the live session is a provisional id, which never leaves its window (D3120): the others are shown it
-/// once `named` gave its dot (Taiga #1042's review: re-resolved as kept ids).
+/// once `named` gave its dot (D3107: re-resolved as kept ids).
 #[test]
 fn a_provisional_caret_is_shown_once_its_session_named_it() {
     let (mut ana, first, second, _) = red_typed("people-named", &[DOG]);
