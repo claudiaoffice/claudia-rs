@@ -3737,7 +3737,7 @@
           "type": "string"
         },
         "user": {
-          "description": "Who types; none: the device's own other window (D3133).",
+          "description": "Who types; none when their name is not known here, as in D3130. The device's author in another window is\nnamed, as `own_window` says (D3133).",
           "anyOf": [
             {
               "$ref": "#/definitions/User"
@@ -3746,6 +3746,10 @@
               "type": "null"
             }
           ]
+        },
+        "own_window": {
+          "description": "Whether it is typed in another window of this device, by its author: a client tells \"you, in another window\"\nby this alone, never by comparing names (D3133).",
+          "type": "boolean"
         },
         "after": {
           "description": "The character right before the words held; none: they begin the text (D3120).",
@@ -3784,6 +3788,7 @@
       "required": [
         "id",
         "user",
+        "own_window",
         "after",
         "char_range",
         "text",

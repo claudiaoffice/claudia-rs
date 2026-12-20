@@ -111,3 +111,16 @@ fn a_preview_that_holds_nothing_that_was_there_and_reads_nothing_is_not_shown() 
     let [shown] = previews.set_for(WindowId(1)).try_into().unwrap();
     assert_eq!((shown.char_range, shown.after), (None, Some(dot(1))));
 }
+
+#[test]
+fn a_window_that_left_is_sent_nothing_more() {
+    let mut previews = Previews::default();
+    let (typing, gone) = (WindowId(0), WindowId(1));
+    previews.welcome(gone);
+    previews.forget(gone);
+    previews.own(Some(&live(typing, 1, "ab", vec![dot(2)])));
+    assert_eq!(refreshed(&mut previews), []);
+    let mut output = Vec::new();
+    previews.retire(&mut output);
+    assert_eq!(output, []);
+}

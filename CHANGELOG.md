@@ -107,8 +107,9 @@ the document file (CONTRIBUTING rule 5). Newest first.
   in another window, whose name `user` then is. They follow the welcome, whose `presence` stays empty. The `released`
   event is sent to the window whose result waited, once it is let through.
 - Previews as one set (D3133, #1054): the new event `previews { items: Preview[] }` gives every preview the window is
-  to show now and replaces the set it showed; `[]` = none. A `Preview` is `id` (opaque), `user` (null: the device's
-  own other window), `after`, `char_range` (now nullable), `text` and `caret` (Unicode scalar values). It replaces
+  to show now and replaces the set it showed; `[]` = none. A `Preview` is `id` (opaque), `user` (null: not known here,
+  as in D3130), `own_window` (typed in the device's other window, by its author, then named), `after`,
+  `char_range` (now nullable), `text` and `caret` (Unicode scalar values). It replaces
   `PreviewData` and the ephemeral kind `preview`, which are gone. The typing window is not sent its own session's
   preview. At a release `previews` comes before the `text` event with the real characters. The ephemeral kind `typing`
   is typed as `{ on: boolean }`.

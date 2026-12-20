@@ -24,7 +24,8 @@ that result, so it never names a character the window does not hold yet.
 type PreviewsEvent = { items: Preview[] }
 type Preview = {
   id: string                  // names the preview while it lasts; a client keeps it opaque
-  user: User | null           // who types; null: the device's own other window
+  user: User | null           // who types; null: their name is not known here (as in D3130)
+  own_window: boolean         // typed in another window of this device, by its author, who is then named
   after: CharId | null        // the character before the words held; null: the head of the text
   char_range: CharRange | null   // the words held, by real ids, the ones the typist deleted included; null: none
   text: string                // what they read now, in place of char_range
@@ -53,6 +54,14 @@ window, and a peer once Taiga #1061 passes previews between devices) a window co
 replaces, nor when to stop drawing one: at a release, a lost claim, going apart or the longest time. The `sender` of an
 ephemeral event names a person, and one person may type in two places. A complete set says all of these at once, and a
 client's rule is one line: replace what you hold. It reads like the other per-window sets of the cut.
+
+*Own window.* `user` keeps the meaning D3130 gives it in `waiting` and `other_waited`: null only when the name is not
+known here. Whether the preview is typed in the device's own other window is said by `own_window`, required on every
+item; it is then the device's author, named as the welcome names this window's user. A client tells "you, in another
+window" by `own_window` alone, never by comparing names, as one person may use one name on two devices. `held` and
+`people` (D3107) carry the same pair. A first draft sent `user: null` for the own window, which read as "another
+device, unknown" beside D3130; the coordinator's review found it, and Fable proposed the flag. Until Taiga #1061 every
+preview is `own_window: true`.
 
 *The id.* The device's own session is named by its id series `~k`; a peer's preview, from #1061, by its claim's id.
 The client never learns the two forms: it compares ids and keeps them opaque. A session on an offline branch claims

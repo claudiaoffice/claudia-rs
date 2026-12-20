@@ -239,10 +239,10 @@ where
     /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); takes the previews
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
-    /// renames `output` tells; sends each window the previews that came or changed, after the text they may hold, as
-    /// at a hand-over; tells each window what changed in what it is shown of the others (D3107); and routes what
-    /// this device made to the connections, after what the command passed on itself. Returns the command's whole
-    /// output.
+    /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
+    /// each window the previews that came or changed, after the text and the held words they may hold, as at a
+    /// hand-over; and routes what this device made to the connections, after what the command passed on itself.
+    /// Returns the command's whole output.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
@@ -253,8 +253,8 @@ where
             ShownTextChange::OnlyByWhatIsMade if renames_or_made(&output) => self.refresh(&mut output, None),
             ShownTextChange::OnlyByWhatIsMade => {}
         }
-        self.previews.refresh(&mut output.windows);
         self.tell_presence(&mut output);
+        self.previews.refresh(&mut output.windows);
         let made = self.made_to_connections(&output.made);
         output.connections.extend(made);
         output

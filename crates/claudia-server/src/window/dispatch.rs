@@ -119,7 +119,9 @@ fn event_frame(event: WindowEvent, author: &str) -> String {
             "other_waited",
             &host_to_protocol::other_waited_event(step, author_name.as_deref()),
         ),
-        WindowEvent::Previews(previews) => frames::event("previews", &host_to_protocol::previews_event(&previews)),
+        WindowEvent::Previews(previews) => {
+            frames::event("previews", &host_to_protocol::previews_event(&previews, author))
+        }
         WindowEvent::OtherWroteApart { branch, author_name } => frames::event(
             "offline_branch",
             &host_to_protocol::offline_branch_event(branch, author_name.as_deref()),
@@ -205,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn previews_go_as_one_set_named_by_the_session_and_typed_by_the_own_other_window() {
+    fn previews_go_as_one_set_named_by_the_session_and_typed_by_the_author_in_another_window() {
         let opening = OpeningId::from_random(0x4d);
         let dot = |counter| Dot { opening, counter };
         let preview = TypingPreview {
@@ -224,9 +226,9 @@ mod tests {
         assert_eq!(
             frame(WindowEvent::Previews(vec![preview, empty])),
             json!({"event": "previews", "data": {"items": [
-                {"id": "~3", "user": null, "after": null,
+                {"id": "~3", "user": "Ana", "own_window": true, "after": null,
                  "char_range": {"from": [series, 2], "to": [series, 5]}, "text": "Thüs", "caret": 3},
-                {"id": "~3", "user": null, "after": [series, 1], "char_range": null, "text": "Thüs", "caret": 3},
+                {"id": "~3", "user": "Ana", "own_window": true, "after": [series, 1], "char_range": null, "text": "Thüs", "caret": 3},
             ]}})
         );
         assert_eq!(

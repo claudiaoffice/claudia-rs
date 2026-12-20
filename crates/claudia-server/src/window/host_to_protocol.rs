@@ -134,9 +134,9 @@ pub(crate) fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent
 }
 
 /// `WindowEvent::Previews` as protocol 4's `previews` (D3133). A preview of this device's session `~k` is named by its
-/// id series and typed by nobody named: the device's own other window.
+/// id series, and typed in another window of the device by its author, named `author`.
 #[must_use]
-pub(crate) fn previews_event(previews: &[TypingPreview]) -> PreviewsEvent {
+pub(crate) fn previews_event(previews: &[TypingPreview], author: &str) -> PreviewsEvent {
     PreviewsEvent {
         items: previews
             .iter()
@@ -144,7 +144,8 @@ pub(crate) fn previews_event(previews: &[TypingPreview]) -> PreviewsEvent {
                 id: match preview.id {
                     PreviewId::Session(session) => provisional_series(session).0,
                 },
-                user: None,
+                user: Some(User(author.to_owned())),
+                own_window: true,
                 after: preview.after.map(|dot| char_id(WindowCharId::Real(dot))),
                 char_range: preview.char_range.map(|(first, last)| CharRange {
                     from: char_id(WindowCharId::Real(first)),
