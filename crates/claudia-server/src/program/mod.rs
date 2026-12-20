@@ -138,7 +138,8 @@ impl Program {
         // wait for a WebSocket once it is upgraded.
         let (stopping, stopped) = watch::channel(false);
         let windows = Windows::new(Arc::clone(&self.documents), &self.author_name, stopped);
-        let router = crate::web::router(self.web.as_deref(), windows, debug);
+        let port = listener.local_addr().map_err(Error::Serve)?.port();
+        let router = crate::web::router(self.web.as_deref(), windows, debug, port);
         let shutdown = async move {
             shutdown.await;
             stopping.send_replace(true);
