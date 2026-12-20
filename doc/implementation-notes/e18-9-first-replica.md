@@ -84,4 +84,10 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
   - `host::document_host::connections::tests`: connections taken over keep their keys and how they stood; no key given
     while awaiting is given again.
   - A peer that sends another document's creating step first is closed "malformed", and nothing is made.
-- Gate as root: two permission tests fail as they do on main (root ignores file permissions).
+- `host::first_replica::tests`, the document host driven over its channels: it holds nothing and makes nothing on the
+  disk until the creating step comes, answers with the empty have and an empty last part, forgets a connection whose
+  channel closed, then makes the folder, welcomes the waiting window, takes every connection over (subscribed, keys
+  going on); a window is refused after its time (paused clock); another document's creating step is refused; a
+  document that cannot be opened ends the document host with the reason.
+- Gate as root: three permission tests fail as they do on main (root ignores file permissions); `claudia-server`'s line
+  coverage stays above its floor (98.07 %) with them failing.
