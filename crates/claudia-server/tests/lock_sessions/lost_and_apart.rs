@@ -9,8 +9,8 @@ use claudia_server::host::{EditRefusal, Holder, MadeHere, TextEdit, WindowCharId
 
 use super::device::{Device, Event, locks, text_key, told};
 
-const DOG: &str = "The quick brown fox jumps over the lazy dog";
-const CARL: OpeningId = OpeningId::from_random(0xca11);
+pub(super) const DOG: &str = "The quick brown fox jumps over the lazy dog";
+pub(super) const CARL: OpeningId = OpeningId::from_random(0xca11);
 
 /// Carl's replica, with every step Ben has.
 fn carl(ana: &Device) -> Replica {
@@ -44,7 +44,7 @@ fn claim(carl: &mut Replica, now: u64, holds: Vec<DotRange>) -> LockEntry {
 }
 
 /// Carl's claim on "brown", whose stamp is smaller than one Ana makes after a claim and a release of her own.
-fn carl_claims_brown(ana: &Device) -> LockEntry {
+pub(super) fn carl_claims_brown(ana: &Device) -> LockEntry {
     let holds = word(ana, "brown");
     claim(&mut carl(ana), ana.now, holds)
 }

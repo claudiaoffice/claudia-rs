@@ -299,3 +299,11 @@ The code change is Taiga #1184.
 
 Amended in part, 2026-12-20, by D3182 (the owner's answer to the design skeleton's Q3, 2026-12-18): "both wrote" is
 decided on the two first haves of the connection, not on the history at the other's `caught up`. What stands: the rest.
+
+Amended 2026-12-20 with the owner's agreement (Taiga #1200, the owner's choice of the two ways the task named): the
+lost-lock paragraph gains that a keystroke already on its way when the session ended, which names a character of the
+result now pending (by its provisional id or by its dot) or deletes one, is refused with `locked`, held by the claim
+the result waits for as the branch reports it (D3063), never with `not_found`; the window takes it back as in the race
+above. So is an edit of another window of the device that names such a character. Rejected: taking the keystroke as a
+step on top of the pending result, waiting behind the same claim (#1116), since D3063 lets nothing be built on a hidden
+step until the release.
