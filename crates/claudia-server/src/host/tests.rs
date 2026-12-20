@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, LockKind, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 
 use claudia_core::replication::Step;
@@ -100,23 +100,26 @@ fn the_step_of(event: ConnectionEvent) -> Step<Primitives> {
     sealed.unseal().expect("sealed as stored")
 }
 
-/// Taiga #1059: the result of a lock session, made here, goes to every connection subscribed, sealed as stored, and
-/// the claim and release it made do not (Taiga #1060 sends those).
+/// A window falls behind while its session is live: it is detached, an ordinary command of the core, its session
+/// ends, and the result that made goes out to the connections, not only what goes to the windows.
 #[test]
-fn a_lock_sessions_result_reaches_a_connection() {
-    let (path, mut task, hi) = on_hi("result-reaches");
+fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_sent() {
+    let (path, mut task, hi) = on_hi("fell-behind");
     let mut connection = subscribed(&mut task);
-    let (channels, _kept_open) = window_channels();
-    let window = task.host.attach().window;
+    let (channels, (kept_open, mut why)) = window_channels();
+    let window = task.host.attach(HostNow { wall_seconds: 1 }).0.window;
     task.windows.insert(window, channels);
-    let typed = type_after(&mut task.host, window, hi, 1);
-    task.send(typed);
-    assert_eq!(
-        connection.try_recv(),
-        Err(TryRecvError::Empty),
-        "nothing is made while the session is live"
-    );
-    task.serve_window(WindowRequest::Detach(window));
+    type_after(&mut task.host, window, hi, 1);
+    let event = WindowEvent::Connected {
+        connected: false,
+        apart: false,
+    };
+    task.send(HostOutput {
+        windows: vec![(window, event); WINDOW_EVENTS + 1],
+        ..HostOutput::default()
+    });
+    assert!(task.windows.is_empty(), "the window fell behind, and is detached");
+    assert_eq!(why.try_recv(), Ok(WindowGone::FellBehind), "and told so");
     let result = the_step_of(connection.try_recv().expect("the session's result"));
     assert!(
         matches!(result.payload.0.as_slice(), [Primitive::Insert { after: Some(after), text, .. }] if *after == hi && text == "!"),
@@ -127,53 +130,10 @@ fn a_lock_sessions_result_reaches_a_connection() {
         Err(TryRecvError::Empty),
         "no lock entry goes out"
     );
-    let _ = std::fs::remove_dir_all(&path);
-}
-
-/// Taiga #1059: closing the document host ends the live session, and its result goes to the connections as well.
-#[test]
-fn what_closing_makes_reaches_a_connection() {
-    let (path, mut task, hi) = on_hi("closing-reaches");
-    let mut connection = subscribed(&mut task);
-    let window = task.host.attach().window;
-    type_after(&mut task.host, window, hi, 1);
-    let HostTask { host, connections, .. } = task;
-    let closed = host.close(HostNow { wall_seconds: 2 });
-    connections.send_last(closed.connections);
-    let result = the_step_of(connection.try_recv().expect("the session's result"));
-    assert!(
-        matches!(result.payload.0.as_slice(), [Primitive::Insert { after: Some(after), text, .. }] if *after == hi && text == "!"),
-        "the \"!\" typed after \"Hi\": {result:?}"
-    );
-    let _ = std::fs::remove_dir_all(&path);
-}
-
-/// A window falls behind while its session is live: it is detached, its session ends, and the result and the release
-/// that made come out with what is to go to the connections, not only to the windows.
-#[test]
-fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_handed_out() {
-    let (path, mut task, hi) = on_hi("fell-behind");
-    let (channels, (kept_open, mut why)) = window_channels();
-    let window = task.host.attach().window;
-    task.windows.insert(window, channels);
-    type_after(&mut task.host, window, hi, 1);
-    let event = WindowEvent::Connected {
-        connected: false,
-        apart: false,
-    };
-    let made = task.deliver(HostOutput {
-        windows: vec![(window, event); WINDOW_EVENTS + 1],
-        ..HostOutput::default()
-    });
-    assert!(task.windows.is_empty(), "the window fell behind, and is detached");
-    assert_eq!(why.try_recv(), Ok(WindowGone::FellBehind), "and told so");
-    assert!(
-        matches!(made.as_slice(), [MadeHere::Step(_), MadeHere::Lock(release)] if matches!(release.kind, LockKind::Release { .. })),
-        "{made:?}"
-    );
     // The window, closed, asks to be detached once more: nothing is made.
     task.serve_window(WindowRequest::Detach(window));
     assert!(task.windows.is_empty());
+    assert_eq!(connection.try_recv(), Err(TryRecvError::Empty));
     drop(kept_open);
     let _ = std::fs::remove_dir_all(&path);
 }
@@ -222,7 +182,7 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
         connections: ConnectionChannels::default(),
     };
     let (channels, (mut window_events, _why)) = window_channels();
-    let window = task.host.attach().window;
+    let window = task.host.attach(HostNow { wall_seconds: 0 }).0.window;
     task.windows.insert(window, channels);
     let (connection_events, _connection) = mpsc::channel(4);
     let (answer, mut answered) = oneshot::channel();

@@ -58,16 +58,17 @@ pub enum Holder {
     OtherWindow,
 }
 
-/// What a request to the document host gave (D3094): each window's events and each connection's events, in order;
-/// and, until every command routes it itself (the Taiga task after D3094), what this device made, in the order made.
+/// What a command to the document host gave (D3094): each window's events and each connection's events, in order;
+/// and, for now, a record of what this device made, in the order made.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct HostOutput {
     /// The events, each for its window.
     pub windows: Vec<(WindowId, WindowEvent)>,
     /// The events, each for its connection.
     pub connections: Vec<(ConnectionKey, ConnectionEvent)>,
-    /// The steps and lock entries made here, each stored before it was delivered (D3050, #1088), which the thin task
-    /// still routes to the connections. Lock entries have no other way out until Taiga #1060.
+    /// The steps and lock entries made here, each stored before it was delivered (D3050): a record only, as the core
+    /// routes the steps to the connections itself, and nobody routes it. Kept while lock entries have no other way out
+    /// of the core (D3094).
     pub made: Vec<MadeHere>,
 }
 

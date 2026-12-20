@@ -17,7 +17,7 @@ use crate::common::Scratch;
 use crate::failing_store::{FailingStore, Then};
 
 /// Carl's opening: the peer that made the document.
-const CARL: OpeningId = OpeningId::from_random(77);
+pub(super) const CARL: OpeningId = OpeningId::from_random(77);
 
 /// Carl's replica of "brown fox", which he made in two steps: the creating step, then the text.
 fn carl() -> (Replica, Dot) {
@@ -33,7 +33,7 @@ fn carl() -> (Replica, Dot) {
 }
 
 /// The `index`th character of "brown fox", for a window.
-fn character(text: Dot, index: u64) -> WindowCharId {
+pub(super) fn character(text: Dot, index: u64) -> WindowCharId {
     WindowCharId::Real(Dot {
         counter: text.counter + index,
         ..text
@@ -41,7 +41,7 @@ fn character(text: Dot, index: u64) -> WindowCharId {
 }
 
 /// Ana's document host over `store`, which holds Carl's two steps; idle 2 s and longest 3 s; and the dot of the text.
-fn ana(scratch: &Scratch, store: FailingStore) -> (DocumentHost<FailingStore>, Replica, Dot) {
+pub(super) fn ana(scratch: &Scratch, store: FailingStore) -> (DocumentHost<FailingStore>, Replica, Dot) {
     let data = scratch.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(
@@ -67,12 +67,12 @@ fn failing(set: impl FnOnce(&mut FailingStore)) -> FailingStore {
     store
 }
 
-fn at(wall_seconds: u64) -> HostNow {
+pub(super) fn at(wall_seconds: u64) -> HostNow {
     HostNow { wall_seconds }
 }
 
 /// `text` typed after `after`.
-fn typing(after: Option<WindowCharId>, text: &str) -> TextEdit {
+pub(super) fn typing(after: Option<WindowCharId>, text: &str) -> TextEdit {
     TextEdit {
         after,
         remove: None,
@@ -97,7 +97,7 @@ fn a_close_whose_session_result_cannot_be_written_says_the_store_failed() {
         folder.not_closed_cleanly().to_vec()
     };
     let opening = listed();
-    let window = host.attach().window;
+    let window = host.attach(at(0)).0.window;
     assert!(
         host.replace_text(window, token(), typing(Some(character(text, 8)), "!"), at(0))
             .0
@@ -114,7 +114,7 @@ fn a_close_whose_session_result_cannot_be_written_says_the_store_failed() {
 fn a_take_over_whose_ending_cannot_be_written_closes_the_document_at_once() {
     let scratch = Scratch::new("failed-take-over");
     let (mut host, _, text) = ana(&scratch, FailingStore::after(2, Then::Fail));
-    let (first, second) = (host.attach().window, host.attach().window);
+    let (first, second) = (host.attach(at(0)).0.window, host.attach(at(0)).0.window);
     assert!(
         host.replace_text(first, token(), typing(Some(character(text, 8)), "!"), at(0))
             .0
@@ -137,7 +137,7 @@ fn a_take_over_whose_ending_cannot_be_written_closes_the_document_at_once() {
 fn a_session_hand_over_whose_new_claim_cannot_be_written_hands_out_the_result_and_closes_the_document() {
     let scratch = Scratch::new("failed-hand-over");
     let (mut host, _, text) = ana(&scratch, failing(|store| store.locks_from = Some(1)));
-    let window = host.attach().window;
+    let window = host.attach(at(0)).0.window;
     let caret = host
         .replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
         .0
@@ -171,7 +171,7 @@ const SAVES: usize = 2;
 fn a_ctrl_z_whose_session_cannot_be_saved_closes_the_document() {
     let scratch = Scratch::new("failed-undo");
     let (mut host, _, text) = ana(&scratch, failing(|store| store.saves_from = Some(SAVES)));
-    let window = host.attach().window;
+    let window = host.attach(at(0)).0.window;
     assert!(
         host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
             .0
@@ -188,7 +188,7 @@ fn a_ctrl_z_whose_session_cannot_be_saved_closes_the_document() {
 fn a_lost_claim_whose_ending_cannot_be_written_closes_the_document() {
     let scratch = Scratch::new("failed-lost");
     let (mut host, mut carl, text) = ana(&scratch, FailingStore::after(3, Then::Fail));
-    let window = host.attach().window;
+    let window = host.attach(at(0)).0.window;
     // A first session and its release, so that Ana's next claim comes after Carl's, which then wins (D3062).
     assert!(
         host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
@@ -221,7 +221,7 @@ fn a_lost_claim_whose_ending_cannot_be_written_closes_the_document() {
 fn going_apart_with_a_session_whose_ending_cannot_be_written_closes_the_document() {
     let scratch = Scratch::new("failed-apart");
     let (mut host, _, text) = ana(&scratch, FailingStore::after(2, Then::Fail));
-    let window = host.attach().window;
+    let window = host.attach(at(0)).0.window;
     assert!(
         host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
             .0

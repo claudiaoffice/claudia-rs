@@ -1,10 +1,11 @@
 //! What a window asks of its document host beside its edits and its text (Taiga #1042): the version now, its
-//! selection, its events without waiting and why it was let go; and the channels a window is attached with.
+//! selection and caret, its events without waiting and why it was let go; and the channels a window is attached with.
 
 use claudia_core::replication::VersionVector;
 use tokio::sync::{mpsc, oneshot};
 
-use super::{AttachedWindow, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone, WindowRequest};
+use super::{Attached, AttachedWindow, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone, WindowRequest};
+use crate::program::DocumentId;
 
 /// The document host's ends of a window's channels: its events, and why it was let go.
 #[derive(Debug)]
@@ -63,5 +64,32 @@ impl AttachedWindow {
     /// the time the answer comes (D3005).
     pub fn event_now(&mut self) -> Option<WindowEvent> {
         self.events.try_recv().ok()
+    }
+
+    /// Tells the document host that the window's caret is right after `at`, or at the head of the text (protocol 4's
+    /// `look`). Nothing is answered; a document host that has ended is told nothing.
+    pub fn look(&self, at: Option<WindowCharId>) {
+        let _ = self.requests.send(WindowRequest::Look {
+            window: self.window,
+            at,
+        });
+    }
+}
+
+/// The window's side of an attachment to the document `document`, made when its answer comes.
+pub(crate) fn attached_window(
+    attached: Attached,
+    document: DocumentId,
+    (events, gone): WindowEnds,
+    requests: mpsc::UnboundedSender<WindowRequest>,
+) -> AttachedWindow {
+    AttachedWindow {
+        window: attached.window,
+        document,
+        version_vector: attached.version_vector,
+        welcome: attached.welcome,
+        events,
+        gone,
+        requests,
     }
 }

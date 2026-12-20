@@ -78,10 +78,10 @@ agrees.
 
 ## Assumptions
 
-- **Steps made on a device** come from #1044's lock sessions. Everything the task's core made leaves in `made_here`
-  (`host/mod.rs`): `DocumentHost::made_to_connections` reads each step made back from the store, sealed as stored, for
-  every connection subscribed, and `ConnectionChannels::send_to_connections` sends them as it does steps passed on.
-  What closing made comes in `HostClosed::connections` and goes out without waiting (`send_last`), as the channels close
+- **Steps made on a device** come from #1044's lock sessions. The core routes what it made in each command's
+  finishing step (D3094, `e18-2-host-output.md`): `DocumentHost::made_to_connections` reads each step made back from
+  the store, sealed as stored, for every connection subscribed, and the task sends them as it does steps passed on.
+  What closing made comes in `HostClosed::output` and goes out without waiting (`send_last`), as the channels close
   next. Lock entries made reach no connection (#1060). The headless tests across devices still type with
   `ConnectionSender::receive`, kept from #1043, a step from no connection: no window types in them yet (#1042, #1053).
 - **The hello names the creating step's dot** (D3161). `documents` keys documents by the string of #1046's
