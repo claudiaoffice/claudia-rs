@@ -137,3 +137,27 @@ fn a_device_started_again_without_a_link_goes_apart_after_the_grace() {
     };
     assert!(!heads.is_empty());
 }
+
+/// A place file this build cannot read is never written over: the document does not open, as for the folder's other
+/// files, so that a kept branch or a device apart is not forgotten.
+#[test]
+fn a_place_file_that_cannot_be_read_keeps_the_document_closed() {
+    let mut pair = Pair::met("unreadable", &[DOG]);
+    pair.ana.write_place("format = 2\n");
+    assert!(pair.try_start_again(Who::Ana).is_err());
+    assert_eq!(pair.ana.place_text(), "format = 2\n", "left as it is");
+}
+
+/// A device that met another again while apart, but whose connection caught up without a first have, stays apart;
+/// once a second connection decides, its windows are told that it is no longer apart.
+#[test]
+fn the_windows_are_told_when_the_device_is_no_longer_apart_on_a_second_connection() {
+    let mut pair = Pair::met("second-connection", &[DOG]);
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    pair.ana.take_told();
+    pair.ana.caught_up_without_a_first_have();
+    assert_eq!(pair.ana.take_told(), [connected(true, true)]);
+    pair.link();
+    assert_eq!(pair.ana.take_told().last(), Some(&connected(true, false)));
+}

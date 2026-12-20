@@ -25,8 +25,10 @@ The document's folder gains `place.toml`, TOML naming its format first and writt
 
 The branch is kept apart from being apart, so a device on a kept branch can go apart again. The place is read after
 crash recovery, so that an apart H includes the recovered result. An offline branch whose first step was made but not
-stored before a kill is found again by that step: the author's step that starts a branch of its own on exactly H. When
-the place cannot be stored, the document closes until the program restarts, as when its store fails (D3093): a device
+stored before a kill is found again by that step: the author's step that starts a branch of its own on exactly H. A
+place file that cannot be read, or of a newer format, keeps the document closed and is left as it is, as the folder's
+other files are (D3086). A device that goes apart while its merge waits starts its offline branch from that branch's heads
+too. When the place cannot be stored, the document closes until the program restarts, as when its store fails (D3093): a device
 that went apart without it would forget its branch at a kill.
 
 **Notes.** The owner's answer to the design skeleton's Q5, 2026-12-18 ("Agreed"). Rejected: fields in `openings.toml`,

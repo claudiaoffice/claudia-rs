@@ -236,6 +236,19 @@ impl Pair {
         text_of(&shown.unwrap())
     }
 
+    /// `who`'s device is killed and started again, if its document opens.
+    pub(crate) fn try_start_again(&mut self, who: Who) -> Result<(), Error> {
+        let now = self.time();
+        let side = self.side(who);
+        side.link = None;
+        drop(side.host.take());
+        let (host, window, welcomed) = try_open_host(&side.scratch, now.wall_seconds)?;
+        side.host = Some(host);
+        side.window = window;
+        side.told.push(welcomed);
+        Ok(())
+    }
+
     /// `who`'s device is killed and started again: what the kill left is recovered.
     pub(crate) fn kill_and_start_again(&mut self, who: Who) {
         let now = self.time();
@@ -288,6 +301,24 @@ impl Side {
 
     pub(crate) fn host(&mut self) -> &mut DocumentHost<JsonLinesStore> {
         self.host.as_mut().expect("the device runs")
+    }
+
+    /// Puts `text` in place of the place file.
+    pub(crate) fn write_place(&self, text: &str) {
+        std::fs::write(self.scratch.path().join("document").join("place.toml"), text).unwrap();
+    }
+
+    /// The place file as it is.
+    pub(crate) fn place_text(&self) -> String {
+        std::fs::read_to_string(self.scratch.path().join("document").join("place.toml")).unwrap()
+    }
+
+    /// A connection of another end attaches and says caught up with no first have, as no honest peer does.
+    pub(crate) fn caught_up_without_a_first_have(&mut self) {
+        let now = HostNow { wall_seconds: 0 };
+        let (key, _) = self.host().attach_connection();
+        let output = self.host().caught_up_received(key, now);
+        self.keep_told(output.windows);
     }
 
     /// The author's place, as the document's folder keeps it.
@@ -345,19 +376,23 @@ impl Side {
 /// The document host of the folder in `scratch`, opened at `now`, with a window attached: the window, and whether its
 /// welcome says connected and apart, as a `connected` event.
 fn open_host(scratch: &Scratch, now: u64) -> (DocumentHost<JsonLinesStore>, WindowId, WindowEvent) {
+    try_open_host(scratch, now).unwrap()
+}
+
+/// As [`open_host`], or why the document did not open.
+fn try_open_host(scratch: &Scratch, now: u64) -> Result<(DocumentHost<JsonLinesStore>, WindowId, WindowEvent), Error> {
     let now = HostNow { wall_seconds: now };
     let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
     let settings = settings(scratch);
     let (mut host, _recovered) = DocumentHost::open(folder, &settings, now, |folder| {
         Ok(open(folder.file(), folder.session()))
-    })
-    .unwrap();
+    })?;
     let (attached, _) = host.attach(now);
     let welcomed = WindowEvent::Connected {
         connected: attached.welcome.connected,
         apart: attached.welcome.apart,
     };
-    (host, attached.window, welcomed)
+    Ok((host, attached.window, welcomed))
 }
 
 /// The text of `shown`, with `¶` between paragraphs.

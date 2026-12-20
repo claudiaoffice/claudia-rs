@@ -112,13 +112,16 @@ where
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
     ) -> Result<(Self, HostOutput), Error> {
         folder.add_this_opening()?;
-        let replica = open_store(&folder)
-            .and_then(|store| {
-                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
-            })
-            .and_then(|replica| creating::named_by_its_folder(&folder, replica));
-        let mut replica = match replica {
-            Ok(replica) => replica,
+        // Read before the store opens, so that a place this build cannot read keeps the document closed and is never
+        // written over (D3183), as for the folder's other files.
+        let opened = folder.place().and_then(|place| {
+            let store = open_store(&folder)?;
+            let replica =
+                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))?;
+            Ok((place, creating::named_by_its_folder(&folder, replica)?))
+        });
+        let (place, mut replica) = match opened {
+            Ok(opened) => opened,
             Err(error) => {
                 take_off_the_list(&mut folder);
                 return Err(error);
@@ -141,7 +144,7 @@ where
             place: AuthorPlace::default(),
         };
         let mut output = host.recover(now);
-        let resumed = host.resume_place(now);
+        let resumed = host.resume_place(place, now);
         output.windows.extend(resumed.windows);
         output.connections.extend(resumed.connections);
         output.made.extend(resumed.made);

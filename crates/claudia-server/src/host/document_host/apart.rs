@@ -50,10 +50,17 @@ where
         }
         let apart = match self.place.branch {
             PlaceBranch::Kept { .. } => ApartBranch::OnKept,
-            PlaceBranch::Main | PlaceBranch::Merging { .. } => ApartBranch::FromMain {
+            PlaceBranch::Main => ApartBranch::FromMain {
                 from: self.sessions.offline_heads(&mut self.replica),
                 started: None,
             },
+            // The branch waiting to be merged is in the new one, so that its words stay shown and the merge at the
+            // next meeting brings both in.
+            PlaceBranch::Merging { offline } => {
+                let mut from = self.sessions.offline_heads(&mut self.replica);
+                from.extend(self.replica.branch(&Branch::Id(offline)).heads().iter().copied());
+                ApartBranch::FromMain { from, started: None }
+            }
         };
         let mut place = self.place.clone();
         place.apart = Some(apart);
@@ -76,10 +83,11 @@ where
             place.has_met = true;
             self.keep_place(place);
         }
-        if self.is_apart() {
+        let was_apart = self.is_apart();
+        if was_apart {
             self.meet(connection, now, &mut output);
         }
-        if !was_connected {
+        if !was_connected || was_apart != self.is_apart() {
             self.tell_connected(&mut output);
         }
         output
@@ -109,7 +117,12 @@ where
             if let Some(started) = started {
                 place.branch = PlaceBranch::Kept { branch: started };
             }
-            if let Some(theirs) = self.others_branch(&first) {
+            let on_main = matches!(place.branch, PlaceBranch::Main | PlaceBranch::Merging { .. });
+            let main = self.replica.history().creating_step();
+            let noted = self
+                .others_branch(&first)
+                .filter(|&theirs| !(on_main && Some(theirs) == main));
+            if let Some(theirs) = noted {
                 let other = OtherBranch {
                     branch: theirs,
                     author_name: None,
@@ -237,18 +250,10 @@ where
         }
     }
 
-    /// Takes in where the author works as the folder keeps it, once recovery is done, so that an apart H includes the
-    /// recovered result (Q1): the typing goes on that branch, claiming nothing while apart. An offline branch whose
-    /// first step was made, but not stored as started before a kill, is found again by that step. A place that cannot
-    /// be read leaves the author on main, said.
-    pub(super) fn resume_place(&mut self, now: HostNow) -> HostOutput {
-        let place = match self.folder.place() {
-            Ok(place) => place,
-            Err(error) => {
-                tracing::warn!(%error, "the author's place could not be read; the author works on main");
-                AuthorPlace::default()
-            }
-        };
+    /// Takes in `place`, where the author works as the folder keeps it, once recovery is done, so that an apart H
+    /// includes the recovered result (Q1): the typing goes on that branch, claiming nothing while apart. An offline
+    /// branch whose first step was made, but not stored as started before a kill, is found again by that step.
+    pub(super) fn resume_place(&mut self, place: AuthorPlace, now: HostNow) -> HostOutput {
         self.place = place;
         if let Some(ApartBranch::FromMain { from, started: None }) = &self.place.apart
             && let Some(started) = self.started_from(from)

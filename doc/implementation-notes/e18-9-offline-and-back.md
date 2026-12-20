@@ -37,8 +37,13 @@ devices decide when they meet again (D3182, D3180), and how the also-wrote note 
 
 - The author's name in the note is "another device" until presence names land with #1061: `OtherBranch` keeps a name
   slot, filled by none yet.
-- A place file that cannot be read leaves the author on main, said in the log; one that cannot be written closes the
-  document, as a failed store does (D3093, D3183).
+- A place file that cannot be read, or of a newer format, keeps the document closed and is never written over; one
+  that cannot be written closes the document, as a failed store does (D3093, D3183).
+- A device that goes apart while its merge still waits starts its new offline branch from the one waiting too, so the
+  next merge brings both in.
+- Work the other did on main is not noted to an author still on main: both mains converge, nothing is apart.
+- The other's branch is chosen among every step the other's first have holds and this one's lacks, whoever made it:
+  with two devices that is the other's work; three devices are #1064's.
 - A merge the kernel refuses for any reason other than a claim or the store keeps the branch, as after "both wrote",
   for the person to be offered (#1066).
 - `ping` and `snapshot` still say `main` as the window's branch; a window on a kept branch reads its own branch from

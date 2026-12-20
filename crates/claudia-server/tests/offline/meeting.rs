@@ -248,3 +248,51 @@ fn on_main_branches_list_nothing_else() {
         );
     }
 }
+
+/// A device whose merge still waits goes apart again: its new offline branch starts from the one waiting, so that the
+/// merge at the next meeting brings both in, and nothing typed apart is left out of main.
+#[test]
+fn a_merge_still_waiting_when_the_device_goes_apart_again_is_not_lost() {
+    let mut pair = apart("merge-apart-again");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.link_until_caught_up();
+    pair.caught_up_received(Who::Ben);
+    pair.types_live(Who::Ben, "quick", " very");
+    pair.caught_up_received(Who::Ana);
+    assert!(matches!(pair.ana.place().branch, PlaceBranch::Merging { .. }));
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    assert_eq!(
+        pair.text(Who::Ana),
+        "The quick brown red fox jumps over the lazy dog",
+        "her words stay shown"
+    );
+    // Typed in a session still live at the meeting, while Ben's still holds his words: only Ana wrote apart.
+    pair.types_live(Who::Ana, "lazy", " old");
+    pair.link();
+    pair.tick(3);
+    let all = "The quick very brown red fox jumps over the lazy old dog";
+    assert_eq!(pair.text(Who::Ana), all);
+    assert_eq!(pair.text(Who::Ben), all);
+    assert_eq!(pair.ana.place().branch, PlaceBranch::Main);
+}
+
+/// Both wrote, but the other's work is on main, where this device's author still is, with no branch of their own: there
+/// is nothing apart to note, and both mains converge.
+#[test]
+fn work_on_main_is_not_noted_to_an_author_on_main() {
+    let mut pair = Pair::met("main-on-main", &[DOG]);
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.unlink();
+    pair.kill_and_start_again(Who::Ana);
+    pair.grace_over(Who::Ana);
+    // Ben's grace is not over: he types on main.
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.ana.take_told();
+    pair.link();
+    assert_eq!(wrote_apart(&pair.ana.take_told()), Vec::<&WindowEvent>::new());
+    let both = "The quick brown red fox jumps over the lazy dog!";
+    assert_eq!(pair.text(Who::Ana), both);
+    assert_eq!(pair.text(Who::Ben), both);
+    assert_eq!(pair.ana.host().branches().others, []);
+}
