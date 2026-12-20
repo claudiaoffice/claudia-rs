@@ -2,7 +2,7 @@
 //! connections ask, and says which events go to which window. It knows no channel and no runtime, so the document
 //! host's task stays thin and what it decides is tested without one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
 use claudia_core::storage::Store;
@@ -11,12 +11,14 @@ use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
+mod presence;
 mod previews;
-mod selections;
 mod sessions;
 mod shown_text;
 mod windows_shown;
 
+use presence::Presences;
+pub use presence::{HeldWords, WindowPlace};
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
@@ -71,8 +73,8 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The device's lock sessions in the document's text (Taiga #1044).
     sessions: Sessions,
-    /// Each window's selection, as it last told it (Taiga #1042), for what the others are shown (#1047, #1061).
-    selections: BTreeMap<WindowId, (WindowCharId, WindowCharId)>,
+    /// Where each window is, and what each is shown of the others (Taiga #1047).
+    presences: Presences,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
     /// The previews of lock sessions, and the set each window was sent (Taiga #1054, D3133).
@@ -126,7 +128,7 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
-            selections: BTreeMap::new(),
+            presences: Presences::default(),
             shown: WindowsShown::default(),
             previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
@@ -156,7 +158,7 @@ where
     /// over.
     pub fn detach(&mut self, window: WindowId, now: HostNow) -> HostOutput {
         self.windows.remove(&window);
-        self.selections.remove(&window);
+        self.forget_presence(window);
         self.forget_shown(window);
         self.previews.forget(window);
         let (sessions, mut parts) = self.parts();
@@ -190,6 +192,7 @@ where
 
     /// `window`'s caret is right after `at`, or at the head of the text (protocol 4's `look`).
     pub fn look(&mut self, window: WindowId, at: Option<WindowCharId>, now: HostNow) -> HostOutput {
+        self.told_caret(window, at);
         let (sessions, mut parts) = self.parts();
         let output = sessions.look(&mut parts, window, at, now);
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
@@ -237,8 +240,9 @@ where
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
     /// renames `output` tells; sends each window the previews that came or changed, after the text they may hold, as
-    /// at a hand-over; and routes what this device made to the connections, after
-    /// what the command passed on itself. Returns the command's whole output.
+    /// at a hand-over; tells each window what changed in what it is shown of the others (Taiga #1047); and routes what
+    /// this device made to the connections, after what the command passed on itself. Returns the command's whole
+    /// output.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
@@ -250,6 +254,7 @@ where
             ShownTextChange::OnlyByWhatIsMade => {}
         }
         self.previews.refresh(&mut output.windows);
+        self.tell_presence(&mut output);
         let made = self.made_to_connections(&output.made);
         output.connections.extend(made);
         output
@@ -263,6 +268,12 @@ where
             write_failed: &mut self.write_failed,
         };
         (&mut self.sessions, parts)
+    }
+
+    /// What the replica has now.
+    #[must_use]
+    pub fn version_vector(&self) -> &claudia_core::replication::VersionVector {
+        self.replica.history().version_vector()
     }
 
     /// Main's fingerprint (D3100), for the debug route.
@@ -281,9 +292,11 @@ where
     /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns what ending
     /// the session made, and whether a write to the store failed in this opening, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
-        // Every window is let go: none is told what the ending changes in its text or its previews.
+        // Every window is let go: none is told what the ending changes in its text, its previews, or in what it is
+        // shown of the others.
         self.shown = WindowsShown::default();
         self.previews = previews::Previews::default();
+        self.forget_windows();
         let (sessions, mut parts) = self.parts();
         let output = sessions.close(&mut parts, now);
         let output = self.finish(output, now, ShownTextChange::OnlyByWhatIsMade);

@@ -58,7 +58,7 @@ impl ProvisionalIdDoor {
         self.begun += 1;
     }
 
-    /// k of the live session: the last begun.
+    /// k of the last session begun: the live one's, while one is live.
     pub(super) fn live_session(&self) -> u64 {
         self.begun
     }

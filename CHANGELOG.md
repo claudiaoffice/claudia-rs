@@ -58,7 +58,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
   the kernel's `MakeError`, `UndoError`, `EndError` and `RecoverError` gain `Limit(OverLimit)`, and
   `claudia_core::storage` holds the limits `SEALED_LIMIT` and `PARENTS_LIMIT`. `Replica::is_waiting`,
   `drop_waiting`, `is_lock_waiting` and `drop_waiting_locks` drop what waits by id. Steps and files are unchanged.
-
+- Saved session format 3 (D3079, #1140): the saved lock session keeps each undo and redo unit as the slot splices that
+  take the locked text back, not as a copy of it, so a session that typed a paste of 32,767 characters of words saves
+  233 KB, not 563 MB. Format 2 is no longer read: recovering such a session fails as an older format, and the session
+  stays. None was stored outside development. Steps, lock entries and the file format are unchanged.
 - Saved session format 2 (D3126, #1052): the saved lock session (D3067) has a format of its own, apart from the steps'
   (`SESSION_FORMAT`, its first byte). Format 2 names each character typed in it by a local number and keeps the next
   number, so that the typing window can name those characters while the session lives (D3120). Format 1, the steps'
@@ -96,6 +99,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Protocol 4
 
+- Presence between a device's own windows (D3107, #1047): new events `held { items }` and `people { items }`, each the
+  window's whole set now, sent when it changed, `[]` for none. A `HeldWords` item is `{ id, user, after, char_range }`,
+  its id `~k` as the preview of that session's, `user` null for the device's author in another window; a window is
+  never sent its own lock. A `WindowPlace` item is `{ id, user, caret: { after } | null, selection }`, its id the
+  connection's, by real ids only. They follow the welcome, whose `presence` stays empty. The `released` event is sent
+  to the window whose result waited, once it is let through.
 - Previews as one set (D3133, #1054): the new event `previews { items: Preview[] }` gives every preview the window is
   to show now and replaces the set it showed; `[]` = none. A `Preview` is `id` (opaque), `user` (null: the device's
   own other window), `after`, `char_range` (now nullable), `text` and `caret` (Unicode scalar values). It replaces

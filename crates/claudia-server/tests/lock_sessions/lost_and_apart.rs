@@ -85,6 +85,83 @@ fn a_session_whose_claim_lost_ends_at_once_and_its_result_waits() {
     );
 }
 
+/// The late claim (D3012): Ana's result waits behind Carl's claim, which beat hers, and once Carl releases it, the
+/// result is let through, and her window is told so (Taiga #1047, protocol 4's `released`).
+#[test]
+fn a_result_that_waited_is_told_released_when_the_claim_it_waited_behind_ends() {
+    let mut ana = Device::new("released", &[DOG]);
+    let (window, other) = (ana.attach(), ana.attach());
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "s");
+    ana.tick(110);
+    let mut carl = carl(&ana);
+    let holds = word(&ana, "brown");
+    let carls = claim(&mut carl, ana.now, holds);
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let Some(WindowEvent::Waiting { step }) = told(&ana.receive_lock(carls.clone()), window).pop() else {
+        panic!("the result waits");
+    };
+    assert!(ana.tick(111).is_empty(), "nothing is let through while Carl holds");
+    let release = carl.release(AuthorId(3), ana.now, carls.id).unwrap().clone();
+    let events = ana.receive_lock(release);
+    assert!(
+        told(&events, window).contains(&WindowEvent::Released { step }),
+        "{events:?}"
+    );
+    assert!(
+        !told(&events, other).contains(&WindowEvent::Released { step }),
+        "only the window that typed it is told"
+    );
+    assert!(
+        !told(&ana.tick(112), window).contains(&WindowEvent::Released { step }),
+        "told once"
+    );
+}
+
+/// A result waiting on main is not let through by the device going apart: the offline branch shows it, but on main it
+/// still waits behind Carl's claim.
+#[test]
+fn going_apart_lets_no_result_through_on_main() {
+    let mut ana = Device::new("released-apart", &[DOG]);
+    let window = ana.attach();
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "s");
+    ana.tick(110);
+    let carls = carl_claims_brown(&ana);
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let waits = told(&ana.receive_lock(carls), window);
+    assert!(matches!(waits.last(), Some(WindowEvent::Waiting { .. })), "{waits:?}");
+    let events = ana.device_apart();
+    assert!(
+        !told(&events, window)
+            .iter()
+            .any(|event| matches!(event, WindowEvent::Released { .. })),
+        "{events:?}"
+    );
+}
+
+/// A window that left is told nothing when its result is let through.
+#[test]
+fn a_result_let_through_after_its_window_left_is_told_to_nobody() {
+    let mut ana = Device::new("released-gone", &[DOG]);
+    let window = ana.attach();
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "s");
+    ana.tick(110);
+    let mut carl = carl(&ana);
+    let holds = word(&ana, "brown");
+    let carls = claim(&mut carl, ana.now, holds);
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let waits = told(&ana.receive_lock(carls.clone()), window);
+    assert!(matches!(waits.last(), Some(WindowEvent::Waiting { .. })), "{waits:?}");
+    ana.detach(window);
+    let release = carl.release(AuthorId(3), ana.now, carls.id).unwrap().clone();
+    assert_eq!(told(&ana.receive_lock(release), window), []);
+}
+
 /// Carl's claim follows a step of his that Ana's device has not yet: it waits, and once the step comes, it is delivered,
 /// and the session whose claim it beats ends.
 #[test]

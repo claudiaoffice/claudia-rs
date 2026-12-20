@@ -15,6 +15,7 @@ use claudia_core::storage::Store;
 use super::super::{WindowEvent, WindowId};
 
 mod host_types;
+mod presence_reads;
 mod provisional_id_door;
 
 pub(super) use host_types::LiveText;

@@ -417,7 +417,7 @@ async fn the_events_another_windows_edit_made_are_waiting_once_the_edit_is_answe
 }
 
 /// D3133: a window that says hello while another types in a lock session is welcomed, then sent the session's preview
-/// as its first `previews`, so that it draws what is typed from the start.
+/// as its first `previews`, after the others' places and held words, so that it draws what is typed from the start.
 #[tokio::test]
 async fn a_window_welcomed_while_another_types_is_sent_the_preview_right_after_its_welcome() {
     let scratch = Scratch::new("window-welcome-preview");
@@ -432,8 +432,16 @@ async fn a_window_welcomed_while_another_types_is_sent_the_preview_right_after_i
     while frame(&mut typing).await["id"] != json!(3) {}
     let mut late = hello(&served.address, &doc, json!({})).await;
     assert_eq!(frame(&mut late).await["id"], json!(1), "the welcome first");
-    let previews = frame(&mut late).await;
-    assert_eq!(previews["event"], json!("previews"), "{previews}");
+    // Where the others are and the words they hold come first (Taiga #1047), then what is typed in them.
+    let mut events = Vec::new();
+    let previews = loop {
+        let next = frame(&mut late).await;
+        if next["event"] == json!("previews") {
+            break next;
+        }
+        events.push(next["event"].clone());
+    };
+    assert_eq!(events.last(), Some(&json!("held")), "{events:?}");
     assert_eq!(
         (
             previews["data"]["items"][0]["text"].clone(),

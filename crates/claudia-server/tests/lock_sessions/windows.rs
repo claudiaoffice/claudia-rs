@@ -137,25 +137,33 @@ fn the_end_of_one_paragraph_and_the_start_of_the_next_can_be_typed_in_at_once() 
     assert_eq!(ana.ben_text(), "Hello there¶big world");
 }
 
+/// Whether `events` change no window's text and make nothing: at most where the other windows are, which presence tells
+/// (`presence.rs`).
+fn changes_no_text(events: &[Event]) -> bool {
+    events
+        .iter()
+        .all(|event| matches!(event, Event::Window(_, WindowEvent::People(_) | WindowEvent::Held(_))))
+}
+
 #[test]
 fn the_caret_moved_out_of_the_session_ends_it() {
     let (mut ana, first, second) = red_typed("look", &[DOG]);
     let quick = ana.after("quick");
     assert!(
-        ana.look(first, Some(quick)).is_empty(),
+        changes_no_text(&ana.look(first, Some(quick))),
         "\"quick\" is held: the session stays"
     );
     assert!(
-        ana.look(first, Some(provisional(1, 2))).is_empty(),
+        changes_no_text(&ana.look(first, Some(provisional(1, 2)))),
         "inside what was typed"
     );
     let dog = ana.after("dog");
     assert!(
-        ana.look(second, Some(dog)).is_empty(),
+        changes_no_text(&ana.look(second, Some(dog))),
         "the other window's caret changes nothing"
     );
     assert!(
-        ana.look(first, Some(provisional(7, 1))).is_empty(),
+        changes_no_text(&ana.look(first, Some(provisional(7, 1)))),
         "an id not here changes nothing"
     );
     let events = ana.look(first, Some(dog));

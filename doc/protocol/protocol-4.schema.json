@@ -3546,6 +3546,161 @@
         "user"
       ]
     },
+    "HeldEvent": {
+      "description": "Every stretch of words someone else holds now, as the window is to mark them and keep out of them (D3120); none:\nnobody else holds any. The window that types sees no mark of its own lock.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The held words, each once.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HeldWords"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ]
+    },
+    "HeldWords": {
+      "description": "Words someone holds: `after` and every character from there to the end of `char_range`, as `PreviewData` places\nthem (D3107).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "What names them, the same as the preview of what is typed there: `~k` for a lock session of this device.",
+          "type": "string"
+        },
+        "user": {
+          "description": "Who holds them; none: this device's author in another window, \"her in another window\".",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after": {
+          "description": "The character right before the words held; none: they begin the text.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "char_range": {
+          "description": "The words held, by real ids only (D3120); none when there are none, as after all of them were deleted.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "user",
+        "after",
+        "char_range"
+      ]
+    },
+    "PeopleEvent": {
+      "description": "Where every other window on the document is now, each that shows a caret or a selection; none: no other shows\nanything.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The other windows, each once.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WindowPlace"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ]
+    },
+    "WindowPlace": {
+      "description": "Where another window is, by real ids only (D3120): a caret in words its author types in is placed by the preview.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "What names it: its connection's id, in decimal.",
+          "type": "string"
+        },
+        "user": {
+          "description": "Whose it is; none: this device's author's.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "caret": {
+          "description": "Its caret; none when it is not shown.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CaretPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selection": {
+          "description": "Its selection, from one end to the other.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "user",
+        "caret",
+        "selection"
+      ]
+    },
+    "CaretPlace": {
+      "description": "Where a caret is: right after a character, or at the start of the text.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "The character the caret is right after; none: the start of the text.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after"
+      ]
+    },
     "PreviewsEvent": {
       "description": "Every preview the window is to show now, which replaces those it showed (D3133): one that is not among them is\ngone, and an empty list says that none is left. Sent when the set changes; at a release, before the text event\nwith the real characters.",
       "type": "object",
@@ -4941,6 +5096,12 @@
         "other_waited": {
           "$ref": "#/definitions/OtherWaitedEvent"
         },
+        "held": {
+          "$ref": "#/definitions/HeldEvent"
+        },
+        "people": {
+          "$ref": "#/definitions/PeopleEvent"
+        },
         "previews": {
           "$ref": "#/definitions/PreviewsEvent"
         }
@@ -4965,6 +5126,8 @@
         "named",
         "connected",
         "other_waited",
+        "held",
+        "people",
         "previews"
       ],
       "additionalProperties": false

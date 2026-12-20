@@ -9,16 +9,21 @@ use claudia_core::replication::{Dot, OpeningId};
 use claudia_protocol::command_event::RequestId;
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
 use claudia_protocol::ids::{BranchId, StepId, StyleId, User};
+use claudia_protocol::presence_events::{CaretPlace, HeldEvent, PeopleEvent};
 use claudia_protocol::previews::{Preview, PreviewsEvent};
 use claudia_protocol::session::{Branch, BranchKind};
-use claudia_protocol::session_events::{ConnectedEvent, OfflineBranchEvent, OtherWaitedEvent, WaitingEvent};
+use claudia_protocol::session_events::{
+    ConnectedEvent, OfflineBranchEvent, OtherWaitedEvent, ReleasedEvent, WaitingEvent,
+};
 use claudia_protocol::text::{CharId, CharRange, ParagraphId, TextChunk, TextParagraph};
 use claudia_protocol::text_events::{NamedEvent, ProvisionalSeries, TextEvent, TextEventBatch};
 use claudia_protocol::text_methods::ReplaceText;
 
+use claudia_composes::TextAnchor;
+
 use crate::host::{
-    EditDone, EditRefusal, Holder, PreviewId, ProvisionalId, ProvisionalName, RequestToken, ShownChunk, ShownText,
-    ShownTextOperation, TextEdit, TypingPreview, WindowCharId,
+    EditDone, EditRefusal, HeldWords, Holder, PreviewId, ProvisionalId, ProvisionalName, RequestToken, ShownChunk,
+    ShownText, ShownTextOperation, TextEdit, TypingPreview, WindowCharId, WindowPlace,
 };
 use crate::program::DotText;
 
@@ -217,6 +222,66 @@ pub(crate) fn waiting_event(step: Dot) -> WaitingEvent {
         step: StepId(dot_id(step)),
         region: None,
         held_by: None,
+    }
+}
+
+/// `WindowEvent::Released` as protocol 4's `released`.
+#[must_use]
+pub(crate) fn released_event(step: Dot) -> ReleasedEvent {
+    ReleasedEvent {
+        step: StepId(dot_id(step)),
+    }
+}
+
+/// `WindowEvent::Held` as protocol 4's `held` (D3107): each lock session of this device's other window named by its
+/// id series `~k`, as its preview is, and held by no user, "her in another window".
+#[must_use]
+pub(crate) fn held_event(held: &[HeldWords]) -> HeldEvent {
+    HeldEvent {
+        items: held
+            .iter()
+            .map(|held| claudia_protocol::presence_events::HeldWords {
+                id: provisional_series(held.session).0,
+                user: None,
+                after: held.after.map(real_char_id),
+                char_range: held.stretch.map(|(first, last)| char_range(first, last)),
+            })
+            .collect(),
+    }
+}
+
+/// `WindowEvent::People` as protocol 4's `people` (D3107): each of this device's other windows named by its
+/// connection's id, and by no user.
+#[must_use]
+pub(crate) fn people_event(places: &[WindowPlace]) -> PeopleEvent {
+    PeopleEvent {
+        items: places
+            .iter()
+            .map(|place| claudia_protocol::presence_events::WindowPlace {
+                id: super::welcome::connection_id(place.window).0.to_string(),
+                user: None,
+                caret: place.caret.map(|caret| CaretPlace {
+                    after: match caret {
+                        TextAnchor::Start => None,
+                        TextAnchor::After(dot) => Some(real_char_id(dot)),
+                    },
+                }),
+                selection: place.selection.map(|(first, last)| char_range(first, last)),
+            })
+            .collect(),
+    }
+}
+
+/// The character `dot` names, as protocol 4 names it.
+fn real_char_id(dot: Dot) -> CharId {
+    char_id(WindowCharId::Real(dot))
+}
+
+/// The characters from `first` to `last`, as protocol 4's character range.
+fn char_range(first: Dot, last: Dot) -> CharRange {
+    CharRange {
+        from: real_char_id(first),
+        to: real_char_id(last),
     }
 }
 

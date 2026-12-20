@@ -21,9 +21,9 @@ pub use connections::{
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest};
 pub use document_host::{
-    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow,
-    HostOutput, MadeHere, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText,
-    ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId,
+    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldWords, Holder, HostClosed,
+    HostNow, HostOutput, MadeHere, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph,
+    ShownText, ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
 };
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
@@ -380,7 +380,10 @@ where
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.version_vector().clone());
             }
-            WindowRequest::Select { window, selection } => self.host.select(window, selection),
+            WindowRequest::Select { window, selection } => {
+                let output = self.host.select(window, selection, now());
+                self.send(output);
+            }
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());
