@@ -119,6 +119,29 @@ fn a_result_that_waited_is_told_released_when_the_claim_it_waited_behind_ends() 
     );
 }
 
+/// A result waiting on main is not let through by the device going apart: the offline branch shows it, but on main it
+/// still waits behind Carl's claim.
+#[test]
+fn going_apart_lets_no_result_through_on_main() {
+    let mut ana = Device::new("released-apart", &[DOG]);
+    let window = ana.attach();
+    let dog = ana.after("dog");
+    ana.type_after(window, Some(dog), "s");
+    ana.tick(110);
+    let carls = carl_claims_brown(&ana);
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let waits = told(&ana.receive_lock(carls), window);
+    assert!(matches!(waits.last(), Some(WindowEvent::Waiting { .. })), "{waits:?}");
+    let events = ana.device_apart();
+    assert!(
+        !told(&events, window)
+            .iter()
+            .any(|event| matches!(event, WindowEvent::Released { .. })),
+        "{events:?}"
+    );
+}
+
 /// A window that left is told nothing when its result is let through.
 #[test]
 fn a_result_let_through_after_its_window_left_is_told_to_nobody() {
