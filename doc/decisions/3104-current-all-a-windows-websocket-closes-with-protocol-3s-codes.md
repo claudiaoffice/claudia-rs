@@ -1,7 +1,7 @@
 ---
 id: D3104
 title: "A window's WebSocket closes with protocol 3's codes; one that fell behind with 1011"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 Server shell: the window's WebSocket (#1042)"
@@ -19,7 +19,7 @@ is one (D3005: the codes 4400–4513 keep their meaning):
 | The first frame is not JSON, not a request, not `hello`, or its parameters do not read; the URL's id is no document's id | `bad_request` | 4400 | final |
 | No document by that id is here | `not_found` | 4404 | final |
 | No hello within 5 s | `bad_request` | 4408 | final |
-| The hello names another version of the protocol, or none, checked before anything else | `unsupported_protocol` | 4426 | final; the web tries protocol 3 |
+| The hello names another version of the protocol, or none, checked before anything else | `unsupported_protocol` | 4426 | final |
 | The document is closed until the program restarts: its store failed, or it cannot be opened (D3093) | `held` | 4513 | final |
 | The document host ended, as after a panic, while the window came in or after | `restarted` | 4512 | connects again |
 | The window fell behind its events and its document host let it go (D3081, D3092) | — | 1011 | connects again |
@@ -41,3 +41,5 @@ which D3005 fixes. *Why no refusal as the program stops:* the web takes every re
 `restarted` as final. A window that never comes back after a true fall behind reconnects every second for ever; that is
 accepted for the cut. Second opinion (Fable): 1011, and the close alone at a stopping hello, both taken. Agreed with
 #1048 in the shared `intercom` file. Taiga #1042.
+
+Amended and agreed by the owner on 2026-12-19 (decisions review): the row for 4426 said "final; the web tries protocol 3"; nothing falls back since protocol 3 goes (D3115, Taiga #1138), so it reads "final".

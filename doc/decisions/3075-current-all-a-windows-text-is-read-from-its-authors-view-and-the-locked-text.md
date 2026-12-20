@@ -1,7 +1,7 @@
 ---
 id: D3075
 title: "A window's text is read from its author's view of the branch and the live session's locked text"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-18
 round: "E18.1 Kernel: two kernel reads for a window's text (#1117), for the first P2P cut"
@@ -85,3 +85,5 @@ also suggested the names `AuthorBranchView`, `hidden_steps` and `hidden_step_of`
 Code: `author_branch_view.rs`, `branch.rs` (`build_shown_to`, `is_shown_to`), `replicated/branches.rs`
 (`author_view`), `session.rs` (`locked_text`). Tests: `tests/locks/author_branch_view.rs`,
 `tests/locks/locked_text.rs`. Implementation note: `doc/implementation-notes/e18-1-window-text-reads.md`.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).

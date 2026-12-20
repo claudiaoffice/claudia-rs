@@ -1,7 +1,7 @@
 ---
 id: D3091
 title: "Every document host is open from the program's start to its stop, with or without windows"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-18
 round: "E18.2 Server shell: the document host (#1043)"
@@ -41,3 +41,5 @@ A step a connection passed in is dropped if the document host stops before it ta
 again (D3162).
 
 Second opinion (Fable), on the first form: the watcher and the retry, kept here.
+
+Agreed by the owner on 2026-12-19, as written (decisions review, D3090–D3093 together: "Agree all four").

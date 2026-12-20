@@ -26,5 +26,6 @@ registers are named; then primitives gain a target, and the command joins the pa
 Characters' dots come from the step, so a peer cannot name a character with a dot that is not its own. Second opinion
 (Fable) agreed.
 
-Proposed amendment, 2026-12-18 (Taiga #1115), not yet agreed by the owner: every id a step names is created by a step
+Amended 2026-12-19 with the owner's agreement (Taiga #1115, decisions review; the fix itself agreed 2026-12-18):
+every id a step names is created by a step
 in its parents' past, or by the step itself.

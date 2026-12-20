@@ -1,7 +1,7 @@
 ---
 id: D3092
 title: "Windows ask their document host on one unbounded channel; connections on a bounded one"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-18
 round: "E18.2 Server shell: the document host (#1043)"
@@ -27,3 +27,5 @@ most. If #1042 lets a window send without waiting for answers, its WebSocket rea
 document host's loop for what one message does.
 
 The sizes are first guesses, to be measured by M2's load test.
+
+Agreed by the owner on 2026-12-19, as written (decisions review, D3090–D3093 together: "Agree all four").

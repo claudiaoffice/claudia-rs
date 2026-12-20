@@ -1,7 +1,7 @@
 ---
 id: D3093
 title: "A store that fails closes its document until the program restarts"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-18
 round: "E18.2 Server shell: the document host (#1043)"
@@ -36,3 +36,5 @@ only attaches, so that another request ended its answering and every later attac
 (a protocol 4 close code) is Taiga #1042's and #1048's. A panic between a write and its flush is not covered: the
 document host started again after a panic opens the store again in the same run, which this decision refuses after
 a failed write. The risk is small, as the store returns errors rather than panicking.
+
+Agreed by the owner on 2026-12-19, as written (decisions review, D3090–D3093 together: "Agree all four").

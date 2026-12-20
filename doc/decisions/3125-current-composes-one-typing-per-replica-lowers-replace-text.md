@@ -1,7 +1,7 @@
 ---
 id: D3125
 title: "One typing per replica lowers replace_text: into the live session, a new session in one paragraph, or a step of its own"
-status: undecided
+status: current
 applies-to: composes
 date: 2026-12-18
 round: "E18.3 composes: text, editing text through lock sessions (#1052)"
@@ -100,3 +100,5 @@ elsewhere, not found, held, saved, a tombstone caret, the head), `breaks.rs` (En
 and at the head, Backspace at a start, Delete at an end, a selection across a break, Enter refused below a held end),
 `at_once.rs` (D3121's two scenarios, and a session typing on after characters a claim hid), and `convergence.rs` (three
 devices at once).
+
+Agreed by the owner on 2026-12-19, as written (decisions review), with typing over a selection as two undo units.

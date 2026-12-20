@@ -1,7 +1,7 @@
 ---
 id: D3106
 title: "A window is served one request at a time, the events it caused before its answer; other methods are not in this build"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 Server shell: the window's WebSocket (#1042)"
@@ -26,3 +26,5 @@ binary frame, is refused with `bad_request` (its `id`, or null) and the `WebSock
 reader: the windows' channel is unbounded. It costs nothing in the cut, as the web sends one edit at a time (D3120).
 Reading the events while waiting keeps a window's bounded channel of events (D3092) from filling during a request.
 *Rejected:* answering `look` at once, which put `named` after the answer, against D3005 (found by its test). Taiga #1042.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).

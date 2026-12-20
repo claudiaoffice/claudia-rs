@@ -1,7 +1,7 @@
 ---
 id: D3090
 title: "A document host puts its opening on the list of openings not closed cleanly before it opens the store"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-18
 round: "E18.2 Server shell: the document host (#1043)"
@@ -28,3 +28,5 @@ start costs two small synced writes per opening, and a document host that only r
 whose recovery releases nothing and makes no dot. Moving to the lazy form later is a local change in the opening
 sequence. Second opinion (Fable): agreed, and added taking the opening off again when opening fails, so that a damaged
 file opened again and again does not grow the list.
+
+Agreed by the owner on 2026-12-19, as written (decisions review, D3090–D3093 together: "Agree all four").

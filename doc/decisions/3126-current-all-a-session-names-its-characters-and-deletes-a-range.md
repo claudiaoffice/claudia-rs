@@ -1,7 +1,7 @@
 ---
 id: D3126
 title: "A lock session names its characters by dot or local number, deletes a range as one keystroke, and tells what its ending named"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-18
 round: "E18.3 composes: text, editing text through lock sessions (#1052)"
@@ -56,6 +56,8 @@ the live claim lost, what a session undo or redo changed for events, and the cal
 
 Amended 2026-12-19 with the owner's agreement to the name (Taiga #1124), wording only; D3126 itself stays undecided:
 protocol 4's `Span` became `CharRange`, so the preview's span became its character range (D3136).
+
+Agreed by the owner on 2026-12-19, as written (decisions review).
 
 Superseded in part, 2026-12-19, by D3079: the saved session's format is 3, which keeps each session unit as slot
 splices, and a session of format 2 is refused as older, as one of format 1 is. What stands: the saved session has a

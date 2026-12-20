@@ -1,7 +1,7 @@
 ---
 id: D3103
 title: "Provisional ids are resolved at the document host's door, per window, and named in runs"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 M2: lock sessions in the document host (#1044)"
@@ -30,3 +30,5 @@ opening. A window that detaches is forgotten with its names. The answer's caret 
 **Notes.** D3120 says what the provisional id door does; this decision says how long the names are kept and where. Keeping every
 ended session of a window until it names a later one is what D3120 asks; with one edit on its way at a time, the list
 holds one or two sessions. `WindowCharId`, `ProvisionalId` and `ProvisionalName` are the skeleton's names (§3.1).
+
+Agreed by the owner on 2026-12-19, as written (decisions review).

@@ -1,7 +1,7 @@
 ---
 id: D3112
 title: "Creating a document makes its folder, opens it as any document opens, then makes the creating step"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 Server shell: create and open a document (#1046)"
@@ -58,3 +58,5 @@ exclusive create rather than mix two documents (D3074). Second opinion (Fable): 
 attaching through the same path as an existing document, so that a document host started again after a panic opens
 the document rather than creating it twice, and on the check of the name; it proposed the sweep rule above. Taiga
 #1046.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).

@@ -1,7 +1,7 @@
 ---
 id: D3115
 title: "A window keeps the socket of its first hello, and connects again to the document its welcome named"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-19
 round: "E18.2 Server shell: the web's session layer on protocol 4 (#1048)"
@@ -23,3 +23,5 @@ fell back to protocol 3 on close 4426; the owner said on 2026-12-19 that protoco
 repository, so nothing falls back, and 4426 is a final close like any other. *Rejected:* (b) creating by a method
 after a hello to an empty document: protocol 4's hello has `create` already. Second opinion (Fable): asked that the
 welcomed socket be kept and that connecting again never asks anew. Taiga #1048.
+
+Agreed by the owner on 2026-12-19, as written (decisions review).
