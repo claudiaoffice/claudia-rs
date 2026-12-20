@@ -183,10 +183,15 @@ where
     }
 
     /// A have for each connection whose steps or lock entries have waited [`ASK_ANEW_AFTER`] by `now`, or as long again
-    /// since it was asked: a step lost on a connection that stays up is sent again so (Taiga #1201).
+    /// since it was asked, and for each that brought one of them again: a step lost on a connection that stays up is
+    /// sent again so (D3162, Taiga #1201). Only to those whose other end said caught up: before, a have follows each
+    /// frame of catch-up anyway, and one more would start a second round of parts.
     pub(super) fn ask_anew_for_waiting(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let due = self.buffer_shares.ask_anew_due(now.wall_seconds);
-        self.ask_anew(due)
+        let caught_up = due
+            .into_iter()
+            .filter(|&connection| self.has_caught_up_received(connection));
+        self.ask_anew(caught_up)
     }
 
     /// A have for each of `connections` that is attached, to send.

@@ -2,8 +2,8 @@
 //! many steps and sealed bytes of each connection wait. The kernel keeps the steps and knows no connection; the
 //! document host keeps this record beside it, so that it can drop what one connection brought when its buffer share
 //! is full or it closes, and send a step released from the buffer to every connection but the one that brought it
-//! (D3162). A connection whose steps wait is also asked anew a while after they began to wait, and again while they
-//! wait, so that a step lost on a connection that stays up is sent again (Taiga #1201).
+//! (D3162). The connections that brought what waits are also asked anew once it has waited a while, and again while
+//! it waits, so that a step lost on a connection that stays up is sent again (D3162, Taiga #1201).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,9 +18,16 @@ pub const BUFFER_SHARE_STEPS: usize = 1000;
 /// they came: at as many, they are dropped.
 pub const BUFFER_SHARE_BYTES: usize = 16 * 1024 * 1024;
 
-/// How long what a connection brought may wait before it is asked anew, and again after each ask while it still waits
-/// (Taiga #1201): longer than a round trip of catch-up, so that a step whose parent is on its way is not asked for.
+/// The seconds what a connection brought waits at least before it is asked anew, and again after each ask while it
+/// still waits (D3162, Taiga #1201): longer than a round trip of catch-up, so that a step whose parent is on its way is
+/// not asked for.
 pub(super) const ASK_ANEW_AFTER: u64 = 2;
+
+/// The wall second by which a wait begun within the wall second `now` has lasted [`ASK_ANEW_AFTER`] at least: the
+/// clock counts whole seconds, so one more.
+fn asked_after_waiting_from(now: u64) -> u64 {
+    now.saturating_add(ASK_ANEW_AFTER + 1)
+}
 
 /// What waits and was brought by a connection: a step in the causal buffer, or a lock entry in the lock stream's (Taiga
 /// #1060). Steps and lock entries are numbered apart, so one of each may have the same dot.
@@ -52,11 +59,12 @@ struct Brought {
 }
 
 /// How much of what one connection brought waits, and when it is asked anew.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BufferShare {
     steps: usize,
     bytes: usize,
-    /// The wall second at which the connection is asked anew, if something of its share still waits then.
+    /// The wall second at which the connection is asked anew, if something of its share still waits then: set when
+    /// the first of the share began to wait, and again at each ask.
     ask_at: u64,
 }
 
@@ -74,8 +82,8 @@ pub(super) struct TakenShare {
 
 impl BufferShares {
     /// Keeps that `connection` brought `id`, of `bytes` sealed bytes, which waits now, at the wall second `now`, and
-    /// was not waiting before. The first of a share to wait sets when the connection is asked anew. Returns whether the
-    /// connection's buffer share is full with it.
+    /// was not waiting before. The first of a share to wait sets when the connection is asked anew. Returns whether
+    /// the connection's buffer share is full with it.
     pub(super) fn brought(&mut self, connection: ConnectionKey, id: Waiting, bytes: usize, now: u64) -> bool {
         self.brought.insert(
             id,
@@ -86,8 +94,9 @@ impl BufferShares {
             },
         );
         let share = self.shares.entry(connection).or_insert_with(|| BufferShare {
-            ask_at: now.saturating_add(ASK_ANEW_AFTER),
-            ..BufferShare::default()
+            steps: 0,
+            bytes: 0,
+            ask_at: asked_after_waiting_from(now),
         });
         share.steps += 1;
         share.bytes += bytes;
@@ -141,19 +150,29 @@ impl BufferShares {
         taken
     }
 
-    /// The connections whose share has waited until the wall second `now` since it began to wait or they were last
-    /// asked: each is asked anew now, and again [`ASK_ANEW_AFTER`] later while its share still waits (Taiga #1201).
-    /// After the clock was set back, a share waits no longer than that from `now`.
-    pub(super) fn ask_anew_due(&mut self, now: u64) -> Vec<ConnectionKey> {
-        let next = now.saturating_add(ASK_ANEW_AFTER);
-        self.shares
-            .iter_mut()
-            .filter(|(_, share)| share.ask_at <= now || share.ask_at > next)
-            .map(|(&connection, share)| {
+    /// The connections to ask anew at the wall second `now` (D3162, Taiga #1201): each whose share has waited
+    /// [`ASK_ANEW_AFTER`] since its first began to wait or it was last asked, and each that brought again one of such a
+    /// share. A share due is asked again as long later while it still waits. After the clock was set back, a share
+    /// is asked no later than as long from `now`, and no sooner.
+    pub(super) fn ask_anew_due(&mut self, now: u64) -> BTreeSet<ConnectionKey> {
+        let next = asked_after_waiting_from(now);
+        let mut due = BTreeSet::new();
+        for (&connection, share) in &mut self.shares {
+            if share.ask_at <= now {
+                due.insert(connection);
                 share.ask_at = next;
-                connection
-            })
-            .collect()
+            } else if share.ask_at > next {
+                share.ask_at = next;
+            }
+        }
+        let again = self
+            .brought
+            .values()
+            .filter(|brought| due.contains(&brought.bringer))
+            .flat_map(|brought| brought.again.iter().copied())
+            .collect::<Vec<_>>();
+        due.extend(again);
+        due
     }
 
     /// The wall second at which a connection is asked anew next, if something waits.

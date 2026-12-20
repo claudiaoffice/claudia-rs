@@ -88,28 +88,55 @@ fn a_connection_is_asked_anew_once_what_it_brought_waited_and_again_while_it_wai
     shares.brought(ANA, step(1), 10, 100);
     shares.brought(ANA, step(2), 10, 101);
     shares.brought(BEN, step(3), 10, 101);
-    assert_eq!(shares.deadline(), Some(102), "from the first of a share to wait");
+    assert_eq!(
+        shares.deadline(),
+        Some(103),
+        "from the first of a share to wait, 2 s at least within whole seconds"
+    );
 
-    assert_eq!(shares.ask_anew_due(101), [], "not before it waited that long");
-    assert_eq!(shares.ask_anew_due(102), [ANA]);
-    assert_eq!(shares.ask_anew_due(103), [BEN]);
-    assert_eq!(shares.ask_anew_due(103), [], "once per wait");
-    assert_eq!(shares.ask_anew_due(104), [ANA], "again while it still waits");
+    assert_eq!(
+        shares.ask_anew_due(102),
+        BTreeSet::new(),
+        "not before it waited that long"
+    );
+    assert_eq!(shares.ask_anew_due(103), BTreeSet::from([ANA]));
+    assert_eq!(shares.ask_anew_due(104), BTreeSet::from([BEN]));
+    assert_eq!(shares.ask_anew_due(104), BTreeSet::new(), "once per wait");
+    assert_eq!(
+        shares.ask_anew_due(106),
+        BTreeSet::from([ANA]),
+        "again while it still waits"
+    );
 
     shares.delivered([step(1), step(2), step(3)]);
     shares.brought(ANA, step(4), 10, 110);
-    assert_eq!(shares.ask_anew_due(111), [], "a share that emptied waits afresh");
+    assert_eq!(
+        shares.ask_anew_due(112),
+        BTreeSet::new(),
+        "a share that emptied waits afresh"
+    );
 }
 
 #[test]
-fn a_clock_set_back_holds_no_ask_anew_up_for_longer() {
+fn those_that_brought_one_of_a_share_again_are_asked_with_it() {
     let mut shares = BufferShares::default();
-    shares.brought(ANA, step(1), 10, 1000);
-    assert_eq!(shares.ask_anew_due(10), [ANA]);
-    assert_eq!(shares.deadline(), Some(12));
+    shares.brought(ANA, step(1), 10, 100);
+    shares.brought(BEN, step(2), 10, 102);
+    shares.brought_again(CEM, step(1));
+    shares.brought_again(ANA, step(2));
+    assert_eq!(shares.ask_anew_due(103), BTreeSet::from([ANA, CEM]));
 }
 
-/// The waits of Taiga #1201, as the tests above count from them.
+#[test]
+fn a_clock_set_back_holds_no_ask_anew_up_for_longer_and_asks_none_sooner() {
+    let mut shares = BufferShares::default();
+    shares.brought(ANA, step(1), 10, 1000);
+    assert_eq!(shares.ask_anew_due(10), BTreeSet::new());
+    assert_eq!(shares.deadline(), Some(13));
+    assert_eq!(shares.ask_anew_due(13), BTreeSet::from([ANA]));
+}
+
+/// The wait of Taiga #1201, as the tests above count from it.
 #[test]
 fn a_connection_is_asked_anew_after_2_seconds() {
     assert_eq!(ASK_ANEW_AFTER, 2);

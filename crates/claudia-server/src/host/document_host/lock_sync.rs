@@ -86,8 +86,8 @@ where
     }
 
     /// Keeps, in `from`'s buffer share, each lock entry that `came` (its id, its sealed bytes and whether it was
-    /// waiting already) and waits from `now`; says which connections are asked anew when the share is full. A connection
-    /// detached, or none, has no share.
+    /// waiting already) and waits from `now`; says which connections are asked anew when the share is full. A
+    /// connection detached, or none, has no share.
     fn keep_locks_waiting(
         &mut self,
         from: Option<ConnectionKey>,

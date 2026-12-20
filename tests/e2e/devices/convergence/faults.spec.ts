@@ -89,7 +89,7 @@ test('A step lost on its way on a connection that stays up is asked for again', 
   const [ana, ben] = devicesOf(mesh)
   try {
     const link = mesh.link(ben, ana)
-    const dialled = link.dialled
+    const taken = link.connectionsTaken
     link.toDialling.drop('steps')
     await types(mesh, ana, 0, ' one')
     // Her session's step goes out once her window closed: that frame is the one lost.
@@ -97,7 +97,7 @@ test('A step lost on its way on a connection that stays up is asked for again', 
     await types(mesh, ana, 1, ' two')
     // Her next step waits at Ben's for the lost one, so his device asks her anew (Taiga #1201).
     await converge(mesh, are([`${FIRST} one`, `${SECOND} two`, THIRD]))
-    expect(link.dialled, 'the same connection brought it').toBe(dialled)
+    expect(link.connectionsTaken, 'the same connection brought it').toBe(taken)
   } finally {
     await mesh.down()
   }

@@ -229,23 +229,26 @@ fn a_connection_whose_step_waits_is_asked_anew_after_2_seconds_and_again_while_i
     let scratch = Scratch::new("waits-asked-anew");
     let steps = sealed(&steps_of_a_peer(&["lost", "after"]));
     let (mut host, connections) = subscribed(&scratch, &steps, 2);
-    let [ana, _ben] = <[_; 2]>::try_from(connections).unwrap();
+    let [ana, ben] = <[_; 2]>::try_from(connections).unwrap();
     let at = |wall_seconds| HostNow { wall_seconds };
+    host.caught_up_received(ana, at(0));
     assert_eq!(host.deadline(), None, "nothing waits");
     host.receive(Some(ana), &steps[2], at(10)).unwrap();
-    assert_eq!(host.deadline(), Some(at(12)));
+    // Ben brings it again, but his end has not said caught up: his catch-up asks for what follows anyway.
+    host.receive(Some(ben), &steps[2], at(11)).unwrap();
+    assert_eq!(host.deadline(), Some(at(13)));
 
-    assert_eq!(asked_anew(&host.tick(at(11))), [], "not before it waited 2 s");
-    let events = host.tick(at(12));
+    assert_eq!(asked_anew(&host.tick(at(12))), [], "not before it waited 2 s");
+    let events = host.tick(at(13));
     assert_eq!(
         events.connections,
         [(ana, ConnectionEvent::AskAnew(have_of(&steps[..1])))],
-        "only the connection that brought what waits, with what is here"
+        "only a connection that brought what waits and whose other end said caught up, with what is here"
     );
-    assert_eq!(asked_anew(&host.tick(at(13))), []);
-    assert_eq!(asked_anew(&host.tick(at(14))), [ana], "again while it waits");
+    assert_eq!(asked_anew(&host.tick(at(15))), []);
+    assert_eq!(asked_anew(&host.tick(at(16))), [ana], "again while it waits");
 
-    host.receive(Some(ana), &steps[1], at(15)).unwrap();
+    host.receive(Some(ana), &steps[1], at(17)).unwrap();
     assert_eq!(host.deadline(), None, "nothing waits once the lost step came");
     assert_eq!(asked_anew(&host.tick(at(20))), []);
 }

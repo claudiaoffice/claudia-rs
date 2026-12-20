@@ -232,7 +232,7 @@ where
     }
 
     /// The time is `now`: what is due by then is done, such as a session that is idle, or a connection asked anew for
-    /// what its waiting steps follow (Taiga #1201).
+    /// what the steps it brought, which wait, follow (Taiga #1201).
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         let mut output = sessions.tick(&mut parts, now);
@@ -244,7 +244,7 @@ where
     }
 
     /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, this
-    /// device's acknowledgement after a release (D3162), or asking anew for what waiting steps follow (Taiga #1201).
+    /// device's acknowledgement after a release (D3162), or asking anew for what steps that wait follow (Taiga #1201).
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
         let sessions = self.sessions.deadline(&self.replica);

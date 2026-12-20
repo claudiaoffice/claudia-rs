@@ -131,7 +131,6 @@ export class FaultyLink {
   readonly toDialled = new Way()
   /** What the link does to the frames the dialled device sends back. */
   readonly toDialling = new Way()
-  /** How many connections the link took since it was brought up first, so that a test sees no dial again. */
   private taken = 0
   private server: Server | null = null
   private port: number | null = null
@@ -152,8 +151,8 @@ export class FaultyLink {
     return this.passing.size
   }
 
-  /** How many connections the link took since it was brought up first. */
-  get dialled(): number {
+  /** How many connections the link took since it was brought up first, so that a test sees whether a device dialled again. */
+  get connectionsTaken(): number {
     return this.taken
   }
 
