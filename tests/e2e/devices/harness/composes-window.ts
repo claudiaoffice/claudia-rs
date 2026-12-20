@@ -32,11 +32,17 @@ const PASSWORD = 'Cut-2026'
 /** How many reads in a row, 25 ms apart, must find no request of a window waiting before it counts as settled. */
 const QUIET_READS = 4
 
+/** The next device, Ana's first, with the scenarios' lock settings, serving the web build, not started. */
+export function makeScenarioDevice(devices: HarnessDevices): HarnessDevice {
+  const device = devices.make()
+  device.writeSettings(SCENARIO_SETTINGS)
+  device.web = webBuild()
+  return device
+}
+
 /** Ana's device with the scenarios' lock settings, serving the web build, started. */
 export async function startScenarioDevice(devices: HarnessDevices): Promise<HarnessDevice> {
-  const ana = devices.make()
-  ana.writeSettings(SCENARIO_SETTINGS)
-  ana.web = webBuild()
+  const ana = makeScenarioDevice(devices)
   await ana.start()
   return ana
 }
@@ -217,9 +223,49 @@ export class ComposesWindow {
     )
   }
 
-  /** Whether the window marks words around `words` as held by Ana in another window, and nothing else. */
-  async marksHeldAround(words: string): Promise<boolean> {
-    return (await this.held()).some(({ text, says }) => text.includes(words) && says.length === 1 && says[0] === HELD_IN_ANOTHER_WINDOW)
+  /** Whether the window marks words around `words` as held, by Ana in another window unless `holder` says by whom
+   *  (`Held by Ana`), and nothing else there. */
+  async marksHeldAround(words: string, holder = HELD_IN_ANOTHER_WINDOW): Promise<boolean> {
+    return (await this.held()).some(({ text, says }) => text.includes(words) && says.length === 1 && says[0] === holder)
+  }
+
+  /** The carets of other people the window draws, each with the name on it and its place: its paragraph and the
+   *  characters before it there. */
+  peerCarets(): Promise<{ name: string; place: [number, number] }[]> {
+    return this.box().evaluate((box) =>
+      [...box.querySelectorAll('[data-testid=device-paragraph]')].flatMap((p, index) => {
+        const carets: { name: string; place: [number, number] }[] = []
+        let before = 0
+        for (const piece of p.querySelectorAll<HTMLElement>('span[data-at], [data-testid=device-peer-caret]')) {
+          if (piece.dataset.testid === 'device-peer-caret') carets.push({ name: piece.querySelector('b')?.textContent ?? '', place: [index, before] })
+          else before += piece.textContent.length
+        }
+        return carets
+      }),
+    )
+  }
+
+  /** Whether the window draws `name`'s caret right after `words`, which stand once in the text. */
+  async showsCaretAfter(name: string, words: string): Promise<boolean> {
+    const [paragraph, at] = await this.placeOf(words)
+    return (await this.peerCarets()).some((caret) => caret.name === name && caret.place[0] === paragraph && caret.place[1] === at + words.length)
+  }
+
+  /** The bar across the window, as while the device is apart or the window lost its device; empty when there is none. */
+  async bar(): Promise<string> {
+    // Read in one step: a bar counted and then read may be gone in between, and the read would wait for it.
+    const [text] = await this.window.page.getByTestId('device-bar').allInnerTexts()
+    return (text ?? '').trim()
+  }
+
+  /** What the connection indicator says. */
+  async indicator(): Promise<string> {
+    return (await this.window.page.getByTestId('device-link-indicator').innerText()).trim()
+  }
+
+  /** The notes that someone else also wrote while the devices were apart. */
+  alsoWrote(): Promise<string[]> {
+    return this.window.page.getByTestId('also-wrote').allInnerTexts()
   }
 
   /** Whether the window marks any words as held. */
