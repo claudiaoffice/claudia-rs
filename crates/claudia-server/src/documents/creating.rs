@@ -143,7 +143,7 @@ where
                 break id;
             }
         };
-        let time = (self.creating.clock)();
+        let time = self.clock.tells((self.creating.clock)());
         let host = self.start(id, HostOpening::Create { id, time });
         documents.entry(id).or_default().host = Some(host);
         Ok(id)

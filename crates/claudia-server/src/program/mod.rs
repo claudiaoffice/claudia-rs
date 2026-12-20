@@ -30,6 +30,7 @@ pub use settings::Settings;
 use crate::Error;
 use crate::connection::Connections;
 use crate::documents::Documents;
+use crate::host::WallClock;
 use crate::window::Windows;
 
 /// A started program: its data folder locked, its settings read.
@@ -58,7 +59,7 @@ impl Program {
         }
         let author_name = data.settings().author_name().to_owned();
         Ok(Self {
-            documents: Arc::new(Documents::new(data)),
+            documents: Arc::new(Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset))),
             author_name,
             devices: line.devices,
             listen: line.listen,
@@ -306,6 +307,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            debug_clock_offset: 0,
             until_input_closes: false,
         };
         let stopped = run_until(line, || Ok(Box::pin(std::future::ready(()))));
@@ -326,6 +328,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            debug_clock_offset: 0,
             until_input_closes: false,
         };
         let program = Program::start(line).unwrap();
@@ -405,6 +408,7 @@ mod tests {
             listen: taken.local_addr().unwrap(),
             web: None,
             debug: false,
+            debug_clock_offset: 0,
             until_input_closes: false,
         };
         let refused = run_until(line, || Ok(Box::pin(std::future::ready(()))));
@@ -424,6 +428,7 @@ mod tests {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
             debug: false,
+            debug_clock_offset: 0,
             until_input_closes: false,
         };
         let refused = run_until(line, || Err(std::io::Error::other("no signals")));

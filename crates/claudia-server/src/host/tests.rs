@@ -47,6 +47,7 @@ fn on_hi(test: &str) -> (std::path::PathBuf, HostTask<MemoryStore>, Dot) {
         host,
         windows: BTreeMap::new(),
         connections: ConnectionChannels::default(),
+        clock: WallClock::SYSTEM,
     };
     (path, task, hi)
 }
@@ -149,17 +150,17 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_sen
 async fn the_timer_wakes_at_a_deadline_a_second_later_at_most_and_never_without_one() {
     let started = tokio::time::Instant::now();
     let in_an_hour = HostNow {
-        wall_seconds: now().wall_seconds + 3600,
+        wall_seconds: WallClock::SYSTEM.now().wall_seconds + 3600,
     };
-    wake_at(Some(in_an_hour)).await;
+    wake_at(Some(in_an_hour), WallClock::SYSTEM).await;
     assert_eq!(started.elapsed(), std::time::Duration::from_secs(1));
-    wake_at(Some(HostNow { wall_seconds: 0 })).await;
+    wake_at(Some(HostNow { wall_seconds: 0 }), WallClock::SYSTEM).await;
     assert_eq!(
         started.elapsed(),
         std::time::Duration::from_secs(1),
         "a deadline passed wakes at once"
     );
-    let never = tokio::time::timeout(std::time::Duration::from_secs(3600), wake_at(None)).await;
+    let never = tokio::time::timeout(std::time::Duration::from_secs(3600), wake_at(None, WallClock::SYSTEM)).await;
     assert!(never.is_err(), "no deadline, no waking");
 }
 
@@ -190,6 +191,7 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
         host,
         windows: BTreeMap::new(),
         connections: ConnectionChannels::default(),
+        clock: WallClock::SYSTEM,
     };
     let (channels, (mut window_events, _why)) = window_channels();
     let window = task.host.attach(HostNow { wall_seconds: 0 }).0.window;
@@ -266,6 +268,7 @@ fn lock_entries_from_a_connection_not_attached_are_not_taken_in() {
         host,
         windows: BTreeMap::new(),
         connections: ConnectionChannels::default(),
+        clock: WallClock::SYSTEM,
     };
     let (answer, mut answered) = oneshot::channel();
     task.serve_connection(ConnectionRequest::Locks {
@@ -397,7 +400,11 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
         stopping,
     };
     // Bounded, so that a document host that serves after all fails the test rather than holding it up.
-    let end = tokio::time::timeout(std::time::Duration::from_secs(10), serve(open, requests)).await;
+    let end = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        serve(open, requests, WallClock::SYSTEM),
+    )
+    .await;
     let listed = DocumentFolder::open(&path)
         .expect("the folder opens")
         .not_closed_cleanly()

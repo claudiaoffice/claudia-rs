@@ -13,7 +13,7 @@ use crate::Error;
 use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
     ConnectionKey, ConnectionRequest, Have, HostEnd, HostRequests, LockEntries, MainFingerprint, PRESENCE_REQUESTS,
-    PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WindowRequest,
+    PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -48,6 +48,8 @@ pub struct Documents<S = JsonLinesStore> {
     stopping: watch::Sender<bool>,
     /// Where new documents' ids come from, and when they are created (Taiga #1046).
     creating: creating::Sources,
+    /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
+    clock: WallClock,
 }
 
 /// What this program keeps of one document while it runs.
@@ -131,7 +133,16 @@ where
             known: Mutex::new(HashMap::new()),
             stopping: watch::Sender::new(false),
             creating: creating::Sources::default(),
+            clock: WallClock::SYSTEM,
         }
+    }
+
+    /// These documents, their hosts on `clock`: the system's clock set off, for the end-to-end tests of skewed clocks
+    /// (D3185, Taiga #1064).
+    #[must_use]
+    pub fn with_wall_clock(mut self, clock: WallClock) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// The data folder, locked for this program.
@@ -315,14 +326,15 @@ where
         let (state, watched) = watch::channel(HostState::Running);
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
-        let open = move || opening.open(&data, id, open_store, host::now());
+        let clock = self.clock;
+        let open = move || opening.open(&data, id, open_store, clock.now());
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
             presence: presence_requests,
             stopping: self.stopping.subscribe(),
         };
-        let task = tokio::spawn(host::serve(open, requests));
+        let task = tokio::spawn(host::serve(open, requests, clock));
         tokio::spawn(async move {
             // A panic stays in its document (coding standards §6): its windows' channels are closed with it, and the
             // next window to attach starts a new document host from the store (D3081). Its document is not logged.

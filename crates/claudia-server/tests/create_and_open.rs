@@ -19,7 +19,7 @@ use claudia_core::storage::MemoryStore;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{PresentAuthor, ShownText, TextLock};
+use claudia_server::host::{PresentAuthor, ShownText, TextLock, WallClock};
 use claudia_server::program::{DataFolder, DocumentFolder, DocumentId};
 use common::Scratch;
 
@@ -70,6 +70,18 @@ fn typed_while_stopped(scratch: &Scratch, id: DocumentId, text: &str) -> Opening
     }]);
     replica.make(AuthorId(0x5eed), 0, typing, &AllowAll).unwrap();
     opening
+}
+
+#[tokio::test]
+async fn a_document_created_on_a_clock_set_off_is_created_that_much_later() {
+    let scratch = Scratch::new("create-set-off");
+    let documents = documents(&scratch).with_wall_clock(WallClock::set_off(-90));
+    let id = documents.create().await.unwrap().document();
+    documents.stop().await;
+    let folder = scratch.path().join("documents").join(id.to_string());
+    let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+    let replica = Replica::open(OpeningId::from_random(0x5eed), store, &AllowAll).unwrap();
+    assert_eq!(replica.history().steps()[0].time, CREATED - 90);
 }
 
 /// Creates a document in a program of its own, which then stops, and returns its id.

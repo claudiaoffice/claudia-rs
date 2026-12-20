@@ -11,6 +11,7 @@ mod document_host;
 mod main_fingerprint;
 mod peer_bodies;
 mod presence_outbox;
+mod wall_clock;
 mod window_event;
 
 use claudia_core::replication::VersionVector;
@@ -36,6 +37,7 @@ pub use peer_bodies::{
     author_colour,
 };
 pub use presence_outbox::{PeerPlace, PresenceOutbox};
+pub use wall_clock::WallClock;
 pub use window_event::{
     KnownBranches, OtherWrote, PreviewId, RequestToken, TypingPreview, Typist, WindowEvent, WindowGone,
 };
@@ -283,6 +285,7 @@ pub(crate) enum HostEnd {
 pub(crate) async fn serve<S: Store + Send + 'static>(
     open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
     mut requests: HostRequests,
+    clock: WallClock,
 ) -> HostEnd
 where
     S::Error: Send + Sync + 'static,
@@ -304,7 +307,8 @@ where
     let mut task = HostTask {
         host,
         windows: std::collections::BTreeMap::new(),
-        connections: ConnectionChannels::default(),
+        connections: ConnectionChannels::reading(clock),
+        clock,
     };
     // What recovering made has no window nor connection to go to yet; sent all the same, as any output is.
     task.send(recovered);
@@ -333,12 +337,12 @@ where
             // A frame of steps is taken in one by one, windows served between (D3162).
             () = std::future::ready(()), if task.connections.has_incoming() => task.take_one_step(),
             Some(request) = requests.connections.recv() => task.serve_connection(request),
-            () = wake_at(deadline) => {
-                let output = task.host.tick(now());
+            () = wake_at(deadline, task.clock) => {
+                let output = task.host.tick(task.clock.now());
                 task.send(output);
             }
             () = grace.over() => {
-                let output = task.host.grace_over(now());
+                let output = task.host.grace_over(task.clock.now());
                 task.send(output);
             }
         }
@@ -359,8 +363,9 @@ where
         host,
         windows,
         connections,
+        clock,
     } = task;
-    let closed = host.close(now());
+    let closed = host.close(clock.now());
     connections.send_last(closed.output.connections);
     let_windows_go(windows, closed.store_failed);
     let end = if closed.store_failed {
@@ -393,6 +398,8 @@ struct HostTask<S> {
     host: DocumentHost<S>,
     windows: std::collections::BTreeMap<WindowId, WindowChannels>,
     connections: ConnectionChannels,
+    /// The wall clock the core is told the time from.
+    clock: WallClock,
 }
 
 impl<S: Store> HostTask<S>
@@ -402,7 +409,7 @@ where
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
             WindowRequest::Attach { channels, answer } => {
-                let (attached, output) = self.host.attach(now());
+                let (attached, output) = self.host.attach(self.clock.now());
                 self.windows.insert(attached.window, channels);
                 // Events before the answer (D3005).
                 self.send(output);
@@ -416,18 +423,18 @@ where
                 edit,
                 answer,
             } => {
-                let (done, output) = self.host.replace_text(window, token, edit, now());
+                let (done, output) = self.host.replace_text(window, token, edit, self.clock.now());
                 // Events before the answer (D3005): `named` reaches the window before the caret it renames.
                 self.send(output);
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(done);
             }
             WindowRequest::Look { window, at } => {
-                let output = self.host.look(window, at, now());
+                let output = self.host.look(window, at, self.clock.now());
                 self.send(output);
             }
             WindowRequest::ShownTextNow { window, answer } => {
-                let (text, output) = self.host.shown_text_now(window, now());
+                let (text, output) = self.host.shown_text_now(window, self.clock.now());
                 self.send(output);
                 // A window detached already is answered nothing: dropping the answer tells it so. One that stopped
                 // waiting is gone: its detach follows.
@@ -444,7 +451,7 @@ where
                 let _ = answer.send(self.host.version_vector().clone());
             }
             WindowRequest::Select { window, selection } => {
-                let output = self.host.select(window, selection, now());
+                let output = self.host.select(window, selection, self.clock.now());
                 self.send(output);
             }
             WindowRequest::DebugFingerprint { answer } => {
@@ -516,7 +523,7 @@ where
         if let Some(why) = why {
             channels.let_go(why);
         }
-        self.host.detach(window, now())
+        self.host.detach(window, self.clock.now())
     }
 }
 
@@ -551,23 +558,13 @@ impl Grace {
     }
 }
 
-/// The time now, for the document host's core, which reads no clock (D3081).
-pub(crate) fn now() -> HostNow {
-    let since_epoch = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    HostNow {
-        wall_seconds: since_epoch.as_secs(),
-    }
-}
-
 /// Waits until `deadline`, or a second at most, so that a clock set back holds up no session for longer; for ever
 /// without one.
-async fn wake_at(deadline: Option<HostNow>) {
+async fn wake_at(deadline: Option<HostNow>, clock: WallClock) {
     let Some(deadline) = deadline else {
         return std::future::pending().await;
     };
-    let seconds = deadline.wall_seconds.saturating_sub(now().wall_seconds).min(1);
+    let seconds = deadline.wall_seconds.saturating_sub(clock.now().wall_seconds).min(1);
     tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
 }
 
