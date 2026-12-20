@@ -530,8 +530,25 @@ type OfflineBranchEvent = { branch: Branch }                 // work done offlin
 type ConnectedEvent = { connected: boolean; apart: boolean } // the indicator (D3164) and the bar (D3129), never both true
 type OtherWaitedEvent = { step: StepId; user: User | null }  // the winner of a lock race: the other's step waited
                                                              // behind their words; null: "another device"
+type HeldEvent = { items: HeldWords[] }                      // every stretch someone else holds now, [] for none,
+                                                             // sent when it changed (D3107); never one's own lock (D3120)
+type HeldWords = {                   // the held characters: `after`, then everything to the end of `char_range`
+  id: string                         // as the preview of what is typed there names it: "~k" for this device's session k
+  user: User | null                  // the holder's name; null: not known here, "another device" (D3130)
+  own_window: boolean                // "her in another window": this device's author, user her name
+  after: CharId | null; char_range: CharRange | null       // as PreviewData places them
+}
+type PeopleEvent = { items: WindowPlace[] }                  // every other window that shows a caret or a selection,
+                                                             // [] for none, sent when it changed (D3107)
+type WindowPlace = {
+  id: string                         // its connection's id, in decimal
+  user: User | null                  // whose; null: not known here (D3130)
+  own_window: boolean                // another window of this device's author; user is her name
+  caret: { after: CharId | null } | null   // after: null at the start of the text; null: not shown
+  selection: CharRange | null        // real ids only (D3120): a caret in held words is placed by the preview
+}
 type EphemeralEvent =                                        // not stored
-  | { kind: 'presence'; sender: User; data: { regions: Region[]; locked: boolean } }
+  | { kind: 'presence'; sender: User; data: { regions: Region[]; locked: boolean } }   // peers, until #1061
   | { kind: 'typing' | 'preview'; sender: User; data: object }   // typed with M3, where they carry text
   | { kind: 'person_left' | 'person_removed'; sender: User; data: { user: User } }
   | { kind: 'owner_changed'; sender: User; data: { owner: User } }

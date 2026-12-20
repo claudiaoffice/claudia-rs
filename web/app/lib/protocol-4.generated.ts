@@ -2083,6 +2083,8 @@ export interface Events {
   named: NamedEvent
   connected: ConnectedEvent
   other_waited: OtherWaitedEvent
+  held: HeldEvent
+  people: PeopleEvent
 }
 /**
  * What its author can undo and redo now ([`UndoState`] and the author); only to that author.
@@ -2432,6 +2434,101 @@ export interface OtherWaitedEvent {
    * Who made it; none when their name is not known here: "another device".
    */
   user: User | null
+}
+/**
+ * Every stretch of words someone else holds now, as the window is to mark them and keep out of them (D3120); none:
+ * nobody else holds any. The window that types sees no mark of its own lock.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "HeldEvent".
+ */
+export interface HeldEvent {
+  /**
+   * The held words, each once.
+   */
+  items: HeldWords[]
+}
+/**
+ * Words someone holds: `after` and every character from there to the end of `char_range`, as `PreviewData` places
+ * them (D3107).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "HeldWords".
+ */
+export interface HeldWords {
+  /**
+   * What names them, the same as the preview of what is typed there: `~k` for a lock session of this device.
+   */
+  id: string
+  /**
+   * Who holds them; none when their name is not known here: "another device" (D3130).
+   */
+  user: User | null
+  /**
+   * Whether this device's author holds them in another window, "her in another window": `user` is then her name.
+   */
+  own_window: boolean
+  /**
+   * The character right before the words held; none: they begin the text.
+   */
+  after: CharId | null
+  /**
+   * The words held, by real ids only (D3120); none when there are none, as after all of them were deleted.
+   */
+  char_range: CharRange | null
+}
+/**
+ * Where every other window on the document is now, each that shows a caret or a selection; none: no other shows
+ * anything.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "PeopleEvent".
+ */
+export interface PeopleEvent {
+  /**
+   * The other windows, each once.
+   */
+  items: WindowPlace[]
+}
+/**
+ * Where another window is, by real ids only (D3120): a caret in words its author types in is placed by the preview.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "WindowPlace".
+ */
+export interface WindowPlace {
+  /**
+   * What names it: its connection's id, in decimal.
+   */
+  id: string
+  /**
+   * Whose it is; none when their name is not known here: "another device" (D3130).
+   */
+  user: User | null
+  /**
+   * Whether it is another window of this device's author: `user` is then her name.
+   */
+  own_window: boolean
+  /**
+   * Its caret; none when it is not shown.
+   */
+  caret: CaretPlace | null
+  /**
+   * Its selection, from one end to the other.
+   */
+  selection: CharRange | null
+}
+/**
+ * Where a caret is: right after a character, or at the start of the text.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CaretPlace".
+ */
+export interface CaretPlace {
+  /**
+   * The character the caret is right after; none: the start of the text.
+   */
+  after: CharId | null
 }
 /**
  * The error of an answer that failed. It may carry more than its code and message: a client reads what it knows and

@@ -4,7 +4,7 @@
 use claudia_core::replication::{AuthorId, Branch, Dot, DotRange, OpeningId};
 use claudia_core::storage::Store;
 
-use super::{DocumentHost, ShownText, WindowId};
+use super::{DocumentHost, HeldWords, ShownText, WindowId, WindowPlace};
 
 /// What a window is told as it attaches: the text, who is on the document and the locks on it, and whether the
 /// device is connected.
@@ -20,6 +20,11 @@ pub struct Welcome {
     /// The locks on main now, every claim neither released nor lost. To a window that has just attached each is
     /// someone else's: another device's, or a lock session of one of this device's other windows.
     pub locks: Vec<TextLock>,
+    /// Where the device's other windows are (D3107), which the window holds from now on.
+    pub people: Vec<WindowPlace>,
+    /// The words the device's live session holds, unless it is this window's (D3120): none for a window just attached,
+    /// which types in no session yet.
+    pub held: Vec<HeldWords>,
     /// Whether one of the document's connections has caught up (D3164): never yet, until connections are built
     /// (Taiga #1059, #1063).
     pub connected: bool,
@@ -72,10 +77,13 @@ where
                 ranges: claim.holds().to_vec(),
             })
             .collect();
+        let shown = self.presence_to_new(window);
         Welcome {
             text,
             present,
             locks,
+            people: shown.people,
+            held: shown.held,
             connected: false,
             apart: false,
         }

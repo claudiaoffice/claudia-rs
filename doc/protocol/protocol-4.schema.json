@@ -3605,6 +3605,171 @@
         "user"
       ]
     },
+    "HeldEvent": {
+      "description": "Every stretch of words someone else holds now, as the window is to mark them and keep out of them (D3120); none:\nnobody else holds any. The window that types sees no mark of its own lock.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The held words, each once.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HeldWords"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ]
+    },
+    "HeldWords": {
+      "description": "Words someone holds: `after` and every character from there to the end of `char_range`, as `PreviewData` places\nthem (D3107).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "What names them, the same as the preview of what is typed there: `~k` for a lock session of this device.",
+          "type": "string"
+        },
+        "user": {
+          "description": "Who holds them; none when their name is not known here: \"another device\" (D3130).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "own_window": {
+          "description": "Whether this device's author holds them in another window, \"her in another window\": `user` is then her name.",
+          "type": "boolean"
+        },
+        "after": {
+          "description": "The character right before the words held; none: they begin the text.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "char_range": {
+          "description": "The words held, by real ids only (D3120); none when there are none, as after all of them were deleted.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "user",
+        "own_window",
+        "after",
+        "char_range"
+      ]
+    },
+    "PeopleEvent": {
+      "description": "Where every other window on the document is now, each that shows a caret or a selection; none: no other shows\nanything.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The other windows, each once.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WindowPlace"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ]
+    },
+    "WindowPlace": {
+      "description": "Where another window is, by real ids only (D3120): a caret in words its author types in is placed by the preview.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "What names it: its connection's id, in decimal.",
+          "type": "string"
+        },
+        "user": {
+          "description": "Whose it is; none when their name is not known here: \"another device\" (D3130).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "own_window": {
+          "description": "Whether it is another window of this device's author: `user` is then her name.",
+          "type": "boolean"
+        },
+        "caret": {
+          "description": "Its caret; none when it is not shown.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CaretPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selection": {
+          "description": "Its selection, from one end to the other.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "user",
+        "own_window",
+        "caret",
+        "selection"
+      ]
+    },
+    "CaretPlace": {
+      "description": "Where a caret is: right after a character, or at the start of the text.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "The character the caret is right after; none: the start of the text.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after"
+      ]
+    },
     "Hello": {
       "description": "The client's first frame; credentials change with the cryptography (M9).",
       "type": "object",
@@ -4920,6 +5085,12 @@
         },
         "other_waited": {
           "$ref": "#/definitions/OtherWaitedEvent"
+        },
+        "held": {
+          "$ref": "#/definitions/HeldEvent"
+        },
+        "people": {
+          "$ref": "#/definitions/PeopleEvent"
         }
       },
       "required": [
@@ -4941,7 +5112,9 @@
         "language",
         "named",
         "connected",
-        "other_waited"
+        "other_waited",
+        "held",
+        "people"
       ],
       "additionalProperties": false
     }
