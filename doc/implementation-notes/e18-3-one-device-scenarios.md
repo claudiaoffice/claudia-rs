@@ -1,0 +1,55 @@
+# E18.3 · The one-device scenarios as tests
+
+Taiga #1057 (story E18.3), branch `claude/project-thread-cdatgr`. The 20 scenarios of
+`doc/specs/p2p-cut/one-device.feature` run as tests of the device harness (`tests/e2e/devices/`), against a real
+`claudia` program and the composes window of the web build in Chromium, with every key pressed one by one.
+
+| Item | File (`tests/e2e/devices/`) | What |
+| --- | --- | --- |
+| `ComposesWindow` | `composes_window.py` | A window opened or created through the start page; keys, arrow keys, selection by Shift and arrows; its paragraphs, caret, held words and note read by `data-testid` |
+| `AnsweredRequests`, `ComposesWindow.settle` | `composes_window.py` | The window socket's requests not answered yet, followed from its frames |
+| `start_scenario_device`, `text_reads`, `kept_paragraphs`, `eventually` | `composes_window.py` | The background's device; "the text reads" in every window and on the device's main; waiting without sleeps |
+| The tests | `test_typing_is_kept.py`, `test_paragraphs.py`, `test_second_window.py`, `test_lock_within_paragraph.py`, `test_same_place_race.py` | One file per rule, one test per scenario, named after it |
+
+## How the scenarios are read
+
+- **The background.** The device's `settings.toml` sets `idle = 2`, `longest = 10` and `radius = 3`, as the background
+  says. The document "cut" is created through the start page; the device names it by its id (D3074).
+- **"The text reads".** Every window named draws those paragraphs, and the device's fingerprint shows them on main.
+  Main has a lock session's text only once the session ends, so this also waits for the idle time.
+- **"The idle time passes".** Waited for by what it does: the device makes the session's step, or the other window's
+  marks go. Nothing sleeps for a fixed time, but for the typing pace in the longest-time scenario.
+- **"Before the idle time has passed".** Shown by the held words still being marked when the window shows the text,
+  and by the device's main not having it yet.
+- **"Has just typed".** Every letter has been answered by the device (`settle`) and the other window marks the held
+  words. Without it, a letter typed in the other window can reach the device between two letters of this one, and
+  the lock goes back and forth, which is the extended rule's race, not these scenarios.
+- **A caret put in the other window's held words** is put there before they are held: inside a preview the window draws
+  its own caret at the preview's start, so the arrow keys cannot find the place there.
+- **"At once"** (closing the typing window): the second window shows the text unmarked within the idle time of the
+  close, and a letter typed there at once is taken.
+- **The race** (`@extended`): one letter is pressed in each window right after the other. Whichever reaches the device
+  first, the test checks the outcome the scenario allows: one letter in both windows and on the device, and the note in
+  the window whose letter vanished.
+
+## Found
+
+- Size 3, in the web's text view (#1055), not fixed here: a window closed within moments of typing loses the letters
+  it had not sent yet. They go one request at a time, each once the one before is answered (D3120), and a page that
+  closes sends nothing more. At a person's pace the queue is empty long before a window closes; a test that types and
+  closes at once lost all but the first letter until it waited for the answers. For the owner: accept it as a limit of
+  D3120, or send the queue on `pagehide`.
+
+## Not covered
+
+- Firefox: the device harness runs Chromium only (its CI job installs only Chromium), where the coding standards ask
+  for Firefox first in journey tests.
+- "For a few seconds": the test checks that the note goes within ten seconds, not that it goes after four.
+- "Without a gap" in the longest-time scenario is sampled once per letter, about every 150 ms; a shorter gap would not
+  be seen.
+
+## Use before delivery (2026-12-20)
+
+The tests are the journey: a real `claudia` (debug build of this branch's `main`) serving `web/.output/public`, two
+Chromium pages, keys pressed one by one. The device harness ran whole three times in a row: 41 passed each time, about
+75 s a run, the 20 scenarios among them.

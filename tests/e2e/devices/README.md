@@ -15,6 +15,8 @@ configured here.
 | `test_devices.py`    | The harness's own tests                                                                         |
 | `test_window_socket.py` | A window's WebSocket on a real device (Taiga #1042): create, type, look, close codes       |
 | `test_crash_recovery.py` | A device killed in a lock session shows what was typed on both devices once started again (Taiga #1045) |
+| `composes_window.py` | `ComposesWindow`: the web build's composes window on a device, driven by key presses and read by its `data-testid`s; `start_scenario_device`, `text_reads`, `eventually` |
+| `test_typing_is_kept.py`, `test_paragraphs.py`, `test_second_window.py`, `test_lock_within_paragraph.py`, `test_same_place_race.py` | The scenarios of `doc/specs/p2p-cut/one-device.feature`, one file per rule, one test per scenario (Taiga #1057) |
 
 ## Running it
 
@@ -103,4 +105,10 @@ What each task of the cut adds here:
   typing into it, beside `load`; the smoke test then opens the seeded document in every window.
 - **#1063 (offline and back):** `author_place` in the debug route's answer, and a comparison of each device's place
   beside `same_main`.
-- **#1057 (the scenarios):** its tests here, each a file `test_<scenario>.py`.
+- **#1057 (the scenarios), built:** `composes_window.py` and a file of tests per rule of `one-device.feature`, each
+  test named after its scenario. A window opens or creates its document through the start page, presses every key
+  (the text view takes no inserted text), moves its caret with the arrow keys and is read by its `data-testid`s.
+  `ComposesWindow.settle` waits until the device has answered every request of the window: a key press is drawn at
+  once but sent only once the edit before it is answered (D3120), so a test that types in the other window or
+  closes this one before then races the letters still on their way. `text_reads` waits until every window draws the
+  paragraphs and the device keeps them on main, which it does once the lock session ends.
