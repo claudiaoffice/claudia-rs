@@ -93,9 +93,6 @@ where
         output
     }
 
-    /// The meeting decision on `connection`'s first haves (Q3): the live session ends first (D3120); if both wrote,
-    /// each stays on its branch, unmerged, and the windows are told of the other's (#1099, Q7); otherwise the offline
-    /// branch, if started, is merged into main. A device apart on its kept branch decides nothing (Q5).
     /// Ends the live session while the device is apart, before a connection takes this end's first have: the words
     /// of a session not yet ended are in no step, so a have taken before would miss them (Taiga #1063).
     pub(super) fn end_live_while_apart(&mut self, now: HostNow) -> HostOutput {
@@ -110,6 +107,9 @@ where
         self.finish(output, now, ShownTextChange::Any { cause: None })
     }
 
+    /// The meeting decision on `connection`'s first haves (Q3): the live session ends first (D3120); if both wrote,
+    /// each stays on its branch, unmerged, and the windows are told of the other's (#1099, Q7); otherwise the offline
+    /// branch, if started, is merged into main. A device apart on its kept branch decides nothing (Q5).
     fn meet(&mut self, connection: ConnectionKey, now: HostNow, output: &mut HostOutput) {
         let Some(first) = self.first_haves(connection) else {
             // A connection sends its have before its catch-up, so a caught up comes after it: not from an honest peer.
