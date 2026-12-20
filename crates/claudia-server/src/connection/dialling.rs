@@ -121,6 +121,7 @@ where
 }
 
 /// Starts a dialler to each of `devices` for every document `opened` tells, until it is dropped, which drops them too.
+/// A dialler that ended, as one that reached itself, stays in the set until then: one per document and address.
 async fn dial_each_opened<S>(
     documents: Arc<Documents<S>>,
     kept: Arc<KeptConnections>,
@@ -131,8 +132,8 @@ async fn dial_each_opened<S>(
     S::Error: Send + Sync + 'static,
 {
     let mut diallers = JoinSet::new();
+    // Ends only when it is dropped: `documents`, held here, keeps `opened` open.
     while let Some(id) = opened.recv().await {
-        while diallers.try_join_next().is_some() {}
         // Its creating step's dot is what a hello names (D3161).
         let document = id.creating_step();
         for device in &devices {
@@ -144,8 +145,6 @@ async fn dial_each_opened<S>(
             ));
         }
     }
-    // The documents are gone, and with them every document to dial for: the diallers started go on.
-    diallers.join_all().await;
 }
 
 /// Keeps a connection for `document` to `address` open, dialling again as D3164 says, until it reaches itself or is
