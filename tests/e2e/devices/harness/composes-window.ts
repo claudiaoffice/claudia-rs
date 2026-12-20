@@ -253,8 +253,9 @@ export class ComposesWindow {
 
   /** The bar across the window, as while the device is apart or the window lost its device; empty when there is none. */
   async bar(): Promise<string> {
-    const bar = this.window.page.getByTestId('device-bar')
-    return (await bar.count()) ? (await bar.innerText()).trim() : ''
+    // Read in one step: a bar counted and then read may be gone in between, and the read would wait for it.
+    const [text] = await this.window.page.getByTestId('device-bar').allInnerTexts()
+    return (text ?? '').trim()
   }
 
   /** What the connection indicator says. */
