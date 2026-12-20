@@ -12,7 +12,7 @@ superseded-by: []
 # D3107 · Presence between a device's own windows goes out as whole sets: protocol 4's held and people
 
 Protocol 4 gains two events, each the window's whole set now, sent when it changed, `[]` for none, as `previews` is
-(#1054's decision on previews, on its branch `e18-3-typing-previews` until it merges):
+(D3133):
 
 - `held { items: HeldWords[] }`, every stretch of words someone else holds now. `HeldWords { id, user, own_window,
   after, char_range }`: `id` names them as the preview of what is typed there does, `~k` for this device's lock session
