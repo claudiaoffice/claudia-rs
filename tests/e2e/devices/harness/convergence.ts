@@ -54,9 +54,16 @@ export class Mesh {
     return ScriptedWindow.open(device, this.doc, `${device.author}'s window`)
   }
 
-  /** Waits until `device`'s program says in this start that a connection of the document met another device. */
+  /** Waits until a connection of the document on `device` has caught up (D3164): the device has then met another
+   *  for it (D3181), so that it counts itself apart once its connections are gone. Its log's "connected to another
+   *  device" comes after the hellos, before the catch-up. */
   async connected(device: HarnessDevice): Promise<void> {
-    await device.says(new RegExp(`connected to another device document=${this.doc}\\b`))
+    const window = await this.open(device)
+    try {
+      await expect.poll(() => window.isConnected, { message: `${device.name} caught up with another device`, timeout: CONVERGE_MS }).toBe(true)
+    } finally {
+      window.close()
+    }
   }
 
   /** Stops every link. */

@@ -74,6 +74,8 @@ export class ScriptedWindow {
   private welcomedTo = ''
   /** Whether the device counted itself apart when it welcomed the window (D3129). */
   private apartWhenWelcomed = false
+  /** Whether a connection of the document had caught up when the device welcomed the window (D3164). */
+  private connectedWhenWelcomed = false
 
   private constructor(
     readonly name: string,
@@ -101,9 +103,11 @@ export class ScriptedWindow {
     const welcome = (await window.request('hello', { protocol: 4, user: device.author, password: '', create: doc === 'new' })) as {
       doc: string
       apart: boolean
+      connected: boolean
     }
     window.welcomedTo = welcome.doc
     window.apartWhenWelcomed = welcome.apart
+    window.connectedWhenWelcomed = welcome.connected
     return window
   }
 
@@ -149,8 +153,17 @@ export class ScriptedWindow {
 
   /** Whether the device counts itself apart, as it told the window last (D3129): what shows the "Not connected" bar. */
   get isApart(): boolean {
-    const told = this.events.findLast((event) => event.event === 'connected')
-    return told ? (told.data as { apart: boolean }).apart : this.apartWhenWelcomed
+    return this.lastConnected()?.apart ?? this.apartWhenWelcomed
+  }
+
+  /** Whether a connection of the document has caught up, as the device told the window last (D3164): what lights the
+   *  indicator. */
+  get isConnected(): boolean {
+    return this.lastConnected()?.connected ?? this.connectedWhenWelcomed
+  }
+
+  private lastConnected(): { connected: boolean; apart: boolean } | undefined {
+    return this.events.findLast((event) => event.event === 'connected')?.data as { connected: boolean; apart: boolean } | undefined
   }
 
   /** Whether the window was sent the event `name`. */
