@@ -14,6 +14,9 @@ export interface HarnessWindow {
   device: HarnessDevice
   page: Page
   console: string[]
+  /** The console errors a test expects of this page besides those of today, each matched as part of the message: as
+   *  when the test kills its device, and the page dials it in vain until it is back. */
+  expectedErrors: string[]
 }
 
 interface Fixtures {
@@ -36,7 +39,7 @@ export const test = base.extend<Fixtures>({
     const opened: HarnessWindow[] = []
     await use(async (device) => {
       const page = await browser.newPage()
-      const window: HarnessWindow = { device, page, console: [] }
+      const window: HarnessWindow = { device, page, console: [], expectedErrors: [] }
       page.on('console', (message) => window.console.push(`${message.type()}: ${message.text()}`))
       opened.push(window)
       return window
@@ -44,14 +47,15 @@ export const test = base.extend<Fixtures>({
     const said = opened.map((window) => [`window on ${window.device.name}:`, ...window.console].join('\n')).join('\n')
     if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach('browser windows', { body: said })
     for (const window of opened) await window.page.close()
-    const unexpected = opened.flatMap((window) => unexpectedConsoleErrors(window.console))
+    const unexpected = opened.flatMap((window) => unexpectedConsoleErrors(window.console, window.expectedErrors))
     if (unexpected.length) throw new Error(`a window logged errors to its console:\n${unexpected.join('\n')}`)
   },
 })
 
-/** The errors among `console`'s lines, but for those expected today. */
-export function unexpectedConsoleErrors(console: string[]): string[] {
-  return console.filter((line) => line.startsWith('error: ') && !EXPECTED_TODAY.some((expected) => line.includes(expected)))
+/** The errors among `console`'s lines, but for those expected today and those of `alsoExpected`. */
+export function unexpectedConsoleErrors(console: string[], alsoExpected: string[] = []): string[] {
+  const expected = [...EXPECTED_TODAY, ...alsoExpected]
+  return console.filter((line) => line.startsWith('error: ') && !expected.some((each) => line.includes(each)))
 }
 
 export { expect } from '@playwright/test'
