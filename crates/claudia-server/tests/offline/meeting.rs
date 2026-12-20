@@ -1,0 +1,206 @@
+//! What two devices decide when they meet again (the design skeleton's Q3 and §2.6, the owner, 2026-12-18; #1099,
+//! 2026-12-17): on the two first haves of the link, both wrote when each holds a step the other lacks. Then each stays
+//! on its branch, unmerged, and is told of the other's; otherwise each merges its own offline branch into main.
+
+use claudia_server::host::WindowEvent;
+use claudia_server::program::{ApartBranch, PlaceBranch};
+
+use crate::pair::{Pair, Who};
+
+const DOG: &str = "The quick brown fox jumps over the lazy dog";
+
+/// Both devices met, the link gone, and both apart.
+fn apart(test: &str) -> Pair {
+    let mut pair = Pair::met(test, &[DOG]);
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.ana.take_told();
+    pair.ben.take_told();
+    pair
+}
+
+fn wrote_apart(told: &[WindowEvent]) -> Vec<&WindowEvent> {
+    told.iter()
+        .filter(|event| matches!(event, WindowEvent::OtherWroteApart { .. }))
+        .collect()
+}
+
+/// "Only Ben wrote while apart": his words arrive for both, and neither is told that the other also wrote.
+#[test]
+fn when_only_ben_wrote_his_words_arrive_and_neither_is_told() {
+    let mut pair = apart("only-ben");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    let dog = "The quick brown fox jumps over the lazy dog!";
+    assert_eq!(pair.text(Who::Ana), dog);
+    assert_eq!(pair.text(Who::Ben), dog);
+    for who in [Who::Ana, Who::Ben] {
+        let side = pair.side(who);
+        let told = side.take_told();
+        assert_eq!(wrote_apart(&told), Vec::<&WindowEvent>::new(), "{who:?}");
+        assert!(told.contains(&WindowEvent::Connected {
+            connected: true,
+            apart: false
+        }));
+        assert_eq!(side.place().apart, None);
+        assert_eq!(side.place().branch, PlaceBranch::Main);
+    }
+}
+
+/// Must not break: E18.9. The key risk of the meeting: merging by itself when both wrote turns a deleted sentence with
+/// a word typed into it into the word alone, which the owner rejected (#1099, Q17). Each keeps their own text.
+#[test]
+fn must_not_break_when_both_wrote_each_keeps_their_own_text_and_is_told() {
+    let mut pair = apart("both");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    assert_eq!(pair.text(Who::Ana), "The quick brown red fox jumps over the lazy dog");
+    assert_eq!(pair.text(Who::Ben), "The quick brown fox jumps over the lazy dog!");
+    let ana_branch = kept(&pair.ana.place().branch);
+    let ben_branch = kept(&pair.ben.place().branch);
+    assert_eq!(
+        wrote_apart(&pair.ana.take_told()),
+        [&WindowEvent::OtherWroteApart {
+            branch: ben_branch,
+            author_name: None
+        }]
+    );
+    assert_eq!(
+        wrote_apart(&pair.ben.take_told()),
+        [&WindowEvent::OtherWroteApart {
+            branch: ana_branch,
+            author_name: None
+        }]
+    );
+    assert_eq!(pair.ana.place().apart, None);
+    // Connected again, each on their own branch: Ana's typing claims again, and goes on her branch.
+    pair.types_after(Who::Ana, "lazy", " old");
+    assert_eq!(
+        pair.text(Who::Ana),
+        "The quick brown red fox jumps over the lazy old dog"
+    );
+    assert_eq!(pair.text(Who::Ben), "The quick brown fox jumps over the lazy dog!");
+}
+
+#[expect(clippy::panic, reason = "a helper of the tests, where a panic is the failure wanted")]
+fn kept(branch: &PlaceBranch) -> claudia_core::replication::Dot {
+    match branch {
+        PlaceBranch::Kept { branch } => *branch,
+        other => panic!("kept: {other:?}"),
+    }
+}
+
+/// "Ana types at once when the connection is back": typed after her first have went out, while she is still apart, it
+/// is on her offline branch, and merged with it, as Ben's first have lacks nothing Ana's has.
+#[test]
+fn what_is_typed_between_the_link_and_caught_up_is_merged_when_only_one_wrote_before() {
+    let mut pair = apart("at-once");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link_until_caught_up();
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.caught_up_received(Who::Ana);
+    pair.caught_up_received(Who::Ben);
+    let both = "The quick brown red fox jumps over the lazy dog!";
+    assert_eq!(pair.text(Who::Ana), both);
+    assert_eq!(pair.text(Who::Ben), both);
+    assert_eq!(wrote_apart(&pair.ana.take_told()), Vec::<&WindowEvent>::new());
+    assert_eq!(wrote_apart(&pair.ben.take_told()), Vec::<&WindowEvent>::new());
+}
+
+/// Whichever caught up comes first, both decide alike, on the same two first haves.
+#[test]
+fn both_decide_alike_whichever_caught_up_comes_first() {
+    let mut pair = apart("order");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link_until_caught_up();
+    pair.caught_up_received(Who::Ben);
+    pair.caught_up_received(Who::Ana);
+    assert_eq!(wrote_apart(&pair.ana.take_told()).len(), 1);
+    assert_eq!(wrote_apart(&pair.ben.take_told()).len(), 1);
+}
+
+/// A device on a kept branch that goes apart again stays on it, its sessions claiming nothing, and decides nothing at
+/// the next meeting (Q5).
+#[test]
+fn a_kept_branch_apart_again_stays_kept_and_the_next_meeting_decides_nothing() {
+    let mut pair = apart("kept-again");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    let ana_branch = kept(&pair.ana.place().branch);
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    assert_eq!(pair.ana.place().apart, Some(ApartBranch::OnKept));
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.ana.take_told();
+    pair.link();
+    assert_eq!(wrote_apart(&pair.ana.take_told()), Vec::<&WindowEvent>::new());
+    assert_eq!(pair.ana.place().branch, PlaceBranch::Kept { branch: ana_branch });
+    assert_eq!(pair.ana.place().apart, None);
+    assert_eq!(
+        pair.text(Who::Ana),
+        "The quick brown red fox jumps over the lazy old dog"
+    );
+}
+
+/// The kept branch survives a restart: the device types on it again.
+#[test]
+fn a_kept_branch_is_where_the_author_types_after_a_restart() {
+    let mut pair = apart("kept-restart");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    pair.kill_and_start_again(Who::Ana);
+    assert_eq!(pair.text(Who::Ana), "The quick brown red fox jumps over the lazy dog");
+}
+
+/// "Ana killed; Ben types in her words": her words are on main when she starts again, before she connects, while Ben
+/// typed apart. Both wrote: Ana stays on main, with no branch of her own, Ben on his; both are told.
+#[test]
+fn when_one_wrote_on_main_and_the_other_apart_both_are_told_and_nobody_merges() {
+    let mut pair = Pair::met("killed-on-main", &[DOG]);
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.unlink();
+    pair.kill_and_start_again(Who::Ana);
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.ana.take_told();
+    pair.ben.take_told();
+    pair.link();
+    assert_eq!(pair.text(Who::Ana), "The quick brown red fox jumps over the lazy dog");
+    assert_eq!(pair.text(Who::Ben), "The quick brown fox jumps over the lazy dog!");
+    assert_eq!(pair.ana.place().branch, PlaceBranch::Main);
+    assert_eq!(wrote_apart(&pair.ana.take_told()).len(), 1);
+    let told = pair.ben.take_told();
+    let [WindowEvent::OtherWroteApart { branch, .. }] = wrote_apart(&told)[..] else {
+        panic!("{told:?}");
+    };
+    assert_eq!(*branch, crate::pair::MAIN, "Ana's words are on main");
+}
+
+/// The merge waits while a claim on main touches what it brings in (D3065), and is made at the claim's release.
+#[test]
+fn the_merge_waits_for_a_claim_on_main_and_is_made_at_its_release() {
+    let mut pair = apart("merge-waits");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.link_until_caught_up();
+    // Ben meets first, with nothing of his own to merge, and types at once next to Ana's words, claiming them on main.
+    pair.caught_up_received(Who::Ben);
+    pair.types_live(Who::Ben, "quick", " very");
+    pair.caught_up_received(Who::Ana);
+    assert!(
+        matches!(pair.ana.place().branch, PlaceBranch::Merging { .. }),
+        "{:?}",
+        pair.ana.place()
+    );
+    // Ben's session ends at the idle time: the merge is made at the release.
+    pair.tick(3);
+    assert_eq!(pair.ana.place().branch, PlaceBranch::Main);
+    let both = "The quick very brown red fox jumps over the lazy dog";
+    assert_eq!(pair.text(Who::Ana), both);
+    assert_eq!(pair.text(Who::Ben), both);
+}

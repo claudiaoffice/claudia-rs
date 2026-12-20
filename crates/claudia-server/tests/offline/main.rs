@@ -1,0 +1,10 @@
+//! Offline and back (Taiga #1063): when a device counts itself apart (the design skeleton's Q1), what it keeps of where
+//! its author works (Q5), and what the two devices decide when they meet again (Q3, #1099). Two document hosts in one
+//! test, the link between them driven by hand (`pair`).
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod going_apart;
+mod meeting;
+mod pair;

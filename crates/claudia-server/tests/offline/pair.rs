@@ -1,0 +1,423 @@
+//! Ana's and Ben's devices in one test, each a document host over its own document folder, and the link between them
+//! driven by hand, as a connection would drive it: the first haves, catch-up both ways, caught up, the live events,
+//! and the link going. Each device has one window, whose events the test reads. Both clocks are one, in whole
+//! seconds.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+use claudia_core::replication::{
+    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+};
+use claudia_document_file::JsonLinesStore;
+use claudia_server::Error;
+use claudia_server::host::{
+    CatchUpPart, ConnectionEvent, ConnectionKey, DocumentHost, Have, HostNow, HostOutput, RequestToken, ShownText,
+    TextEdit, WindowCharId, WindowEvent, WindowId,
+};
+use claudia_server::program::{AuthorPlace, DocumentFolder, Settings};
+
+use crate::common::Scratch;
+
+/// Which of the two devices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Who {
+    Ana,
+    Ben,
+}
+
+/// One device: its document host, its window and what the window was told, and its end of the link.
+pub(crate) struct Side {
+    scratch: Scratch,
+    host: Option<DocumentHost<JsonLinesStore>>,
+    pub(crate) window: WindowId,
+    /// What the window was told, but its text, held words, people and previews.
+    pub(crate) told: Vec<WindowEvent>,
+    /// This end of the link, while it is up.
+    link: Option<ConnectionKey>,
+}
+
+/// The two devices, and whether the link between them is up.
+pub(crate) struct Pair {
+    pub(crate) ana: Side,
+    pub(crate) ben: Side,
+    /// The clock of both, in whole seconds.
+    pub(crate) now: u64,
+}
+
+impl Pair {
+    /// Two devices with a document of `paragraphs`, made elsewhere and copied to both, never linked yet: neither has
+    /// met the other.
+    pub(crate) fn new(test: &str, paragraphs: &[&str]) -> Self {
+        let made = document(paragraphs);
+        let now = 100;
+        let ana = Side::new(&format!("offline-{test}-ana"), &made, now);
+        let ben = Side::new(&format!("offline-{test}-ben"), &made, now);
+        Self { ana, ben, now }
+    }
+
+    /// Two devices as [`Pair::new`] gives them, linked once and unlinked again: each has met the other.
+    pub(crate) fn met(test: &str, paragraphs: &[&str]) -> Self {
+        let mut pair = Self::new(test, paragraphs);
+        pair.link();
+        pair.unlink();
+        pair
+    }
+
+    pub(crate) fn side(&mut self, who: Who) -> &mut Side {
+        match who {
+            Who::Ana => &mut self.ana,
+            Who::Ben => &mut self.ben,
+        }
+    }
+
+    fn time(&self) -> HostNow {
+        HostNow { wall_seconds: self.now }
+    }
+
+    /// The link comes up: each end attaches, sends its first have, catches the other up in parts, steps then lock
+    /// entries, and says caught up; Ben's caught up reaches Ana first.
+    pub(crate) fn link(&mut self) {
+        self.link_until_caught_up();
+        self.caught_up_received(Who::Ana);
+        self.caught_up_received(Who::Ben);
+    }
+
+    /// The link comes up as [`Pair::link`] has it, up to the caught ups, which the test sends.
+    pub(crate) fn link_until_caught_up(&mut self) {
+        let (ana_key, ana_have) = self.ana.host().attach_connection();
+        let (ben_key, ben_have) = self.ben.host().attach_connection();
+        self.ana.link = Some(ana_key);
+        self.ben.link = Some(ben_key);
+        self.ana.host().keep_first_have(ana_key, ben_have.clone());
+        self.ben.host().keep_first_have(ben_key, ana_have.clone());
+        self.catch_up(Who::Ana, &ben_have);
+        self.catch_up(Who::Ben, &ana_have);
+    }
+
+    /// `who` catches the other up from `theirs`, the other's first have: steps in parts, then lock entries.
+    fn catch_up(&mut self, who: Who, theirs: &Have) {
+        let now = self.time();
+        let key = self.side(who).link.unwrap();
+        let mut sent = 0;
+        loop {
+            let part = self.side(who).host().catch_up(key, theirs, sent).unwrap();
+            let (steps, last) = match part {
+                CatchUpPart::Steps(steps) => (steps, false),
+                CatchUpPart::LastSteps(steps) => (steps, true),
+            };
+            sent += steps.len();
+            for step in steps {
+                self.deliver(other(who), ConnectionEvent::Steps(vec![step]), now);
+            }
+            if last {
+                break;
+            }
+        }
+        let (parts, acknowledgements) = self.side(who).host().lock_catch_up(theirs).unwrap();
+        for part in parts {
+            self.deliver(other(who), ConnectionEvent::Locks(part), now);
+        }
+        for acknowledgement in acknowledgements {
+            self.deliver(other(who), ConnectionEvent::Acknowledgement(acknowledgement), now);
+        }
+    }
+
+    /// The other end's caught up reaches `who`.
+    pub(crate) fn caught_up_received(&mut self, who: Who) {
+        let now = self.time();
+        let key = self.side(who).link.unwrap();
+        let output = self.side(who).host().caught_up_received(key, now);
+        self.route(who, output);
+    }
+
+    /// The link goes: each end detaches it, and its window is told.
+    pub(crate) fn unlink(&mut self) {
+        for who in [Who::Ana, Who::Ben] {
+            let side = self.side(who);
+            if let Some(key) = side.link.take() {
+                let detached = side.host().detach_connection(key);
+                side.keep_told(detached.windows);
+            }
+        }
+    }
+
+    /// `event`, sent by the other end, taken in by `who` at `now`.
+    fn deliver(&mut self, who: Who, event: ConnectionEvent, now: HostNow) {
+        let side = self.side(who);
+        let Some(key) = side.link else {
+            return;
+        };
+        let output = match event {
+            ConnectionEvent::Steps(steps) => {
+                let mut all = HostOutput::default();
+                for step in steps {
+                    let output = side.host().receive(Some(key), &step, now).unwrap();
+                    all.windows.extend(output.windows);
+                    all.connections.extend(output.connections);
+                }
+                all
+            }
+            ConnectionEvent::Locks(locks) => side.host().receive_locks(Some(key), &locks, now).unwrap(),
+            ConnectionEvent::Acknowledgement(acknowledgement) => HostOutput {
+                connections: side.host().receive_acknowledgement(key, acknowledgement),
+                ..HostOutput::default()
+            },
+            ConnectionEvent::AskAnew(_) => HostOutput::default(),
+        };
+        self.route(who, output);
+    }
+
+    /// What `who`'s document host gave: its window's events kept, its connection's events taken in by the other
+    /// while the link is up.
+    fn route(&mut self, who: Who, output: HostOutput) {
+        let now = self.time();
+        let side = self.side(who);
+        side.keep_told(output.windows);
+        let link = side.link;
+        for (key, event) in output.connections {
+            if Some(key) == link {
+                self.deliver(other(who), event, now);
+            }
+        }
+    }
+
+    /// `who` types `text` right after `words` in their window, and the session ends at the idle time.
+    pub(crate) fn types_after(&mut self, who: Who, words: &str, text: &str) {
+        self.types_live(who, words, text);
+        self.tick(3);
+    }
+
+    /// `who` types `text` right after `words` in their window, in a lock session that stays live.
+    pub(crate) fn types_live(&mut self, who: Who, words: &str, text: &str) {
+        let now = self.time();
+        let side = self.side(who);
+        let after = side.after(words, now);
+        let edit = TextEdit {
+            after: Some(after),
+            remove: None,
+            text: text.to_owned(),
+        };
+        let window = side.window;
+        let (done, output) = side
+            .host()
+            .replace_text(window, RequestToken("1".to_owned()), edit, now);
+        assert!(done.is_ok(), "{done:?}");
+        self.route(who, output);
+    }
+
+    /// The clock moves on by `seconds`, and both devices are told.
+    pub(crate) fn tick(&mut self, seconds: u64) {
+        self.now += seconds;
+        let now = self.time();
+        for who in [Who::Ana, Who::Ben] {
+            let output = self.side(who).host().tick(now);
+            self.route(who, output);
+        }
+    }
+
+    /// The grace is over on `who`'s device: it goes apart if it still waits to.
+    pub(crate) fn grace_over(&mut self, who: Who) {
+        let now = self.time();
+        let output = self.side(who).host().grace_over(now);
+        self.route(who, output);
+    }
+
+    /// The text `who`'s window shows, with `¶` between paragraphs.
+    pub(crate) fn text(&mut self, who: Who) -> String {
+        let now = self.time();
+        let side = self.side(who);
+        let window = side.window;
+        let (shown, output) = side.host().shown_text_now(window, now);
+        self.route(who, output);
+        text_of(&shown.unwrap())
+    }
+
+    /// `who`'s device is killed and started again: what the kill left is recovered.
+    pub(crate) fn kill_and_start_again(&mut self, who: Who) {
+        let now = self.time();
+        let side = self.side(who);
+        side.link = None;
+        drop(side.host.take());
+        side.open(now.wall_seconds);
+    }
+}
+
+fn other(who: Who) -> Who {
+    match who {
+        Who::Ana => Who::Ben,
+        Who::Ben => Who::Ana,
+    }
+}
+
+impl Side {
+    /// A device whose document folder holds the steps of `made`, opened at `now`, with one window.
+    fn new(name: &str, made: &Replica, now: u64) -> Self {
+        let scratch = Scratch::new(name);
+        let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+        let mut file = Replica::open(
+            OpeningId::from_random(1),
+            open(folder.file(), folder.session()),
+            &AllowAll,
+        )
+        .unwrap();
+        for step in made.history().steps() {
+            file.receive(step.clone(), &AllowAll).unwrap();
+        }
+        drop(file);
+        let (host, window, welcomed) = open_host(&scratch, now);
+        Self {
+            scratch,
+            host: Some(host),
+            window,
+            told: vec![welcomed],
+            link: None,
+        }
+    }
+
+    /// Opens the document host again, which recovers what a kill left, and attaches a new window.
+    fn open(&mut self, now: u64) {
+        let (host, window, welcomed) = open_host(&self.scratch, now);
+        self.host = Some(host);
+        self.window = window;
+        self.told.push(welcomed);
+    }
+
+    pub(crate) fn host(&mut self) -> &mut DocumentHost<JsonLinesStore> {
+        self.host.as_mut().expect("the device runs")
+    }
+
+    /// The author's place, as the document's folder keeps it.
+    pub(crate) fn place(&self) -> AuthorPlace {
+        DocumentFolder::open(self.scratch.path().join("document"))
+            .unwrap()
+            .place()
+            .unwrap()
+    }
+
+    fn keep_told(&mut self, events: Vec<(WindowId, WindowEvent)>) {
+        let window = self.window;
+        self.told.extend(events.into_iter().filter_map(|(to, event)| {
+            let kept = to == window
+                && !matches!(
+                    event,
+                    WindowEvent::Text { .. } | WindowEvent::Held(_) | WindowEvent::People(_) | WindowEvent::Previews(_)
+                );
+            kept.then_some(event)
+        }));
+    }
+
+    /// What the window was told since this was last asked.
+    pub(crate) fn take_told(&mut self) -> Vec<WindowEvent> {
+        std::mem::take(&mut self.told)
+    }
+
+    /// The last character of `words` in the text the window shows now, where it stands once.
+    fn after(&mut self, words: &str, now: HostNow) -> WindowCharId {
+        let window = self.window;
+        let shown = self.host().shown_text_now(window, now).0.unwrap();
+        let mut characters: Vec<(WindowCharId, char)> = Vec::new();
+        for paragraph in &shown.paragraphs {
+            for chunk in &paragraph.chunks {
+                let WindowCharId::Real(first) = chunk.first else {
+                    panic!("the window types in no session");
+                };
+                characters.extend(chunk.text.chars().enumerate().map(|(n, character)| {
+                    let id = Dot {
+                        counter: first.counter + n as u64,
+                        ..first
+                    };
+                    (WindowCharId::Real(id), character)
+                }));
+            }
+            characters.push((WindowCharId::Real(paragraph.id), '¶'));
+        }
+        let text: String = characters.iter().map(|(_, character)| character).collect();
+        assert_eq!(text.matches(words).count(), 1, "{words:?} stands once in {text:?}");
+        let at = text[..text.find(words).unwrap()].chars().count() + words.chars().count();
+        characters[at - 1].0
+    }
+}
+
+/// The document host of the folder in `scratch`, opened at `now`, with a window attached: the window, and whether its
+/// welcome says connected and apart, as a `connected` event.
+fn open_host(scratch: &Scratch, now: u64) -> (DocumentHost<JsonLinesStore>, WindowId, WindowEvent) {
+    let now = HostNow { wall_seconds: now };
+    let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+    let settings = settings(scratch);
+    let (mut host, _recovered) = DocumentHost::open(folder, &settings, now, |folder| {
+        Ok(open(folder.file(), folder.session()))
+    })
+    .unwrap();
+    let (attached, _) = host.attach(now);
+    let welcomed = WindowEvent::Connected {
+        connected: attached.welcome.connected,
+        apart: attached.welcome.apart,
+    };
+    (host, attached.window, welcomed)
+}
+
+/// The text of `shown`, with `¶` between paragraphs.
+pub(crate) fn text_of(shown: &ShownText) -> String {
+    shown
+        .paragraphs
+        .iter()
+        .map(|paragraph| {
+            paragraph
+                .chunks
+                .iter()
+                .map(|chunk| chunk.text.as_str())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("¶")
+}
+
+/// Main, by the dot of the document's creating step, which names it.
+pub(crate) const MAIN: Dot = Dot {
+    opening: OpeningId::from_random(0x5eed),
+    counter: 1,
+};
+
+/// A replica of a document of `paragraphs`, made by someone else.
+fn document(paragraphs: &[&str]) -> Replica {
+    let maker = AuthorId(9);
+    let mut made = Replica::new(MAIN.opening);
+    let insert = |after: Option<Dot>, text: String| {
+        Primitives(vec![Primitive::Insert {
+            sequence: Key::of_document("text"),
+            after,
+            text,
+        }])
+    };
+    let created = made
+        .create(maker, 0, insert(None, PARAGRAPH_BREAK.to_string()), &AllowAll)
+        .unwrap()
+        .id;
+    let text = paragraphs.join(&PARAGRAPH_BREAK.to_string());
+    if !text.is_empty() {
+        made.make(maker, 0, insert(Some(created), text), &AllowAll).unwrap();
+    }
+    made
+}
+
+fn open(file: std::path::PathBuf, session: std::path::PathBuf) -> JsonLinesStore {
+    JsonLinesStore::open(file, session)
+        .map_err(|error| Error::Document(Box::new(error)))
+        .unwrap()
+}
+
+/// The scenarios' settings: 3 words of radius, idle 2 s, longest 10 s.
+fn settings(scratch: &Scratch) -> Settings {
+    let data = scratch.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("settings.toml"),
+        "format = 1\n[locks]\nidle = 2\nlongest = 10\nradius = 3\n",
+    )
+    .unwrap();
+    Settings::load(&data).unwrap()
+}
