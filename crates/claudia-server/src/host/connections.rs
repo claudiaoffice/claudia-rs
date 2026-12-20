@@ -278,6 +278,11 @@ impl ConnectionChannels {
             }
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
+        self.told_windows()
+    }
+
+    /// What detaching connections told the windows since it was last asked, as an output of its own.
+    fn told_windows(&mut self) -> HostOutput {
         HostOutput {
             windows: std::mem::take(&mut self.told),
             ..HostOutput::default()
