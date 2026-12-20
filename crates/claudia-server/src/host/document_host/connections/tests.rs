@@ -301,3 +301,21 @@ fn a_connection_detached_is_sent_nothing_more() {
     );
     assert_eq!(host.receive(None, &steps[0], NOW).unwrap().connections, []);
 }
+
+/// Taiga #1062: the connections a first replica attached before its document came keep their keys and how they stood,
+/// those caught up are handed back to be told again, and no key given then, also to a connection closed since, is
+/// given again.
+#[test]
+fn connections_taken_over_keep_their_keys_and_no_key_given_before_is_given_again() {
+    let scratch = Scratch::new("taken-over");
+    let mut host = scratch.host();
+    let mut awaiting = AttachedConnections::default();
+    let keys: Vec<ConnectionKey> = (0..3).map(|_| awaiting.attach(Have::default())).collect();
+    awaiting.caught_up_received(keys[1]);
+    awaiting.detach(keys[2]);
+    assert_eq!(host.take_over_connections(awaiting), [keys[1]]);
+    assert!(!host.has_caught_up_received(keys[1]));
+    assert_eq!(host.attached_connections(), 2);
+    let (next, _, _) = host.attach_connection(NOW);
+    assert_eq!(next, ConnectionKey(3));
+}

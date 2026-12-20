@@ -23,7 +23,7 @@ made after a claim's release stays listed as pending for good (P2P design, decis
 ## Found
 
 - **Bug, Taiga #1200 (size 2):** a key pressed after one's own words lost a lock race between devices is refused as
-  `not_found`, and the web client drops it. Its test is `test.fail` until fixed.
+  `not_found`, and the web client drops it. Fixed in PR 82: it is refused as `locked`, held by the claim that won.
 - **Limit, Taiga #1201:** a step lost on a connection that stays up is never asked for again; only a new connection's
   catch-up brings it. TCP loses nothing, so it matters with a lossy transport (#1092).
 - **Limit, Q3 (Taiga #1118):** with three devices, two ends that each wrote alone while the middle was down: the first

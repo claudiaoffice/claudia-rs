@@ -149,5 +149,4 @@ What each task of the cut adds here:
   held. `FaultyLink` reads only the frames' lengths and kinds (D3165), never a message: `drop`, `hold` and `release`,
   `delay` on either way, `cut` and `back` as `Network` does. `converge` reads every device's fingerprint until they
   show the same main and paragraphs the test expects: a step made after a claim's release stays listed as pending for
-  good (P2P design, decision 25), so equal fingerprints, not an empty `pending`, are what converging means. A test of a
-  bug not fixed yet is `test.fail`, with its Taiga issue named.
+  good (P2P design, decision 25), so equal fingerprints, not an empty `pending`, are what converging means.

@@ -145,8 +145,8 @@ impl Sessions {
         };
         if !typing && self.typing.live().is_some() {
             // An edit that names a character not here is not made, and takes no lock over.
-            if !self.in_text(parts.replica, &command) {
-                return Err(EditRefusal::NotFound);
+            if let Some(why) = self.typing.refusal_beyond_session(parts.replica, &command) {
+                return Err(refusal(&why));
             }
             if self.typing.touches_live_session(parts.replica, &command) {
                 return Err(EditRefusal::Locked {
@@ -174,21 +174,6 @@ impl Sessions {
             }
             Err(error) => Err(self.failed(parts, output, *error)),
         }
-    }
-
-    /// Whether the text holds every character `command` names by its dot, on the typing's branch.
-    fn in_text<S: Store>(&self, replica: &mut Replica<S>, command: &ReplaceTextCommand) -> bool {
-        let branch = self.typing.branch().clone();
-        let text = replica.branch(&branch).content().text(&self.text);
-        let removed = command.delete.into_iter().flat_map(|(first, last)| [first, last]);
-        command
-            .after
-            .into_iter()
-            .chain(removed)
-            .all(|character| match character {
-                SessionChar::Dot(dot) => text.is_some_and(|text| text.contains(dot)),
-                SessionChar::Local(_) => true,
-            })
     }
 
     /// The caret of `window` is now right after `at` (protocol 4's `look`): out of the live session it types in, the
@@ -444,20 +429,25 @@ impl Sessions {
         if self.typing.live().is_none() {
             self.typing_window = None;
         }
-        match error.why {
-            TypingFailure::Make(MakeError::Held { claim }) => EditRefusal::Locked {
-                holder: Holder::Person {
-                    opening: claim.opening,
-                    name: None,
-                },
-            },
-            TypingFailure::Make(MakeError::Store(_)) => {
-                *parts.write_failed = true;
-                EditRefusal::DocumentClosing
-            }
-            // A character not here, or a document or branch with nothing to type after: nothing names it.
-            TypingFailure::NotFound | TypingFailure::Make(_) => EditRefusal::NotFound,
+        if matches!(error.why, TypingFailure::Make(MakeError::Store(_))) {
+            *parts.write_failed = true;
         }
+        refusal(&error.why)
+    }
+}
+
+/// The refusal protocol 4 gives for a command not made because of `why`.
+fn refusal<E>(why: &TypingFailure<E>) -> EditRefusal {
+    match why {
+        TypingFailure::Make(MakeError::Held { claim }) => EditRefusal::Locked {
+            holder: Holder::Person {
+                opening: claim.opening,
+                name: None,
+            },
+        },
+        TypingFailure::Make(MakeError::Store(_)) => EditRefusal::DocumentClosing,
+        // A character not here, or a document or branch with nothing to type after: nothing names it.
+        TypingFailure::NotFound | TypingFailure::Make(_) => EditRefusal::NotFound,
     }
 }
 

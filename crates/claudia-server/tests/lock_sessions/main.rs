@@ -10,6 +10,7 @@ mod failing_store;
 mod device;
 mod failing;
 mod lost_and_apart;
+mod lost_race;
 mod other_waited;
 mod presence;
 mod previews;

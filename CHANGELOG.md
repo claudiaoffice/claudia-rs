@@ -7,6 +7,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Between devices
 
+- A first replica (D3190, D3191, #1062): a program started with `--device` answers a window's `hello` for a document
+  it does not have by fetching it from the devices it dials. The welcome waits until a connection has caught up, up to
+  10 s, and is otherwise refused with `not_found`; nothing is made on the disk until the document's creating step has
+  come, which must be the first step another device sends it. Without `--device`, such a `hello` is refused at once,
+  as before. No message or byte of the peer protocol changed.
 - Presence and previews (D3162, D3175, D3176, #1061): each device sends its presence, keyed by its opening, and the
   preview of its typing, keyed by its claim, with a growing number and a body of format 1 (D3175): the author's id,
   name and colour, the branch and each window's caret and selection; a preview's place, text and caret. Only the
@@ -33,6 +38,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
   document created while the program runs too, without a restart (#1132). A connection kept after the
   hellos logs `connected to another device document=… program_run=…`, in the span `device{address=…}` that names the
   other end's address, as do the connection's other lines.
+- The listener for devices holds at most 64 connections, 8 of them in their hello (D3186, #1131); both are settings
+  in `[listener_for_devices]` of the settings file, `open` and `in_hello`. A connection over either is sent the
+  preamble and the closing "limit", and dropped; the log says `a connection from another device was refused` with
+  its address and the cap. No message or byte changed.
 - What a device types goes to its connections: a lock session's result, and a step of its own, are sent live, sealed
   as stored, also when closing the document ends the session (#1059 with #1044).
 - Lock entries and acknowledgements travel (D3167, #1060). Kind 4, locks: `{ entries: Vec<{ id, bytes }>, floor }`,

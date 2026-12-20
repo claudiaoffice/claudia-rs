@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
@@ -12,14 +13,16 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::Error;
 use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
-    ConnectionKey, ConnectionRequest, Have, HostEnd, HostRequests, LockEntries, MainFingerprint, PRESENCE_REQUESTS,
-    PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock, WindowRequest,
+    ConnectionKey, ConnectionRequest, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries, MainFingerprint,
+    PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
 mod creating;
+mod first_replica;
 
 use creating::HostOpening;
+use first_replica::NotHere;
 
 /// The random number drawn for a document once per run of the program, and kept nowhere: a connection's hello carries
 /// it (D3161).
@@ -48,11 +51,14 @@ pub struct Documents<S = JsonLinesStore> {
     stopping: watch::Sender<bool>,
     /// Where new documents' ids come from, and when they are created (Taiga #1046).
     creating: creating::Sources,
-    /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
-    clock: WallClock,
     /// Who is told each document opened in this run (Taiga #1132). Locked only while `known` is, so that no document
     /// is told twice or missed.
     opened: Mutex<Vec<mpsc::UnboundedSender<DocumentId>>>,
+    /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
+    clock: WallClock,
+    /// How long a window of a first replica waits for its welcome (Taiga #1062); `None` when a window's hello for a
+    /// document not here is refused at once, as when no other device is dialled.
+    first_replicas: Option<Duration>,
 }
 
 /// What this program keeps of one document while it runs.
@@ -136,8 +142,9 @@ where
             known: Mutex::new(HashMap::new()),
             stopping: watch::Sender::new(false),
             creating: creating::Sources::default(),
-            clock: WallClock::SYSTEM,
             opened: Mutex::new(Vec::new()),
+            first_replicas: None,
+            clock: WallClock::SYSTEM,
         }
     }
 
@@ -165,7 +172,7 @@ where
     pub fn open_all(&self) -> Result<(), Error> {
         for id in self.data.document_ids()? {
             // Fails only for a document refused in this run, which stays refused (D3093).
-            let _ = self.windows_channel(id);
+            let _ = self.windows_channel(id, NotHere::Refuse);
         }
         Ok(())
     }
@@ -195,7 +202,8 @@ where
     ///
     /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
     /// the program restarts; [`Error::NoSuchDocument`] when the data folder has no document `id`, for which nothing is
-    /// made; [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
+    /// made; when these documents start first replicas, only once no connection caught up within the time they wait
+    /// (D3190); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
     /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
     /// [`Error::Stopping`] once the program stops.
     pub async fn attach_window(&self, id: DocumentId) -> Result<AttachedWindow, Error> {
@@ -207,7 +215,12 @@ where
     async fn attach(&self, id: DocumentId, may_start_again: bool) -> Result<AttachedWindow, Error> {
         let mut started_again = !may_start_again;
         loop {
-            let (windows, ended) = self.windows_channel(id)?;
+            let not_here = if self.first_replicas.is_some() {
+                NotHere::FirstReplica
+            } else {
+                NotHere::Refuse
+            };
+            let (windows, ended) = self.windows_channel(id, not_here)?;
             let (channels, ends) = host::window_channels();
             let (answer, answered) = oneshot::channel();
             if windows.send(WindowRequest::Attach { channels, answer }).is_ok()
@@ -253,7 +266,7 @@ where
     /// As [`attach_window`](Self::attach_window), but for [`Error::DocumentHostEnded`], said when the document host
     /// ended as it was asked for.
     pub fn connect(&self, id: DocumentId) -> Result<ConnectionSender, Error> {
-        self.windows_channel(id)?;
+        self.windows_channel(id, NotHere::Refuse)?;
         self.connection(id).ok_or(Error::DocumentHostEnded)
     }
 
@@ -311,10 +324,12 @@ where
     }
 
     /// The windows' channel of the document host of `id`, started if none is running and the document is in the data
-    /// folder, and what says when it has ended. Never two for one store: one is started only once the last has ended.
+    /// folder, or as `not_here` says when it is not, and what says when it has ended. Never two for one store: one is
+    /// started only once the last has ended.
     fn windows_channel(
         &self,
         id: DocumentId,
+        not_here: NotHere,
     ) -> Result<(mpsc::UnboundedSender<WindowRequest>, watch::Receiver<HostState>), Error> {
         let mut documents = self.documents();
         // Under the lock, so that `stop` waits for every document host started before.
@@ -327,10 +342,12 @@ where
             return host.state().refusal().map_or(Ok(channel), Err);
         }
         // Checked before anything is made: opening the folder of an id with no document would make one.
-        if !self.data.has_document(id) {
-            return Err(Error::NoSuchDocument);
-        }
-        let host = self.start(&mut documents, id, HostOpening::Existing);
+        let opening = match (self.data.has_document(id), not_here) {
+            (true, _) => HostOpening::Existing,
+            (false, NotHere::FirstReplica) => HostOpening::FirstReplica,
+            (false, NotHere::Refuse) => return Err(Error::NoSuchDocument),
+        };
+        let host = self.start(&mut documents, id, opening);
         Ok((host.windows.clone(), host.state.clone()))
     }
 
@@ -367,7 +384,18 @@ where
             presence: presence_requests,
             stopping: self.stopping.subscribe(),
         };
-        let task = tokio::spawn(host::serve(open, requests, clock));
+        let task = if let HostOpening::FirstReplica = opening {
+            let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
+            tokio::spawn(host::serve_first_replica(
+                id.creating_step(),
+                within,
+                open,
+                requests,
+                clock,
+            ))
+        } else {
+            tokio::spawn(host::serve(open, requests, clock))
+        };
         tokio::spawn(async move {
             // A panic stays in its document (coding standards §6): its windows' channels are closed with it, and the
             // next window to attach starts a new document host from the store (D3081). Its document is not logged.

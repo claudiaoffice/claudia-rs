@@ -610,6 +610,11 @@ _not_: program run id, which names the other end's program for a document.
 What a document host sends a connection, on the connection's bounded channel: steps delivered, to pass on
 (`ConnectionEvent`).
 
+**Awaiting first replica**
+A first replica's document host before the document's creating step came from another device: it has no folder, store
+or replica, answers connections as a replica that holds nothing, and lets its windows wait (`Awaiting`, Taiga #1062,
+D3190).
+
 **Dialler**
 The task that keeps a connection for one document to one device address open, dialling again when it closes (D3164).
 
@@ -617,3 +622,8 @@ The task that keeps a connection for one document to one device address open, di
 The listener other devices connect to, on an address of its own, `127.0.0.1:8766` unless the command line names one
 with `--listen` (D3160).
 _not_: the browser's port, where windows connect.
+
+**Caps on the listener for devices**
+How many connections the listener for devices holds at once: open, and of those still **in their hello**, from being
+taken until the hellos are done (`ListenerCaps`, D3186). A connection over either is refused "limit". Each connection
+takes a unit of **room** under each cap, which it gives back as it leaves its hello and as it closes (`Admissions`).

@@ -58,8 +58,13 @@ impl Program {
             data.name_the_author(name);
         }
         let author_name = data.settings().author_name().to_owned();
+        let mut documents = Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset));
+        // A window's hello for a document not here fetches it from the devices dialled (the design skeleton's Q6).
+        if !line.devices.is_empty() {
+            documents = documents.with_first_replicas(crate::host::FIRST_REPLICA_WITHIN);
+        }
         Ok(Self {
-            documents: Arc::new(Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset))),
+            documents: Arc::new(documents),
             author_name,
             devices: line.devices,
             listen: line.listen,
@@ -146,7 +151,10 @@ impl Program {
         };
         let started = self.documents.open_all().and_then(|()| {
             devices
-                .map(|devices| Connections::start(Arc::clone(&self.documents), devices, &self.devices))
+                .map(|devices| {
+                    let caps = self.documents.data().settings().listener_caps();
+                    Connections::start(Arc::clone(&self.documents), devices, caps, &self.devices)
+                })
                 .transpose()
         });
         let (served, connections) = match started {

@@ -9,8 +9,6 @@ const [FIRST = '', ...REST] = START
 const RED_AND_BLUE = areOneOf([`${FIRST} red blue`, ...REST], [`${FIRST} blue red`, ...REST])
 
 test('Two devices typing at once in the same words converge, and a character typed after the claim lost is refused as held', async ({ devices }) => {
-  // The key pressed after one's own words lost the race is refused as not found today, and the web client drops it.
-  test.fail(true, 'Taiga #1200')
   const mesh = await startMesh(devices, 2, [[1, 0]])
   try {
     const windows = await Promise.all(mesh.devices.map((device) => mesh.open(device)))

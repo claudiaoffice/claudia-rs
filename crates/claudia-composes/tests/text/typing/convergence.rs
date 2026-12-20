@@ -192,9 +192,6 @@ fn type_on(device: &mut Device, command: &ReplaceTextCommand, time: u64) {
         device.replica.history().steps().len(),
         device.replica.lock_entries().len(),
     );
-    // A claim that won may hide a step the live session holds characters of: then a command naming them may not be
-    // found.
-    let hidden = Shown::of(&text_of(&device.replica), previewed(device)).is_none();
     let was_live = device.typing.live().is_some();
     let made = device
         .typing
@@ -204,14 +201,13 @@ fn type_on(device: &mut Device, command: &ReplaceTextCommand, time: u64) {
         Err(error) => error.locks.clone(),
     });
     // Refused where someone else holds a part it touches, or the store failed: the next event goes on. Never for a
-    // character the device shows, but in the race of a lost claim (D3125): a claim that won hides characters the
-    // session held, or, once the session ended, its result.
+    // character the device shows: in the race of a lost claim, the characters a claim that won hides, of the session
+    // or, once it ended, of its result, are held by that claim (D3120, Taiga #1200).
     let ended = match &made {
         Ok(typed) => typed.ended.is_some(),
         Err(error) => {
-            let race = hidden || error.ended.is_some();
             assert!(
-                error.why != TypingFailure::NotFound || race,
+                error.why != TypingFailure::NotFound,
                 "{command:?} names what the device shows"
             );
             error.ended.is_some()

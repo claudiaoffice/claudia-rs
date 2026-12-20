@@ -19,7 +19,7 @@ use claudia_core::replication::{
 };
 use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
-use claudia_server::connection::{Connections, KeptCounts};
+use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{AttachedWindow, MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
 use claudia_server::program::{DataFolder, DocumentId};
@@ -166,7 +166,10 @@ impl Device {
     /// A device on the data folder `scratch`, its documents opened, connected: listening on `listener` and dialling
     /// `dials`.
     fn open(scratch: Scratch, listener: TcpListener, dials: &[SocketAddr]) -> Self {
-        let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
+        // A window's hello for a document not here starts a first replica of it, as in a program that dials others
+        // (Taiga #1062).
+        let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_first_replicas(AGREE_WITHIN);
+        let documents = Arc::new(documents);
         documents.open_all().unwrap();
         let mut device = Self {
             scratch,
@@ -200,7 +203,8 @@ impl Device {
 
     fn connect_on(&mut self, listener: TcpListener, dials: &[SocketAddr]) {
         let dials: Vec<String> = dials.iter().map(ToString::to_string).collect();
-        self.connections = Some(Connections::start(Arc::clone(&self.documents), listener, &dials).unwrap());
+        self.connections =
+            Some(Connections::start(Arc::clone(&self.documents), listener, ListenerCaps::default(), &dials).unwrap());
     }
 
     /// How many connections the device met and keeps, from now on (D3161).
@@ -234,6 +238,23 @@ impl Device {
             .join(id.to_string())
             .join("document.jsonl");
         (id, file)
+    }
+
+    /// A window attached to the document `id`: as for a document the device does not have, which comes as a first
+    /// replica, once a connection caught up (Taiga #1062).
+    pub(crate) async fn window_on(&self, id: DocumentId) -> AttachedWindow {
+        self.documents.attach_window(id).await.unwrap()
+    }
+
+    /// Opens the document `id`, which the device does not have, as a first replica: it comes from the devices dialled
+    /// (Taiga #1062).
+    pub(crate) fn open_first_replica(&self, id: DocumentId) {
+        self.documents.open_first_replica(id).unwrap();
+    }
+
+    /// Whether the device's data folder holds a folder for the document `id`.
+    pub(crate) fn holds(&self, id: DocumentId) -> bool {
+        self.scratch.path().join("documents").join(id.to_string()).exists()
     }
 
     /// Takes `steps` in, as if typed on this device (standing in for Taiga #1044).
@@ -278,7 +299,12 @@ impl Device {
 
     /// Main's fingerprint of the document (D3100).
     pub(crate) async fn main(&self) -> MainFingerprint {
-        self.documents.debug_fingerprint(DOCUMENT).await.unwrap()
+        self.main_of(DOCUMENT).await
+    }
+
+    /// Main's fingerprint of the document `id` (D3100).
+    pub(crate) async fn main_of(&self, id: DocumentId) -> MainFingerprint {
+        self.documents.debug_fingerprint(id).await.unwrap()
     }
 
     /// Stops the device's document hosts, each closing its store.
