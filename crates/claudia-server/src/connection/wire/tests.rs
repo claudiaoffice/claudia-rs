@@ -144,15 +144,6 @@ fn a_have_carries_both_version_vectors() {
     assert_eq!(reader.frame(), Ok(Some(Received::Message(Message::Have(have)))));
 }
 
-/// Locks and acknowledgements are Taiga #1060's: this build reads their frames as kinds it does not take in yet,
-/// which the connection passes over.
-#[test]
-fn the_kinds_not_built_yet_are_read_as_such() {
-    for (byte, kind) in [(4, Kind::Locks), (6, Kind::Acknowledgement)] {
-        assert_eq!(read(&[0, 0, 0, 2, byte, 0]), Ok(Some(Received::NotBuilt(kind))));
-    }
-}
-
 #[test]
 fn presence_and_previews_travel_with_their_key_and_number_in_the_clear_and_their_body_as_given() {
     let presence = Message::Presence {
@@ -246,6 +237,24 @@ fn a_sealed_step_larger_than_the_limit_is_refused() {
         bytes: vec![1; SEALED_LIMIT + 1],
     };
     assert_eq!(read(&encode(&Message::Steps(vec![larger]))), Err(WireError::Limit));
+}
+
+#[test]
+fn a_sealed_lock_entry_larger_than_the_limit_is_refused() {
+    let entries = |length| LockEntries {
+        entries: vec![claudia_core::storage::SealedLock {
+            id: dot(5, 1),
+            bytes: vec![1; length],
+        }],
+        floor: None,
+    };
+    let largest = entries(SEALED_LIMIT);
+    let frame = encode(&Message::Locks(largest.clone()));
+    assert_eq!(read(&frame), Ok(Some(Received::Message(Message::Locks(largest)))));
+    assert_eq!(
+        read(&encode(&Message::Locks(entries(SEALED_LIMIT + 1)))),
+        Err(WireError::Limit)
+    );
 }
 
 #[test]

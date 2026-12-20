@@ -353,7 +353,7 @@ fn the_preview_goes_when_the_claim_lost() {
     );
     other.apply(&events);
     assert_eq!(other.previews().len(), 1);
-    let events = ana.receive_lock(carls);
+    let events = ana.receive_lock(&carls);
     other.apply(&events);
     assert_eq!(other.previews(), []);
     assert_eq!(other.drawn(), other.text());

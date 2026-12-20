@@ -18,8 +18,8 @@ use claudia_core::storage::Store;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use connections::{
-    CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, PART_BYTES, PART_STEPS,
-    StepRefusal,
+    Acknowledgement, CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries,
+    PART_BYTES, PART_STEPS, StepRefusal,
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{

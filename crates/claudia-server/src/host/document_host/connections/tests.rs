@@ -98,7 +98,7 @@ fn have_of(steps: &[SealedStep]) -> Have {
     }
     Have {
         steps: replica.history().version_vector().clone(),
-        locks: VersionVector::default(),
+        locks: replica.acknowledged().locks,
     }
 }
 
@@ -277,7 +277,7 @@ fn whether_the_other_said_caught_up_is_kept_until_the_connection_detaches() {
     let (connection, _) = host.attach_connection();
     let (other, _) = host.attach_connection();
     assert!(!host.has_caught_up_received(connection));
-    host.caught_up_received(connection);
+    host.caught_up_received(connection, NOW);
     assert!(host.has_caught_up_received(connection));
     assert!(!host.has_caught_up_received(other));
     host.detach_connection(connection);
@@ -294,7 +294,7 @@ fn a_connection_detached_is_sent_nothing_more() {
     host.catch_up(connection, &Have::default(), 0).unwrap();
     host.detach_connection(connection);
     host.keep_first_have(connection, Have::default());
-    host.caught_up_received(connection);
+    host.caught_up_received(connection, NOW);
     assert_eq!(
         host.catch_up(connection, &Have::default(), 0),
         Ok(CatchUpPart::LastSteps(Vec::new()))

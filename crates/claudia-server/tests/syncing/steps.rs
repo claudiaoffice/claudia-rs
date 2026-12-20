@@ -4,25 +4,20 @@
 
 #![expect(
     clippy::unwrap_used,
-    clippy::panic,
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-mod common;
-mod devices;
-#[path = "syncing_steps/presence_and_previews.rs"]
-mod presence_and_previews;
-
+use crate::devices::scripted::Scripted;
+use crate::devices::{Author, Device, creating_step};
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::SealedStep;
-use claudia_server::connection::wire::{ClosingReason, FrameReader, Hello, Message, PREAMBLE, Received, encode};
+use claudia_server::connection::wire::{ClosingReason, Hello, Message, PREAMBLE, encode};
 use claudia_server::host::Have;
-use devices::{Author, Device, creating_step};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 /// Completes once every one of `devices` has every one of `steps`, and checks that their mains are the same.
-async fn agree(devices: &[&Device], steps: &[SealedStep]) {
+pub(crate) async fn agree(devices: &[&Device], steps: &[SealedStep]) {
     for device in devices {
         device.has(steps).await;
     }
@@ -137,58 +132,12 @@ async fn a_device_that_stopped_and_started_again_catches_up() {
     agree(&[&a, &b], &[offline, first, later, bens].concat()).await;
 }
 
-/// The other end of a connection, scripted over a real socket: it says what it has and reads what comes.
-struct Scripted {
-    stream: TcpStream,
-    frames: FrameReader,
-}
-
-impl Scripted {
-    async fn dial(device: &Device) -> Self {
-        let mut stream = TcpStream::connect(device.address()).await.unwrap();
-        stream.write_all(&PREAMBLE).await.unwrap();
-        let hello = Hello {
-            document: creating_step().id,
-            program_run: [9; 8],
-            step_formats: vec![1],
-        };
-        stream.write_all(&encode(&Message::Hello(hello))).await.unwrap();
-        let mut scripted = Self {
-            stream,
-            frames: FrameReader::default(),
-        };
-        while scripted.frames.preamble().unwrap().is_none() {
-            scripted.fill().await;
-        }
-        scripted
-    }
-
-    async fn fill(&mut self) {
-        let mut bytes = [0; 4096];
-        let count = self.stream.read(&mut bytes).await.unwrap();
-        assert_ne!(count, 0, "the device closed the connection");
-        self.frames.push(&bytes[..count]);
-    }
-
-    /// The next message other than a ping.
-    async fn message(&mut self) -> Message {
-        loop {
-            match self.frames.frame().unwrap() {
-                Some(Received::Message(Message::Ping)) => {}
-                Some(Received::Message(message)) => return message,
-                Some(other) => panic!("not a message: {other:?}"),
-                None => self.fill().await,
-            }
-        }
-    }
-}
-
 fn ids(steps: &[SealedStep]) -> Vec<Dot> {
     steps.iter().map(|step| step.id).collect()
 }
 
 /// What a replica that has `steps` and the creating step has.
-fn have_of(steps: &[SealedStep]) -> VersionVector {
+pub(crate) fn have_of(steps: &[SealedStep]) -> VersionVector {
     let mut replica = claudia_core::replication::Replica::new(claudia_core::replication::OpeningId::from_random(2));
     for step in std::iter::once(creating_step()).chain(steps.iter().cloned()) {
         replica

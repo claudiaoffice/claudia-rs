@@ -1,6 +1,12 @@
 //! Presence and previews between devices, headless (Taiga #1061, D3162): someone on another device is seen like
 //! someone in another window of the same device, with the name their presence carries.
 
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
 use std::time::Duration;
 
 use claudia_composes::TextAnchor;
@@ -8,8 +14,8 @@ use claudia_server::host::{
     AttachedWindow, PlaceWindow, PreviewId, RequestToken, TextEdit, Typist, WindowEvent, WindowPlace,
 };
 
-use super::agree;
 use crate::devices::{Device, creating_step};
+use crate::steps::agree;
 
 /// How long a window waits for what another device sent: far more than the 1 s the scenarios allow, so that a slow
 /// machine does not fail the test, and far less than the 5 s after which presence is forgotten.

@@ -17,10 +17,20 @@ pub const BUFFER_SHARE_STEPS: usize = 1000;
 /// they came: at as many, they are dropped.
 pub const BUFFER_SHARE_BYTES: usize = 16 * 1024 * 1024;
 
-/// The record of who brought each waiting step, and each connection's buffer share.
+/// What waits and was brought by a connection: a step in the causal buffer, or a lock entry in the lock stream's (Taiga
+/// #1060). Steps and lock entries are numbered apart, so one of each may have the same dot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Waiting {
+    /// A step, by its id.
+    Step(Dot),
+    /// A lock entry, by its id.
+    Lock(Dot),
+}
+
+/// The record of who brought each waiting step and lock entry, and each connection's buffer share, which counts both.
 #[derive(Debug, Default)]
 pub(super) struct BufferShares {
-    brought: BTreeMap<Dot, Brought>,
+    brought: BTreeMap<Waiting, Brought>,
     shares: BTreeMap<ConnectionKey, BufferShare>,
 }
 
@@ -49,14 +59,16 @@ struct BufferShare {
 pub(super) struct TakenShare {
     /// The ids of the steps it brought that wait.
     pub(super) steps: Vec<Dot>,
+    /// The ids of the lock entries it brought that wait.
+    pub(super) locks: Vec<Dot>,
     /// The connections that brought one of them again.
     pub(super) ask_anew: BTreeSet<ConnectionKey>,
 }
 
 impl BufferShares {
-    /// Keeps that `connection` brought the step `id` of `bytes` sealed bytes, which waits now and was not waiting
+    /// Keeps that `connection` brought `id`, of `bytes` sealed bytes,, which waits now and was not waiting
     /// before. Returns whether the connection's buffer share is full with it.
-    pub(super) fn brought(&mut self, connection: ConnectionKey, id: Dot, bytes: usize) -> bool {
+    pub(super) fn brought(&mut self, connection: ConnectionKey, id: Waiting, bytes: usize) -> bool {
         self.brought.insert(
             id,
             Brought {
@@ -71,9 +83,9 @@ impl BufferShares {
         share.steps >= BUFFER_SHARE_STEPS || share.bytes >= BUFFER_SHARE_BYTES
     }
 
-    /// Keeps that `connection` brought again the step `id`, which waits as brought before. Its own copy, again, or a
+    /// Keeps that `connection` brought again `id`, which waits as brought before. Its own copy, again, or a
     /// step not in the record, as one no connection brought, is passed over.
-    pub(super) fn brought_again(&mut self, connection: ConnectionKey, id: Dot) {
+    pub(super) fn brought_again(&mut self, connection: ConnectionKey, id: Waiting) {
         if let Some(brought) = self.brought.get_mut(&id)
             && brought.bringer != connection
         {
@@ -81,9 +93,9 @@ impl BufferShares {
         }
     }
 
-    /// The connections that brought the waiting step `id`, the first and those that brought it again; none if no
+    /// The connections that brought `id`, waiting, the first and those that brought it again; none if no
     /// connection did.
-    pub(super) fn bringers(&self, id: Dot) -> Vec<ConnectionKey> {
+    pub(super) fn bringers(&self, id: Waiting) -> Vec<ConnectionKey> {
         self.brought.get(&id).map_or_else(Vec::new, |brought| {
             std::iter::once(brought.bringer)
                 .chain(brought.again.iter().copied())
@@ -91,10 +103,10 @@ impl BufferShares {
         })
     }
 
-    /// Forgets the steps `ids`, delivered: they wait no more.
-    pub(super) fn delivered(&mut self, ids: &[Dot]) {
+    /// Forgets `ids`, delivered: they wait no more.
+    pub(super) fn delivered(&mut self, ids: impl IntoIterator<Item = Waiting>) {
         for id in ids {
-            if let Some(brought) = self.brought.remove(id) {
+            if let Some(brought) = self.brought.remove(&id) {
                 self.lessen(brought.bringer, brought.bytes);
             }
         }
@@ -107,7 +119,10 @@ impl BufferShares {
             if brought.bringer != connection {
                 return true;
             }
-            taken.steps.push(id);
+            match id {
+                Waiting::Step(step) => taken.steps.push(step),
+                Waiting::Lock(lock) => taken.locks.push(lock),
+            }
             taken.ask_anew.append(&mut brought.again);
             false
         });

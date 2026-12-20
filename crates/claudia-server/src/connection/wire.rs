@@ -3,11 +3,11 @@
 //! as they come and gives back whole frames, so that it knows no socket and counts every byte that came (D3164).
 
 use claudia_core::replication::{Dot, OpeningId, VersionVector};
-use claudia_core::storage::SealedStep;
+use claudia_core::storage::{SealedLock, SealedStep};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::host::Have;
+use crate::host::{Acknowledgement, Have, LockEntries};
 
 /// The major version of the peer protocol this build speaks: 0 until the first stable release (D3160).
 pub const MAJOR: u16 = 0;
@@ -65,11 +65,11 @@ pub enum Kind {
     Have = 2,
     /// [`Message::Steps`].
     Steps = 3,
-    /// Lock entries: Taiga #1060's, not taken in by this build.
+    /// [`Message::Locks`].
     Locks = 4,
     /// [`Message::CaughtUp`].
     CaughtUp = 5,
-    /// An acknowledgement: Taiga #1060's, not taken in by this build.
+    /// [`Message::Acknowledgement`].
     Acknowledgement = 6,
     /// [`Message::Presence`].
     Presence = 7,
@@ -166,8 +166,12 @@ pub enum Message {
     Have(Have),
     /// Sealed steps, as their store keeps them (D3160).
     Steps(Vec<SealedStep>),
+    /// Sealed lock entries, as their store keeps them, and in catch-up the sealed floor (D3162, D3167).
+    Locks(LockEntries),
     /// The end has sent all the other lacked: live steps follow (D3162).
     CaughtUp,
+    /// What a replica acknowledged, passed on as it came (D3162, D3167).
+    Acknowledgement(Acknowledgement),
     /// The presence of one opening (D3162): its key and number in the clear, its body as it came (D3175).
     Presence {
         /// The opening.
@@ -197,8 +201,6 @@ pub enum Message {
 pub enum Received {
     /// A message this build takes in.
     Message(Message),
-    /// A kind of this version that this build does not take in yet (locks, acknowledgements).
-    NotBuilt(Kind),
     /// A kind this version does not know, by its byte, as a later minor version may add: passed over (D3160).
     Unknown(u8),
 }
@@ -242,6 +244,21 @@ struct WireHave {
     locks: VersionVector,
 }
 
+/// Lock entries on the wire, each sealed as a step is, and the floor in catch-up (D3167).
+#[derive(Serialize, Deserialize)]
+struct WireLocks {
+    entries: Vec<WireSealed>,
+    floor: Option<Vec<u8>>,
+}
+
+/// An acknowledgement on the wire (D3167).
+#[derive(Serialize, Deserialize)]
+struct WireAcknowledgement {
+    replica: [u8; 8],
+    steps: VersionVector,
+    locks: VersionVector,
+}
+
 /// `message` as one frame: its length, its kind's byte, then its body.
 ///
 /// # Panics
@@ -260,7 +277,29 @@ pub fn encode(message: &Message) -> Vec<u8> {
             }),
         ),
         Message::Steps(steps) => (Kind::Steps, to_body(&to_wire(steps))),
+        Message::Locks(locks) => (
+            Kind::Locks,
+            to_body(&WireLocks {
+                entries: locks
+                    .entries
+                    .iter()
+                    .map(|entry| WireSealed {
+                        id: entry.id,
+                        bytes: entry.bytes.clone(),
+                    })
+                    .collect(),
+                floor: locks.floor.clone(),
+            }),
+        ),
         Message::CaughtUp => (Kind::CaughtUp, Vec::new()),
+        Message::Acknowledgement(acknowledgement) => (
+            Kind::Acknowledgement,
+            to_body(&WireAcknowledgement {
+                replica: acknowledgement.replica,
+                steps: acknowledgement.steps.clone(),
+                locks: acknowledgement.locks.clone(),
+            }),
+        ),
         Message::Presence { opening, number, body } => (
             Kind::Presence,
             to_body(&WirePresence {
@@ -393,7 +432,16 @@ fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
             })
         }
         Kind::Steps => Message::Steps(steps(body)?),
+        Kind::Locks => Message::Locks(locks(body)?),
         Kind::CaughtUp => empty(body, Message::CaughtUp)?,
+        Kind::Acknowledgement => {
+            let acknowledgement: WireAcknowledgement = from_body(body)?;
+            Message::Acknowledgement(Acknowledgement {
+                replica: acknowledgement.replica,
+                steps: acknowledgement.steps,
+                locks: acknowledgement.locks,
+            })
+        }
         Kind::Ping => empty(body, Message::Ping)?,
         Kind::Closing => match body {
             &[byte] => Message::Closing(ClosingReason::of_byte(byte)),
@@ -415,7 +463,6 @@ fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
                 body: preview.body,
             }
         }
-        Kind::Locks | Kind::Acknowledgement => return Ok(Received::NotBuilt(known)),
     };
     Ok(Received::Message(message))
 }
@@ -432,6 +479,25 @@ fn steps(body: &[u8]) -> Result<Vec<SealedStep>, WireError> {
             bytes: step.bytes,
         })
         .collect())
+}
+
+/// The lock entries a frame holds: each at most as large as a sealed step may be (D3163).
+fn locks(body: &[u8]) -> Result<LockEntries, WireError> {
+    let locks: WireLocks = from_body(body)?;
+    if locks.entries.iter().any(|entry| entry.bytes.len() > SEALED_LIMIT) {
+        return Err(WireError::Limit);
+    }
+    Ok(LockEntries {
+        entries: locks
+            .entries
+            .into_iter()
+            .map(|entry| SealedLock {
+                id: entry.id,
+                bytes: entry.bytes,
+            })
+            .collect(),
+        floor: locks.floor,
+    })
 }
 
 fn empty(body: &[u8], message: Message) -> Result<Message, WireError> {
