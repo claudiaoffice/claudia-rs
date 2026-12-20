@@ -145,6 +145,7 @@ pub(crate) fn previews_event(previews: &[TypingPreview]) -> PreviewsEvent {
                     PreviewId::Session(session) => provisional_series(session).0,
                 },
                 user: None,
+                own_window: true,
                 after: preview.after.map(|dot| char_id(WindowCharId::Real(dot))),
                 char_range: preview.char_range.map(|(first, last)| CharRange {
                     from: char_id(WindowCharId::Real(first)),

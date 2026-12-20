@@ -655,7 +655,8 @@ type LanguageEvent = { language: string }                  // the document's lan
 type PreviewsEvent = { items: Preview[] }
 type Preview = {
   id: string                                               // names it while it lasts; opaque
-  user: User | null                                        // who types; null: the device's own other window
+  user: User | null                                        // who types; null: not known here (D3130)
+  own_window: boolean                                      // typed in this device's other window, by its author
   after: CharId | null                                     // the character before the words held; null: the head
   char_range: CharRange | null                             // the words held, real ids only, deleted ones included;
                                                            // null: none, text goes right after `after`

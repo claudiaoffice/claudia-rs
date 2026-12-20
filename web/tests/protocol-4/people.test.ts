@@ -59,7 +59,7 @@ describe('who is on the document, from protocol 4', () => {
 
   it('shows the previews the device last sent, each set replacing the one before (D3133)', async () => {
     const { socket, state } = await welcomed({ ...WELCOME, people: [BEN] })
-    const preview = { id: '~1', user: null, after: ['a3', 9], char_range: QUICK.text, text: 'quickx', caret: 6 }
+    const preview = { id: '~1', user: 'Ana', own_window: true, after: ['a3', 9], char_range: QUICK.text, text: 'quickx', caret: 6 }
     socket.push('previews', { items: [preview] })
     expect(state.previews).toEqual([preview])
     socket.push('previews', { items: [] })

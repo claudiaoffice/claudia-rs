@@ -26,9 +26,13 @@ pub struct Preview {
     /// Names the preview while it lasts, so that a client tells which one a new set replaces; a client keeps it
     /// opaque (D3133).
     pub id: String,
-    /// Who types; none: the device's own other window (D3133).
+    /// Who types; none when their name is not known here, as in D3130. The device's author in another window is
+    /// named, as `own_window` says (D3133).
     #[schemars(with = "Nullable<User>")]
     pub user: Option<User>,
+    /// Whether it is typed in another window of this device, by its author: a client tells "you, in another window"
+    /// by this alone, never by comparing names (D3133).
+    pub own_window: bool,
     /// The character right before the words held; none: they begin the text (D3120).
     #[schemars(with = "Nullable<CharId>")]
     pub after: Option<CharId>,
@@ -53,7 +57,8 @@ mod tests {
     fn a_preview_places_its_text_after_a_character_names_who_types_and_where_the_caret_stands() {
         let preview = Preview {
             id: "~2".to_owned(),
-            user: None,
+            user: Some(User("Ana".to_owned())),
+            own_window: true,
             after: Some(CharId("a".to_owned(), 14)),
             char_range: Some(CharRange {
                 from: CharId("a".to_owned(), 15),
@@ -63,7 +68,7 @@ mod tests {
             caret: 9,
         };
         let wire = json!({
-            "id": "~2", "user": null, "after": ["a", 14], "char_range": {"from": ["a", 15], "to": ["a", 26]},
+            "id": "~2", "user": "Ana", "own_window": true, "after": ["a", 14], "char_range": {"from": ["a", 15], "to": ["a", 26]},
             "text": "brown red fox jumps", "caret": 9
         });
         assert_eq!(serde_json::to_value(&preview).unwrap(), wire);
@@ -72,10 +77,10 @@ mod tests {
 
     #[test]
     fn a_preview_of_words_that_held_no_character_before_has_no_char_range() {
-        let wire = json!({"id": "~1", "user": "Ana", "after": null, "char_range": null, "text": "Thus", "caret": 4});
+        let wire = json!({"id": "~1", "user": null, "own_window": false, "after": null, "char_range": null, "text": "Thus", "caret": 4});
         let preview: Preview = serde_json::from_value(wire).unwrap();
         assert_eq!(preview.char_range, None);
-        assert_eq!(preview.user, Some(User("Ana".to_owned())));
+        assert_eq!((preview.user, preview.own_window), (None, false));
     }
 
     #[test]

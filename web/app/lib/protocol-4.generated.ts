@@ -2520,9 +2520,15 @@ export interface Preview {
    */
   id: string
   /**
-   * Who types; none: the device's own other window (D3133).
+   * Who types; none when their name is not known here, as in D3130. The device's author in another window is
+   * named, as `own_window` says (D3133).
    */
   user: User | null
+  /**
+   * Whether it is typed in another window of this device, by its author: a client tells "you, in another window"
+   * by this alone, never by comparing names (D3133).
+   */
+  own_window: boolean
   /**
    * The character right before the words held; none: they begin the text (D3120).
    */
