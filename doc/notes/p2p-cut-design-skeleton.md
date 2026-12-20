@@ -927,5 +927,5 @@ Once the seams of §3 are agreed, the work splits along them.
 | A kernel read of a branch with its author's pending steps shown, and of the live session's text (D3075, proposed) | Q4 | #1117 |
 | Protocol 4 for the cut: `named`, `not_found` for provisional ids, `PreviewData`, `connected`, the notes (minor version) | D3120, D3164, Q7, Q8 | #1053, #1048 |
 | The peer bodies: presence and preview, format 1 | §3.5 | #1061 |
-| A window's hello for an unknown id starts a first replica (the owner, 2026-12-18) | Q6 | #1062 |
+| A window's hello for an unknown id starts a first replica (the owner, 2026-12-18; D3190, D3191 proposed) | Q6 | #1062 |
 | The cut prunes no lock entries between devices (the owner, 2026-12-18) | Q9 | #1060 |

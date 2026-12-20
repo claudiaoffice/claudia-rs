@@ -110,12 +110,12 @@ pub(super) struct FirstFrame {
 
 /// A first replica's document host before its document came.
 #[derive(Debug)]
-pub(super) struct Unborn {
+pub(super) struct Awaiting {
     /// The document: its creating step's dot (D3110).
     document: Dot,
     /// The key the next connection attached gets.
     next: u64,
-    connections: BTreeMap<ConnectionKey, UnbornConnection>,
+    connections: BTreeMap<ConnectionKey, AwaitingConnection>,
     /// The presence and previews that came, in their order, at most [`PRESENCE_REQUESTS`]: handed to the document
     /// host once it opens, as the other end sends its presence before its steps (D3162).
     places: Vec<(ConnectionKey, PeerPlace)>,
@@ -124,7 +124,7 @@ pub(super) struct Unborn {
 
 /// What a first replica's document host keeps of one connection before its document came.
 #[derive(Debug)]
-struct UnbornConnection {
+struct AwaitingConnection {
     events: mpsc::Sender<ConnectionEvent>,
     /// Where its presence and previews wait to be sent, once it subscribed.
     outbox: Option<Arc<PresenceOutbox>>,
@@ -135,7 +135,7 @@ struct UnbornConnection {
 #[derive(Debug)]
 pub(super) enum Waited {
     /// The document came, in this frame of steps.
-    Came(Unborn, FirstFrame),
+    Came(Awaiting, FirstFrame),
     /// The program stops.
     Stopping,
 }
@@ -143,7 +143,7 @@ pub(super) enum Waited {
 /// Serves a first replica's document host, waiting for the document whose creating step is `document`, until its
 /// first frame of steps comes or the program stops. Its windows wait up to `within` each.
 pub(super) async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut HostRequests) -> Waited {
-    let mut unborn = Unborn {
+    let mut awaiting = Awaiting {
         document,
         next: 0,
         connections: BTreeMap::new(),
@@ -155,19 +155,19 @@ pub(super) async fn wait_for_the_document(document: Dot, within: Duration, reque
             biased;
             // Fails when the program's documents are gone, which stops the document host as well.
             _ = requests.stopping.wait_for(|stopping| *stopping) => return Waited::Stopping,
-            Some(request) = requests.windows.recv() => unborn.serve_window(request),
-            Some(request) = requests.presence.recv() => unborn.serve_presence(request),
+            Some(request) = requests.windows.recv() => awaiting.serve_window(request),
+            Some(request) = requests.presence.recv() => awaiting.serve_presence(request),
             Some(request) = requests.connections.recv() => {
-                if let Some(frame) = unborn.serve_connection(request) {
-                    return Waited::Came(unborn, frame);
+                if let Some(frame) = awaiting.serve_connection(request) {
+                    return Waited::Came(awaiting, frame);
                 }
             }
-            () = WaitingWindows::next_due(Some(&unborn.windows)) => unborn.windows.refuse_due(),
+            () = WaitingWindows::next_due(Some(&awaiting.windows)) => awaiting.windows.refuse_due(),
         }
     }
 }
 
-impl Unborn {
+impl Awaiting {
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
             WindowRequest::Attach { channels, answer } => self.windows.wait(channels, answer),
@@ -213,7 +213,7 @@ impl Unborn {
                 let key = ConnectionKey(self.next);
                 self.next += 1;
                 if answer.send((key, super::Have::default())).is_ok() {
-                    let attached = UnbornConnection {
+                    let attached = AwaitingConnection {
                         events,
                         outbox: None,
                         adopted: AdoptedConnection::default(),

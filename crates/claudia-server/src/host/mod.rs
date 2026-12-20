@@ -303,8 +303,8 @@ pub(crate) async fn serve_first_replica<S: Store + Send + 'static>(
 where
     S::Error: Send + Sync + 'static,
 {
-    let (unborn, frame) = match first_replica::wait_for_the_document(document, within, &mut requests).await {
-        first_replica::Waited::Came(unborn, frame) => (unborn, frame),
+    let (awaiting, frame) = match first_replica::wait_for_the_document(document, within, &mut requests).await {
+        first_replica::Waited::Came(awaiting, frame) => (awaiting, frame),
         // Nothing was opened: nothing to close. The windows waiting are let go with their answers.
         first_replica::Waited::Stopping => return HostEnd::Closed,
     };
@@ -312,7 +312,7 @@ where
         Ok(task) => task,
         Err(end) => return end,
     };
-    unborn.hand_over(&mut task, frame);
+    awaiting.hand_over(&mut task, frame);
     serve_until_stopped(&mut task, &mut requests).await;
     close(task, requests)
 }
