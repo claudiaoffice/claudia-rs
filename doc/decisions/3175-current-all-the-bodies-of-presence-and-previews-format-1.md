@@ -1,7 +1,7 @@
 ---
 id: D3175
 title: "The bodies of presence and previews between devices, format 1"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-20
 round: "E18.9 Presence and previews between devices, for the first P2P cut (Taiga #1061)"
@@ -37,8 +37,8 @@ PreviewBody     { after: Option<Dot>, char_range: Option<(Dot, Dot)>, text: Stri
   goes through a device that cannot read it (P2P design, decision 17). Bytes that are no body of format 1 are not
   kept. A body over 64 KiB is not kept (D3163).
 
-**Notes.** Proposed with Taiga #1061, not yet agreed by the owner; it fixes what the design skeleton's §3.5 sketched,
-with two changes. The caret is optional, as a window that has told no caret yet may have a selection; and a caret at
-the head of the text is `Start`, as a text anchor is (D3123), rather than a text anchor nested inside. The colour is
-picked by the author's id from protocol 3's three colours, as the welcome does: Taiga #1061's comment from #1056's
-review asks that colours be chosen by connection, which the web's drawing decides (#1056).
+**Notes.** Agreed by the owner as written on 2026-12-20 (decision card in the decisions thread). It fixes what the
+design skeleton's §3.5 sketched, with two changes. The caret is optional, as a window that has told no caret yet may
+have a selection; and a caret at the head of the text is `Start`, as a text anchor is (D3123), rather than a text anchor
+nested inside. The colour is picked by the author's id from protocol 3's three colours, as the welcome does: Taiga
+#1061's comment from #1056's review asks that colours be chosen by connection, which the web's drawing decides (#1056).
