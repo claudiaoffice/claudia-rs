@@ -100,11 +100,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
 ### Protocol 4
 
 - Presence between a device's own windows (D3107, #1047): new events `held { items }` and `people { items }`, each the
-  window's whole set now, sent when it changed, `[]` for none. A `HeldWords` item is `{ id, user, after, char_range }`,
-  its id `~k` as the preview of that session's, `user` null for the device's author in another window; a window is
-  never sent its own lock. A `WindowPlace` item is `{ id, user, caret: { after } | null, selection }`, its id the
-  connection's, by real ids only. They follow the welcome, whose `presence` stays empty. The `released` event is sent
-  to the window whose result waited, once it is let through.
+  window's whole set now, sent when it changed, `[]` for none. A `HeldWords` item is `{ id, user, own_window, after,
+  char_range }`, its id `~k` as the preview of that session's; a window is never sent its own lock. A `WindowPlace`
+  item is `{ id, user, own_window, caret: { after } | null, selection }`, its id the connection's, by real ids only.
+  `user` is a name, null only where it is not known (as in `other_waited`); `own_window` marks the device's author
+  in another window, whose name `user` then is. They follow the welcome, whose `presence` stays empty. The `released`
+  event is sent to the window whose result waited, once it is let through.
 - Previews as one set (D3133, #1054): the new event `previews { items: Preview[] }` gives every preview the window is
   to show now and replaces the set it showed; `[]` = none. A `Preview` is `id` (opaque), `user` (null: the device's
   own other window), `after`, `char_range` (now nullable), `text` and `caret` (Unicode scalar values). It replaces

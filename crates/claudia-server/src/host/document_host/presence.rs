@@ -1,13 +1,13 @@
-//! Presence between the device's own windows (Taiga #1047): where each window's caret and selection are, the words
+//! Presence between the device's own windows (D3107, D3120): where each window's caret and selection are, the words
 //! the device's live session holds, and the author's results that wait behind another device's claim. After each
 //! command the finishing step works out what each window should be shown of the others and tells it what changed, as
 //! a whole (D3107), so that one comparison covers every cause: a `look`, a `presence`, an edit, the idle time, a
 //! window that leaves.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_composes::TextAnchor;
-use claudia_core::replication::{Branch, Dot, SessionChar};
+use claudia_core::replication::{Branch, Dot, Pending, SessionChar};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostOutput, ShownTextChange, WindowCharId};
@@ -49,8 +49,8 @@ pub(super) struct Presences {
     waiting: BTreeMap<Dot, (WindowId, Branch)>,
 }
 
-/// Where a window told it is, by the ids it named: provisional ones become dots once `named` gave them (Taiga #1042's
-/// review), so that a selection does not go stale.
+/// Where a window told it is, by the ids it named: provisional ones become dots once `named` gave them (D3120), so
+/// that a selection does not go stale.
 #[derive(Debug, Default, Clone, Copy)]
 struct ToldPlace {
     caret: Option<ToldCaret>,
@@ -117,6 +117,8 @@ where
     pub(super) fn forget_presence(&mut self, window: WindowId) {
         self.presences.told.remove(&window);
         self.presences.shown.remove(&window);
+        // Its waiting results are told to nobody once let through.
+        self.presences.waiting.retain(|_, (waiting, _)| *waiting != window);
     }
 
     /// What `window`, attaching now, is shown of the others, which it holds from now on.
@@ -189,23 +191,33 @@ where
     /// through (protocol 4's `released`); then keeps each result `output` tells a window waits (D3012), on the branch
     /// the device types on, so that going apart lets nothing through on main.
     fn tell_released(&mut self, output: &mut HostOutput) {
-        let waiting: Vec<(Dot, WindowId, Branch)> = self
+        let branches: BTreeSet<Branch> = self
+            .presences
+            .waiting
+            .values()
+            .map(|(_, branch)| branch.clone())
+            .collect();
+        let mut hidden = BTreeSet::new();
+        for branch in branches {
+            let pending = self.replica.branch(&branch).pending();
+            // Once its claim is released, a result counts as made after the release (`Pending::After`): let through.
+            hidden.extend(
+                pending
+                    .into_iter()
+                    .filter(|(_, pending)| matches!(pending, Pending::Hidden { .. }))
+                    .map(|(step, _)| (step, branch.clone())),
+            );
+        }
+        let released: Vec<(Dot, WindowId)> = self
             .presences
             .waiting
             .iter()
-            .map(|(&step, (window, branch))| (step, *window, branch.clone()))
+            .filter(|&(&step, (_, branch))| !hidden.contains(&(step, branch.clone())))
+            .map(|(&step, &(window, _))| (step, window))
             .collect();
-        let mut released = Vec::new();
-        for (step, window, branch) in waiting {
-            if !self.replica.branch(&branch).pending().contains_key(&step) {
-                released.push((step, window));
-            }
-        }
         for (step, window) in released {
             self.presences.waiting.remove(&step);
-            if self.windows.contains(&window) {
-                output.windows.push((window, WindowEvent::Released { step }));
-            }
+            output.windows.push((window, WindowEvent::Released { step }));
         }
         for (window, event) in &output.windows {
             if let WindowEvent::Waiting { step } = event {

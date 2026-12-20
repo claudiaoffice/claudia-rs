@@ -534,14 +534,16 @@ type HeldEvent = { items: HeldWords[] }                      // every stretch so
                                                              // sent when it changed (D3107); never one's own lock (D3120)
 type HeldWords = {                   // the held characters: `after`, then everything to the end of `char_range`
   id: string                         // as the preview of what is typed there names it: "~k" for this device's session k
-  user: User | null                  // null: this device's author in another window, "her in another window"
+  user: User | null                  // the holder's name; null: not known here, "another device" (D3130)
+  own_window: boolean                // "her in another window": this device's author, user her name
   after: CharId | null; char_range: CharRange | null       // as PreviewData places them
 }
 type PeopleEvent = { items: WindowPlace[] }                  // every other window that shows a caret or a selection,
                                                              // [] for none, sent when it changed (D3107)
 type WindowPlace = {
   id: string                         // its connection's id, in decimal
-  user: User | null                  // null: this device's author
+  user: User | null                  // whose; null: not known here (D3130)
+  own_window: boolean                // another window of this device's author; user is her name
   caret: { after: CharId | null } | null   // after: null at the start of the text; null: not shown
   selection: CharRange | null        // real ids only (D3120): a caret in held words is placed by the preview
 }
