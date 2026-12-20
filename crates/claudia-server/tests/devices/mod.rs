@@ -108,7 +108,7 @@ impl Author {
 
 /// One device: its data folder, its documents and, while it is connected, its connections.
 pub(crate) struct Device {
-    _scratch: Scratch,
+    scratch: Scratch,
     documents: Arc<Documents>,
     connections: Option<Connections>,
 }
@@ -136,15 +136,36 @@ impl Device {
             "format = 1\n[locks]\nidle = 3600\nlongest = 3600\n",
         )
         .unwrap();
+        Self::open(scratch, listener, dials)
+    }
+
+    /// A device on the data folder `scratch`, its documents opened, connected: listening on `listener` and dialling
+    /// `dials`.
+    fn open(scratch: Scratch, listener: TcpListener, dials: &[SocketAddr]) -> Self {
         let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
         documents.open_all().unwrap();
         let mut device = Self {
-            _scratch: scratch,
+            scratch,
             documents,
             connections: None,
         };
         device.connect_on(listener, dials);
         device
+    }
+
+    /// The device's data folder as a kill would leave it now, copied to a folder named after `name`: what it saved of
+    /// its live session, and its opening listed as not closed cleanly. Its data folder's lock is left behind.
+    pub(crate) fn killed_copy(&self, name: &str) -> Scratch {
+        let copy = Scratch::new(&format!("{}-{name}", this_test()));
+        copy_folder(self.scratch.path(), copy.path());
+        copy
+    }
+
+    /// A device started again on `data`, as after a kill, connected: listening on a free port of 127.0.0.1 and
+    /// dialling `dials`. Opening its document recovers what the kill left (D3095).
+    pub(crate) async fn start_again(data: Scratch, dials: &[SocketAddr]) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::open(data, listener, dials)
     }
 
     /// Connects the device again: listening on a free port of 127.0.0.1 and dialling `dials`.
@@ -217,6 +238,20 @@ impl Device {
     pub(crate) async fn stop(mut self) {
         self.disconnect();
         self.documents.stop().await;
+    }
+}
+
+/// Copies the folder `from` to `to`, all but a data folder's lock.
+fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&path, &to.join(entry.file_name()));
+        } else if entry.file_name() != "lock" {
+            std::fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
     }
 }
 

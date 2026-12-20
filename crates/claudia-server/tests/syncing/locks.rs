@@ -210,6 +210,36 @@ async fn a_claim_that_lost_to_another_devices_waits_for_its_release_on_both() {
     settled(&a, &b, &[" old", " red"]).await;
 }
 
+/// Crash recovery's release reaches the other device (Taiga #1045, its comment of 2026-12-19): a device killed during
+/// a lock session starts again, ends the saved session as its result and releases its claim, and the other device
+/// shows the result and takes typing in the words that were held.
+#[tokio::test]
+async fn the_release_of_a_device_that_recovers_from_a_kill_reaches_the_other() {
+    let (words, end) = written();
+    let mut marker = Author::new(40);
+    let mut a = Device::start("a", &words, &[]).await;
+    let b = Device::start("b", &words, &[a.address()]).await;
+    passed_on(&a, &b, &mut marker).await;
+    let anas = a.window().await;
+    type_after(&anas, end, " red").await.unwrap();
+    passed_on(&a, &b, &mut marker).await;
+    let bens = b.window().await;
+    assert!(type_after(&bens, end, "!").await.is_err(), "held");
+    let killed = a.killed_copy("a-killed");
+    a.disconnect();
+    drop(anas);
+    a.stop().await;
+    let a = Device::start_again(killed, &[b.address()]).await;
+    let after_recovery = async {
+        while type_after(&bens, end, "!").await.is_err() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, after_recovery).await.unwrap();
+    drop(bens);
+    settled(&a, &b, &[" red", "!"]).await;
+}
+
 /// Acknowledgements are passed on as they came and kept, and the cut prunes nothing (D3162, Q9 of the design
 /// skeleton): a device that joins later gets every step, both lock entries and the acknowledgement of each device.
 #[tokio::test]

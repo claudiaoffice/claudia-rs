@@ -58,7 +58,8 @@ frame counted twice in the share.
 - `tests/syncing/locks.rs`, two devices over sockets: the must-not-break test (a part held on one device is refused on
   the other until the release), a step made without the claim waits on both and shows on both at the release with the
   claimant's window told, a lost lock across devices (whichever wins, the loser's result waits and the winner's other
-  window is told), and a device that joins later gets every step, both entries and the acknowledgement of each device.
+  window is told), a device killed during a lock session recovers and its release reaches the other (#1045's comment),
+  and a device that joins later gets every step, both entries and the acknowledgement of each device.
   The syncing tests now share one test crate, `tests/syncing`, so that the device helpers are used by every test.
 - `document_host/lock_sync/tests.rs`: a claim holds and passes on, an entry waits for its steps, malformed bytes are
   refused, catch-up, the throttle of the own acknowledgement, passing on one that says more, and entries filling and
@@ -69,6 +70,7 @@ frame counted twice in the share.
 
 ## Not built here
 
-- The crash-recovery release across devices (#1045's comment) is a device-level end-to-end test, which goes on the
-  TypeScript harness of `tests/e2e/devices` once #1057's port lands.
+- #1045's end-to-end test on real programs still shows the release on the recovering device only; the release on the
+  other device is shown headless (`tests/syncing/locks.rs`), as new end-to-end tests are TypeScript (D3019) and that
+  test is Python. A TypeScript one can follow on #1057's harness once it is merged.
 - Presence and previews between devices, and the author's name in `OtherWaited`, are #1061.
