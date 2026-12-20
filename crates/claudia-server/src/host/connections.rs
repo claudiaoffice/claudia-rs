@@ -165,7 +165,7 @@ pub(crate) enum ConnectionRequest {
         /// What the other has.
         theirs: Have,
         /// Where they go; dropped when the store cannot be read.
-        answer: oneshot::Sender<(LockEntries, Vec<Acknowledgement>)>,
+        answer: oneshot::Sender<(Vec<LockEntries>, Vec<Acknowledgement>)>,
     },
     /// An acknowledgement from the other end (D3162).
     Acknowledgement {

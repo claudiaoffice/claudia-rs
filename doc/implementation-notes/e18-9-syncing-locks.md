@@ -20,16 +20,19 @@ replica id and passed on as they came (D3162); nothing is pruned (Q9). D3167 say
   `receive_lock`. What it delivers goes on to every subscribed connection but the sender; entries that waited and are
   delivered now, by an entry or by a step, go to every connection. The finishing step settles as for a step: a live
   session whose claim lost ends at once, its result waits (D3062, D3102).
-- **Catch-up.** After the last part of steps, `lock_catch_up` gives the entries the other's have lacks and every
-  acknowledgement kept; the connection sends them before caught up. The have's lock vector is the kernel's
-  `acknowledged().locks`.
+- **Catch-up.** After the last part of steps, `lock_catch_up` gives the entries the other's have lacks, in parts of at
+  most `PART_BYTES`, and every acknowledgement kept; the connection sends them before caught up. The have's lock
+  vector is the kernel's `acknowledged().locks`.
 - **Live.** `made_to_connections` sends what the device made in runs, steps and lock entries in the order made, so a
   claim always reaches the other end before a step made after it.
 - **Acknowledgements.** Own one after the other's caught up and after a release delivered, at most every 5 s
-  (`tick` sends one that is due; the deadline counts it). One that says more than those kept of its replica replaces
-  them and goes on as it came.
-- **Buffer shares.** A lock entry that waits counts in the bringer's share as a step does, by its sealed bytes; a full
-  share drops its steps and its entries (`drop_waiting_locks`) and asks anew (D3166).
+  (`tick` sends one that is due; the deadline counts it). One per replica is kept, at most 1,024 replicas: one that
+  holds the kept one replaces it and goes on as it came; any other is dropped.
+- **Buffer shares.** A lock entry that waits counts in the bringer's share as a step does, by its sealed bytes, once
+  however often a frame repeats it; a full share drops its steps and its entries (`drop_waiting_locks`) and asks anew
+  (D3166). The record keys each by `Waiting::Step` or `Waiting::Lock`, as the two are numbered apart and can share a
+  dot.
+- **Limits.** An entry with more parents than `PARENTS_LIMIT` makes its frame "limit", as for steps.
 - **The winner is told.** After every command, each step of another author whose pending state is `After` a claim of
   this opening is told once to every window as `OtherWaited`. Every start opens with a fresh opening, so a claim of
   this opening is of this run; a step that arrives after the release, as the loser's result can, is told as well.
@@ -41,6 +44,14 @@ replica id and passed on as they came (D3162); nothing is pruned (Q9). D3167 say
 - `author_name` in `OtherWaited` is `None` until presence travels (#1061).
 - `MainFingerprint::pending` lists `Pending::After` steps too, so the tests compare mains and text, not an empty
   pending list.
+
+## Bugs found
+
+The code review found five, all fixed with a test each: a waiting step and a waiting entry of the same dot overwrote
+each other in the buffer-share record, and dropping one share dropped the other's entry; catch-up put every entry in one
+frame, which a long history would push past the frame limit; entries' parents were not limited; acknowledgements of one
+replica that did not hold each other, or of ever new replicas, were all kept and passed on; an entry repeated in one
+frame counted twice in the share.
 
 ## Tests
 

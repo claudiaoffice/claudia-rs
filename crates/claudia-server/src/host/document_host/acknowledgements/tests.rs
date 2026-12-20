@@ -34,12 +34,37 @@ fn one_that_holds_the_kept_replaces_it_and_one_it_holds_is_not_news() {
 
 /// Two from one replica that do not hold each other are both kept: pruning asks that every one holds (D3162).
 #[test]
-fn two_that_do_not_hold_each_other_are_both_kept_and_replicas_apart() {
+fn one_that_does_not_hold_the_kept_of_its_replica_is_dropped_and_replicas_are_apart() {
     let mut known = Acknowledgements::default();
     assert!(known.keep(of(1, made(2), VersionVector::default())));
-    assert!(known.keep(of(1, VersionVector::default(), made(0))));
+    assert!(
+        !known.keep(of(1, VersionVector::default(), made(0))),
+        "a replica's acknowledgements only grow: one beside the kept is not believed"
+    );
     assert!(known.keep(of(2, made(0), VersionVector::default())), "another replica");
-    assert_eq!(known.all().len(), 3);
+    assert_eq!(known.all().len(), 2);
+}
+
+#[test]
+fn no_more_replicas_than_the_limit_are_kept() {
+    let mut known = Acknowledgements::default();
+    for replica in 0..ACKNOWLEDGED_REPLICAS {
+        let replica = u64::try_from(replica).unwrap().to_be_bytes();
+        assert!(known.keep(Acknowledgement {
+            replica,
+            ..of(0, made(0), VersionVector::default())
+        }));
+    }
+    let one_more = Acknowledgement {
+        replica: u64::MAX.to_be_bytes(),
+        ..of(0, made(0), VersionVector::default())
+    };
+    assert!(!known.keep(one_more), "dropped");
+    assert!(
+        known.keep(of(0, made(1), VersionVector::default())),
+        "a replica kept still says more"
+    );
+    assert_eq!(known.all().len(), ACKNOWLEDGED_REPLICAS);
 }
 
 #[test]

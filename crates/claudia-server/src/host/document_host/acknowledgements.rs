@@ -5,6 +5,10 @@
 use crate::host::connections::Acknowledgement;
 use crate::host::document_host::HostNow;
 
+/// The most replicas whose acknowledgement is kept (D3167): as many devices as a document can have, many times over, so
+/// that another device cannot make this one keep and pass on acknowledgements without end.
+pub(super) const ACKNOWLEDGED_REPLICAS: usize = 1024;
+
 /// How long after its own acknowledgement a device may send the next one for a release it took in (D3162).
 pub(super) const OWN_EVERY_SECONDS: u64 = 5;
 
@@ -19,22 +23,30 @@ pub(super) struct Acknowledgements {
 }
 
 impl Acknowledgements {
-    /// Keeps `acknowledgement` if it says more than those kept of its replica: none of them holds it. Those it holds
-    /// go. Returns whether it was kept, and so is passed on (D3162).
+    /// Keeps `acknowledgement` if it says more than the one kept of its replica, which it replaces: it holds it. One
+    /// that does not hold it is dropped, as a replica's acknowledgements only grow; so is one of a replica not kept
+    /// yet once [`ACKNOWLEDGED_REPLICAS`] are. Returns whether it was kept, and so is passed on (D3162, D3167).
     pub(super) fn keep(&mut self, acknowledgement: Acknowledgement) -> bool {
-        let of_replica = |kept: &&Acknowledgement| kept.replica == acknowledgement.replica;
-        if self
+        let count = self.kept.len();
+        match self
             .kept
-            .iter()
-            .filter(of_replica)
-            .any(|kept| holds(kept, &acknowledgement))
+            .iter_mut()
+            .find(|kept| kept.replica == acknowledgement.replica)
         {
-            return false;
+            Some(kept) if holds(&acknowledgement, kept) && *kept != acknowledgement => {
+                *kept = acknowledgement;
+                true
+            }
+            Some(_) => false,
+            None if count >= ACKNOWLEDGED_REPLICAS => {
+                tracing::warn!("an acknowledgement of one replica more than the limit is dropped");
+                false
+            }
+            None => {
+                self.kept.push(acknowledgement);
+                true
+            }
         }
-        self.kept
-            .retain(|kept| kept.replica != acknowledgement.replica || !holds(&acknowledgement, kept));
-        self.kept.push(acknowledgement);
-        true
     }
 
     /// Every acknowledgement kept, its own included once sent: what catch-up sends (D3162).

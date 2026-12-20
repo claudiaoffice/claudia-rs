@@ -3,11 +3,16 @@
 //! to every connection; catch-up's lock entries and acknowledgements; and this device's own acknowledgement, sent
 //! after taking in another's catch-up and after a release, at most every five seconds. Nothing is pruned (Q9).
 
-use claudia_core::replication::{Dot, LockEntry, LockKind, VersionVector};
-use claudia_core::storage::{SealedLock, Store};
+use std::collections::BTreeSet;
 
+use claudia_core::replication::{Dot, LockEntry, LockKind, VersionVector};
+use claudia_core::storage::{OverLimit, SealedLock, Store};
+
+use super::buffer_shares::Waiting;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
-use crate::host::connections::{Acknowledgement, ConnectionEvent, ConnectionKey, Have, LockEntries, StepRefusal};
+use crate::host::connections::{
+    Acknowledgement, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, StepRefusal,
+};
 
 impl<S: Store> DocumentHost<S>
 where
@@ -21,7 +26,8 @@ where
     ///
     /// # Errors
     ///
-    /// When an entry's bytes are not a lock entry this build reads: nothing is taken in.
+    /// When an entry's bytes are not a lock entry this build reads, or an entry has more parents than the limit
+    /// (D3163): nothing is taken in.
     pub fn receive_locks(
         &mut self,
         from: Option<ConnectionKey>,
@@ -41,14 +47,27 @@ where
         if locks.floor.is_some() {
             tracing::warn!("a lock floor from another device is passed over: no device prunes in this version");
         }
-        // Each entry's id, its sealed bytes as they came, and whether it was waiting already.
+        if entries
+            .iter()
+            .any(|entry| OverLimit::check_parents(entry.parents.len()).is_err())
+        {
+            tracing::warn!("a lock entry from another device has more parents than the limit and is refused");
+            return Err(StepRefusal::Limit);
+        }
+        // Each entry's id, its sealed bytes as they came, and whether it was waiting already: before this frame, or as
+        // an earlier copy in it.
+        let mut seen = BTreeSet::new();
         let came: Vec<(Dot, usize, bool)> = entries
             .iter()
             .zip(&locks.entries)
-            .map(|(entry, sealed)| (entry.id, sealed.bytes.len(), self.replica.is_lock_waiting(entry.id)))
+            .map(|(entry, sealed)| {
+                let waited = self.replica.is_lock_waiting(entry.id) || !seen.insert(entry.id);
+                (entry.id, sealed.bytes.len(), waited)
+            })
             .collect();
         let delivered = self.receive_lock_entries(entries);
-        self.buffer_shares.delivered(&delivered);
+        self.buffer_shares
+            .delivered(delivered.iter().copied().map(Waiting::Lock));
         let asked_anew = self.keep_locks_waiting(from, &came);
         let (brought, had_waited): (Vec<Dot>, Vec<Dot>) = delivered
             .iter()
@@ -80,7 +99,7 @@ where
         let mut asked_anew = Vec::new();
         for &(id, bytes, waited) in came {
             if self.replica.is_lock_waiting(id) {
-                asked_anew.extend(self.keep_waiting(from, id, bytes, waited));
+                asked_anew.extend(self.keep_waiting(from, Waiting::Lock(id), bytes, waited));
             }
         }
         asked_anew
@@ -204,27 +223,49 @@ where
         self.send_own_acknowledgement(now)
     }
 
-    /// Catch-up's lock entries and acknowledgements for the other end (D3162): the lock entries `theirs` lacks, in the
-    /// order the store keeps them, with the floor if the other lacks what it counts, and every acknowledgement known.
-    /// Asked for after the last part of steps, once the connection is subscribed, so that an entry delivered meanwhile
-    /// goes out live or here, maybe both, which the other passes over.
+    /// Catch-up's lock entries and acknowledgements for the other end (D3162, D3167): the lock entries `theirs` lacks,
+    /// in the order the store keeps them, in parts of at most [`PART_BYTES`] sealed bytes, or one entry, with the floor
+    /// in the last if the other lacks what it counts; and every acknowledgement known. Asked for after the last part of
+    /// steps, once the connection is subscribed, so that an entry delivered meanwhile goes out live or here, maybe
+    /// both, which the other passes over.
     ///
     /// # Errors
     ///
     /// When the store cannot be read.
-    pub fn lock_catch_up(&self, theirs: &Have) -> Result<(LockEntries, Vec<Acknowledgement>), S::Error> {
+    pub fn lock_catch_up(&self, theirs: &Have) -> Result<(Vec<LockEntries>, Vec<Acknowledgement>), S::Error> {
         let store = self.replica.store();
-        let entries: Vec<SealedLock> = store
-            .locks()?
-            .into_iter()
-            .filter(|entry| !theirs.locks.contains(entry.id))
-            .collect();
-        let floor = if theirs.locks.includes(&self.have().locks) {
-            None
-        } else {
-            store.lock_floor()?
-        };
-        Ok((LockEntries { entries, floor }, self.acknowledgements.all()))
+        let mut parts: Vec<LockEntries> = Vec::new();
+        let mut bytes = 0;
+        for entry in store.locks()? {
+            if theirs.locks.contains(entry.id) {
+                continue;
+            }
+            match parts.last_mut() {
+                Some(part) if bytes + entry.bytes.len() <= PART_BYTES => {
+                    bytes += entry.bytes.len();
+                    part.entries.push(entry);
+                }
+                _ => {
+                    bytes = entry.bytes.len();
+                    parts.push(LockEntries {
+                        entries: vec![entry],
+                        floor: None,
+                    });
+                }
+            }
+        }
+        if !theirs.locks.includes(&self.have().locks)
+            && let Some(floor) = store.lock_floor()?
+        {
+            match parts.last_mut() {
+                Some(part) => part.floor = Some(floor),
+                None => parts.push(LockEntries {
+                    entries: Vec::new(),
+                    floor: Some(floor),
+                }),
+            }
+        }
+        Ok((parts, self.acknowledgements.all()))
     }
 }
 

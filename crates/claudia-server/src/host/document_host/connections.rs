@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use claudia_core::replication::{AllowAll, Dot, ReceiveError};
 use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
 
+use super::buffer_shares::Waiting;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
@@ -143,11 +144,11 @@ where
     /// them: those attached that brought one again.
     fn drop_buffer_share(&mut self, connection: ConnectionKey) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let taken = self.buffer_shares.take(connection);
-        if taken.steps.is_empty() {
+        if taken.steps.is_empty() && taken.locks.is_empty() {
             return Vec::new();
         }
         self.replica.drop_waiting(&taken.steps);
-        self.replica.drop_waiting_locks(&taken.steps);
+        self.replica.drop_waiting_locks(&taken.locks);
         self.ask_anew(taken.ask_anew)
     }
 
@@ -232,18 +233,19 @@ where
         let bringers: Vec<Vec<ConnectionKey>> = delivered
             .iter()
             .map(|&id| {
-                let mut bringers = self.buffer_shares.bringers(id);
+                let mut bringers = self.buffer_shares.bringers(Waiting::Step(id));
                 if id == sealed.id {
                     bringers.extend(from);
                 }
                 bringers
             })
             .collect();
-        self.buffer_shares.delivered(&delivered);
+        self.buffer_shares
+            .delivered(delivered.iter().copied().map(Waiting::Step));
         // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
             Some(from) if self.is_attached(from) && self.replica.is_waiting(sealed.id) => {
-                self.keep_waiting(from, sealed.id, sealed.bytes.len(), waited)
+                self.keep_waiting(from, Waiting::Step(sealed.id), sealed.bytes.len(), waited)
             }
             _ => Vec::new(),
         };
@@ -253,7 +255,8 @@ where
         connections.extend(asked_anew);
         // Lock entries that waited for these steps are delivered with them, and go on too (Taiga #1060).
         let locks_delivered = self.locks_delivered_since(&locks_before);
-        self.buffer_shares.delivered(&locks_delivered);
+        self.buffer_shares
+            .delivered(locks_delivered.iter().copied().map(Waiting::Lock));
         connections.extend(self.locks_to_subscribed(None, &locks_delivered));
         if self.delivered_a_release(&locks_delivered) && self.acknowledgements.release_taken_in(now) {
             connections.extend(self.send_own_acknowledgement(now));
@@ -272,7 +275,7 @@ where
     pub(super) fn keep_waiting(
         &mut self,
         from: ConnectionKey,
-        id: Dot,
+        id: Waiting,
         bytes: usize,
         waited: bool,
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {

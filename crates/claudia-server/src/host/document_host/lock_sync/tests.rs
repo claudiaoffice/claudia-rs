@@ -177,12 +177,18 @@ fn catch_up_sends_the_lock_entries_the_other_lacks_and_the_acknowledgements_know
         .unwrap();
     let mut theirs = host.have();
     theirs.locks = claudia_core::replication::VersionVector::default();
-    let (locks, acknowledgements) = host.lock_catch_up(&theirs).unwrap();
-    assert_eq!(locks.entries, [peer.claim.clone(), peer.release.clone()]);
-    assert_eq!(locks.floor, None, "nothing is pruned");
+    let (parts, acknowledgements) = host.lock_catch_up(&theirs).unwrap();
+    assert_eq!(
+        parts,
+        [LockEntries {
+            entries: vec![peer.claim.clone(), peer.release.clone()],
+            floor: None
+        }],
+        "nothing is pruned, so no floor"
+    );
     assert_eq!(acknowledgements.len(), 1, "its own, sent for the release");
     let (none, _) = host.lock_catch_up(&host.have()).unwrap();
-    assert_eq!(none, LockEntries::default());
+    assert_eq!(none, []);
 }
 
 /// Its own after a release goes to every connection, the one that brought it too; the next waits five seconds and
@@ -316,8 +322,98 @@ fn lock_entries_delivered_by_their_step_leave_the_share_and_one_brought_again_is
     host.receive_locks(Some(keys[1]), &entries(&[&sealed[0]]), NOW).unwrap();
     assert_eq!(host.buffer_shares.share_of(keys[0]).0, 2);
     assert_eq!(host.buffer_shares.share_of(keys[1]).0, 0, "brought again: counted once");
-    assert_eq!(host.buffer_shares.bringers(sealed[0].id), [keys[0], keys[1]]);
+    assert_eq!(
+        host.buffer_shares.bringers(Waiting::Lock(sealed[0].id)),
+        [keys[0], keys[1]]
+    );
     host.receive(Some(keys[1]), &creating, NOW).unwrap();
     assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0), "delivered");
     assert_eq!(host.replica.locks_buffered(), 0);
+}
+
+/// Steps and lock entries are numbered apart, so one of each can have the same dot: each counts in its own bringer's
+/// share, and dropping one share drops nothing of the other's.
+#[test]
+fn a_waiting_step_and_a_waiting_entry_of_the_same_dot_are_kept_apart() {
+    let scratch = Scratch::new("share-same-dot");
+    let mut other = Replica::new(OpeningId::from_random(77));
+    let author = AuthorId(7);
+    let creating = other
+        .create(author, 0, Primitives::default(), &AllowAll)
+        .unwrap()
+        .clone();
+    let second = other.make(author, 0, Primitives::default(), &AllowAll).unwrap().clone();
+    let claim = other
+        .claim(author, 0, &Branch::Main, vec![DotRange::of(second.id)])
+        .unwrap()
+        .clone();
+    let release = other.release(author, 0, claim.id).unwrap().clone();
+    assert_eq!(release.id, second.id, "the same dot");
+    let (mut host, keys) = scratch.host(&[], 2);
+    let (claim, release) = (SealedLock::seal(&claim), SealedLock::seal(&release));
+    host.receive_locks(Some(keys[0]), &entries(&[&claim, &release]), NOW)
+        .unwrap();
+    host.receive(Some(keys[1]), &SealedStep::seal(&second), NOW).unwrap();
+    assert_eq!(host.buffer_shares.share_of(keys[0]).0, 2);
+    assert_eq!(host.buffer_shares.share_of(keys[1]).0, 1);
+    host.detach_connection(keys[1]);
+    assert_eq!(host.replica.locks_buffered(), 2, "the entries wait still");
+    assert_eq!(host.buffer_shares.share_of(keys[0]).0, 2);
+    host.receive(Some(keys[0]), &SealedStep::seal(&creating), NOW).unwrap();
+    host.receive(Some(keys[0]), &SealedStep::seal(&second), NOW).unwrap();
+    assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0), "nothing left counted");
+}
+
+/// An entry sent twice in one frame counts once.
+#[test]
+fn an_entry_twice_in_one_frame_counts_once() {
+    let scratch = Scratch::new("share-twice");
+    let (creating, sealed) = peer_entries(1);
+    let (mut host, keys) = scratch.host(&[], 1);
+    host.receive_locks(Some(keys[0]), &entries(&[&sealed[0], &sealed[0]]), NOW)
+        .unwrap();
+    assert_eq!(host.buffer_shares.share_of(keys[0]).0, 1);
+    host.receive(Some(keys[0]), &creating, NOW).unwrap();
+    assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0));
+}
+
+/// D3163's limit on parents holds for lock entries as for steps: one over it is refused, with nothing of its frame.
+#[test]
+fn an_entry_with_more_parents_than_the_limit_is_refused_and_nothing_is_taken_in() {
+    let scratch = Scratch::new("parents");
+    let peer = peer();
+    let (mut host, keys) = scratch.host(&peer.steps, 1);
+    let mut over = peer.claim.unseal().unwrap();
+    over.parents = (1..=u64::try_from(claudia_core::storage::PARENTS_LIMIT).unwrap() + 1)
+        .map(|counter| Dot {
+            opening: OpeningId::from_random(78),
+            counter,
+        })
+        .collect();
+    let over = SealedLock::seal(&over);
+    let taken = host.receive_locks(Some(keys[0]), &entries(&[&peer.release, &over]), NOW);
+    assert_eq!(taken.err(), Some(StepRefusal::Limit));
+    assert_eq!(host.replica.lock_entries().len(), 0);
+}
+
+/// Catch-up's lock entries go in parts, as steps do, so that no frame grows past the limit as the stream grows
+/// (nothing is pruned).
+#[test]
+fn catch_up_sends_the_lock_entries_in_parts() {
+    let scratch = Scratch::new("catch-up-parts");
+    let size = peer_entries(1).1[0].bytes.len();
+    let (creating, sealed) = peer_entries(crate::host::PART_BYTES / size + 2);
+    let (mut host, keys) = scratch.host(&[creating], 1);
+    let all: Vec<&SealedLock> = sealed.iter().collect();
+    host.receive_locks(Some(keys[0]), &entries(&all), NOW).unwrap();
+    let mut theirs = host.have();
+    theirs.locks = claudia_core::replication::VersionVector::default();
+    let (parts, _) = host.lock_catch_up(&theirs).unwrap();
+    assert!(parts.len() > 1, "{} parts", parts.len());
+    for part in &parts {
+        let bytes: usize = part.entries.iter().map(|entry| entry.bytes.len()).sum();
+        assert!(bytes <= crate::host::PART_BYTES, "{bytes}");
+    }
+    let sent: Vec<SealedLock> = parts.into_iter().flat_map(|part| part.entries).collect();
+    assert_eq!(sent, sealed, "every entry, in the order stored");
 }
