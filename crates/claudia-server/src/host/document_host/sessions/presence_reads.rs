@@ -22,6 +22,12 @@ impl Sessions {
         })
     }
 
+    /// The claim of the live session; `None` without one, or for one that claimed nothing, as on an offline branch
+    /// (D3061).
+    pub(in crate::host::document_host) fn live_claim(&self) -> Option<claudia_core::replication::Dot> {
+        self.typing.live()?.claim()
+    }
+
     /// `id`, named by `window`, as the sessions resolve it at the provisional id door: a dot, or a local number of the
     /// live session when it is `window`'s; `None` when it names nothing here (D3120).
     pub(in crate::host::document_host) fn resolve(&self, window: WindowId, id: WindowCharId) -> Option<SessionChar> {

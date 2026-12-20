@@ -154,7 +154,7 @@ mod tests {
     use claudia_core::replication::{Dot, OpeningId};
     use serde_json::{Value, json};
 
-    use crate::host::{PreviewId, TypingPreview};
+    use crate::host::{PreviewId, TypingPreview, Typist};
 
     use super::*;
 
@@ -212,6 +212,7 @@ mod tests {
         let dot = |counter| Dot { opening, counter };
         let preview = TypingPreview {
             id: PreviewId::Session(3),
+            typist: Typist::OwnWindow,
             after: None,
             char_range: Some((dot(2), dot(5))),
             text: "Thüs".to_owned(),

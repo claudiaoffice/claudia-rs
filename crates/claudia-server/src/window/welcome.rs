@@ -6,16 +6,13 @@ use claudia_protocol::handshake::{App, Limits, PROTOCOL, ProtocolVersion, Welcom
 use claudia_protocol::ids::{BranchId, ConnectionId, Role, User, Version};
 use claudia_protocol::session::Person;
 
-use crate::host::{AttachedWindow, WindowEvent, WindowId};
+use crate::host::{AttachedWindow, WindowEvent, WindowId, author_colour};
 
 /// The most characters one request may put in, as protocol 3 allowed (its `limits`).
 pub(super) const MAX_TEXT: u32 = 32_767;
 
 /// The language the device speaks to a window that names none.
 const LOCALE: &str = "en";
-
-/// The colours an author is drawn in, picked by the author's id: protocol 3's, until people are #1061's.
-const COLOURS: [&str; 3] = ["#d6477a", "#2f7ec4", "#3d9a4f"];
 
 /// The welcome for `window`, as the hello with `locale` asked; `created` when that hello made the document. Every
 /// window of this device is the author's, named `author_name` (D3086).
@@ -24,7 +21,7 @@ pub(super) fn welcome(window: &AttachedWindow, author_name: &str, locale: Option
     let user = User(author_name.to_owned());
     // The device's author is the first present (D3113).
     let author = host.present.first();
-    let color = colour(author.map_or(AuthorId(0), |present| present.author)).to_owned();
+    let color = author_colour(author.map_or(AuthorId(0), |present| present.author)).to_owned();
     let people = author
         .into_iter()
         .flat_map(|present| present.windows.iter().copied())
@@ -79,12 +76,6 @@ pub(super) fn connection_id(window: WindowId) -> ConnectionId {
     ConnectionId(u32::try_from(window.number()).unwrap_or(u32::MAX))
 }
 
-/// The colour of `author`.
-fn colour(author: AuthorId) -> &'static str {
-    let index = usize::try_from(author.0 % COLOURS.len() as u64).unwrap_or(0);
-    COLOURS.get(index).copied().unwrap_or(COLOURS[0])
-}
-
 /// A version vector as protocol 4's opaque `Version` (D3010): each opening that has steps, as 16 lowercase hexadecimal
 /// digits (D3110), `:` and its last counter in decimal, in the openings' order, joined by `,`. Empty before any step.
 pub(super) fn version(version_vector: &VersionVector) -> Version {
@@ -124,13 +115,5 @@ mod tests {
             Version(format!("000000000000004d:{last}"))
         );
         assert!(last > 0);
-    }
-
-    #[test]
-    fn each_author_has_one_of_the_colours() {
-        assert_eq!(colour(AuthorId(0)), "#d6477a");
-        assert_eq!(colour(AuthorId(4)), "#2f7ec4");
-        assert_eq!(colour(AuthorId(5)), "#3d9a4f");
-        assert_eq!(colour(AuthorId(u64::MAX)), "#d6477a");
     }
 }

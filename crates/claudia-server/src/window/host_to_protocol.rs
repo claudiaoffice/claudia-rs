@@ -22,8 +22,9 @@ use claudia_protocol::text_methods::ReplaceText;
 use claudia_composes::TextAnchor;
 
 use crate::host::{
-    EditDone, EditRefusal, HeldWords, Holder, PreviewId, ProvisionalId, ProvisionalName, RequestToken, ShownChunk,
-    ShownText, ShownTextOperation, TextEdit, TypingPreview, WindowCharId, WindowPlace,
+    EditDone, EditRefusal, HeldWords, Holder, PeerWindow, PlaceWindow, PreviewId, ProvisionalId, ProvisionalName,
+    RequestToken, ShownChunk, ShownText, ShownTextOperation, TextEdit, TypingPreview, Typist, WindowCharId,
+    WindowPlace,
 };
 use crate::program::DotText;
 
@@ -134,7 +135,8 @@ pub(crate) fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent
 }
 
 /// `WindowEvent::Previews` as protocol 4's `previews` (D3133). A preview of this device's session `~k` is named by its
-/// id series, and typed in another window of the device by its author, named `author`.
+/// id series, and typed in another window of the device by its author, named `author`; a preview of another device is
+/// named by its claim's id, as a step is (D3130), and typed by the author its presence names.
 #[must_use]
 pub(crate) fn previews_event(previews: &[TypingPreview], author: &str) -> PreviewsEvent {
     PreviewsEvent {
@@ -143,9 +145,13 @@ pub(crate) fn previews_event(previews: &[TypingPreview], author: &str) -> Previe
             .map(|preview| Preview {
                 id: match preview.id {
                     PreviewId::Session(session) => provisional_series(session).0,
+                    PreviewId::Claim(claim) => dot_id(claim),
                 },
-                user: Some(User(author.to_owned())),
-                own_window: true,
+                user: match &preview.typist {
+                    Typist::OwnWindow => Some(User(author.to_owned())),
+                    Typist::OtherDevice(name) => name.clone().map(User),
+                },
+                own_window: preview.typist == Typist::OwnWindow,
                 after: preview.after.map(|dot| char_id(WindowCharId::Real(dot))),
                 char_range: preview.char_range.map(|(first, last)| CharRange {
                     from: char_id(WindowCharId::Real(first)),
@@ -253,16 +259,23 @@ pub(crate) fn held_event(held: &[HeldWords], author: &str) -> HeldEvent {
 }
 
 /// `WindowEvent::People` as protocol 4's `people` (D3107): each of this device's other windows named by its
-/// connection's id, the device's author's, named `author`.
+/// connection's id, the device's author's, named `author`; each window of another device named by its opening and its
+/// number there, its author named by their presence.
 #[must_use]
 pub(crate) fn people_event(places: &[WindowPlace], author: &str) -> PeopleEvent {
     PeopleEvent {
         items: places
             .iter()
             .map(|place| claudia_protocol::presence_events::WindowPlace {
-                id: super::welcome::connection_id(place.window).0.to_string(),
-                user: Some(User(author.to_owned())),
-                own_window: true,
+                id: match &place.window {
+                    PlaceWindow::Own(window) => super::welcome::connection_id(*window).0.to_string(),
+                    PlaceWindow::OtherDevice(other) => peer_window_id(other),
+                },
+                user: match &place.window {
+                    PlaceWindow::Own(_) => Some(User(author.to_owned())),
+                    PlaceWindow::OtherDevice(other) => other.name.clone().map(User),
+                },
+                own_window: matches!(place.window, PlaceWindow::Own(_)),
                 caret: place.caret.map(|caret| CaretPlace {
                     after: match caret {
                         TextAnchor::Start => None,
@@ -273,6 +286,16 @@ pub(crate) fn people_event(places: &[WindowPlace], author: &str) -> PeopleEvent 
             })
             .collect(),
     }
+}
+
+/// The id of a window of another device: its opening as D3110 writes it, `.`, its number there in decimal, so that it
+/// never reads as one of this device's, which are numbers alone.
+fn peer_window_id(window: &PeerWindow) -> String {
+    format!(
+        "{:016x}.{}",
+        u64::from_be_bytes(window.opening.to_bytes()),
+        window.window
+    )
 }
 
 /// The character `dot` names, as protocol 4 names it.

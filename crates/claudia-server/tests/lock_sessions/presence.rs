@@ -4,7 +4,9 @@
 
 use claudia_composes::TextAnchor;
 use claudia_core::replication::Dot;
-use claudia_server::host::{HeldWords, ProvisionalId, TextEdit, WindowCharId, WindowEvent, WindowId, WindowPlace};
+use claudia_server::host::{
+    HeldWords, PlaceWindow, ProvisionalId, TextEdit, WindowCharId, WindowEvent, WindowId, WindowPlace,
+};
 
 use super::device::{Device, Event};
 
@@ -149,7 +151,7 @@ fn the_other_windows_are_shown_where_a_windows_caret_and_selection_are() {
     let lazy = dot(&ana, "lazy");
     let events = ana.look(first, Some(WindowCharId::Real(lazy)));
     let at_lazy = WindowPlace {
-        window: first,
+        window: PlaceWindow::Own(first),
         caret: Some(TextAnchor::After(lazy)),
         selection: None,
     };
@@ -172,7 +174,7 @@ fn a_caret_at_the_head_of_the_text_is_shown_there() {
     let (first, second) = (ana.attach(), ana.attach());
     let events = ana.look(first, None);
     let place = WindowPlace {
-        window: first,
+        window: PlaceWindow::Own(first),
         caret: Some(TextAnchor::Start),
         selection: None,
     };
@@ -192,7 +194,7 @@ fn a_provisional_caret_is_shown_once_its_session_named_it() {
     let events = ana.tick(103);
     let d = dot(&ana, "red");
     let place = WindowPlace {
-        window: first,
+        window: PlaceWindow::Own(first),
         caret: Some(TextAnchor::After(d)),
         selection: Some((d, d)),
     };

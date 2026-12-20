@@ -7,23 +7,43 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_composes::TextAnchor;
-use claudia_core::replication::{Branch, Dot, Pending, SessionChar};
+use claudia_core::replication::{Branch, Dot, OpeningId, Pending, SessionChar};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostOutput, ShownTextChange, WindowCharId};
-use crate::host::{WindowEvent, WindowId};
+use crate::host::{PresenceCaret, WindowEvent, WindowId};
 
-/// Where one of the device's windows is, as its other windows are shown it: by dots only, since a provisional id
-/// never leaves the window that typed it (D3120). A caret in the live session is shown once `named` gives its dot;
-/// until then the preview places it (the design skeleton's §2.3).
+/// Where a window is, as the device's windows are shown it: by dots only, since a provisional id never leaves the
+/// window that typed it (D3120). A caret in a live session is shown once `named` gives its dot; until then the preview
+/// places it (the design skeleton's §2.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowPlace {
-    /// The window.
-    pub window: WindowId,
+    /// The window: one of the device's own, or one of another device.
+    pub window: PlaceWindow,
     /// Its caret, as its last `look` told it; `None` when not known or not shown.
     pub caret: Option<TextAnchor>,
     /// Its selection, from one character to the other, as protocol 4's `presence` told it.
     pub selection: Option<(Dot, Dot)>,
+}
+
+/// Whose window a [`WindowPlace`] is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceWindow {
+    /// Another window of the device, its author's.
+    Own(WindowId),
+    /// A window of another device, as its presence names it (D3162).
+    OtherDevice(PeerWindow),
+}
+
+/// A window of another device, as its presence names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerWindow {
+    /// The opening its presence is of.
+    pub opening: OpeningId,
+    /// Its number in that device.
+    pub window: u64,
+    /// Its author's name; `None` when they gave none: "another device" (D3130).
+    pub name: Option<String>,
 }
 
 /// The words the device's live session holds, as its other windows are shown them (D3120): the held characters are
@@ -123,7 +143,9 @@ where
 
     /// What `window`, attaching now, is shown of the others, which it holds from now on.
     pub(super) fn presence_to_new(&mut self, window: WindowId) -> ShownPresence {
-        let shown = presence_for(window, &self.places(), self.sessions.held_words());
+        let mut places = self.places();
+        places.extend(self.peer_window_places());
+        let shown = presence_for(window, &places, self.sessions.held_words());
         self.presences.shown.insert(window, shown.clone());
         shown
     }
@@ -133,7 +155,8 @@ where
     /// through, before the results `output` tells wait from now on are kept.
     pub(super) fn tell_presence(&mut self, output: &mut HostOutput) {
         self.resolve_told();
-        let places = self.places();
+        let mut places = self.places();
+        places.extend(self.peer_window_places());
         let held = self.sessions.held_words();
         for window in self.windows.clone() {
             let now = presence_for(window, &places, held);
@@ -172,7 +195,7 @@ where
             .told
             .iter()
             .map(|(&window, told)| WindowPlace {
-                window,
+                window: PlaceWindow::Own(window),
                 caret: match told.caret {
                     Some(ToldCaret::Start) => Some(TextAnchor::Start),
                     Some(ToldCaret::After(WindowCharId::Real(dot))) => Some(TextAnchor::After(dot)),
@@ -185,6 +208,28 @@ where
             })
             .filter(|place| place.caret.is_some() || place.selection.is_some())
             .collect()
+    }
+
+    /// Where each of the device's windows is, as other devices are shown it (D3162): a caret in the live session,
+    /// whose claim is `live_claim`, goes out as in that claim's preview, since a provisional id never leaves the device
+    /// (D3120); a caret or selection that names a provisional id of a session that ended without naming it is left out.
+    pub(super) fn own_peer_places(&self, live_claim: Option<Dot>) -> Vec<crate::host::PeerWindowPlace> {
+        let places = self.presences.told.iter().map(|(&window, told)| {
+            let caret = match told.caret {
+                Some(ToldCaret::Start) => Some(PresenceCaret::Start),
+                Some(ToldCaret::After(WindowCharId::Real(dot))) => Some(PresenceCaret::After(dot)),
+                Some(ToldCaret::After(WindowCharId::Provisional(_))) => {
+                    live_claim.map(|claim| PresenceCaret::InPreview { claim })
+                }
+                None => None,
+            };
+            let selection = match told.selection {
+                Some((WindowCharId::Real(first), WindowCharId::Real(last))) => Some((first, last)),
+                _ => None,
+            };
+            (window.number(), caret, selection)
+        });
+        super::peer_places::to_peer_places(places)
     }
 
     /// Tells each window whose result waited, and is no longer pending on the branch it waited on, that it was let
@@ -232,7 +277,11 @@ where
 /// unless it is `window`'s (D3120: a window draws no mark for its own lock).
 fn presence_for(window: WindowId, places: &[WindowPlace], held: Option<HeldWords>) -> ShownPresence {
     ShownPresence {
-        people: places.iter().filter(|place| place.window != window).cloned().collect(),
+        people: places
+            .iter()
+            .filter(|place| place.window != PlaceWindow::Own(window))
+            .cloned()
+            .collect(),
         held: held.into_iter().filter(|held| held.window != window).collect(),
     }
 }

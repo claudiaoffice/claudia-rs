@@ -2,7 +2,7 @@
 //! big-endian, a byte naming the message's kind and the message in `postcard`. Reading is a reader that is given bytes
 //! as they come and gives back whole frames, so that it knows no socket and counts every byte that came (D3164).
 
-use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::replication::{Dot, OpeningId, VersionVector};
 use claudia_core::storage::SealedStep;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -71,9 +71,9 @@ pub enum Kind {
     CaughtUp = 5,
     /// An acknowledgement: Taiga #1060's, not taken in by this build.
     Acknowledgement = 6,
-    /// Presence: Taiga #1061's, not taken in by this build.
+    /// [`Message::Presence`].
     Presence = 7,
-    /// A preview: Taiga #1061's, not taken in by this build.
+    /// [`Message::Preview`].
     Preview = 8,
     /// [`Message::Ping`].
     Ping = 9,
@@ -168,6 +168,24 @@ pub enum Message {
     Steps(Vec<SealedStep>),
     /// The end has sent all the other lacked: live steps follow (D3162).
     CaughtUp,
+    /// The presence of one opening (D3162): its key and number in the clear, its body as it came (D3175).
+    Presence {
+        /// The opening.
+        opening: OpeningId,
+        /// A number that grows with each presence of the opening.
+        number: u64,
+        /// The body, its format byte first.
+        body: Vec<u8>,
+    },
+    /// The preview of one claim (D3162): its key and number in the clear, its body as it came (D3175).
+    Preview {
+        /// The claim's id.
+        claim: Dot,
+        /// A number that grows with each preview of the claim.
+        number: u64,
+        /// The body, its format byte first.
+        body: Vec<u8>,
+    },
     /// Nothing: the end is there (D3164).
     Ping,
     /// The end closes the connection, and why.
@@ -179,7 +197,7 @@ pub enum Message {
 pub enum Received {
     /// A message this build takes in.
     Message(Message),
-    /// A kind of this version that this build does not take in yet (locks, acknowledgements, presence, previews).
+    /// A kind of this version that this build does not take in yet (locks, acknowledgements).
     NotBuilt(Kind),
     /// A kind this version does not know, by its byte, as a later minor version may add: passed over (D3160).
     Unknown(u8),
@@ -199,6 +217,22 @@ pub enum WireError {
 struct WireSealed {
     id: Dot,
     bytes: Vec<u8>,
+}
+
+/// A presence on the wire.
+#[derive(Serialize, Deserialize)]
+struct WirePresence {
+    opening: OpeningId,
+    number: u64,
+    body: Vec<u8>,
+}
+
+/// A preview on the wire.
+#[derive(Serialize, Deserialize)]
+struct WirePreview {
+    claim: Dot,
+    number: u64,
+    body: Vec<u8>,
 }
 
 /// A have on the wire.
@@ -227,6 +261,22 @@ pub fn encode(message: &Message) -> Vec<u8> {
         ),
         Message::Steps(steps) => (Kind::Steps, to_body(&to_wire(steps))),
         Message::CaughtUp => (Kind::CaughtUp, Vec::new()),
+        Message::Presence { opening, number, body } => (
+            Kind::Presence,
+            to_body(&WirePresence {
+                opening: *opening,
+                number: *number,
+                body: body.clone(),
+            }),
+        ),
+        Message::Preview { claim, number, body } => (
+            Kind::Preview,
+            to_body(&WirePreview {
+                claim: *claim,
+                number: *number,
+                body: body.clone(),
+            }),
+        ),
         Message::Ping => (Kind::Ping, Vec::new()),
         Message::Closing(reason) => (Kind::Closing, vec![reason.byte()]),
     };
@@ -349,7 +399,23 @@ fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
             &[byte] => Message::Closing(ClosingReason::of_byte(byte)),
             _ => return Err(WireError::Malformed),
         },
-        Kind::Locks | Kind::Acknowledgement | Kind::Presence | Kind::Preview => return Ok(Received::NotBuilt(known)),
+        Kind::Presence => {
+            let presence: WirePresence = from_body(body)?;
+            Message::Presence {
+                opening: presence.opening,
+                number: presence.number,
+                body: presence.body,
+            }
+        }
+        Kind::Preview => {
+            let preview: WirePreview = from_body(body)?;
+            Message::Preview {
+                claim: preview.claim,
+                number: preview.number,
+                body: preview.body,
+            }
+        }
+        Kind::Locks | Kind::Acknowledgement => return Ok(Received::NotBuilt(known)),
     };
     Ok(Received::Message(message))
 }

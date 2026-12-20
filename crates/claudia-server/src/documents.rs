@@ -12,7 +12,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::Error;
 use crate::host::{
     self, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent, ConnectionKey,
-    ConnectionRequest, Have, HostEnd, HostRequests, MainFingerprint, StepRefusal, WindowRequest,
+    ConnectionRequest, Have, HostEnd, HostRequests, MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox,
+    PresenceRequest, StepRefusal, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -63,6 +64,7 @@ struct KnownDocument {
 struct StartedHost {
     windows: mpsc::UnboundedSender<WindowRequest>,
     connections: mpsc::Sender<ConnectionRequest>,
+    presence: mpsc::Sender<PresenceRequest>,
     /// Whether it runs; once it has ended, its store is closed, after a panic too.
     state: watch::Receiver<HostState>,
 }
@@ -224,6 +226,7 @@ where
         // The channel closes when the document host ends, however it ends, before its watcher says so.
         (!running.connections.is_closed()).then(|| ConnectionSender {
             requests: running.connections.clone(),
+            presence: running.presence.clone(),
         })
     }
 
@@ -308,6 +311,7 @@ where
     fn start(&self, id: DocumentId, opening: HostOpening) -> StartedHost {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
+        let (presence, presence_requests) = mpsc::channel(PRESENCE_REQUESTS);
         let (state, watched) = watch::channel(HostState::Running);
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
@@ -315,6 +319,7 @@ where
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
+            presence: presence_requests,
             stopping: self.stopping.subscribe(),
         };
         let task = tokio::spawn(host::serve(open, requests));
@@ -337,6 +342,7 @@ where
         StartedHost {
             windows,
             connections,
+            presence,
             state: watched,
         }
     }
@@ -351,6 +357,7 @@ where
 #[derive(Debug, Clone)]
 pub struct ConnectionSender {
     requests: mpsc::Sender<ConnectionRequest>,
+    presence: mpsc::Sender<PresenceRequest>,
 }
 
 impl ConnectionSender {
@@ -366,10 +373,26 @@ impl ConnectionSender {
         self.requests.closed().await;
     }
 
-    /// The way to a document host whose requests come out of `requests`, for tests that play one.
+    /// The way to a document host whose requests come out of `requests`, and its presence out of `presence`, for tests
+    /// that play one.
     #[cfg(test)]
-    pub(crate) fn of(requests: mpsc::Sender<ConnectionRequest>) -> Self {
-        Self { requests }
+    pub(crate) fn of(requests: mpsc::Sender<ConnectionRequest>, presence: mpsc::Sender<PresenceRequest>) -> Self {
+        Self { requests, presence }
+    }
+
+    /// Subscribes the connection to presence and previews, which wait in `outbox` to be sent (D3162); `None` when the
+    /// document host has ended.
+    pub(crate) async fn subscribe_places(&self, connection: ConnectionKey, outbox: Arc<PresenceOutbox>) -> Option<()> {
+        let request = PresenceRequest::Subscribe { connection, outbox };
+        self.presence.send(request).await.ok()
+    }
+
+    /// Hands the document host a presence or preview the other end sent; `None` when the document host has ended.
+    pub(crate) async fn place_came(&self, connection: ConnectionKey, place: PeerPlace) -> Option<()> {
+        self.presence
+            .send(PresenceRequest::Came { connection, place })
+            .await
+            .ok()
     }
 
     /// Whether the document host has ended.

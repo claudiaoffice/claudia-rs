@@ -11,6 +11,7 @@ use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Settings};
 
+mod peer_places;
 mod presence;
 mod previews;
 mod sessions;
@@ -18,7 +19,7 @@ mod shown_text;
 mod windows_shown;
 
 use presence::Presences;
-pub use presence::{HeldWords, WindowPlace};
+pub use presence::{HeldWords, PeerWindow, PlaceWindow, WindowPlace};
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
@@ -83,6 +84,10 @@ pub struct DocumentHost<S> {
     connections: connections::AttachedConnections,
     /// Which connection brought each step that waits in the causal buffer (D3163).
     buffer_shares: buffer_shares::BufferShares,
+    /// Presence and previews between devices (Taiga #1061).
+    places: peer_places::PeerPlaces,
+    /// The name of the device's author, from the settings, which its presence gives the others (D3162).
+    author_name: String,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -133,6 +138,8 @@ where
             previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
+            places: peer_places::PeerPlaces::default(),
+            author_name: settings.author_name().to_owned(),
         };
         let output = host.recover(now);
         Ok((host, output))
@@ -215,7 +222,9 @@ where
     /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time.
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
-        self.sessions.deadline(&self.replica)
+        let sessions = self.sessions.deadline(&self.replica);
+        let places = self.places_deadline();
+        sessions.into_iter().chain(places).min()
     }
 
     /// Takes in a claim or release from another device, for Taiga #1060, and ends the live session if its claim lost
@@ -241,12 +250,13 @@ where
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
     /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
     /// each window the previews that came or changed, after the text and the held words they may hold, as at a
-    /// hand-over; and routes what this device made to the connections, after what the command passed on itself.
-    /// Returns the command's whole output.
+    /// hand-over; and routes what this device made to the connections, after what the command passed on itself, and
+    /// then its presence and preview when they changed or are due (D3162). Returns the command's whole output.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
         self.previews.own(self.sessions.live_text().as_ref());
+        self.previews.peers(self.peer_previews());
         self.previews.retire(&mut output.windows);
         match change {
             ShownTextChange::Any { cause } => self.refresh(&mut output, cause),
@@ -257,6 +267,7 @@ where
         self.previews.refresh(&mut output.windows);
         let made = self.made_to_connections(&output.made);
         output.connections.extend(made);
+        self.share_places(&mut output, now);
         output
     }
 
@@ -355,4 +366,5 @@ mod tests;
 mod welcome;
 
 pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
+pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
 pub use welcome::{PresentAuthor, TextLock, Welcome};

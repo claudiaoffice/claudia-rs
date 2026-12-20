@@ -100,6 +100,8 @@ pub enum WindowGone {
 pub struct TypingPreview {
     /// Names the preview while it lasts.
     pub id: PreviewId,
+    /// Who types.
+    pub typist: Typist,
     /// The character right before the words held; `None` at the head of the text.
     pub after: Option<Dot>,
     /// The first and the last of the words held that were there before, in the order of the text, the ones the
@@ -116,4 +118,16 @@ pub struct TypingPreview {
 pub enum PreviewId {
     /// This device's lock session k, `~k` (D3120), which another of its windows types in.
     Session(u64),
+    /// The lock session of another device whose claim this is.
+    Claim(Dot),
+}
+
+/// Who types in the words a preview shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Typist {
+    /// The device's author, in another of its windows (D3133).
+    OwnWindow,
+    /// The author of another device, by the name their presence gives; `None` when it is not known here: "another
+    /// device" (D3130).
+    OtherDevice(Option<String>),
 }
