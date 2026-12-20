@@ -87,7 +87,8 @@ carries `TextViewState`. `DeviceComposesWindow.vue` shows `DeviceTextView` above
 ## For the tasks after this one
 
 - **#1056** draws others' carets, held words and previews into `DeviceTextView` (`paragraphPieces` gives each piece's
-  place), and decides how the text note looks and how long it stays; today it stays until the next key or click.
+  place), and decides how the text note looks and how long it stays. Done for one device: the held note goes after four
+  seconds (`e18-3-own-window-marks.md`, D3134).
 - **#1057** can drive the window by key presses; the browser tool's "type" inserts text without key events and is not
   taken (see BITV).
 
