@@ -132,8 +132,8 @@ async fn a_websocket_from_the_programs_own_page_opens() {
     assert!(socket_opens(port, Some(&format!("http://localhost:{port}"))).await);
 }
 
-/// A browser always says where a `WebSocket` comes from; a client that says nothing is no web page, as the device
-/// harness's and these tests' own clients are not.
+/// A browser always says where a `WebSocket` comes from; a client that says nothing is no web page, as these tests'
+/// own clients are not.
 #[tokio::test]
 async fn a_websocket_that_names_no_origin_opens() {
     let scratch = Scratch::new("own-address-no-origin");

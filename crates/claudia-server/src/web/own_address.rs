@@ -4,15 +4,22 @@
 //! gives away. So a request whose `Host` is not the program's own listener is refused, and so is a `WebSocket` whose
 //! `Origin` is not the program's own page.
 
+use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::header::{HOST, ORIGIN, UPGRADE};
 use axum::http::{HeaderMap, StatusCode};
-use axum::middleware::Next;
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+
+/// `router`, which answers only a request that comes to the program's own listener at `port`; it refuses every other
+/// with 403, before any of its routes or its fallback sees it.
+pub(super) fn only_for_own_address(router: Router, port: u16) -> Router {
+    router.layer(middleware::from_fn_with_state(OwnAddress::new(port), check))
+}
 
 /// The names the program's own listener is reached by: 127.0.0.1 or localhost, at its port.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct OwnAddress {
+struct OwnAddress {
     /// The port of the listener the windows are served on.
     port: u16,
 }
@@ -29,7 +36,7 @@ enum Refusal {
 
 impl OwnAddress {
     /// The program's own address, on the listener at `port`.
-    pub(super) const fn new(port: u16) -> Self {
+    const fn new(port: u16) -> Self {
         Self { port }
     }
 
@@ -45,11 +52,10 @@ impl OwnAddress {
         foreign_origin.then_some(Refusal::ForeignOrigin)
     }
 
-    /// Whether `host`, a `Host` header, names the program's own listener. A name is the same in any case.
+    /// Whether `host`, a `Host` header, names the program's own listener. A name is the same in any case; one without
+    /// a port is at HTTP's own, 80, which a browser leaves out.
     fn is_host(self, host: &str) -> bool {
-        let Some((name, port)) = host.rsplit_once(':') else {
-            return false;
-        };
+        let (name, port) = host.rsplit_once(':').unwrap_or((host, "80"));
         let own_name = name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost");
         own_name && port == self.port.to_string()
     }
@@ -69,7 +75,7 @@ fn is_websocket(headers: &HeaderMap) -> bool {
 }
 
 /// Passes `request` on to `next` when it comes for the program at `own`; refuses it, 403, and logs why, when not.
-pub(super) async fn check(State(own): State<OwnAddress>, request: Request, next: Next) -> Response {
+async fn check(State(own): State<OwnAddress>, request: Request, next: Next) -> Response {
     match own.refusal(request.headers()) {
         None => next.run(request).await,
         Some(refusal) => {

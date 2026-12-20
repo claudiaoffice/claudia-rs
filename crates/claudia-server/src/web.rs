@@ -14,14 +14,12 @@ use axum::body::Body;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path as AxumPath, Request};
 use axum::http::StatusCode;
-use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::documents::Documents;
 use crate::window::Windows;
-use own_address::OwnAddress;
 
 /// The routes of the listener at `port`: the documents' `WebSocket`s, each window served by `windows`, the debug route
 /// when `debug` gives the documents to read, and the web build in `web`, if given, for every other path. Without
@@ -43,10 +41,7 @@ pub(crate) fn router(web: Option<&Path>, windows: Windows, debug: Option<Arc<Doc
         }
         None => router,
     };
-    router.layer(middleware::from_fn_with_state(
-        OwnAddress::new(port),
-        own_address::check,
-    ))
+    own_address::only_for_own_address(router, port)
 }
 
 /// A path of the web build that names no file: one of the web client's own, such as `/admin` or `/docs/x`, is

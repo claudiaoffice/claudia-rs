@@ -74,9 +74,9 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - With `--debug` it also serves `GET /debug/documents/{id}/fingerprint`, each open document's fingerprint in JSON for
   the end-to-end tests (version 1 of main's part, D3100, D3101); without it, nothing under `/debug` is served.
 - Every request is refused with 403 unless its `Host` header is `127.0.0.1:<port>` or `localhost:<port>` of the
-  listener it came to, and a `WebSocket` also unless its `Origin` is `http://` and one of those, or it names none
-  (D3101, #1195). A page served by another program, such as `nuxt dev` with `?server=`, can no longer open a window's
-  `WebSocket`.
+  listener it came to (the port left out only at 80), and a `WebSocket` also unless its `Origin` is `http://` and one
+  of those, or it names none (D3101, #1195). A page served by another program, such as `nuxt dev` with `?server=`,
+  can no longer open a window's `WebSocket`.
 
 ### Steps and the document file
 

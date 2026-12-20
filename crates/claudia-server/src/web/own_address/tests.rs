@@ -104,3 +104,21 @@ fn an_upgrade_to_something_else_is_no_websocket() {
     ]);
     assert_eq!(OWN.refusal(&request), None);
 }
+
+/// A browser leaves HTTP's own port out of `Host` and `Origin`: a program on port 80 is reached so.
+#[test]
+fn on_port_80_a_host_and_an_origin_without_a_port_are_the_own() {
+    let own = OwnAddress::new(80);
+    assert_eq!(own.refusal(&headers(&[("host", b"localhost")])), None);
+    assert_eq!(own.refusal(&headers(&[("host", b"127.0.0.1:80")])), None);
+    let socket = headers(&[
+        ("host", b"127.0.0.1"),
+        ("upgrade", b"websocket"),
+        ("origin", b"http://localhost"),
+    ]);
+    assert_eq!(own.refusal(&socket), None);
+    assert_eq!(
+        own.refusal(&headers(&[("host", b"127.0.0.1:")])),
+        Some(Refusal::ForeignHost)
+    );
+}

@@ -9,20 +9,20 @@ window's `WebSocket` from its own site. The windows' sockets serve real document
 | Item | Where | What |
 | --- | --- | --- |
 | `OwnAddress` | `web::own_address` | The names of the listener the windows are served on: `127.0.0.1` or `localhost`, at its port |
-| `own_address::check` | `web::own_address` | The middleware on every route and the web build: passes a request on, or refuses it with 403 and logs its `Refusal` |
+| `only_for_own_address` | `web::own_address` | Layers the check over a router: every route and the web build; a request is passed on, or refused with 403 and its `Refusal` logged |
 | `router` | `web` | Takes the listener's port, and layers the check over everything it serves |
 | `serve_connected` | `program` | Reads the port from the listener it was given, so that a test's free port is checked as the real one is |
 
 ## How it works
 
 - **`Host`.** It must be `127.0.0.1:<port>` or `localhost:<port>`, the port that of the listener the request came to.
-  The name is compared in any case (`LocalHost`), the address and port exactly: `127.0.0.1` without a port, another
-  port, `08765`, `127.0.0.2` and `[::1]` are refused, as the program binds 127.0.0.1 alone. A request with no `Host`,
-  or one that is not text, is refused.
+  The name is compared in any case (`LocalHost`), the address and port exactly. A `Host` without a port is at 80,
+  which a browser leaves out, so only a program on port 80 takes it. Another port, `08765`, `127.0.0.2` and `[::1]`
+  are refused, as the program binds 127.0.0.1 alone. A request with no `Host`, or one that is not text, is refused.
 - **`Origin`.** Checked only on a request that asks for a `WebSocket` (`Upgrade: websocket`, in any case), after the
   `Host`. It must be `http://` followed by an own `Host` as above: `https://`, another port and the opaque `null` are
   refused. A `WebSocket` with no `Origin` is let through: a browser always sends one for a `WebSocket`, so a client that
-  sends none is no web page. Rust's and the device harness's clients send none.
+  sends none is no web page. The Rust tests' clients send none; the device harness's windows send their device's own.
 - **Refusals.** 403, with no body, for both. The log line says the `Refusal`, `ForeignHost` or `ForeignOrigin`, and
   nothing of the request: its path names a document and its headers come from someone else (coding standards §6).
 - The check is a layer over the whole router, so the debug route, the window's route, the web build and the web
