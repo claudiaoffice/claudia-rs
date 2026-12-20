@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::documents::Documents;
 use crate::host::MainFingerprint;
+use crate::program::DocumentId;
 
 /// The routes under `/debug`: the fingerprints of the documents in `documents`, if given. Every other path under
 /// `/debug`, and all of them without `documents`, is not found, whatever the method.
@@ -45,13 +46,17 @@ struct DeviceFingerprint {
     author_place: Option<()>,
 }
 
-/// The fingerprint of the document `id`, in JSON; not found when no document host of it runs.
+/// The fingerprint of the document `id`, in JSON; not found when no document host of it runs, as for a path that names
+/// no document in its one form (D3110), which is parsed here only.
 async fn fingerprint(State(documents): State<Arc<Documents>>, Path(id): Path<String>) -> Response {
-    let Some(main) = documents.debug_fingerprint(&id).await else {
+    let Ok(id) = id.parse::<DocumentId>() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(main) = documents.debug_fingerprint(id).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let answer = DeviceFingerprint {
-        document: id,
+        document: id.to_string(),
         main,
         author_place: None,
     };

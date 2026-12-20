@@ -49,7 +49,7 @@ async fn a_document_created_is_named_by_its_creating_step_and_holds_its_first_pa
     assert_eq!(window.welcome().text, new_document(&window));
     let folder = scratch.path().join("documents").join(id.to_string());
     assert!(folder.join("document.jsonl").is_file());
-    assert_eq!(documents.data().document_ids().unwrap(), [id.to_string()]);
+    assert_eq!(documents.data().document_ids().unwrap(), [id]);
     documents.stop().await;
 }
 
@@ -89,7 +89,7 @@ async fn must_not_break_a_document_created_opens_again_after_a_restart_with_its_
     let peer = typed_while_stopped(&scratch, id, "hello");
     let documents = documents(&scratch);
     documents.open_all().unwrap();
-    let window = documents.attach_window(&id.to_string()).await.unwrap();
+    let window = documents.attach_window(id).await.unwrap();
     assert_eq!(window.document(), id);
     let hello = TextChunk {
         first: Dot {
@@ -114,7 +114,7 @@ async fn a_window_on_a_document_already_open_is_told_its_text_and_every_window_o
     let documents = documents(&scratch);
     let first = documents.create().await.unwrap();
     let id = first.document();
-    let second = documents.attach_window(&id.to_string()).await.unwrap();
+    let second = documents.attach_window(id).await.unwrap();
     assert_eq!(second.document(), id);
     assert_eq!(second.welcome().text, new_document(&second));
     let folder = DocumentFolder::open(scratch.path().join("documents").join(id.to_string())).unwrap();
@@ -149,7 +149,7 @@ async fn a_window_is_told_the_locks_on_the_text() {
         .id;
     drop(replica);
     let documents = documents(&scratch);
-    let window = documents.attach_window(&id.to_string()).await.unwrap();
+    let window = documents.attach_window(id).await.unwrap();
     let lock = TextLock {
         claim,
         author: AuthorId(0xc1a1),
@@ -165,13 +165,17 @@ async fn a_document_whose_folder_names_another_document_is_refused() {
     let scratch = Scratch::new("create-renamed");
     let id = created_and_stopped(&scratch).await;
     let documents_folder = scratch.path().join("documents");
-    let other = "0123456789abcdef-1";
-    std::fs::rename(documents_folder.join(id.to_string()), documents_folder.join(other)).unwrap();
+    let other: DocumentId = "0123456789abcdef-1".parse().unwrap();
+    std::fs::rename(
+        documents_folder.join(id.to_string()),
+        documents_folder.join(other.to_string()),
+    )
+    .unwrap();
     let documents = documents(&scratch);
     let refused = documents.attach_window(other).await.unwrap_err();
     assert!(refused.to_string().contains("holds another document"), "{refused}");
     // Refused before anything was written in its name: its opening is off the list again.
-    let folder = DocumentFolder::open(documents_folder.join(other)).unwrap();
+    let folder = DocumentFolder::open(documents_folder.join(other.to_string())).unwrap();
     assert_eq!(folder.not_closed_cleanly(), []);
     documents.stop().await;
 }
@@ -222,7 +226,7 @@ async fn must_not_break_a_document_whose_create_did_not_finish_is_refused_at_the
     let id = half_made(&scratch);
     let documents = documents(&scratch);
     documents.open_all().unwrap();
-    let refused = documents.attach_window(&id.to_string()).await.unwrap_err();
+    let refused = documents.attach_window(id).await.unwrap_err();
     assert!(refused.to_string().contains("was not finished"), "{refused}");
     documents.stop().await;
 }
@@ -233,9 +237,13 @@ async fn must_not_break_a_document_whose_create_did_not_finish_is_refused_at_the
 async fn an_empty_document_that_no_create_left_opens() {
     let scratch = Scratch::new("create-empty-not-half-made");
     let id = half_made(&scratch);
-    let other = "00000000000000e0-1";
+    let other: DocumentId = "00000000000000e0-1".parse().unwrap();
     let documents_folder = scratch.path().join("documents");
-    std::fs::rename(documents_folder.join(id.to_string()), documents_folder.join(other)).unwrap();
+    std::fs::rename(
+        documents_folder.join(id.to_string()),
+        documents_folder.join(other.to_string()),
+    )
+    .unwrap();
     let documents = documents(&scratch);
     let window = documents.attach_window(other).await.unwrap();
     assert_eq!(window.welcome().text, ShownText::default());
@@ -278,7 +286,7 @@ async fn a_create_overtaken_by_the_stop_is_told_the_program_stops() {
     let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
     drop(documents);
     let documents = self::documents(&scratch);
-    let window = documents.attach_window(&id).await.unwrap();
+    let window = documents.attach_window(id).await.unwrap();
     assert_eq!(window.welcome().text, new_document(&window));
     documents.stop().await;
 }

@@ -8,7 +8,9 @@
 
 mod common;
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::documents::Documents;
 use claudia_server::host::{EditRefusal, ProvisionalId, RequestToken, TextEdit, WindowCharId, WindowEvent};
@@ -16,11 +18,14 @@ use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
 
 /// The document "letter": named by its creating step, the first of opening 9 (D3110).
-const LETTER: &str = "0000000000000009-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x9),
+    counter: 1,
+});
 
 /// The documents of a data folder holding "letter", which reads "Hi", and the id of its "i"; sessions idle for an hour.
 fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
-    let folder = scratch.path().join("documents").join(LETTER);
+    let folder = scratch.path().join("documents").join(LETTER.to_string());
     let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
     let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
     let insert = |after, text: &str| {
@@ -34,7 +39,7 @@ fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
         .create(AuthorId(9), 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
         .unwrap()
         .id;
-    assert_eq!(DocumentId::of_creating_step(created).to_string(), LETTER);
+    assert_eq!(DocumentId::of_creating_step(created), LETTER);
     let hi = replica
         .make(AuthorId(9), 0, insert(Some(created), "Hi"), &AllowAll)
         .unwrap()

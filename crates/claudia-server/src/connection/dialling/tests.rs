@@ -1,12 +1,16 @@
+use claudia_core::replication::{Dot, OpeningId};
 use std::path::PathBuf;
 
 use claudia_document_file::JsonLinesStore;
 
 use super::*;
-use crate::program::DataFolder;
+use crate::program::{DataFolder, DocumentId};
 
 /// The document of the tests, named by the dot of its creating step.
-const LETTER: &str = "000000000000004d-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
 
 fn letter() -> Dot {
     Dot {
@@ -24,7 +28,7 @@ impl Scratch {
             .join("claudia-server-tests")
             .join(format!("{}-dialling-{test}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
-        let folder = path.join("documents").join(LETTER);
+        let folder = path.join("documents").join(LETTER.to_string());
         drop(JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap());
         Self(path)
     }

@@ -12,20 +12,23 @@ mod empty_document;
 use std::path::Path;
 
 use clap::Parser;
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
 use claudia_server::documents::Documents;
-use claudia_server::program::{CommandLine, DataFolder, Program};
+use claudia_server::program::{CommandLine, DataFolder, DocumentId, Program};
 use common::Scratch;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
 /// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
-const LETTER: &str = "000000000000004d-1";
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
 
 /// Puts the document `id` into the data folder `data`, holding a step of another device's that types `text`.
-async fn seed(data: &Path, id: &str, text: &str) {
+async fn seed(data: &Path, id: DocumentId, text: &str) {
     empty_document::make(data, id);
     let documents = Documents::new(DataFolder::lock(data).unwrap());
     let window = documents.attach_window(id).await.unwrap();
@@ -88,11 +91,14 @@ async fn with_debug_an_open_documents_fingerprint_is_answered_in_json() {
     assert_eq!(status, "HTTP/1.1 200 OK");
     assert!(headers.contains("content-type: application/json"), "{headers}");
     let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(answer["document"], LETTER);
+    assert_eq!(answer["document"], LETTER.to_string());
     assert_eq!(answer["main"]["version"], 1);
     assert_eq!(answer["main"]["texts"][0]["text"], "hello");
     assert_eq!(answer["main"]["heads"].as_array().unwrap().len(), 1);
     assert_eq!(answer["author_place"], serde_json::Value::Null);
+    let capitals = LETTER.to_string().to_uppercase();
+    let path = format!("/debug/documents/{capitals}/fingerprint");
+    assert_eq!(get(&address, &path).await.0, "HTTP/1.1 404 Not Found", "D3114");
 }
 
 #[tokio::test]
@@ -106,7 +112,7 @@ async fn with_debug_a_document_that_is_not_open_has_no_fingerprint() {
     ] {
         assert_eq!(get(&address, path).await.0, "HTTP/1.1 404 Not Found", "{path}");
     }
-    assert!(!scratch.path().join("documents").join(LETTER).exists());
+    assert!(!scratch.path().join("documents").join(LETTER.to_string()).exists());
 }
 
 /// Must not break: E18.2. The key risk of the debug route: it answers with a document's content, so a program a

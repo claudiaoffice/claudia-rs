@@ -42,7 +42,7 @@ pub struct Documents<S = JsonLinesStore> {
     data: Arc<DataFolder>,
     open_store: OpenStore<S>,
     /// Every document opened or asked for in this run.
-    known: Mutex<HashMap<String, KnownDocument>>,
+    known: Mutex<HashMap<DocumentId, KnownDocument>>,
     /// Set when the program stops: every document host closes (D3091).
     stopping: watch::Sender<bool>,
     /// Where new documents' ids come from, and when they are created (Taiga #1046).
@@ -148,7 +148,7 @@ where
     pub fn open_all(&self) -> Result<(), Error> {
         for id in self.data.document_ids()? {
             // Fails only for a document refused in this run, which stays refused (D3093).
-            let _ = self.windows_channel(&id);
+            let _ = self.windows_channel(id);
         }
         Ok(())
     }
@@ -176,19 +176,17 @@ where
     ///
     /// # Errors
     ///
-    /// When the document cannot be opened: `id` is not a document's id, or its folder, its store or its replica
-    /// cannot be opened, which stays so until the program restarts; [`Error::NoSuchDocument`] when the data folder
+    /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until the program restarts; [`Error::NoSuchDocument`] when the data folder
     /// has no document `id`, for which nothing is made; [`Error::StoreFailed`] when a write to its store
     /// failed in this run (D3093); [`Error::DocumentHostEnded`] when the document host ended before it answered, and
     /// a new one did too, as when it panics as it opens; [`Error::Stopping`] once the program stops.
-    pub async fn attach_window(&self, id: &str) -> Result<AttachedWindow, Error> {
+    pub async fn attach_window(&self, id: DocumentId) -> Result<AttachedWindow, Error> {
         self.attach(id, true).await
     }
 
     /// Attaches a window to the document `id` as [`attach_window`](Self::attach_window) does; a document host that
     /// ended before it answered is started again only if `may_start_again`.
-    async fn attach(&self, id: &str, may_start_again: bool) -> Result<AttachedWindow, Error> {
-        let document: DocumentId = id.parse()?;
+    async fn attach(&self, id: DocumentId, may_start_again: bool) -> Result<AttachedWindow, Error> {
         let mut started_again = !may_start_again;
         loop {
             let (windows, ended) = self.windows_channel(id)?;
@@ -197,7 +195,7 @@ where
             if windows.send(WindowRequest::Attach { channels, answer }).is_ok()
                 && let Ok(attached) = answered.await
             {
-                return Ok(host::attached_window(attached?, document, ends, windows));
+                return Ok(host::attached_window(attached?, id, ends, windows));
             }
             // The document host ended before it answered: once it has, say why the document is refused, or start a
             // new one, once only, so that a document host that panics as it opens is not started again and again.
@@ -219,9 +217,9 @@ where
     /// The channel of the document host serving the document `id` for a connection to another device (Taiga
     /// #1059); `None` when none is running, or the one there has ended.
     #[must_use]
-    pub fn connection(&self, id: &str) -> Option<ConnectionSender> {
+    pub fn connection(&self, id: DocumentId) -> Option<ConnectionSender> {
         let documents = self.documents();
-        let running = documents.get(id)?.host.as_ref()?;
+        let running = documents.get(&id)?.host.as_ref()?;
         // The channel closes when the document host ends, however it ends, before its watcher says so.
         (!running.connections.is_closed()).then(|| ConnectionSender {
             requests: running.connections.clone(),
@@ -235,8 +233,7 @@ where
     ///
     /// As [`attach_window`](Self::attach_window), but for [`Error::DocumentHostEnded`], said when the document host
     /// ended as it was asked for.
-    pub fn connect(&self, id: &str) -> Result<ConnectionSender, Error> {
-        DataFolder::check_document_id(id)?;
+    pub fn connect(&self, id: DocumentId) -> Result<ConnectionSender, Error> {
         self.windows_channel(id)?;
         self.connection(id).ok_or(Error::DocumentHostEnded)
     }
@@ -246,10 +243,10 @@ where
     /// data folder, or when its document could not be opened. It starts no document host, so that it makes no folder.
     /// It is served before the connections' requests, so it may not yet show a step a connection has passed: a test
     /// that waits for devices to agree reads it until they do.
-    pub async fn debug_fingerprint(&self, id: &str) -> Option<MainFingerprint> {
+    pub async fn debug_fingerprint(&self, id: DocumentId) -> Option<MainFingerprint> {
         let windows = {
             let documents = self.documents();
-            let host = documents.get(id)?.host.as_ref()?;
+            let host = documents.get(&id)?.host.as_ref()?;
             (host.state() == HostState::Running).then(|| host.windows.clone())?
         };
         let (answer, answered) = oneshot::channel();
@@ -262,11 +259,10 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::NotADocumentId`] when `id` is not a document's id; when the system gives no random numbers.
-    pub fn program_run_id(&self, id: &str) -> Result<ProgramRunId, Error> {
-        DataFolder::check_document_id(id)?;
+    /// When the system gives no random numbers.
+    pub fn program_run_id(&self, id: DocumentId) -> Result<ProgramRunId, Error> {
         let mut documents = self.documents();
-        let document = documents.entry(id.to_owned()).or_default();
+        let document = documents.entry(id).or_default();
         if let Some(program_run) = document.program_run {
             return Ok(program_run);
         }
@@ -285,14 +281,14 @@ where
     /// folder, and what says when it has ended. Never two for one store: one is started only once the last has ended.
     fn windows_channel(
         &self,
-        id: &str,
+        id: DocumentId,
     ) -> Result<(mpsc::UnboundedSender<WindowRequest>, watch::Receiver<HostState>), Error> {
         let mut documents = self.documents();
         // Under the lock, so that `stop` waits for every document host started before.
         if *self.stopping.borrow() {
             return Err(Error::Stopping);
         }
-        let started = documents.get(id).and_then(|document| document.host.as_ref());
+        let started = documents.get(&id).and_then(|document| document.host.as_ref());
         if let Some(host) = started.filter(|host| host.state() != HostState::Ended) {
             let channel = (host.windows.clone(), host.state.clone());
             return host.state().refusal().map_or(Ok(channel), Err);
@@ -303,19 +299,18 @@ where
         }
         let host = self.start(id, HostOpening::Existing);
         let channel = (host.windows.clone(), host.state.clone());
-        documents.entry(id.to_owned()).or_default().host = Some(host);
+        documents.entry(id).or_default().host = Some(host);
         Ok(channel)
     }
 
     /// Starts a document host for `id`, which opens it as `opening` says, and a watcher that says when it has ended.
-    fn start(&self, id: &str, opening: HostOpening) -> StartedHost {
+    fn start(&self, id: DocumentId, opening: HostOpening) -> StartedHost {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
         let (state, watched) = watch::channel(HostState::Running);
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
-        let id = id.to_owned();
-        let open = move || opening.open(&data, &id, open_store, host::now());
+        let open = move || opening.open(&data, id, open_store, host::now());
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
@@ -346,7 +341,7 @@ where
     }
 
     /// The documents, also after a thread panicked holding them: each change to them is whole.
-    fn documents(&self) -> MutexGuard<'_, HashMap<String, KnownDocument>> {
+    fn documents(&self) -> MutexGuard<'_, HashMap<DocumentId, KnownDocument>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

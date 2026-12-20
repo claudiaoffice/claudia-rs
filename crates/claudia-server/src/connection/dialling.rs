@@ -63,13 +63,9 @@ impl Connections {
         let address = listener.local_addr().map_err(Error::Serve)?;
         let kept = KeptConnections::new();
         let mut tasks = JoinSet::new();
-        // The data folder lists only folders named by a document id, so each parses: its creating step's dot is what
-        // a hello names (D3161).
+        // Its creating step's dot is what a hello names (D3161).
         let ids = documents.data().document_ids()?;
-        for document in ids
-            .iter()
-            .filter_map(|id| id.parse().ok().map(DocumentId::creating_step))
-        {
+        for document in ids.into_iter().map(DocumentId::creating_step) {
             for device in devices {
                 tasks.spawn(dial(
                     Arc::clone(&documents),

@@ -94,6 +94,15 @@ async fn a_hello_for_a_document_not_here_is_refused_with_4404_and_one_for_no_id_
     assert_eq!((answer["error"]["code"].clone(), code), (json!("bad_request"), 4400));
 }
 
+/// A document's URL in capitals is no document's id, and is not lowercased: it is a bad request, not a document that
+/// is not here (D3114).
+#[tokio::test]
+async fn a_hello_to_a_document_id_in_capitals_is_refused_with_4400() {
+    let ana = r#"{"protocol": 4, "user": "Ana", "password": ""}"#;
+    let (answer, code) = refused("00000000000000AA-1", &hello(ana)).await;
+    assert_eq!((answer["error"]["code"].clone(), code), (json!("bad_request"), 4400));
+}
+
 #[tokio::test]
 async fn a_hello_that_creates_is_welcomed_to_a_new_document_whatever_the_url_names() {
     let scratch = Scratch::new("window-create");

@@ -4,13 +4,14 @@
 use std::path::Path;
 
 use claudia_document_file::JsonLinesStore;
+use claudia_server::program::DocumentId;
 
 /// Makes the document `id` in the data folder at `data`: its folder and its file, with no step in it.
 #[expect(
     clippy::unwrap_used,
     reason = "a helper of the tests, where a panic is the failure wanted"
 )]
-pub(crate) fn make(data: &Path, id: &str) {
-    let folder = data.join("documents").join(id);
+pub(crate) fn make(data: &Path, id: DocumentId) {
+    let folder = data.join("documents").join(id.to_string());
     drop(JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap());
 }

@@ -49,7 +49,7 @@ impl HostOpening {
     pub(super) fn open<S: Store>(
         self,
         data: &DataFolder,
-        id: &str,
+        id: DocumentId,
         open_store: OpenStore<S>,
         now: HostNow,
     ) -> Result<(DocumentHost<S>, HostOutput), Error>
@@ -106,7 +106,7 @@ where
     /// creating step (D3112).
     pub async fn create(&self) -> Result<AttachedWindow, Error> {
         let id = self.start_creating()?;
-        self.attach(&id.to_string(), false).await
+        self.attach(id, false).await
     }
 
     /// These documents, created at the time `clock` tells, in whole seconds since 1970, as for tests: the system's
@@ -138,16 +138,14 @@ where
         let id = loop {
             let opening = OpeningId::from_random((self.creating.draw)()?);
             let id = DocumentId::of_creating_step(Dot { opening, counter: 1 });
-            let started = documents
-                .get(&id.to_string())
-                .and_then(|document| document.host.as_ref());
+            let started = documents.get(&id).and_then(|document| document.host.as_ref());
             if started.is_none_or(|host| host.state() == HostState::Ended) {
                 break id;
             }
         };
         let time = (self.creating.clock)();
-        let host = self.start(&id.to_string(), HostOpening::Create { id, time });
-        documents.entry(id.to_string()).or_default().host = Some(host);
+        let host = self.start(id, HostOpening::Create { id, time });
+        documents.entry(id).or_default().host = Some(host);
         Ok(id)
     }
 }

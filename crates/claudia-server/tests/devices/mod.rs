@@ -21,13 +21,16 @@ use claudia_document_file::JsonLinesStore;
 use claudia_server::connection::{Connections, KeptCounts};
 use claudia_server::documents::Documents;
 use claudia_server::host::{MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
-use claudia_server::program::DataFolder;
+use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
 
 use crate::common::Scratch;
 
 /// The document every device has, named by the dot of its creating step (D3161), which [`creating_step`] makes.
-pub(crate) const DOCUMENT: &str = "0000000000000001-1";
+pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x1),
+    counter: 1,
+});
 
 /// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
 const AGREE_WITHIN: Duration = Duration::from_secs(20);
@@ -101,7 +104,7 @@ impl Device {
     /// As [`start`](Self::start), listening on `listener`, so that devices can dial each other.
     pub(crate) fn start_on(name: &str, written: &[SealedStep], listener: TcpListener, dials: &[SocketAddr]) -> Self {
         let scratch = Scratch::new(&format!("{}-{name}", this_test()));
-        let folder = scratch.path().join("documents").join(DOCUMENT);
+        let folder = scratch.path().join("documents").join(DOCUMENT.to_string());
         let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
         for step in std::iter::once(creating_step()).chain(written.iter().cloned()) {
             store.append(step).unwrap();

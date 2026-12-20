@@ -64,10 +64,9 @@ impl DataFolder {
     ///
     /// # Errors
     ///
-    /// [`Error::NotADocumentId`] when `id` is not a document's id (D3110); otherwise as [`DocumentFolder::open`].
-    pub fn open_document(&self, id: &str) -> Result<DocumentFolder, Error> {
-        let document: DocumentId = id.parse()?;
-        Ok(DocumentFolder::open(self.path.join(DOCUMENTS).join(id))?.of_document(document))
+    /// As [`DocumentFolder::open`].
+    pub fn open_document(&self, id: DocumentId) -> Result<DocumentFolder, Error> {
+        Ok(DocumentFolder::open(self.path.join(DOCUMENTS).join(id.to_string()))?.of_document(id))
     }
 
     /// Makes the folder of the new document `id`, `<data>/documents/<id>/`, for the opening that creates it (D3110).
@@ -81,17 +80,22 @@ impl DataFolder {
 
     /// Whether the data folder holds the document `id`: its folder with a document's file in it. Makes nothing.
     #[must_use]
-    pub fn has_document(&self, id: &str) -> bool {
-        Self::check_document_id(id).is_ok() && self.path.join(DOCUMENTS).join(id).join(document_folder::FILE).is_file()
+    pub fn has_document(&self, id: DocumentId) -> bool {
+        self.path
+            .join(DOCUMENTS)
+            .join(id.to_string())
+            .join(document_folder::FILE)
+            .is_file()
     }
 
     /// The ids of the documents in the data folder, in order: each folder of `<data>/documents/` whose name is a
-    /// document's id and which holds a document's file. Anything else there is passed over.
+    /// document's id in its one form (D3110) and which holds a document's file. Anything else there is passed over: the
+    /// names are parsed here, and nowhere further in.
     ///
     /// # Errors
     ///
     /// When the folder of the documents cannot be read.
-    pub fn document_ids(&self) -> Result<Vec<String>, Error> {
+    pub fn document_ids(&self) -> Result<Vec<DocumentId>, Error> {
         let documents = self.path.join(DOCUMENTS);
         let entries = match std::fs::read_dir(&documents) {
             Ok(entries) => entries,
@@ -102,8 +106,10 @@ impl DataFolder {
         for entry in entries {
             let entry = entry.map_err(io_error(&documents))?;
             // A name that is not UTF-8 is no document's id: its lossy form has a character no id has.
-            let id = entry.file_name().to_string_lossy().into_owned();
-            if self.has_document(&id) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Ok(id) = name.parse()
+                && self.has_document(id)
+            {
                 ids.push(id);
             } else if entry.path().join(document_folder::FILE).is_file() {
                 // Not its name, which may be a document's id in another form (§6).
@@ -112,14 +118,5 @@ impl DataFolder {
         }
         ids.sort();
         Ok(ids)
-    }
-
-    /// Checks that `id` is a document's id in its one form (D3110), which names no other folder.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotADocumentId`] when it is not.
-    pub fn check_document_id(id: &str) -> Result<(), Error> {
-        id.parse::<DocumentId>().map(|_| ())
     }
 }
