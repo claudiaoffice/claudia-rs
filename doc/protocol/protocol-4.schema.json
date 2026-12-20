@@ -2901,23 +2901,6 @@
           ]
         },
         {
-          "description": "What somebody types in words they hold (P2P design, decision 26).",
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "preview"
-            },
-            "data": {
-              "$ref": "#/definitions/PreviewData"
-            }
-          },
-          "required": [
-            "kind",
-            "data"
-          ]
-        },
-        {
           "description": "Somebody left the document's people.",
           "type": "object",
           "properties": {
@@ -3055,48 +3038,6 @@
       "additionalProperties": false,
       "required": [
         "on"
-      ]
-    },
-    "PreviewData": {
-      "description": "What somebody types in words they hold, before it is a step (D3120): `text` stands in place of the characters of\n`char_range`, right after `after`.",
-      "type": "object",
-      "properties": {
-        "after": {
-          "description": "The character right before the words held; none: they begin the text. A character range cannot be empty, so\nthis places a preview whose words were all deleted (D3120).",
-          "anyOf": [
-            {
-              "$ref": "#/definitions/CharId"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "char_range": {
-          "description": "The words held, by real ids only (D3120).",
-          "allOf": [
-            {
-              "$ref": "#/definitions/CharRange"
-            }
-          ]
-        },
-        "text": {
-          "description": "What they read now.",
-          "type": "string"
-        },
-        "caret": {
-          "description": "How many characters of `text` come before the caret of the person typing, counted in Unicode scalar values\n(D3123), not in UTF-16 code units: a client converts.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "after",
-        "char_range",
-        "text",
-        "caret"
       ]
     },
     "PersonData": {
@@ -3603,6 +3544,85 @@
       "required": [
         "step",
         "user"
+      ]
+    },
+    "PreviewsEvent": {
+      "description": "Every preview the window is to show now, which replaces those it showed (D3133): one that is not among them is\ngone, and an empty list says that none is left. Sent when the set changes; at a release, before the text event\nwith the real characters.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The previews.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Preview"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ]
+    },
+    "Preview": {
+      "description": "What somebody types in words they hold, before it is a step (D3120, D3133): `text` stands in place of the\ncharacters of `char_range`, right after `after`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Names the preview while it lasts, so that a client tells which one a new set replaces; a client keeps it\nopaque (D3133).",
+          "type": "string"
+        },
+        "user": {
+          "description": "Who types; none: the device's own other window (D3133).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after": {
+          "description": "The character right before the words held; none: they begin the text (D3120).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "char_range": {
+          "description": "The words held, by real ids only, the ones the typist deleted included (D3120); none when they hold no\ncharacter that was there before: `text` then goes right after `after`, in place of nothing (D3133).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CharRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "What they read now.",
+          "type": "string"
+        },
+        "caret": {
+          "description": "How many characters of `text` come before the caret of the person typing, counted in Unicode scalar values\n(D3123), not in UTF-16 code units: a client converts.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "user",
+        "after",
+        "char_range",
+        "text",
+        "caret"
       ]
     },
     "Hello": {
@@ -4920,6 +4940,9 @@
         },
         "other_waited": {
           "$ref": "#/definitions/OtherWaitedEvent"
+        },
+        "previews": {
+          "$ref": "#/definitions/PreviewsEvent"
         }
       },
       "required": [
@@ -4941,7 +4964,8 @@
         "language",
         "named",
         "connected",
-        "other_waited"
+        "other_waited",
+        "previews"
       ],
       "additionalProperties": false
     }

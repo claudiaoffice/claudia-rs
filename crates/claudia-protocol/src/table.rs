@@ -16,6 +16,7 @@ use crate::session_methods::{
     Chat, ChatLimit, Discarded, Locale, LogLimit, PeekBranch, PeekRevision, Regions, Revision, RosterEntry,
     SaveCheckpoint, Saved, Snapshot, Undone, Where,
 };
+use crate::previews::PreviewsEvent;
 use crate::text_events::{LanguageEvent, NamedEvent, PageEvent, ProposalsEvent, TextEventBatch};
 use crate::text_methods::{
     AddParagraphs, Look, MoveSection, OneParagraph, OneProposal, Outline, ParagraphAdded, Paragraphs, ParagraphsAdded,
@@ -151,6 +152,8 @@ protocol_table! {
         named: NamedEvent;
         connected: ConnectedEvent;
         other_waited: OtherWaitedEvent;
+        // The previews of lock sessions, as one set (D3133)
+        previews: PreviewsEvent;
     }
 }
 
@@ -230,8 +233,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_has_the_16_events_of_m2_and_m3_and_the_3_of_the_p2p_cut_each_once() {
-        assert_eq!(EVENTS.len(), 19);
+    fn the_table_has_the_16_events_of_m2_and_m3_and_the_4_of_the_p2p_cut_each_once() {
+        assert_eq!(EVENTS.len(), 20);
         assert_eq!(EVENTS.iter().collect::<HashSet<_>>().len(), EVENTS.len());
         for dropped in ["branch", "split", "join", "restore_proposed", "stale"] {
             assert!(!EVENTS.contains(&dropped), "{dropped} is not an event of protocol 4");
