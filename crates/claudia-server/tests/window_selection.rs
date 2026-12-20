@@ -26,14 +26,14 @@ fn a_selection_is_kept_until_it_is_told_again_or_the_window_detaches() {
     let window = host.attach(HostNow { wall_seconds: 0 }).0.window;
     let other = host.attach(HostNow { wall_seconds: 0 }).0.window;
     let selection = (character(2), character(4));
-    host.select(window, Some(selection));
+    host.select(window, Some(selection), now);
     assert_eq!(host.selection(window), Some(selection));
     assert_eq!(host.selection(other), None);
-    host.select(window, None);
+    host.select(window, None, now);
     assert_eq!(host.selection(window), None);
-    host.select(window, Some(selection));
+    host.select(window, Some(selection), now);
     host.detach(window, HostNow { wall_seconds: 0 });
     assert_eq!(host.selection(window), None);
-    host.select(window, Some(selection));
+    host.select(window, Some(selection), now);
     assert_eq!(host.selection(window), None, "a window detached is passed over");
 }

@@ -1,0 +1,52 @@
+---
+id: D3107
+title: "Presence between a device's own windows goes out as whole sets: protocol 4's held and people"
+status: undecided
+applies-to: all
+date: 2026-12-20
+round: "E18.2 Presence and locks for the device's own windows (Taiga #1047)"
+supersedes: []
+superseded-by: []
+---
+
+# D3107 · Presence between a device's own windows goes out as whole sets: protocol 4's held and people
+
+Protocol 4 gains two events, each the window's whole set now, sent when it changed, `[]` for none, as `previews` is
+(D3133):
+
+- `held { items: HeldWords[] }`, every stretch of words someone else holds now. `HeldWords { id, user, after,
+  char_range }`: `id` names them as the preview of what is typed there does, `~k` for this device's lock session k;
+  `user` is null for this device's author in another window, "her in another window"; the held characters are `after`
+  and every character from there to the end of `char_range`, as `PreviewData` places them, `char_range` null when the
+  session deleted every word it held. The window that types is never sent its own lock (D3120).
+- `people { items: WindowPlace[] }`, where every other window that shows a caret or a selection is. `WindowPlace { id,
+  user, caret, selection }`: `id` is its connection's id in decimal; `user` null for this device's author; `caret` is
+  `{ after: CharId | null }`, null after nothing, the start of the text, and the whole `caret` null when it is not
+  shown; `selection` a character range or null.
+
+Both name characters by real ids only (D3120). A caret or a selection end that is a provisional id is left out until
+`named` gives its dot; a caret in words its author types in is placed by the preview meanwhile (the design skeleton's
+§2.3). Protocol 4's welcome is unchanged, its `presence` empty: the window task sends `people`, then `held`, right after
+it, each only when not empty.
+
+In the document host, `WindowEvent::People(Vec<WindowPlace>)` and `WindowEvent::Held(Vec<HeldWords>)` carry the same
+sets; the finishing step (D3094) works out what each window should be shown of the others after each command and sends
+what changed, one comparison for every cause (a `look`, a `presence`, an edit, the idle time, a window that leaves), as
+for the text (the design skeleton's Q4). The host's welcome carries them, so attaching sends no event.
+
+**Notes.** The first proposal (Fable, 2026-12-20) kept protocol 4's shapes: one `ephemeral` presence per author with
+`locked: true` for held words, which the web already read. It was dropped once #1054 made previews a whole set of their
+own (D3133): with previews keyed by `id` and locks keyed by the sender's name, the web would join two differently keyed
+sources, and an unlocked presence deletes a preview, a race between channels. Keyed by name, a device's own windows also
+share one key, so two other windows overwrite each other in a third, and a window's caret and its held words collide.
+`user: null` says "own other window" instead of the web inferring it from a sender equal to its own name.
+
+Fable advised leaving `people` out until #1061, since no scenario of `one-device.feature` needs another own window's
+caret; it is kept because #1047's description asks that two windows on one device see each other's presence, `look` as
+the caret and `presence` as the selection. Dropping it is the owner's call.
+
+Peers' locks still come as `ephemeral` presence with `locked: true` until #1061, which puts them in `held` with the
+claim's dot as `id` and the claimant's name as `user`: the web unites both sources meanwhile.
+
+A selection kept by the host is re-resolved after each command, so that a provisional id becomes its dot once `named`
+gave it, and is forgotten when it names nothing (#1042's review).

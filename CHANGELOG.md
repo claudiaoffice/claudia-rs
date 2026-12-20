@@ -105,6 +105,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `PreviewData` and the ephemeral kind `preview`, which are gone. The typing window is not sent its own session's
   preview. At a release `previews` comes before the `text` event with the real characters. The ephemeral kind `typing`
   is typed as `{ on: boolean }`.
+- Presence between a device's own windows (D3107, #1047): new events `held { items }` and `people { items }`, each the
+  window's whole set now, sent when it changed, `[]` for none. A `HeldWords` item is `{ id, user, after, char_range }`,
+  its id `~k` as the preview of that session's, `user` null for the device's author in another window; a window is
+  never sent its own lock. A `WindowPlace` item is `{ id, user, caret: { after } | null, selection }`, its id the
+  connection's, by real ids only. They follow the welcome, whose `presence` stays empty. The `released` event is sent
+  to the window whose result waited, once it is let through.
 - For the first P2P cut (#1053): characters typed in a lock session have provisional ids, `["~k", n]` (D3120). The
   event `named { series, ids }` tells the typing window what they became; a provisional id the core cannot resolve is
   `not_found`. `replace_text`'s `after` may be null, for the head of the text, and its answer's `cursor` is then null
