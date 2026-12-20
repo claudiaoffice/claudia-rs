@@ -1,0 +1,216 @@
+// Real `claudia` devices for the end-to-end tests (D3019): each a program of its own, with its data folder, the ports
+// it says in its log, stopped by closing its standard input (`--until-input-closes`, on every system), killed, started
+// again on the same ports, and read over the debug route for its fingerprint (D3100, D3101).
+import { spawn, type ChildProcess } from 'node:child_process'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { once } from 'node:events'
+
+/** The top of the repository. */
+export const ROOT = resolve(import.meta.dirname, '..', '..', '..', '..')
+/** How long a program may take to say where it listens, and to end once stopped. */
+const START_MS = 30_000
+const STOP_MS = 30_000
+/** The lines the program logs once it serves: where its windows are served, then where other devices connect. */
+const LISTENING = /\blistening address=127\.0\.0\.1:(\d+)/
+const LISTENING_FOR_DEVICES = /\blistening for devices address=127\.0\.0\.1:(\d+)/
+/** The colours a log may carry, taken out before a line is read. */
+// eslint-disable-next-line no-control-regex -- the escape character is what a colour starts with
+const COLOURS = /\x1b\[[0-9;]*m/g
+/** The authors of the devices, in the order they are made. */
+const AUTHORS = ['Ana', 'Ben', 'Cleo']
+
+/** The `claudia` program: `$CLAUDIA_BINARY`, else the workspace's debug build. */
+export function claudiaBinary(): string {
+  const binary = process.env.CLAUDIA_BINARY ?? join(ROOT, 'target', 'debug', process.platform === 'win32' ? 'claudia.exe' : 'claudia')
+  if (!existsSync(binary)) throw new Error(`no claudia program at ${binary}: run \`cargo build --bin claudia\`, or set $CLAUDIA_BINARY`)
+  return binary
+}
+
+/** The web build the devices serve: `$CLAUDIA_WEB`, else `web/.output/public`. */
+export function webBuild(): string {
+  const built = process.env.CLAUDIA_WEB ?? join(ROOT, 'web', '.output', 'public')
+  if (!existsSync(join(built, 'index.html'))) throw new Error(`no web build at ${built}: run \`npm ci && npm run build\` in web/`)
+  return built
+}
+
+/** What a device shows of a document, from the debug route. */
+export interface Fingerprint {
+  document: string
+  main: { texts: { text: string }[]; pending: unknown[] } & Record<string, unknown>
+  author_place: unknown
+}
+
+/** One `claudia` program, with a data folder of its own. */
+export class HarnessDevice {
+  /** Where it serves the web build, its windows and the debug route; set by its first start. */
+  port: number | null = null
+  /** Where other devices connect to it; set by its first start. */
+  peerAddress: string | null = null
+  /** The web build it serves, at every start. */
+  web: string | null = null
+  private process: ChildProcess | null = null
+  private starts = 0
+
+  constructor(
+    readonly name: string,
+    readonly author: string,
+    readonly data: string,
+    private readonly logs: string,
+  ) {}
+
+  /** The address of its web build, once started. */
+  get url(): string {
+    if (this.port === null) throw new Error(`${this.name} was never started`)
+    return `http://127.0.0.1:${String(this.port)}`
+  }
+
+  /** Writes its settings file before it starts. */
+  writeSettings(settings: string): void {
+    mkdirSync(this.data, { recursive: true })
+    writeFileSync(join(this.data, 'settings.toml'), settings)
+  }
+
+  /** Starts its program and returns once it says where it listens: on any free ports the first time, the same after. */
+  async start(): Promise<void> {
+    if (this.process) throw new Error(`${this.name} runs already`)
+    const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
+    line.push('--listen', this.peerAddress ?? '127.0.0.1:0', '--author-name', this.author)
+    if (this.web !== null) line.push('--web', this.web)
+    this.starts += 1
+    const log = createWriteStream(join(this.logs, `${this.name}-${String(this.starts)}.log`))
+    const child = spawn(claudiaBinary(), line, { stdio: ['pipe', 'ignore', 'pipe'] })
+    this.process = child
+    child.once('exit', () => {
+      if (this.process === child) this.process = null
+    })
+    const [port, peerPort] = await listeningPorts(child, log)
+    if (this.port !== null && this.port !== port) throw new Error(`${this.name} came back on port ${String(port)}`)
+    this.port = port
+    this.peerAddress = `127.0.0.1:${String(peerPort)}`
+  }
+
+  /** Stops its program as Ctrl-C does, so that every document closes cleanly: its exit code. */
+  async stop(): Promise<number | null> {
+    const child = this.running()
+    const ended = once(child, 'exit')
+    child.stdin?.end()
+    const [code] = (await withTimeout(ended, STOP_MS, `${this.name} did not stop`)) as [number | null]
+    return code
+  }
+
+  /** Kills its program at once, as a crash does: nothing is closed cleanly. */
+  async kill(): Promise<void> {
+    const child = this.running()
+    const ended = once(child, 'exit')
+    child.kill('SIGKILL')
+    await withTimeout(ended, STOP_MS, `${this.name} did not end when killed`)
+  }
+
+  /** Whether its program runs. */
+  get isRunning(): boolean {
+    return this.process !== null
+  }
+
+  /** What it shows of `document` now, over its debug route. */
+  async fingerprint(document: string): Promise<Fingerprint> {
+    const answer = await fetch(`${this.url}/debug/documents/${encodeURIComponent(document)}/fingerprint`)
+    if (answer.status !== 200) throw new Error(`${this.name} gave no fingerprint of ${document}: ${String(answer.status)}`)
+    return (await answer.json()) as Fingerprint
+  }
+
+  /** Everything its program said, every start of it, in order. */
+  logText(): string {
+    const said: string[] = []
+    for (let start = 1; start <= this.starts; start++) {
+      const log = join(this.logs, `${this.name}-${String(start)}.log`)
+      said.push(`--- ${this.name}-${String(start)}.log`, existsSync(log) ? readFileSync(log, 'utf8') : '')
+    }
+    return said.join('\n')
+  }
+
+  private running(): ChildProcess {
+    if (!this.process) throw new Error(`${this.name} does not run`)
+    return this.process
+  }
+}
+
+/** The devices of one test, all stopped when it ends. */
+export class HarnessDevices {
+  readonly all: HarnessDevice[] = []
+  private readonly logs: string
+
+  constructor(private readonly root: string) {
+    this.logs = join(root, 'logs')
+    mkdirSync(this.logs, { recursive: true })
+  }
+
+  /** One more device, not started. */
+  make(): HarnessDevice {
+    const author = AUTHORS[this.all.length] ?? `device-${String(this.all.length)}`
+    const device = new HarnessDevice(author.toLowerCase(), author, join(this.root, author.toLowerCase()), this.logs)
+    this.all.push(device)
+    return device
+  }
+
+  /** Stops every device still running; one that does not stop in time is killed. */
+  async stopAll(): Promise<void> {
+    for (const device of this.all.filter((each) => each.isRunning)) {
+      try {
+        await device.stop()
+      } catch {
+        await device.kill()
+      }
+    }
+  }
+
+  /** What every device said, for a test that failed. */
+  logsOfAll(): string {
+    return this.all.map((device) => `=== ${device.name}\n${device.logText()}`).join('\n')
+  }
+}
+
+/** The two ports the program says, read from its log as it comes, which is copied to `log`. */
+async function listeningPorts(child: ChildProcess, log: NodeJS.WritableStream): Promise<[number, number]> {
+  const stderr = child.stderr
+  if (!stderr) throw new Error('no standard error to read')
+  return withTimeout(
+    new Promise<[number, number]>((found, failed) => {
+      let port: number | null = null
+      let rest = ''
+      stderr.setEncoding('utf8')
+      stderr.on('data', (chunk: string) => {
+        log.write(chunk)
+        rest += chunk
+        const lines = rest.split('\n')
+        rest = lines.pop() ?? ''
+        for (const line of lines.map((each) => each.replace(COLOURS, ''))) {
+          const forDevices = LISTENING_FOR_DEVICES.exec(line)
+          const forWindows = LISTENING.exec(line)
+          if (forDevices && port !== null) found([port, Number(forDevices[1])])
+          else if (forWindows) port = Number(forWindows[1])
+        }
+      })
+      child.once('exit', (code) => {
+        failed(new Error(`claudia ended with ${String(code)} before it said where it listens`))
+      })
+    }),
+    START_MS,
+    'claudia did not say where it listens',
+  )
+}
+
+/** `promise`, or an error saying `what` after `ms`. */
+async function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_, failed) => {
+    timer = setTimeout(() => {
+      failed(new Error(`${what} within ${String(ms)} ms`))
+    }, ms)
+  })
+  try {
+    return await Promise.race([promise, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
