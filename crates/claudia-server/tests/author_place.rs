@@ -136,6 +136,7 @@ fn a_place_file_the_program_did_not_write_is_refused() {
         "format = 1\nbranch = \"MAIN\"\nhas_met = true\n",
         "format = 1\nbranch = \"main\"\nhas_met = true\n[apart]\non = \"main\"\nfrom = [\"x\"]\n",
         "format = 1\nbranch = \"00000000000000ab-1f\"\nmerging = \"00000000000000ab-1f\"\nhas_met = true\n",
+        "format = 1\nbranch = \"main\"\nhas_met = true\n[[others]]\nbranch = \"x\"\n",
     ] {
         std::fs::write(scratch.path().join("place.toml"), body).unwrap();
         assert!(

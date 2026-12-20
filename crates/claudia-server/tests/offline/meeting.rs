@@ -215,6 +215,30 @@ fn when_one_wrote_on_main_and_the_other_apart_both_are_told_and_nobody_merges() 
     assert!(anas.on_main, "a note of kind main");
 }
 
+/// A branch noted once is not noted twice: Ana, on main after both wrote, writes apart again while Ben goes on on his
+/// branch, and the next meeting notes his branch again.
+#[test]
+fn a_branch_noted_again_is_kept_once() {
+    let mut pair = Pair::met("noted-again", &[DOG]);
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.unlink();
+    pair.kill_and_start_again(Who::Ana);
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    assert_eq!(pair.ana.place().others.len(), 1, "{:?}", pair.ana.place());
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.types_after(Who::Ben, "quick", " very");
+    pair.link();
+    let place = pair.ana.place();
+    kept(&place.branch);
+    assert_eq!(place.others.len(), 1, "{place:?}");
+}
+
 /// The merge waits while a claim on main touches what it brings in (D3065), and is made at the claim's release.
 #[test]
 fn the_merge_waits_for_a_claim_on_main_and_is_made_at_its_release() {
