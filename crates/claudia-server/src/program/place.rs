@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::str::FromStr;
 
-use claudia_core::replication::Dot;
+use claudia_core::replication::{AuthorId, Dot};
 use serde::{Deserialize, Serialize};
 
 use super::{DocumentId, DotText};
@@ -32,7 +32,10 @@ pub struct AuthorPlace {
 pub struct OtherBranch {
     /// The branch, by the dot that starts it; main's when the other wrote on main.
     pub branch: Dot,
-    /// Its author's name, from their presence, when it was known; else "another device".
+    /// Its author, by the first of their steps on it that this device lacked at the meeting: their presence names
+    /// them once it comes (D3162).
+    pub author: Option<AuthorId>,
+    /// Its author's name, from their presence, once known; else the window says "another device".
     pub author_name: Option<String>,
 }
 
@@ -94,6 +97,9 @@ struct PlaceFile {
 #[serde(deny_unknown_fields)]
 struct OtherFile {
     branch: String,
+    /// 16 hexadecimal digits, as the author file writes an author.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
 }
@@ -146,6 +152,7 @@ impl AuthorPlace {
             .map(|other| {
                 Ok(OtherBranch {
                     branch: dot(&other.branch)?,
+                    author: other.author.as_deref().map(|digits| author(path, digits)).transpose()?,
                     author_name: other.name.clone(),
                 })
             })
@@ -183,12 +190,23 @@ impl AuthorPlace {
                 .iter()
                 .map(|other| OtherFile {
                     branch: text(&other.branch),
+                    author: other.author.map(|author| format!("{:016x}", author.0)),
                     name: other.author_name.clone(),
                 })
                 .collect(),
         };
         super::versioned::write(path, &file)
     }
+}
+
+/// The author the 16 hexadecimal `digits` write.
+fn author(path: &Path, digits: &str) -> Result<AuthorId, Error> {
+    if digits.len() != 16 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+        return Err(corrupt(path, format!("an author: {digits}")));
+    }
+    u64::from_str_radix(digits, 16)
+        .map(AuthorId)
+        .map_err(|_| corrupt(path, format!("an author: {digits}")))
 }
 
 fn corrupt(path: &Path, reason: String) -> Error {

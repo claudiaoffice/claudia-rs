@@ -119,10 +119,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 ### Protocol 4
 
 - Offline and back (D3184, #1063): the welcome's `connected` and `apart`, and the `connected` event, now say what the
-  device knows (D3164, D3181). `offline_branch` is sent when both devices wrote while apart; its branch is of kind
-  `main`, by main's own id, when the other wrote on main. `branches` is served: `main`, active unless the author is on
-  a branch of their own, that branch active, then each branch others wrote while apart, as `offline_branch` names it;
-  a window asks for it after each welcome, so that its notes survive a reload. No schema changed.
+  device knows (D3164, D3181). `offline_branch` is sent when both devices wrote while apart, and again once the
+  other's presence names its author; its branch is of kind `main`, by main's own id, when the other wrote on main.
+  `branches` is served: `main`, active unless the author is on a branch of their own, that branch active, then each
+  branch others wrote while apart, as `offline_branch` names it; a window asks for it after each welcome, so that its
+  notes survive a reload. No schema changed.
 - Whose lock a refusal names (D3177, #1061): a `locked` error carries `own_window`, true for the device's author in
   another window, and `held_by`, the holder's name: the author's for their own other window, another device's
   person's from their presence, left out where they cannot be named. Before, `held_by` was always left out.

@@ -71,7 +71,9 @@ export class OtherDevices {
     // This window's own lines are not someone else's work; neither is a restore or a removal.
     if (branch.active || branch.id === own) return
     if (branch.kind !== 'offline' && branch.kind !== 'main') return
-    if (this.state.alsoWrote.some((note) => note.branch === branch.id)) return
-    this.state.alsoWrote.push({ branch: branch.id, name: branch.label })
+    // A note told again names its author once their presence has come (Taiga #1063).
+    const noted = this.state.alsoWrote.find((note) => note.branch === branch.id)
+    if (noted) noted.name = branch.label
+    else this.state.alsoWrote.push({ branch: branch.id, name: branch.label })
   }
 }

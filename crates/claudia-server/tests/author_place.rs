@@ -5,7 +5,7 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{Dot, OpeningId};
+use claudia_core::replication::{AuthorId, Dot, OpeningId};
 use claudia_server::Error;
 use claudia_server::program::{ApartBranch, AuthorPlace, DocumentFolder, OtherBranch, PlaceBranch};
 use common::Scratch;
@@ -67,10 +67,12 @@ fn every_place_reads_back_as_it_was_kept() {
             others: vec![
                 OtherBranch {
                     branch: dot(6, 2),
+                    author: Some(AuthorId(0xab)),
                     author_name: Some("Ben".to_owned()),
                 },
                 OtherBranch {
                     branch: dot(7, 1),
+                    author: None,
                     author_name: None,
                 },
             ],
@@ -137,6 +139,7 @@ fn a_place_file_the_program_did_not_write_is_refused() {
         "format = 1\nbranch = \"main\"\nhas_met = true\n[apart]\non = \"main\"\nfrom = [\"x\"]\n",
         "format = 1\nbranch = \"00000000000000ab-1f\"\nmerging = \"00000000000000ab-1f\"\nhas_met = true\n",
         "format = 1\nbranch = \"main\"\nhas_met = true\n[[others]]\nbranch = \"x\"\n",
+        "format = 1\nbranch = \"main\"\nhas_met = true\n[[others]]\nbranch = \"00000000000000ab-1f\"\nauthor = \"ab\"\n",
     ] {
         std::fs::write(scratch.path().join("place.toml"), body).unwrap();
         assert!(

@@ -35,6 +35,13 @@ describe('the other devices, from protocol 4', () => {
     expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben' }])
   })
 
+  it('names the note once the device tells it again with the name, as when the other\'s presence comes', async () => {
+    const { socket, state } = await welcomed()
+    socket.push('offline_branch', { branch: { ...BENS, label: 'another device' } })
+    socket.push('offline_branch', { branch: BENS })
+    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben' }])
+  })
+
   it('notes work someone did on main, by main\'s own id, but not the window\'s main', async () => {
     const { socket, state } = await welcomed()
     socket.push('offline_branch', { branch: { ...BENS, id: '5eed-1', kind: 'main', label: 'Ana' } })

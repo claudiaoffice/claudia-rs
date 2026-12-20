@@ -239,6 +239,31 @@ fn a_branch_noted_again_is_kept_once() {
     assert_eq!(place.others.len(), 1, "{place:?}");
 }
 
+/// The note names the other person once their presence comes, which is after the meeting: told again with the name,
+/// and kept with it, so that `branches` names them after a restart too (D3162, Taiga #1063).
+#[test]
+fn the_note_names_the_other_once_their_presence_comes() {
+    let mut pair = apart("named");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    let unnamed = pair.ana.take_told();
+    let [WindowEvent::OtherWroteApart(first)] = wrote_apart(&unnamed)[..] else {
+        panic!("{unnamed:?}");
+    };
+    assert_eq!(first.author_name, None, "no presence yet");
+    pair.share_presence();
+    let named = pair.ana.take_told();
+    let [WindowEvent::OtherWroteApart(again)] = wrote_apart(&named)[..] else {
+        panic!("{named:?}");
+    };
+    assert_eq!(again.branch, first.branch);
+    assert_eq!(again.author_name.as_deref(), Some("Ben"));
+    pair.kill_and_start_again(Who::Ana);
+    let listed = pair.ana.host().branches();
+    assert_eq!(listed.others[0].author_name.as_deref(), Some("Ben"));
+}
+
 /// The merge waits while a claim on main touches what it brings in (D3065), and is made at the claim's release.
 #[test]
 fn the_merge_waits_for_a_claim_on_main_and_is_made_at_its_release() {

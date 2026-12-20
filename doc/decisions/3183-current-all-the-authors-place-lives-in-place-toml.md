@@ -20,8 +20,9 @@ The document's folder gains `place.toml`, TOML naming its format first and writt
 - `[apart]`, while the device is apart: `on = "main"` with `from`, the heads H its offline branch starts from, and
   `started`, that branch's first step once made (D3120, stored before the live session is ended); or `on = "kept"`, apart
   on the kept branch, where the author stays and its sessions claim nothing;
-- `[[others]]`: each branch another device wrote while apart, as its note named it (`branch`, and `name` when known), so
-  that the note survives a reload and a restart (D3184).
+- `[[others]]`: each branch another device wrote while apart, as its note named it (`branch`; `author`, the author of
+  the first of its steps this device lacked at the meeting, so that their presence can name them later; and `name` once
+  known), so that the note survives a reload and a restart (D3184).
 
 The branch is kept apart from being apart, so a device on a kept branch can go apart again. The place is read after
 crash recovery, so that an apart H includes the recovered result. An offline branch whose first step was made but not

@@ -4,7 +4,7 @@
 //! the other lacks. Then each device stays on its branch, unmerged (#1099); otherwise each merges its own offline
 //! branch into main. Where the author works is kept in the document's folder (`place.toml`, Q5).
 
-use claudia_core::replication::{AllowAll, Branch, Dot, MakeError, Primitives, VersionVector};
+use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, MakeError, Primitives, VersionVector};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
@@ -135,13 +135,14 @@ where
             let main = self.replica.history().creating_step();
             let noted = self
                 .others_branch(&first)
-                .filter(|&theirs| !(on_main && Some(theirs) == main));
-            if let Some(theirs) = noted {
+                .filter(|&(theirs, _)| !(on_main && Some(theirs) == main));
+            if let Some((theirs, author)) = noted {
                 let other = OtherBranch {
                     branch: theirs,
-                    author_name: None,
+                    author: Some(author),
+                    author_name: self.peer_author_name(author),
                 };
-                if !place.others.contains(&other) {
+                if !place.others.iter().any(|noted| noted.branch == theirs) {
                     place.others.push(other.clone());
                 }
                 let told = WindowEvent::OtherWroteApart(self.other_wrote(&other));
@@ -162,22 +163,44 @@ where
 
     /// The branch the other device wrote on while apart, by the steps its first have holds that this one's lacks:
     /// the branch of the first of them not on main, or main when all are (Q7, D3130).
-    fn others_branch(&self, first: &FirstHaves) -> Option<Dot> {
+    fn others_branch(&self, first: &FirstHaves) -> Option<(Dot, AuthorId)> {
         let main = self.replica.history().creating_step();
         let lacking = |id: Dot| first.theirs.steps.contains(id) && !first.ours.steps.contains(id);
-        let branches: Vec<Dot> = self
+        let branches: Vec<(Dot, AuthorId)> = self
             .replica
             .history()
             .steps()
             .iter()
             .filter(|step| lacking(step.id))
-            .map(|step| step.branch)
+            .map(|step| (step.branch, step.author))
             .collect();
         branches
             .iter()
             .copied()
-            .find(|&branch| Some(branch) != main)
+            .find(|&(branch, _)| Some(branch) != main)
             .or_else(|| branches.first().copied())
+    }
+
+    /// Names the other branches noted without a name once a presence names their authors (D3162), and tells the
+    /// windows each note again, now with the name.
+    pub(super) fn name_others(&mut self, output: &mut HostOutput) {
+        let mut place = self.place.clone();
+        let mut named = Vec::new();
+        for other in &mut place.others {
+            if other.author_name.is_none()
+                && let Some(name) = other.author.and_then(|author| self.peer_author_name(author))
+            {
+                other.author_name = Some(name);
+                named.push(other.clone());
+            }
+        }
+        if named.is_empty() || !self.keep_place(place) {
+            return;
+        }
+        for other in &named {
+            let told = WindowEvent::OtherWroteApart(self.other_wrote(other));
+            self.tell_windows(output, &told);
+        }
     }
 
     /// What `branches` lists (Taiga #1063): the author's own branch, and the branches others wrote while apart, as the

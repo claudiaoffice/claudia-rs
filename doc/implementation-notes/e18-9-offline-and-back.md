@@ -39,8 +39,10 @@ devices decide when they meet again (D3182, D3180), and how the also-wrote note 
 
 ## Assumptions
 
-- The author's name in the note is "another device" until presence names land with #1061: `OtherBranch` keeps a name
-  slot, filled by none yet.
+- The note names the other person by the presence of the author of their branch's steps (#1061). Presence comes
+  after a connection catches up, so after the meeting: a note told without a name is told again with it once the
+  presence comes, and the place keeps the name. Until then, and for a device of an older build, it says "another
+  device".
 - A place file that cannot be read, or of a newer format, keeps the document closed and is never written over; one
   that cannot be written closes the document, as a failed store does (D3093, D3183).
 - A device that goes apart while its merge still waits starts its new offline branch from the one waiting too, so the

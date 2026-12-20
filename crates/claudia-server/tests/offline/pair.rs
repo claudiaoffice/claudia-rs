@@ -54,8 +54,8 @@ impl Pair {
     pub(crate) fn new(test: &str, paragraphs: &[&str]) -> Self {
         let made = document(paragraphs);
         let now = 100;
-        let ana = Side::new(&format!("offline-{test}-ana"), &made, now);
-        let ben = Side::new(&format!("offline-{test}-ben"), &made, now);
+        let ana = Side::new(&format!("offline-{test}-ana"), "Ana", &made, now);
+        let ben = Side::new(&format!("offline-{test}-ben"), "Ben", &made, now);
         Self { ana, ben, now }
     }
 
@@ -99,6 +99,19 @@ impl Pair {
         self.ben.host().keep_first_have(ben_key, ana_have.clone());
         self.catch_up(Who::Ana, &ben_have);
         self.catch_up(Who::Ben, &ana_have);
+    }
+
+    /// Each end subscribes the link to presence and previews, as a connection does once caught up (D3162), and the
+    /// other takes in what it is sent first: the presence that names its author.
+    pub(crate) fn share_presence(&mut self) {
+        let now = self.time();
+        for who in [Who::Ana, Who::Ben] {
+            let key = self.side(who).link.unwrap();
+            let places = self.side(who).host().subscribe_places(key, now);
+            for place in places {
+                self.deliver(other(who), ConnectionEvent::Place(place), now);
+            }
+        }
     }
 
     /// `who` catches the other up from `theirs`, the other's first have: steps in parts, then lock entries.
@@ -271,9 +284,10 @@ fn other(who: Who) -> Who {
 }
 
 impl Side {
-    /// A device whose document folder holds the steps of `made`, opened at `now`, with one window.
-    fn new(name: &str, made: &Replica, now: u64) -> Self {
+    /// A device of `author`'s whose document folder holds the steps of `made`, opened at `now`, with one window.
+    fn new(name: &str, author: &str, made: &Replica, now: u64) -> Self {
         let scratch = Scratch::new(name);
+        write_settings(&scratch, author);
         let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
         let mut file = Replica::open(
             OpeningId::from_random(1),
@@ -463,14 +477,18 @@ fn open(file: std::path::PathBuf, session: std::path::PathBuf) -> JsonLinesStore
         .unwrap()
 }
 
-/// The scenarios' settings: 3 words of radius, idle 2 s, longest 10 s.
-fn settings(scratch: &Scratch) -> Settings {
+/// Writes the scenarios' settings: `author`'s name, 3 words of radius, idle 2 s, longest 10 s.
+fn write_settings(scratch: &Scratch, author: &str) {
     let data = scratch.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(
         data.join("settings.toml"),
-        "format = 1\n[locks]\nidle = 2\nlongest = 10\nradius = 3\n",
+        format!("format = 1\nauthor_name = \"{author}\"\n[locks]\nidle = 2\nlongest = 10\nradius = 3\n"),
     )
     .unwrap();
-    Settings::load(&data).unwrap()
+}
+
+/// The scenarios' settings, as [`write_settings`] wrote them.
+fn settings(scratch: &Scratch) -> Settings {
+    Settings::load(&scratch.path().join("data")).unwrap()
 }
