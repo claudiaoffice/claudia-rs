@@ -31,6 +31,7 @@ pub(super) fn welcome(window: &AttachedWindow, author_name: &str, locale: Option
             user: user.clone(),
             color: color.clone(),
         })
+        .chain(host.peers.iter().map(super::host_to_protocol::peer_person))
         .collect();
     Welcome {
         protocol: ProtocolVersion,

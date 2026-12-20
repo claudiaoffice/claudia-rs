@@ -116,6 +116,8 @@ fn event_frame(event: WindowEvent, author: &str) -> String {
         WindowEvent::Released { step } => frames::event("released", &host_to_protocol::released_event(step)),
         WindowEvent::People(places) => frames::event("people", &host_to_protocol::people_event(&places, author)),
         WindowEvent::Held(held) => frames::event("held", &host_to_protocol::held_event(&held, author)),
+        WindowEvent::Joined(person) => frames::event("joined", &host_to_protocol::peer_person(&person)),
+        WindowEvent::Left(person) => frames::event("left", &host_to_protocol::left_event(&person)),
         WindowEvent::OtherWaited { step, author_name } => frames::event(
             "other_waited",
             &host_to_protocol::other_waited_event(step, author_name.as_deref()),

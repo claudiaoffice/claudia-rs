@@ -316,11 +316,27 @@ pub(crate) fn people_event(places: &[WindowPlace], author: &str) -> PeopleEvent 
 /// The id of a window of another device: its opening as D3110 writes it, `.`, its number there in decimal, so that it
 /// never reads as one of this device's, which are numbers alone.
 fn peer_window_id(window: &PeerWindow) -> String {
-    format!(
-        "{:016x}.{}",
-        u64::from_be_bytes(window.opening.to_bytes()),
-        window.window
-    )
+    window.id.to_string()
+}
+
+/// A window of another device as protocol 4's `Person`, in "Who is here" (D3178): named by the number the device
+/// names it by, as the `people` event names its caret.
+#[must_use]
+pub(crate) fn peer_person(person: &crate::host::PeerPerson) -> claudia_protocol::session::Person {
+    claudia_protocol::session::Person {
+        id: claudia_protocol::ids::ConnectionId(person.id),
+        user: User(person.name.clone()),
+        color: person.colour.clone(),
+    }
+}
+
+/// A window of another device that went, as protocol 4's `left` (D3178).
+#[must_use]
+pub(crate) fn left_event(person: &crate::host::PeerPerson) -> claudia_protocol::session_events::LeftEvent {
+    claudia_protocol::session_events::LeftEvent {
+        id: claudia_protocol::ids::ConnectionId(person.id),
+        user: User(person.name.clone()),
+    }
 }
 
 /// The character `dot` names, as protocol 4 names it.

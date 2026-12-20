@@ -25,10 +25,10 @@ PreviewBody     { after: Option<Dot>, char_range: Option<(Dot, Dot)>, text: Stri
 
 - **Who.** The author's id, their name from the device's settings, empty when they gave none, and their colour as
   `#rrggbb`. Names and colours travel here and never in the hello (D3161).
-- **Where.** Every window of the opening that shows a caret or a selection, by real ids only. A caret inside the
-  device's live session goes out as `InPreview` of the session's claim, since a provisional id never leaves the device
-  (D3120); the receiver places it by that preview. A presence with no windows says the opening has no places, as when
-  it closed cleanly (D3162).
+- **Where.** Every window of the opening attached now, also one that shows no caret yet, as "Who is here" lists each
+  (D3178); its caret and selection by real ids only. A caret inside the device's live session goes out as `InPreview`
+  of the session's claim, since a provisional id never leaves the device (D3120); the receiver places it by that
+  preview. A presence with no windows says the opening has no windows, as when it closed cleanly (D3162).
 - **Branch.** Presence is shown only to those on the same branch (D3061): main, or a started offline branch by the dot
   of its first step. A device on a branch not started yet sends no presence, as nobody else can be on it.
 - **Preview.** D3120's `PreviewData`: the text in place of the characters from one end of `char_range` to the other,

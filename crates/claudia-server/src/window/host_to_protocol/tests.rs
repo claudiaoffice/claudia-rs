@@ -332,6 +332,7 @@ fn another_devices_window_preview_and_held_words_are_named_apart_from_the_device
         window: PlaceWindow::OtherDevice(PeerWindow {
             opening: OPENING,
             window: 2,
+            id: 0x8000_0000,
             name: Some("Ben".to_owned()),
         }),
         caret: Some(TextAnchor::After(dot(4))),
@@ -341,12 +342,13 @@ fn another_devices_window_preview_and_held_words_are_named_apart_from_the_device
         window: PlaceWindow::OtherDevice(PeerWindow {
             opening: OPENING,
             window: 3,
+            id: 0x8000_0001,
             name: None,
         }),
         ..place.clone()
     };
     let people = people_event(&[place, unnamed], "Ana");
-    assert_eq!(people.items[0].id, format!("{series}.2"));
+    assert_eq!(people.items[0].id, "2147483648", "the number the device names it by");
     assert_eq!(people.items[0].user, Some(User("Ben".to_owned())));
     assert!(!people.items[0].own_window);
     assert_eq!(people.items[1].user, None, "another device, not named");
@@ -373,4 +375,28 @@ fn another_devices_window_preview_and_held_words_are_named_apart_from_the_device
     let held = held_event(&[held], "Ana");
     assert_eq!(held.items[0].id, format!("{series}-9"), "named as its preview is");
     assert_eq!((held.items[0].user.clone(), held.items[0].own_window), (None, false));
+}
+
+#[test]
+fn a_window_of_another_device_joins_and_leaves_by_the_number_the_device_names_it_by() {
+    let person = crate::host::PeerPerson {
+        id: 0x8000_0000,
+        name: "Ben".to_owned(),
+        colour: "#2f7ec4".to_owned(),
+    };
+    assert_eq!(
+        peer_person(&person),
+        claudia_protocol::session::Person {
+            id: claudia_protocol::ids::ConnectionId(0x8000_0000),
+            user: User("Ben".to_owned()),
+            color: "#2f7ec4".to_owned(),
+        }
+    );
+    assert_eq!(
+        left_event(&person),
+        claudia_protocol::session_events::LeftEvent {
+            id: claudia_protocol::ids::ConnectionId(0x8000_0000),
+            user: User("Ben".to_owned()),
+        }
+    );
 }

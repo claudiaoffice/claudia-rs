@@ -2,7 +2,7 @@
 
 use claudia_core::replication::Dot;
 
-use super::{HeldWords, ProvisionalName, ShownTextOperation, WindowPlace};
+use super::{HeldWords, PeerPerson, ProvisionalName, ShownTextOperation, WindowPlace};
 
 /// A window's request as it names it: protocol 4's request `id`, which the window keeps as its JSON text (`7`, or
 /// `"7"`, told apart), and the document host echoes as the `cause` of the events it caused (D3011). The document host
@@ -45,6 +45,12 @@ pub enum WindowEvent {
     /// Where the device's other windows are, every one that shows a caret or a selection, as a whole: what the window
     /// is shown from now on (D3107). Protocol 4's `people`.
     People(Vec<WindowPlace>),
+    /// A window of another device came on the device's branch, with its author's name and colour (D3178). Protocol 4's
+    /// `joined`.
+    Joined(PeerPerson),
+    /// A window of another device went: its presence was forgotten or left the device's branch, or it closed
+    /// (D3178). Protocol 4's `left`.
+    Left(PeerPerson),
     /// The words the device's other window holds, as a whole, none when the live session is the window's own (D3120,
     /// D3107). Protocol 4's `held`.
     Held(Vec<HeldWords>),

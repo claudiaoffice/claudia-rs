@@ -33,8 +33,10 @@ undecided until the owner agrees.
 - **Shown.** A window is shown other devices' places on its author's branch, each part that names a character here;
   their previews and held words only on main (D3176). Held words of another device are its claims that hold on main,
   placed by the claim's preview.
-- **Protocol 4.** Peer places are `people` items with `own_window: false`, named `<opening in hex>.<window>`; previews
-  and held words of another device are named by the claim's id, as a step is (D3130). No change to protocol 4.
+- **Protocol 4.** Peer places are `people` items with `own_window: false`, named by a number the device gives each
+  window of another device, from 2^31 up, while its presence is kept; the same window joins and leaves "Who is here" by
+  that number through the welcome's `people` and the `joined` and `left` events (D3178). Previews and held words of
+  another device are named by the claim's id, as a step is (D3130).
 
 ## Assumptions
 

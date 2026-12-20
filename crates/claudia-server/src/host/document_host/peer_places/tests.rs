@@ -92,6 +92,7 @@ fn bens_place() -> WindowPlace {
         window: PlaceWindow::OtherDevice(PeerWindow {
             opening: BEN,
             window: 0,
+            id: FIRST_PEER_WINDOW_ID,
             name: Some("Ben".to_owned()),
         }),
         caret: Some(TextAnchor::Start),
@@ -155,8 +156,16 @@ fn a_windows_caret_goes_to_the_connections_in_the_authors_presence_numbered_anew
     let (window, _) = host.attach(at(0));
     let (ben, _) = host.attach_connection();
     let first = host.subscribe_places(ben, at(0));
-    assert_eq!(first.len(), 1, "the author is present with no places");
-    assert_eq!(presence_body(&first[0]).windows, []);
+    assert_eq!(first.len(), 1, "the author is present");
+    assert_eq!(
+        presence_body(&first[0]).windows,
+        [PeerWindowPlace {
+            window: window.window.number(),
+            caret: None,
+            selection: None,
+        }],
+        "a window that shows no caret yet is in the presence, for Who is here"
+    );
     let looked = host.look(window.window, None, at(0));
     let sent = sent_to(&looked, ben);
     let [place] = sent.as_slice() else {
@@ -855,4 +864,102 @@ fn presence_is_on_this_devices_branch_when_both_are_on_main_or_on_the_same_start
     ));
     assert!(!on_branch(PresenceBranch::Started(bens_claim(1)), &Branch::Main));
     assert!(!on_branch(PresenceBranch::Main, &Branch::Id(bens_claim(1))));
+}
+
+/// The `joined` and `left` events `window` is sent in `output`, in order.
+fn joins_and_leaves(output: &HostOutput, window: WindowId) -> Vec<WindowEvent> {
+    output
+        .windows
+        .iter()
+        .filter(|(to, event)| *to == window && matches!(event, WindowEvent::Joined(_) | WindowEvent::Left(_)))
+        .map(|(_, event)| event.clone())
+        .collect()
+}
+
+/// Ben's window `window` as "Who is here" lists it, named by `id`.
+fn ben_listed(id: u32) -> crate::host::PeerPerson {
+    crate::host::PeerPerson {
+        id,
+        name: "Ben".to_owned(),
+        colour: author_colour(AuthorId(20)).to_owned(),
+    }
+}
+
+/// Ben's presence numbered `number` on main, with a window for each of `windows`, each at the head of the text.
+fn bens_presence_with_windows(number: u64, windows: &[u64]) -> PeerPlace {
+    PeerPlace::Presence {
+        opening: BEN,
+        number,
+        body: PresenceBody {
+            author: AuthorId(20),
+            name: "Ben".to_owned(),
+            colour: author_colour(AuthorId(20)).to_owned(),
+            branch: PresenceBranch::Main,
+            windows: windows
+                .iter()
+                .map(|&window| PeerWindowPlace {
+                    window,
+                    caret: Some(PresenceCaret::Start),
+                    selection: None,
+                })
+                .collect(),
+        }
+        .encode(),
+    }
+}
+
+#[test]
+fn a_window_of_another_device_joins_who_is_here_with_its_authors_name_and_colour_and_leaves_when_it_goes() {
+    let scratch = Scratch::new("joined");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(0));
+    let came_on = connection(&mut host);
+    let first = FIRST_PEER_WINDOW_ID;
+    let came = host.peer_place(came_on, &bens_presence_with_windows(1, &[0, 4]), at(0));
+    assert_eq!(
+        joins_and_leaves(&came, window.window),
+        [
+            WindowEvent::Joined(ben_listed(first)),
+            WindowEvent::Joined(ben_listed(first + 1))
+        ]
+    );
+    let (later, _) = host.attach(at(0));
+    assert_eq!(later.welcome.peers, [ben_listed(first), ben_listed(first + 1)]);
+    let closed = host.peer_place(came_on, &bens_presence_with_windows(2, &[4, 7]), at(1));
+    assert_eq!(
+        joins_and_leaves(&closed, window.window),
+        [
+            WindowEvent::Left(ben_listed(first)),
+            WindowEvent::Joined(ben_listed(first + 2))
+        ],
+        "a window keeps its number"
+    );
+    let forgotten = host.tick(at(1 + PRESENCE_KEPT + 1));
+    assert_eq!(
+        joins_and_leaves(&forgotten, window.window),
+        [
+            WindowEvent::Left(ben_listed(first + 1)),
+            WindowEvent::Left(ben_listed(first + 2))
+        ]
+    );
+    assert!(host.places.window_ids.is_empty(), "{:?}", host.places.window_ids);
+}
+
+#[test]
+fn a_window_of_another_device_on_another_branch_is_not_listed_and_its_numbers_go_with_its_connection() {
+    let scratch = Scratch::new("joined-branch");
+    let mut host = scratch.host();
+    let (window, _) = host.attach(at(0));
+    let came_on = connection(&mut host);
+    let offline = host.peer_place(
+        came_on,
+        &bens_presence(1, PresenceBranch::Started(bens_claim(1))),
+        at(0),
+    );
+    assert_eq!(joins_and_leaves(&offline, window.window), []);
+    let (later, _) = host.attach(at(0));
+    assert_eq!(later.welcome.peers, []);
+    assert_eq!(host.places.window_ids.len(), 1);
+    host.forget_places_of(came_on, at(0));
+    assert!(host.places.window_ids.is_empty());
 }

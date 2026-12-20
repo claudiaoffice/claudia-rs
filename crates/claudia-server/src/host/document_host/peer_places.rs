@@ -48,7 +48,15 @@ pub(super) struct PeerPlaces {
     claims_seen: BTreeMap<Dot, (u64, u64)>,
     /// The time of the last finishing step, in seconds.
     now: u64,
+    /// The number this device names each window of another device by, while its presence is kept (D3178).
+    window_ids: BTreeMap<(OpeningId, u64), u32>,
+    /// The number the next window of another device is named by.
+    next_window_id: u32,
 }
+
+/// The first number a window of another device is named by: far above the numbers of this device's own windows, which
+/// count from 0 (D3178).
+const FIRST_PEER_WINDOW_ID: u32 = 1 << 31;
 
 /// One of this device's own presences or previews, as last sent.
 #[derive(Debug)]
@@ -172,6 +180,7 @@ where
             presence.came_on.remove(&connection);
             !presence.came_on.is_empty()
         });
+        self.forget_peer_window_ids();
         self.finish(HostOutput::default(), now, ShownTextChange::OnlyByWhatIsMade)
     }
 
@@ -212,6 +221,7 @@ where
                     window: super::PlaceWindow::OtherDevice(super::PeerWindow {
                         opening,
                         window: place.window,
+                        id: self.peer_window_id(opening, place.window),
                         name: (!read.name.is_empty()).then(|| read.name.clone()),
                     }),
                     caret: match place.caret {
@@ -334,6 +344,10 @@ where
             None if full => return false,
             _ => {}
         }
+        let windows: Vec<u64> = read
+            .iter()
+            .flat_map(|read| read.windows.iter().map(|place| place.window))
+            .collect();
         presences.insert(
             opening,
             PeerPresence {
@@ -344,7 +358,65 @@ where
                 came_on: BTreeSet::from([connection]),
             },
         );
+        self.name_peer_windows(opening, &windows);
         true
+    }
+
+    /// Names each window of `opening`'s presence, now `windows`, by a number of its own: one named before keeps its
+    /// number, one gone from the presence loses it (D3178).
+    fn name_peer_windows(&mut self, opening: OpeningId, windows: &[u64]) {
+        let places = &mut self.places;
+        places
+            .window_ids
+            .retain(|&(of, window), _| of != opening || windows.contains(&window));
+        for &window in windows {
+            if !places.window_ids.contains_key(&(opening, window)) {
+                let id = FIRST_PEER_WINDOW_ID.saturating_add(places.next_window_id);
+                places.next_window_id = places.next_window_id.saturating_add(1);
+                places.window_ids.insert((opening, window), id);
+            }
+        }
+    }
+
+    /// Forgets the numbers of the windows of openings whose presence is no longer kept.
+    fn forget_peer_window_ids(&mut self) {
+        let places = &mut self.places;
+        let presences = &places.presences;
+        places
+            .window_ids
+            .retain(|(opening, _), _| presences.contains_key(opening));
+    }
+
+    /// The number this device names `window` of `opening` by; [`u32::MAX`] for one never named, which cannot be, as
+    /// every window of a presence kept is named.
+    fn peer_window_id(&self, opening: OpeningId, window: u64) -> u32 {
+        self.places
+            .window_ids
+            .get(&(opening, window))
+            .copied()
+            .unwrap_or(u32::MAX)
+    }
+
+    /// The windows of other devices that "Who is here" lists: those of each presence on the device's branch, as
+    /// carets are shown (D3061, D3178), with their author's name and colour.
+    pub(super) fn peer_people(&self) -> Vec<super::PeerPerson> {
+        let branch = self.sessions.branch();
+        let mut people: Vec<super::PeerPerson> = self
+            .places
+            .presences
+            .iter()
+            .filter_map(|(&opening, presence)| Some((opening, presence.read.as_ref()?)))
+            .filter(|(_, read)| on_branch(read.branch, branch))
+            .flat_map(|(opening, read)| {
+                read.windows.iter().map(move |place| super::PeerPerson {
+                    id: self.peer_window_id(opening, place.window),
+                    name: read.name.clone(),
+                    colour: read.colour.clone(),
+                })
+            })
+            .collect();
+        people.sort_by_key(|person| person.id);
+        people
     }
 
     /// Keeps a preview that came on `connection`, if it is news and its claim may still hold: says whether it is.
@@ -419,6 +491,7 @@ where
         self.places
             .presences
             .retain(|_, presence| now <= presence.came_at + PRESENCE_KEPT);
+        self.forget_peer_window_ids();
         let longest = self.replica.lock_times().longest;
         let ended: Vec<Dot> = self
             .places
@@ -591,7 +664,6 @@ pub(super) fn to_peer_places(
 ) -> Vec<PeerWindowPlace> {
     places
         .into_iter()
-        .filter(|(_, caret, selection)| caret.is_some() || selection.is_some())
         .map(|(window, caret, selection)| PeerWindowPlace {
             window,
             caret,

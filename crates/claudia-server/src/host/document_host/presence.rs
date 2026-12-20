@@ -42,8 +42,22 @@ pub struct PeerWindow {
     pub opening: OpeningId,
     /// Its number in that device.
     pub window: u64,
+    /// The number this device names it by to its windows, as their connection ids name its own windows (D3178).
+    pub id: u32,
     /// Its author's name; `None` when they gave none: "another device" (D3130).
     pub name: Option<String>,
+}
+
+/// A window of another device, as "Who is here" lists it: by the number this device names it by, and its author's name
+/// and colour as its presence gives them (D3178).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PeerPerson {
+    /// The number this device names the window by, as in [`PeerWindow::id`].
+    pub id: u32,
+    /// Its author's name, empty when they gave none.
+    pub name: String,
+    /// Its author's colour.
+    pub colour: String,
 }
 
 /// Words someone else holds, as the device's windows are shown them (D3120): the held characters are `after` and every
@@ -110,6 +124,8 @@ pub(super) struct ShownPresence {
     pub(super) people: Vec<WindowPlace>,
     /// The words the device's other window holds.
     pub(super) held: Vec<HeldWords>,
+    /// The windows of other devices it lists in "Who is here" (D3178).
+    pub(super) listed: Vec<PeerPerson>,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -163,22 +179,31 @@ where
         let mut places = self.places();
         places.extend(self.peer_window_places());
         let held = self.held_words();
-        let shown = presence_for(window, &places, &held);
+        let mut shown = presence_for(window, &places, &held);
+        shown.listed = self.peer_people();
         self.presences.shown.insert(window, shown.clone());
         shown
     }
 
     /// The presence step of the finishing step (D3094): each window is told what changed in what it is shown of the
-    /// others, its people and then its held words; and each window whose result waited is told once it is let
-    /// through, before the results `output` tells wait from now on are kept.
+    /// others, who of other devices left and joined (D3178), its people and then its held words; and each window whose
+    /// result waited is told once it is let through, before the results `output` tells wait from now on are kept.
     pub(super) fn tell_presence(&mut self, output: &mut HostOutput) {
         self.resolve_told();
         let mut places = self.places();
         places.extend(self.peer_window_places());
         let held = self.held_words();
+        let listed = self.peer_people();
         for window in self.windows.clone() {
-            let now = presence_for(window, &places, &held);
+            let mut now = presence_for(window, &places, &held);
+            now.listed.clone_from(&listed);
             let was = self.presences.shown.insert(window, now.clone()).unwrap_or_default();
+            for person in was.listed.iter().filter(|person| !now.listed.contains(person)) {
+                output.windows.push((window, WindowEvent::Left(person.clone())));
+            }
+            for person in now.listed.iter().filter(|person| !was.listed.contains(person)) {
+                output.windows.push((window, WindowEvent::Joined(person.clone())));
+            }
             if now.people != was.people {
                 output.windows.push((window, WindowEvent::People(now.people)));
             }
@@ -235,11 +260,14 @@ where
             .collect()
     }
 
-    /// Where each of the device's windows is, as other devices are shown it (D3162): a caret in the live session,
-    /// whose claim is `live_claim`, goes out as in that claim's preview, since a provisional id never leaves the device
-    /// (D3120); a caret or selection that names a provisional id of a session that ended without naming it is left out.
+    /// Where each of the device's windows is, as other devices are shown it (D3162), every window attached, also one
+    /// that shows no caret, as "Who is here" lists it (D3178): a caret in the live session, whose claim is
+    /// `live_claim`, goes out as in that claim's preview, since a provisional id never leaves the device (D3120); a
+    /// caret or selection that names a provisional id of a session that ended without naming it is left out.
     pub(super) fn own_peer_places(&self, live_claim: Option<Dot>) -> Vec<crate::host::PeerWindowPlace> {
-        let places = self.presences.told.iter().map(|(&window, told)| {
+        let untold = ToldPlace::default();
+        let places = self.windows.iter().map(|&window| {
+            let told = self.presences.told.get(&window).unwrap_or(&untold);
             let caret = match told.caret {
                 Some(ToldCaret::Start) => Some(PresenceCaret::Start),
                 Some(ToldCaret::After(WindowCharId::Real(dot))) => Some(PresenceCaret::After(dot)),
@@ -312,5 +340,6 @@ fn presence_for(window: WindowId, places: &[WindowPlace], held: &[HeldWords]) ->
             .filter(|held| !matches!(held.holder, HeldBy::OwnWindow { window: own, .. } if own == window))
             .cloned()
             .collect(),
+        listed: Vec::new(),
     }
 }

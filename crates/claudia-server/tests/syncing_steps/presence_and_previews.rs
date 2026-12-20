@@ -95,3 +95,34 @@ async fn what_someone_types_on_one_device_is_previewed_on_the_other_under_their_
     assert_eq!(preview.typist, Typist::OtherDevice(Some("ana".to_owned())));
     assert_eq!((preview.text.as_str(), preview.caret), ("red", 3));
 }
+
+/// The next `joined` or `left` event of `window`; fails after [`SEEN_WITHIN`].
+async fn next_join_or_leave(window: &mut AttachedWindow) -> WindowEvent {
+    let waiting = async {
+        loop {
+            match window.next_event().await {
+                Some(event @ (WindowEvent::Joined(_) | WindowEvent::Left(_))) => return event,
+                Some(_) => {}
+                None => panic!("the window was let go"),
+            }
+        }
+    };
+    tokio::time::timeout(SEEN_WITHIN, waiting).await.unwrap()
+}
+
+/// "Who is here" lists someone's window on another device by the name their presence carries, and lets it go with
+/// their device (D3178).
+#[tokio::test]
+async fn someones_window_on_another_device_is_listed_under_their_name_until_their_device_goes() {
+    let (mut a, b) = two_devices().await;
+    let mut bens = b.window().await;
+    let _anas = a.window().await;
+    let WindowEvent::Joined(ana) = next_join_or_leave(&mut bens).await else {
+        panic!("Ana's window joins first");
+    };
+    assert_eq!(ana.name, "ana");
+    let later = b.window().await;
+    assert_eq!(later.welcome().peers, std::slice::from_ref(&ana));
+    a.disconnect();
+    assert_eq!(next_join_or_leave(&mut bens).await, WindowEvent::Left(ana));
+}

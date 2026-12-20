@@ -111,7 +111,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
   person's from their presence, left out where they cannot be named. Before, `held_by` was always left out.
 - Other devices in `people`, `held` and `previews` (#1061): another device's carets come in `people`, its held words
   in `held` and its previews in `previews`, with `own_window` false and `user` the name its presence carries, or null
-  until that has come. A caret's id is `<opening>.<window>`, a held words' and a preview's the claim's dot.
+  until that has come. A caret's id is the number the device names that window by (D3178), a held words' and a
+  preview's the claim's dot.
+- Who is here, other devices (D3178, #1061): each window of another device on the device's branch is a `Person` in
+  the welcome's `people` and comes and goes with the `joined` and `left` events, with the name and colour its presence
+  carries; its `id` is a number from 2^31 up that the device gives it, the id its caret has in `people`. A device's
+  presence lists every window attached, also one that shows no caret.
 
 - Presence between a device's own windows (D3107, #1047): new events `held { items }` and `people { items }`, each the
   window's whole set now, sent when it changed, `[]` for none. A `HeldWords` item is `{ id, user, own_window, after,
