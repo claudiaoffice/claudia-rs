@@ -4,7 +4,10 @@
 use super::*;
 use crate::host::BUFFER_SHARE_STEPS;
 
-#[tokio::test]
+// On two threads: taking in the 1,000 steps that waited is one step of the document host, which on a slow machine (a
+// Windows runner measuring coverage) can take longer than the 3 s after which a quiet end is closed; on one thread the
+// scripted end could not ping meanwhile, and closed the connection as quiet (D3164).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_whose_buffer_share_fills_is_asked_anew_and_gets_the_steps_through_catch_up() {
     let scratch = Scratch::new("buffer-share");
     let steps = steps_of_a_peer(BUFFER_SHARE_STEPS + 1);
