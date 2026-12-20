@@ -145,7 +145,7 @@ where
         };
         let time = (self.creating.clock)();
         let host = self.start(id, HostOpening::Create { id, time });
-        documents.entry(id).or_default().host = Some(host);
+        self.keep(&mut documents, id, host);
         Ok(id)
     }
 }

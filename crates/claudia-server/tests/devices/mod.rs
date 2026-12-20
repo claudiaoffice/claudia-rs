@@ -10,6 +10,7 @@
 )]
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,10 +62,15 @@ pub(crate) struct Author {
 }
 
 impl Author {
-    /// An author whose steps are named by `opening`.
+    /// An author of [`DOCUMENT`] whose steps are named by `opening`.
     pub(crate) fn new(opening: u64) -> Self {
+        Self::of(&creating_step(), opening)
+    }
+
+    /// An author of the document `creating` creates, whose steps are named by `opening`.
+    pub(crate) fn of(creating: &SealedStep, opening: u64) -> Self {
         let mut replica = Replica::new(OpeningId::from_random(opening));
-        replica.receive(creating_step().unseal().unwrap(), &AllowAll).unwrap();
+        replica.receive(creating.clone().unseal().unwrap(), &AllowAll).unwrap();
         Self {
             replica,
             author: AuthorId(opening),
@@ -88,7 +94,7 @@ impl Author {
 
 /// One device: its data folder, its documents and, while it is connected, its connections.
 pub(crate) struct Device {
-    _scratch: Scratch,
+    scratch: Scratch,
     documents: Arc<Documents>,
     connections: Option<Connections>,
 }
@@ -103,6 +109,18 @@ impl Device {
 
     /// As [`start`](Self::start), listening on `listener`, so that devices can dial each other.
     pub(crate) fn start_on(name: &str, written: &[SealedStep], listener: TcpListener, dials: &[SocketAddr]) -> Self {
+        Self::start_holding(name, written, &[], listener, dials)
+    }
+
+    /// As [`start_on`](Self::start_on), its data folder holding a copy of each of `copied` too: the file of a
+    /// document of another device, and the document's id.
+    pub(crate) fn start_holding(
+        name: &str,
+        written: &[SealedStep],
+        copied: &[(DocumentId, PathBuf)],
+        listener: TcpListener,
+        dials: &[SocketAddr],
+    ) -> Self {
         let scratch = Scratch::new(&format!("{}-{name}", this_test()));
         // The device's author is named after the device, which their presence carries (D3162).
         std::fs::create_dir_all(scratch.path()).unwrap();
@@ -117,10 +135,15 @@ impl Device {
             store.append(step).unwrap();
         }
         drop(store);
+        for (id, file) in copied {
+            let folder = scratch.path().join("documents").join(id.to_string());
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::copy(file, folder.join("document.jsonl")).unwrap();
+        }
         let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
         documents.open_all().unwrap();
         let mut device = Self {
-            _scratch: scratch,
+            scratch,
             documents,
             connections: None,
         };
@@ -159,9 +182,27 @@ impl Device {
         self.connections.as_ref().unwrap().address()
     }
 
+    /// Creates a new document on the device, as a window does (Taiga #1046), and returns its id and the path of its
+    /// file.
+    pub(crate) async fn create(&self) -> (DocumentId, PathBuf) {
+        let id = self.documents.create().await.unwrap().document();
+        let file = self
+            .scratch
+            .path()
+            .join("documents")
+            .join(id.to_string())
+            .join("document.jsonl");
+        (id, file)
+    }
+
     /// Takes `steps` in, as if typed on this device (standing in for Taiga #1044).
     pub(crate) async fn types(&self, steps: &[SealedStep]) {
-        let host = self.documents.connect(DOCUMENT).unwrap();
+        self.types_into(DOCUMENT, steps).await;
+    }
+
+    /// Takes `steps` in, as if typed on this device into the document `id`.
+    pub(crate) async fn types_into(&self, id: DocumentId, steps: &[SealedStep]) {
+        let host = self.documents.connect(id).unwrap();
         for step in steps {
             assert!(host.receive(step.clone()).await);
         }
@@ -169,12 +210,17 @@ impl Device {
 
     /// Completes once the device has delivered, and so stored, every one of `steps`.
     pub(crate) async fn has(&self, steps: &[SealedStep]) {
+        self.has_in(DOCUMENT, steps).await;
+    }
+
+    /// Completes once the device has delivered, and so stored, every one of `steps` of the document `id`.
+    pub(crate) async fn has_in(&self, id: DocumentId, steps: &[SealedStep]) {
         let waiting = async {
             let mut lacking: Vec<Dot> = steps.iter().map(|step| step.id).collect();
             while !lacking.is_empty() {
                 // A window that falls behind a long catch-up is detached (D3081): attached again, it is told what
                 // is there.
-                let mut window = self.documents.attach_window(DOCUMENT).await.unwrap();
+                let mut window = self.documents.attach_window(id).await.unwrap();
                 lacking.retain(|&id| !window.version_vector().contains(id));
                 while !lacking.is_empty() {
                     let Some(WindowEvent::Text { operations, .. }) = window.next_event().await else {
