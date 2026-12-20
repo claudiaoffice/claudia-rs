@@ -1,7 +1,7 @@
 //! D3094: one `receive` gives, in one output, the step delivered, each window's text event, the end of a live session
 //! whose claim the step made lose, and the step passed on to the other connections.
 
-use claudia_core::replication::{Branch, DotRange, LockKind, PARAGRAPH_BREAK};
+use claudia_core::replication::{Branch, DotRange, LockEntry, LockKind, PARAGRAPH_BREAK};
 
 use super::*;
 use crate::host::{MadeHere, RequestToken, ShownTextOperation, TextEdit, WindowCharId, WindowEvent, WindowId};
@@ -64,7 +64,7 @@ fn waiting_for_carls_step(
     let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
     let window = host.attach(HostNow { wall_seconds: 100 }).0.window;
     let mut subscribed = || {
-        let (connection, _) = host.attach_connection();
+        let (connection, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
         host.catch_up(connection, &host.have(), 0).unwrap();
         connection
     };
@@ -93,7 +93,7 @@ fn waiting_for_carls_step(
         .unwrap()
         .clone();
     edit(&mut host, window, nth(created.id, 15), " red", 110);
-    let waiting = host.receive_lock(carls_claim, HostNow { wall_seconds: 110 });
+    let waiting = host.receive_lock(&carls_claim, HostNow { wall_seconds: 110 });
     assert_eq!(waiting.windows, [], "Carl's claim waits for his step");
     (host, window, connections, carls_step)
 }
@@ -115,23 +115,51 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
     assert!(
         matches!(
             told.as_slice(),
-            [WindowEvent::Named { .. }, WindowEvent::Waiting { .. }, WindowEvent::Text { cause: None, operations }]
-                if matches!(operations.as_slice(), [ShownTextOperation::Insert { chunk, .. }] if chunk.text == "!")
+            [
+                WindowEvent::Named { .. },
+                WindowEvent::Waiting { .. },
+                WindowEvent::Text { cause: None, operations },
+                WindowEvent::Held(held),
+            ] if matches!(operations.as_slice(), [ShownTextOperation::Insert { chunk, .. }] if chunk.text == "!")
+                && held.len() == 1
         ),
-        "named and waiting for the session that lost, then Carl's \"!\": {told:?}"
+        "named and waiting for the session that lost, then Carl's \"!\", then the words his claim holds, drawn \
+         with no preview of his (D3176): {told:?}"
     );
     let Some(MadeHere::Step(result)) = output.made.first() else {
         panic!("the lost session's result is made: {output:?}");
     };
     let result = SealedStep::seal(result);
+    let Some(MadeHere::Lock(release)) = output.made.get(1) else {
+        panic!("the lost session's release is made after its result: {output:?}");
+    };
+    let carls_claim = host
+        .replica
+        .lock_entries()
+        .into_iter()
+        .find(|entry| entry.id.opening == carls_step.id.opening)
+        .map(SealedLock::seal)
+        .expect("Carl's claim, delivered with his step");
+    let locks = |entry: SealedLock| {
+        ConnectionEvent::Locks(LockEntries {
+            entries: vec![entry],
+            floor: None,
+        })
+    };
+    let release = SealedLock::seal(release);
     assert_eq!(
         output.connections,
         [
             (ben, ConnectionEvent::Steps(vec![sealed_step])),
+            (ana, locks(carls_claim.clone())),
+            (ben, locks(carls_claim)),
             (ana, ConnectionEvent::Steps(vec![result.clone()])),
             (ben, ConnectionEvent::Steps(vec![result])),
+            (ana, locks(release.clone())),
+            (ben, locks(release)),
         ],
-        "Carl's step to Ben, who did not bring it; then the lost session's result to both, after it"
+        "Carl's step to Ben, who did not bring it, and his claim it delivered to both, as which brought it is not \
+         kept; then the lost session's result and release to both, after them"
     );
 }
 
@@ -144,12 +172,27 @@ fn typed_with_a_connection(scratch: &Scratch) -> (DocumentHost<MemoryStore>, Con
         .unwrap()
         .clone();
     let mut host = host_with(scratch, &sealed(std::slice::from_ref(&created)));
-    let (connection, _) = host.attach_connection();
+    let (connection, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
     host.catch_up(connection, &host.have(), 0).unwrap();
     let window = host.attach(HostNow { wall_seconds: 1 }).0.window;
     let typed = edit(&mut host, window, nth(created.id, 2), "!", 1);
-    assert_eq!(typed.connections, [], "nothing is made while the session is live");
+    let [MadeHere::Lock(claim)] = typed.made.as_slice() else {
+        panic!("only the claim is made while the session is live: {typed:?}");
+    };
+    assert_eq!(
+        typed.connections,
+        [(connection, lock_event(claim))],
+        "the claim goes out at once (Taiga #1060)"
+    );
     (host, connection, window)
+}
+
+/// `entry`, sealed as a connection is sent it.
+fn lock_event(entry: &LockEntry) -> ConnectionEvent {
+    ConnectionEvent::Locks(LockEntries {
+        entries: vec![SealedLock::seal(entry)],
+        floor: None,
+    })
 }
 
 /// The result `made` holds first, as sealed as a connection is sent it, and whether a release follows it.
@@ -161,8 +204,8 @@ fn result_and_release(made: &[MadeHere]) -> (SealedStep, bool) {
     (SealedStep::seal(result), released)
 }
 
-/// D3094, Taiga #1059: the result of a lock session, made here, goes to every connection subscribed in the output of
-/// the command that ended it, sealed as stored; the release it made goes to none (Taiga #1060 sends those).
+/// D3094, Taiga #1059, #1060: the result of a lock session, made here, goes to every connection subscribed in the
+/// output of the command that ended it, sealed as stored, and the release after it.
 #[test]
 fn what_a_command_makes_goes_to_the_connections_in_its_output() {
     let scratch = Scratch::new("command-routes");
@@ -170,9 +213,15 @@ fn what_a_command_makes_goes_to_the_connections_in_its_output() {
     let detached = host.detach(window, HostNow { wall_seconds: 2 });
     let (result, released) = result_and_release(&detached.made);
     assert!(released, "and its release: {:?}", detached.made);
+    let Some(MadeHere::Lock(release)) = detached.made.last() else {
+        panic!("a release");
+    };
     assert_eq!(
         detached.connections,
-        [(connection, ConnectionEvent::Steps(vec![result]))]
+        [
+            (connection, ConnectionEvent::Steps(vec![result])),
+            (connection, lock_event(release))
+        ]
     );
 }
 
@@ -185,9 +234,15 @@ fn what_closing_makes_goes_to_the_connections_in_its_output() {
     let closed = host.close(HostNow { wall_seconds: 2 });
     let (result, released) = result_and_release(&closed.output.made);
     assert!(released, "and its release: {:?}", closed.output.made);
+    let Some(MadeHere::Lock(release)) = closed.output.made.last() else {
+        panic!("a release");
+    };
     assert_eq!(
         closed.output.connections,
-        [(connection, ConnectionEvent::Steps(vec![result]))]
+        [
+            (connection, ConnectionEvent::Steps(vec![result])),
+            (connection, lock_event(release))
+        ]
     );
     assert_eq!(closed.output.windows, []);
 }

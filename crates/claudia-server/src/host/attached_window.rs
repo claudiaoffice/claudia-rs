@@ -4,7 +4,9 @@
 use claudia_core::replication::VersionVector;
 use tokio::sync::{mpsc, oneshot};
 
-use super::{Attached, AttachedWindow, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone, WindowRequest};
+use super::{
+    Attached, AttachedWindow, KnownBranches, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone, WindowRequest,
+};
 use crate::program::DocumentId;
 
 /// The document host's ends of a window's channels: its events, and why it was let go.
@@ -38,6 +40,14 @@ impl WindowChannels {
 }
 
 impl AttachedWindow {
+    /// The branches the window lists (protocol 4's `branches`, Taiga #1063); `None` when the document host has ended.
+    /// Sent at once, the answer borrowing nothing.
+    pub fn branches(&self) -> impl Future<Output = Option<KnownBranches>> + Send + use<> {
+        let (answer, answered) = oneshot::channel();
+        let _ = self.requests.send(WindowRequest::Branches { answer });
+        async move { answered.await.ok() }
+    }
+
     /// What the replica has now; `None` when the document host has ended. Sent at once, the answer borrowing nothing.
     pub fn version_vector_now(&self) -> impl Future<Output = Option<VersionVector>> + Send + use<> {
         let (answer, answered) = oneshot::channel();

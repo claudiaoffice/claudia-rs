@@ -3,7 +3,8 @@
 //! they have in any order, so that steps turn pending behind claims while a session holds their characters. Every
 //! step made names only what its parents had seen or it inserts itself, every session ends, a step typed after a
 //! visible character is never refused for naming what is not there, and once every claim is released and everyone
-//! meets, every replica shows the same text. A session moved onto a device apart's branch is not played: no public
+//! meets, every replica shows the same text. A step a device made on a step that a late claim then hid waits with it
+//! (Taiga #1116), on every replica, at every point. A session moved onto a device apart's branch is not played: no public
 //! call moves one yet (D3120, #1044); `session/tests.rs` makes one.
 #![expect(
     clippy::expect_used,
@@ -13,8 +14,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, MakeError, OpeningId, Primitive, Primitives, Replica,
-    Sequence, Session, Step,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, MakeError, OpeningId, Pending, Primitive, Primitives,
+    Replica, Sequence, Session, Step,
 };
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -343,6 +344,44 @@ fn everyone_meets(devices: &mut [Device]) {
     }
 }
 
+/// Every step of main made with a hidden step among its parents is hidden too, and no head is hidden (Taiga #1116):
+/// no head has a hidden step in its past, so no step made on main counts as having seen what was never applied.
+fn waits_with_what_it_was_made_on(device: &Device) -> Result<(), TestCaseError> {
+    let replica = &device.replica;
+    let history = replica.history();
+    let Some(main) = history.creating_step() else {
+        return Ok(());
+    };
+    let hidden: BTreeSet<Dot> = replica
+        .main()
+        .pending()
+        .into_iter()
+        .filter(|(_, pending)| matches!(pending, Pending::Hidden { .. }))
+        .map(|(id, _)| id)
+        .collect();
+    let hidden_last: BTreeSet<Dot> = history
+        .steps()
+        .iter()
+        .filter(|step| hidden.contains(&step.id))
+        .map(Step::last)
+        .collect();
+    for step in history.steps() {
+        let on_main = step.branch == main && !history.is_refused(step.id);
+        if on_main && step.parents.iter().any(|parent| hidden_last.contains(parent)) {
+            prop_assert!(
+                hidden.contains(&step.id),
+                "{:?} was made on a hidden step and shows",
+                step.id
+            );
+        }
+    }
+    prop_assert!(
+        replica.main().heads().is_disjoint(&hidden_last),
+        "a hidden step is a head"
+    );
+    Ok(())
+}
+
 fn check(made: Option<Step<Primitives>>, device: &Device) -> Result<(), TestCaseError> {
     if let Some(step) = made {
         prop_assert!(
@@ -371,6 +410,9 @@ proptest! {
                 _ => 0,
             };
             check(made, &devices[device])?;
+            for device in &devices {
+                waits_with_what_it_was_made_on(device)?;
+            }
         }
         for device in &mut devices {
             let made = end(device);

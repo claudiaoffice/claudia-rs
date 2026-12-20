@@ -1,4 +1,4 @@
-use claudia_core::replication::{AllowAll, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives};
+use claudia_core::replication::{AllowAll, Dot, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives};
 
 use super::*;
 

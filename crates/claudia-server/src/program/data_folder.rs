@@ -60,6 +60,12 @@ impl DataFolder {
         &self.settings
     }
 
+    /// Names the author `name` for this program's run, in place of the settings' name; the settings file is left as
+    /// it is.
+    pub(crate) fn name_the_author(&mut self, name: String) {
+        self.settings.name_the_author(name);
+    }
+
     /// Opens the folder of the document `id`, `<data>/documents/<id>/`, for a new opening of its replica.
     ///
     /// # Errors

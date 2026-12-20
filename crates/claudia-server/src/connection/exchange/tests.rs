@@ -12,7 +12,6 @@ use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split}
 
 use super::*;
 use crate::connection::kept::KeptConnections;
-use crate::connection::wire::Kind;
 use crate::program::{DataFolder, DocumentId};
 
 mod buffer_share;
@@ -141,9 +140,13 @@ impl Scripted {
     async fn message(&mut self) -> Message {
         loop {
             match self.read().await {
-                Received::Message(Message::Ping) => {}
+                // This device's own acknowledgement goes out whenever it took in a catch-up (D3162), and presence and
+                // previews come first and on every change: the tests of them read them.
+                Received::Message(
+                    Message::Ping | Message::Acknowledgement(_) | Message::Presence { .. } | Message::Preview { .. },
+                ) => {}
                 Received::Message(message) => return message,
-                other => panic!("not a message: {other:?}"),
+                other @ Received::Unknown(_) => panic!("not a message: {other:?}"),
             }
         }
     }
@@ -402,6 +405,25 @@ async fn bytes_that_are_no_step_close_the_connection_malformed() {
 }
 
 #[tokio::test]
+async fn bytes_that_are_no_lock_entry_close_the_connection_malformed() {
+    let scratch = Scratch::new("malformed-locks");
+    let (mut other, ended) = listening(scratch.documents(&[]));
+    other.met().await;
+    let damaged = claudia_core::storage::SealedLock {
+        id: steps_of_a_peer(0)[0].id,
+        bytes: vec![0xff, 0],
+    };
+    other
+        .write(&Message::Locks(LockEntries {
+            entries: vec![damaged],
+            floor: None,
+        }))
+        .await;
+    assert_eq!(other.message().await, Message::Closing(ClosingReason::Malformed));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
+}
+
+#[tokio::test]
 async fn a_second_hello_is_malformed_and_a_closing_ends_the_connection() {
     let scratch = Scratch::new("second-hello");
     let (mut other, ended) = listening(scratch.documents(&[]));
@@ -414,20 +436,45 @@ async fn a_second_hello_is_malformed_and_a_closing_ends_the_connection() {
     assert_eq!(ended.await.unwrap(), Ended::ClosedByOther(ClosingReason::Stopping));
 }
 
-/// Locks and acknowledgements are Taiga #1060's, presence and previews #1061's: this build passes their frames over
-/// and the connection goes on, as with a kind it does not know.
+/// A kind this version does not know is passed over and the connection goes on (D3160).
 #[tokio::test]
-async fn the_kinds_not_built_yet_and_unknown_kinds_are_passed_over_and_the_connection_goes_on() {
+async fn unknown_kinds_are_passed_over_and_the_connection_goes_on() {
     let scratch = Scratch::new("not-built");
     let steps = steps_of_a_peer(1);
     let (mut other, _ended) = listening(scratch.documents(&steps));
     other.met().await;
-    for kind in [Kind::Locks, Kind::Acknowledgement, Kind::Presence, Kind::Preview] {
-        other.writer.write_all(&[0, 0, 0, 2, kind as u8, 0]).await.unwrap();
-    }
     other.writer.write_all(&[0, 0, 0, 1, 99]).await.unwrap();
     other.write(&Message::Ping).await;
     other.write(&Message::Have(Have::default())).await;
+    assert_eq!(other.message().await, Message::Steps(steps));
+}
+
+/// A presence over the limit is not kept, and the connection stays (D3163); the device's own presence goes before
+/// catch-up (D3162).
+#[tokio::test]
+async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch_up() {
+    let scratch = Scratch::new("presence-limit");
+    let steps = steps_of_a_peer(1);
+    let (mut other, _ended) = listening(scratch.documents(&steps));
+    other.met().await;
+    other
+        .write(&Message::Presence {
+            opening: OpeningId::from_random(5),
+            number: 1,
+            body: vec![1; crate::host::BODY_LIMIT + 1],
+        })
+        .await;
+    other.write(&Message::Have(Have::default())).await;
+    let first = loop {
+        match other.read().await {
+            Received::Message(Message::Ping) => {}
+            received => break received,
+        }
+    };
+    assert!(
+        matches!(first, Received::Message(Message::Presence { .. })),
+        "{first:?}"
+    );
     assert_eq!(other.message().await, Message::Steps(steps));
 }
 

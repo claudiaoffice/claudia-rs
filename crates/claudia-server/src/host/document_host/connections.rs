@@ -5,12 +5,13 @@
 
 use std::collections::BTreeMap;
 
-use claudia_core::replication::{AllowAll, Dot, ReceiveError, VersionVector};
-use claudia_core::storage::{OverLimit, SealedStep, Store};
+use claudia_core::replication::{AllowAll, Dot, ReceiveError};
+use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
 
+use super::buffer_shares::Waiting;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
-    CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, PART_BYTES, PART_STEPS, StepRefusal,
+    CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
 };
 
 /// The connections attached to a document host.
@@ -38,18 +39,29 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// What this end has stored and delivered (D3050). Its lock version vector stays empty in this build (Taiga
-    /// #1060), which reads as lacking every lock entry: harmless while no lock entry travels.
+    /// What this end has stored and delivered (D3050): its steps, and its lock entries, pruned ones included.
     #[must_use]
     pub fn have(&self) -> Have {
         Have {
             steps: self.replica.history().version_vector().clone(),
-            locks: VersionVector::default(),
+            locks: self.replica.acknowledged().locks,
         }
     }
 
-    /// Attaches a connection, not yet subscribed: its key, and this end's first have.
-    pub fn attach_connection(&mut self) -> (ConnectionKey, Have) {
+    /// The connections subscribed, in the order they attached.
+    pub(super) fn subscribed(&self) -> impl Iterator<Item = ConnectionKey> + '_ {
+        self.connections
+            .attached
+            .iter()
+            .filter(|(_, attached)| attached.subscribed)
+            .map(|(&key, _)| key)
+    }
+
+    /// Attaches a connection at `now`, not yet subscribed: its key, this end's first have, and what attaching gave.
+    /// While the device is apart, the live session ends first, so that the first have holds every word written apart
+    /// and the meeting, which decides on the first haves, sees them (Taiga #1063).
+    pub fn attach_connection(&mut self, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
+        let output = self.end_live_while_apart(now);
         let connections = &mut self.connections;
         let key = ConnectionKey(connections.next);
         connections.next += 1;
@@ -63,7 +75,7 @@ where
                 caught_up_received: false,
             },
         );
-        (key, have)
+        (key, have, output)
     }
 
     /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.
@@ -83,11 +95,39 @@ where
         })
     }
 
-    /// Keeps that the other end of `connection` said caught up.
-    pub fn caught_up_received(&mut self, connection: ConnectionKey) {
-        if let Some(attached) = self.connections.attached.get_mut(&connection) {
-            attached.caught_up_received = true;
-        }
+    /// Keeps that the other end of `connection` said caught up, at `now`: its catch-up is taken in, so this device's
+    /// acknowledgement goes to every connection subscribed (D3162). The device is connected (D3164), the document has
+    /// met another device, and the first connection to catch up after the device was apart decides on its first haves
+    /// (Taiga #1063).
+    pub fn caught_up_received(&mut self, connection: ConnectionKey, now: HostNow) -> HostOutput {
+        let was_connected = self.connected();
+        let Some(attached) = self.connections.attached.get_mut(&connection) else {
+            return HostOutput::default();
+        };
+        attached.caught_up_received = true;
+        let mut output = HostOutput {
+            connections: self.send_own_acknowledgement(now),
+            ..HostOutput::default()
+        };
+        let met = self.met(connection, was_connected, now);
+        output.windows.extend(met.windows);
+        output.connections.extend(met.connections);
+        output.made.extend(met.made);
+        self.finish(output, now, ShownTextChange::Any { cause: None })
+    }
+
+    /// Whether one of the document's connections is caught up: the device is connected (D3164).
+    #[must_use]
+    pub fn connected(&self) -> bool {
+        self.connections
+            .attached
+            .values()
+            .any(|attached| attached.caught_up_received)
+    }
+
+    /// Whether `connection` is attached.
+    pub(super) fn is_attached(&self, connection: ConnectionKey) -> bool {
+        self.connections.attached.contains_key(&connection)
     }
 
     /// Whether the other end of `connection` said caught up.
@@ -111,22 +151,32 @@ where
         self.connections.attached.len()
     }
 
-    /// Detaches `connection`: it is sent nothing more, and the steps it brought that still wait in the causal buffer
-    /// are dropped (D3163). Returns what goes to the other connections: a have to send, for those that brought one of
-    /// the steps dropped again. One not attached is passed over.
-    pub fn detach_connection(&mut self, connection: ConnectionKey) -> Vec<(ConnectionKey, ConnectionEvent)> {
+    /// Detaches `connection`: it is sent nothing more, and the steps and lock entries it brought that still wait are
+    /// dropped (D3163). Returns what goes to the other connections: a have to send, for those that brought one of
+    /// the steps dropped again; and, when it was the last connection caught up, `connected` for each window, not
+    /// connected (D3164). One not attached is passed over.
+    pub fn detach_connection(&mut self, connection: ConnectionKey) -> HostOutput {
+        let was_connected = self.connected();
         self.connections.attached.remove(&connection);
-        self.drop_buffer_share(connection)
+        let mut output = HostOutput {
+            connections: self.drop_buffer_share(connection),
+            ..HostOutput::default()
+        };
+        if was_connected && !self.connected() {
+            self.tell_connected(&mut output);
+        }
+        output
     }
 
-    /// Drops the steps `connection` brought that wait in the causal buffer, and says which connections are asked
-    /// anew for them: those attached that brought one again.
+    /// Drops the steps and lock entries `connection` brought that wait, and says which connections are asked anew for
+    /// them: those attached that brought one again.
     fn drop_buffer_share(&mut self, connection: ConnectionKey) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let taken = self.buffer_shares.take(connection);
-        if taken.steps.is_empty() {
+        if taken.steps.is_empty() && taken.locks.is_empty() {
             return Vec::new();
         }
         self.replica.drop_waiting(&taken.steps);
+        self.replica.drop_waiting_locks(&taken.locks);
         self.ask_anew(taken.ask_anew)
     }
 
@@ -198,6 +248,7 @@ where
             return Err(StepRefusal::Limit);
         }
         let waited = self.replica.is_waiting(step.id);
+        let locks_before = self.replica.acknowledged().locks;
         let delivered = match self.replica.receive(step, &AllowAll) {
             Ok(delivered) => delivered,
             Err(ReceiveError { delivered, .. }) => {
@@ -210,18 +261,19 @@ where
         let bringers: Vec<Vec<ConnectionKey>> = delivered
             .iter()
             .map(|&id| {
-                let mut bringers = self.buffer_shares.bringers(id);
+                let mut bringers = self.buffer_shares.bringers(Waiting::Step(id));
                 if id == sealed.id {
                     bringers.extend(from);
                 }
                 bringers
             })
             .collect();
-        self.buffer_shares.delivered(&delivered);
+        self.buffer_shares
+            .delivered(delivered.iter().copied().map(Waiting::Step));
         // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
-            Some(from) if self.connections.attached.contains_key(&from) && self.replica.is_waiting(sealed.id) => {
-                self.keep_waiting(from, sealed, waited)
+            Some(from) if self.is_attached(from) && self.replica.is_waiting(sealed.id) => {
+                self.keep_waiting(from, Waiting::Step(sealed.id), sealed.bytes.len(), waited)
             }
             _ => Vec::new(),
         };
@@ -229,6 +281,14 @@ where
         // What the step delivered goes on to the other connections; then the finishing step (D3094).
         let mut connections = self.to_connections_brought(&steps);
         connections.extend(asked_anew);
+        // Lock entries that waited for these steps are delivered with them, and go on too (Taiga #1060).
+        let locks_delivered = self.locks_delivered_since(&locks_before);
+        self.buffer_shares
+            .delivered(locks_delivered.iter().copied().map(Waiting::Lock));
+        connections.extend(self.locks_to_subscribed(None, &locks_delivered));
+        if self.delivered_a_release(&locks_delivered) && self.acknowledgements.release_taken_in(now) {
+            connections.extend(self.send_own_acknowledgement(now));
+        }
         let output = HostOutput {
             connections,
             ..HostOutput::default()
@@ -237,19 +297,21 @@ where
         Ok(output)
     }
 
-    /// Keeps that `from` brought `sealed`, which waits in the causal buffer, and was waiting already if `waited`; drops
-    /// `from`'s buffer share once it is full, and says which connections are asked anew.
-    fn keep_waiting(
+    /// Keeps that `from` brought the step or lock entry `id` of `bytes` sealed bytes, which waits in the causal buffer
+    /// or the lock stream's, and was waiting already if `waited`; drops `from`'s buffer share once it is full, and says
+    /// which connections are asked anew. Steps and lock entries count in the same share (D3163, Taiga #1060).
+    pub(super) fn keep_waiting(
         &mut self,
         from: ConnectionKey,
-        sealed: &SealedStep,
+        id: Waiting,
+        bytes: usize,
         waited: bool,
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         if waited {
-            self.buffer_shares.brought_again(from, sealed.id);
+            self.buffer_shares.brought_again(from, id);
             return Vec::new();
         }
-        if !self.buffer_shares.brought(from, sealed.id, sealed.bytes.len()) {
+        if !self.buffer_shares.brought(from, id, bytes) {
             return Vec::new();
         }
         // Not the connection's address: said at info, as an honest peer fills its share only when what its steps
@@ -262,8 +324,9 @@ where
         asked
     }
 
-    /// `steps` for every connection subscribed but `from`, in the order they attached. Steps a window makes are
-    /// passed on through it too (Taiga #1044).
+    #[cfg(test)]
+    /// `steps` for every connection subscribed but `from`, in the order they attached: what passing on does with
+    /// steps one connection brought, for the tests.
     #[must_use]
     pub(super) fn to_connections(
         &self,
@@ -298,22 +361,29 @@ where
             .collect()
     }
 
-    /// What goes to which connection for what this device made: each step, sealed as the store keeps it (D3160), to
-    /// every connection subscribed, as it was stored before it was delivered (D3050). Its lock entries reach no
-    /// connection until Taiga #1060 sends them. A step the store cannot give is said and left out, as when passing on.
+    /// What goes to which connection for what this device made, in the order made: each step and lock entry, sealed
+    /// as the store keeps it (D3160), to every connection subscribed, as it was stored before it was delivered
+    /// (D3050). Steps made one after another go in one event, as do lock entries. A step the store cannot give is
+    /// said and left out, as when passing on.
     pub(super) fn made_to_connections(&self, made: &[MadeHere]) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        let sealed: Vec<SealedStep> = made
-            .iter()
-            .filter_map(|item| match item {
-                MadeHere::Step(step) => Some(step.id),
-                MadeHere::Lock(_) => None,
-            })
-            .filter_map(|id| self.stored(id))
-            .collect();
-        if sealed.is_empty() {
-            return Vec::new();
+        let mut runs: Vec<ConnectionEvent> = Vec::new();
+        for item in made {
+            match (item, runs.last_mut()) {
+                (MadeHere::Step(step), Some(ConnectionEvent::Steps(run))) => run.extend(self.stored(step.id)),
+                (MadeHere::Step(step), _) => {
+                    runs.push(ConnectionEvent::Steps(self.stored(step.id).into_iter().collect()));
+                }
+                (MadeHere::Lock(entry), Some(ConnectionEvent::Locks(run))) => run.entries.push(SealedLock::seal(entry)),
+                (MadeHere::Lock(entry), _) => runs.push(ConnectionEvent::Locks(LockEntries {
+                    entries: vec![SealedLock::seal(entry)],
+                    floor: None,
+                })),
+            }
         }
-        self.to_connections(&sealed, None)
+        runs.iter()
+            .filter(|event| !matches!(event, ConnectionEvent::Steps(steps) if steps.is_empty()))
+            .flat_map(|event| self.to_subscribed(None, event))
+            .collect()
     }
 
     /// The steps `delivered`, sealed as the store keeps them (D3160), each with the connections that brought it, at

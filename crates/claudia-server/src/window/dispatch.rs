@@ -19,6 +19,7 @@ pub(super) fn error(code: ErrorCode, message: impl Into<String>) -> ProtocolErro
         code,
         message: message.into(),
         held_by: None,
+        own_window: None,
         retry_after: None,
     }
 }
@@ -58,6 +59,7 @@ async fn request(socket: &mut WebSocket, window: &mut AttachedWindow, frame: &st
         "presence" => methods::presence(window, params),
         "paragraphs" => methods::paragraphs(socket, window).await?,
         "snapshot" => methods::snapshot(socket, window).await?,
+        "branches" => methods::branches(socket, window).await?,
         other => Err(refusal(other)),
     };
     let frame = match answer {
@@ -115,6 +117,8 @@ fn event_frame(event: WindowEvent, author: &str) -> String {
         WindowEvent::Released { step } => frames::event("released", &host_to_protocol::released_event(step)),
         WindowEvent::People(places) => frames::event("people", &host_to_protocol::people_event(&places, author)),
         WindowEvent::Held(held) => frames::event("held", &host_to_protocol::held_event(&held, author)),
+        WindowEvent::Joined(person) => frames::event("joined", &host_to_protocol::peer_person(&person)),
+        WindowEvent::Left(person) => frames::event("left", &host_to_protocol::left_event(&person)),
         WindowEvent::OtherWaited { step, author_name } => frames::event(
             "other_waited",
             &host_to_protocol::other_waited_event(step, author_name.as_deref()),
@@ -122,10 +126,9 @@ fn event_frame(event: WindowEvent, author: &str) -> String {
         WindowEvent::Previews(previews) => {
             frames::event("previews", &host_to_protocol::previews_event(&previews, author))
         }
-        WindowEvent::OtherWroteApart { branch, author_name } => frames::event(
-            "offline_branch",
-            &host_to_protocol::offline_branch_event(branch, author_name.as_deref()),
-        ),
+        WindowEvent::OtherWroteApart(other) => {
+            frames::event("offline_branch", &host_to_protocol::offline_branch_event(&other))
+        }
     }
 }
 
@@ -154,7 +157,7 @@ mod tests {
     use claudia_core::replication::{Dot, OpeningId};
     use serde_json::{Value, json};
 
-    use crate::host::{PreviewId, TypingPreview};
+    use crate::host::{PreviewId, TypingPreview, Typist};
 
     use super::*;
 
@@ -198,10 +201,11 @@ mod tests {
             (waited["event"].clone(), waited["data"]["user"].clone()),
             (json!("other_waited"), json!("Ben"))
         );
-        let apart = frame(WindowEvent::OtherWroteApart {
+        let apart = frame(WindowEvent::OtherWroteApart(crate::host::OtherWrote {
             branch: step,
             author_name: Some("Ben".to_owned()),
-        });
+            on_main: false,
+        }));
         assert_eq!(apart["event"], json!("offline_branch"));
         assert_eq!(apart["data"]["branch"]["label"], json!("Ben"));
     }
@@ -212,6 +216,7 @@ mod tests {
         let dot = |counter| Dot { opening, counter };
         let preview = TypingPreview {
             id: PreviewId::Session(3),
+            typist: Typist::OwnWindow,
             after: None,
             char_range: Some((dot(2), dot(5))),
             text: "Thüs".to_owned(),

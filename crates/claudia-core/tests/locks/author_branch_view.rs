@@ -347,6 +347,13 @@ fn a_step_hidden_also_behind_this_replicas_own_claim_is_not_shown() {
     let view = laptop.author_branch_view(&Branch::Main, HER);
     let claims = view.hidden_steps().get(&step.id).map(|hidden| hidden.claims.clone());
     assert_eq!(claims, Some([ours.id, his.id].into()), "every claim that hides it");
+    assert_eq!(
+        laptop.main().pending().get(&step.id),
+        Some(&Pending::Hidden {
+            claim: ours.id.max(his.id)
+        }),
+        "the claim the lock stream names, the last of those hiding it"
+    );
 }
 
 /// Released in either order, the laptop's view never changes, and the desktop's shows the step once its own claim is

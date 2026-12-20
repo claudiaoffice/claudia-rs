@@ -22,8 +22,9 @@ use claudia_protocol::text_methods::ReplaceText;
 use claudia_composes::TextAnchor;
 
 use crate::host::{
-    EditDone, EditRefusal, HeldWords, Holder, PreviewId, ProvisionalId, ProvisionalName, RequestToken, ShownChunk,
-    ShownText, ShownTextOperation, TextEdit, TypingPreview, WindowCharId, WindowPlace,
+    EditDone, EditRefusal, HeldBy, HeldWords, Holder, KnownBranches, OtherWrote, PeerWindow, PlaceWindow, PreviewId,
+    ProvisionalId, ProvisionalName, RequestToken, ShownChunk, ShownText, ShownTextOperation, TextEdit, TypingPreview,
+    Typist, WindowCharId, WindowPlace,
 };
 use crate::program::DotText;
 
@@ -134,7 +135,8 @@ pub(crate) fn named_event(session: u64, names: &[ProvisionalName]) -> NamedEvent
 }
 
 /// `WindowEvent::Previews` as protocol 4's `previews` (D3133). A preview of this device's session `~k` is named by its
-/// id series, and typed in another window of the device by its author, named `author`.
+/// id series, and typed in another window of the device by its author, named `author`; a preview of another device is
+/// named by its claim's id, as a step is (D3130), and typed by the author its presence names.
 #[must_use]
 pub(crate) fn previews_event(previews: &[TypingPreview], author: &str) -> PreviewsEvent {
     PreviewsEvent {
@@ -143,9 +145,13 @@ pub(crate) fn previews_event(previews: &[TypingPreview], author: &str) -> Previe
             .map(|preview| Preview {
                 id: match preview.id {
                     PreviewId::Session(session) => provisional_series(session).0,
+                    PreviewId::Claim(claim) => dot_id(claim),
                 },
-                user: Some(User(author.to_owned())),
-                own_window: true,
+                user: match &preview.typist {
+                    Typist::OwnWindow => Some(User(author.to_owned())),
+                    Typist::OtherDevice(name) => name.clone().map(User),
+                },
+                own_window: preview.typist == Typist::OwnWindow,
                 after: preview.after.map(|dot| char_id(WindowCharId::Real(dot))),
                 char_range: preview.char_range.map(|(first, last)| CharRange {
                     from: char_id(WindowCharId::Real(first)),
@@ -187,24 +193,40 @@ pub(crate) fn cursor(done: &EditDone) -> Option<CharId> {
     done.caret.map(char_id)
 }
 
-/// Why an edit was refused, as protocol 4's error (D3128).
+/// Why an edit was refused, as protocol 4's error (D3128): a `locked` one says whether the holder is the device's author,
+/// named `author`, in another window, and names the holder when known (D3177).
 #[must_use]
-pub(crate) fn protocol_error(refusal: &EditRefusal) -> ProtocolError {
-    let (code, message) = match refusal {
-        EditRefusal::NotFound => (ErrorCode::NotFound, "A character of the edit is not here."),
+pub(crate) fn protocol_error(refusal: &EditRefusal, author: &str) -> ProtocolError {
+    let (code, message, held_by, own_window) = match refusal {
+        EditRefusal::NotFound => (ErrorCode::NotFound, "A character of the edit is not here.", None, None),
         EditRefusal::Locked {
             holder: Holder::OtherWindow,
-        } => (ErrorCode::Locked, "You are typing here in another window."),
-        // Their name comes with their presence (Taiga #1061): until then, `held_by` is left out.
+        } => (
+            ErrorCode::Locked,
+            "You are typing here in another window.",
+            Some(User(author.to_owned())),
+            Some(true),
+        ),
         EditRefusal::Locked {
-            holder: Holder::Person { .. },
-        } => (ErrorCode::Locked, "Someone else is typing here."),
-        EditRefusal::DocumentClosing => (ErrorCode::NotSaved, "The document could not be saved and closes."),
+            holder: Holder::Person { name, .. },
+        } => (
+            ErrorCode::Locked,
+            "Someone else is typing here.",
+            name.clone().map(User),
+            Some(false),
+        ),
+        EditRefusal::DocumentClosing => (
+            ErrorCode::NotSaved,
+            "The document could not be saved and closes.",
+            None,
+            None,
+        ),
     };
     ProtocolError {
         code,
         message: message.to_owned(),
-        held_by: None,
+        held_by,
+        own_window,
         retry_after: None,
     }
 }
@@ -235,34 +257,50 @@ pub(crate) fn released_event(step: Dot) -> ReleasedEvent {
 }
 
 /// `WindowEvent::Held` as protocol 4's `held` (D3107): each lock session of this device's other window named by its
-/// id series `~k`, as its preview is, held by the device's author named `author` in another window.
+/// id series `~k`, as its preview is, held by the device's author named `author` in another window; each of another
+/// device named by its claim's id, as its preview is, held by the author their presence names.
 #[must_use]
 pub(crate) fn held_event(held: &[HeldWords], author: &str) -> HeldEvent {
     HeldEvent {
         items: held
             .iter()
-            .map(|held| claudia_protocol::presence_events::HeldWords {
-                id: provisional_series(held.session).0,
-                user: Some(User(author.to_owned())),
-                own_window: true,
-                after: held.after.map(real_char_id),
-                char_range: held.stretch.map(|(first, last)| char_range(first, last)),
+            .map(|held| {
+                let (id, user, own_window) = match &held.holder {
+                    HeldBy::OwnWindow { session, .. } => {
+                        (provisional_series(*session).0, Some(User(author.to_owned())), true)
+                    }
+                    HeldBy::OtherDevice { claim, name } => (dot_id(*claim), name.clone().map(User), false),
+                };
+                claudia_protocol::presence_events::HeldWords {
+                    id,
+                    user,
+                    own_window,
+                    after: held.after.map(real_char_id),
+                    char_range: held.stretch.map(|(first, last)| char_range(first, last)),
+                }
             })
             .collect(),
     }
 }
 
 /// `WindowEvent::People` as protocol 4's `people` (D3107): each of this device's other windows named by its
-/// connection's id, the device's author's, named `author`.
+/// connection's id, the device's author's, named `author`; each window of another device named by its opening and its
+/// number there, its author named by their presence.
 #[must_use]
 pub(crate) fn people_event(places: &[WindowPlace], author: &str) -> PeopleEvent {
     PeopleEvent {
         items: places
             .iter()
             .map(|place| claudia_protocol::presence_events::WindowPlace {
-                id: super::welcome::connection_id(place.window).0.to_string(),
-                user: Some(User(author.to_owned())),
-                own_window: true,
+                id: match &place.window {
+                    PlaceWindow::Own(window) => super::welcome::connection_id(*window).0.to_string(),
+                    PlaceWindow::OtherDevice(other) => peer_window_id(other),
+                },
+                user: match &place.window {
+                    PlaceWindow::Own(_) => Some(User(author.to_owned())),
+                    PlaceWindow::OtherDevice(other) => other.name.clone().map(User),
+                },
+                own_window: matches!(place.window, PlaceWindow::Own(_)),
                 caret: place.caret.map(|caret| CaretPlace {
                     after: match caret {
                         TextAnchor::Start => None,
@@ -272,6 +310,32 @@ pub(crate) fn people_event(places: &[WindowPlace], author: &str) -> PeopleEvent 
                 selection: place.selection.map(|(first, last)| char_range(first, last)),
             })
             .collect(),
+    }
+}
+
+/// The id of a window of another device: its opening as D3110 writes it, `.`, its number there in decimal, so that it
+/// never reads as one of this device's, which are numbers alone.
+fn peer_window_id(window: &PeerWindow) -> String {
+    window.id.to_string()
+}
+
+/// A window of another device as protocol 4's `Person`, in "Who is here" (D3178): named by the number the device
+/// names it by, as the `people` event names its caret.
+#[must_use]
+pub(crate) fn peer_person(person: &crate::host::PeerPerson) -> claudia_protocol::session::Person {
+    claudia_protocol::session::Person {
+        id: claudia_protocol::ids::ConnectionId(person.id),
+        user: User(person.name.clone()),
+        color: person.colour.clone(),
+    }
+}
+
+/// A window of another device that went, as protocol 4's `left` (D3178).
+#[must_use]
+pub(crate) fn left_event(person: &crate::host::PeerPerson) -> claudia_protocol::session_events::LeftEvent {
+    claudia_protocol::session_events::LeftEvent {
+        id: claudia_protocol::ids::ConnectionId(person.id),
+        user: User(person.name.clone()),
     }
 }
 
@@ -306,20 +370,60 @@ pub(crate) fn other_waited_event(step: Dot, author_name: Option<&str>) -> OtherW
 /// What a note names another device's author by whose name is not known here (the design skeleton's Q7).
 pub(crate) const ANOTHER_DEVICE: &str = "another device";
 
-/// `WindowEvent::OtherWroteApart` as protocol 4's `offline_branch` (Q7, D3130): the other's branch, labelled with
-/// their name; where it forked and its last step are not known here.
+/// What `branches` labels main with.
+pub(crate) const MAIN_LABEL: &str = "main";
+
+/// `WindowEvent::OtherWroteApart` as protocol 4's `offline_branch` (Q7, D3130).
 #[must_use]
-pub(crate) fn offline_branch_event(branch: Dot, author_name: Option<&str>) -> OfflineBranchEvent {
+pub(crate) fn offline_branch_event(other: &OtherWrote) -> OfflineBranchEvent {
     OfflineBranchEvent {
-        branch: Branch {
-            id: BranchId(dot_id(branch)),
-            kind: BranchKind::Offline,
-            label: author_name.unwrap_or(ANOTHER_DEVICE).to_owned(),
-            active: false,
-            forked_from: None,
-            head: None,
-        },
+        branch: other_branch(other),
     }
+}
+
+/// Another device's branch written while apart, as the note names it (Q7, D3130): by its own id, labelled with their
+/// name, not active; of kind main when they wrote on main (the owner, 2026-12-20), so that it is never taken for the
+/// window's own main, which is `main`. Where it forked and its last step are not known here.
+fn other_branch(other: &OtherWrote) -> Branch {
+    Branch {
+        id: BranchId(dot_id(other.branch)),
+        kind: if other.on_main {
+            BranchKind::Main
+        } else {
+            BranchKind::Offline
+        },
+        label: other.author_name.as_deref().unwrap_or(ANOTHER_DEVICE).to_owned(),
+        active: false,
+        forked_from: None,
+        head: None,
+    }
+}
+
+/// Protocol 4's `branches` (Taiga #1063): main, `main`, active unless the author works on a branch of their own; that
+/// branch, labelled with `author_name`, active; then each branch another device wrote while apart, as its note names
+/// it, so that a window that asks after each welcome keeps its notes (the owner, 2026-12-20).
+#[must_use]
+pub(crate) fn branches(known: &KnownBranches, author_name: &str) -> Vec<Branch> {
+    let main = Branch {
+        id: super::welcome::main_branch(),
+        kind: BranchKind::Main,
+        label: MAIN_LABEL.to_owned(),
+        active: known.own.is_none(),
+        forked_from: None,
+        head: None,
+    };
+    let own = known.own.map(|own| Branch {
+        id: BranchId(dot_id(own)),
+        kind: BranchKind::Offline,
+        label: author_name.to_owned(),
+        active: true,
+        forked_from: None,
+        head: None,
+    });
+    std::iter::once(main)
+        .chain(own)
+        .chain(known.others.iter().map(other_branch))
+        .collect()
 }
 
 fn text_event(operation: &ShownTextOperation) -> TextEvent {

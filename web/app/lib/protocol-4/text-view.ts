@@ -354,8 +354,8 @@ export class TextView {
     }
     if (code === 'locked' && error instanceof Refused) {
       this.takeBack(edit, removed) // D3120: the race, when the lock reached the window after the keystroke was drawn
-      // a stopgap (D3134): until the device names every claimant, a `locked` with no `held_by` is the own other window
-      noteForAWhile(this.state, { kind: 'held', user: error.heldBy, own: error.heldBy === null }, this.sleep)
+      // whose lock it is, by `own_window` alone, never by a missing `held_by` (D3177)
+      noteForAWhile(this.state, { kind: 'held', user: error.heldBy, own: error.ownWindow }, this.sleep)
     } else this.becomeOutOfStep() // `not_found` and the rest: the window's ids are wrong, so it asks for the text
     this.redraw()
     this.pump()

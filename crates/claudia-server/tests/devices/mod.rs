@@ -20,11 +20,13 @@ use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::connection::{Connections, KeptCounts};
 use claudia_server::documents::Documents;
-use claudia_server::host::{MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
+use claudia_server::host::{AttachedWindow, MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
 
 use crate::common::Scratch;
+
+pub(crate) mod scripted;
 
 /// The document every device has, named by the dot of its creating step (D3161), which [`creating_step`] makes.
 pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
@@ -84,11 +86,29 @@ impl Author {
             })
             .collect()
     }
+
+    /// Takes in `steps`, as when the author has read them.
+    pub(crate) fn receives(&mut self, steps: &[SealedStep]) {
+        for step in steps {
+            self.replica.receive(step.unseal().unwrap(), &AllowAll).unwrap();
+        }
+    }
+
+    /// A step that types `text` after the character `after`, sealed: made without any lock entry, as by an author
+    /// who had seen none.
+    pub(crate) fn types_after(&mut self, after: Dot, text: &str) -> SealedStep {
+        let typing = Primitives(vec![Primitive::Insert {
+            sequence: Key::of_document("text"),
+            after: Some(after),
+            text: text.to_owned(),
+        }]);
+        SealedStep::seal(self.replica.make(self.author, 0, typing, &AllowAll).unwrap())
+    }
 }
 
 /// One device: its data folder, its documents and, while it is connected, its connections.
 pub(crate) struct Device {
-    _scratch: Scratch,
+    scratch: Scratch,
     documents: Arc<Documents>,
     connections: Option<Connections>,
 }
@@ -110,15 +130,43 @@ impl Device {
             store.append(step).unwrap();
         }
         drop(store);
+        // The device's author is named after the device, which their presence carries (D3162). The task runs
+        // on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
+        std::fs::write(
+            scratch.path().join("settings.toml"),
+            format!("format = 1\nauthor_name = \"{name}\"\n[locks]\nidle = 3600\nlongest = 3600\n"),
+        )
+        .unwrap();
+        Self::open(scratch, listener, dials)
+    }
+
+    /// A device on the data folder `scratch`, its documents opened, connected: listening on `listener` and dialling
+    /// `dials`.
+    fn open(scratch: Scratch, listener: TcpListener, dials: &[SocketAddr]) -> Self {
         let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
         documents.open_all().unwrap();
         let mut device = Self {
-            _scratch: scratch,
+            scratch,
             documents,
             connections: None,
         };
         device.connect_on(listener, dials);
         device
+    }
+
+    /// The device's data folder as a kill would leave it now, copied to a folder named after `name`: what it saved of
+    /// its live session, and its opening listed as not closed cleanly. Its data folder's lock is left behind.
+    pub(crate) fn killed_copy(&self, name: &str) -> Scratch {
+        let copy = Scratch::new(&format!("{}-{name}", this_test()));
+        copy_folder(self.scratch.path(), copy.path());
+        copy
+    }
+
+    /// A device started again on `data`, as after a kill, connected: listening on a free port of 127.0.0.1 and
+    /// dialling `dials`. Opening its document recovers what the kill left (D3095).
+    pub(crate) async fn start_again(data: Scratch, dials: &[SocketAddr]) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::open(data, listener, dials)
     }
 
     /// Connects the device again: listening on a free port of 127.0.0.1 and dialling `dials`.
@@ -140,6 +188,11 @@ impl Device {
     /// Closes every connection of the device, as when its network goes; its document stays open.
     pub(crate) fn disconnect(&mut self) {
         self.connections = None;
+    }
+
+    /// A window attached to the device's document.
+    pub(crate) async fn window(&self) -> AttachedWindow {
+        self.documents.attach_window(DOCUMENT).await.unwrap()
     }
 
     /// The address the other devices dial.
@@ -186,6 +239,20 @@ impl Device {
     pub(crate) async fn stop(mut self) {
         self.disconnect();
         self.documents.stop().await;
+    }
+}
+
+/// Copies the folder `from` to `to`, all but a data folder's lock.
+fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&path, &to.join(entry.file_name()));
+        } else if entry.file_name() != "lock" {
+            std::fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
     }
 }
 

@@ -59,7 +59,7 @@ fn a_session_whose_claim_lost_ends_at_once_and_its_result_waits() {
     let carls = carl_claims_brown(&ana);
     let brown = ana.after("brown");
     ana.type_after(window, Some(brown), " red");
-    let events = ana.receive_lock(carls.clone());
+    let events = ana.receive_lock(&carls);
     let told = told(&events, window);
     let [WindowEvent::Named { session: 2, .. }, WindowEvent::Waiting { step }] = told.as_slice() else {
         panic!("named, then waiting: {told:?}");
@@ -70,7 +70,11 @@ fn a_session_whose_claim_lost_ends_at_once_and_its_result_waits() {
             .any(|event| matches!(event, Event::Made(MadeHere::Step(made)) if made.id == *step)),
         "the result is made all the same"
     );
-    assert_eq!(ana.deadline(), None, "the session ended");
+    assert_eq!(
+        ana.deadline(),
+        Some(120),
+        "the session ended: only the words Carl holds wait, for his claim's longest time (D3176)"
+    );
     let edit = TextEdit {
         after: Some(brown),
         remove: None,
@@ -79,7 +83,10 @@ fn a_session_whose_claim_lost_ends_at_once_and_its_result_waits() {
     assert_eq!(
         ana.edit(window, edit).0,
         Err(EditRefusal::Locked {
-            holder: Holder::Person { opening: CARL }
+            holder: Holder::Person {
+                opening: CARL,
+                name: None
+            }
         }),
         "a letter typed there is refused"
     );
@@ -99,12 +106,12 @@ fn a_result_that_waited_is_told_released_when_the_claim_it_waited_behind_ends() 
     let carls = claim(&mut carl, ana.now, holds);
     let brown = ana.after("brown");
     ana.type_after(window, Some(brown), " red");
-    let Some(WindowEvent::Waiting { step }) = told(&ana.receive_lock(carls.clone()), window).pop() else {
+    let Some(WindowEvent::Waiting { step }) = told(&ana.receive_lock(&carls), window).pop() else {
         panic!("the result waits");
     };
     assert!(ana.tick(111).is_empty(), "nothing is let through while Carl holds");
     let release = carl.release(AuthorId(3), ana.now, carls.id).unwrap().clone();
-    let events = ana.receive_lock(release);
+    let events = ana.receive_lock(&release);
     assert!(
         told(&events, window).contains(&WindowEvent::Released { step }),
         "{events:?}"
@@ -133,15 +140,15 @@ fn a_result_is_told_released_when_the_release_is_stamped_after_it() {
     let carls = claim(&mut carl, ana.now, holds);
     let brown = ana.after("brown");
     ana.type_after(window, Some(brown), " red");
-    let Some(WindowEvent::Waiting { step }) = told(&ana.receive_lock(carls.clone()), window).pop() else {
+    let Some(WindowEvent::Waiting { step }) = told(&ana.receive_lock(&carls), window).pop() else {
         panic!("the result waits");
     };
     let lazy = claim(&mut carl, ana.now, word(&ana, "lazy"));
     let lazy_released = carl.release(AuthorId(3), ana.now, lazy.id).unwrap().clone();
-    ana.receive_lock(lazy);
-    ana.receive_lock(lazy_released);
+    ana.receive_lock(&lazy);
+    ana.receive_lock(&lazy_released);
     let release = carl.release(AuthorId(3), ana.now, carls.id).unwrap().clone();
-    let events = ana.receive_lock(release);
+    let events = ana.receive_lock(&release);
     assert!(
         told(&events, window).contains(&WindowEvent::Released { step }),
         "{events:?}"
@@ -160,7 +167,7 @@ fn going_apart_lets_no_result_through_on_main() {
     let carls = carl_claims_brown(&ana);
     let brown = ana.after("brown");
     ana.type_after(window, Some(brown), " red");
-    let waits = told(&ana.receive_lock(carls), window);
+    let waits = told(&ana.receive_lock(&carls), window);
     assert!(matches!(waits.last(), Some(WindowEvent::Waiting { .. })), "{waits:?}");
     let events = ana.device_apart();
     assert!(
@@ -184,11 +191,11 @@ fn a_result_let_through_after_its_window_left_is_told_to_nobody() {
     let carls = claim(&mut carl, ana.now, holds);
     let brown = ana.after("brown");
     ana.type_after(window, Some(brown), " red");
-    let waits = told(&ana.receive_lock(carls.clone()), window);
+    let waits = told(&ana.receive_lock(&carls), window);
     assert!(matches!(waits.last(), Some(WindowEvent::Waiting { .. })), "{waits:?}");
     ana.detach(window);
     let release = carl.release(AuthorId(3), ana.now, carls.id).unwrap().clone();
-    assert_eq!(told(&ana.receive_lock(release), window), []);
+    assert_eq!(told(&ana.receive_lock(&release), window), []);
 }
 
 /// Carl's claim follows a step of his that Ana's device has not yet: it waits, and once the step comes, it is delivered,
@@ -216,7 +223,7 @@ fn a_claim_delivered_by_a_step_that_came_after_it_ends_the_session_it_beats() {
     let brown = ana.after("brown");
     ana.type_after(window, Some(brown), " red");
     assert_eq!(
-        told(&ana.receive_lock(carls), window),
+        told(&ana.receive_lock(&carls), window),
         [],
         "the claim waits for Carl's step"
     );
@@ -243,7 +250,7 @@ fn a_lost_session_with_nothing_left_in_it_ends_and_nothing_waits() {
     ana.type_after(window, Some(brown), " red");
     ana.undo(window);
     assert!(ana.deadline().is_some(), "the session is live, with nothing in it");
-    let events = ana.receive_lock(carls);
+    let events = ana.receive_lock(&carls);
     let told = told(&events, window);
     assert!(
         !told.iter().any(|event| matches!(event, WindowEvent::Waiting { .. })),
@@ -255,7 +262,11 @@ fn a_lost_session_with_nothing_left_in_it_ends_and_nothing_waits() {
             .any(|event| matches!(event, Event::Made(MadeHere::Step(_)))),
         "no result: {events:?}"
     );
-    assert_eq!(ana.deadline(), None, "the session ended");
+    assert_eq!(
+        ana.deadline(),
+        Some(120),
+        "the session ended: only the words Carl holds wait, for his claim's longest time (D3176)"
+    );
 }
 
 /// Carl claims "brown" after a claim and a release of his own, so his stamp is larger than Ana's first claim: it
@@ -273,7 +284,7 @@ fn a_claim_that_loses_to_the_live_sessions_ends_nothing() {
     let after = ana.after("brown");
     ana.type_after(window, Some(after), " red");
     for entry in [lazy, release, brown] {
-        let events = ana.receive_lock(entry);
+        let events = ana.receive_lock(&entry);
         assert!(told(&events, window).is_empty(), "nothing ends");
     }
     assert_eq!(ana.deadline(), Some(102), "the session goes on");
@@ -288,7 +299,13 @@ fn going_apart_ends_the_session_on_the_offline_branch_and_later_sessions_claim_n
     let events = ana.device_apart();
     assert!(matches!(
         told(&events, window).as_slice(),
-        [WindowEvent::Named { session: 1, .. }]
+        [
+            WindowEvent::Named { session: 1, .. },
+            WindowEvent::Connected {
+                connected: false,
+                apart: true
+            }
+        ]
     ));
     assert!(matches!(locks(&events).as_slice(), [release] if matches!(release.kind, LockKind::Release { .. })));
     let Some(Event::Made(MadeHere::Step(result))) = events
@@ -344,7 +361,7 @@ fn the_offline_branch_starts_from_mains_heads_and_anas_own_pending_steps() {
     let carls = carl_claims_brown(&ana);
     let brown = ana.after("brown");
     ana.type_after(window, Some(brown), " red");
-    let events = ana.receive_lock(carls);
+    let events = ana.receive_lock(&carls);
     let Some(WindowEvent::Waiting { step: pending }) = told(&events, window).pop() else {
         panic!("the result waits: {events:?}");
     };
@@ -442,7 +459,7 @@ fn at_the_longest_time_with_carls_claim_beaten(
         last: text.counter + 4,
     };
     let carls = carl.claim(AuthorId(7), 1, &Branch::Main, vec![brown]).unwrap().clone();
-    assert_eq!(host.receive_lock(carls, at(1)).windows, [], "Ana's claim beats Carl's");
+    assert_eq!(host.receive_lock(&carls, at(1)).windows, [], "Ana's claim beats Carl's");
     let caret = host
         .replace_text(window, token(), typing(caret, "Y"), at(1))
         .0

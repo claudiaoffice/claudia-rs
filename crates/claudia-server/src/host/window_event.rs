@@ -2,7 +2,7 @@
 
 use claudia_core::replication::Dot;
 
-use super::{HeldWords, ProvisionalName, ShownTextOperation, WindowPlace};
+use super::{HeldWords, PeerPerson, ProvisionalName, ShownTextOperation, WindowPlace};
 
 /// A window's request as it names it: protocol 4's request `id`, which the window keeps as its JSON text (`7`, or
 /// `"7"`, told apart), and the document host echoes as the `cause` of the events it caused (D3011). The document host
@@ -45,6 +45,12 @@ pub enum WindowEvent {
     /// Where the device's other windows are, every one that shows a caret or a selection, as a whole: what the window
     /// is shown from now on (D3107). Protocol 4's `people`.
     People(Vec<WindowPlace>),
+    /// A window of another device came on the device's branch, with its author's name and colour (D3178). Protocol 4's
+    /// `joined`.
+    Joined(PeerPerson),
+    /// A window of another device went: its presence was forgotten or left the device's branch, or it closed
+    /// (D3178). Protocol 4's `left`.
+    Left(PeerPerson),
     /// The words the device's other window holds, as a whole, none when the live session is the window's own (D3120,
     /// D3107). Protocol 4's `held`.
     Held(Vec<HeldWords>),
@@ -70,12 +76,30 @@ pub enum WindowEvent {
     Previews(Vec<TypingPreview>),
     /// After both devices wrote while apart: the other's branch stays apart (Taiga #1099, the design skeleton's Q3 and
     /// Q7). Protocol 4's `offline_branch`, the branch labelled with their name; sent by Taiga #1063.
-    OtherWroteApart {
-        /// The other's branch, by the dot that starts it.
-        branch: Dot,
-        /// Their name, from their presence; `None` when not known here: "another device".
-        author_name: Option<String>,
-    },
+    OtherWroteApart(OtherWrote),
+}
+
+/// A branch another device wrote while apart, which main does not have here (#1099): the note names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherWrote {
+    /// The branch, by the dot that starts it; main's when the other wrote on main.
+    pub branch: Dot,
+    /// Their name, from their presence; `None` when not known here: "another device".
+    pub author_name: Option<String>,
+    /// Whether the other wrote on main, which this device's author is not on: the note's kind is then main (the
+    /// owner, 2026-12-20).
+    pub on_main: bool,
+}
+
+/// What protocol 4's `branches` lists (Taiga #1063): the branch the author works on, and the branches others wrote
+/// while apart, whose notes survive a reload as the window asks for them after each welcome (the owner, 2026-12-20).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownBranches {
+    /// The author's own branch, by the dot that starts it: kept after both wrote, or offline while apart once
+    /// started; `None` on main.
+    pub own: Option<Dot>,
+    /// The branches others wrote while apart, in the order told.
+    pub others: Vec<OtherWrote>,
 }
 
 /// Why a document host let an attached window go, told to the window as its channel of events closes, so that the
@@ -100,6 +124,8 @@ pub enum WindowGone {
 pub struct TypingPreview {
     /// Names the preview while it lasts.
     pub id: PreviewId,
+    /// Who types.
+    pub typist: Typist,
     /// The character right before the words held; `None` at the head of the text.
     pub after: Option<Dot>,
     /// The first and the last of the words held that were there before, in the order of the text, the ones the
@@ -116,4 +142,16 @@ pub struct TypingPreview {
 pub enum PreviewId {
     /// This device's lock session k, `~k` (D3120), which another of its windows types in.
     Session(u64),
+    /// The lock session of another device whose claim this is.
+    Claim(Dot),
+}
+
+/// Who types in the words a preview shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Typist {
+    /// The device's author, in another of its windows (D3133).
+    OwnWindow,
+    /// The author of another device, by the name their presence gives; `None` when it is not known here: "another
+    /// device" (D3130).
+    OtherDevice(Option<String>),
 }

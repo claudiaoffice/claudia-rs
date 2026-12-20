@@ -4,13 +4,14 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, Dot, LockEntry, LockKind, Replica};
+use claudia_core::replication::{AllowAll, Dot, LockKind, Replica};
 use claudia_core::storage::Store;
 
 use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
-use crate::program::{DocumentFolder, Settings};
+use crate::program::{AuthorPlace, DocumentFolder, Settings};
 
+mod peer_places;
 mod presence;
 mod previews;
 mod sessions;
@@ -18,7 +19,7 @@ mod shown_text;
 mod windows_shown;
 
 use presence::Presences;
-pub use presence::{HeldWords, WindowPlace};
+pub use presence::{HeldBy, HeldWords, PeerPerson, PeerWindow, PlaceWindow, WindowPlace};
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
@@ -83,6 +84,14 @@ pub struct DocumentHost<S> {
     connections: connections::AttachedConnections,
     /// Which connection brought each step that waits in the causal buffer (D3163).
     buffer_shares: buffer_shares::BufferShares,
+    /// The acknowledgements known, this device's own among them once sent (D3162).
+    acknowledgements: acknowledgements::Acknowledgements,
+    /// Where the device's author works, as the document's folder keeps it (Taiga #1063).
+    place: AuthorPlace,
+    /// Presence and previews between devices (Taiga #1061).
+    places: peer_places::PeerPlaces,
+    /// The name of the device's author, from the settings, which its presence gives the others (D3162).
+    author_name: String,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -108,13 +117,16 @@ where
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
     ) -> Result<(Self, HostOutput), Error> {
         folder.add_this_opening()?;
-        let replica = open_store(&folder)
-            .and_then(|store| {
-                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
-            })
-            .and_then(|replica| creating::named_by_its_folder(&folder, replica));
-        let mut replica = match replica {
-            Ok(replica) => replica,
+        // Read before the store opens, so that a place this build cannot read keeps the document closed and is never
+        // written over (D3183), as for the folder's other files.
+        let opened = folder.place().and_then(|place| {
+            let store = open_store(&folder)?;
+            let replica =
+                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))?;
+            Ok((place, creating::named_by_its_folder(&folder, replica)?))
+        });
+        let (place, mut replica) = match opened {
+            Ok(opened) => opened,
             Err(error) => {
                 take_off_the_list(&mut folder);
                 return Err(error);
@@ -133,8 +145,16 @@ where
             previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
+            acknowledgements: acknowledgements::Acknowledgements::default(),
+            place: AuthorPlace::default(),
+            places: peer_places::PeerPlaces::default(),
+            author_name: settings.author_name().to_owned(),
         };
-        let output = host.recover(now);
+        let mut output = host.recover(now);
+        let resumed = host.resume_place(place, now);
+        output.windows.extend(resumed.windows);
+        output.connections.extend(resumed.connections);
+        output.made.extend(resumed.made);
         Ok((host, output))
     }
 
@@ -176,7 +196,13 @@ where
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
         let (sessions, mut parts) = self.parts();
-        let (done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        let (mut done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        if let Err(EditRefusal::Locked {
+            holder: Holder::Person { opening, name },
+        }) = &mut done
+        {
+            *name = self.peer_name_of(*opening);
+        }
         let cause = Some((window, token));
         (done, self.finish(output, now, ShownTextChange::Any { cause }))
     }
@@ -208,45 +234,39 @@ where
     /// The time is `now`: what is due by then is done, such as a session that is idle.
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
         let (sessions, mut parts) = self.parts();
-        let output = sessions.tick(&mut parts, now);
+        let mut output = sessions.tick(&mut parts, now);
+        let acknowledged = self.own_acknowledgement_if_due(now);
+        output.connections.extend(acknowledged);
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
-    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time.
+    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, or this
+    /// device's acknowledgement after a release (D3162).
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
-        self.sessions.deadline(&self.replica)
-    }
-
-    /// Takes in a claim or release from another device, for Taiga #1060, and ends the live session if its claim lost
-    /// (D3062).
-    pub fn receive_lock(&mut self, entry: LockEntry, now: HostNow) -> HostOutput {
-        if self.replica.receive_lock(entry).is_err() {
-            tracing::warn!("a lock entry from another device could not be stored; the document closes");
-            self.write_failed = true;
-        }
-        self.finish(HostOutput::default(), now, ShownTextChange::Any { cause: None })
-    }
-
-    /// The device has gone apart (D3120): its live session ends on the offline branch, and later ones claim nothing.
-    pub fn device_apart(&mut self, now: HostNow) -> HostOutput {
-        let (sessions, mut parts) = self.parts();
-        let output = sessions.device_apart(&mut parts, now);
-        self.finish(output, now, ShownTextChange::Any { cause: None })
+        let sessions = self.sessions.deadline(&self.replica);
+        let acknowledgement = self.acknowledgements.deadline();
+        let places = self.places_deadline();
+        sessions.into_iter().chain(acknowledgement).chain(places).min()
     }
 
     /// The finishing step every command ends with (D3094), in its order, once the command has delivered what it took
-    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); takes the previews
+    /// in or made: settles, as what was delivered may make the live session's claim lose (D3102); forgets the
+    /// presence and previews of other devices that are due (D3162); takes the previews
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
     /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
     /// each window the previews that came or changed, after the text and the held words they may hold, as at a
-    /// hand-over; and routes what this device made to the connections, after what the command passed on itself.
-    /// Returns the command's whole output.
+    /// hand-over; and routes what this device made to the connections, after what the command passed on itself, and
+    /// then its presence and preview when they changed or are due (D3162). Returns the command's whole output.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
+        self.keep_started();
+        self.merge_if_waiting(now, &mut output);
+        self.forget_due_places(now);
         self.previews.own(self.sessions.live_text().as_ref());
+        self.previews.peers(self.peer_previews());
         self.previews.retire(&mut output.windows);
         match change {
             ShownTextChange::Any { cause } => self.refresh(&mut output, cause),
@@ -257,6 +277,7 @@ where
         self.previews.refresh(&mut output.windows);
         let made = self.made_to_connections(&output.made);
         output.connections.extend(made);
+        self.share_places(&mut output, now);
         output
     }
 
@@ -346,13 +367,17 @@ fn take_off_the_list(folder: &mut DocumentFolder) {
     }
 }
 
+mod acknowledgements;
+mod apart;
 mod buffer_shares;
 mod connections;
 mod creating;
+mod lock_sync;
 mod recovery;
 #[cfg(test)]
 mod tests;
 mod welcome;
 
 pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
+pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
 pub use welcome::{PresentAuthor, TextLock, Welcome};

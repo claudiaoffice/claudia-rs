@@ -4,7 +4,7 @@
 use claudia_core::replication::{AuthorId, Branch, Dot, DotRange, OpeningId};
 use claudia_core::storage::Store;
 
-use super::{DocumentHost, HeldWords, ShownText, WindowId, WindowPlace};
+use super::{DocumentHost, HeldWords, PeerPerson, ShownText, WindowId, WindowPlace};
 use crate::host::TypingPreview;
 
 /// What a window is told as it attaches: the text, who is on the document and the locks on it, and whether the
@@ -15,24 +15,26 @@ pub struct Welcome {
     /// it, their own steps behind someone's claim shown where the release will put them (D3075), in paragraphs of text
     /// chunks (D3124). A window just attached types in no lock session, so it holds no provisional id.
     pub text: ShownText,
-    /// Who is on the document now: the device's author, with every window attached, this one included. The authors
-    /// of other devices come with their presence (Taiga #1061).
+    /// Who is on the document now: the device's author, with every window attached, this one included. The people of
+    /// other devices are in `peers`.
     pub present: Vec<PresentAuthor>,
     /// The locks on main now, every claim neither released nor lost. To a window that has just attached each is
     /// someone else's: another device's, or a lock session of one of this device's other windows.
     pub locks: Vec<TextLock>,
     /// Where the device's other windows are (D3107), which the window holds from now on.
     pub people: Vec<WindowPlace>,
+    /// The windows of other devices on the device's branch, as "Who is here" lists them (D3178), which the window holds
+    /// from now on.
+    pub peers: Vec<PeerPerson>,
     /// The words the device's live session holds, unless it is this window's (D3120): none for a window just attached,
     /// which types in no session yet.
     pub held: Vec<HeldWords>,
     /// The previews the window is to show now (D3133), which it shows from now on: the live session's, typed in
     /// another window of the device. The window is sent them as its first `previews` event.
     pub previews: Vec<TypingPreview>,
-    /// Whether one of the document's connections has caught up (D3164): never yet, until connections are built
-    /// (Taiga #1059, #1063).
+    /// Whether one of the document's connections has caught up (D3164).
     pub connected: bool,
-    /// Whether the device counts itself apart (the design skeleton's Q1, D3129): never yet, until Taiga #1063.
+    /// Whether the device counts itself apart (the design skeleton's Q1, D3129).
     pub apart: bool,
 }
 
@@ -88,10 +90,11 @@ where
             present,
             locks,
             people: shown.people,
+            peers: shown.listed,
             held: shown.held,
             previews,
-            connected: false,
-            apart: false,
+            connected: self.connected(),
+            apart: self.is_apart(),
         }
     }
 }

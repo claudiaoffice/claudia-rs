@@ -444,12 +444,7 @@ fn a_release_made_here_changes_the_views_kept_up_here() {
 
 /// Whether `author` has a hidden step on main that their view shows, as `replicated` has it.
 fn shows_hidden_of(replicated: &Replicated, author: AuthorId) -> bool {
-    let steps = Steps {
-        history: &replicated.history,
-        index: replicated.branches.index(),
-        locks: &replicated.locks,
-    };
-    built(replicated, &Branch::Main).shows_hidden_of(author, &Branch::Main, &steps)
+    built(replicated, &Branch::Main).shows_hidden_of(author, &replicated.history)
 }
 
 /// An author's view is made apart from the kept one only while that author has a hidden step it shows (D3075). Tested

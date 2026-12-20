@@ -7,14 +7,22 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Between devices
 
+- Presence and previews (D3162, D3175, D3176, #1061): each device sends its presence, keyed by its opening, and the
+  preview of its typing, keyed by its claim, with a growing number and a body of format 1 (D3175): the author's id,
+  name and colour, the branch and each window's caret and selection; a preview's place, text and caret. Only the
+  latest per key is sent, before any steps; news is passed on to the other connections, never stored. Presence is
+  resent every 2 s and forgotten 5 s after it last came or when every connection it came on has closed. Limits: 256
+  openings with presence, 64 previews whose claim is not here per connection, 64 KiB per body. Another device's held
+  words show while its claim holds on main, placed by its preview, or by the characters it holds in the text's order
+  while its preview is not here (D3176).
+
 - Peer protocol 0.1 (D3160–D3165, #1059): a document's devices connect over TCP, one connection per document. Each end
   sends the preamble `claudia\0` with the major and minor version (0, 1), then frames: a `u32` length, big-endian, a
-  byte naming the kind and the message in `postcard` 1. Built: hello (the creating step's dot, the program run id,
-  the step formats read), have message, steps (sealed as stored), caught up, ping, closing with its reason. Locks,
-  acknowledgements, presence and previews have their kind bytes and are passed over until #1060 and #1061; a have
-  message's lock version vector is empty until then. Of two connections between the same two programs for a document,
-  both keep the same one and the other closes "twice" (D3161). Limits: a frame 5 MiB, a sealed step 4 MiB, 1,024
-  parents, the hello within 5 s; a ping after 1 s without sending, closed after 3 s without a byte.
+  byte naming the kind and the message in `postcard` 1. Built: hello (the creating step's dot, the program run id, the
+  step formats read), have message, steps (sealed as stored), caught up, ping, closing with its reason. Presence and
+  previews have their kind bytes and are passed over until #1061. Of two connections between the same two programs for
+  a document, both keep the same one and the other closes "twice" (D3161). Limits: a frame 5 MiB, a sealed step 4 MiB,
+  1,024 parents, the hello within 5 s; a ping after 1 s without sending, closed after 3 s without a byte.
 - Limits on what other devices send (D3163, #1028): a connection whose steps waiting in the causal buffer reach 1,000
   or 16 MiB, or that closes, has them dropped; it is sent a have message again, also after caught up, and its catch-up
   offers them again (D3166). A step that waited is passed on to every connection but the one that brought it. No
@@ -25,8 +33,21 @@ the document file (CONTRIBUTING rule 5). Newest first.
   hellos logs `connected to another device document=… program_run=…`, in the span `device{address=…}` that names the
   other end's address, as do the connection's other lines.
 - What a device types goes to its connections: a lock session's result, and a step of its own, are sent live, sealed
-  as stored, also when closing the document ends the session (#1059 with #1044). Lock entries do not travel yet
-  (#1060).
+  as stored, also when closing the document ends the session (#1059 with #1044).
+- Lock entries and acknowledgements travel (D3167, #1060). Kind 4, locks: `{ entries: Vec<{ id, bytes }>, floor }`,
+  each entry sealed as stored; kind 6, acknowledgement: `{ replica: [u8; 8], steps, locks }`. Catch-up sends the lock
+  entries the other lacks and every acknowledgement kept after the last part of steps and before caught up; a have
+  message's lock version vector is that of the entries delivered. Claims and releases go live to every connection, and
+  entries that wait count in the buffer share. A device's acknowledgement is keyed by its replica id, 8 random bytes
+  kept in `<data>/documents/<id>/replica.toml` (format 1), sent after the other's caught up and after a release, at
+  most every 5 s, and passed on as it came; no floor is sent and nothing is pruned. Protocol 4's `waiting`,
+  `released` and `other_waited` now come from another device's claims.
+- Offline and back (D3180–D3184, #1063). A device whose document met another counts itself apart 1 s after its last
+  caught-up connection went, and types on an offline branch whose sessions claim nothing. When a connection catches
+  up again the two ends decide on its two first have messages: if only one wrote while apart, its offline branch is
+  merged into main; if both wrote, each stays on its branch, unmerged, and is told. No message or byte changed.
+  `<data>/documents/<id>/place.toml` (format 1) keeps where the author works: their branch, whether the device is
+  apart and from where, whether the document ever met another device, and the branches others wrote while apart.
 
 ### The claudia program
 
@@ -39,7 +60,7 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `/api/docs/{id}/ws` (#1042), which speaks protocol 4: the `hello` within 5 s (another or no protocol refused with
   4426 before anything else; the password ignored, the welcome's `user` the device's author, `create: true` making a
   new document whose id the welcome's `doc` names, D3105); the methods `ping`, `replace_text`, `look`, `presence`,
-  `paragraphs` and `snapshot`, every other method of protocol 4 refused with `not_in_this_build`, an unknown one with
+  `paragraphs`, `snapshot` and `branches` (#1063), every other method of protocol 4 refused with `not_in_this_build`, an unknown one with
   `unknown_method`, the events a request caused before its answer (D3106); and the close codes of D3104: 4400 a bad
   hello, 4404 no such document, 4408 no hello in time, 4426 another protocol, 4512 the document host ended, 4513 the
   document closed until claudia restarts, 1011 a window that fell behind, 1001 claudia stops.
@@ -98,6 +119,24 @@ the document file (CONTRIBUTING rule 5). Newest first.
   format is refused and the file left as it is. No migration: nothing was stored before.
 
 ### Protocol 4
+
+- Offline and back (D3184, #1063): the welcome's `connected` and `apart`, and the `connected` event, now say what the
+  device knows (D3164, D3181). `offline_branch` is sent when both devices wrote while apart, and again once the
+  other's presence names its author; its branch is of kind `main`, by main's own id, when the other wrote on main.
+  `branches` is served: `main`, active unless the author is on a branch of their own, that branch active, then each
+  branch others wrote while apart, as `offline_branch` names it; a window asks for it after each welcome, so that its
+  notes survive a reload. No schema changed.
+- Whose lock a refusal names (D3177, #1061): a `locked` error carries `own_window`, true for the device's author in
+  another window, and `held_by`, the holder's name: the author's for their own other window, another device's
+  person's from their presence, left out where they cannot be named. Before, `held_by` was always left out.
+- Other devices in `people`, `held` and `previews` (#1061): another device's carets come in `people`, its held words
+  in `held` and its previews in `previews`, with `own_window` false and `user` the name its presence carries, or null
+  until that has come. A caret's id is the number the device names that window by (D3178), a held words' and a
+  preview's the claim's dot.
+- Who is here, other devices (D3178, #1061): each window of another device on the device's branch is a `Person` in
+  the welcome's `people` and comes and goes with the `joined` and `left` events, with the name and colour its presence
+  carries; its `id` is a number from 2^31 up that the device gives it, the id its caret has in `people`. A device's
+  presence lists every window attached, also one that shows no caret.
 
 - Presence between a device's own windows (D3107, #1047): new events `held { items }` and `people { items }`, each the
   window's whole set now, sent when it changed, `[]` for none. A `HeldWords` item is `{ id, user, own_window, after,

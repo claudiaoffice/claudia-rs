@@ -5,10 +5,10 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use claudia_core::replication::VersionVector;
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{SealedLock, SealedStep, Store};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{DocumentHost, HostOutput, now};
+use super::{DocumentHost, HostOutput, PeerPlace, PresenceOutbox, now};
 
 /// How many events a connection's channel holds. A connection that lets more wait has fallen behind: it is dropped,
 /// and its dialler connects again and catches up (D3081).
@@ -31,7 +31,29 @@ impl ConnectionKey {
 pub struct Have {
     /// The steps.
     pub steps: VersionVector,
-    /// The lock entries: empty in this build, which takes in no lock entry from other devices (Taiga #1060).
+    /// The lock entries, pruned ones included (D3032).
+    pub locks: VersionVector,
+}
+
+/// Lock entries for another device (D3162, D3167): live, or in catch-up once no step is lacking, with the floor when
+/// the other lacks what it counts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LockEntries {
+    /// The entries, sealed as stored, in the order kept.
+    pub entries: Vec<SealedLock>,
+    /// The sealed floor (D3066): none in the cut, which prunes nothing between devices (Taiga #1060, Q9).
+    pub floor: Option<Vec<u8>>,
+}
+
+/// What one replica of the document acknowledged (D3032, D3162): how far it has the steps and the lock entries. Kept
+/// and passed on as it came, never combined (D3167).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Acknowledgement {
+    /// The replica: a random number per device and document, kept beside the document's file (D3162).
+    pub replica: [u8; 8],
+    /// How far it has the steps.
+    pub steps: VersionVector,
+    /// How far it has the lock entries, pruned ones included.
     pub locks: VersionVector,
 }
 
@@ -81,6 +103,14 @@ pub enum ConnectionEvent {
     /// while another connection's copy waited (D3163): the other end's catch-up offers them again, as only what was
     /// delivered is in the version vectors.
     AskAnew(Have),
+    /// Lock entries delivered here, and so stored, in the order delivered, sealed as stored: made here or received
+    /// from any other connection (Taiga #1060).
+    Locks(LockEntries),
+    /// An acknowledgement, this device's own or one that came and was news, passed on as it came (D3162).
+    Acknowledgement(Acknowledgement),
+    /// A presence or preview to send (D3162): it goes to the connection's [`PresenceOutbox`], never its channel, so that
+    /// it never waits behind steps nor fills the channel.
+    Place(PeerPlace),
 }
 
 /// What a connection to another device asks of a document host (Taiga #1059), on the connections' channel.
@@ -124,10 +154,54 @@ pub(crate) enum ConnectionRequest {
         /// Where the answer goes.
         answer: oneshot::Sender<Result<Have, StepRefusal>>,
     },
+    /// Take in lock entries from the other end; answered as [`ConnectionRequest::Steps`] is (Taiga #1060).
+    Locks {
+        /// The connection.
+        connection: ConnectionKey,
+        /// The entries, sealed as they came, and a floor.
+        locks: LockEntries,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<Have, StepRefusal>>,
+    },
+    /// Catch-up's lock entries and acknowledgements for `theirs`, after the last part of steps (D3162).
+    LockCatchUp {
+        /// What the other has.
+        theirs: Have,
+        /// Where they go; dropped when the store cannot be read.
+        answer: oneshot::Sender<(Vec<LockEntries>, Vec<Acknowledgement>)>,
+    },
+    /// An acknowledgement from the other end (D3162).
+    Acknowledgement {
+        /// The connection.
+        connection: ConnectionKey,
+        /// The acknowledgement, as it came.
+        acknowledgement: Acknowledgement,
+    },
     /// The other end said caught up (D3162).
     CaughtUpReceived(ConnectionKey),
     /// The connection closed: it is sent nothing more.
     Closed(ConnectionKey),
+}
+
+/// What a connection to another device asks of a document host about presence and previews (D3162), on a channel of
+/// their own, which the document host serves after the windows' and before the connections' (Taiga #1061).
+#[derive(Debug)]
+pub(crate) enum PresenceRequest {
+    /// Send the connection, from now on, the presence and previews that are news here, through `outbox`; it is first
+    /// given every one known.
+    Subscribe {
+        /// The connection.
+        connection: ConnectionKey,
+        /// Where its presence and previews wait to be sent.
+        outbox: std::sync::Arc<PresenceOutbox>,
+    },
+    /// A presence or preview the other end sent.
+    Came {
+        /// The connection.
+        connection: ConnectionKey,
+        /// What came.
+        place: PeerPlace,
+    },
 }
 
 /// A frame of steps from a connection that a document host is taking in.
@@ -143,6 +217,10 @@ struct IncomingSteps {
 pub(crate) struct ConnectionChannels {
     events: BTreeMap<ConnectionKey, mpsc::Sender<ConnectionEvent>>,
     incoming: VecDeque<IncomingSteps>,
+    /// Each subscribed connection's presence and previews that wait to be sent (D3162).
+    outboxes: BTreeMap<ConnectionKey, std::sync::Arc<PresenceOutbox>>,
+    /// What detaching connections gave the windows, sent with the next output (Taiga #1061): their presence forgotten.
+    detached: HostOutput,
 }
 
 impl ConnectionChannels {
@@ -165,11 +243,12 @@ impl ConnectionChannels {
             }
             ConnectionRequest::Attach { events, answer } => {
                 self.drop_closed(host);
-                let (connection, have) = host.attach_connection();
+                let (connection, have, output) = host.attach_connection(now());
                 self.events.insert(connection, events);
                 if answer.send((connection, have)).is_err() {
                     self.detach(host, connection);
                 }
+                return self.send(host, output);
             }
             ConnectionRequest::FirstHave { connection, theirs } => host.keep_first_have(connection, theirs),
             ConnectionRequest::CatchUp {
@@ -192,11 +271,65 @@ impl ConnectionChannels {
                 steps: steps.into(),
                 answer,
             }),
-            ConnectionRequest::Steps { .. } => {}
-            ConnectionRequest::CaughtUpReceived(connection) => host.caught_up_received(connection),
+            // Taken in at once: lock entries are small, and a frame of them is one part of catch-up at most.
+            ConnectionRequest::Locks {
+                connection,
+                locks,
+                answer,
+            } if self.events.contains_key(&connection) => {
+                let taken = host.receive_locks(Some(connection), &locks, now());
+                let (answer_with, output) = match taken {
+                    Ok(output) => (Ok(host.have()), output),
+                    Err(refusal) => (Err(refusal), HostOutput::default()),
+                };
+                let _ = answer.send(answer_with);
+                return self.send(host, output);
+            }
+            // From a connection the document host let go: dropped, which closes it.
+            ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } => {}
+            ConnectionRequest::LockCatchUp { theirs, answer } => {
+                // When the store cannot be read, the answer is dropped, which closes the connection.
+                let _ = host.lock_catch_up(&theirs).map(|caught_up| answer.send(caught_up));
+            }
+            ConnectionRequest::Acknowledgement {
+                connection,
+                acknowledgement,
+            } => {
+                let events = host.receive_acknowledgement(connection, acknowledgement);
+                self.send_to_connections(host, events);
+            }
+            ConnectionRequest::CaughtUpReceived(connection) => {
+                let output = host.caught_up_received(connection, now());
+                return self.send(host, output);
+            }
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
         HostOutput::default()
+    }
+
+    /// Serves `request`, about presence and previews, and returns what the document host gave, to send (D3094).
+    pub(crate) fn serve_presence<S: Store>(
+        &mut self,
+        host: &mut DocumentHost<S>,
+        request: PresenceRequest,
+    ) -> HostOutput
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        match request {
+            // A connection detached already, as one dropped for falling behind, is not subscribed.
+            PresenceRequest::Subscribe { connection, outbox } if self.events.contains_key(&connection) => {
+                for place in host.subscribe_places(connection, now()) {
+                    outbox.put(place);
+                }
+                self.outboxes.insert(connection, outbox);
+                HostOutput::default()
+            }
+            PresenceRequest::Came { connection, place } if self.events.contains_key(&connection) => {
+                host.peer_place(connection, &place, now())
+            }
+            PresenceRequest::Subscribe { .. } | PresenceRequest::Came { .. } => HostOutput::default(),
+        }
     }
 
     /// Takes in the next step of the first frame waiting, sends each connection its events, and returns the rest of
@@ -244,6 +377,16 @@ impl ConnectionChannels {
     {
         let connections = std::mem::take(&mut output.connections);
         self.send_to_connections(host, connections);
+        // What detaching connections gave goes after what the command gave; detaching one may detach another.
+        loop {
+            let detached = std::mem::take(&mut self.detached);
+            if detached == HostOutput::default() {
+                break;
+            }
+            output.windows.extend(detached.windows);
+            output.made.extend(detached.made);
+            self.send_to_connections(host, detached.connections);
+        }
         output
     }
 
@@ -257,6 +400,13 @@ impl ConnectionChannels {
         S::Error: Send + Sync + 'static,
     {
         for (connection, event) in events {
+            if let ConnectionEvent::Place(place) = event {
+                // A connection not subscribed yet is given every place known when it subscribes.
+                if let Some(outbox) = self.outboxes.get(&connection) {
+                    outbox.put(place);
+                }
+                continue;
+            }
             let sent = self
                 .events
                 .get(&connection)
@@ -271,7 +421,11 @@ impl ConnectionChannels {
     /// behind or is gone misses them, and catches them up when it next connects.
     pub(crate) fn send_last(&self, events: Vec<(ConnectionKey, ConnectionEvent)>) {
         for (connection, event) in events {
-            if let Some(channel) = self.events.get(&connection) {
+            if let ConnectionEvent::Place(place) = event {
+                if let Some(outbox) = self.outboxes.get(&connection) {
+                    outbox.put(place);
+                }
+            } else if let Some(channel) = self.events.get(&connection) {
                 let _ = channel.try_send(event);
             }
         }
@@ -304,7 +458,14 @@ impl ConnectionChannels {
     {
         self.events.remove(&connection);
         self.incoming.retain(|frame| frame.connection != connection);
-        for (other, event) in host.detach_connection(connection) {
+        self.outboxes.remove(&connection);
+        let forgotten = host.forget_places_of(connection, now());
+        self.detached.windows.extend(forgotten.windows);
+        self.detached.connections.extend(forgotten.connections);
+        self.detached.made.extend(forgotten.made);
+        let detached = host.detach_connection(connection);
+        self.detached.windows.extend(detached.windows);
+        for (other, event) in detached.connections {
             let sent = self
                 .events
                 .get(&other)

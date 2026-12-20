@@ -1,7 +1,8 @@
 // What a window knows of the document's other devices (Taiga #1048): whether the device is connected to them, for the
 // connection indicator (D3164); whether it is apart, for the "Not connected to other devices" bar (D3129); and the
 // note that someone else also wrote while the devices were apart (the owner's Q7, 2026-12-18: protocol 4's
-// `offline_branch` about the other's branch).
+// `offline_branch` about the other's branch), and `branches` after each welcome so that it survives a reload (Taiga
+// #1063).
 import type { Branch, BranchId, Welcome } from '../protocol-4.generated'
 import type { WindowSocket } from './window-socket'
 
@@ -35,12 +36,13 @@ export function showsNotConnected(state: OtherDevicesState): boolean {
 }
 
 /** Keeps `connected` and `apart` from each welcome and the `connected` event, and the also-wrote notes from
- *  `offline_branch`. */
+ *  `offline_branch` and from `branches`, asked after each welcome so that the notes survive a reload (the owner,
+ *  2026-12-20, Taiga #1063). */
 export class OtherDevices {
   constructor(private state: OtherDevicesState) {}
 
-  /** A welcome, the first or after connecting again. The notes stay: the device tells of a branch once, when the
-   *  devices meet, and connecting the window again to its own device does not make it untrue. */
+  /** A welcome, the first or after connecting again. The notes stay, and the device's list adds any the window
+   *  missed, as after a reload: a note is not made untrue by connecting again. */
   welcome(welcome: Welcome, socket: WindowSocket): void {
     this.state.connected = welcome.connected
     this.state.apart = welcome.apart
@@ -48,13 +50,30 @@ export class OtherDevices {
       this.state.connected = connected
       this.state.apart = apart
     })
-    socket.on('offline_branch', ({ branch }) => this.offlineBranch(branch))
+    socket.on('offline_branch', ({ branch }) => this.otherBranch(branch, welcome.branch))
+    void this.listBranches(socket, welcome.branch)
   }
 
-  private offlineBranch(branch: Branch) {
-    // This window's own line is not someone else's work; neither is a restore or a removal.
-    if (branch.kind !== 'offline' || branch.active) return
-    if (this.state.alsoWrote.some((note) => note.branch === branch.id)) return
-    this.state.alsoWrote.push({ branch: branch.id, name: branch.label })
+  /** The branches the device lists, each a note unless it is the window's own; a refusal, as from a device of an
+   *  older build, leaves the notes as they are. */
+  private async listBranches(socket: WindowSocket, own: BranchId) {
+    try {
+      const branches = await socket.request('branches', {})
+      for (const branch of branches) this.otherBranch(branch, own)
+    } catch {
+      // Nothing to note: the window shows what `offline_branch` told it.
+    }
+  }
+
+  /** Notes someone else's branch, written while apart: an offline one, or main when they wrote on main, which then
+   *  comes by its own id, never as the window's main (the owner, 2026-12-20). */
+  private otherBranch(branch: Branch, own: BranchId) {
+    // This window's own lines are not someone else's work; neither is a restore or a removal.
+    if (branch.active || branch.id === own) return
+    if (branch.kind !== 'offline' && branch.kind !== 'main') return
+    // A note told again names its author once their presence has come (Taiga #1063).
+    const noted = this.state.alsoWrote.find((note) => note.branch === branch.id)
+    if (noted) noted.name = branch.label
+    else this.state.alsoWrote.push({ branch: branch.id, name: branch.label })
   }
 }
