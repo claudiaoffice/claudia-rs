@@ -70,8 +70,11 @@ agrees.
   apply the same rule, so they keep the same one; the other closes "twice", at once or, when it was kept before,
   as soon as it is replaced. A dialler whose connection closed "twice" dials again only once a kept connection ended,
   and then at once.
-- **Diallers** (D3164). One per document and `--device` address, for every document in the data folder at the start
-  (all are open while the program runs, D3091). It dials at once after a random wait of up to 0.25 s, then every 1 s a
+- **Diallers** (D3164). One per document and `--device` address, for every document opened in the run: those in the
+  data folder at the start (all are open while the program runs, D3091), and each one created later (#1132).
+  `Documents::opened` tells each document once, when its first document host starts, under the lock that starts it,
+  so none is missed or told twice; `Connections` starts that document's diallers as it is told. A document host
+  started again after a panic is not told again, so its diallers, which never stopped, stay the only ones. It dials at once after a random wait of up to 0.25 s, then every 1 s a
   quarter either way, each attempt giving up after 1 s; after a connection, again within 0.25 s; 30 s after "limit",
   "malformed", "not here", "step format" or another version; never again after "self". At the program's stop the
   document hosts stop first, so that each connection closes saying "stopping", then the diallers are dropped.
@@ -210,5 +213,5 @@ had missed 13, each since caught by a test, made impossible by the code, or excl
   waited does not go back to the connection that brought it (D3163, #1028, which D3163 says is built with #1059);
   paging of `missing_from` (#1029); the lock version vector in the have message and lock entries, acknowledgements
   (#1060); presence and previews (#1061); what "connected" means and the meeting decision (#1063); a first replica
-  (#1062); documents created while the program runs getting diallers (#1046); limits where a step is made (D3163,
+  (#1062); limits where a step is made (D3163,
   #1028); a cap on connections to the listener (M9).

@@ -11,7 +11,7 @@ use std::time::Duration;
 use claudia_core::replication::Dot;
 use claudia_core::storage::Store;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tracing::Instrument;
@@ -50,11 +50,12 @@ pub struct Connections {
 
 impl Connections {
     /// Takes the connections other devices open on `listener`, and dials each of `devices`, addresses as
-    /// `host:port`, for every document of the data folder, as every one is open while the program runs (D3091).
+    /// `host:port`, for every document opened in this run, and for each one opened from now on, as one created while
+    /// the program runs (Taiga #1132).
     ///
     /// # Errors
     ///
-    /// When the listener's address cannot be read, or the folder of the documents cannot be read.
+    /// When the listener's address cannot be read.
     pub fn start<S>(documents: Arc<Documents<S>>, listener: TcpListener, devices: &[String]) -> Result<Self, Error>
     where
         S: Store + Send + Sync + 'static,
@@ -63,18 +64,13 @@ impl Connections {
         let address = listener.local_addr().map_err(Error::Serve)?;
         let kept = KeptConnections::new();
         let mut tasks = JoinSet::new();
-        // Its creating step's dot is what a hello names (D3161).
-        let ids = documents.data().document_ids()?;
-        for document in ids.into_iter().map(DocumentId::creating_step) {
-            for device in devices {
-                tasks.spawn(dial(
-                    Arc::clone(&documents),
-                    Arc::clone(&kept),
-                    document,
-                    device.clone(),
-                ));
-            }
-        }
+        let opened = documents.opened();
+        tasks.spawn(dial_each_opened(
+            Arc::clone(&documents),
+            Arc::clone(&kept),
+            opened,
+            devices.to_vec(),
+        ));
         tasks.spawn(listen(documents, Arc::clone(&kept), listener));
         Ok(Self {
             address,
@@ -121,6 +117,33 @@ where
             let ended = connect(stream, &documents, Side::Listener, &kept).await;
             tracing::info!(?ended, "a connection another device opened has ended");
         });
+    }
+}
+
+/// Starts a dialler to each of `devices` for every document `opened` tells, until it is dropped, which drops them too.
+/// A dialler that ended, as one that reached itself, stays in the set until then: one per document and address.
+async fn dial_each_opened<S>(
+    documents: Arc<Documents<S>>,
+    kept: Arc<KeptConnections>,
+    mut opened: mpsc::UnboundedReceiver<DocumentId>,
+    devices: Vec<String>,
+) where
+    S: Store + Send + Sync + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    let mut diallers = JoinSet::new();
+    // Ends only when it is dropped: `documents`, held here, keeps `opened` open.
+    while let Some(id) = opened.recv().await {
+        // Its creating step's dot is what a hello names (D3161).
+        let document = id.creating_step();
+        for device in &devices {
+            diallers.spawn(dial(
+                Arc::clone(&documents),
+                Arc::clone(&kept),
+                document,
+                device.clone(),
+            ));
+        }
     }
 }
 

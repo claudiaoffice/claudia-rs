@@ -50,6 +50,9 @@ pub struct Documents<S = JsonLinesStore> {
     creating: creating::Sources,
     /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
     clock: WallClock,
+    /// Who is told each document opened in this run (Taiga #1132). Locked only while `known` is, so that no document
+    /// is told twice or missed.
+    opened: Mutex<Vec<mpsc::UnboundedSender<DocumentId>>>,
 }
 
 /// What this program keeps of one document while it runs.
@@ -134,6 +137,7 @@ where
             stopping: watch::Sender::new(false),
             creating: creating::Sources::default(),
             clock: WallClock::SYSTEM,
+            opened: Mutex::new(Vec::new()),
         }
     }
 
@@ -286,6 +290,20 @@ where
         Ok(program_run)
     }
 
+    /// Every document opened in this run, and from then on each one opened, as it is: found in the data folder or created
+    /// (Taiga #1046). Each is told once, when its first document host starts; a document
+    /// host started again after a panic is not told again (Taiga #1132).
+    pub fn opened(&self) -> mpsc::UnboundedReceiver<DocumentId> {
+        let documents = self.documents();
+        let (tell, told) = mpsc::unbounded_channel();
+        for (&id, _) in documents.iter().filter(|(_, document)| document.host.is_some()) {
+            // Fails only once `told` is dropped, which it is not yet.
+            let _ = tell.send(id);
+        }
+        self.watchers().push(tell);
+        told
+    }
+
     /// How many documents this program keeps an entry for: opened, or asked for in this run.
     #[cfg(test)]
     pub(crate) fn known(&self) -> usize {
@@ -312,14 +330,29 @@ where
         if !self.data.has_document(id) {
             return Err(Error::NoSuchDocument);
         }
-        let host = self.start(id, HostOpening::Existing);
-        let channel = (host.windows.clone(), host.state.clone());
-        documents.entry(id).or_default().host = Some(host);
-        Ok(channel)
+        let host = self.start(&mut documents, id, HostOpening::Existing);
+        Ok((host.windows.clone(), host.state.clone()))
     }
 
-    /// Starts a document host for `id`, which opens it as `opening` says, and a watcher that says when it has ended.
-    fn start(&self, id: DocumentId, opening: HostOpening) -> StartedHost {
+    /// Starts a document host for `id`, which opens it as `opening` says, and keeps it among `documents` as the
+    /// document's; tells those who watch the documents opened when it is the document's first in this run (Taiga
+    /// #1132). Every document host starts here, so that none is missed.
+    fn start<'a>(
+        &self,
+        documents: &'a mut HashMap<DocumentId, KnownDocument>,
+        id: DocumentId,
+        opening: HostOpening,
+    ) -> &'a StartedHost {
+        let started = self.spawn(id, opening);
+        let document = documents.entry(id).or_default();
+        if document.host.is_none() {
+            self.watchers().retain(|tell| tell.send(id).is_ok());
+        }
+        document.host.insert(started)
+    }
+
+    /// Spawns a document host for `id`, which opens it as `opening` says, and a watcher that says when it has ended.
+    fn spawn(&self, id: DocumentId, opening: HostOpening) -> StartedHost {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
         let (presence, presence_requests) = mpsc::channel(PRESENCE_REQUESTS);
@@ -362,6 +395,12 @@ where
     /// The documents, also after a thread panicked holding them: each change to them is whole.
     fn documents(&self) -> MutexGuard<'_, HashMap<DocumentId, KnownDocument>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Who is told each document opened, also after a thread panicked holding them. Taken only with
+    /// [`documents`](Self::documents) held.
+    fn watchers(&self) -> MutexGuard<'_, Vec<mpsc::UnboundedSender<DocumentId>>> {
+        self.opened.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
