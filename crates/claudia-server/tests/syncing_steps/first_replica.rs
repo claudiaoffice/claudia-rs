@@ -1,0 +1,154 @@
+//! A first replica (Taiga #1062, the design skeleton's §2.8): a document made on one device gets a full replica on
+//! another, from any device that has it; what comes first must be the document's own creating step (D3110); and an id
+//! that no device sends leaves nothing on the disk.
+
+use std::time::Duration;
+
+use claudia_core::replication::{Dot, OpeningId};
+use claudia_server::Error;
+use claudia_server::connection::wire::{ClosingReason, FrameReader, Hello, Message, PREAMBLE, Received, encode};
+use claudia_server::documents::Documents;
+use claudia_server::host::Have;
+use claudia_server::program::{DataFolder, DocumentId};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+use super::{creating_step_of, listener};
+use crate::common::Scratch;
+use crate::devices::{Author, Device, creating_step};
+
+/// A document no device of these tests holds.
+const ELSEWHERE: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x2),
+    counter: 1,
+});
+
+/// Must not break: E18.9. The key risk of a first replica: a document made on one device gets a full replica on a
+/// second, and on a third from the second only, as a replica never needs the author of a step; and from then on they
+/// sync like any peers (Taiga #1062).
+#[tokio::test]
+async fn must_not_break_a_document_made_on_one_device_gets_full_replicas_on_a_second_and_a_third_from_the_second() {
+    let a = Device::start("a", &[], &[]).await;
+    let (created, file) = a.create().await;
+    let mut ana = Author::of(&creating_step_of(created, &file), 10);
+    // More than one part of catch-up (D3162).
+    let written = ana.types("a", 250);
+    a.types_into(created, &written).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    // Ben opens the link Ana gave him (the design skeleton's Q6): welcomed once caught up, with all of it.
+    let window = b.window_on(created).await;
+    assert!(written.iter().all(|step| window.version_vector().contains(step.id)));
+    assert!(b.holds(created));
+    let c = Device::start("c", &[], &[b.address()]).await;
+    c.open_first_replica(created);
+    c.has_in(created, &written).await;
+    let typed = ana.types("a", 2);
+    a.types_into(created, &typed).await;
+    b.has_in(created, &typed).await;
+    c.has_in(created, &typed).await;
+    let main = a.main_of(created).await;
+    assert_eq!(b.main_of(created).await, main);
+    assert_eq!(c.main_of(created).await, main);
+}
+
+/// The design skeleton's Q6: a link with a typo costs a few dial attempts and leaves nothing on the disk; the window is
+/// refused as for a document not here.
+#[tokio::test(start_paused = true)]
+async fn a_window_for_a_document_no_device_sends_is_refused_and_leaves_nothing_on_the_disk() {
+    let scratch = Scratch::new("first-replica-nothing-comes");
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    let data = DataFolder::lock(scratch.path()).unwrap();
+    let documents = Documents::new(data).with_first_replicas(Duration::from_secs(10));
+    let refused = documents.attach_window(ELSEWHERE).await;
+    assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
+    assert!(!scratch.path().join("documents").join(ELSEWHERE.to_string()).exists());
+}
+
+#[tokio::test]
+async fn a_program_that_starts_no_first_replicas_refuses_a_window_for_a_document_not_here_at_once() {
+    let scratch = Scratch::new("first-replica-not-started");
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
+    let refused = documents.attach_window(ELSEWHERE).await;
+    assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
+}
+
+/// D3110 and Taiga #1046's note: a first replica takes in nothing before the document's own creating step; another
+/// document's creating step closes the connection as malformed, and nothing is made on the disk.
+#[tokio::test]
+async fn a_first_replica_sent_another_documents_creating_step_first_closes_the_connection_as_malformed() {
+    let peer = listener().await;
+    let b = Device::start("b", &[], &[peer.local_addr().unwrap()]).await;
+    b.open_first_replica(ELSEWHERE);
+    let mut dialled = Peer::accept_for(&peer, ELSEWHERE).await;
+    dialled.send(&Message::Have(Have::default())).await;
+    // The creating step of the document every device of these tests has, not the one dialled for.
+    dialled.send(&Message::Steps(vec![creating_step()])).await;
+    let closing = loop {
+        if let Message::Closing(reason) = dialled.message().await {
+            break reason;
+        }
+    };
+    assert_eq!(closing, ClosingReason::Malformed);
+    assert!(!b.holds(ELSEWHERE));
+}
+
+/// A device's end, played by the test, of a connection the device dialled.
+struct Peer {
+    stream: TcpStream,
+    frames: FrameReader,
+}
+
+impl Peer {
+    /// The first connection the device dials on `listener` for `document`, its hellos exchanged; those for other
+    /// documents are closed.
+    async fn accept_for(listener: &TcpListener, document: DocumentId) -> Self {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut peer = Self {
+                stream,
+                frames: FrameReader::default(),
+            };
+            while peer.frames.preamble().unwrap().is_none() {
+                peer.fill().await;
+            }
+            let Message::Hello(hello) = peer.message().await else {
+                panic!("a hello first");
+            };
+            if hello.document != document.creating_step() {
+                continue;
+            }
+            peer.stream.write_all(&PREAMBLE).await.unwrap();
+            let ours = Hello {
+                document: hello.document,
+                program_run: [9; 8],
+                step_formats: vec![1],
+            };
+            peer.send(&Message::Hello(ours)).await;
+            return peer;
+        }
+    }
+
+    async fn send(&mut self, message: &Message) {
+        self.stream.write_all(&encode(message)).await.unwrap();
+    }
+
+    async fn fill(&mut self) {
+        let mut bytes = [0; 4096];
+        let count = self.stream.read(&mut bytes).await.unwrap();
+        assert_ne!(count, 0, "the device closed the connection");
+        self.frames.push(&bytes[..count]);
+    }
+
+    /// The next message other than a ping.
+    async fn message(&mut self) -> Message {
+        loop {
+            match self.frames.frame().unwrap() {
+                Some(Received::Message(Message::Ping)) => {}
+                Some(Received::Message(message)) => return message,
+                Some(other) => panic!("not a message: {other:?}"),
+                None => self.fill().await,
+            }
+        }
+    }
+}

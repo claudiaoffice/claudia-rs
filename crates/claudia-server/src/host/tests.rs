@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
@@ -43,11 +41,7 @@ fn on_hi(test: &str) -> (std::path::PathBuf, HostTask<MemoryStore>, Dot) {
         |_| Ok(store),
     )
     .expect("the document opens");
-    let task = HostTask {
-        host,
-        windows: BTreeMap::new(),
-        connections: ConnectionChannels::default(),
-    };
+    let task = HostTask::new(host);
     (path, task, hi)
 }
 
@@ -186,11 +180,7 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
         |_| Ok(store),
     )
     .expect("the document opens");
-    let mut task = HostTask {
-        host,
-        windows: BTreeMap::new(),
-        connections: ConnectionChannels::default(),
-    };
+    let mut task = HostTask::new(host);
     let (channels, (mut window_events, _why)) = window_channels();
     let window = task.host.attach(HostNow { wall_seconds: 0 }).0.window;
     task.windows.insert(window, channels);

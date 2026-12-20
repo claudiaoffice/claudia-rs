@@ -21,6 +21,18 @@ pub(super) struct AttachedConnections {
     attached: BTreeMap<ConnectionKey, Attached>,
 }
 
+/// Where a connection that a first replica's document host took before the document came stands, as the document
+/// host that then opens takes it over (Taiga #1062).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AdoptedConnection {
+    /// The other end's first have, once it came.
+    pub theirs: Option<Have>,
+    /// Whether it was sent the last part of catch-up, which was empty: it is sent every step delivered.
+    pub subscribed: bool,
+    /// Whether the other end said caught up.
+    pub caught_up_received: bool,
+}
+
 /// What a document host keeps of one connection.
 #[derive(Debug)]
 struct Attached {
@@ -64,6 +76,23 @@ where
             },
         );
         (key, have)
+    }
+
+    /// Attaches a connection that a first replica's document host took before the document came (Taiga #1062),
+    /// under the key it was given then, as `adopted` says it stands. This end's first have was the empty one, which
+    /// this replica, opened empty, has too. Keys given from now on come after it.
+    pub fn adopt_connection(&mut self, key: ConnectionKey, adopted: AdoptedConnection) {
+        let connections = &mut self.connections;
+        connections.next = connections.next.max(key.0 + 1);
+        connections.attached.insert(
+            key,
+            Attached {
+                ours: Have::default(),
+                theirs: adopted.theirs,
+                subscribed: adopted.subscribed,
+                caught_up_received: adopted.caught_up_received,
+            },
+        );
     }
 
     /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.

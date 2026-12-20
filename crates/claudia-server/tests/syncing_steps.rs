@@ -1,6 +1,7 @@
 //! Syncing steps between devices, headless (Taiga #1059): two and three devices in one process, connected over real
 //! sockets on 127.0.0.1, converge, online and after one was disconnected; one that rejoins gets exactly what it
-//! lacks (D3160–D3164); and presence and previews between them (Taiga #1061).
+//! lacks (D3160–D3164); presence and previews between them (Taiga #1061); and a document one device has reaching
+//! the others as first replicas (Taiga #1062).
 
 #![expect(
     clippy::unwrap_used,
@@ -10,6 +11,8 @@
 
 mod common;
 mod devices;
+#[path = "syncing_steps/first_replica.rs"]
+mod first_replica;
 #[path = "syncing_steps/presence_and_previews.rs"]
 mod presence_and_previews;
 

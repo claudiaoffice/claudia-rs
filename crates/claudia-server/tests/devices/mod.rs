@@ -140,7 +140,10 @@ impl Device {
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::copy(file, folder.join("document.jsonl")).unwrap();
         }
-        let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
+        // A window's hello for a document not here starts a first replica of it, as in a program that dials others
+        // (Taiga #1062).
+        let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_first_replicas(AGREE_WITHIN);
+        let documents = Arc::new(documents);
         documents.open_all().unwrap();
         let mut device = Self {
             scratch,
@@ -195,6 +198,23 @@ impl Device {
         (id, file)
     }
 
+    /// A window attached to the document `id`: as for a document the device does not have, which comes as a first
+    /// replica, once a connection caught up (Taiga #1062).
+    pub(crate) async fn window_on(&self, id: DocumentId) -> AttachedWindow {
+        self.documents.attach_window(id).await.unwrap()
+    }
+
+    /// Opens the document `id`, which the device does not have, as a first replica: it comes from the devices dialled
+    /// (Taiga #1062).
+    pub(crate) fn open_first_replica(&self, id: DocumentId) {
+        self.documents.open_first_replica(id).unwrap();
+    }
+
+    /// Whether the device's data folder holds a folder for the document `id`.
+    pub(crate) fn holds(&self, id: DocumentId) -> bool {
+        self.scratch.path().join("documents").join(id.to_string()).exists()
+    }
+
     /// Takes `steps` in, as if typed on this device (standing in for Taiga #1044).
     pub(crate) async fn types(&self, steps: &[SealedStep]) {
         self.types_into(DOCUMENT, steps).await;
@@ -237,7 +257,12 @@ impl Device {
 
     /// Main's fingerprint of the document (D3100).
     pub(crate) async fn main(&self) -> MainFingerprint {
-        self.documents.debug_fingerprint(DOCUMENT).await.unwrap()
+        self.main_of(DOCUMENT).await
+    }
+
+    /// Main's fingerprint of the document `id` (D3100).
+    pub(crate) async fn main_of(&self, id: DocumentId) -> MainFingerprint {
+        self.documents.debug_fingerprint(id).await.unwrap()
     }
 
     /// Stops the device's document hosts, each closing its store.

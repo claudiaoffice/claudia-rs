@@ -1,0 +1,308 @@
+//! A first replica (Taiga #1062, the design skeleton's §2.8): the document host of a document this device does not
+//! have, until its creating step comes from another device. It has no folder, no store and no replica yet, so that an
+//! id that names no document leaves nothing on the disk. It answers the connections as a replica that holds nothing
+//! does: an empty have, an empty catch-up, and it keeps what they tell it. The first frame of steps that begins with
+//! the document's creating step (D3110) makes the folder and opens the document host, which takes over every
+//! connection as it stands. Like every document host, it stays open until the program stops (D3091), the diallers
+//! dialling on. A window waits for its welcome until a connection has caught up, up to a time limit, and is otherwise
+//! refused as for a document that is not here.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use claudia_core::replication::Dot;
+use claudia_core::storage::SealedStep;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
+
+use super::{
+    AdoptedConnection, Attached, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, HostRequests,
+    HostTask, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WindowChannels,
+    WindowRequest,
+};
+use crate::Error;
+
+/// How long a window of a first replica waits for its welcome: until a connection has caught up, or this long, after
+/// which it is refused as for a document that is not here (the design skeleton's Q6).
+pub const FIRST_REPLICA_WITHIN: Duration = Duration::from_secs(10);
+
+/// The windows that wait for a first replica's welcome, and whether a connection has caught up.
+#[derive(Debug)]
+pub(super) struct WaitingWindows {
+    /// How long each waits.
+    within: Duration,
+    /// Each window's attach, in the order they came, with when it is refused.
+    windows: Vec<WaitingWindow>,
+    /// Whether the other end of a connection said caught up: from then on, once no frame of steps waits, the windows
+    /// are welcomed.
+    pub(super) caught_up: bool,
+}
+
+/// A window that waits for a first replica's welcome.
+#[derive(Debug)]
+struct WaitingWindow {
+    refused_at: Instant,
+    channels: WindowChannels,
+    answer: oneshot::Sender<Result<Attached, Error>>,
+}
+
+impl WaitingWindows {
+    fn new(within: Duration) -> Self {
+        Self {
+            within,
+            windows: Vec::new(),
+            caught_up: false,
+        }
+    }
+
+    /// Lets the window of `channels` wait, answered on `answer`.
+    pub(super) fn wait(&mut self, channels: WindowChannels, answer: oneshot::Sender<Result<Attached, Error>>) {
+        self.windows.push(WaitingWindow {
+            refused_at: Instant::now() + self.within,
+            channels,
+            answer,
+        });
+    }
+
+    /// Refuses every window whose time is up, as for a document that is not here.
+    pub(super) fn refuse_due(&mut self) {
+        let now = Instant::now();
+        let (due, waiting) = std::mem::take(&mut self.windows)
+            .into_iter()
+            .partition(|window| window.refused_at <= now);
+        self.windows = waiting;
+        for window in due {
+            refuse(window);
+        }
+    }
+
+    /// Completes once the first window's time is up; never while none waits.
+    pub(super) async fn next_due(this: Option<&Self>) {
+        let first = this.and_then(|waiting| waiting.windows.iter().map(|window| window.refused_at).min());
+        match first {
+            Some(at) => tokio::time::sleep_until(at).await,
+            None => std::future::pending().await,
+        }
+    }
+
+    /// Each window's attach, in the order they came, to be served now.
+    pub(super) fn into_attaches(self) -> impl Iterator<Item = WindowRequest> {
+        self.windows.into_iter().map(|window| WindowRequest::Attach {
+            channels: window.channels,
+            answer: window.answer,
+        })
+    }
+}
+
+/// Refuses `window` as for a document that is not here; one that stopped waiting is gone already.
+fn refuse(window: WaitingWindow) {
+    let _ = window.answer.send(Err(Error::NoSuchDocument));
+}
+
+/// A first frame of steps that begins with the document's creating step.
+#[derive(Debug)]
+pub(super) struct FirstFrame {
+    connection: ConnectionKey,
+    steps: Vec<SealedStep>,
+    answer: oneshot::Sender<Result<super::Have, StepRefusal>>,
+}
+
+/// A first replica's document host before its document came.
+#[derive(Debug)]
+pub(super) struct Unborn {
+    /// The document: its creating step's dot (D3110).
+    document: Dot,
+    /// The key the next connection attached gets.
+    next: u64,
+    connections: BTreeMap<ConnectionKey, UnbornConnection>,
+    /// The presence and previews that came, in their order, at most [`PRESENCE_REQUESTS`]: handed to the document
+    /// host once it opens, as the other end sends its presence before its steps (D3162).
+    places: Vec<(ConnectionKey, PeerPlace)>,
+    windows: WaitingWindows,
+}
+
+/// What a first replica's document host keeps of one connection before its document came.
+#[derive(Debug)]
+struct UnbornConnection {
+    events: mpsc::Sender<ConnectionEvent>,
+    /// Where its presence and previews wait to be sent, once it subscribed.
+    outbox: Option<Arc<PresenceOutbox>>,
+    adopted: AdoptedConnection,
+}
+
+/// How waiting for the document ended.
+#[derive(Debug)]
+pub(super) enum Waited {
+    /// The document came, in this frame of steps.
+    Came(Unborn, FirstFrame),
+    /// The program stops.
+    Stopping,
+}
+
+/// Serves a first replica's document host, waiting for the document whose creating step is `document`, until its
+/// first frame of steps comes or the program stops. Its windows wait up to `within` each.
+pub(super) async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut HostRequests) -> Waited {
+    let mut unborn = Unborn {
+        document,
+        next: 0,
+        connections: BTreeMap::new(),
+        places: Vec::new(),
+        windows: WaitingWindows::new(within),
+    };
+    loop {
+        tokio::select! {
+            biased;
+            // Fails when the program's documents are gone, which stops the document host as well.
+            _ = requests.stopping.wait_for(|stopping| *stopping) => return Waited::Stopping,
+            Some(request) = requests.windows.recv() => unborn.serve_window(request),
+            Some(request) = requests.presence.recv() => unborn.serve_presence(request),
+            Some(request) = requests.connections.recv() => {
+                if let Some(frame) = unborn.serve_connection(request) {
+                    return Waited::Came(unborn, frame);
+                }
+            }
+            () = WaitingWindows::next_due(Some(&unborn.windows)) => unborn.windows.refuse_due(),
+        }
+    }
+}
+
+impl Unborn {
+    fn serve_window(&mut self, request: WindowRequest) {
+        match request {
+            WindowRequest::Attach { channels, answer } => self.windows.wait(channels, answer),
+            // No window is attached, and there is no fingerprint yet: dropping the answer says so.
+            WindowRequest::Detach(_)
+            | WindowRequest::ReplaceText { .. }
+            | WindowRequest::Look { .. }
+            | WindowRequest::ShownTextNow { .. }
+            | WindowRequest::VersionVectorNow { .. }
+            | WindowRequest::Select { .. }
+            | WindowRequest::DebugFingerprint { .. } => {}
+        }
+    }
+
+    fn serve_presence(&mut self, request: PresenceRequest) {
+        match request {
+            PresenceRequest::Subscribe { connection, outbox } => {
+                // Nothing is known here yet: the outbox is filled once the document host opens.
+                if let Some(attached) = self.connections.get_mut(&connection) {
+                    attached.outbox = Some(outbox);
+                }
+            }
+            PresenceRequest::Came { connection, place } if self.connections.contains_key(&connection) => {
+                if self.places.len() < PRESENCE_REQUESTS {
+                    self.places.push((connection, place));
+                } else {
+                    tracing::debug!("a presence or preview that came before the document was not kept");
+                }
+            }
+            PresenceRequest::Came { .. } => {}
+        }
+    }
+
+    /// Serves `request`: the first frame of steps that begins with the document's creating step, when it is that.
+    fn serve_connection(&mut self, request: ConnectionRequest) -> Option<FirstFrame> {
+        match request {
+            ConnectionRequest::Receive(_) => {
+                tracing::warn!("a step from no connection was passed over: the document has not come yet");
+            }
+            ConnectionRequest::Attach { events, answer } => {
+                // Those that ended without their `Closed` reaching here, as when the channel was full.
+                self.connections.retain(|_, attached| !attached.events.is_closed());
+                let key = ConnectionKey(self.next);
+                self.next += 1;
+                if answer.send((key, super::Have::default())).is_ok() {
+                    let attached = UnbornConnection {
+                        events,
+                        outbox: None,
+                        adopted: AdoptedConnection::default(),
+                    };
+                    self.connections.insert(key, attached);
+                }
+            }
+            ConnectionRequest::FirstHave { connection, theirs } => {
+                if let Some(attached) = self.connections.get_mut(&connection) {
+                    attached.adopted.theirs.get_or_insert(theirs);
+                }
+            }
+            ConnectionRequest::CatchUp { connection, answer, .. } => {
+                // Nothing here is lacking: the last part, empty, subscribes the connection to every step delivered.
+                if let Some(attached) = self.connections.get_mut(&connection) {
+                    attached.adopted.subscribed = true;
+                }
+                let _ = answer.send(CatchUpPart::LastSteps(Vec::new()));
+            }
+            ConnectionRequest::Steps {
+                connection,
+                steps,
+                answer,
+            } if self.connections.contains_key(&connection) => return self.first_frame(connection, steps, answer),
+            // From a connection that closed already: its answer is dropped.
+            ConnectionRequest::Steps { .. } => {}
+            ConnectionRequest::CaughtUpReceived(connection) => {
+                if let Some(attached) = self.connections.get_mut(&connection) {
+                    attached.adopted.caught_up_received = true;
+                    self.windows.caught_up = true;
+                }
+            }
+            ConnectionRequest::Closed(connection) => {
+                self.connections.remove(&connection);
+                self.places.retain(|(from, _)| *from != connection);
+            }
+        }
+        None
+    }
+
+    /// `steps` from `connection` as the first frame, when they begin with the document's creating step; refused as
+    /// malformed otherwise, as the document this device dialled for begins with it (D3110, D3162), which closes the
+    /// connection. A frame of no steps is answered with the empty have.
+    fn first_frame(
+        &self,
+        connection: ConnectionKey,
+        steps: Vec<SealedStep>,
+        answer: oneshot::Sender<Result<super::Have, StepRefusal>>,
+    ) -> Option<FirstFrame> {
+        let Some(first) = steps.first() else {
+            let _ = answer.send(Ok(super::Have::default()));
+            return None;
+        };
+        if first.id == self.document && first.unseal().is_ok_and(|step| step.is_creating()) {
+            return Some(FirstFrame {
+                connection,
+                steps,
+                answer,
+            });
+        }
+        // Untrusted input (coding standards §6): said without the step.
+        tracing::warn!("another device sent a first replica something other than its creating step first");
+        let _ = answer.send(Err(StepRefusal::Malformed));
+        None
+    }
+
+    /// Hands every connection, what came before the document, and the waiting windows to `task`, whose document host
+    /// has just opened the document's folder, its replica empty; then the first frame, to be taken in step by step.
+    pub(super) fn hand_over<S: claudia_core::storage::Store>(self, task: &mut HostTask<S>, frame: FirstFrame)
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        let mut outboxes = Vec::new();
+        for (key, attached) in self.connections {
+            task.host.adopt_connection(key, attached.adopted);
+            task.connections.adopt(key, attached.events);
+            outboxes.extend(attached.outbox.map(|outbox| (key, outbox)));
+        }
+        for (connection, outbox) in outboxes {
+            task.serve_presence(PresenceRequest::Subscribe { connection, outbox });
+        }
+        for (connection, place) in self.places {
+            task.serve_presence(PresenceRequest::Came { connection, place });
+        }
+        task.waiting = Some(self.windows);
+        task.serve_connection(ConnectionRequest::Steps {
+            connection: frame.connection,
+            steps: frame.steps,
+            answer: frame.answer,
+        });
+    }
+}

@@ -8,6 +8,7 @@
 mod attached_window;
 mod connections;
 mod document_host;
+mod first_replica;
 mod main_fingerprint;
 mod peer_bodies;
 mod presence_outbox;
@@ -23,11 +24,12 @@ pub use connections::{
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
-    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldBy, HeldWords, Holder, HostClosed,
-    HostNow, HostOutput, MadeHere, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson,
-    PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText,
-    ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
+    AdoptedConnection, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldBy, HeldWords,
+    Holder, HostClosed, HostNow, HostOutput, MadeHere, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT,
+    PREVIEWS_WAITING, PeerPerson, PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk,
+    ShownParagraph, ShownText, ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
 };
+pub use first_replica::FIRST_REPLICA_WITHIN;
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
 };
@@ -280,6 +282,49 @@ pub(crate) async fn serve<S: Store + Send + 'static>(
 where
     S::Error: Send + Sync + 'static,
 {
+    let mut task = match open_core(open).await {
+        Ok(task) => task,
+        Err(end) => return end,
+    };
+    serve_until_stopped(&mut task, &mut requests).await;
+    close(task, requests)
+}
+
+/// Runs the document host of a first replica (Taiga #1062) of the document whose creating step is `document`: until
+/// that step comes from another device, it holds nothing and makes nothing on the disk; then it opens its core with
+/// `open`, which makes the document's folder, takes over every connection, and is served as [`serve`] serves. Its
+/// windows are welcomed once a connection has caught up, each refused as for a document not here after `within`.
+pub(crate) async fn serve_first_replica<S: Store + Send + 'static>(
+    document: claudia_core::replication::Dot,
+    within: std::time::Duration,
+    open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
+    mut requests: HostRequests,
+) -> HostEnd
+where
+    S::Error: Send + Sync + 'static,
+{
+    let (unborn, frame) = match first_replica::wait_for_the_document(document, within, &mut requests).await {
+        first_replica::Waited::Came(unborn, frame) => (unborn, frame),
+        // Nothing was opened: nothing to close. The windows waiting are let go with their answers.
+        first_replica::Waited::Stopping => return HostEnd::Closed,
+    };
+    let mut task = match open_core(open).await {
+        Ok(task) => task,
+        Err(end) => return end,
+    };
+    unborn.hand_over(&mut task, frame);
+    serve_until_stopped(&mut task, &mut requests).await;
+    close(task, requests)
+}
+
+/// Opens a document host's core with `open`, on a thread for blocking work, and sends what recovering made; how the
+/// document host ends when it cannot be opened.
+async fn open_core<S: Store + Send + 'static>(
+    open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
+) -> Result<HostTask<S>, HostEnd>
+where
+    S::Error: Send + Sync + 'static,
+{
     // Opening reads the whole file, and may compact it: on a thread for blocking work, so that it holds up no other
     // document (coding standards §14). A panic there is this document host's, as one in it would be.
     let opened = match tokio::task::spawn_blocking(open).await {
@@ -291,18 +336,13 @@ where
         Err(error) => {
             // Not the error itself, which names the document's file (§6).
             tracing::warn!("a document could not be opened");
-            return HostEnd::OpenFailed(error.to_string());
+            return Err(HostEnd::OpenFailed(error.to_string()));
         }
     };
-    let mut task = HostTask {
-        host,
-        windows: std::collections::BTreeMap::new(),
-        connections: ConnectionChannels::default(),
-    };
+    let mut task = HostTask::new(host);
     // What recovering made has no window nor connection to go to yet; sent all the same, as any output is.
     task.send(recovered);
-    serve_until_stopped(&mut task, &mut requests).await;
-    close(task, requests)
+    Ok(task)
 }
 
 /// Serves `task`'s requests, the windows' first, then the connections' presence, then their other requests (D3162),
@@ -327,7 +367,13 @@ where
                 let output = task.host.tick(now());
                 task.send(output);
             }
+            () = first_replica::WaitingWindows::next_due(task.waiting.as_ref()) => {
+                if let Some(waiting) = &mut task.waiting {
+                    waiting.refuse_due();
+                }
+            }
         }
+        task.welcome_if_caught_up();
         // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
         // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
         tokio::task::yield_now().await;
@@ -345,6 +391,7 @@ where
         host,
         windows,
         connections,
+        ..
     } = task;
     let closed = host.close(now());
     connections.send_last(closed.output.connections);
@@ -379,14 +426,32 @@ struct HostTask<S> {
     host: DocumentHost<S>,
     windows: std::collections::BTreeMap<WindowId, WindowChannels>,
     connections: ConnectionChannels,
+    /// A first replica's windows that wait for their welcome until a connection has caught up (Taiga #1062); `None`
+    /// once they may attach at once, as always for a document that was here.
+    waiting: Option<first_replica::WaitingWindows>,
 }
 
 impl<S: Store> HostTask<S>
 where
     S::Error: Send + Sync + 'static,
 {
+    /// The task of `host`, with no window nor connection attached yet.
+    fn new(host: DocumentHost<S>) -> Self {
+        Self {
+            host,
+            windows: std::collections::BTreeMap::new(),
+            connections: ConnectionChannels::default(),
+            waiting: None,
+        }
+    }
+
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
+            WindowRequest::Attach { channels, answer } if self.waiting.is_some() => {
+                if let Some(waiting) = &mut self.waiting {
+                    waiting.wait(channels, answer);
+                }
+            }
             WindowRequest::Attach { channels, answer } => {
                 let (attached, output) = self.host.attach(now());
                 self.windows.insert(attached.window, channels);
@@ -436,7 +501,24 @@ where
         }
     }
 
+    /// Welcomes a first replica's waiting windows once a connection has caught up and no frame of steps waits to be
+    /// taken in (Taiga #1062); from then on, windows attach at once.
+    fn welcome_if_caught_up(&mut self) {
+        let caught_up = self.waiting.as_ref().is_some_and(|waiting| waiting.caught_up);
+        if !caught_up || self.connections.has_incoming() {
+            return;
+        }
+        if let Some(waiting) = self.waiting.take() {
+            for attach in waiting.into_attaches() {
+                self.serve_window(attach);
+            }
+        }
+    }
+
     fn serve_connection(&mut self, request: ConnectionRequest) {
+        if let (ConnectionRequest::CaughtUpReceived(_), Some(waiting)) = (&request, &mut self.waiting) {
+            waiting.caught_up = true;
+        }
         let output = self.connections.serve(&mut self.host, request);
         self.send(output);
     }
