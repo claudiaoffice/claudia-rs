@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use claudia_core::replication::{AllowAll, Dot, ReceiveError};
 use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
 
+#[cfg(doc)]
+use super::buffer_shares::ASK_ANEW_AFTER;
 use super::buffer_shares::Waiting;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
@@ -234,6 +236,18 @@ where
         self.ask_anew(taken.ask_anew)
     }
 
+    /// A have for each connection whose steps or lock entries have waited [`ASK_ANEW_AFTER`] by `now`, or as long again
+    /// since it was asked, and for each that brought one of them again: a step lost on a connection that stays up is
+    /// sent again so (D3162, Taiga #1201). Only to those whose other end said caught up: before, a have follows each
+    /// frame of catch-up anyway, and one more would start a second round of parts.
+    pub(super) fn ask_anew_for_waiting(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        let due = self.buffer_shares.ask_anew_due(now.wall_seconds);
+        let caught_up = due
+            .into_iter()
+            .filter(|&connection| self.has_caught_up_received(connection));
+        self.ask_anew(caught_up)
+    }
+
     /// A have for each of `connections` that is attached, to send.
     fn ask_anew(&self, connections: impl IntoIterator<Item = ConnectionKey>) -> Vec<(ConnectionKey, ConnectionEvent)> {
         connections
@@ -325,7 +339,7 @@ where
         // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
             Some(from) if self.is_attached(from) && self.replica.is_waiting(sealed.id) => {
-                self.keep_waiting(from, Waiting::Step(sealed.id), sealed.bytes.len(), waited)
+                self.keep_waiting(from, Waiting::Step(sealed.id), sealed.bytes.len(), waited, now)
             }
             _ => Vec::new(),
         };
@@ -350,20 +364,22 @@ where
     }
 
     /// Keeps that `from` brought the step or lock entry `id` of `bytes` sealed bytes, which waits in the causal buffer
-    /// or the lock stream's, and was waiting already if `waited`; drops `from`'s buffer share once it is full, and says
-    /// which connections are asked anew. Steps and lock entries count in the same share (D3163, Taiga #1060).
+    /// or the lock stream's since `now`, and was waiting already if `waited`; drops `from`'s buffer share once it is
+    /// full, and says which connections are asked anew. Steps and lock entries count in the same share (D3163, Taiga
+    /// #1060).
     pub(super) fn keep_waiting(
         &mut self,
         from: ConnectionKey,
         id: Waiting,
         bytes: usize,
         waited: bool,
+        now: HostNow,
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         if waited {
             self.buffer_shares.brought_again(from, id);
             return Vec::new();
         }
-        if !self.buffer_shares.brought(from, id, bytes) {
+        if !self.buffer_shares.brought(from, id, bytes, now.wall_seconds) {
             return Vec::new();
         }
         // Not the connection's address: said at info, as an honest peer fills its share only when what its steps

@@ -595,7 +595,8 @@ The message an end sends once it sent all the other lacked; live steps follow (D
 
 **Ask anew**
 To send a have message again outside the order of catch-up, so that the other end's catch-up sends what is still
-lacking (D3162): after a buffer share was dropped (`ConnectionEvent::AskAnew`, D3166).
+lacking (D3162): after a buffer share was dropped (`ConnectionEvent::AskAnew`, D3166), and when what a connection
+brought has waited in the buffer a while, again while it waits (D3162, Taiga #1201).
 
 **Live steps**
 The steps a document host delivers once a connection is caught up, made on the device or received from any other
