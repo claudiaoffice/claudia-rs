@@ -3,7 +3,7 @@
 // on one document, a letter pressed in each right after the other. Whichever reaches the device first, the outcome is
 // the one the scenario allows.
 import { expect, test } from '../harness/fixtures.js'
-import { SHOW_MS, TYPING_ELSEWHERE, openTwoWindows, startScenarioDevice, textReads } from '../harness/composes-window.js'
+import { POLL, SHOW_MS, TYPING_ELSEWHERE, openTwoWindows, startScenarioDevice, textReads } from '../harness/composes-window.js'
 
 test('The letter that reaches the device first stays, the other vanishes with the note', async ({ devices, openWindow }) => {
   const ana = await startScenarioDevice(devices)
@@ -15,7 +15,7 @@ test('The letter that reaches the device first stays, the other vanishes with th
   await first.type('a')
   await second.type('b')
   await expect
-    .poll(async () => [await first.note(), await second.note()], { message: 'the window whose letter vanished says why', timeout: SHOW_MS })
+    .poll(async () => [await first.note(), await second.note()], { message: 'the window whose letter vanished says why', timeout: SHOW_MS, intervals: POLL })
     .toContain(TYPING_ELSEWHERE)
   const notes = [await first.note(), await second.note()]
   const kept = notes[0] === TYPING_ELSEWHERE ? 'b' : 'a'

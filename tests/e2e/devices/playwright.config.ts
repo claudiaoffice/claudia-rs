@@ -1,5 +1,6 @@
-// The device harness's runs (D3019): each test starts its own devices on free ports, so files run side by side; in
-// Firefox first, then Chromium (coding standards §2). `$CLAUDIA_CHROMIUM` and `$CLAUDIA_FIREFOX` name browsers already
+// The device harness's runs (D3019): in Firefox first, then Chromium (coding standards §2). One test at a time: the
+// scenarios act within a lock's idle time of 2 seconds, and a debug claudia and browsers side by side on a small CI
+// runner could take longer than that to answer. `$CLAUDIA_CHROMIUM` and `$CLAUDIA_FIREFOX` name browsers already
 // there instead of Playwright's own.
 import { defineConfig, devices } from '@playwright/test'
 
@@ -9,6 +10,7 @@ export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
   timeout: 60_000,
+  workers: 1,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   projects: [

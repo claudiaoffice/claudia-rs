@@ -10,6 +10,7 @@ import {
   IDLE_PASSED_MS,
   IDLE_SECONDS,
   LONGEST_SECONDS,
+  POLL,
   SHOW_MS,
   TYPING_ELSEWHERE,
   type ComposesWindow,
@@ -46,7 +47,7 @@ async function typeRed(first: ComposesWindow, second: ComposesWindow): Promise<v
   await first.caretAfter('brown')
   await first.type(' red')
   await first.settle()
-  await expect.poll(() => second.marksHeld(), { message: 'her second window marks held words', timeout: SHOW_MS }).toBe(true)
+  await expect.poll(() => second.marksHeld(), { message: 'her second window marks held words', timeout: SHOW_MS, intervals: POLL }).toBe(true)
 }
 
 test('The second window marks the words Ana holds in the first, and shows them as she types', async ({ two: [first, second] }) => {
@@ -57,6 +58,7 @@ test('The second window marks the words Ana holds in the first, and shows them a
     .poll(async () => [await second.paragraphs(), await second.marksHeldAround('brown red')], {
       message: 'her second window shows the held words as she types',
       timeout: SHOW_MS,
+      intervals: POLL,
     })
     .toEqual([[RED_FOX], true])
   expect(await first.marksHeld()).toBe(false)
@@ -66,17 +68,17 @@ test('A letter typed inside the words held in the other window never appears, an
   await second.caretAfter('quick')
   await typeRed(first, second)
   await second.type('x')
-  await expect.poll(() => second.note(), { message: "her second window's note", timeout: SHOW_MS }).toBe(TYPING_ELSEWHERE)
+  await expect.poll(() => second.note(), { message: "her second window's note", timeout: SHOW_MS, intervals: POLL }).toBe(TYPING_ELSEWHERE)
   expect(await second.paragraphs()).toEqual([RED_FOX])
   expect(await first.paragraphs()).toEqual([RED_FOX])
-  await expect.poll(() => second.note(), { message: 'the note goes after a few seconds', timeout: NOTE_MS }).toBe('')
+  await expect.poll(() => second.note(), { message: 'the note goes after a few seconds', timeout: NOTE_MS, intervals: POLL }).toBe('')
   await textReads(ana, [first, second], [RED_FOX])
 })
 
 test('After a pause longer than the idle time, the second window may type there', async ({ ana, two: [first, second] }) => {
   await second.caretAfter('quick')
   await typeRed(first, second)
-  await expect.poll(() => second.marksHeld(), { message: 'her second window shows no mark', timeout: IDLE_PASSED_MS }).toBe(false)
+  await expect.poll(() => second.marksHeld(), { message: 'her second window shows no mark', timeout: IDLE_PASSED_MS, intervals: POLL }).toBe(false)
   await second.type('x')
   await textReads(ana, [first, second], [QUICKX])
 })
@@ -92,6 +94,7 @@ test('Typing outside the held words in the second window takes the lock over', a
     .poll(async () => [await second.paragraphs(), await first.marksHeldAround('away!'), await second.marksHeld()], {
       message: 'the lock went over to her second window',
       timeout: SHOW_MS,
+      intervals: POLL,
     })
     .toEqual([[RED_FOX, 'Far away!'], true, false])
   await textReads(ana, [first, second], [RED_FOX, 'Far away!'])
@@ -105,6 +108,7 @@ test('The lock moves with the caret', async ({ two: [first, second] }) => {
     .poll(async () => [await second.marksHeldAround('dogs'), (await second.held()).some(({ text }) => text.includes('brown'))], {
       message: 'the lock moved to the end of the text',
       timeout: SHOW_MS,
+      intervals: POLL,
     })
     .toEqual([true, false])
 })
@@ -121,7 +125,7 @@ test('Typing on past the longest time hands the lock over without a gap', async 
     await first.type(letter)
     typed += letter
     if (typed.length === 1) {
-      await expect.poll(() => second.marksHeld(), { message: 'her second window marks held words', timeout: SHOW_MS }).toBe(true)
+      await expect.poll(() => second.marksHeld(), { message: 'her second window marks held words', timeout: SHOW_MS, intervals: POLL }).toBe(true)
     }
     const seconds = ((Date.now() - began) / 1000).toFixed(1)
     expect(await second.marksHeld(), `her second window marked no held words after ${seconds} s`).toBe(true)
@@ -144,6 +148,7 @@ test('Closing the window Ana types in keeps her text and ends the lock at once',
     .poll(async () => [await second.paragraphs(), await second.marksHeld()], {
       message: 'her second window shows her text without a mark',
       timeout: SHOW_MS,
+      intervals: POLL,
     })
     .toEqual([[RED_FOX], false])
   expect(Date.now() - closed, 'the lock ended at once, not after the idle time').toBeLessThan(AT_ONCE_MS)

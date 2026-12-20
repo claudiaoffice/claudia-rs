@@ -63,6 +63,6 @@ were ported once the owner chose TypeScript for new end-to-end tests.
 ## Use before delivery (2026-12-20)
 
 The tests are the journey: a real `claudia` (debug build of this branch) serving `web/.output/public`, two browser pages,
-keys pressed one by one. In Chromium here, all 21 passed, three runs in a row. Firefox could not be run here: its
+keys pressed one by one. In Chromium here, all 21 passed, four runs in a row, one test at a time (`workers: 1`, as the scenarios act within a 2 s idle time). Firefox could not be run here: its
 build for Playwright comes from a host this environment does not reach. CI runs both, on Linux, Windows and macOS.
 The Python version passed five runs in a row and three side by side before the port.

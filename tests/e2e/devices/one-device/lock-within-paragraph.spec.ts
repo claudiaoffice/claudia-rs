@@ -3,7 +3,7 @@
 // document, keys pressed one by one.
 import { expect, test as base } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
-import { SHOW_MS, type ComposesWindow, openTwoWindows, startScenarioDevice, textReads } from '../harness/composes-window.js'
+import { POLL, SHOW_MS, type ComposesWindow, openTwoWindows, startScenarioDevice, textReads } from '../harness/composes-window.js'
 
 /** Ana's device, and her first and second window with "Hello" and "world" written in two paragraphs in the first, and
  *  her second window's caret at the start of "world". */
@@ -26,7 +26,7 @@ async function typeThere(first: ComposesWindow, second: ComposesWindow): Promise
   await first.caretAfter('Hello')
   await first.type(' there')
   await first.settle()
-  await expect.poll(() => second.marksHeldAround('Hello there'), { message: 'her second window marks', timeout: SHOW_MS }).toBe(true)
+  await expect.poll(() => second.marksHeldAround('Hello there'), { message: 'her second window marks', timeout: SHOW_MS, intervals: POLL }).toBe(true)
 }
 
 test('The end of one paragraph and the start of the next can be typed in at once', async ({ ana, two: [first, second] }) => {

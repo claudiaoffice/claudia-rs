@@ -16,6 +16,9 @@ export const LONGEST_SECONDS = 10
 const SCENARIO_SETTINGS = `format = 1\n[locks]\nidle = ${String(IDLE_SECONDS)}\nlongest = ${String(LONGEST_SECONDS)}\nradius = 3\n`
 /** How long a window or the device may take to show what a test waits for, when no lock time is involved. */
 export const SHOW_MS = 10_000
+/** How often a test reads a window or the device again while it waits: often enough that a time it measures is not
+ *  the poll's back-off. */
+export const POLL = [50]
 /** How long a test waits for the idle time to pass and the device to make the session's step. */
 export const IDLE_PASSED_MS = IDLE_SECONDS * 1000 + SHOW_MS
 /** The note a window shows next to its caret when a letter is refused in words its other window holds. */
@@ -49,10 +52,10 @@ export async function keptParagraphs(device: HarnessDevice, doc: string): Promis
  *  session's step is made when it ends (D3120). */
 export async function textReads(device: HarnessDevice, windows: ComposesWindow[], paragraphs: string[]): Promise<void> {
   for (const window of windows) {
-    await expect.poll(() => window.paragraphs(), { message: `${window.name} draws`, timeout: SHOW_MS }).toEqual(paragraphs)
+    await expect.poll(() => window.paragraphs(), { message: `${window.name} draws`, timeout: SHOW_MS, intervals: POLL }).toEqual(paragraphs)
   }
   const doc = windows[0]?.doc ?? ''
-  await expect.poll(() => keptParagraphs(device, doc), { message: 'the device keeps', timeout: IDLE_PASSED_MS }).toEqual(paragraphs)
+  await expect.poll(() => keptParagraphs(device, doc), { message: 'the device keeps', timeout: IDLE_PASSED_MS, intervals: POLL }).toEqual(paragraphs)
 }
 
 /** Ana's first window on a new composes document "cut", and her second window on it. */
