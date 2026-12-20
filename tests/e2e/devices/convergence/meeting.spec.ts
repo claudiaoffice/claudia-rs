@@ -3,7 +3,8 @@
 // work. With three devices each connection has first haves of its own: Q3's limit, which these tests show as it is
 // until Taiga #1118 decides it.
 import { test, expect } from '../harness/fixtures.js'
-import { CHAIN, START, are, areOneOf, converge, startMesh } from '../harness/convergence.js'
+import { CHAIN, CONVERGE_MS, START, are, converge, startMesh } from '../harness/convergence.js'
+import { keptParagraphs } from '../harness/composes-window.js'
 
 const [FIRST = '', SECOND = '', THIRD = ''] = START
 
@@ -32,7 +33,7 @@ test('What a device types between reconnecting and caught up merges with its off
   }
 })
 
-test('Two ends of a chain that each wrote alone while the middle was down: the first to meet it merges, the other keeps its work on its branch (Q3\'s limit, Taiga #1118)', async ({ devices }) => {
+test("Two ends of a chain that each wrote alone while the middle was down: the end that meets it second keeps its work on its branch (Q3's limit, Taiga #1118)", async ({ devices }) => {
   const mesh = await startMesh(devices, 3, CHAIN)
   const [ana, ben, cleo] = mesh.devices
   if (!ana || !ben || !cleo) throw new Error('three devices')
@@ -44,13 +45,18 @@ test('Two ends of a chain that each wrote alone while the middle was down: the f
     await anaWindow.caretAtEndOf(0)
     await cleoWindow.caretAtEndOf(2)
     await Promise.all([anaWindow.type(' by Ana'), cleoWindow.type(' by Cleo')])
+    // Ana meets Ben first, and her work reaches his main; only then does Cleo's link come back.
+    const cleosLink = mesh.link(cleo, ben)
+    await cleosLink.cut()
     await ben.start()
-    await mesh.connected(ben)
-    // Ben wrote nothing, yet the end that meets him second finds the first end's steps in his first have: both wrote.
-    await converge(mesh, areOneOf([`${FIRST} by Ana`, SECOND, THIRD], [FIRST, SECOND, `${THIRD} by Cleo`]))
     await expect
-      .poll(() => windows.filter((window) => window.wasSent('offline_branch')).length, { message: 'one end is told its work is kept apart', timeout: 10_000 })
-      .toBe(1)
+      .poll(async () => (await keptParagraphs(ben, mesh.doc))[0], { message: "Ana's work reaches Ben's main", timeout: CONVERGE_MS })
+      .toBe(`${FIRST} by Ana`)
+    await cleosLink.back()
+    // Ben wrote nothing, yet Cleo finds Ana's steps in his first have: both wrote, as Q3 decides on two first haves.
+    await converge(mesh, are([`${FIRST} by Ana`, SECOND, THIRD]))
+    await expect.poll(() => cleoWindow.wasSent('offline_branch'), { message: 'Cleo is told her work is kept apart', timeout: 10_000 }).toBe(true)
+    expect(anaWindow.wasSent('offline_branch'), 'Ana is told of no work kept apart').toBe(false)
     for (const window of windows) window.close()
   } finally {
     await mesh.down()
