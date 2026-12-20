@@ -88,6 +88,10 @@ agrees. Invitations, people and keys are not part of this (M9's later work).
   disk until the creating step comes, answers with the empty have and an empty last part, forgets a connection whose
   channel closed, then makes the folder, welcomes the waiting window, takes every connection over (subscribed, keys
   going on); a window is refused after its time (paused clock); another document's creating step is refused; a
-  document that cannot be opened ends the document host with the reason.
+  document that cannot be opened ends the document host with the reason; presences that came before the document
+  are kept up to 64, from connections attached and not closed, and passed on once it came; a window waits for a
+  caught up from a connection attached here.
+- `cargo mutants` on the changed lines: 96 mutants, none missed after the presence and caught-up tests (46 unviable,
+  11 caught by a timeout, as a window that should be welcomed waits for ever).
 - Gate as root: three permission tests fail as they do on main (root ignores file permissions); `claudia-server`'s line
   coverage stays above its floor (98.07 %) with them failing.

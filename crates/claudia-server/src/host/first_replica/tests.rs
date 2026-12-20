@@ -250,3 +250,97 @@ async fn a_first_replica_whose_document_cannot_be_opened_ends_with_the_reason() 
     assert_eq!(host.steps(connection, vec![creating]).await, None);
     assert!(matches!((&mut host.task).await.unwrap(), HostEnd::OpenFailed(_)));
 }
+
+/// A presence of the opening `opening`, on main, with one window.
+fn presence_of(opening: u64) -> PeerPlace {
+    let body = crate::host::PresenceBody {
+        author: AuthorId(opening),
+        name: String::new(),
+        colour: crate::host::author_colour(AuthorId(opening)).to_owned(),
+        branch: crate::host::PresenceBranch::Main,
+        windows: vec![crate::host::PeerWindowPlace {
+            window: 0,
+            caret: None,
+            selection: None,
+        }],
+    };
+    PeerPlace::Presence {
+        opening: OpeningId::from_random(opening),
+        number: 1,
+        body: body.encode(),
+    }
+}
+
+/// D3162, D3191: the presence another device sends before its steps is kept, up to 64, and handed to the document
+/// host once the document came, which passes it on; that of a connection closed meanwhile, or not attached, is not.
+#[tokio::test]
+async fn presences_that_came_before_the_document_are_kept_up_to_64_and_passed_on_once_it_came() {
+    let creating = creating_step();
+    let host = Running::start("presences", &creating, Duration::from_secs(60));
+    let (from, _, _from_events) = host.attach().await;
+    let (other, _, _other_events) = host.attach().await;
+    let (closing, _, _closing_events) = host.attach().await;
+    let outbox = Arc::new(PresenceOutbox::default());
+    let subscribe = PresenceRequest::Subscribe {
+        connection: other,
+        outbox: Arc::clone(&outbox),
+    };
+    host.presence.send(subscribe).await.unwrap();
+    let came = |connection, opening| PresenceRequest::Came {
+        connection,
+        place: presence_of(opening),
+    };
+    host.presence.send(came(closing, 1000)).await.unwrap();
+    // From no connection attached here: not kept, and so it takes no place of the 64.
+    host.presence.send(came(ConnectionKey(9), 999)).await.unwrap();
+    host.connections.send(ConnectionRequest::Closed(closing)).await.unwrap();
+    for opening in 1..=65 {
+        host.presence.send(came(from, opening)).await.unwrap();
+    }
+    host.steps(from, vec![creating]).await.unwrap().unwrap();
+    let passed_on: Vec<OpeningId> = outbox
+        .take()
+        .into_iter()
+        .filter_map(|place| match place {
+            PeerPlace::Presence { opening, .. } => Some(opening),
+            PeerPlace::Preview { .. } => None,
+        })
+        .collect();
+    // This device's own presence goes with them, under an opening drawn as the document opened.
+    let others: Vec<OpeningId> = (1..=1000).map(OpeningId::from_random).collect();
+    let kept: Vec<OpeningId> = (1..=64).map(OpeningId::from_random).collect();
+    let passed_on: Vec<OpeningId> = passed_on
+        .into_iter()
+        .filter(|opening| others.contains(opening))
+        .collect();
+    assert_eq!(passed_on, kept);
+}
+
+/// D3191: a window is welcomed only once a connection attached here said caught up, never for one that is not.
+#[tokio::test]
+async fn a_window_waits_for_a_caught_up_from_a_connection_attached_here() {
+    let creating = creating_step();
+    let host = Running::start("caught-up", &creating, Duration::from_secs(60));
+    let (connection, _, _events) = host.attach().await;
+    let mut waiting = host.window();
+    host.connections
+        .send(ConnectionRequest::CaughtUpReceived(ConnectionKey(9)))
+        .await
+        .unwrap();
+    host.steps(connection, vec![creating.clone()]).await.unwrap().unwrap();
+    // Once this is answered, every request before it has been served.
+    let (fingerprint, fingerprinted) = oneshot::channel();
+    host.windows
+        .send(WindowRequest::DebugFingerprint { answer: fingerprint })
+        .unwrap();
+    fingerprinted.await.unwrap();
+    assert!(
+        waiting.try_recv().is_err(),
+        "not welcomed before a connection caught up"
+    );
+    host.connections
+        .send(ConnectionRequest::CaughtUpReceived(connection))
+        .await
+        .unwrap();
+    assert!(waiting.await.unwrap().unwrap().version_vector.contains(creating.id));
+}
