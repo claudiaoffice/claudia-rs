@@ -173,6 +173,13 @@ impl Device {
         self.take(output)
     }
 
+    /// `window`'s selection is now `selection` (protocol 4's `presence`).
+    pub(crate) fn select(&mut self, window: WindowId, selection: Option<(WindowCharId, WindowCharId)>) -> Vec<Event> {
+        let now = self.time();
+        let output = self.host().select(window, selection, now);
+        self.take(output)
+    }
+
     pub(crate) fn detach(&mut self, window: WindowId) -> Vec<Event> {
         let now = self.time();
         let output = self.host().detach(window, now);
@@ -324,7 +331,12 @@ pub(crate) fn told(events: &[Event], window: WindowId) -> Vec<WindowEvent> {
             Event::Window(to, event) if *to == window => Some(event.clone()),
             _ => None,
         })
-        .filter(|event| !matches!(event, WindowEvent::Text { .. }))
+        .filter(|event| {
+            !matches!(
+                event,
+                WindowEvent::Text { .. } | WindowEvent::Held(_) | WindowEvent::People(_)
+            )
+        })
         .collect()
 }
 

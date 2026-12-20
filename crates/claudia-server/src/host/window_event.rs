@@ -2,7 +2,7 @@
 
 use claudia_core::replication::Dot;
 
-use super::{ProvisionalName, ShownTextOperation};
+use super::{HeldWords, ProvisionalName, ShownTextOperation, WindowPlace};
 
 /// A window's request as it names it: protocol 4's request `id`, which the window keeps as its JSON text (`7`, or
 /// `"7"`, told apart), and the document host echoes as the `cause` of the events it caused (D3011). The document host
@@ -36,6 +36,18 @@ pub enum WindowEvent {
         /// The result's id.
         step: Dot,
     },
+    /// To the window that typed it: its result, which waited, was let through at the release of the claim it waited
+    /// behind (D3012, protocol 4's `released`).
+    Released {
+        /// The result's id.
+        step: Dot,
+    },
+    /// Where the device's other windows are, every one that shows a caret or a selection, as a whole: what the window
+    /// is shown from now on (D3107). Protocol 4's `people`.
+    People(Vec<WindowPlace>),
+    /// The words the device's other window holds, as a whole, none when the live session is the window's own (D3120,
+    /// D3107). Protocol 4's `held`.
+    Held(Vec<HeldWords>),
     /// The device's connection to other devices on this document changed (D3164, D3129). Protocol 4's `connected`;
     /// sent by Taiga #1059 and #1063.
     Connected {

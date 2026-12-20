@@ -21,9 +21,9 @@ pub use connections::{
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest};
 pub use document_host::{
-    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, Holder, HostClosed, HostNow,
-    HostOutput, MadeHere, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText,
-    ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId,
+    BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldWords, Holder, HostClosed,
+    HostNow, HostOutput, MadeHere, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph,
+    ShownText, ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
 };
 pub use main_fingerprint::{
     KeyedIds, KeyedText, KeyedValue, MAIN_FINGERPRINT_VERSION, MainFingerprint, RemovalCrossing,
@@ -139,9 +139,22 @@ pub struct AttachedWindow {
     events: mpsc::Receiver<WindowEvent>,
     gone: oneshot::Receiver<WindowGone>,
     requests: mpsc::UnboundedSender<WindowRequest>,
+    /// The name of the device's author, as the window task names them: empty until it says (D3107).
+    author_name: std::sync::Arc<str>,
 }
 
 impl AttachedWindow {
+    /// Names the device's author `name`, whose own windows' presence the window is shown under it (D3107).
+    pub(crate) fn name_author(&mut self, name: std::sync::Arc<str>) {
+        self.author_name = name;
+    }
+
+    /// The name of the device's author, empty until [`AttachedWindow::name_author`] said it.
+    #[must_use]
+    pub(crate) fn author_name(&self) -> std::sync::Arc<str> {
+        std::sync::Arc::clone(&self.author_name)
+    }
+
     /// The window's id in its document host.
     #[must_use]
     pub fn id(&self) -> WindowId {
@@ -380,7 +393,10 @@ where
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.version_vector().clone());
             }
-            WindowRequest::Select { window, selection } => self.host.select(window, selection),
+            WindowRequest::Select { window, selection } => {
+                let output = self.host.select(window, selection, now());
+                self.send(output);
+            }
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());

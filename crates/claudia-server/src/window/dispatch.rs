@@ -74,18 +74,19 @@ pub(super) async fn awaiting<T>(
     window: &mut AttachedWindow,
     answer: impl Future<Output = T>,
 ) -> Result<T, Gone> {
+    let author = window.author_name();
     let mut answer = std::pin::pin!(answer);
     loop {
         tokio::select! {
             biased;
             event = window.next_event() => match event {
-                Some(event) => self::event(socket, event).await?,
+                Some(event) => self::event(socket, &author, event).await?,
                 // The document host has ended: the answer comes at once, and the window then sees its events end.
                 None => return Ok(answer.await),
             },
             done = &mut answer => {
                 while let Some(event) = window.event_now() {
-                    self::event(socket, event).await?;
+                    self::event(socket, &author, event).await?;
                 }
                 return Ok(done);
             }
@@ -93,13 +94,13 @@ pub(super) async fn awaiting<T>(
     }
 }
 
-/// Sends `event` to the window as protocol 4 says it.
-pub(super) async fn event(socket: &mut WebSocket, event: WindowEvent) -> Result<(), Gone> {
-    send(socket, event_frame(event)).await
+/// Sends `event` to the window as protocol 4 says it, the device's author named `author` (D3107).
+pub(super) async fn event(socket: &mut WebSocket, author: &str, event: WindowEvent) -> Result<(), Gone> {
+    send(socket, event_frame(event, author)).await
 }
 
 /// `event` as the frame of protocol 4's event.
-fn event_frame(event: WindowEvent) -> String {
+fn event_frame(event: WindowEvent, author: &str) -> String {
     match event {
         WindowEvent::Text { cause, operations } => {
             frames::event("text", &host_to_protocol::text_event_batch(cause.as_ref(), &operations))
@@ -111,6 +112,9 @@ fn event_frame(event: WindowEvent) -> String {
             frames::event("connected", &host_to_protocol::connected_event(connected, apart))
         }
         WindowEvent::Waiting { step } => frames::event("waiting", &host_to_protocol::waiting_event(step)),
+        WindowEvent::Released { step } => frames::event("released", &host_to_protocol::released_event(step)),
+        WindowEvent::People(places) => frames::event("people", &host_to_protocol::people_event(&places, author)),
+        WindowEvent::Held(held) => frames::event("held", &host_to_protocol::held_event(&held, author)),
         WindowEvent::OtherWaited { step, author_name } => frames::event(
             "other_waited",
             &host_to_protocol::other_waited_event(step, author_name.as_deref()),
@@ -150,7 +154,7 @@ mod tests {
     use super::*;
 
     fn frame(event: WindowEvent) -> Value {
-        serde_json::from_str(&event_frame(event)).unwrap_or_default()
+        serde_json::from_str(&event_frame(event, "Ana")).unwrap_or_default()
     }
 
     #[test]
@@ -168,6 +172,19 @@ mod tests {
             json!({"event": "connected", "data": {"connected": true, "apart": false}})
         );
         assert_eq!(frame(WindowEvent::Waiting { step })["event"], json!("waiting"));
+        let released = frame(WindowEvent::Released { step });
+        assert_eq!(
+            (released["event"].clone(), released["data"]["step"].clone()),
+            (json!("released"), json!(host_to_protocol::dot_id(step)))
+        );
+        assert_eq!(
+            frame(WindowEvent::Held(Vec::new())),
+            json!({"event": "held", "data": {"items": []}})
+        );
+        assert_eq!(
+            frame(WindowEvent::People(Vec::new())),
+            json!({"event": "people", "data": {"items": []}})
+        );
         let waited = frame(WindowEvent::OtherWaited {
             step,
             author_name: Some("Ben".to_owned()),
