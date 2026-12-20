@@ -18,8 +18,7 @@ import {
   test,
 } from '../harness/two-devices.js'
 
-// Waits for presence between devices (Taiga #1061) and a device apart (#1063): once it is on main, this is `test`.
-test.fixme('When the connection breaks, each window says so within 5 seconds', async ({ two }) => {
+test('When the connection breaks, each window says so within 5 seconds', async ({ two }) => {
   const { anaWindow, benWindow } = two
   await seeEachOther(two)
   await two.network.break()
@@ -32,8 +31,7 @@ test.fixme('When the connection breaks, each window says so within 5 seconds', a
   }
 })
 
-// Waits for presence between devices (Taiga #1061) and offline and back (#1063): once it is on main, this is `test`.
-test.fixme('When only Ben wrote while apart, his words arrive once the connection is back', async ({ two }) => {
+test('When only Ben wrote while apart, his words arrive once the connection is back', async ({ two }) => {
   const { anaWindow, benWindow } = two
   await seeEachOther(two)
   await breakNetwork(two)
