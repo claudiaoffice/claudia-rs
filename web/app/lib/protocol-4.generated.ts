@@ -2419,7 +2419,7 @@ export interface HeldEvent {
   items: HeldWords[]
 }
 /**
- * Words someone holds: `after` and every character from there to the end of `char_range`, as `PreviewData` places
+ * Words someone holds: `after` and every character from there to the end of `char_range`, as a `Preview` places
  * them (D3107).
  *
  * This interface was referenced by `Protocol`'s JSON-Schema

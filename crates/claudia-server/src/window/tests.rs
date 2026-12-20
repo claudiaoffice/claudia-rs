@@ -432,7 +432,7 @@ async fn a_window_welcomed_while_another_types_is_sent_the_preview_right_after_i
     while frame(&mut typing).await["id"] != json!(3) {}
     let mut late = hello(&served.address, &doc, json!({})).await;
     assert_eq!(frame(&mut late).await["id"], json!(1), "the welcome first");
-    // Where the others are and the words they hold come first (Taiga #1047), then what is typed in them.
+    // Where the others are and the words they hold come first (D3107), then what is typed in them.
     let mut events = Vec::new();
     let previews = loop {
         let next = frame(&mut late).await;

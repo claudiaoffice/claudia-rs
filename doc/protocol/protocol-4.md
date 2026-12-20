@@ -536,7 +536,7 @@ type HeldWords = {                   // the held characters: `after`, then every
   id: string                         // as the preview of what is typed there names it: "~k" for this device's session k
   user: User | null                  // the holder's name; null: not known here, "another device" (D3130)
   own_window: boolean                // "her in another window": this device's author, user her name
-  after: CharId | null; char_range: CharRange | null       // as PreviewData places them
+  after: CharId | null; char_range: CharRange | null       // as a Preview places them
 }
 type PeopleEvent = { items: WindowPlace[] }                  // every other window that shows a caret or a selection,
                                                              // [] for none, sent when it changed (D3107)

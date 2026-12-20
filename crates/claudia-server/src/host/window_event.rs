@@ -111,7 +111,7 @@ pub struct TypingPreview {
     pub caret: u64,
 }
 
-/// What names a preview while it lasts (D3133). Previews of other devices, named by their claim, are Taiga #1061's.
+/// What names a preview while it lasts (D3133). Previews of other devices are named by their claim (D3162).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PreviewId {
     /// This device's lock session k, `~k` (D3120), which another of its windows types in.
