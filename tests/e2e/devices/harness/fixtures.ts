@@ -2,16 +2,26 @@
 // ends; `openWindow` opens a browser page on a device. A test fails when a page logged an error to its console that is
 // not expected today, and a test that fails shows what every device and page said.
 import { test as base, type Page } from '@playwright/test'
-import { HarnessDevices, type HarnessDevice } from './devices.js'
+import { HarnessDevices } from './devices.js'
 
 /** The console errors the web client logs today only because the program does not serve yet what the page asks for,
  *  each matched as part of the message. The start page's presence socket (`web/app/lib/presence.ts`) is answered with
  *  the page, as the program serves protocol 3's presence on no socket; it goes with Taiga #1138 (protocol 3 removed). */
 export const EXPECTED_TODAY = ['/api/presence']
 
+/** What a window needs of the device it is opened on: a harness device, or a VM's claudia (`vms.ts`). */
+export interface WindowDevice {
+  /** The device, as a failing test names it. */
+  readonly name: string
+  /** Its author, whom the start page asks for. */
+  readonly author: string
+  /** The address of its page. */
+  readonly url: string
+}
+
 /** A browser page on one device, with what its console said. */
 export interface HarnessWindow {
-  device: HarnessDevice
+  device: WindowDevice
   page: Page
   console: string[]
   /** The console errors a test expects of this page besides those of today, each matched as part of the message: as
@@ -21,7 +31,7 @@ export interface HarnessWindow {
 
 interface Fixtures {
   devices: HarnessDevices
-  openWindow: (device: HarnessDevice) => Promise<HarnessWindow>
+  openWindow: (device: WindowDevice) => Promise<HarnessWindow>
 }
 
 export const test = base.extend<Fixtures>({

@@ -24,6 +24,8 @@ configured here.
 | `harness/network.ts` | `Network`: a relay between two devices that a test breaks, as a cable pulled out, and brings back (Taiga #1065) |
 | `harness/two-devices.ts` | The fixture `two`: Ana's and Ben's devices connected through a `Network`, each with a window on the document "cut" with the background's two paragraphs |
 | `two-devices/*.spec.ts` | The `@core` scenarios of `doc/specs/p2p-cut/two-devices.feature`, one file per rule, one test per scenario (Taiga #1065) |
+| `harness/vms.ts`     | `Vms`, `VmDevice`: the two VMs of `tests/vm/` as the host reaches them, a tunnel to each page, and the cut and the mend (Taiga #1106) |
+| `two-vms/two-vms.spec.ts` | Two VMs, each running claudia, type in one document (Taiga #1106); run by `tests/vm/vms.sh check`, never in CI |
 | `harness/scripted-window.ts` | `ScriptedWindow`: a window on a device scripted over protocol 4 with no browser: a hello, `replace_text` a key at a time, `look`, and every event it was sent (Taiga #1064) |
 | `harness/faulty-link.ts` | `FaultyLink`: a relay between two devices that reads the peer protocol's frames, and drops, holds back or delays those of a kind, each way, or is cut and back (Taiga #1064) |
 | `harness/convergence.ts` | `startMesh`: two or three devices sharing a new document, each pair dialling through a `FaultyLink`; `converge`, which waits until they show one main (Taiga #1064) |

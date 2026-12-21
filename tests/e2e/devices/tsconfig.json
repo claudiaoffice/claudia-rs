@@ -10,5 +10,5 @@
     "types": ["node"],
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["playwright.config.ts", "harness/**/*.ts", "one-device/**/*.ts", "two-devices/**/*.ts", "convergence/**/*.ts"]
+  "include": ["playwright.config.ts", "playwright.vms.config.ts", "harness/**/*.ts", "one-device/**/*.ts", "two-devices/**/*.ts", "convergence/**/*.ts", "two-vms/**/*.ts"]
 }
