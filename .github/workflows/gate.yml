@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is left out: on a free plan its runners wait for hours. The gate runs there by hand for now.
+        # macOS is left out: on a free plan we almost never get a runner. The gate runs there by hand.
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
@@ -150,9 +150,9 @@ jobs:
 
   # The device harness (Taiga #1049): real `claudia` programs, started, stopped, killed and started again, browser
   # windows on the web build they serve, and their fingerprints over the debug route (D3100). The harness is checked
-  # as the coding standards ask of the Python that remains (Ruff, mypy). On Linux, Windows and macOS (the owner,
-  # 2026-12-19): on Windows the harness stops a program with Ctrl-Break, which it answers as Ctrl-C. macOS runners may
-  # wait long on a free plan; the gate leaves them out for that, this job does not.
+  # as the coding standards ask of the Python that remains (Ruff, mypy). On Linux and Windows: on Windows the harness
+  # stops a program with Ctrl-Break, which it answers as Ctrl-C. macOS is left out, as in the gate: we almost never get
+  # a runner (the owner, 2026-12-23).
   devices:
     name: devices (${{ matrix.os }})
     strategy:
@@ -166,9 +166,6 @@ jobs:
           - os: windows-latest
             venv: .venv/Scripts
             browsers: ~\AppData\Local\ms-playwright
-          - os: macos-latest
-            venv: .venv/bin
-            browsers: ~/Library/Caches/ms-playwright
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:

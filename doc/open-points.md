@@ -80,6 +80,8 @@ brings the owner only the points that the story touches. Rules:
 - **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
+- **Nothing tests claudia on macOS by itself.** CI almost never got a macOS runner, so it leaves macOS out; the gate and
+  the device tests can be run there by hand. *Matters when* we give claudia to someone with a Mac.
 
 ## To measure first
 
